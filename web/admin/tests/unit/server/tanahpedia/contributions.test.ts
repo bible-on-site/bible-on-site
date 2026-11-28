@@ -246,7 +246,7 @@ describe("contribution RPC boundary", () => {
 			changes: [{ ...change, occurrenceContexts }],
 		});
 		expect(mocks.contexts).toHaveBeenCalledWith([occurrence]);
-		expect(change).not.toHaveProperty("occurrenceContexts");
+		expect(stored.changes[0]).not.toHaveProperty("occurrenceContexts");
 
 		const legacy = { ...stored, apiVersion: CONTRIBUTION_API_VERSION - 1 };
 		mocks.read.mockResolvedValue(legacy);
