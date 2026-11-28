@@ -222,7 +222,7 @@ describe("contribution RPC boundary", () => {
 		expect(mocks.contexts).not.toHaveBeenCalled();
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
-	it("resolves current public chapters for live and historical article sources without editing the snapshots", async () => {
+	it("resolves current public Perakim for live and historical article sources without editing the snapshots", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const stored = {
 			kind: "pr",
@@ -268,7 +268,10 @@ describe("contribution RPC boundary", () => {
 			before: { perekId: 51, perushId: 12, pasukNumber: 2 },
 			after: { perekId: 52, perushId: 12, pasukNumber: 2 },
 		};
-		const chapter = (perekId: number, pasukNumber: number | null = null) => ({
+		const perekSource = (
+			perekId: number,
+			pasukNumber: number | null = null,
+		) => ({
 			...source,
 			before: null,
 			after: { perekId, perushId: 12, pasukNumber },
@@ -281,17 +284,17 @@ describe("contribution RPC boundary", () => {
 			reviewDraft: {
 				changes: [
 					source,
-					chapter(51),
-					chapter(51, 177),
+					perekSource(51),
+					perekSource(51, 177),
 					{ kind: "entry", before: null, after: { perekId: 99, perushId: 12 } },
 				],
 				replacements: [],
 			},
-			revisionHistory: [{ changes: [chapter(29)], evidence: [] }],
+			revisionHistory: [{ changes: [perekSource(29)], evidence: [] }],
 			events: [
 				{
 					snapshot: {
-						changes: [chapter(27)],
+						changes: [perekSource(27)],
 						evidence: [],
 					},
 				},
@@ -333,7 +336,7 @@ describe("contribution RPC boundary", () => {
 			log.mockRestore();
 		}
 	});
-	it("adds canonical verse context to current place PR details without changing the stored diff", async () => {
+	it("adds canonical Pasuk context to current place PR details without changing the stored diff", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const occurrence = {
 			perekId: 51,

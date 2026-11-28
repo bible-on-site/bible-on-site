@@ -5,7 +5,7 @@ import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { WEBSITE_BASE } from "~/lib/website-base";
 
 describe("typed contribution diff", () => {
-	it("opens the same cited commentary when only the verse changes", () => {
+	it("opens the same cited commentary when only the Pasuk changes", () => {
 		const before = { perekId: 51, pasukNumber: 2, perushId: 12 };
 		const change: ReviewedChange = {
 			kind: "source_reference",
@@ -44,7 +44,7 @@ describe("typed contribution diff", () => {
 			`${WEBSITE_BASE}/929/51#pasuk-3`,
 		);
 	});
-	it("uses the scripture chapter when the cited commentary is unavailable there", () => {
+	it("uses the scripture Perek when the cited commentary is unavailable there", () => {
 		const change: ReviewedChange = {
 			kind: "source_reference",
 			targetId: "source",
@@ -101,7 +101,7 @@ describe("typed contribution diff", () => {
 			);
 		},
 	);
-	it("links the proposed chapter when the verse is cleared and the new commentary is unavailable", () => {
+	it("links the proposed Perek when the Pasuk is cleared and the new commentary is unavailable", () => {
 		const before = { perekId: 52, perushId: 10, pasukNumber: 2 };
 		const change: ReviewedChange = {
 			kind: "source_reference",
@@ -205,8 +205,8 @@ describe("typed contribution diff", () => {
 		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
 		expect(screen.queryByText(/שם נדחה/)).toBeNull();
 	});
-	it("links a chapter-only typed source and a matching textual source", () => {
-		const chapter: ReviewedChange = {
+	it("links a Perek-only typed source and a matching textual source", () => {
+		const perekSource: ReviewedChange = {
 			kind: "source_reference",
 			targetId: "source-one",
 			labels: { "perekId:1": "בראשית א" },
@@ -222,7 +222,7 @@ describe("typed contribution diff", () => {
 		};
 		render(
 			<ContributionDiff
-				changes={[chapter, citation]}
+				changes={[perekSource, citation]}
 				evidence={[
 					{
 						citation: "מקור מועיל",

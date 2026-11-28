@@ -6,6 +6,7 @@ import {
 } from "~/components/tanahpedia/ContributionComposer";
 import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import { CONTRIBUTION_RECORDS } from "~/lib/tanahpedia/contribution-records";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
@@ -186,7 +187,7 @@ describe("category forms and domain diffs", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "פתיחת הפסוק" })).toHaveAttribute(
 			"href",
-			"http://localhost:3001/929/1#pasuk-2",
+			`${WEBSITE_BASE}/929/1#pasuk-2`,
 		);
 		expect(screen.queryByText("[object Object]")).not.toBeInTheDocument();
 	});
