@@ -116,9 +116,14 @@ rows. An existing profile adds missing facts, and a new profile creates the
 empty entry, its place entity, and its links in one transaction after approval.
 
 In Changes, doradsoft can select whole changes or individual proposed place
-links and identifications to dismiss. Saving a dismissal records the selected
-parts and the previous revision. An open remainder follows the ordinary review
-policy for its new revision. When no changes remain, the proposal closes.
+links and individual property values to dismiss. Existing values revert to the
+reviewed base. Reviewers can select individual alias targets and article links,
+including a single exact Pasuk reference. Dismissed required values hold the
+remaining proposal as an editable draft until an editor supplies a replacement.
+The held sequence cannot be approved, merged or applied by an agent. Saving a
+dismissal records the selected parts and the previous revision. An open remainder
+follows the ordinary review policy for its new revision. When no changes remain,
+the proposal closes.
 Explicitly reopening restores the last active sequence for a fresh review.
 
 The agent can page through canonical Perakim to discover names, then search
@@ -143,6 +148,10 @@ sequences, so the upgrade preserves prior reviews. A content merge that
 changes an overlapping word link or resolves a proposed new address refreshes
 the comparison and requires fresh review. Bundle v15 exposes the scripture
 reads and place profile vocabulary over the existing worker protocol.
+
+API v8 also represents article coverage verification without changing links.
+The v7-to-v8 identity adapter preserves existing reviewed operations and
+approvals. The released agent bundle is v17.
 
 ## Article links
 

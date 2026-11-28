@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
 import {
+	type ChangeInput,
 	type ChangeState,
 	type Contribution,
 	type Contributor,
@@ -500,6 +501,133 @@ describe("contribution lifecycle", () => {
 			expect(reviewStatus(item)).toBe("required");
 			expect(mocks.apply).not.toHaveBeenCalled();
 		});
+		it("holds required property dismissals outside the executable list until a different value is supplied", async () => {
+			const entry = { title: "צור", uniqueName: "צור", displayName: "צור" };
+			const original: ReviewedChange = {
+				...place,
+				before: null,
+				after: {
+					entry,
+					occurrences: [first],
+					identification: null,
+				} as unknown as ChangeState,
+			};
+			let item = await proposal([original], owner);
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "entry.title" },
+				]),
+				owner,
+			);
+			expect(item.state).toBe("open");
+			expect(item.changes).toEqual([]);
+			expect(item.reviewDraft?.changes[0].after?.occurrences).toEqual([first]);
+			expect(item.revisionHistory?.at(-1)?.changes).toEqual([original]);
+			expect(reviewStatus(item)).toBe("changes_requested");
+			await expect(
+				updateContribution(action(item, "approve"), owner),
+			).rejects.toThrow("replacements");
+			await expect(
+				mergeContribution({ id: item.id, version: item.version }, owner),
+			).rejects.toThrow("replacements");
+			await expect(
+				updateContribution(action(item, "run_agent"), owner),
+			).rejects.toThrow("assigned");
+			expect(mocks.apply).not.toHaveBeenCalled();
+
+			mocks.prepare.mockImplementation(async (_conn, inputs) =>
+				inputs.map((change: ChangeInput) => ({
+					...original,
+					kind: change.kind,
+					targetId: change.targetId,
+					after: change.after,
+				})),
+			);
+			const submit = (title: string) => ({
+				id: item.id,
+				version: item.version,
+				title: item.title,
+				description: item.description,
+				evidence: item.evidence,
+				changes: [
+					{
+						kind: original.kind,
+						targetId: original.targetId,
+						after: {
+							entry: { ...entry, title },
+							occurrences: [first],
+							identification: null,
+						},
+					},
+				],
+			});
+			await expect(
+				editContribution(submit(entry.title), alice),
+			).rejects.toThrow("different value");
+			item = await editContribution(submit("צור הקדומה"), alice);
+			expect(item.reviewDraft).toBeUndefined();
+			expect(item.changes[0].after?.entry).toEqual({
+				...entry,
+				title: "צור הקדומה",
+			});
+			expect(
+				item.revisionHistory?.at(-1)?.reviewDraft?.replacements,
+			).toHaveLength(1);
+			expect(reviewStatus(item)).toBe("required");
+		});
+		it("checks a replacement before an address claimant can turn a held title into an update", async () => {
+			const entry: ReviewedChange = {
+				kind: "entry",
+				targetId: OTHER,
+				before: null,
+				labels: {},
+				after: {
+					title: "כותרת שנדחתה",
+					uniqueName: "כתובת-פנויה",
+					displayName: "צור",
+					entityType: "PLACE",
+				},
+			};
+			let item = await proposal([entry], owner);
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "title" },
+				]),
+				owner,
+			);
+			mocks.prepare.mockClear();
+			mocks.prepare.mockResolvedValue([
+				{
+					kind: "entry_title",
+					targetId: ID,
+					before: { title: "ערך קיים" },
+					after: { title: "כותרת שנדחתה" },
+					labels: {},
+				},
+			]);
+			await expect(
+				editContribution(
+					{
+						id: item.id,
+						version: item.version,
+						title: item.title,
+						description: "תיאור מעודכן בלבד",
+						evidence: item.evidence,
+						changes: [
+							{
+								kind: entry.kind,
+								targetId: entry.targetId,
+								after: entry.after,
+							},
+						],
+					},
+					alice,
+				),
+			).rejects.toThrow("different value");
+			expect(mocks.prepare).not.toHaveBeenCalled();
+			expect(mocks.items.get(item.id)?.reviewDraft).toEqual(item.reviewDraft);
+		});
+
 		it("uses ordinary close for final dismissal and reopening cannot grant owner authorship", async () => {
 			let item = await proposal();
 			item = await updateContribution(action(item, "approve"), owner);

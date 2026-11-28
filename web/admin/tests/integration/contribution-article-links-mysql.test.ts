@@ -280,31 +280,39 @@ beforeEach(async () => {
 				expect(moadim.map((m) => m.moed_id)).toEqual(input.expectedMoedIds);
 				await db.txExecute(
 					connection,
-					"UPDATE tanah_article SET perek_id=?,coverage_verified=? WHERE id=?",
-					[input.perekId, input.coverageVerified, articleId],
+					"UPDATE tanah_article SET perek_id=COALESCE(?,perek_id),coverage_verified=COALESCE(?,coverage_verified) WHERE id=?",
+					[
+						input.perekId ?? null,
+						input.coverageVerified ?? (input.coveringSources ? false : null),
+						articleId,
+					],
 				);
-				await db.txExecute(
-					connection,
-					"DELETE FROM tanah_article_covering_source WHERE article_id=?",
-					[articleId],
-				);
-				for (const c of input.coveringSources ?? [])
+				if (input.coveringSources) {
 					await db.txExecute(
 						connection,
-						"INSERT INTO tanah_article_covering_source VALUES (?,?,?)",
-						[articleId, c.perekId, c.pasuk],
+						"DELETE FROM tanah_article_covering_source WHERE article_id=?",
+						[articleId],
 					);
-				await db.txExecute(
-					connection,
-					"DELETE FROM tanah_article_moed WHERE article_id=?",
-					[articleId],
-				);
-				for (const id of input.moedIds ?? [])
+					for (const c of input.coveringSources)
+						await db.txExecute(
+							connection,
+							"INSERT INTO tanah_article_covering_source VALUES (?,?,?)",
+							[articleId, c.perekId, c.pasuk],
+						);
+				}
+				if (input.moedIds) {
 					await db.txExecute(
 						connection,
-						"INSERT INTO tanah_article_moed VALUES (?,?)",
-						[articleId, id],
+						"DELETE FROM tanah_article_moed WHERE article_id=?",
+						[articleId],
 					);
+					for (const id of input.moedIds)
+						await db.txExecute(
+							connection,
+							"INSERT INTO tanah_article_moed VALUES (?,?)",
+							[articleId, id],
+						);
+				}
 			});
 			if (loseResponse) {
 				loseResponse = false;
@@ -322,6 +330,69 @@ afterAll(async () => {
 });
 
 describe("Article link contribution transactions", () => {
+	it("merges verification after dismissing a proposed Pasuk and rebasing over another addition", async () => {
+		const existing = { perekId: 1, pasuk: 2 };
+		const dismissed = { perekId: 2, pasuk: 3 };
+		const concurrent = { perekId: 2, pasuk: 4 };
+		await db.execute("INSERT INTO tanah_article_covering_source VALUES(1,1,2)");
+		const item = await approved(
+			await proposed([
+				{
+					relationshipKey: "coveringSources",
+					action: "add",
+					target: { pasukCoordinates: [dismissed], coverageVerified: true },
+				},
+			]),
+		);
+		const revised = await service.updateContribution(
+			{
+				...action(item, "dismiss_changes"),
+				revision: item.revision,
+				dismissals: [
+					{
+						kind: "set_member",
+						changeIndex: 0,
+						property: "coveringSources",
+						memberKey: "2:3",
+					},
+				],
+			},
+			owner,
+		);
+		expect(reviewStatus(revised)).toBe("required");
+		expect(api.write).not.toHaveBeenCalled();
+		await merge(
+			await proposed(
+				[
+					{
+						relationshipKey: "coveringSources",
+						action: "add",
+						target: { pasukCoordinates: [concurrent] },
+					},
+				],
+				owner,
+			),
+		);
+		const rebased = await fresh(revised);
+		expect(rebased.revision).toBeGreaterThan(revised.revision);
+		const merged = await merge(await approved(rebased));
+		expect(merged.state).toBe("merged");
+		expect(api.write.mock.lastCall?.[1]).toMatchObject({
+			expectedCoveringSources: [existing, concurrent],
+			expectedCoverageVerified: false,
+			coverageVerified: true,
+		});
+		expect(api.write.mock.lastCall?.[1]).not.toHaveProperty("coveringSources");
+		expect(
+			await db.query(
+				"SELECT perek_id AS perekId,pasuk FROM tanah_article_covering_source WHERE article_id=1 ORDER BY perek_id,pasuk",
+			),
+		).toEqual([existing, concurrent]);
+		expect(
+			await db.query("SELECT coverage_verified FROM tanah_article WHERE id=1"),
+		).toEqual([{ coverage_verified: 1 }]);
+	});
+
 	it("finds articles by title with perek and author context and escapes wildcards", async () => {
 		const { searchArticleLinkTargets } = await import(
 			"~/server/tanahpedia/contribution-article-links.server"

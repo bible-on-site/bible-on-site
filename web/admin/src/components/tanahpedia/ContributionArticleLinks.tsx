@@ -1,5 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { canonicalJson } from "~/lib/canonical-json";
+import {
+	articleLinkMemberKey,
+	changedArticleLinkMembers,
+} from "~/lib/tanahpedia/contribution-article-dismissals";
 import type {
 	ArticleLinkCommand,
 	ArticleLinkState,
@@ -15,6 +19,8 @@ import {
 	type ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
 import { toHebrewLetters } from "~/utils/hebrew";
+import type { RenderContributionDismissal } from "./ContributionDiff";
+import { ContributionScriptureLink } from "./ContributionSourceLinks";
 
 type Reference = { id: string | number; name: string };
 export interface ContributionArticlePreview {
@@ -792,8 +798,12 @@ export function ContributionArticleLinkFields({
 
 export function ContributionArticleLinkDiff({
 	change,
+	changeIndex = 0,
+	renderDismissal,
 }: {
 	change: ReviewedChange;
+	changeIndex?: number;
+	renderDismissal?: RenderContributionDismissal;
 }) {
 	const before = validateArticleLinkState(change.before);
 	const input = validateArticleLinkChange({
@@ -814,10 +824,17 @@ export function ContributionArticleLinkDiff({
 			? `${change.labels[`${kind}:${id}`]} (#${id})`
 			: `${kind === "dedication" ? "הקדשה" : "מועד"} ${id}`;
 	const values = (state: ArticleLinkState) => ({
-		perekId: [{ key: state.perekId, label: chapter(state.perekId) }],
+		perekId: [
+			{
+				key: String(state.perekId),
+				label: chapter(state.perekId),
+				scripture: { perekId: state.perekId },
+			},
+		],
 		coveringSources: state.coveringSources.map((coordinate) => ({
-			key: `${coordinate.perekId}:${coordinate.pasuk}`,
+			key: articleLinkMemberKey(coordinate),
 			label: `${chapter(coordinate.perekId)} ${toHebrewLetters(coordinate.pasuk)}`,
+			scripture: { perekId: coordinate.perekId, pasukNumber: coordinate.pasuk },
 		})),
 		coverageVerified: [
 			{
@@ -826,11 +843,11 @@ export function ContributionArticleLinkDiff({
 			},
 		],
 		dedicationAssignments: state.dedicationAssignments.map((assignment) => ({
-			key: assignment.dedicationId,
+			key: articleLinkMemberKey(assignment),
 			label: `${targetLabel("dedication", assignment.dedicationId)}${assignment.expiresAt ? ` (עד ${assignment.expiresAt} UTC)` : ""}`,
 		})),
 		moedIds: state.moedIds.map((id) => ({
-			key: id,
+			key: articleLinkMemberKey(id),
 			label: targetLabel("moed", id),
 		})),
 	});
@@ -859,8 +876,11 @@ export function ContributionArticleLinkDiff({
 				<ol aria-label="פעולות הקישור המוצעות">
 					{commands.map((command) => (
 						<li key={canonicalJson(command)}>
-							{RELATIONSHIPS[command.relationshipKey]} -{" "}
-							{ACTIONS[command.action]}
+							{command.relationshipKey === "coveringSources" &&
+							command.action === "add" &&
+							!command.target.pasukCoordinates.length
+								? "עדכון אימות הכיסוי"
+								: `${RELATIONSHIPS[command.relationshipKey]} - ${ACTIONS[command.action]}`}
 						</li>
 					))}
 				</ol>
@@ -880,27 +900,65 @@ export function ContributionArticleLinkDiff({
 								(field) =>
 									canonicalJson(before[field]) !== canonicalJson(after[field]),
 							)
-							.map((field) => (
-								<tr key={field}>
-									<th scope="row">{fields[field]}</th>
-									{[
-										{ items: oldValues[field], role: "removed" },
-										{ items: newValues[field], role: "added" },
-									].map(({ items, role }) => (
-										<td key={role} className={role}>
-											{items.length ? (
-												<ul>
-													{items.map((item) => (
-														<li key={item.key}>{item.label}</li>
-													))}
-												</ul>
-											) : (
-												"-"
+							.map((field) => {
+								const changedMembers = changedArticleLinkMembers(
+									field,
+									before,
+									after,
+								);
+								const updatedKeys = new Set(
+									newValues[field].map((item) => item.key),
+								);
+								return (
+									<tr key={field}>
+										<th scope="row">
+											{renderDismissal?.(
+												{ kind: "property", changeIndex, property: field },
+												`הסרת שינוי - ${fields[field]}`,
 											)}
-										</td>
-									))}
-								</tr>
-							))}
+											{fields[field]}
+										</th>
+										{[
+											{ items: oldValues[field], role: "removed" },
+											{ items: newValues[field], role: "added" },
+										].map(({ items, role }) => (
+											<td key={role} className={role}>
+												{items.length ? (
+													<ul>
+														{items.map((item) => (
+															<li key={item.key}>
+																{changedMembers.has(item.key) &&
+																	(role === "added" ||
+																		!updatedKeys.has(item.key)) &&
+																	renderDismissal?.(
+																		{
+																			kind: "set_member",
+																			changeIndex,
+																			property: field,
+																			memberKey: item.key,
+																		},
+																		`הסרת שינוי ב${fields[field]} - ${item.label}`,
+																	)}
+																{"scripture" in item ? (
+																	<ContributionScriptureLink
+																		{...item.scripture}
+																	>
+																		{item.label}
+																	</ContributionScriptureLink>
+																) : (
+																	item.label
+																)}
+															</li>
+														))}
+													</ul>
+												) : (
+													"-"
+												)}
+											</td>
+										))}
+									</tr>
+								);
+							})}
 					</tbody>
 				</table>
 			</div>

@@ -143,10 +143,10 @@ beforeEach(() => {
 		live = {
 			...live,
 			contentHash: "c".repeat(32),
-			perekId: next.perekId,
-			coveringSources: next.coveringSources,
-			coverageVerified: next.coverageVerified,
-			moedIds: next.moedIds,
+			perekId: next.perekId ?? live.perekId,
+			coveringSources: next.coveringSources ?? live.coveringSources,
+			coverageVerified: next.coverageVerified ?? live.coverageVerified,
+			moedIds: next.moedIds ?? live.moedIds,
 		};
 	});
 	deps.dedication.mockImplementation(async () => {
@@ -230,6 +230,38 @@ it("resumes a lost API response from the exact reviewed projection without repea
 		"dedication",
 		"dedication",
 	]);
+});
+
+it("updates only coverage verification with the full reviewed freshness checks", async () => {
+	live = {
+		...initial(),
+		coverageVerified: false,
+		coveringSources: [
+			{ perekId: 1, pasuk: 2 },
+			{ perekId: 7, pasuk: 4 },
+		],
+	};
+	const before = structuredClone(live);
+	const item = pr([
+		{
+			relationshipKey: "coveringSources",
+			action: "add",
+			target: { pasukCoordinates: [], coverageVerified: true },
+		},
+	]);
+	item.changes[0].before = before as unknown as ChangeState;
+	await applyReviewedArticleLinks(conn, item);
+	expect(deps.update).toHaveBeenCalledExactlyOnceWith(123, {
+		source: "contribution-pr:42:durable-intent",
+		expectedContentHash: before.contentHash,
+		expectedCoveringSources: before.coveringSources,
+		expectedMoedIds: before.moedIds,
+		expectedCoverageVerified: false,
+		coverageVerified: true,
+	});
+	expect(live.coveringSources).toEqual(before.coveringSources);
+	expect(live.moedIds).toEqual(before.moedIds);
+	expect(live.coverageVerified).toBe(true);
 });
 
 it.each([

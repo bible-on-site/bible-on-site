@@ -288,6 +288,29 @@ describe("contribution RPC boundary", () => {
 		await expect(getContribution({ data })).resolves.toBe(coordinatesOnly);
 		expect(mocks.contexts).toHaveBeenCalledOnce();
 
+		const draft = {
+			...stored,
+			changes: [],
+			reviewDraft: {
+				changes: stored.changes,
+				replacements: [
+					{
+						kind: "place_profile",
+						targetId: change.targetId,
+						property: "entry.title",
+					},
+				],
+			},
+		};
+		mocks.read.mockResolvedValue(draft);
+		await expect(getContribution({ data })).resolves.toMatchObject({
+			changes: [],
+			reviewDraft: { changes: [{ occurrenceContexts }] },
+		});
+		expect(draft.reviewDraft.changes[0]).not.toHaveProperty(
+			"occurrenceContexts",
+		);
+
 		const error = new Error("Corpus unavailable");
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {

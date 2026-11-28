@@ -208,6 +208,36 @@ test.describe("Issues and typed pull requests", () => {
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();
 	});
+	async function setPlaceReviewFixtureAuthor(
+		reviewerDatabase: URL,
+		page: Page,
+		title: string,
+	) {
+		const id = new URL(page.url()).searchParams.get("id");
+		if (!id) throw new Error("Created PR ID missing");
+		const agent = JSON.stringify({
+			id: "e2e-place-agent",
+			name: "Local LLM",
+			kind: "local_llm",
+			isDoradsoft: false,
+		});
+		reviewerDatabase.searchParams.delete("ssl-mode");
+		const connection = await mysql.createConnection(
+			reviewerDatabase.toString(),
+		);
+		try {
+			// Treat the fixture as a proposal from an agent so reviewer approval is required.
+			const [result] = await connection.execute<mysql.ResultSetHeader>(
+				"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.author',CAST(? AS JSON),'$.revisionAuthor',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
+				[agent, agent, id, title],
+			);
+			expect(result.affectedRows).toBe(1);
+		} finally {
+			await connection.end();
+		}
+		await page.reload();
+	}
+
 	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
 		page,
 	}, testInfo) => {
@@ -254,31 +284,8 @@ test.describe("Issues and typed pull requests", () => {
 		}
 		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
 		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-		if (reviewerDatabase) {
-			const id = new URL(page.url()).searchParams.get("id");
-			if (!id) throw new Error("Created PR ID missing");
-			const agent = JSON.stringify({
-				id: "e2e-place-agent",
-				name: "Local LLM",
-				kind: "local_llm",
-				isDoradsoft: false,
-			});
-			reviewerDatabase.searchParams.delete("ssl-mode");
-			const connection = await mysql.createConnection(
-				reviewerDatabase.toString(),
-			);
-			try {
-				// Treat the fixture as a proposal from an agent so reviewer approval is required.
-				const [result] = await connection.execute<mysql.ResultSetHeader>(
-					"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.author',CAST(? AS JSON),'$.revisionAuthor',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
-					[agent, agent, id, title],
-				);
-				expect(result.affectedRows).toBe(1);
-			} finally {
-				await connection.end();
-			}
-			await page.reload();
-		}
+		if (reviewerDatabase)
+			await setPlaceReviewFixtureAuthor(reviewerDatabase, page, title);
 		await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
 		const first = page.getByRole("row", { name: /שמות א יא/ });
 		const second = page.getByRole("row", { name: /שמות יב לז/ });
@@ -287,6 +294,19 @@ test.describe("Issues and typed pull requests", () => {
 		await expect(first.locator("mark")).toHaveText("רַעַמְסֵֽס׃");
 		await expect(second).toContainText(secondContext);
 		await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+		const place = page.getByRole("region", { name: "ערך חדש", exact: true });
+		await expect(
+			place.getByRole("heading", { name: "ערך מקום חדש" }),
+		).toBeVisible();
+		await expect(
+			place.locator("ins").filter({ hasText: /^מקום$/ }),
+		).toBeVisible();
+		await expect(
+			first.getByRole("link", { name: "שמות א יא" }),
+		).toHaveAttribute("href", /\/929\/51#pasuk-11$/);
+		await expect(
+			second.getByRole("link", { name: "שמות יב לז" }),
+		).toHaveAttribute("href", /\/929\/62#pasuk-37$/);
 		await capture(page, testInfo, "place-word-in-context");
 		await page.setViewportSize({ width: 390, height: 844 });
 		await capture(page, testInfo, "place-word-in-context-mobile");
@@ -300,7 +320,7 @@ test.describe("Issues and typed pull requests", () => {
 			exact: true,
 		});
 		const merge = page.getByRole("button", { name: "מיזוג PR", exact: true });
-		if (reviewer) {
+		if (reviewerDatabase) {
 			const approve = page.getByRole("button", {
 				name: "אישור השינויים",
 				exact: true,
@@ -328,10 +348,52 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(second).toContainText(secondContext);
 			await expect(first).toHaveCount(0);
 			await capture(page, testInfo, "place-word-dismissal-saved");
+			await choose.click();
+			const titleProperty = place.getByRole("checkbox", {
+				name: "הסרת כותרת הערך",
+				exact: true,
+			});
+			await titleProperty.check();
+			await capture(page, testInfo, "place-property-dismissal-selection");
+			await page.getByRole("button", { name: /הסרת השינויים שנבחרו/ }).click();
+			await expect(place.getByText("נדרש ערך חלופי")).toBeVisible();
+			await expect(merge).toBeDisabled();
+			await page.reload();
+			await expect(place.getByText("נדרש ערך חלופי")).toBeVisible();
+			await expect(second).toContainText(secondContext);
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(merge).toBeDisabled();
+			await capture(page, testInfo, "place-property-dismissal-saved");
+
+			await page.getByRole("button", { name: "עריכה", exact: true }).click();
+			const replacementTitle = "רעמסס חלופי";
+			await page
+				.getByLabel("כותרת הערך", { exact: true })
+				.fill(replacementTitle);
+			await page
+				.getByRole("button", { name: "שמירת עדכון", exact: true })
+				.click();
+			await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
+			await expect(
+				place.getByText(replacementTitle, { exact: true }),
+			).toBeVisible();
+			await expect(place.getByText("נדרש ערך חלופי")).toHaveCount(0);
+			await expect(first).toHaveCount(0);
+			await expect(second).toContainText(secondContext);
+			await expect(merge).toBeEnabled();
+
+			// The normal reviewer-authored edit is exempt. Exercise approval
+			// on the same repaired fixture under its original agent authorship.
+			await setPlaceReviewFixtureAuthor(reviewerDatabase, page, title);
+			await expect(approve).toBeEnabled();
+			await expect(merge).toBeDisabled();
+			await approve.click();
+			await expect(merge).toBeEnabled();
+			await capture(page, testInfo, "place-property-replacement-approved");
 		} else {
 			await expect(choose).toHaveCount(0);
+			await expect(merge).toBeDisabled();
 		}
-		await expect(merge).toBeDisabled();
 		await page
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();

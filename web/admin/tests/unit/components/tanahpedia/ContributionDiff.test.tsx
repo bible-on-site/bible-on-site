@@ -4,6 +4,83 @@ import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 
 describe("typed contribution diff", () => {
+	it("lets a reviewer address individual alias values and marks held properties", () => {
+		const original = { entryId: "old", label: "שם קודם" };
+		const updated = { ...original, label: "שם מעודכן" };
+		const removed = { entryId: "gone", label: "הוסר" };
+		const unchanged = { entryId: "same", label: "קיים" };
+		const added = { entryId: "new", label: "חדש" };
+		const change: ReviewedChange = {
+			kind: "alias_mapping",
+			targetId: "alias",
+			labels: { old: "ראשון", gone: "שני", same: "שלישי", new: "רביעי" },
+			before: { name: "כינוי", targets: [original, removed, unchanged] },
+			after: { name: "כינוי", targets: [updated, unchanged, added] },
+		};
+		const { rerender } = render(
+			<ContributionDiff
+				changes={[change]}
+				renderDismissal={(_item, label) => (
+					<input type="checkbox" aria-label={label} />
+				)}
+			/>,
+		);
+		expect(screen.getByRole("checkbox", { name: /שני.*הוסר/ })).toBeVisible();
+		expect(
+			screen.getByRole("checkbox", { name: /ראשון.*שם מעודכן/ }),
+		).toBeVisible();
+		expect(screen.getByRole("checkbox", { name: /רביעי.*חדש/ })).toBeVisible();
+		expect(screen.queryByRole("checkbox", { name: /שלישי/ })).toBeNull();
+		expect(screen.getByText("רביעי (חדש)").parentElement).toHaveClass("added");
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				replacements={[
+					{ kind: change.kind, targetId: change.targetId, property: "targets" },
+				]}
+			/>,
+		);
+		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
+		expect(screen.queryByText("רביעי (חדש)")).toBeNull();
+	});
+	it("links a chapter-only typed source and a matching textual source", () => {
+		const chapter: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source-one",
+			labels: { "perekId:1": "בראשית א" },
+			before: null,
+			after: { sourceType: "tanah", perekId: 1, pasukNumber: null },
+		};
+		const citation: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source-two",
+			labels: {},
+			before: null,
+			after: { sourceType: "other", sourceText: "מקור מועיל" },
+		};
+		render(
+			<ContributionDiff
+				changes={[chapter, citation]}
+				evidence={[
+					{
+						citation: "מקור מועיל",
+						url: "https://example.com/page",
+						quote: "",
+						note: "",
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "בראשית א" })).toHaveAttribute(
+			"href",
+			expect.stringMatching(/\/929\/1$/),
+		);
+		expect(screen.getByRole("link", { name: "מקור מועיל" })).toHaveAttribute(
+			"href",
+			"https://example.com/page",
+		);
+	});
+
 	it("distinguishes existing links from exact new word spans and keeps evidence sources separate", () => {
 		const kept = {
 			perekId: 64,

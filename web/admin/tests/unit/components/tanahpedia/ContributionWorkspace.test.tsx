@@ -1083,7 +1083,7 @@ describe("issues and PR administration", () => {
 		expect(screen.getByText("הערה חשובה")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "פתיחת המקור" })).toHaveAttribute(
 			"href",
-			"https://example.com",
+			"https://example.com/",
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),

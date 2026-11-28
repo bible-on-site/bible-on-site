@@ -58,6 +58,20 @@ const moadim = (
 });
 
 describe("article-link operation boundary", () => {
+	it("allows empty additions only with an explicit verification flag", () => {
+		for (const coverageVerified of [true, false]) {
+			const command = covering("add", [], coverageVerified);
+			expect(
+				validateArticleLinkChange(change([command])).after.commands,
+			).toEqual([command]);
+		}
+		expect(() =>
+			validateArticleLinkChange(change([covering("add", [])])),
+		).toThrow(/requires coordinates/);
+		expect(() =>
+			validateArticleLinkChange(change([covering("remove", [], true)])),
+		).toThrow(/requires coordinates/);
+	});
 	it.each([
 		["coveringSources", ["remove"], { pasukCoordinates: [] }],
 		[

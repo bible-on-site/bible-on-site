@@ -178,7 +178,8 @@ describe("category forms and domain diffs", () => {
 		);
 		expect(screen.getByText("2 תשרי 5784")).toBeInTheDocument();
 		expect(screen.getByText("פורענות")).toBeInTheDocument();
-		expect(screen.getByText("אברהם (האב); יצחק (הבן)")).toBeInTheDocument();
+		expect(screen.getByText("אברהם (האב)")).toBeInTheDocument();
+		expect(screen.getByText("יצחק (הבן)")).toBeInTheDocument();
 		expect(screen.getByText("בראשית א")).toBeInTheDocument();
 		expect(screen.getByRole("cell", { name: "פירוש" })).toBeInTheDocument();
 		expect(screen.queryByText("[object Object]")).not.toBeInTheDocument();

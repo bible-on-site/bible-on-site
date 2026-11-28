@@ -1167,7 +1167,14 @@ function summary(item: Contribution) {
 		assignee: item.assignee,
 		...(item.kind === "issue" && item.scope ? { scope: item.scope } : {}),
 		evidence: item.evidence,
-		changes: item.changes.map((change) => {
+		...(item.reviewDraft ? { awaitingRequiredReplacements: true } : {}),
+		changes: (item.reviewDraft?.changes ?? item.changes).map((change) => {
+			if (item.reviewDraft)
+				return {
+					kind: change.kind,
+					targetId: change.targetId,
+					place: change.labels.place,
+				};
 			if (
 				change.kind !== "place_profile" ||
 				!Array.isArray(change.after?.occurrences)

@@ -735,6 +735,7 @@ function requireRunningLease(item: Contribution, lease: Lease): void {
 		!job ||
 		job.status !== "running" ||
 		item.state !== "open" ||
+		item.reviewDraft ||
 		!["local_llm", "aws_llm"].includes(item.assignee.kind)
 	)
 		throw new ContributionWorkerConflict(

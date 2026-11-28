@@ -6,6 +6,10 @@ import {
 } from "~/lib/tanahpedia/contribution-api";
 import { applyContributionDismissals } from "~/lib/tanahpedia/contribution-dismissals";
 import {
+	matchesReplacement,
+	reviewedPropertyValue,
+} from "~/lib/tanahpedia/contribution-review-properties";
+import {
 	assertMergeAllowed,
 	assigneeLabel,
 	type Contribution,
@@ -16,6 +20,7 @@ import {
 	contributionSnapshot,
 	record,
 	rejectUnknown,
+	reviewedContributionChanges,
 	sameState,
 	textField,
 	uuidField,
@@ -103,7 +108,37 @@ function editedChanges(item: Contribution, value: unknown) {
 		item.apiMigration?.status === "succeeded"
 	)
 		return [];
-	return validateChanges(value);
+	const inputs = validateChanges(value);
+	// Check the submitted operation before address resolution can turn a new
+	// entry into different operation kinds on an existing canonical target.
+	for (const replacement of item.reviewDraft?.replacements ?? []) {
+		const previous = item.reviewDraft?.changes.find((change) =>
+			matchesReplacement(change, replacement),
+		);
+		const submitted = inputs.find(
+			(change) =>
+				change.targetId &&
+				matchesReplacement(
+					{ kind: change.kind, targetId: change.targetId },
+					replacement,
+				),
+		);
+		if (
+			submitted &&
+			previous &&
+			sameState(
+				reviewedPropertyValue(previous.after, replacement.property),
+				reviewedPropertyValue(
+					submitted.after as unknown as Contribution["changes"][number]["after"],
+					replacement.property,
+				),
+			)
+		)
+			throw new Error(
+				"Supply a different value for each dismissed required property",
+			);
+	}
+	return inputs;
 }
 
 /** Apply a validated model-authored revision inside the worker's lease/result
@@ -121,8 +156,10 @@ export async function applyContributionAgentRevision(
 	options: { verbatimFields?: readonly ("title" | "description")[] } = {},
 ): Promise<boolean> {
 	assertNoArticleLinkMerge(item);
-	if (item.kind !== "pr" || item.state !== "open")
-		throw new Error("Agent revisions require an open PR");
+	if (item.kind !== "pr" || item.state !== "open" || item.reviewDraft)
+		throw new Error(
+			"Agent revisions require an open PR with a complete proposal",
+		);
 	if (!["local_llm", "aws_llm"].includes(actor.kind) || actor.isDoradsoft)
 		throw new Error("Agent revisions require model authorship");
 	const fieldText = (
@@ -245,10 +282,24 @@ function dismissReviewedChanges(
 	]);
 	const reason =
 		input.body === undefined ? "" : textField(input.body, "reason", 10000);
-	const result = applyContributionDismissals(item.changes, input.dismissals);
+	const result = applyContributionDismissals(
+		reviewedContributionChanges(item),
+		input.dismissals,
+		item.reviewDraft?.replacements,
+	);
 	const fromRevision = item.revision;
 	rememberRevision(item);
-	if (result.changes.length) item.changes = result.changes;
+	if (result.replacements.length) {
+		item.reviewDraft = {
+			changes: result.changes,
+			replacements: result.replacements,
+		};
+		item.changes = [];
+		delete item.apiMigration;
+	} else if (result.changes.length) {
+		delete item.reviewDraft;
+		item.changes = result.changes;
+	}
 	// Reducing another author's proposal is a review action, not reviewer
 	// authorship: retaining that author prevents an owner-review exemption.
 	item.revision++;
@@ -345,6 +396,7 @@ export async function queueAssignedContributionAgent(
 	if (
 		item.state !== "open" ||
 		item.articleLinkMerge ||
+		item.reviewDraft ||
 		!["human", "system"].includes(actor.kind) ||
 		(item.assignee.kind !== "local_llm" && item.assignee.kind !== "aws_llm")
 	)
@@ -564,6 +616,7 @@ export async function editContribution(
 		item.scope = scope;
 		item.evidence = freshEvidence;
 		item.changes = changes;
+		delete item.reviewDraft;
 		delete item.domainConflict;
 		item.revisionAuthor = actor;
 		item.apiVersion = CONTRIBUTION_API_VERSION;
@@ -599,8 +652,10 @@ export async function recoverContributionSequence(
 	return withContributions(async (conn) => {
 		const item = await readContribution(conn, id, true);
 		assertVersion(item, input.version);
-		if (item.state !== "open" || !migrationBlocked(item))
-			throw new Error("Only an incompatible open PR can be recovered");
+		if (item.state !== "open" || !migrationBlocked(item) || item.reviewDraft)
+			throw new Error(
+				"Only an incompatible open PR without a held draft can be recovered",
+			);
 		rememberRevision(item);
 		delete item.articleLinkMerge;
 		item.changes = await prepareChanges(conn, changes);
@@ -670,6 +725,10 @@ export async function updateContribution(
 				throw new Error("Only open PRs can be reviewed");
 			if (actor.kind !== "human" || !actor.isDoradsoft)
 				throw new Error("Only doradsoft can approve or request changes");
+			if (input.action === "approve" && item.reviewDraft)
+				throw new Error(
+					"Supply replacements for the dismissed required values before approval",
+				);
 			addEvent(
 				item,
 				actor,

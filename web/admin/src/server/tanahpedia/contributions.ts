@@ -85,13 +85,10 @@ export const getContribution = createServerFn({ method: "GET" })
 		const item = await withContributions((conn) =>
 			readCurrentContribution(conn, data),
 		);
-		if (
-			item.kind !== "pr" ||
-			migrationBlocked(item) ||
-			item.changes.length !== 1
-		)
+		const changes = item.reviewDraft?.changes ?? item.changes;
+		if (item.kind !== "pr" || migrationBlocked(item) || changes.length !== 1)
 			return item;
-		const [place] = item.changes;
+		const [place] = changes;
 		if (place.kind !== "place_profile") return item;
 		const after = place.after as unknown as PlaceProfileChange | null;
 		if (!after?.occurrences?.length) return item;
@@ -99,10 +96,13 @@ export const getContribution = createServerFn({ method: "GET" })
 			const occurrenceContexts = await readScriptureOccurrenceContexts(
 				after.occurrences,
 			);
-			return {
-				...item,
-				changes: [{ ...place, occurrenceContexts }],
-			};
+			const withContext = [{ ...place, occurrenceContexts }];
+			return item.reviewDraft
+				? {
+						...item,
+						reviewDraft: { ...item.reviewDraft, changes: withContext },
+					}
+				: { ...item, changes: withContext };
 		} catch (error) {
 			console.error("Could not read canonical verse context", error);
 			return item;

@@ -158,6 +158,7 @@ it("fills the v6 place-text alternative into legacy birthplace states", async ()
 	expect(result.steps).toEqual([
 		{ from: 5, to: 6, id: "person-place-text-alternatives" },
 		{ from: 6, to: 7, id: "place-word-occurrence-profiles" },
+		{ from: 7, to: 8, id: "article-coverage-verification-only" },
 	]);
 	expect(result.payload).toEqual([
 		{

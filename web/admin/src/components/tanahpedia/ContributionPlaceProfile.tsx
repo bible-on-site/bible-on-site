@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	MAX_PLACE_OCCURRENCES,
 	type PlaceProfileBase,
@@ -6,12 +6,13 @@ import {
 	type PlaceWordOccurrence,
 	placeOccurrenceKey,
 } from "~/lib/tanahpedia/contribution-place-profile";
-import {
-	contributionCitation,
-	type ReviewedChange,
-} from "~/lib/tanahpedia/contributions";
+import type { Evidence, ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { toHebrewLetters } from "~/utils/hebrew";
 import type { RenderContributionDismissal } from "./ContributionDiff";
+import {
+	ContributionScriptureLink,
+	ContributionSourceText,
+} from "./ContributionSourceLinks";
 
 const PAGE_SIZE = 40;
 const entryFields = [
@@ -424,14 +425,48 @@ export function ContributionPlaceProfileFields({
 	);
 }
 
+function PlaceDiffProperty({
+	label,
+	children,
+	added = false,
+	needsReplacement,
+	control,
+}: {
+	label: string;
+	children: ReactNode;
+	added?: boolean;
+	needsReplacement?: boolean;
+	control?: ReactNode;
+}) {
+	return (
+		<div>
+			<dt>{label}</dt>
+			<dd>
+				{needsReplacement ? (
+					<span className="contribution-muted">נדרש ערך חלופי</span>
+				) : added ? (
+					<ins className="added">{children}</ins>
+				) : (
+					children
+				)}
+				{control}
+			</dd>
+		</div>
+	);
+}
+
 export function ContributionPlaceProfileDiff({
 	change,
 	changeIndex = 0,
+	evidence,
 	renderDismissal,
+	replacementProperties,
 }: {
 	change: ReviewedChange;
 	changeIndex?: number;
+	evidence?: readonly Evidence[];
 	renderDismissal?: RenderContributionDismissal;
+	replacementProperties?: ReadonlySet<string>;
 }) {
 	const [page, setPage] = useState(0);
 	const before = change.before as unknown as PlaceProfileBase | null;
@@ -447,21 +482,42 @@ export function ContributionPlaceProfileDiff({
 		Math.max(0, Math.ceil(added.length / PAGE_SIZE) - 1),
 	);
 	const start = currentPage * PAGE_SIZE;
-	const point = after.identification;
+	const { entry, identification: point } = after;
 	const storedPoint = before?.identification;
+	const propertyDisplay = (property: string, label: string, added: boolean) => {
+		const needsReplacement = replacementProperties?.has(property);
+		return {
+			label,
+			added,
+			needsReplacement,
+			control:
+				added && !needsReplacement
+					? renderDismissal?.(
+							{ kind: "property", changeIndex, property },
+							`הסרת ${label}`,
+						)
+					: undefined,
+		};
+	};
 	return (
 		<>
-			{after.entry ? (
-				<section className="contribution-diff-note" aria-label="ערך חדש">
-					<h4>ערך חדש ללא גוף</h4>
-					<dl>
+			{entry ? (
+				<section
+					className="contribution-diff-note contribution-place-details"
+					aria-label="ערך חדש"
+				>
+					<h4>ערך מקום חדש</h4>
+					<dl className="contribution-place-properties">
+						<PlaceDiffProperty label="סוג הערך" added>
+							מקום
+						</PlaceDiffProperty>
 						{entryFields.map(([field, label]) => (
-							<div key={field}>
-								<dt>{label}</dt>
-								<dd>
-									<bdi>{after.entry?.[field]}</bdi>
-								</dd>
-							</div>
+							<PlaceDiffProperty
+								key={field}
+								{...propertyDisplay(`entry.${field}`, label, true)}
+							>
+								<bdi>{entry[field]}</bdi>
+							</PlaceDiffProperty>
 						))}
 					</dl>
 				</section>
@@ -513,7 +569,12 @@ export function ContributionPlaceProfileDiff({
 														},
 														`הסרת הקישור ${citation} ${occurrence.text} (${occurrence.segmentStart}-${occurrence.segmentEnd})`,
 													)}
-													{citation}
+													<ContributionScriptureLink
+														perekId={occurrence.perekId}
+														pasukNumber={occurrence.pasukNumber}
+													>
+														{citation}
+													</ContributionScriptureLink>
 												</span>
 											</th>
 											<td className="contribution-verse-context" dir="rtl">
@@ -536,7 +597,7 @@ export function ContributionPlaceProfileDiff({
 			</section>
 			{point && (
 				<section
-					className="contribution-diff-note"
+					className="contribution-diff-note contribution-place-details"
 					aria-label="זיהוי וקואורדינטות"
 				>
 					<h4>{storedPoint ? "זיהוי שכבר קיים" : "זיהוי מוצע"}</h4>
@@ -547,43 +608,57 @@ export function ContributionPlaceProfileDiff({
 							`הסרת הזיהוי והקואורדינטות של ${point.modernName}`,
 							"הסרת הזיהוי והקואורדינטות",
 						)}
-					<dl>
-						<div>
-							<dt>האתר המזוהה</dt>
-							<dd>{point.modernName}</dd>
-						</div>
-						<div>
-							<dt>בסיס הזיהוי</dt>
-							<dd>{basisLabels[point.basis]}</dd>
-						</div>
-						<div>
-							<dt>מקור לזיהוי</dt>
-							<dd>
-								{contributionCitation(point.citation)}
-								{storedPoint &&
-									!storedPoint.citations.includes(point.citation) && (
-										<span className="added"> · מקור להוספה</span>
-									)}
-							</dd>
-						</div>
-						<div>
-							<dt>קואורדינטות</dt>
-							<dd>
-								<bdi>
-									{point.latitude}, {point.longitude}
-								</bdi>
-							</dd>
-						</div>
-						<div>
-							<dt>מקור לקואורדינטות</dt>
-							<dd>
-								{contributionCitation(point.coordinateCitation)}
-								{storedPoint &&
-									!storedPoint.citations.includes(point.coordinateCitation) && (
-										<span className="added"> · מקור להוספה</span>
-									)}
-							</dd>
-						</div>
+					<dl className="contribution-place-properties">
+						<PlaceDiffProperty
+							{...propertyDisplay(
+								"identification.modernName",
+								"האתר המזוהה",
+								!storedPoint,
+							)}
+						>
+							<bdi>{point.modernName}</bdi>
+						</PlaceDiffProperty>
+						<PlaceDiffProperty
+							{...propertyDisplay(
+								"identification.basis",
+								"בסיס הזיהוי",
+								!storedPoint,
+							)}
+						>
+							{basisLabels[point.basis]}
+						</PlaceDiffProperty>
+						<PlaceDiffProperty
+							{...propertyDisplay(
+								"identification.coordinates",
+								"קואורדינטות",
+								!storedPoint,
+							)}
+						>
+							<bdi>
+								{point.latitude}, {point.longitude}
+							</bdi>
+						</PlaceDiffProperty>
+						{(
+							[
+								["citation", "מקור לזיהוי"],
+								["coordinateCitation", "מקור לקואורדינטות"],
+							] as const
+						).map(([field, label]) => {
+							const added = !storedPoint?.citations.includes(point[field]);
+							return (
+								<PlaceDiffProperty
+									key={field}
+									{...propertyDisplay(`identification.${field}`, label, added)}
+								>
+									<ContributionSourceText
+										change={change}
+										citation={point[field]}
+										evidence={evidence}
+									/>
+									{storedPoint && added && <span> · מקור להוספה</span>}
+								</PlaceDiffProperty>
+							);
+						})}
 					</dl>
 				</section>
 			)}

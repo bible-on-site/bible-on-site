@@ -10,7 +10,7 @@ import {
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import {
@@ -28,7 +28,7 @@ import {
 	type ContributionListRequest,
 	type ContributionRevisionSnapshot,
 	type Contributor,
-	contributionCitation,
+	reviewedContributionChanges,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
 import { generateLinkProposals } from "~/server/article-link-proposals";
@@ -63,6 +63,7 @@ import {
 	type RenderContributionDismissal,
 } from "./ContributionDiff";
 import { ContributionIssueScopeSummary } from "./ContributionIssueScope";
+import { ContributionEvidenceList } from "./ContributionSourceLinks";
 
 export interface ContributionSearch {
 	id?: string;
@@ -204,39 +205,6 @@ function date(value: string): string {
 	});
 }
 
-function EvidenceList({ item }: { item: Pick<Contribution, "evidence"> }) {
-	return (
-		<section className="contribution-evidence" aria-label="ראיות ומקורות">
-			<h3>
-				ראיות ומקורות{" "}
-				<span className="contribution-count">{item.evidence.length}</span>
-			</h3>
-			{item.evidence.length === 0 ? (
-				<p className="contribution-muted">
-					טרם נוספו מקורות. יש לצרף ראיות לפני יצירת PR באמצעות LLM.
-				</p>
-			) : (
-				item.evidence.map((source) => (
-					<article key={`${source.citation}:${source.quote}:${source.url}`}>
-						<strong>{contributionCitation(source.citation)}</strong>
-						{source.quote && <blockquote>{source.quote}</blockquote>}
-						{source.note && <p>{source.note}</p>}
-						{source.url && (
-							<a href={source.url} target="_blank" rel="noreferrer">
-								פתיחת המקור{" "}
-								<ArrowUpRight
-									className="inline-block size-3.5 align-[-0.125em]"
-									aria-hidden="true"
-								/>
-							</a>
-						)}
-					</article>
-				))
-			)}
-		</section>
-	);
-}
-
 function RevisionSnapshot({
 	snapshot,
 }: {
@@ -250,10 +218,12 @@ function RevisionSnapshot({
 			<h3>{snapshot.title}</h3>
 			<p className="contribution-description">{snapshot.description}</p>
 			<ContributionIssueScopeSummary scope={snapshot.scope} />
-			<EvidenceList item={snapshot} />
+			<ContributionEvidenceList
+				item={{ ...snapshot, changes: reviewedContributionChanges(snapshot) }}
+			/>
 			<p>רצף הפעולות שנשמר בגרסה זו (API v{snapshot.apiVersion})</p>
 			<pre className="contribution-raw-sequence" dir="ltr">
-				{JSON.stringify(snapshot.changes, null, 2)}
+				{JSON.stringify(snapshot.reviewDraft ?? snapshot.changes, null, 2)}
 			</pre>
 		</details>
 	);
@@ -476,14 +446,14 @@ function LinkedPullRequests({
 }
 
 function ReviewableContributionDiff({
-	changes,
+	item,
 	canDismiss,
 	busy,
 	selection,
 	onSelectionChange,
 	dismiss,
 }: {
-	changes: Contribution["changes"];
+	item: Contribution;
 	canDismiss: boolean;
 	busy: boolean;
 	selection: ContributionDismissal[] | null;
@@ -492,10 +462,19 @@ function ReviewableContributionDiff({
 }) {
 	const selecting = selection !== null;
 	const selected = selection ?? [];
-	const selectionKey = (item: ContributionDismissal) =>
-		item.kind === "place_occurrence"
-			? `${item.changeIndex}:${item.kind}:${item.occurrenceKey}`
-			: `${item.changeIndex}:${item.kind}`;
+	const selectionKey = (item: ContributionDismissal) => JSON.stringify(item);
+	const includes = (
+		parent: ContributionDismissal,
+		child: ContributionDismissal,
+	) =>
+		parent.changeIndex === child.changeIndex &&
+		((parent.kind === "change" && child.kind !== "change") ||
+			(parent.kind === "place_identification" &&
+				child.kind === "property" &&
+				child.property.startsWith("identification.")) ||
+			(parent.kind === "property" &&
+				child.kind === "set_member" &&
+				parent.property === child.property));
 	const selections = new Set(selected.map(selectionKey));
 	const toggle: RenderContributionDismissal = (item, label, visibleLabel) => {
 		const key = selectionKey(item);
@@ -505,23 +484,12 @@ function ReviewableContributionDiff({
 					type="checkbox"
 					aria-label={label}
 					checked={selections.has(key)}
-					disabled={
-						busy ||
-						(item.kind !== "change" &&
-							selections.has(`${item.changeIndex}:change`))
-					}
+					disabled={busy || selected.some((other) => includes(other, item))}
 					onChange={(event) => {
 						const checked = event.currentTarget.checked;
 						onSelectionChange(
 							checked
-								? [
-										...selected.filter(
-											(other) =>
-												item.kind !== "change" ||
-												item.changeIndex !== other.changeIndex,
-										),
-										item,
-									]
+								? [...selected.filter((other) => !includes(item, other)), item]
 								: selected.filter((other) => selectionKey(other) !== key),
 						);
 					}}
@@ -537,7 +505,8 @@ function ReviewableContributionDiff({
 					{selecting ? (
 						<>
 							<p className="contribution-muted">
-								ההסרה מעדכנת את ההצעה לסקירה. אם לא נותרו שינויים, ההצעה תיסגר.
+								אפשר להסיר כל ערך או קישור בנפרד. ערך חובה שהוסר דורש ערך חלופי
+								לפני אישור.
 							</p>
 							<div className="contribution-form-actions">
 								<span aria-live="polite">{selected.length} נבחרו</span>
@@ -574,8 +543,10 @@ function ReviewableContributionDiff({
 				</div>
 			)}
 			<ContributionDiff
-				changes={changes}
-				renderDismissal={canDismiss && selecting ? toggle : undefined}
+				changes={reviewedContributionChanges(item)}
+				evidence={item.evidence}
+				replacements={item.reviewDraft?.replacements}
+				renderDismissal={canDismiss ? toggle : undefined}
 			/>
 		</>
 	);
@@ -624,7 +595,8 @@ function Detail({
 	}, [hash, tab]);
 	const status = reviewStatus(item);
 	const incompatible = migrationBlocked(item);
-	const articlePr = item.changes.some(
+	const visualChanges = reviewedContributionChanges(item);
+	const articlePr = visualChanges.some(
 		(change) => change.kind === "article_links",
 	);
 	const articleMergePending =
@@ -762,7 +734,7 @@ function Detail({
 						onClick={() => onView("changes")}
 					>
 						שינויים{" "}
-						<span className="contribution-count">{item.changes.length}</span>
+						<span className="contribution-count">{visualChanges.length}</span>
 					</button>
 				)}
 			</div>
@@ -776,7 +748,7 @@ function Detail({
 						>
 							{incompatible ? (
 								<SequenceRecovery item={item} refresh={refresh} />
-							) : item.changes.length === 0 ? (
+							) : visualChanges.length === 0 ? (
 								<p className="contribution-card contribution-card-body">
 									השדרוג הסיר פעולות שאינן נדרשות עוד. מיזוג יסגור את ההצעה ללא
 									שינוי בתוכן.
@@ -784,7 +756,7 @@ function Detail({
 							) : (
 								<ReviewableContributionDiff
 									key={`${item.id}:${item.revision}`}
-									changes={item.changes}
+									item={item}
 									canDismiss={canDismiss}
 									busy={busy}
 									selection={dismissalSelection}
@@ -835,7 +807,9 @@ function Detail({
 									{item.kind === "issue" && (
 										<ContributionIssueScopeSummary scope={item.scope} />
 									)}
-									<EvidenceList item={item} />
+									<ContributionEvidenceList
+										item={{ ...item, changes: visualChanges }}
+									/>
 								</div>
 							</article>
 							{item.kind === "issue" && (
@@ -954,11 +928,13 @@ function Detail({
 									? "ההצעה מוזגה בהצלחה"
 									: selectingDismissals
 										? "בחירה להסרה ממתינה בלשונית השינויים"
-										: articleMergePending
-											? "מיזוג קישורי המאמר ממתין להשלמה"
-											: agentMergePending
-												? "ממתין לסיום הטיפול של הסוכן"
-												: REVIEW_LABELS[status]}
+										: item.reviewDraft
+											? "נדרשים ערכים חלופיים"
+											: articleMergePending
+												? "מיזוג קישורי המאמר ממתין להשלמה"
+												: agentMergePending
+													? "ממתין לסיום הטיפול של הסוכן"
+													: REVIEW_LABELS[status]}
 							</h3>
 							<p>
 								{item.state === "merged"
@@ -1006,6 +982,7 @@ function Detail({
 													busy ||
 													articleMergePending ||
 													selectingDismissals ||
+													Boolean(item.reviewDraft) ||
 													status === "approved"
 												}
 												type="button"

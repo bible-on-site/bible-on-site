@@ -324,3 +324,276 @@ describe("reviewer dismissal selection", () => {
 		expect(result.dismissals).toEqual([occurrence()]);
 	});
 });
+
+describe("property and collection dismissal", () => {
+	it("retains a required new place field for replacement while removing an independent occurrence", () => {
+		const original = profile({ entry }, null);
+		const result = applyContributionDismissals(
+			[original],
+			[
+				{ kind: "property", changeIndex: 0, property: "entry.title" },
+				occurrence(),
+			],
+		);
+		expect(result.replacements).toEqual([
+			{ kind: "place_profile", targetId, property: "entry.title" },
+		]);
+		expect(result.changes[0].after?.occurrences).toEqual([repeated]);
+		expect(result.changes[0].after?.entry).toEqual(entry);
+		const shell = applyContributionDismissals(
+			result.changes,
+			[occurrence(placeOccurrenceKey(repeated)), identification],
+			result.replacements,
+		);
+		expect(shell.replacements).toEqual([
+			{ kind: "entry", targetId, property: "title" },
+		]);
+	});
+	it("only offers new point fields or newly attached citations", () => {
+		const existing = profile(
+			{},
+			{
+				...base,
+				identification: { id: targetId, citations: [point.citation] },
+			},
+		);
+		const select = (property: string) => [
+			{ kind: "property", changeIndex: 0, property },
+		];
+		expect(() =>
+			applyContributionDismissals(
+				[existing],
+				select("identification.coordinates"),
+			),
+		).toThrow("Only current");
+		expect(() =>
+			applyContributionDismissals(
+				[existing],
+				select("identification.citation"),
+			),
+		).toThrow("Only current");
+		const held = applyContributionDismissals(
+			[existing],
+			select("identification.coordinateCitation"),
+		);
+		expect(held.replacements[0].property).toBe(
+			"identification.coordinateCitation",
+		);
+		expect(
+			applyContributionDismissals(
+				held.changes,
+				[identification],
+				held.replacements,
+			).replacements,
+		).toEqual([]);
+	});
+	it("restores one updated field to its stored base and keeps the other proposed field", () => {
+		const original: ReviewedChange = {
+			kind: "place",
+			targetId,
+			labels: {},
+			before: {
+				placeId: targetId,
+				modernName: "old",
+				latitude: null,
+				longitude: null,
+				altGroupId: null,
+			},
+			after: {
+				placeId: targetId,
+				modernName: "new",
+				latitude: 33.27,
+				longitude: 35.2,
+				altGroupId: null,
+			},
+		};
+		const result = applyContributionDismissals(
+			[original],
+			[{ kind: "property", changeIndex: 0, property: "modernName" }],
+		);
+		expect(result.replacements).toEqual([]);
+		expect(result.changes[0].after).toEqual({
+			...original.after,
+			modernName: "old",
+		});
+	});
+	it("dismisses one added alias target and independently restores a removed target", () => {
+		const a = { entryId: targetId, label: "ראשון" };
+		const b = { entryId: "00000000-0000-4000-8000-000000000002", label: "שני" };
+		const c = {
+			entryId: "00000000-0000-4000-8000-000000000003",
+			label: "שלישי",
+		};
+		const original: ReviewedChange = {
+			kind: "alias_mapping",
+			targetId,
+			labels: {},
+			before: { name: "שם ישן", targets: [a, b] },
+			after: { name: "כינוי חדש", targets: [b, c] },
+		};
+		const select = (memberKey: string) => ({
+			kind: "set_member",
+			changeIndex: 0,
+			property: "targets",
+			memberKey,
+		});
+		const result = applyContributionDismissals(
+			[original],
+			[select(c.entryId), select(a.entryId)],
+		);
+		expect(result.changes[0].after).toEqual({
+			name: "כינוי חדש",
+			targets: [a, b],
+		});
+		expect(() =>
+			applyContributionDismissals([original], [select(b.entryId)]),
+		).toThrow("no longer differs");
+		expect(() =>
+			applyContributionDismissals(
+				[original],
+				[
+					select(a.entryId),
+					{ kind: "property", changeIndex: 0, property: "targets" },
+				],
+			),
+		).toThrow("overlap");
+	});
+});
+
+it("drops the operation when its single proposed field is reverted", () => {
+	const change: ReviewedChange = {
+		kind: "metadata",
+		targetId,
+		before: { displayName: "old" },
+		after: { displayName: "new" },
+		labels: {},
+	};
+	expect(
+		applyContributionDismissals(
+			[change],
+			[{ kind: "property", changeIndex: 0, property: "displayName" }],
+		).changes,
+	).toEqual([]);
+});
+
+it("rejects overlapping and stale property selections", () => {
+	const change = profile();
+	const field = {
+		kind: "property",
+		changeIndex: 0,
+		property: "identification.modernName",
+	};
+	const held = applyContributionDismissals([change], [field]);
+	for (const selections of [
+		[identification, field],
+		[field, identification],
+		[field, field],
+	]) {
+		expect(() => applyContributionDismissals([change], selections)).toThrow(
+			"overlap",
+		);
+	}
+	expect(() =>
+		applyContributionDismissals(held.changes, [field], held.replacements),
+	).toThrow("Only current");
+	expect(() =>
+		applyContributionDismissals(
+			[change],
+			[
+				{
+					kind: "set_member",
+					changeIndex: 0,
+					property: "occurrences",
+					memberKey: placeOccurrenceKey(first),
+				},
+			],
+		),
+	).toThrow("exact word occurrence");
+	expect(() =>
+		applyContributionDismissals(
+			[change],
+			[{ ...field, property: "__proto__" }],
+		),
+	).toThrow("Invalid dismissed property");
+});
+
+it("narrows an article coverage set through the common review service", () => {
+	const change: ReviewedChange = {
+		kind: "article_links",
+		targetId: "43",
+		labels: {},
+		before: {
+			contentHash: "a".repeat(32),
+			sourceHash: "b".repeat(64),
+			perekId: 51,
+			authorId: 1,
+			coverageVerified: false,
+			coveringSources: [],
+			dedicationAssignments: [],
+			moedIds: [],
+		},
+		after: {
+			commands: [
+				{
+					relationshipKey: "coveringSources",
+					action: "add",
+					target: {
+						pasukCoordinates: [
+							{ perekId: 51, pasuk: 10 },
+							{ perekId: 51, pasuk: 11 },
+						],
+					},
+				},
+			],
+		},
+	};
+	const member = (pasuk: number) => ({
+		kind: "set_member",
+		changeIndex: 0,
+		property: "coveringSources",
+		memberKey: `51:${pasuk}`,
+	});
+	const result = applyContributionDismissals([change], [member(10)]);
+	expect(result.changes[0].after?.commands).toEqual([
+		{
+			relationshipKey: "coveringSources",
+			action: "add",
+			target: { pasukCoordinates: [{ perekId: 51, pasuk: 11 }] },
+		},
+	]);
+	expect(
+		applyContributionDismissals([change], [member(10), member(11)]).changes,
+	).toEqual([]);
+});
+
+it("reverts a coordinate pair together while holding a separate required place reference", () => {
+	const original: ReviewedChange = {
+		kind: "place",
+		targetId,
+		before: null,
+		labels: {},
+		after: {
+			placeId: targetId,
+			modernName: "צור",
+			latitude: 33,
+			longitude: 35,
+			altGroupId: null,
+		},
+	};
+	const result = applyContributionDismissals(
+		[original],
+		["placeId", "latitude", "longitude"].map((property) => ({
+			kind: "property",
+			changeIndex: 0,
+			property,
+		})),
+	);
+	expect(result.changes[0].after).toEqual({
+		...original.after,
+		latitude: null,
+		longitude: null,
+	});
+	expect(result.replacements).toEqual([
+		{ kind: "place", targetId, property: "placeId" },
+	]);
+});

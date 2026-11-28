@@ -684,7 +684,9 @@ export function ContributionComposer({
 	);
 	const [changes, setChanges] = useState<DraftChange[]>(
 		() =>
-			initial?.changes.map(fromReviewed) ?? [
+			(initial?.reviewDraft?.changes ?? initial?.changes)?.map(
+				fromReviewed,
+			) ?? [
 				newChange(
 					linkedIssue?.scope?.kind === "place_profile"
 						? "place_profile"

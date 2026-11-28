@@ -16,7 +16,10 @@ import {
 	type PreviewContributionArticle,
 	type SearchContributionArticles,
 } from "~/components/tanahpedia/ContributionArticleLinks";
-import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
+import {
+	ContributionDiff,
+	type RenderContributionDismissal,
+} from "~/components/tanahpedia/ContributionDiff";
 import type {
 	ArticleLinkCommand,
 	ArticleLinkState,
@@ -25,6 +28,7 @@ import type {
 	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 const base: ArticleLinkState = {
 	contentHash: "a".repeat(32),
@@ -613,7 +617,11 @@ describe("article title search and link discovery", () => {
 function showDiff(
 	commands: ArticleLinkCommand[],
 	withLabels = true,
-	options: { before?: ArticleLinkState; labels?: Record<string, string> } = {},
+	options: {
+		before?: ArticleLinkState;
+		labels?: Record<string, string>;
+		renderDismissal?: RenderContributionDismissal;
+	} = {},
 ) {
 	const change: ReviewedChange = {
 		kind: "article_links",
@@ -622,7 +630,12 @@ function showDiff(
 		after: { commands } as unknown as ChangeState,
 		labels: options.labels ?? (withLabels ? labels : {}),
 	};
-	return render(<ContributionDiff changes={[change]} />);
+	return render(
+		<ContributionDiff
+			changes={[change]}
+			renderDismissal={options.renderDismissal}
+		/>,
+	);
 }
 describe("article-link domain diff", () => {
 	it("shows human-readable link states instead of API commands or internal hashes", () => {
@@ -670,6 +683,89 @@ describe("article-link domain diff", () => {
 		expect(screen.queryByText(base.contentHash)).not.toBeInTheDocument();
 		expect(screen.queryByText("commands")).not.toBeInTheDocument();
 	});
+	it("links exact Pasuk sources and offers dismissal only for changed fields and set members", () => {
+		const choose = vi.fn();
+		showDiff(
+			[
+				{
+					relationshipKey: "primaryPerek",
+					action: "replace",
+					target: { perekId: 2 },
+				},
+				{
+					relationshipKey: "coveringSources",
+					action: "add",
+					target: { pasukCoordinates: [{ perekId: 2, pasuk: 3 }] },
+				},
+				{
+					relationshipKey: "dedicationAssignments",
+					action: "replace",
+					target: { dedicationId: 3, expiresAt: "2030-01-02 03:04:05" },
+				},
+				{
+					relationshipKey: "moadim",
+					action: "remove",
+					target: { moedIds: [4] },
+				},
+			],
+			true,
+			{
+				renderDismissal: (dismissal, label) => (
+					<button type="button" onClick={() => choose(dismissal)}>
+						{label}
+					</button>
+				),
+			},
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "הסרת שינוי - פרק ראשי" }),
+		);
+		expect(choose).toHaveBeenLastCalledWith({
+			kind: "property",
+			changeIndex: 0,
+			property: "perekId",
+		});
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "הסרת שינוי בכיסוי פסוקים - בראשית ב ג",
+			}),
+		);
+		expect(choose).toHaveBeenLastCalledWith({
+			kind: "set_member",
+			changeIndex: 0,
+			property: "coveringSources",
+			memberKey: "2:3",
+		});
+		expect(
+			screen.queryByRole("button", {
+				name: "הסרת שינוי בכיסוי פסוקים - בראשית א א",
+			}),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: /הסרת שינוי בהקדשות/ }));
+		expect(choose).toHaveBeenLastCalledWith({
+			kind: "set_member",
+			changeIndex: 0,
+			property: "dedicationAssignments",
+			memberKey: "3",
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "הסרת שינוי במועדים - פסח (#4)" }),
+		);
+		expect(choose).toHaveBeenLastCalledWith({
+			kind: "set_member",
+			changeIndex: 0,
+			property: "moedIds",
+			memberKey: "4",
+		});
+		expect(screen.getByRole("link", { name: "בראשית ב" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/2`,
+		);
+		expect(screen.getByRole("link", { name: "בראשית ב ג" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/2#pasuk-3`,
+		);
+	});
 	it("omits an unchanged primary chapter from a verse coverage update", () => {
 		showDiff([
 			{
@@ -691,6 +787,26 @@ describe("article-link domain diff", () => {
 		expect(screen.getByRole("row", { name: /כיסוי פסוקים/ })).toHaveTextContent(
 			"בראשית ב ג",
 		);
+	});
+	it("shows retained verification without presenting it as a new Pasuk link", () => {
+		showDiff(
+			[
+				{
+					relationshipKey: "coveringSources",
+					action: "add",
+					target: { pasukCoordinates: [], coverageVerified: true },
+				},
+			],
+			true,
+			{ before: { ...base, coverageVerified: false } },
+		);
+		expect(screen.getByText("עדכון אימות הכיסוי")).toBeInTheDocument();
+		expect(screen.getByRole("row", { name: /אימות הכיסוי/ })).toHaveTextContent(
+			"מאומת",
+		);
+		expect(
+			screen.queryByRole("row", { name: /כיסוי פסוקים/ }),
+		).not.toBeInTheDocument();
 	});
 	it("omits the proposed operations list when the chapter is the only operation and already matches", () => {
 		showDiff([
