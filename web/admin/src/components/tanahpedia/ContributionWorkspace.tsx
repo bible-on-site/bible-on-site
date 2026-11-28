@@ -236,6 +236,81 @@ function RevisionSnapshot({
 	);
 }
 
+function failedMigration(item: Contribution) {
+	return item.apiMigration?.status === "failed" ? item.apiMigration : undefined;
+}
+
+function requiresApiReload(item: Contribution) {
+	const version = failedMigration(item)?.to ?? contributionApiVersion(item);
+	return item.state === "open" && version > CONTRIBUTION_API_VERSION;
+}
+
+function blockedSequenceLabel(item: Contribution) {
+	const failure = failedMigration(item);
+	if (failure)
+		return failure.from === failure.to
+			? "בדיקת רצף הפעולות נכשלה"
+			: CONTRIBUTION_UI.migrationFailed;
+	if (requiresApiReload(item)) return "נדרש רענון הדף";
+	return item.state === "open"
+		? "רצף הפעולות ממתין לשדרוג"
+		: "רצף הפעולות נשמר בגרסת API שונה";
+}
+
+function BlockedSequenceNotice({
+	item,
+	canEditVisually,
+}: {
+	item: ContributionDetail;
+	canEditVisually: boolean;
+}) {
+	const failure = failedMigration(item);
+	const needsReload = requiresApiReload(item);
+	const reason = failure?.error?.trim();
+	return (
+		<section className="contribution-migration-notice" role="status">
+			<strong lang={failure && failure.from !== failure.to ? "en" : undefined}>
+				{blockedSequenceLabel(item)}
+			</strong>
+			{needsReload && !failure ? (
+				<p>
+					הדף נטען עם גרסת API <bdi>v{CONTRIBUTION_API_VERSION}</bdi>. ההצעה כבר
+					משתמשת בגרסה <bdi>v{contributionApiVersion(item)}</bdi>.
+				</p>
+			) : (
+				<>
+					<p dir="ltr">
+						API v{failure?.from ?? contributionApiVersion(item)}
+						{failure && failure.from !== failure.to && <> → v{failure.to}</>}
+					</p>
+					{failure && (
+						<p dir={reason ? "ltr" : undefined}>
+							{reason || "לא נשמר פירוט על הכשל."}
+						</p>
+					)}
+					<p>
+						{canEditVisually
+							? "אפשר לתקן את ההצעה בעורך החזותי ולשמור אותה לסקירה מחדש."
+							: item.state === "open"
+								? "התצוגה החזותית והמיזוג זמינים לאחר שחזור הרצף."
+								: "אפשר לעיין ברצף השמור בלשונית השינויים."}{" "}
+						האישורים הקיימים נשמרו.
+					</p>
+				</>
+			)}
+			{needsReload && (
+				<button
+					type="button"
+					className="contribution-button"
+					onClick={() => window.location.reload()}
+				>
+					רענון הדף
+				</button>
+			)}
+		</section>
+	);
+}
+
 function SequenceRecovery({
 	item,
 	refresh,
@@ -245,6 +320,10 @@ function SequenceRecovery({
 }) {
 	const [editing, setEditing] = useState(false);
 	const [baseVersion, setBaseVersion] = useState(item.version);
+	const canRepair =
+		item.state === "open" &&
+		!item.reviewDraft &&
+		failedMigration(item)?.to === CONTRIBUTION_API_VERSION;
 	const [sequence, setSequence] = useState(() =>
 		JSON.stringify(item.changes, null, 2),
 	);
@@ -268,7 +347,7 @@ function SequenceRecovery({
 					<pre className="contribution-raw-sequence" dir="ltr">
 						{JSON.stringify(item.changes, null, 2)}
 					</pre>
-					{item.state === "open" && (
+					{canRepair && (
 						<button
 							type="button"
 							className="contribution-button"
@@ -438,7 +517,7 @@ function LinkedPullRequests({
 						</Link>
 						<div className="contribution-row-meta">
 							{migrationBlocked(pr)
-								? CONTRIBUTION_UI.migrationFailed
+								? blockedSequenceLabel(pr)
 								: pr.state === "merged"
 									? "מוזג"
 									: pr.state === "closed"
@@ -603,7 +682,16 @@ function Detail({
 	}, [hash, tab]);
 	const status = reviewStatus(item);
 	const incompatible = migrationBlocked(item);
-	const visualChanges = reviewedContributionChanges(item);
+	const failure = failedMigration(item);
+	const needsReload = incompatible && requiresApiReload(item);
+	const canEditVisually =
+		incompatible &&
+		Boolean(item.canEditMigrationSequence) &&
+		failure?.from === CONTRIBUTION_API_VERSION &&
+		failure.to === CONTRIBUTION_API_VERSION;
+	const storedChanges = reviewedContributionChanges(item);
+	const visualChanges = incompatible ? [] : storedChanges;
+	const changeCount = Array.isArray(storedChanges) ? storedChanges.length : 0;
 	const articlePr = visualChanges.some(
 		(change) => change.kind === "article_links",
 	);
@@ -673,8 +761,8 @@ function Detail({
 						)}
 						<span>גרסה {item.revision}</span>
 						{incompatible && (
-							<span className="contribution-muted" lang="en">
-								{CONTRIBUTION_UI.migrationFailed}
+							<span className="contribution-muted">
+								{blockedSequenceLabel(item)}
 							</span>
 						)}
 					</div>
@@ -684,27 +772,18 @@ function Detail({
 						className="contribution-button"
 						type="button"
 						onClick={edit}
-						disabled={busy || incompatible}
+						disabled={busy || (incompatible && !canEditVisually)}
 					>
-						{articleMergePending ? "עריכה וסקירה מחדש" : "עריכה"}
+						{canEditVisually
+							? "תיקון בעורך חזותי"
+							: articleMergePending
+								? "עריכה וסקירה מחדש"
+								: "עריכה"}
 					</button>
 				)}
 			</div>
 			{incompatible && (
-				<section className="contribution-migration-notice" role="status">
-					<strong lang="en">{CONTRIBUTION_UI.migrationFailed}</strong>
-					<p>
-						ההצעה נשארת פתוחה. התצוגה החזותית והמיזוג אינם זמינים עד לשחזור
-						הרצף. האישורים נשמרו.
-					</p>
-					<p dir="ltr">
-						API v{contributionApiVersion(item)} → v
-						{item.apiMigration?.to ?? CONTRIBUTION_API_VERSION}
-					</p>
-					{item.apiMigration?.error && (
-						<p dir="ltr">{item.apiMigration.error}</p>
-					)}
-				</section>
+				<BlockedSequenceNotice item={item} canEditVisually={canEditVisually} />
 			)}
 			{item.domainConflict && (
 				<section className="contribution-error" role="alert">
@@ -741,8 +820,7 @@ function Detail({
 						type="button"
 						onClick={() => onView("changes")}
 					>
-						שינויים{" "}
-						<span className="contribution-count">{visualChanges.length}</span>
+						שינויים <span className="contribution-count">{changeCount}</span>
 					</button>
 				)}
 			</div>
@@ -755,7 +833,9 @@ function Detail({
 							aria-labelledby="changes-tab"
 						>
 							{incompatible ? (
-								<SequenceRecovery item={item} refresh={refresh} />
+								!needsReload && (
+									<SequenceRecovery item={item} refresh={refresh} />
+								)
 							) : visualChanges.length === 0 ? (
 								<p className="contribution-card contribution-card-body">
 									השדרוג הסיר פעולות שאינן נדרשות עוד. מיזוג יסגור את ההצעה ללא
@@ -816,7 +896,7 @@ function Detail({
 										<ContributionIssueScopeSummary scope={item.scope} />
 									)}
 									<ContributionEvidenceList
-										item={{ ...item, changes: visualChanges }}
+										item={{ ...item, changes: storedChanges }}
 									/>
 								</div>
 							</article>
@@ -994,6 +1074,7 @@ function Detail({
 													busy ||
 													articleMergePending ||
 													selectingDismissals ||
+													incompatible ||
 													Boolean(item.reviewDraft) ||
 													status === "approved"
 												}
@@ -1029,12 +1110,13 @@ function Detail({
 					)}
 					{Boolean(item.apiMigrationHistory?.length) && (
 						<details className="contribution-card contribution-card-body">
-							<summary>היסטוריית שדרוגי API</summary>
+							<summary>היסטוריית בדיקות ושדרוגי API</summary>
 							{item.apiMigrationHistory?.map((migration) => (
 								<article key={migration.id}>
 									<p dir="ltr">
-										v{migration.from} → v{migration.to} · {migration.status} ·{" "}
-										{date(migration.at)}
+										v{migration.from}
+										{migration.from !== migration.to && <> → v{migration.to}</>}{" "}
+										· {migration.status} · {date(migration.at)}
 									</p>
 									{migration.error && <p dir="ltr">{migration.error}</p>}
 									<pre className="contribution-raw-sequence" dir="ltr">
@@ -1600,7 +1682,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 												{date(row.createdAt)}
 											</time>
 											{migrationBlocked(row) ? (
-												<span lang="en">{CONTRIBUTION_UI.migrationFailed}</span>
+												<span>{blockedSequenceLabel(row)}</span>
 											) : (
 												[
 													...new Set(row.changes.map((change) => change.kind)),

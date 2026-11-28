@@ -13,9 +13,11 @@ import {
 	type ChangeInput,
 	CONTRIBUTION_UI,
 	type Contribution,
+	type ContributionDetail,
 	type Evidence,
 	FIELD_LABELS,
 	type IssueScope,
+	validateChange,
 	validateChanges,
 	validateIssueScope,
 } from "~/lib/tanahpedia/contributions";
@@ -254,6 +256,30 @@ function newChange(kind: ChangeInput["kind"] = "parent_child"): DraftChange {
 		deleting: false,
 		fields: { ...DEFAULTS[kind] },
 		...(kind === "place_profile" ? { placeProfile: placeProfileDraft() } : {}),
+	};
+}
+
+function prepareVisualRepair(change: Contribution["changes"][number]) {
+	const input = validateChange({
+		kind: change.kind,
+		targetId: change.targetId,
+		after: change.after,
+	});
+	const labels =
+		change.labels &&
+		typeof change.labels === "object" &&
+		!Array.isArray(change.labels)
+			? Object.fromEntries(
+					Object.entries(change.labels).filter(
+						([, value]) => typeof value === "string",
+					),
+				)
+			: {};
+	return {
+		...change,
+		before: null,
+		after: input.after as unknown as ChangeState,
+		labels,
 	};
 }
 
@@ -662,7 +688,7 @@ export function ContributionComposer({
 	openPr,
 }: {
 	kind: "issue" | "pr";
-	initial?: Contribution;
+	initial?: ContributionDetail;
 	linkedIssue?: Contribution;
 	catalogue: ContributionCatalogue;
 	busy: boolean;
@@ -693,8 +719,12 @@ export function ContributionComposer({
 	);
 	const [changes, setChanges] = useState<DraftChange[]>(
 		() =>
-			(initial?.reviewDraft?.changes ?? initial?.changes)?.map(
-				fromReviewed,
+			(initial?.reviewDraft?.changes ?? initial?.changes)?.map((change) =>
+				fromReviewed(
+					initial?.canEditMigrationSequence
+						? prepareVisualRepair(change)
+						: change,
+				),
 			) ?? [
 				newChange(
 					linkedIssue?.scope?.kind === "place_profile"

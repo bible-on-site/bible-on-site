@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	CONTRIBUTION_API_VERSION,
 	validateApiSequence,
@@ -336,6 +337,72 @@ describe("contribution RPC boundary", () => {
 			log.mockRestore();
 		}
 	});
+	it("exposes visual repair when a failed current-version place has valid proposal inputs", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const version = CONTRIBUTION_API_VERSION;
+		const change = {
+			kind: "place_profile",
+			targetId: data,
+			before: { invalid: true },
+			after: {
+				entry: { title: "מצרים", uniqueName: "מצרים", displayName: "מצרים" },
+				occurrences: [
+					{
+						perekId: 51,
+						pasukNumber: 11,
+						segmentStart: 12,
+						segmentEnd: 12,
+						text: "מִצְרַיִם",
+					},
+				],
+				identification: null,
+			},
+			labels: {},
+		};
+		const receipt = {
+			from: version,
+			to: version,
+			status: "failed",
+			error: "A new place entry must have a null base",
+			sequence: canonicalJson([change]),
+		};
+		const stored = {
+			kind: "pr",
+			state: "open",
+			apiVersion: version,
+			apiMigration: receipt,
+			evidence: [],
+			events: [],
+			changes: [change],
+		};
+		expect(() => validateApiSequence(stored.changes)).toThrow(receipt.error);
+		mocks.read.mockResolvedValue(stored);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			canEditMigrationSequence: true,
+		});
+		expect(stored).not.toHaveProperty("canEditMigrationSequence");
+		expect(mocks.contexts).not.toHaveBeenCalled();
+
+		for (const unrecoverable of [
+			{ ...stored, changes: [{ ...change, kind: "unknown_operation" }] },
+			{ ...stored, state: "closed" },
+			{ ...stored, changes: [null] },
+			{ ...stored, changes: [{ ...change, targetId: "" }] },
+			{ ...stored, changes: [{ ...change, targetId: ` ${data}` }] },
+			{ ...stored, reviewDraft: { replacements: [], changes: [change] } },
+			{
+				...stored,
+				apiVersion: version - 1,
+				apiMigration: { ...receipt, from: version - 1 },
+			},
+			{ ...stored, apiMigration: { ...receipt, status: "succeeded" } },
+		]) {
+			mocks.read.mockResolvedValue(unrecoverable);
+			await expect(getContribution({ data })).resolves.toEqual(unrecoverable);
+		}
+	});
+
 	it("adds canonical Pasuk context to current place PR details without changing the stored diff", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const occurrence = {

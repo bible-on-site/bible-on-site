@@ -86,7 +86,7 @@ function linkedScriptureCitation(
 ): string | undefined {
 	const destinations = new Set<string>();
 	for (const change of changes) {
-		if (change.kind !== "place_profile") continue;
+		if (change?.kind !== "place_profile" || !change.labels) continue;
 		for (const [key, label] of Object.entries(change.labels)) {
 			if (label !== citation) continue;
 			const match = /^(\d+):(\d+):\d+:\d+$/.exec(key);
@@ -146,6 +146,13 @@ export function ContributionEvidenceList({
 		"evidence" | "changes" | "revisionHistory" | "articlePerekIds"
 	>;
 }) {
+	const changes = [
+		...(Array.isArray(item.changes) ? item.changes : []),
+		...(item.revisionHistory ?? []).flatMap((snapshot) => {
+			const sequence = snapshot.reviewDraft?.changes ?? snapshot.changes;
+			return Array.isArray(sequence) ? sequence : [];
+		}),
+	];
 	return (
 		<section className="contribution-evidence" aria-label="ראיות ומקורות">
 			<h3>
@@ -162,12 +169,7 @@ export function ContributionEvidenceList({
 					const href =
 						sourceUrl(source.url) ??
 						articleSourceHref(source, item.articlePerekIds) ??
-						linkedScriptureCitation(label, [
-							...item.changes,
-							...(item.revisionHistory ?? []).flatMap(
-								(snapshot) => snapshot.reviewDraft?.changes ?? snapshot.changes,
-							),
-						]);
+						linkedScriptureCitation(label, changes);
 					return (
 						<article
 							key={[source.citation, source.quote, source.url].join(":")}
