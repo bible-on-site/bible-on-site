@@ -26,6 +26,10 @@ vi.mock("~/server/db", () => ({
 
 vi.mock("~/server/s3", () => ({
 	getAuthorImageUrl: (id: number) => `https://img.example.com/${id}.jpg`,
+	resolveAuthorPortraitUrl: (id: number) =>
+		Promise.resolve(`https://img.example.com/${id}.jpg`),
+	resolveAuthorPortraitUrls: (ids: number[]) =>
+		Promise.resolve(ids.map((id) => `https://img.example.com/${id}.jpg`)),
 }));
 
 import {

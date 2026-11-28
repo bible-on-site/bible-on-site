@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { execute, query, queryOne } from "./db";
-import { getAuthorImageUrl } from "./s3";
+import { resolveAuthorPortraitUrl, resolveAuthorPortraitUrls } from "./s3";
 import { authorChange, revalidateWebsite } from "./website-revalidate";
 
-// imageUrl is computed at runtime from the author ID (S3 key: authors/high-res/{id}.jpg).
-// There is NO image_url column in tanah_author — do not add one.
+// imageUrl is resolved at runtime from the author ID — the active portrait
+// selection mirrors the public website (released transparent PNG, versioned
+// replacement JPEG, or the legacy fallback). There is NO image_url column in
+// tanah_author — do not add one.
 export interface Author {
 	id: number;
 	name: string;
@@ -23,13 +25,17 @@ interface AuthorRow {
 	details: string;
 }
 
-function toAuthor(row: AuthorRow): Author {
+function toAuthor(row: AuthorRow, imageUrl: string): Author {
 	return {
 		id: row.id,
 		name: row.name,
 		details: row.details,
-		imageUrl: getAuthorImageUrl(row.id),
+		imageUrl,
 	};
+}
+
+async function toResolvedAuthor(row: AuthorRow): Promise<Author> {
+	return toAuthor(row, await resolveAuthorPortraitUrl(row.id));
 }
 
 // Get all authors
@@ -38,7 +44,10 @@ export const getAuthors = createServerFn({ method: "GET" }).handler(
 		const rows = await query<AuthorRow>(
 			"SELECT id, name, details FROM tanah_author ORDER BY name",
 		);
-		return rows.map(toAuthor);
+		const imageUrls = await resolveAuthorPortraitUrls(
+			rows.map((row) => row.id),
+		);
+		return rows.map((row, index) => toAuthor(row, imageUrls[index]));
 	},
 );
 
@@ -55,7 +64,7 @@ export const getAuthor = createServerFn({ method: "GET" })
 			throw new Error("Author not found");
 		}
 
-		return toAuthor(row);
+		return toResolvedAuthor(row);
 	});
 
 // Create author
@@ -80,7 +89,7 @@ export const createAuthor = createServerFn({ method: "POST" })
 			throw new Error("Failed to retrieve created author");
 		}
 
-		const author = toAuthor(row);
+		const author = await toResolvedAuthor(row);
 		// Post-commit: expire the website's author/article caches so the new
 		// author becomes public without a redeploy (see server/website-revalidate.ts).
 		await revalidateWebsite([
@@ -117,7 +126,7 @@ export const updateAuthor = createServerFn({ method: "POST" })
 			throw new Error("Failed to retrieve updated author");
 		}
 
-		const author = toAuthor(row);
+		const author = await toResolvedAuthor(row);
 		await revalidateWebsite([
 			authorChange({
 				id: author.id,
