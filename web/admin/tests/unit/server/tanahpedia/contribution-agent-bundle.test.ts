@@ -18,7 +18,7 @@ describe("versioned contribution agent declarations", () => {
 		expect(buildContributionAgentBundle()).toEqual({ ...bundle, hash });
 		expect(bundle.apiVersion).toBe(CONTRIBUTION_API_VERSION);
 		expect(bundle.protocolVersion).toBe(2);
-		expect(bundle.version).toBe("tanahpedia-agents-v15");
+		expect(bundle.version).toBe("tanahpedia-agents-v16");
 	});
 	it("closes search and record vocabulary without discarding the other parameter constraints", () => {
 		const original = buildContributionAgentBundle();
@@ -93,6 +93,19 @@ describe("versioned contribution agent declarations", () => {
 			},
 		});
 		expect(bundle.system).toContain("returned integer perekId/pasuk/pasukTo");
+	});
+	it("distinguishes geographic uses of a name from its uses for a people", () => {
+		const system = contributionAgentSystem(buildContributionAgentBundle());
+		expect(system).toContain("classify each matched span in the full verse");
+		expect(system).toContain(
+			"only when it refers to the same named geographic place",
+		);
+		expect(system).toContain("Exclude uses that refer to a people (עם), tribe");
+		expect(system).toContain("שמות יב מא, מצרים in מארץ מצרים names the land");
+		expect(system).toContain(
+			"שמות יד ל, מצרים in את מצרים מת refers to the Egyptians",
+		);
+		expect(system).toContain("Skip unresolved uses and explain them in the PR");
 	});
 	it("guides occurrence searches to the exact Sefer or Additional returned by the Perek reader", () => {
 		const { tools } = buildContributionAgentBundle();

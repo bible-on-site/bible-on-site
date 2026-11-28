@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	CONTRIBUTION_API_VERSION,
+	validateApiSequence,
+} from "~/lib/tanahpedia/contribution-api";
 
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
 	list: vi.fn(),
 	read: vi.fn(),
+	contexts: vi.fn(),
 	catalogue: vi.fn(),
 	create: vi.fn(),
 	edit: vi.fn(),
@@ -54,6 +59,12 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 vi.mock("~/server/tanahpedia/contribution-migrations.server", () => ({
 	readCurrentContribution: mocks.read,
 }));
+vi.mock(
+	"~/server/tanahpedia/contribution-scripture-occurrences.server",
+	() => ({
+		readScriptureOccurrenceContexts: mocks.contexts,
+	}),
+);
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	contributionCatalogue: mocks.catalogue,
 }));
@@ -135,6 +146,7 @@ describe("contribution RPC boundary", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.identity.mockResolvedValue({ id: "verified" });
+		mocks.read.mockResolvedValue({ kind: "issue" });
 		mocks.updateAgent.mockResolvedValue({ id: "agent", version: 2 });
 		mocks.reconcileAgents.mockResolvedValue({ queued: 1 });
 	});
@@ -200,6 +212,95 @@ describe("contribution RPC boundary", () => {
 		);
 		expect(mocks.catalogue).toHaveBeenCalled();
 		expect(mocks.status).toHaveBeenCalled();
+		expect(mocks.contexts).not.toHaveBeenCalled();
+	});
+	it("adds canonical verse context to current place PR details without changing the stored diff", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const occurrence = {
+			perekId: 51,
+			pasukNumber: 11,
+			segmentStart: 12,
+			segmentEnd: 12,
+			text: "פִּתֹ֖ם",
+		};
+		const entry = { title: "פתם", uniqueName: "פתם", displayName: "פתם" };
+		const change = {
+			kind: "place_profile",
+			targetId: data,
+			before: null,
+			after: { entry, occurrences: [occurrence], identification: null },
+			labels: { "51:11:12:12": "שמות א יא" },
+		};
+		const stored = {
+			kind: "pr",
+			apiVersion: CONTRIBUTION_API_VERSION,
+			changes: validateApiSequence([change]),
+		};
+		const occurrenceContexts = {
+			"51:11:12:12": { before: "אֶת־", after: " וְאֶת־רַעַמְסֵֽס׃" },
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.contexts.mockResolvedValue(occurrenceContexts);
+		await expect(getContribution({ data })).resolves.toStrictEqual({
+			...stored,
+			changes: [{ ...change, occurrenceContexts }],
+		});
+		expect(mocks.contexts).toHaveBeenCalledWith([occurrence]);
+		expect(stored.changes[0]).not.toHaveProperty("occurrenceContexts");
+
+		const legacy = { ...stored, apiVersion: CONTRIBUTION_API_VERSION - 1 };
+		mocks.read.mockResolvedValue(legacy);
+		await expect(getContribution({ data })).resolves.toBe(legacy);
+
+		const empty = { ...stored, changes: [] };
+		mocks.read.mockResolvedValue(empty);
+		await expect(getContribution({ data })).resolves.toBe(empty);
+		const ordinary = {
+			...stored,
+			changes: validateApiSequence([
+				{ ...change, kind: "entry", after: { ...entry, entityType: "PLACE" } },
+			]),
+		};
+		mocks.read.mockResolvedValue(ordinary);
+		await expect(getContribution({ data })).resolves.toBe(ordinary);
+
+		const coordinatesOnly = {
+			...stored,
+			changes: validateApiSequence([
+				{
+					...change,
+					after: {
+						entry,
+						occurrences: [],
+						identification: {
+							modernName: "טאניס",
+							latitude: 30.975,
+							longitude: 31.88337,
+							basis: "consensus",
+							citation: "אטלס",
+							coordinateCitation: "אטלס",
+						},
+					},
+				},
+			]),
+		};
+		mocks.read.mockResolvedValue(coordinatesOnly);
+		await expect(getContribution({ data })).resolves.toBe(coordinatesOnly);
+		expect(mocks.contexts).toHaveBeenCalledOnce();
+
+		const error = new Error("Corpus unavailable");
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			mocks.read.mockResolvedValue(stored);
+			mocks.contexts.mockRejectedValue(error);
+			await expect(getContribution({ data })).resolves.toBe(stored);
+			expect(log).toHaveBeenCalledWith(
+				"Could not read canonical verse context",
+				error,
+			);
+		} finally {
+			log.mockRestore();
+		}
 	});
 	it.each([
 		[createContributionItem, "create"],

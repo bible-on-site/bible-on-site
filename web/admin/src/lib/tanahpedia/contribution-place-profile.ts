@@ -11,6 +11,12 @@ export interface PlaceWordOccurrence {
 	text: string;
 }
 
+/** The canonical verse on either side of the exact word span, with spacing. */
+export interface PlaceOccurrenceContext {
+	before: string;
+	after: string;
+}
+
 export interface ScriptureOccurrencePage {
 	spellings: string[];
 	book?: string;

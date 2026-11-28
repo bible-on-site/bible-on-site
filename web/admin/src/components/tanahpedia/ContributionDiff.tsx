@@ -1,4 +1,6 @@
 import { ArrowDown, ArrowLeftRight, ArrowUpRight } from "lucide-react";
+import type { ReactNode } from "react";
+import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
@@ -264,7 +266,19 @@ function SourceFact({
 	);
 }
 
-export function ContributionDiff({ changes }: { changes: ReviewedChange[] }) {
+export type RenderContributionDismissal = (
+	dismissal: ContributionDismissal,
+	label: string,
+	visibleLabel?: string,
+) => ReactNode;
+
+export function ContributionDiff({
+	changes,
+	renderDismissal,
+}: {
+	changes: ReviewedChange[];
+	renderDismissal?: RenderContributionDismissal;
+}) {
 	return (
 		<div className="contribution-diffs">
 			{changes.map((change, index) => (
@@ -283,6 +297,11 @@ export function ContributionDiff({ changes }: { changes: ReviewedChange[] }) {
 									? "מחיקה"
 									: "עדכון"}
 						</span>
+						{renderDismissal?.(
+							{ kind: "change", changeIndex: index },
+							`הסרת שינוי ${index + 1} - ${CHANGE_LABELS[change.kind]}`,
+							"כל השינוי",
+						)}
 					</header>
 					{["parent_child", "union"].includes(change.kind) && (
 						<div className="contribution-relationship-comparison">
@@ -318,7 +337,11 @@ export function ContributionDiff({ changes }: { changes: ReviewedChange[] }) {
 					{change.kind === "article_links" ? (
 						<ContributionArticleLinkDiff change={change} />
 					) : change.kind === "place_profile" ? (
-						<ContributionPlaceProfileDiff change={change} />
+						<ContributionPlaceProfileDiff
+							change={change}
+							changeIndex={index}
+							renderDismissal={renderDismissal}
+						/>
 					) : (
 						<div className="contribution-diff-table-wrap">
 							<table>

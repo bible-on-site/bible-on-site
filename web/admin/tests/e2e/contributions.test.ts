@@ -11,12 +11,17 @@ import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_UNION_TYPES,
 } from "../../src/server/tanahpedia/family-api-spec";
+import { contributionReviewerDatabase } from "../util/contribution-reviewer-fixture";
 import { expect, test } from "../util/test-fixture";
 
 async function capture(page: Page, info: TestInfo, name: string) {
 	const path = info.outputPath(`${name}.png`);
 	await page.evaluate(() => window.scrollTo(0, 0));
-	await page.screenshot({ path, fullPage: true });
+	await page.screenshot({
+		path,
+		fullPage: true,
+		style: ".TanStackRouterDevtools { display: none !important; }",
+	});
 	await info.attach(name, { path, contentType: "image/png" });
 }
 
@@ -199,6 +204,134 @@ test.describe("Issues and typed pull requests", () => {
 			page.getByRole("button", { name: "מיזוג PR", exact: true }),
 		).toBeDisabled();
 		await capture(page, testInfo, "cross-category-domain-diff");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
+		page,
+	}, testInfo) => {
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		const reviewerDatabase = reviewer ? contributionReviewerDatabase() : null;
+		const title = `רעמסס - בדיקת הקשר ${randomUUID().slice(0, 8)}`;
+		await page.goto("/?tab=prs&id=new");
+		await page.getByLabel("כותרת", { exact: true }).fill(title);
+		await page
+			.getByLabel("תיאור", { exact: true })
+			.fill("ערך בדיקה עם קישורי מילים בשני פסוקים.");
+		await page
+			.getByRole("button", { name: "+ הוספת מקור", exact: true })
+			.click();
+		await page.getByLabel("הפניה למקור", { exact: true }).fill("שמות א יא");
+		await page
+			.getByRole("combobox", { name: "סוג שינוי", exact: true })
+			.selectOption("place_profile");
+		await page.getByLabel("כותרת הערך", { exact: true }).fill("רעמסס");
+		await page
+			.getByLabel("כתובת הערך", { exact: true })
+			.fill(`test-rameses-${randomUUID()}`);
+		await page.getByLabel("שם המקום", { exact: true }).fill("רעמסס");
+		for (const [chapter, verse, index, word] of [
+			["51", "11", "14", "רַעַמְסֵֽס׃"],
+			["62", "37", "3", "מֵרַעְמְסֵ֖ס"],
+		]) {
+			await page
+				.getByRole("button", { name: "+ הוספת מופע", exact: true })
+				.click();
+			const span = page
+				.getByRole("group", { name: /^מופעים במקרא/ })
+				.locator("details")
+				.last();
+			for (const [label, value] of [
+				["מזהה פרק", chapter],
+				["מספר פסוק", verse],
+				["קטע ראשון", index],
+				["קטע אחרון", index],
+				["מילה או צירוף מהמקרא", word],
+			]) {
+				await span.getByLabel(label, { exact: true }).fill(value);
+			}
+		}
+		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+		if (reviewerDatabase) {
+			const id = new URL(page.url()).searchParams.get("id");
+			if (!id) throw new Error("Created PR ID missing");
+			const agent = JSON.stringify({
+				id: "e2e-place-agent",
+				name: "Local LLM",
+				kind: "local_llm",
+				isDoradsoft: false,
+			});
+			reviewerDatabase.searchParams.delete("ssl-mode");
+			const connection = await mysql.createConnection(
+				reviewerDatabase.toString(),
+			);
+			try {
+				// Treat the fixture as a proposal from an agent so reviewer approval is required.
+				const [result] = await connection.execute<mysql.ResultSetHeader>(
+					"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.author',CAST(? AS JSON),'$.revisionAuthor',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
+					[agent, agent, id, title],
+				);
+				expect(result.affectedRows).toBe(1);
+			} finally {
+				await connection.end();
+			}
+			await page.reload();
+		}
+		await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
+		const first = page.getByRole("row", { name: /שמות א יא/ });
+		const second = page.getByRole("row", { name: /שמות יב לז/ });
+		const secondContext = "בְנֵֽי־יִשְׂרָאֵ֛ל מֵרַעְמְסֵ֖ס סֻכֹּ֑תָה";
+		await expect(first).toContainText("לְפַרְעֹ֔ה אֶת־פִּתֹ֖ם וְאֶת־רַעַמְסֵֽס׃");
+		await expect(first.locator("mark")).toHaveText("רַעַמְסֵֽס׃");
+		await expect(second).toContainText(secondContext);
+		await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+		await capture(page, testInfo, "place-word-in-context");
+		await page.setViewportSize({ width: 390, height: 844 });
+		await capture(page, testInfo, "place-word-in-context-mobile");
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+		).toBe(true);
+		const choose = page.getByRole("button", {
+			name: "בחירת שינויים להסרה",
+			exact: true,
+		});
+		const merge = page.getByRole("button", { name: "מיזוג PR", exact: true });
+		if (reviewer) {
+			const approve = page.getByRole("button", {
+				name: "אישור השינויים",
+				exact: true,
+			});
+			await expect(approve).toBeEnabled();
+			await choose.click();
+			await expect(approve).toBeDisabled();
+			await page
+				.getByRole("button", { name: "ביטול הבחירה", exact: true })
+				.click();
+			await expect(approve).toBeEnabled();
+			await approve.click();
+			await expect(merge).toBeEnabled();
+			await choose.click();
+			await expect(merge).toBeDisabled();
+			await first.getByRole("checkbox").check();
+			await expect(second.getByRole("checkbox")).not.toBeChecked();
+			await capture(page, testInfo, "place-word-dismissal-selection");
+			await page.getByRole("button", { name: /הסרת השינויים שנבחרו/ }).click();
+			await expect(first).toHaveCount(0);
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(second).toContainText(secondContext);
+			await page.reload();
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(second).toContainText(secondContext);
+			await expect(first).toHaveCount(0);
+			await capture(page, testInfo, "place-word-dismissal-saved");
+		} else {
+			await expect(choose).toHaveCount(0);
+		}
+		await expect(merge).toBeDisabled();
 		await page
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();

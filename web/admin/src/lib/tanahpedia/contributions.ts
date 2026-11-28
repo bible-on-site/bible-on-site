@@ -27,11 +27,13 @@ import {
 	validateArticleLinkChange,
 	validateArticleLinkState,
 } from "./contribution-article-links";
+import type { ContributionDismissal } from "./contribution-dismissals";
 import {
 	contributionIdentifierKey,
 	contributionRecordId,
 } from "./contribution-identifiers";
 import {
+	type PlaceOccurrenceContext,
 	type PlaceProfileBase,
 	type PlaceProfileChange,
 	type PlaceProfileInput,
@@ -208,6 +210,8 @@ export interface ReviewedChange {
 	before: ChangeState | null;
 	after: ChangeState | null;
 	labels: Record<string, string>;
+	/** Display-only context attached to place changes when reading a PR. */
+	occurrenceContexts?: Record<string, PlaceOccurrenceContext>;
 	personNames?: { id: string; name: string }[];
 	sourceTarget?: {
 		kind: string;
@@ -225,6 +229,7 @@ export interface ContributionEvent {
 		| "assigned"
 		| "approved"
 		| "changes_requested"
+		| "changes_dismissed"
 		| "closed"
 		| "reopened"
 		| "merged"
@@ -237,6 +242,10 @@ export interface ContributionEvent {
 	at: string;
 	revision: number;
 	snapshot?: ContributionRevisionSnapshot;
+	dismissal?: {
+		fromRevision: number;
+		dismissals: ContributionDismissal[];
+	};
 	responses?: ContributionAgentResponse[];
 	run?: {
 		jobId: string;

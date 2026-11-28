@@ -18,6 +18,7 @@ import {
 	contributionApiVersion,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	type Assignee,
 	assigneeLabel,
@@ -57,7 +58,10 @@ import {
 	type ComposeContribution,
 	ContributionComposer,
 } from "./ContributionComposer";
-import { ContributionDiff } from "./ContributionDiff";
+import {
+	ContributionDiff,
+	type RenderContributionDismissal,
+} from "./ContributionDiff";
 import { ContributionIssueScopeSummary } from "./ContributionIssueScope";
 
 export interface ContributionSearch {
@@ -174,6 +178,7 @@ const EVENT_LABELS: Record<string, string> = {
 	assigned: "שינה שיוך",
 	approved: "אישר את השינויים",
 	changes_requested: "ביקש שינויים",
+	changes_dismissed: "הסיר שינויים מההצעה",
 	closed: "סגר את הדיון",
 	reopened: "פתח מחדש",
 	merged: "מיזג את ההצעה",
@@ -470,6 +475,112 @@ function LinkedPullRequests({
 	);
 }
 
+function ReviewableContributionDiff({
+	changes,
+	canDismiss,
+	busy,
+	selection,
+	onSelectionChange,
+	dismiss,
+}: {
+	changes: Contribution["changes"];
+	canDismiss: boolean;
+	busy: boolean;
+	selection: ContributionDismissal[] | null;
+	onSelectionChange: (selection: ContributionDismissal[] | null) => void;
+	dismiss: (dismissals: ContributionDismissal[]) => Promise<boolean>;
+}) {
+	const selecting = selection !== null;
+	const selected = selection ?? [];
+	const selectionKey = (item: ContributionDismissal) =>
+		item.kind === "place_occurrence"
+			? `${item.changeIndex}:${item.kind}:${item.occurrenceKey}`
+			: `${item.changeIndex}:${item.kind}`;
+	const selections = new Set(selected.map(selectionKey));
+	const toggle: RenderContributionDismissal = (item, label, visibleLabel) => {
+		const key = selectionKey(item);
+		return (
+			<label className="contribution-dismissal-choice">
+				<input
+					type="checkbox"
+					aria-label={label}
+					checked={selections.has(key)}
+					disabled={
+						busy ||
+						(item.kind !== "change" &&
+							selections.has(`${item.changeIndex}:change`))
+					}
+					onChange={(event) => {
+						const checked = event.currentTarget.checked;
+						onSelectionChange(
+							checked
+								? [
+										...selected.filter(
+											(other) =>
+												item.kind !== "change" ||
+												item.changeIndex !== other.changeIndex,
+										),
+										item,
+									]
+								: selected.filter((other) => selectionKey(other) !== key),
+						);
+					}}
+				/>
+				{visibleLabel}
+			</label>
+		);
+	};
+	return (
+		<>
+			{canDismiss && (
+				<div className="contribution-dismissal-toolbar">
+					{selecting ? (
+						<>
+							<p className="contribution-muted">
+								ההסרה מעדכנת את ההצעה לסקירה. אם לא נותרו שינויים, ההצעה תיסגר.
+							</p>
+							<div className="contribution-form-actions">
+								<span aria-live="polite">{selected.length} נבחרו</span>
+								<button
+									className="contribution-button"
+									disabled={busy}
+									type="button"
+									onClick={() => onSelectionChange(null)}
+								>
+									ביטול הבחירה
+								</button>
+								<button
+									className="contribution-button danger"
+									disabled={busy || selected.length === 0}
+									type="button"
+									onClick={async () => {
+										if (await dismiss(selected)) onSelectionChange(null);
+									}}
+								>
+									הסרת השינויים שנבחרו
+								</button>
+							</div>
+						</>
+					) : (
+						<button
+							className="contribution-button"
+							disabled={busy}
+							type="button"
+							onClick={() => onSelectionChange([])}
+						>
+							בחירת שינויים להסרה
+						</button>
+					)}
+				</div>
+			)}
+			<ContributionDiff
+				changes={changes}
+				renderDismissal={canDismiss && selecting ? toggle : undefined}
+			/>
+		</>
+	);
+}
+
 function Detail({
 	item,
 	all,
@@ -497,6 +608,12 @@ function Detail({
 }) {
 	const [comment, setComment] = useState("");
 	const [reviewNote, setReviewNote] = useState("");
+	const [dismissalDraft, setDismissalDraft] = useState<{
+		id: string;
+		revision: number;
+		version: number;
+		items: ContributionDismissal[];
+	} | null>(null);
 	const tab =
 		item.kind === "pr" && view === "changes" ? "changes" : "description";
 	const hash = useLocation({ select: (location) => location.hash });
@@ -512,6 +629,21 @@ function Detail({
 	);
 	const articleMergePending =
 		item.state === "open" && Boolean(item.articleLinkMerge);
+	const canDismiss =
+		actor?.kind === "human" &&
+		actor.isDoradsoft &&
+		item.state === "open" &&
+		!incompatible &&
+		!item.rebasePending &&
+		!articleMergePending;
+	const dismissalSelection =
+		canDismiss &&
+		dismissalDraft?.id === item.id &&
+		dismissalDraft.revision === item.revision &&
+		dismissalDraft.version === item.version
+			? dismissalDraft.items
+			: null;
+	const selectingDismissals = dismissalSelection !== null;
 	const agentPending = Boolean(
 		item.generation &&
 			(item.generation.status === "queued" ||
@@ -650,7 +782,39 @@ function Detail({
 									שינוי בתוכן.
 								</p>
 							) : (
-								<ContributionDiff changes={item.changes} />
+								<ReviewableContributionDiff
+									key={`${item.id}:${item.revision}`}
+									changes={item.changes}
+									canDismiss={canDismiss}
+									busy={busy}
+									selection={dismissalSelection}
+									onSelectionChange={(items) =>
+										setDismissalDraft(
+											items
+												? {
+														id: item.id,
+														revision: item.revision,
+														version: item.version,
+														items,
+													}
+												: null,
+										)
+									}
+									dismiss={async (dismissals) => {
+										const submitted = reviewNote;
+										const saved = await act("dismiss_changes", {
+											version: item.version,
+											revision: item.revision,
+											dismissals,
+											...(submitted.trim() ? { body: submitted } : {}),
+										});
+										if (saved)
+											setReviewNote((current) =>
+												current === submitted ? "" : current,
+											);
+										return saved;
+									}}
+								/>
 							)}
 						</div>
 					) : (
@@ -708,6 +872,12 @@ function Detail({
 												)}
 										</div>
 										{event.body && <p>{event.body}</p>}
+										{event.dismissal && (
+											<p className="contribution-muted">
+												{event.dismissal.dismissals.length} נבחרו להסרה מגרסה{" "}
+												{event.dismissal.fromRevision}
+											</p>
+										)}
 										{event.actor.kind === "human" &&
 											["comment", "changes_requested"].includes(event.kind) && (
 												<AgentCommentResponse
@@ -777,16 +947,18 @@ function Detail({
 					)}
 					{item.kind === "pr" && (
 						<section
-							className={`contribution-merge ${!agentMergePending && !incompatible && !item.domainConflict && ["approved", "exempt"].includes(status) ? "ready" : ""}`}
+							className={`contribution-merge ${!selectingDismissals && !agentMergePending && !incompatible && !item.domainConflict && ["approved", "exempt"].includes(status) ? "ready" : ""}`}
 						>
 							<h3>
 								{item.state === "merged"
 									? "ההצעה מוזגה בהצלחה"
-									: articleMergePending
-										? "מיזוג קישורי המאמר ממתין להשלמה"
-										: agentMergePending
-											? "ממתין לסיום הטיפול של הסוכן"
-											: REVIEW_LABELS[status]}
+									: selectingDismissals
+										? "בחירה להסרה ממתינה בלשונית השינויים"
+										: articleMergePending
+											? "מיזוג קישורי המאמר ממתין להשלמה"
+											: agentMergePending
+												? "ממתין לסיום הטיפול של הסוכן"
+												: REVIEW_LABELS[status]}
 							</h3>
 							<p>
 								{item.state === "merged"
@@ -820,7 +992,9 @@ function Detail({
 										<>
 											<button
 												className="contribution-button"
-												disabled={busy || articleMergePending}
+												disabled={
+													busy || articleMergePending || selectingDismissals
+												}
 												type="button"
 												onClick={() => void submitReview("request_changes")}
 											>
@@ -829,7 +1003,10 @@ function Detail({
 											<button
 												className="contribution-button"
 												disabled={
-													busy || articleMergePending || status === "approved"
+													busy ||
+													articleMergePending ||
+													selectingDismissals ||
+													status === "approved"
 												}
 												type="button"
 												onClick={() => void submitReview("approve")}
@@ -843,6 +1020,7 @@ function Detail({
 										type="button"
 										disabled={
 											busy ||
+											selectingDismissals ||
 											agentMergePending ||
 											incompatible ||
 											Boolean(item.domainConflict) ||

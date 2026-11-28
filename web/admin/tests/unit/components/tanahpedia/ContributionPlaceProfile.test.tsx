@@ -185,6 +185,44 @@ describe("place profile editor", () => {
 });
 
 describe("place profile comparison", () => {
+	it("shows the full verse and highlights precisely one repeated occurrence", () => {
+		render(
+			<ContributionPlaceProfileDiff
+				change={{
+					kind: "place_profile",
+					targetId: savedPlace,
+					before: null,
+					after: {
+						entry: null,
+						identification: null,
+						occurrences: [
+							{
+								perekId: 51,
+								pasukNumber: 1,
+								segmentStart: 2,
+								segmentEnd: 2,
+								text: "מִצְרַיִם",
+							},
+						],
+					},
+					labels: { "51:1:2:2": "שמות א א" },
+					occurrenceContexts: {
+						"51:1:2:2": { before: "מִצְרַיִם אֶת־", after: " בָּאָה׃" },
+					},
+				}}
+			/>,
+		);
+		const row = screen.getByRole("row", { name: /שמות א א/ });
+		const verse = within(row).getByRole("cell");
+		expect(verse).toHaveAttribute("dir", "rtl");
+		expect(verse.textContent).toBe("מִצְרַיִם אֶת־מִצְרַיִם בָּאָה׃");
+		expect(verse.querySelectorAll("mark")).toHaveLength(1);
+		expect(verse.querySelector("mark")).toHaveTextContent("מִצְרַיִם");
+		expect(verse.querySelector("mark")?.previousSibling?.textContent).toBe(
+			"מִצְרַיִם אֶת־",
+		);
+	});
+
 	it.each([
 		{ existingCitations: null, status: "זיהוי מוצע", addedSources: [] },
 		{

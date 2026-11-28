@@ -4,6 +4,7 @@ import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import { applyContributionDismissals } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	assertMergeAllowed,
 	assigneeLabel,
@@ -14,6 +15,7 @@ import {
 	contributionHasEffect,
 	contributionSnapshot,
 	record,
+	rejectUnknown,
 	sameState,
 	textField,
 	uuidField,
@@ -73,7 +75,12 @@ export function addEvent(
 		body,
 		at: new Date().toISOString(),
 		revision: item.revision,
-		...(["approved", "changes_requested", "merged"].includes(kind)
+		...([
+			"approved",
+			"changes_requested",
+			"changes_dismissed",
+			"merged",
+		].includes(kind)
 			? { snapshot: contributionSnapshot(item) }
 			: {}),
 	});
@@ -201,6 +208,64 @@ function cancelGeneration(item: Contribution, reason: string): void {
 		item.generation.status = "cancelled";
 		item.generation.error = reason;
 	}
+}
+
+function closeReviewedContribution(
+	item: Contribution,
+	actor: Contributor,
+): void {
+	if (item.state !== "open") throw new Error("Item is already closed");
+	item.state = "closed";
+	cancelGeneration(item, "The issue was closed");
+	addEvent(item, actor, "closed", "");
+}
+
+function dismissReviewedChanges(
+	item: Contribution,
+	input: Record<string, unknown>,
+	actor: Contributor,
+): void {
+	if (actor.kind !== "human" || !actor.isDoradsoft)
+		throw new Error("Only doradsoft can dismiss proposed changes");
+	if (item.kind !== "pr" || item.state !== "open")
+		throw new Error("Only open PRs support change dismissal");
+	if (migrationBlocked(item))
+		throw new Error("Upgrade or recover the PR before dismissing changes");
+	if (!Number.isSafeInteger(input.revision) || input.revision !== item.revision)
+		throw new Error(
+			"This PR revision changed. Reload before dismissing changes.",
+		);
+	rejectUnknown(input, [
+		"id",
+		"version",
+		"revision",
+		"action",
+		"dismissals",
+		"body",
+	]);
+	const reason =
+		input.body === undefined ? "" : textField(input.body, "reason", 10000);
+	const result = applyContributionDismissals(item.changes, input.dismissals);
+	const fromRevision = item.revision;
+	rememberRevision(item);
+	if (result.changes.length) item.changes = result.changes;
+	// Reducing another author's proposal is a review action, not reviewer
+	// authorship: retaining that author prevents an owner-review exemption.
+	item.revision++;
+	cancelGeneration(item, "A reviewer dismissed proposed changes");
+	addEvent(
+		item,
+		actor,
+		"changes_dismissed",
+		`${result.changes.length ? "חלק מהשינויים נדחו וההצעה עודכנה." : "כל השינויים נדחו. ההצעה נסגרה ללא שינוי בנתונים."}${reason ? `\n${reason}` : ""}`,
+	);
+	item.events[item.events.length - 1].dismissal = {
+		fromRevision,
+		dismissals: result.dismissals,
+	};
+	// Closing retains the last reviewed sequence for history and the ordinary
+	// deliberate reopen flow, rather than saving an invalid empty proposal.
+	if (!result.changes.length) closeReviewedContribution(item, actor);
 }
 
 /** Accepted human feedback must not disappear behind an interrupted API merge.
@@ -615,6 +680,8 @@ export async function updateContribution(
 				await queueAssignedContributionAgent(conn, item, actor, "comment", [
 					item.events[item.events.length - 1].id,
 				]);
+		} else if (input.action === "dismiss_changes") {
+			dismissReviewedChanges(item, input, actor);
 		} else if (input.action === "run_agent") {
 			if (
 				actor.kind !== "human" ||
@@ -669,10 +736,7 @@ export async function updateContribution(
 				"נשלח לעובד Local LLM בתחנת העבודה",
 			);
 		} else if (input.action === "close") {
-			if (item.state !== "open") throw new Error("Item is already closed");
-			item.state = "closed";
-			cancelGeneration(item, "The issue was closed");
-			addEvent(item, actor, "closed", "");
+			closeReviewedContribution(item, actor);
 		} else if (input.action === "reopen") {
 			if (item.state !== "closed")
 				throw new Error("Only closed items can reopen");
