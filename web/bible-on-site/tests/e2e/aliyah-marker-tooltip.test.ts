@@ -73,6 +73,61 @@ test.describe("aliyah marker viewport-safe detail (#3840)", () => {
 		}
 	});
 
+	test("keeps an overflowing detail open as the mouse travels into it and the wheel scrolls it", async ({
+		page,
+	}) => {
+		// Matot's first pill merges four coincident layers — the longest detail
+		// on any parasha page — so at this small viewport it always overflows.
+		await page.setViewportSize({ width: 280, height: 250 });
+		await page.goto(`/${encodeURIComponent("פרשה")}/${encodeURIComponent("מטות")}`);
+		const marker = page
+			.locator('[data-unit-text="torah"] [data-aliyah-marker]')
+			.first();
+		await expect(marker).toBeVisible();
+		await marker.evaluate((el) => el.scrollIntoView({ block: "center" }));
+
+		await marker.hover();
+		const detail = page.locator("[data-aliyah-detail-portal]");
+		await expect(detail).toBeVisible();
+		await expect(detail).toContainText("מטות-מסעי");
+		// The wheel assertions are meaningless unless the detail genuinely
+		// overflows — measure it instead of assuming a rendering size.
+		const overflow = await detail.evaluate(
+			(el) => el.scrollHeight - el.clientHeight,
+		);
+		expect(overflow).toBeGreaterThan(40);
+
+		// Travel from the marker across the positioning gap into the detail in
+		// small steps, like a mouse user reaching for the overflow text.
+		const markerBox = await marker.boundingBox();
+		const detailBox = await detail.boundingBox();
+		expect(markerBox).not.toBeNull();
+		expect(detailBox).not.toBeNull();
+		if (!markerBox || !detailBox) return;
+		const startX = markerBox.x + markerBox.width / 2;
+		const startY = markerBox.y + markerBox.height / 2;
+		const endX = detailBox.x + detailBox.width / 2;
+		const endY = detailBox.y + detailBox.height / 2;
+		const steps = 10;
+		for (let i = 1; i <= steps; i++) {
+			await page.mouse.move(
+				startX + ((endX - startX) * i) / steps,
+				startY + ((endY - startY) * i) / steps,
+			);
+		}
+		// The hover region spans the gap: the detail survived the whole journey.
+		await expect(detail).toBeVisible();
+
+		// Scrolling inside the detail is internal — it must neither chain to
+		// the page nor dismiss the detail.
+		const wheelDelta = Math.min(60, Math.floor(overflow / 2));
+		await page.mouse.wheel(0, wheelDelta);
+		await expect
+			.poll(async () => detail.evaluate((el) => el.scrollTop))
+			.toBeGreaterThan(0);
+		await expect(detail).toBeVisible();
+	});
+
 	test("keeps Sefer-view details inside the viewport outside the clipping leaf", async ({
 		page,
 	}) => {

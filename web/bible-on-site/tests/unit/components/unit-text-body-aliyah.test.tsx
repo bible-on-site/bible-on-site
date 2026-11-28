@@ -433,6 +433,7 @@ describe("viewport-positioned aliyah detail", () => {
 	}
 
 	afterEach(() => {
+		jest.useRealTimers();
 		jest.restoreAllMocks();
 	});
 
@@ -491,15 +492,76 @@ describe("viewport-positioned aliyah detail", () => {
 	it("closes hover/focus details on mouse leave and blur", () => {
 		const { container } = renderBody({ boundaryMarkers: markers });
 		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		jest.useFakeTimers();
 		fireEvent.mouseEnter(marker);
 		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
 		fireEvent.mouseLeave(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		act(() => jest.advanceTimersByTime(300));
 		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
 		act(() => marker.focus());
 		expect(document.activeElement).toBe(marker);
 		fireEvent.click(marker);
 		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
 		fireEvent.blur(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("keeps the detail open while the pointer crosses from marker to detail", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		);
+		fireEvent.mouseLeave(marker);
+		act(() => jest.advanceTimersByTime(150));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		// Reaching the detail inside the grace period cancels the dismissal, so
+		// mouse users can wheel-scroll an overflowing detail in place.
+		fireEvent.mouseEnter(detail);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBe(
+			detail,
+		);
+	});
+
+	it("closes after the pointer leaves the detail without returning", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		);
+		fireEvent.mouseLeave(marker);
+		fireEvent.mouseEnter(detail);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.mouseLeave(detail);
+		act(() => jest.advanceTimersByTime(299));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		act(() => jest.advanceTimersByTime(1));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("cancels the pending close when the pointer returns to the marker", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.mouseLeave(marker);
+		act(() => jest.advanceTimersByTime(150));
+		fireEvent.mouseEnter(marker);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		// Outside dismissal still applies while the hover close is pending.
+		fireEvent.mouseLeave(marker);
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		act(() => jest.advanceTimersByTime(400));
 		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
 	});
 
@@ -569,12 +631,47 @@ describe("viewport-positioned aliyah detail", () => {
 		const detail = must(
 			document.body.querySelector("[data-aliyah-detail-portal]"),
 		) as HTMLElement;
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		Object.defineProperty(detail, "clientHeight", {
+			configurable: true,
+			value: 100,
+		});
 		fireEvent.keyDown(marker, { key: "ArrowLeft" });
 		expect(detail.scrollTop).toBe(0);
 		fireEvent.keyDown(marker, { key: "ArrowDown" });
 		expect(detail.scrollTop).toBe(48);
 		fireEvent.keyDown(marker, { key: "ArrowUp" });
 		expect(detail.scrollTop).toBe(0);
+	});
+
+	it("lets arrow keys scroll the page when the detail fits without overflow", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		act(() => marker.focus());
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		) as HTMLElement;
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 60,
+		});
+		Object.defineProperty(detail, "clientHeight", {
+			configurable: true,
+			value: 60,
+		});
+		// fireEvent returns false only when the handler cancelled the event; a
+		// fitting detail must leave the key free so the page can scroll.
+		expect(fireEvent.keyDown(marker, { key: "ArrowDown" })).toBe(true);
+		expect(detail.scrollTop).toBe(0);
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		expect(fireEvent.keyDown(marker, { key: "ArrowDown" })).toBe(false);
+		expect(detail.scrollTop).toBe(48);
 	});
 
 	it("portals into the fullscreen host and closes when fullscreen changes", () => {

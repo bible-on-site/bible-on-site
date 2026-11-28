@@ -38,6 +38,9 @@ export function AliyahMarkerButton({
 }) {
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const tooltipRef = useRef<HTMLSpanElement>(null);
+	const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
 	const [tapped, setTapped] = useState(false);
@@ -49,12 +52,34 @@ export function AliyahMarkerButton({
 		setEnhanced(true);
 	}, []);
 
+	const cancelHoverClose = useCallback(() => {
+		if (hoverCloseTimerRef.current !== null) {
+			clearTimeout(hoverCloseTimerRef.current);
+			hoverCloseTimerRef.current = null;
+		}
+	}, []);
+
+	// The marker, its detail, and the pointer path across their gap form one
+	// hover region: leaving either element starts a short grace period that
+	// re-entering either one cancels, so mouse users can reach the detail to
+	// scroll it while moving away entirely still dismisses it.
+	const scheduleHoverClose = useCallback(() => {
+		cancelHoverClose();
+		hoverCloseTimerRef.current = setTimeout(() => {
+			hoverCloseTimerRef.current = null;
+			setHovered(false);
+		}, 300);
+	}, [cancelHoverClose]);
+
+	useEffect(() => cancelHoverClose, [cancelHoverClose]);
+
 	const closeDetail = useCallback(() => {
+		cancelHoverClose();
 		setHovered(false);
 		setFocused(false);
 		setTapped(false);
 		setPosition(null);
-	}, []);
+	}, [cancelHoverClose]);
 
 	useLayoutEffect(() => {
 		if (!open || !detail) return;
@@ -145,8 +170,11 @@ export function AliyahMarkerButton({
 				data-aliyah-category={category}
 				data-aliyah-selected={selected ? "" : undefined}
 				aria-label={detail ?? [tag, label].filter(Boolean).join(" ")}
-				onMouseEnter={() => setHovered(true)}
-				onMouseLeave={() => setHovered(false)}
+				onMouseEnter={() => {
+					cancelHoverClose();
+					setHovered(true);
+				}}
+				onMouseLeave={scheduleHoverClose}
 				onFocus={() => setFocused(true)}
 				onBlur={() => {
 					setFocused(false);
@@ -159,7 +187,10 @@ export function AliyahMarkerButton({
 					/* istanbul ignore next -- the portal and button mount in the same commit */
 					if (!tooltip) return;
 					// Focus stays on the owning marker, so arrow keys must scroll the
-					// overflowing detail explicitly instead of scrolling the page.
+					// overflowing detail explicitly instead of scrolling the page. A
+					// detail that fits cannot move; trapping the key there would only
+					// block the page from scrolling.
+					if (tooltip.scrollHeight <= tooltip.clientHeight) return;
 					event.preventDefault();
 					tooltip.scrollTop += event.key === "ArrowDown" ? 48 : -48;
 				}}
@@ -191,6 +222,8 @@ export function AliyahMarkerButton({
 						data-aliyah-detail-portal=""
 						dir="rtl"
 						aria-hidden="true"
+						onMouseEnter={cancelHoverClose}
+						onMouseLeave={scheduleHoverClose}
 						style={{
 							left: position?.x ?? 0,
 							top: position?.y ?? 0,
