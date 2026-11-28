@@ -242,7 +242,7 @@ function failedMigration(item: Contribution) {
 
 function requiresApiReload(item: Contribution) {
 	const version = failedMigration(item)?.to ?? contributionApiVersion(item);
-	return version > CONTRIBUTION_API_VERSION;
+	return item.state === "open" && version > CONTRIBUTION_API_VERSION;
 }
 
 function blockedSequenceLabel(item: Contribution) {
@@ -251,9 +251,10 @@ function blockedSequenceLabel(item: Contribution) {
 		return failure.from === failure.to
 			? "בדיקת רצף הפעולות נכשלה"
 			: CONTRIBUTION_UI.migrationFailed;
-	return requiresApiReload(item)
-		? "נדרש רענון הדף"
-		: "רצף הפעולות ממתין לשדרוג";
+	if (requiresApiReload(item)) return "נדרש רענון הדף";
+	return item.state === "open"
+		? "רצף הפעולות ממתין לשדרוג"
+		: "רצף הפעולות נשמר בגרסת API שונה";
 }
 
 function BlockedSequenceNotice({
@@ -273,7 +274,7 @@ function BlockedSequenceNotice({
 			</strong>
 			{needsReload && !failure ? (
 				<p>
-					הדף נטען עם <bdi>API v{CONTRIBUTION_API_VERSION}</bdi>. ההצעה כבר
+					הדף נטען עם גרסת API <bdi>v{CONTRIBUTION_API_VERSION}</bdi>. ההצעה כבר
 					משתמשת בגרסה <bdi>v{contributionApiVersion(item)}</bdi>.
 				</p>
 			) : (
@@ -290,7 +291,9 @@ function BlockedSequenceNotice({
 					<p>
 						{canEditVisually
 							? "אפשר לתקן את ההצעה בעורך החזותי ולשמור אותה לסקירה מחדש."
-							: "התצוגה החזותית והמיזוג זמינים לאחר שחזור הרצף."}{" "}
+							: item.state === "open"
+								? "התצוגה החזותית והמיזוג זמינים לאחר שחזור הרצף."
+								: "אפשר לעיין ברצף השמור בלשונית השינויים."}{" "}
 						האישורים הקיימים נשמרו.
 					</p>
 				</>
@@ -686,11 +689,9 @@ function Detail({
 		Boolean(item.canEditMigrationSequence) &&
 		failure?.from === CONTRIBUTION_API_VERSION &&
 		failure.to === CONTRIBUTION_API_VERSION;
-	const visualChanges = incompatible ? [] : reviewedContributionChanges(item);
-	const changeCount =
-		incompatible && Array.isArray(item.changes)
-			? item.changes.length
-			: visualChanges.length;
+	const storedChanges = reviewedContributionChanges(item);
+	const visualChanges = incompatible ? [] : storedChanges;
+	const changeCount = Array.isArray(storedChanges) ? storedChanges.length : 0;
 	const articlePr = visualChanges.some(
 		(change) => change.kind === "article_links",
 	);
@@ -895,7 +896,7 @@ function Detail({
 										<ContributionIssueScopeSummary scope={item.scope} />
 									)}
 									<ContributionEvidenceList
-										item={{ ...item, changes: visualChanges }}
+										item={{ ...item, changes: storedChanges }}
 									/>
 								</div>
 							</article>

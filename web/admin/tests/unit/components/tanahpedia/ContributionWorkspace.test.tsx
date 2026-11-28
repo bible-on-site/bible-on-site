@@ -1087,6 +1087,22 @@ describe("issues and PR administration", () => {
 			expect(screen.queryByRole("table")).toBeNull();
 		},
 	);
+	it.each(["closed", "merged"] as const)(
+		"keeps a %s proposal's newer saved sequence available after rollback",
+		async (state) => {
+			pr.state = state;
+			pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
+			mocks.search = { id: PRID, view: "changes" };
+			show("pr");
+			expect(await screen.findByText("רצף פעולות לשחזור ידני")).toBeVisible();
+			expect(screen.getByText(`API v${pr.apiVersion}`)).toBeVisible();
+			expect(screen.queryByRole("button", { name: "רענון הדף" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "תיקון הרצף" })).toBeNull();
+			expect(document.querySelector("pre")?.textContent).toContain(
+				'"displayName": "חדש"',
+			);
+		},
+	);
 	it("keeps the actual failure visible when the repair target needs a newer browser", async () => {
 		pr.apiMigration = {
 			status: "failed",
@@ -1117,7 +1133,7 @@ describe("issues and PR administration", () => {
 			at: pr.updatedAt,
 			steps: [],
 			error: "",
-			sequence: JSON.stringify(pr.changes),
+			sequence: "[null]",
 		};
 		mocks.search = { id: PRID };
 		show("pr");
@@ -1171,9 +1187,11 @@ describe("issues and PR administration", () => {
 				error: "Noncanonical place profile base",
 				sequence: JSON.stringify(pr.changes),
 			};
+			pr.evidence[0].citation = citation;
+			pr.evidence[0].url = null;
 			mocks.detail.mockResolvedValue({ ...pr, canEditMigrationSequence: true });
 			mocks.edit.mockResolvedValue(pr);
-			mocks.search = { id: PRID, view: "changes" };
+			mocks.search = { id: PRID };
 			show("pr");
 			const edit = await screen.findByRole("button", {
 				name: "תיקון בעורך חזותי",
@@ -1187,6 +1205,11 @@ describe("issues and PR administration", () => {
 			).toBeVisible();
 			expect(screen.queryByText(/API v\d+ → v\d+/)).toBeNull();
 			expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
+			if (labels)
+				expect(
+					screen.getByRole("link", { name: "פתיחת המקור" }),
+				).toHaveAttribute("href", `${WEBSITE_BASE}/929/1#pasuk-2`);
+			fireEvent.click(screen.getByRole("tab", { name: "שינויים 1" }));
 			expect(screen.queryByRole("table")).toBeNull();
 			fireEvent.click(edit);
 			const title = await screen.findByLabelText("כותרת הערך");

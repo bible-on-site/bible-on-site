@@ -388,6 +388,7 @@ describe("contribution RPC boundary", () => {
 			{ ...stored, state: "closed" },
 			{ ...stored, changes: [null] },
 			{ ...stored, changes: [{ ...change, targetId: "" }] },
+			{ ...stored, changes: [{ ...change, targetId: ` ${data}` }] },
 			{ ...stored, reviewDraft: { replacements: [], changes: [change] } },
 			{
 				...stored,

@@ -13,7 +13,6 @@ import {
 	contributionCommentaryLocation,
 	record,
 	reviewedContributionChanges,
-	textField,
 	uuidField,
 	validateChanges,
 	validateContributionList,
@@ -101,10 +100,17 @@ function hasVisualMigrationRepair(item: Contribution): boolean {
 	)
 		return false;
 	try {
+		if (
+			!item.changes.every(
+				(change) =>
+					typeof change?.targetId === "string" && change.targetId !== "",
+			)
+		)
+			return false;
 		validateChanges(
 			item.changes.map(({ kind, targetId, after }) => ({
 				kind,
-				targetId: textField(targetId, "targetId", 255),
+				targetId,
 				after,
 			})),
 		);
