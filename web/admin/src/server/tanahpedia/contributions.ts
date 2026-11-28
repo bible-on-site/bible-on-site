@@ -1,6 +1,8 @@
 /** Client imports receive RPC stubs; persistence and providers stay server-only. */
 import { createServerFn } from "@tanstack/react-start";
+import { migrationBlocked } from "~/lib/tanahpedia/contribution-api";
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
+import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	record,
 	uuidField,
@@ -26,6 +28,7 @@ import {
 	generateContributionPrs,
 } from "./contribution-llm.server";
 import { readCurrentContribution } from "./contribution-migrations.server";
+import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
 	createContribution,
 	editContribution,
@@ -79,7 +82,29 @@ export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
 		await contributionIdentity();
-		return withContributions((conn) => readCurrentContribution(conn, data));
+		const item = await withContributions((conn) =>
+			readCurrentContribution(conn, data),
+		);
+		if (item.kind !== "pr" || migrationBlocked(item)) return item;
+		const place = item.changes.find(
+			(change) => change.kind === "place_profile",
+		);
+		const after = place?.after as unknown as PlaceProfileChange | null;
+		if (!after?.occurrences?.length) return item;
+		try {
+			const occurrenceContexts = await readScriptureOccurrenceContexts(
+				after.occurrences,
+			);
+			return {
+				...item,
+				changes: item.changes.map((change) =>
+					change === place ? { ...change, occurrenceContexts } : change,
+				),
+			};
+		} catch (error) {
+			console.error("Could not read canonical verse context", error);
+			return item;
+		}
 	});
 export const getContributionCatalogue = createServerFn({
 	method: "GET",

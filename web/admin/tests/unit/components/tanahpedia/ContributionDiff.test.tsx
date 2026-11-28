@@ -51,7 +51,7 @@ describe("typed contribution diff", () => {
 		);
 		expect(occurrences.getByText("1 להוספה · 1 כבר קיימים")).toBeVisible();
 		expect(
-			occurrences.getByRole("row", { name: "שמות יד ב בַּ֣עַל צְפֹ֔ן 14-15" }),
+			occurrences.getByRole("row", { name: "שמות יד ב בַּ֣עַל צְפֹ֔ן" }),
 		).toBeVisible();
 		expect(occurrences.queryByText(kept.text)).not.toBeInTheDocument();
 		const identification = within(

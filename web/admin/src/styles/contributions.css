@@ -484,6 +484,24 @@
 	display: grid;
 	gap: 12px;
 }
+
+.contribution-dismissal-toolbar {
+	display: grid;
+	justify-items: end;
+	gap: 8px;
+	margin-block-end: 12px;
+}
+.contribution-dismissal-toolbar p {
+	margin: 0;
+}
+.contribution-dismissal-toolbar .contribution-form-actions,
+.contribution-dismissal-choice,
+.contribution-occurrence-source {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+}
+
 .contribution-diffs {
 	display: grid;
 	gap: 20px;
@@ -522,6 +540,18 @@
 }
 .contribution-diff th:first-child {
 	width: 25%;
+}
+.contribution-diff .contribution-place-occurrences th:first-child {
+	width: 19%;
+}
+.contribution-diff .contribution-verse-context {
+	color: #1f2328;
+	font-size: 15px;
+	line-height: 1.85;
+}
+.contribution-verse-context mark {
+	color: inherit;
+	font-weight: 700;
 }
 .contribution-diff thead {
 	color: var(--muted);
@@ -595,6 +625,10 @@
 	}
 	.contribution-row {
 		padding: 14px 12px;
+	}
+	.contribution-occurrence-source {
+		flex-direction: column;
+		align-items: flex-start;
 	}
 	.contribution-form-grid,
 	.contribution-relationship-comparison {

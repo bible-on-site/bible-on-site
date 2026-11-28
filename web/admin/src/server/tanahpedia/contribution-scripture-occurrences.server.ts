@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { ContributionAgentToolInputError } from "../../lib/tanahpedia/contribution-agent-tool-errors";
+import type { PlaceOccurrenceContext } from "../../lib/tanahpedia/contribution-place-profile";
 import { toHebrewLetters } from "../../utils/hebrew";
 
 export interface ScriptureOccurrence {
@@ -21,7 +22,12 @@ type SearchInput = {
 };
 
 type CorpusVerse = {
-	segments: readonly { type: string; value?: string }[];
+	segments: readonly {
+		type: string;
+		value?: string;
+		qriOffset?: number;
+		qriSpan?: number;
+	}[];
 };
 type CorpusVolume = {
 	name: string;
@@ -33,7 +39,10 @@ type CorpusBook = CorpusVolume & { additionals?: readonly CorpusVolume[] };
 // Keep the positions of structural segments and the distinction between qri
 // and ktiv. Only the spoken text, written alternatives and coordinates are
 // needed by admin; audio timing and other source metadata stay in the corpus.
-type Segment = string | [written: string] | null;
+type Segment =
+	| string
+	| [written: string, qriOffset?: number, qriSpan?: number]
+	| null;
 type Chapter = {
 	perekId: number;
 	book: string;
@@ -56,10 +65,10 @@ export function packScriptureCorpus(books: readonly CorpusBook[]): Chapter[] {
 				...parentBook,
 				chapter: i + 1,
 				verses: perek.pesukim.map(({ segments }) =>
-					segments.map(({ type, value }) => {
+					segments.map(({ type, value, qriOffset, qriSpan }) => {
 						if (!value) return null;
 						if (type === "qri") return value;
-						if (type === "ktiv") return [value];
+						if (type === "ktiv") return [value, qriOffset ?? 1, qriSpan ?? 1];
 						return null;
 					}),
 				),
@@ -75,12 +84,12 @@ const surface = (segment: Segment) =>
 const keyOf = (value: ScriptureOccurrence) =>
 	`${value.perekId}:${value.pasukNumber}:${value.segmentStart}:${value.segmentEnd}`;
 
+function wordSeparator(text: string): string {
+	return text && !text.endsWith("־") ? " " : "";
+}
+
 function joinSegments(words: readonly string[]): string {
-	return words.reduce(
-		(text, word) =>
-			text && !text.endsWith("־") ? `${text} ${word}` : text + word,
-		"",
-	);
+	return words.reduce((text, word) => text + wordSeparator(text) + word, "");
 }
 
 function spokenText(verse: readonly Segment[]) {
@@ -262,6 +271,74 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 		};
 	}
 
+	function locateOccurrence({
+		perekId,
+		pasukNumber,
+		segmentStart,
+		segmentEnd,
+		text,
+	}: ScriptureOccurrence) {
+		const chapter = byPerek.get(perekId);
+		const verse = chapter?.verses[pasukNumber - 1];
+		if (
+			!chapter ||
+			!Number.isSafeInteger(pasukNumber) ||
+			!verse ||
+			!Number.isSafeInteger(segmentStart) ||
+			!Number.isSafeInteger(segmentEnd) ||
+			segmentStart < 0 ||
+			segmentEnd < segmentStart ||
+			segmentEnd >= verse.length ||
+			!text ||
+			selectedText(verse, segmentStart, segmentEnd) !== text
+		)
+			return null;
+		return { chapter, verse };
+	}
+
+	function readContext(
+		occurrence: ScriptureOccurrence,
+	): PlaceOccurrenceContext | null {
+		const location = locateOccurrence(occurrence);
+		if (!location) return null;
+		const { verse } = location;
+		const { segmentStart, segmentEnd, text } = occurrence;
+		const lastSegment = verse[segmentEnd];
+		// A selected ktiv replaces every segment of its paired qri.
+		const written = Array.isArray(lastSegment) ? lastSegment : null;
+		const readingStart = written ? segmentEnd + (written[1] ?? 1) : -1;
+		const readingEnd = readingStart + (written?.[2] ?? 1);
+		const earlier: string[] = [];
+		const later: string[] = [];
+		for (const [position, segment] of verse.entries()) {
+			if (
+				(position >= readingStart && position < readingEnd) ||
+				(position >= segmentStart && position <= segmentEnd)
+			)
+				continue;
+			if (Array.isArray(segment) && segment[1] !== 0) continue;
+			const word = surface(segment);
+			if (word) (position < segmentStart ? earlier : later).push(word);
+		}
+		const before = joinSegments(earlier);
+		const after = joinSegments(later);
+		return {
+			before: before + wordSeparator(before),
+			after: after ? wordSeparator(text) + after : "",
+		};
+	}
+
+	function contexts(
+		occurrences: readonly ScriptureOccurrence[],
+	): Record<string, PlaceOccurrenceContext> {
+		return Object.fromEntries(
+			occurrences.flatMap((occurrence) => {
+				const context = readContext(occurrence);
+				return context ? [[keyOf(occurrence), context] as const] : [];
+			}),
+		);
+	}
+
 	function validate(
 		occurrences: readonly ScriptureOccurrence[],
 	): CitedOccurrence[] {
@@ -270,42 +347,30 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 				"At most 1600 scripture occurrences can be reviewed together",
 			);
 		const seen = new Set<string>();
-		return occurrences.map(
-			({ perekId, pasukNumber, segmentStart, segmentEnd, text }) => {
-				const chapter = byPerek.get(perekId);
-				const verse = chapter?.verses[pasukNumber - 1];
-				if (
-					!chapter ||
-					!Number.isSafeInteger(pasukNumber) ||
-					!verse ||
-					!Number.isSafeInteger(segmentStart) ||
-					!Number.isSafeInteger(segmentEnd) ||
-					segmentStart < 0 ||
-					segmentEnd < segmentStart ||
-					segmentEnd >= verse.length ||
-					!text ||
-					selectedText(verse, segmentStart, segmentEnd) !== text
-				)
-					throw new Error(
-						"Scripture occurrence does not match the exact canonical word span",
-					);
-				const match = {
-					perekId,
-					pasukNumber,
-					segmentStart,
-					segmentEnd,
-					text,
-					citation: cite(chapter, pasukNumber),
-				};
-				const key = keyOf(match);
-				if (seen.has(key)) throw new Error("Duplicate scripture occurrence");
-				seen.add(key);
-				return match;
-			},
-		);
+		return occurrences.map((occurrence) => {
+			const location = locateOccurrence(occurrence);
+			if (!location)
+				throw new Error(
+					"Scripture occurrence does not match the exact canonical word span",
+				);
+			const { perekId, pasukNumber, segmentStart, segmentEnd, text } =
+				occurrence;
+			const match = {
+				perekId,
+				pasukNumber,
+				segmentStart,
+				segmentEnd,
+				text,
+				citation: cite(location.chapter, pasukNumber),
+			};
+			const key = keyOf(match);
+			if (seen.has(key)) throw new Error("Duplicate scripture occurrence");
+			seen.add(key);
+			return match;
+		});
 	}
 
-	return { search, validate, readChapter };
+	return { search, validate, readChapter, contexts };
 }
 
 const corpusName = "sefaria-dump-5784-sivan-4.tanah_view.json";
@@ -350,4 +415,10 @@ export async function validateScriptureOccurrences(
 	occurrences: readonly ScriptureOccurrence[],
 ): Promise<CitedOccurrence[]> {
 	return (await scriptureIndex()).validate(occurrences);
+}
+
+export async function readScriptureOccurrenceContexts(
+	occurrences: readonly ScriptureOccurrence[],
+): Promise<Record<string, PlaceOccurrenceContext>> {
+	return (await scriptureIndex()).contexts(occurrences);
 }

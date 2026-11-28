@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { canonicalJson } from "~/lib/canonical-json";
 import { DEFAULT_LOCAL_AGENT_ID } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
+import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordKind,
@@ -2576,6 +2577,147 @@ describe("word-level place profiles on MySQL", () => {
 		expect(revisedSources.map(({ citation }) => citation).sort()).toEqual(
 			["מקור בדיקה", "מפת בדיקה", extraSource.citation].sort(),
 		);
+	});
+
+	it("dismisses a word link without changing canonical data and merges only the freshly approved remainder", async () => {
+		const { searchScriptureOccurrences } = await import(
+			"~/server/tanahpedia/contribution-scripture-occurrences.server"
+		);
+		const words = await searchScriptureOccurrences({
+			spellings: ["מצרים"],
+			book: "שמות",
+		});
+		const occurrences = words.items
+			.filter((word) => word.perekId === 51)
+			.slice(0, 3)
+			.map(({ perekId, pasukNumber, segmentStart, segmentEnd, text }) => ({
+				perekId,
+				pasukNumber,
+				segmentStart,
+				segmentEnd,
+				text,
+			}));
+		expect(occurrences).toHaveLength(3);
+		const [existing, retained, removed] = occurrences;
+		await conn.execute(
+			"INSERT IGNORE INTO tanah_perek(id,perek,pasuk_count) VALUES(51,1,22)",
+		);
+		const address = `place-dismissal-${randomUUID()}`;
+		const seed = await createPr(
+			[
+				{
+					kind: "place_profile",
+					after: {
+						entry: {
+							title: "מקום לבדיקה",
+							displayName: "מקום לבדיקה",
+							uniqueName: address,
+						},
+						occurrences: [existing],
+						identification: null,
+					},
+				},
+			],
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: seed.id, version: seed.version },
+			owner,
+		);
+		const [places] = await conn.execute<RowDataPacket[]>(
+			"SELECT p.id,p.entity_id AS entityId FROM tanahpedia_place p JOIN tanahpedia_entry_entity ee ON ee.entity_id=p.entity_id WHERE ee.entry_id=?",
+			[seed.changes[0].targetId],
+		);
+		async function canonicalLinks() {
+			const [rows] = await conn.execute<RowDataPacket[]>(
+				`SELECT id,perek_id AS perekId,pasuk_number AS pasukNumber,segment_start AS segmentStart,segment_end AS segmentEnd
+			FROM tanahpedia_entity_tanah_source WHERE entity_id=? ORDER BY perek_id,pasuk_number,segment_start,segment_end`,
+				[places[0].entityId],
+			);
+			return rows.map(
+				({ id, perekId, pasukNumber, segmentStart, segmentEnd }) => ({
+					id,
+					key: placeOccurrenceKey({
+						perekId,
+						pasukNumber,
+						segmentStart,
+						segmentEnd,
+					}),
+				}),
+			);
+		}
+		const baseline = await canonicalLinks();
+		expect(baseline).toEqual([
+			{ id: expect.any(String), key: placeOccurrenceKey(existing) },
+		]);
+		const after = { entry: null, occurrences, identification: null };
+		const draft = await createPr([
+			{ kind: "place_profile", targetId: places[0].id, after },
+		]);
+		expect(draft.changes[0].before).toEqual({
+			entryAddresses: [address],
+			occurrences: [existing],
+			identification: null,
+		});
+		const approved = await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "approve" },
+			owner,
+		);
+		expect(reviewStatus(approved)).toBe("approved");
+		const occurrenceKey = placeOccurrenceKey(removed);
+		const dismissals = [
+			{ kind: "place_occurrence", changeIndex: 0, occurrenceKey },
+		];
+		await service.updateContribution(
+			{
+				id: approved.id,
+				version: approved.version,
+				revision: approved.revision,
+				action: "dismiss_changes",
+				dismissals,
+			},
+			owner,
+		);
+
+		const revised = await fresh(approved);
+		expect(revised.revision).toBe(approved.revision + 1);
+		expect(revised.revisionHistory?.at(-1)?.changes).toEqual(approved.changes);
+		expect(revised.events.at(-1)).toMatchObject({
+			kind: "changes_dismissed",
+			dismissal: { fromRevision: approved.revision, dismissals },
+		});
+		expect(revised.changes).toEqual([
+			expect.objectContaining({
+				kind: "place_profile",
+				targetId: places[0].id,
+				before: draft.changes[0].before,
+				after: { ...after, occurrences: [existing, retained] },
+			}),
+		]);
+		expect(revised.changes[0].labels).not.toHaveProperty(occurrenceKey);
+		expect(revised.evidence).toEqual(draft.evidence);
+		expect(await canonicalLinks()).toEqual(baseline);
+		expect(reviewStatus(revised)).toBe("required");
+		await expect(
+			service.mergeContribution(
+				{ id: revised.id, version: revised.version },
+				owner,
+			),
+		).rejects.toThrow(/Approval from doradsoft/);
+
+		const reviewed = await service.updateContribution(
+			{ id: revised.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		const merged = await service.mergeContribution(
+			{ id: reviewed.id, version: reviewed.version },
+			owner,
+		);
+		expect(merged.state).toBe("merged");
+		expect(await canonicalLinks()).toEqual([
+			...baseline,
+			{ id: expect.any(String), key: placeOccurrenceKey(retained) },
+		]);
 	});
 
 	it("requires an entry destination at proposal creation and when applying a reviewed word link", async () => {

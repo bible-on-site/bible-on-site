@@ -4,6 +4,7 @@ import {
 	createScriptureOccurrenceIndex,
 	packScriptureCorpus,
 	readScriptureChapter,
+	readScriptureOccurrenceContexts,
 	searchScriptureOccurrences,
 	validateScriptureOccurrences,
 } from "~/server/tanahpedia/contribution-scripture-occurrences.server";
@@ -14,7 +15,12 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 }));
 
 const qri = (value: string) => ({ type: "qri", value });
-const ktiv = (value: string) => ({ type: "ktiv", value });
+const ktiv = (value: string, qriOffset = 1, qriSpan?: number) => ({
+	type: "ktiv",
+	value,
+	qriOffset,
+	qriSpan,
+});
 const perek = (...verses: ReturnType<typeof qri>[][]) => ({
 	pesukim: verses.map((segments) => ({ segments })),
 });
@@ -195,6 +201,96 @@ describe("reviewed scripture anchor validation", () => {
 		]);
 	});
 
+	it("keeps distinct offsets for repeated words and skips stale anchors", () => {
+		expect(
+			index.contexts([
+				occurrence,
+				{ ...occurrence, segmentStart: 3, segmentEnd: 3 },
+				{ ...occurrence, text: "מצרים" },
+				{ ...occurrence, perekId: 999 },
+			]),
+		).toEqual({
+			"51:1:1:1": { before: "וַיָּבֹאוּ ", after: " מִצְרַיִם" },
+			"51:1:3:3": { before: "וַיָּבֹאוּ מִצְרַיִם ", after: "" },
+		});
+	});
+
+	it("preserves maqaf and spaces across the highlighted word boundaries", () => {
+		expect(
+			index.contexts([
+				{
+					...occurrence,
+					pasukNumber: 2,
+					segmentStart: 0,
+					segmentEnd: 0,
+					text: "בְּיַם־",
+				},
+				{
+					...occurrence,
+					pasukNumber: 2,
+					segmentStart: 3,
+					segmentEnd: 4,
+					text: "יָם סוּף",
+				},
+			]),
+		).toEqual({
+			"51:2:0:0": { before: "", after: "סוּף עַל־יָם סוּף" },
+			"51:2:3:4": { before: "בְּיַם־סוּף עַל־", after: "" },
+		});
+	});
+
+	it("uses the exact selected ktiv or qri and includes unpaired written words", () => {
+		const contextIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "שמות",
+					perekFrom: 51,
+					perakim: [
+						perek([ktiv("מלה", 0), ktiv("מצרים"), qri("מִצְרַיִם"), qri("מִצְרָיְמָה")]),
+					],
+				},
+			]),
+		);
+		expect(
+			contextIndex.contexts([
+				{ ...occurrence, text: "מצרים" },
+				{ ...occurrence, segmentStart: 2, segmentEnd: 2 },
+			]),
+		).toEqual({
+			"51:1:1:1": { before: "מלה ", after: " מִצְרָיְמָה" },
+			"51:1:2:2": { before: "מלה ", after: " מִצְרָיְמָה" },
+		});
+	});
+
+	it("replaces every word of a multi-segment qri when the ktiv is selected", () => {
+		const contextIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "שמות",
+					perekFrom: 51,
+					perakim: [
+						perek([
+							qri("וַיָּבֹאוּ"),
+							ktiv("יםסוף", 1, 2),
+							qri("יָם־"),
+							qri("סוּף"),
+							qri("לַיְלָה׃"),
+						]),
+					],
+				},
+			]),
+		);
+		expect(
+			contextIndex.contexts([
+				{ ...occurrence, text: "יםסוף" },
+				{ ...occurrence, segmentStart: 2, segmentEnd: 3, text: "יָם־סוּף" },
+			]),
+		).toEqual({
+			"51:1:1:1": { before: "וַיָּבֹאוּ ", after: " לַיְלָה׃" },
+			"51:1:2:3": { before: "וַיָּבֹאוּ ", after: " לַיְלָה׃" },
+		});
+	});
+
 	it("rejects out of bounds anchors, stale text, invalid spans, and duplicates", () => {
 		for (const change of [
 			{ perekId: 999 },
@@ -268,6 +364,9 @@ it("retries a damaged packed corpus and shares the repaired index across reads a
 	const { verseText, ...word } = candidates.items[0];
 	expect(verseText).toContain(word.text);
 	await expect(validateScriptureOccurrences([word])).resolves.toEqual([word]);
+	await expect(readScriptureOccurrenceContexts([word])).resolves.toEqual({
+		"51:2:0:1": { before: "", after: " עַל־יָם סוּף" },
+	});
 	await expect(readScriptureChapter(word.perekId)).resolves.toMatchObject({
 		book: "שמות",
 	});

@@ -109,19 +109,27 @@ old source group.
 ## Place profiles and scripture words
 
 A place profile is one reviewable operation for one place. The Changes tab
-shows the exact pointed text and the original segment range in its verse.
+highlights the exact pointed word or phrase in the full canonical verse.
 The merge writes the same curated occurrence rows used by the existing Moses
 and Jerusalem entries. Separate occurrences in the same verse keep separate
 rows. An existing profile adds missing facts, and a new profile creates the
 empty entry, its place entity, and its links in one transaction after approval.
 
+In Changes, doradsoft can select whole changes or individual proposed place
+links and identifications to dismiss. Saving a dismissal records the selected
+parts and the previous revision. An open remainder follows the ordinary review
+policy for its new revision. When no changes remain, the proposal closes.
+
 The agent can page through canonical chapters to discover names, then search
-spellings throughout the Tanakh. Search results are candidates. The agent
-selects anchors after checking their context and can use ordinal ranges to
-reference whole-Bible search pages that the server can replay. Results keep
-unresolved or excluded candidates in the review discussion. Agents can work
-through a large discovery issue in batches and keep one PR per place. Place PR
-merges leave the linked issue open by default.
+spellings throughout the Tanakh. Bundle v16 tells the agent to check what each
+matched span names in its verse and read nearby verses when needed. When
+proposing or reviewing spans, include geographic uses of the same place and
+skip uses referring to a people, tribe, inhabitants, a polity acting as a
+group, or a person. For example, מצרים names the land in שמות יב מא and the
+Egyptians in שמות יד ל. Agents note unresolved or excluded matches in the PR.
+They can use ordinal ranges to reference whole-Bible search pages that the
+server can replay. They can work through a large discovery issue in batches and
+keep one PR per place. Place PR merges leave the linked issue open by default.
 
 Coordinate claims carry separate identification and coordinate citations.
 Choose the consensus basis for an agreed identification, or the commentary

@@ -1350,6 +1350,126 @@ describe("issues and PR administration", () => {
 			"תגובה נפרדת שטרם נשלחה",
 		);
 	});
+	it("dismisses selected place facts while keeping their original revision identity", async () => {
+		mocks.search = { id: PRID, view: "changes" };
+		const first = {
+			perekId: 51,
+			pasukNumber: 11,
+			segmentStart: 12,
+			segmentEnd: 12,
+			text: "פִּתֹ֖ם",
+		};
+		const second = { ...first, segmentStart: 14, segmentEnd: 14 };
+		pr.changes = [
+			{
+				kind: "place_profile",
+				targetId: ID,
+				before: null,
+				after: {
+					entry: { title: "פתם", uniqueName: "פתם", displayName: "פתם" },
+					occurrences: [first, second],
+					identification: {
+						modernName: "טאניס",
+						latitude: 30.975,
+						longitude: 31.88337,
+						basis: "commentary",
+						citation: "תרגום ירושלמי",
+						coordinateCitation: "אטלס",
+					},
+				},
+				labels: { "51:11:12:12": "שמות א יא", "51:11:14:14": "שמות א יא" },
+			},
+		];
+		pr.events.push({
+			id: "approval",
+			kind: "approved",
+			actor: owner,
+			body: "",
+			at: pr.createdAt,
+			revision: pr.revision,
+		});
+		show("pr");
+		const begin = await screen.findByRole("button", {
+			name: "בחירת שינויים להסרה",
+		});
+		const merge = screen.getByRole("button", { name: "מיזוג PR" });
+		expect(merge).toBeEnabled();
+		fireEvent.click(begin);
+		expect(merge).toBeDisabled();
+		fireEvent.click(screen.getByRole("tab", { name: /תיאור ודיון/ }));
+		expect(merge).toBeDisabled();
+		fireEvent.click(screen.getByRole("tab", { name: /שינויים/ }));
+		const whole = screen.getByRole("checkbox", { name: /^הסרת שינוי 1/ });
+		const firstWord = screen.getByRole("checkbox", { name: /12-12/ });
+		const secondWord = screen.getByRole("checkbox", { name: /14-14/ });
+		const identification = screen.getByRole("checkbox", {
+			name: /הסרת הזיהוי והקואורדינטות/,
+		});
+		const remove = screen.getByRole("button", { name: "הסרת השינויים שנבחרו" });
+		expect(remove).toBeDisabled();
+		fireEvent.click(firstWord);
+		fireEvent.click(whole);
+		expect(firstWord).not.toBeChecked();
+		expect(secondWord).toBeDisabled();
+		expect(identification).toBeDisabled();
+		fireEvent.click(whole);
+		fireEvent.click(firstWord);
+		fireEvent.click(screen.getByRole("button", { name: "ביטול הבחירה" }));
+		expect(merge).toBeEnabled();
+		fireEvent.click(
+			screen.getByRole("button", { name: "בחירת שינויים להסרה" }),
+		);
+		expect(screen.getByRole("checkbox", { name: /12-12/ })).not.toBeChecked();
+		fireEvent.click(screen.getByRole("checkbox", { name: /12-12/ }));
+		act(() => {
+			pr = { ...pr, version: 2 };
+			client.setQueryData(["contribution", PRID], pr);
+		});
+		await screen.findByRole("button", { name: "בחירת שינויים להסרה" });
+		expect(merge).toBeEnabled();
+		fireEvent.click(
+			screen.getByRole("button", { name: "בחירת שינויים להסרה" }),
+		);
+		expect(screen.getByRole("checkbox", { name: /12-12/ })).not.toBeChecked();
+		fireEvent.click(screen.getByRole("checkbox", { name: /14-14/ }));
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: /הסרת הזיהוי והקואורדינטות/ }),
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "הסרת השינויים שנבחרו" }),
+		);
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledWith({
+				data: {
+					id: PRID,
+					version: 2,
+					revision: 1,
+					action: "dismiss_changes",
+					dismissals: [
+						{
+							kind: "place_occurrence",
+							changeIndex: 0,
+							occurrenceKey: "51:11:14:14",
+						},
+						{ kind: "place_identification", changeIndex: 0 },
+					],
+				},
+			}),
+		);
+		expect(mocks.merge).not.toHaveBeenCalled();
+		await screen.findByRole("button", { name: "בחירת שינויים להסרה" });
+	});
+
+	it("hides dismissal controls from contributors", async () => {
+		mocks.search = { id: PRID, view: "changes" };
+		mocks.session.mockResolvedValue(alice);
+		show("pr");
+		await screen.findByText("חדש");
+		expect(
+			screen.queryByRole("button", { name: "בחירת שינויים להסרה" }),
+		).not.toBeInTheDocument();
+	});
+
 	it("merges a doradsoft-authored PR without asking for another review", async () => {
 		mocks.search = { id: PRID };
 		pr.author = owner;

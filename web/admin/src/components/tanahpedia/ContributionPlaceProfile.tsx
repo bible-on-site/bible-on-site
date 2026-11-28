@@ -11,6 +11,7 @@ import {
 	type ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
 import { toHebrewLetters } from "~/utils/hebrew";
+import type { RenderContributionDismissal } from "./ContributionDiff";
 
 const PAGE_SIZE = 40;
 const entryFields = [
@@ -425,8 +426,12 @@ export function ContributionPlaceProfileFields({
 
 export function ContributionPlaceProfileDiff({
 	change,
+	changeIndex = 0,
+	renderDismissal,
 }: {
 	change: ReviewedChange;
+	changeIndex?: number;
+	renderDismissal?: RenderContributionDismissal;
 }) {
 	const [page, setPage] = useState(0);
 	const before = change.before as unknown as PlaceProfileBase | null;
@@ -481,32 +486,44 @@ export function ContributionPlaceProfileDiff({
 				</p>
 				{added.length > 0 && (
 					<div className="contribution-diff-table-wrap">
-						<table>
+						<table className="contribution-place-occurrences">
 							<thead>
 								<tr>
 									<th scope="col">מקור</th>
-									<th scope="col">מילה או צירוף</th>
-									<th scope="col">קטעים בפסוק</th>
+									<th scope="col">פסוק</th>
 								</tr>
 							</thead>
 							<tbody>
-								{added.slice(start, start + PAGE_SIZE).map((occurrence) => (
-									<tr key={placeOccurrenceKey(occurrence)}>
-										<th scope="row">
-											{occurrenceCitation(occurrence, change.labels)}
-										</th>
-										<td className="added">
-											<bdi>{occurrence.text}</bdi>
-										</td>
-										<td>
-											<bdi>
-												{occurrence.segmentStart}
-												{occurrence.segmentStart !== occurrence.segmentEnd &&
-													`-${occurrence.segmentEnd}`}
-											</bdi>
-										</td>
-									</tr>
-								))}
+								{added.slice(start, start + PAGE_SIZE).map((occurrence) => {
+									const key = placeOccurrenceKey(occurrence);
+									const context = change.occurrenceContexts?.[key];
+									const citation = occurrenceCitation(
+										occurrence,
+										change.labels,
+									);
+									return (
+										<tr key={key}>
+											<th scope="row">
+												<span className="contribution-occurrence-source">
+													{renderDismissal?.(
+														{
+															kind: "place_occurrence",
+															changeIndex,
+															occurrenceKey: key,
+														},
+														`הסרת הקישור ${citation} ${occurrence.text} (${occurrence.segmentStart}-${occurrence.segmentEnd})`,
+													)}
+													{citation}
+												</span>
+											</th>
+											<td className="contribution-verse-context" dir="rtl">
+												{context?.before}
+												<mark className="added">{occurrence.text}</mark>
+												{context?.after}
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 					</div>
@@ -523,6 +540,13 @@ export function ContributionPlaceProfileDiff({
 					aria-label="זיהוי וקואורדינטות"
 				>
 					<h4>{storedPoint ? "זיהוי שכבר קיים" : "זיהוי מוצע"}</h4>
+					{(!storedPoint?.citations.includes(point.citation) ||
+						!storedPoint.citations.includes(point.coordinateCitation)) &&
+						renderDismissal?.(
+							{ kind: "place_identification", changeIndex },
+							`הסרת הזיהוי והקואורדינטות של ${point.modernName}`,
+							"הסרת הזיהוי והקואורדינטות",
+						)}
 					<dl>
 						<div>
 							<dt>האתר המזוהה</dt>
