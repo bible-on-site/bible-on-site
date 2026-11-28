@@ -32,7 +32,7 @@ jest.mock("../../../src/lib/authors", () => ({
 	authorNameToSlug: (name: string) => name,
 }));
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import AuthorPage, {
 	generateMetadata,
 	generateStaticParams,
@@ -219,6 +219,38 @@ describe("[authorParam] page", () => {
 			expect(screen.getByText("תיאור הרב")).toBeTruthy();
 			expect(screen.getByText("מאמר ראשון")).toBeTruthy();
 			expect(screen.getByText("מאמרים (1)")).toBeTruthy();
+		});
+
+		it("renders only the chapter letters in the פרק column with additional-aware book names", async () => {
+			mockGetAuthorByName.mockResolvedValue({
+				id: 1,
+				name: "הרב לדוגמא",
+				details: "",
+				imageUrl: "",
+			});
+			// 829 = אסתר י (the issue's reported row), 237 = שמואל א ה — an
+			// additional-split book whose letter must stay in the ספר column.
+			mockGetArticlesByAuthorId.mockResolvedValue([
+				{ id: 1, name: "מאמר אסתר", perekId: 829, abstract: null },
+				{ id: 2, name: "מאמר שמואל", perekId: 237, abstract: null },
+			]);
+
+			render(
+				await AuthorPage({ params: Promise.resolve({ authorParam: SLUG }) }),
+			);
+
+			// Safe to assert non-null: each rendered article name sits inside
+			// its own data row, so closest("tr") cannot be null.
+			const plainCells = within(
+				screen.getByText("מאמר אסתר").closest("tr") as HTMLElement,
+			).getAllByRole("cell");
+			expect(plainCells[1].textContent).toBe("אסתר");
+			expect(plainCells[2].textContent).toBe("י");
+			const splitCells = within(
+				screen.getByText("מאמר שמואל").closest("tr") as HTMLElement,
+			).getAllByRole("cell");
+			expect(splitCells[1].textContent).toBe("שמואל א");
+			expect(splitCells[2].textContent).toBe("ה");
 		});
 
 		it("renders placeholder when author has no image", async () => {

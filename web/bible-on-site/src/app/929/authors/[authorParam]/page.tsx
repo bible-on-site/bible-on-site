@@ -127,7 +127,14 @@ export default async function AuthorPage({
 	const authorSameAs = await sameAsFor("TANAH_AUTHOR", author.id);
 	const rows = articles.map((article) => {
 		const perek = getPerekByPerekId(article.perekId);
-		return { ...article, sefer: perek.sefer, source: perek.source };
+		return {
+			...article,
+			sefer: perek.additional
+				? `${perek.sefer} ${perek.additional}`
+				: perek.sefer,
+			source: perek.source,
+			perekHeb: perek.perekHeb,
+		};
 	});
 
 	return (
