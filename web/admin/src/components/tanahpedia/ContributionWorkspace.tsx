@@ -460,7 +460,7 @@ function ReviewableContributionDiff({
 	onSelectionChange,
 	dismiss,
 }: {
-	item: Contribution;
+	item: ContributionDetail;
 	canDismiss: boolean;
 	busy: boolean;
 	selection: ContributionDismissal[] | null;
@@ -552,6 +552,7 @@ function ReviewableContributionDiff({
 			<ContributionDiff
 				changes={reviewedContributionChanges(item)}
 				evidence={item.evidence}
+				commentarySourceNames={item.commentarySourceNames}
 				replacements={item.reviewDraft?.replacements}
 				renderDismissal={canDismiss ? toggle : undefined}
 			/>

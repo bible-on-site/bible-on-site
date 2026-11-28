@@ -16,8 +16,10 @@ import { SOURCE_TARGET_LABELS } from "~/lib/tanahpedia/contribution-specials";
 import {
 	CHANGE_LABELS,
 	type ChangeState,
+	type ContributionDetail,
 	changedFields,
 	contributionCitation,
+	contributionCommentaryLocation,
 	contributionHasEffect,
 	type Evidence,
 	FIELD_LABELS,
@@ -313,6 +315,7 @@ function reviewValue(
 	state: ChangeState | null,
 	field: string,
 	evidence: readonly Evidence[],
+	commentarySourceNames: ContributionDetail["commentarySourceNames"],
 ) {
 	const value = state?.[field];
 	if (
@@ -332,15 +335,36 @@ function reviewValue(
 		typeof state?.perekId === "number" &&
 		value != null
 	) {
-		const perushName = change.labels[`perushId:${state.perushId}`];
-		if (state.perushId != null && !perushName) return label;
+		const location = contributionCommentaryLocation(state);
+		const perushName = location
+			? commentarySourceNames?.[location.key]
+			: undefined;
+		const pasukNumber =
+			typeof state.pasukNumber === "number" ? state.pasukNumber : undefined;
+		if (field === "perushId" && !perushName) {
+			if (
+				changedFields(change).some(
+					(field) => field === "perekId" || field === "pasukNumber",
+				)
+			)
+				return label;
+			return (
+				<>
+					{label}{" "}
+					<ContributionScriptureLink
+						perekId={state.perekId}
+						pasukNumber={pasukNumber}
+					>
+						{pasukNumber === undefined ? "פתיחת הפרק" : "פתיחת הפסוק"}
+					</ContributionScriptureLink>
+				</>
+			);
+		}
 		return (
 			<ContributionScriptureLink
 				perekId={state.perekId}
 				perushName={perushName}
-				pasukNumber={
-					typeof state.pasukNumber === "number" ? state.pasukNumber : undefined
-				}
+				pasukNumber={pasukNumber}
 			>
 				{label}
 			</ContributionScriptureLink>
@@ -399,6 +423,7 @@ function FieldComparison({
 	index,
 	field,
 	evidence,
+	commentarySourceNames,
 	replacement,
 	renderDismissal,
 }: {
@@ -406,6 +431,7 @@ function FieldComparison({
 	index: number;
 	field: string;
 	evidence: readonly Evidence[];
+	commentarySourceNames?: ContributionDetail["commentarySourceNames"];
 	replacement: boolean;
 	renderDismissal?: RenderContributionDismissal;
 }) {
@@ -435,7 +461,15 @@ function FieldComparison({
 				) : (
 					<>
 						{before != null && <span aria-hidden="true">− </span>}
-						<bdi>{reviewValue(change, change.before, field, evidence)}</bdi>
+						<bdi>
+							{reviewValue(
+								change,
+								change.before,
+								field,
+								evidence,
+								commentarySourceNames,
+							)}
+						</bdi>
 					</>
 				)}
 			</td>
@@ -456,7 +490,15 @@ function FieldComparison({
 				) : (
 					<>
 						{after != null && <span aria-hidden="true">+ </span>}
-						<bdi>{reviewValue(change, change.after, field, evidence)}</bdi>
+						<bdi>
+							{reviewValue(
+								change,
+								change.after,
+								field,
+								evidence,
+								commentarySourceNames,
+							)}
+						</bdi>
 					</>
 				)}
 			</td>
@@ -467,11 +509,13 @@ function FieldComparison({
 export function ContributionDiff({
 	changes,
 	evidence = [],
+	commentarySourceNames,
 	replacements = [],
 	renderDismissal,
 }: {
 	changes: ReviewedChange[];
 	evidence?: readonly Evidence[];
+	commentarySourceNames?: ContributionDetail["commentarySourceNames"];
 	replacements?: readonly RequiredReplacement[];
 	renderDismissal?: RenderContributionDismissal;
 }) {
@@ -572,6 +616,7 @@ export function ContributionDiff({
 												index={index}
 												field={field}
 												evidence={evidence}
+												commentarySourceNames={commentarySourceNames}
 												replacement={replacementProperties.has(field)}
 												renderDismissal={renderDismissal}
 											/>

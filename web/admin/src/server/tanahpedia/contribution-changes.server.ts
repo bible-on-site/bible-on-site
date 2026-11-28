@@ -227,31 +227,52 @@ function refreshedRecord(
 	before: State | null,
 	previous?: ReviewedChange,
 ): ChangeInput {
+	const reviewed = previous?.before;
+	const saved = previous?.after;
 	if (
 		!before ||
 		!input.after ||
-		!previous?.before ||
-		!previous.after ||
+		!reviewed ||
+		!saved ||
 		input.kind === "metadata"
 	)
 		return input;
 
-	const after = { ...(input.after as unknown as State) };
+	const proposed = input.after as unknown as State;
+	const after = { ...proposed };
+	const untouched = (field: string) => {
+		const value = proposed[field] ?? null;
+		return (
+			sameState(reviewed[field] ?? null, value) &&
+			sameState(saved[field] ?? null, value)
+		);
+	};
+	const destination = ["targetKind", "targetId"];
+	const movesSource =
+		input.kind === "source_reference" && !destination.every(untouched);
 	for (const [field, value] of Object.entries(before)) {
-		if (sameState(previous.before[field] ?? null, after[field] ?? null))
-			after[field] = value;
+		if (movesSource && destination.includes(field)) continue;
+		if (untouched(field)) after[field] = value;
 	}
 	if (input.kind === "alias_mapping") {
-		const oldTargets = aliasTargets(previous.before);
-		const proposedTargets = aliasTargets(input.after as unknown as State);
+		const oldTargets = aliasTargets(reviewed);
+		const savedTargets = aliasTargets(saved);
+		const proposedTargets = aliasTargets(proposed);
 		const liveTargets = aliasTargets(before);
-		for (const key of new Set([
+		const keys = new Set([
 			...oldTargets.keys(),
+			...savedTargets.keys(),
 			...proposedTargets.keys(),
-		])) {
-			const proposed = proposedTargets.get(key);
-			if (sameState(oldTargets.get(key) ?? null, proposed ?? null)) continue;
-			if (proposed) liveTargets.set(key, proposed);
+		]);
+		for (const key of keys) {
+			const proposedTarget = proposedTargets.get(key);
+			const value = proposedTarget ?? null;
+			if (
+				sameState(oldTargets.get(key) ?? null, value) &&
+				sameState(savedTargets.get(key) ?? null, value)
+			)
+				continue;
+			if (proposedTarget) liveTargets.set(key, proposedTarget);
 			else liveTargets.delete(key);
 		}
 		after.targets = [...liveTargets.values()];

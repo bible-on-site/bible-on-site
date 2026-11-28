@@ -14,7 +14,12 @@ describe("typed contribution diff", () => {
 			after: { ...before, pasukNumber: 3 },
 			labels: { "perushId:12": 'רש"י' },
 		};
-		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		const { rerender } = render(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "51:12:2": 'רש"י', "51:12:3": 'רש"י' }}
+			/>,
+		);
 		const url = `${WEBSITE_BASE}/929/51/${encodeURIComponent('רש"י')}`;
 		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
 			"href",
@@ -24,9 +29,78 @@ describe("typed contribution diff", () => {
 			"href",
 			`${url}?pasuk=3`,
 		);
-		rerender(<ContributionDiff changes={[{ ...change, labels: {} }]} />);
-		expect(screen.queryByRole("link")).not.toBeInTheDocument();
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "51:12:2": 'רש"י' }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "ג" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/51#pasuk-3`,
+		);
 	});
+	it("uses the scripture chapter when the cited commentary is unavailable there", () => {
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before: null,
+			after: { perekId: 52, perushId: 12, pasukNumber: null },
+			labels: { "perekId:52": "שמות ב", "perushId:12": 'רש"י' },
+		};
+		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		expect(screen.getByRole("link", { name: "שמות ב" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52`,
+		);
+		expect(screen.getByText('רש"י')).toBeVisible();
+		expect(
+			screen.queryByRole("link", { name: 'רש"י' }),
+		).not.toBeInTheDocument();
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "52:12:0": 'רש"י' }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: 'רש"י' })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52/${encodeURIComponent('רש"י')}`,
+		);
+	});
+	it.each([
+		[null, "פתיחת הפרק", ""],
+		[2, "פתיחת הפסוק", "#pasuk-2"],
+	] as const)(
+		"offers the scripture link beside an unavailable commentary when only the commentary changed (%s)",
+		(pasukNumber, linkLabel, fragment) => {
+			const before = { perekId: 52, perushId: 10, pasukNumber };
+			const change: ReviewedChange = {
+				kind: "source_reference",
+				targetId: "source",
+				before,
+				after: { ...before, perushId: 12 },
+				labels: { "perushId:10": "תרגום", "perushId:12": 'רש"י' },
+			};
+			render(
+				<ContributionDiff
+					changes={[change]}
+					commentarySourceNames={{
+						[`52:10:${pasukNumber ?? 0}`]: "תרגום",
+					}}
+				/>,
+			);
+			expect(screen.getByText('רש"י')).toBeVisible();
+			expect(screen.getByRole("link", { name: linkLabel })).toHaveAttribute(
+				"href",
+				`${WEBSITE_BASE}/929/52${fragment}`,
+			);
+		},
+	);
 	it("lets a reviewer address individual alias values and marks held properties", () => {
 		const original = { entryId: "old", label: "שם קודם" };
 		const updated = { ...original, label: "שם מעודכן" };

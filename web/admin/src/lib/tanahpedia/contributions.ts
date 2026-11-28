@@ -384,6 +384,38 @@ export interface Contribution {
 export interface ContributionDetail extends Contribution {
 	/** Current public article routes for display, independent of stored revisions. */
 	articlePerekIds?: Readonly<Record<string, number>>;
+	/** Names of published commentary anchors for the proposal's cited locations. */
+	commentarySourceNames?: Readonly<Record<string, string>>;
+}
+
+export function contributionCommentaryLocation(state: ChangeState | null) {
+	const { perekId, perushId, pasukNumber } = state ?? {};
+	if (
+		typeof perekId !== "number" ||
+		typeof perushId !== "number" ||
+		!Number.isInteger(perekId) ||
+		!Number.isInteger(perushId) ||
+		perekId < 1 ||
+		perekId > 929 ||
+		perushId < 1 ||
+		perushId > 32767
+	)
+		return undefined;
+	const pasuk = pasukNumber ?? null;
+	if (
+		pasuk !== null &&
+		(typeof pasuk !== "number" ||
+			!Number.isInteger(pasuk) ||
+			pasuk < 1 ||
+			pasuk > 176)
+	)
+		return undefined;
+	return {
+		key: `${perekId}:${perushId}:${pasuk ?? 0}`,
+		perekId,
+		perushId,
+		pasuk,
+	};
 }
 
 export interface ContributionListRequest {
