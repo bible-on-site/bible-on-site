@@ -40,6 +40,7 @@ const ROWS: AuthorArticleRow[] = [
 		abstract: "תקציר ראשון",
 		sefer: "בראשית",
 		source: "בראשית א",
+		perekHeb: "א",
 	},
 	{
 		id: 2,
@@ -48,6 +49,7 @@ const ROWS: AuthorArticleRow[] = [
 		abstract: null,
 		sefer: "שמות",
 		source: "שמות א",
+		perekHeb: "א",
 	},
 	{
 		id: 3,
@@ -56,6 +58,16 @@ const ROWS: AuthorArticleRow[] = [
 		abstract: "תקציר שלישי",
 		sefer: "בראשית",
 		source: "בראשית ב",
+		perekHeb: "ב",
+	},
+	{
+		id: 4,
+		perekId: 40,
+		name: "מאמר ד",
+		abstract: null,
+		sefer: "שמואל א",
+		source: "שמואל א ה",
+		perekHeb: "ה",
 	},
 ];
 
@@ -109,9 +121,35 @@ describe("AuthorArticlesTable", () => {
 		expect(nameHeader).toHaveAttribute("aria-sort", "descending");
 	});
 
+	it("renders only the chapter letters in the פרק column", () => {
+		render(<AuthorArticlesTable rows={ROWS} />);
+		const row = screen.getByText("מאמר ד").closest("tr") as HTMLElement;
+		const cells = within(row).getAllByRole("cell");
+		// ספר keeps the full additional-aware book name; פרק carries only the
+		// chapter letters, so the book never repeats and the cell stays one line.
+		expect(cells[1]).toHaveTextContent("שמואל א");
+		expect(cells[2]).toHaveTextContent("ה");
+		expect(cells[2]).not.toHaveTextContent("שמואל");
+		const bereshitRow = screen.getByText("מאמר א").closest("tr") as HTMLElement;
+		const bereshitCells = within(bereshitRow).getAllByRole("cell");
+		expect(bereshitCells[1]).toHaveTextContent("בראשית");
+		expect(bereshitCells[2]).toHaveTextContent("א");
+		expect(bereshitCells[2]).not.toHaveTextContent("בראשית");
+	});
+
+	it("still matches the full source in search", () => {
+		render(<AuthorArticlesTable rows={ROWS} />);
+		fireEvent.change(screen.getByLabelText("חיפוש מאמר"), {
+			target: { value: "שמואל א ה" },
+		});
+		expect(screen.queryByText("מאמר א")).not.toBeInTheDocument();
+		expect(screen.getByText("מאמר ד")).toBeInTheDocument();
+	});
+
 	it("navigates to the article when a row is clicked", () => {
 		render(<AuthorArticlesTable rows={ROWS} />);
-		fireEvent.click(screen.getByText("שמות א"));
+		const row = screen.getByText("מאמר ב").closest("tr") as HTMLElement;
+		fireEvent.click(within(row).getByText("שמות"));
 		expect(mockPush).toHaveBeenCalledWith("/929/20/2");
 	});
 });
