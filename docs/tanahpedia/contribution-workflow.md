@@ -106,12 +106,12 @@ owner when edited. Competing facts can share an alternative-group identifier and
 carry separate evidence. Moving one source preserves other citations sharing its
 old source group.
 
-## Place profiles and scripture words
+## Place profiles and Tanah word links
 
 A place profile is one reviewable operation for one place. The Changes tab
-highlights the exact pointed word or phrase in the full canonical verse.
+highlights the exact pointed word or phrase in the full canonical Pasuk.
 The merge writes the same curated occurrence rows used by the existing Moses
-and Jerusalem entries. Separate occurrences in the same verse keep separate
+and Jerusalem entries. Separate occurrences in the same Pasuk keep separate
 rows. An existing profile adds missing facts, and a new profile creates the
 empty entry, its place entity, and its links in one transaction after approval.
 
@@ -119,15 +119,16 @@ In Changes, doradsoft can select whole changes or individual proposed place
 links and identifications to dismiss. Saving a dismissal records the selected
 parts and the previous revision. An open remainder follows the ordinary review
 policy for its new revision. When no changes remain, the proposal closes.
+Explicitly reopening restores the last active sequence for a fresh review.
 
-The agent can page through canonical chapters to discover names, then search
-spellings throughout the Tanakh. Bundle v16 tells the agent to check what each
-matched span names in its verse and read nearby verses when needed. When
+The agent can page through canonical Perakim to discover names, then search
+spellings throughout the Tanah. Bundle v16 tells the agent to check what each
+matched span names in its Pasuk and read nearby Pesukim when needed. When
 proposing or reviewing spans, include geographic uses of the same place and
 skip uses referring to a people, tribe, inhabitants, a polity acting as a
 group, or a person. For example, מצרים names the land in שמות יב מא and the
 Egyptians in שמות יד ל. Agents note unresolved or excluded matches in the PR.
-They can use ordinal ranges to reference whole-Bible search pages that the
+They can use ordinal ranges to reference Tanah-wide search pages that the
 server can replay. They can work through a large discovery issue in batches and
 keep one PR per place. Place PR merges leave the linked issue open by default.
 

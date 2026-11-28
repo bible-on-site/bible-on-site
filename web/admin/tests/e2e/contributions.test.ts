@@ -11,6 +11,7 @@ import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_UNION_TYPES,
 } from "../../src/server/tanahpedia/family-api-spec";
+import { contributionReviewerDatabase } from "../util/contribution-reviewer-fixture";
 import { expect, test } from "../util/test-fixture";
 
 async function capture(page: Page, info: TestInfo, name: string) {
@@ -210,6 +211,8 @@ test.describe("Issues and typed pull requests", () => {
 	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
 		page,
 	}, testInfo) => {
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		const reviewerDatabase = reviewer ? contributionReviewerDatabase() : null;
 		const title = `רעמסס - בדיקת הקשר ${randomUUID().slice(0, 8)}`;
 		await page.goto("/?tab=prs&id=new");
 		await page.getByLabel("כותרת", { exact: true }).fill(title);
@@ -251,16 +254,7 @@ test.describe("Issues and typed pull requests", () => {
 		}
 		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
 		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
-		if (reviewer) {
-			const configured = new URL(process.env.DB_URL ?? "");
-			if (
-				!["localhost", "127.0.0.1", "[::1]"].includes(configured.hostname) ||
-				!/^\/tanah_(?:test|e2e_[a-f0-9]{4,16})$/.test(configured.pathname)
-			)
-				throw new Error(
-					"Reviewer E2E requires a disposable loopback Tanah fixture",
-				);
+		if (reviewerDatabase) {
 			const id = new URL(page.url()).searchParams.get("id");
 			if (!id) throw new Error("Created PR ID missing");
 			const agent = JSON.stringify({
@@ -269,8 +263,10 @@ test.describe("Issues and typed pull requests", () => {
 				kind: "local_llm",
 				isDoradsoft: false,
 			});
-			configured.searchParams.delete("ssl-mode");
-			const connection = await mysql.createConnection(configured.toString());
+			reviewerDatabase.searchParams.delete("ssl-mode");
+			const connection = await mysql.createConnection(
+				reviewerDatabase.toString(),
+			);
 			try {
 				// Treat the fixture as a proposal from an agent so reviewer approval is required.
 				const [result] = await connection.execute<mysql.ResultSetHeader>(

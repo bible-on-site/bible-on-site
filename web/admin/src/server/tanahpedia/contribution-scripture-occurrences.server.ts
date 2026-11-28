@@ -25,6 +25,7 @@ type CorpusVerse = {
 	segments: readonly {
 		type: string;
 		value?: string;
+		ktivOffset?: number;
 		qriOffset?: number;
 		qriSpan?: number;
 	}[];
@@ -65,11 +66,20 @@ export function packScriptureCorpus(books: readonly CorpusBook[]): Chapter[] {
 				...parentBook,
 				chapter: i + 1,
 				verses: perek.pesukim.map(({ segments }) =>
-					segments.map(({ type, value, qriOffset, qriSpan }) => {
+					segments.map(({ type, value, qriOffset = 1, qriSpan = 1 }, index) => {
 						if (!value) return null;
 						if (type === "qri") return value;
-						if (type === "ktiv") return [value, qriOffset ?? 1, qriSpan ?? 1];
-						return null;
+						if (type !== "ktiv") return null;
+						const readingStart = index + qriOffset;
+						let readingEnd = readingStart + qriSpan;
+						// Some source editions identify extended qri only by
+						// the contiguous reading segments' backreferences.
+						while (
+							segments[readingEnd]?.type === "qri" &&
+							segments[readingEnd].ktivOffset === index - readingEnd
+						)
+							readingEnd++;
+						return [value, qriOffset, readingEnd - readingStart];
 					}),
 				),
 			})),

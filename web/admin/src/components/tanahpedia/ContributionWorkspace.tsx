@@ -800,14 +800,20 @@ function Detail({
 												: null,
 										)
 									}
-									dismiss={(dismissals) =>
-										act("dismiss_changes", {
+									dismiss={async (dismissals) => {
+										const submitted = reviewNote;
+										const saved = await act("dismiss_changes", {
 											version: item.version,
 											revision: item.revision,
 											dismissals,
-											...(reviewNote.trim() ? { body: reviewNote } : {}),
-										})
-									}
+											...(submitted.trim() ? { body: submitted } : {}),
+										});
+										if (saved)
+											setReviewNote((current) =>
+												current === submitted ? "" : current,
+											);
+										return saved;
+									}}
 								/>
 							)}
 						</div>

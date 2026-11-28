@@ -1460,6 +1460,40 @@ describe("issues and PR administration", () => {
 		await screen.findByRole("button", { name: "בחירת שינויים להסרה" });
 	});
 
+	it("preserves an unsent dismissal reason and clears a submitted one", async () => {
+		mocks.search = { id: PRID, view: "changes" };
+		show("pr");
+		fireEvent.click(
+			await screen.findByRole("button", { name: "בחירת שינויים להסרה" }),
+		);
+		fireEvent.click(screen.getByRole("checkbox", { name: /^הסרת שינוי 1/ }));
+		const reason = screen.getByLabelText("הערת סקירה (אופציונלית)");
+		fireEvent.change(reason, { target: { value: "השם כבר מופיע" } });
+		const dismiss = screen.getByRole("button", {
+			name: "הסרת השינויים שנבחרו",
+		});
+		mocks.update.mockRejectedValueOnce(new Error("Update unavailable"));
+		fireEvent.click(dismiss);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Update unavailable",
+		);
+		expect(reason).toHaveValue("השם כבר מופיע");
+		fireEvent.click(dismiss);
+		await waitFor(() => expect(reason).toHaveValue(""));
+		expect(mocks.update).toHaveBeenLastCalledWith({
+			data: expect.objectContaining({
+				action: "dismiss_changes",
+				body: "השם כבר מופיע",
+			}),
+		});
+		fireEvent.click(screen.getByRole("button", { name: "אישור השינויים" }));
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenLastCalledWith({
+				data: expect.objectContaining({ action: "approve", body: "" }),
+			}),
+		);
+	});
+
 	it("hides dismissal controls from contributors", async () => {
 		mocks.search = { id: PRID, view: "changes" };
 		mocks.session.mockResolvedValue(alice);

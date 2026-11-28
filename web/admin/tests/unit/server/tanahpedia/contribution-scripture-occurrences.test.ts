@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
 	createScriptureOccurrenceIndex,
@@ -288,6 +290,36 @@ describe("reviewed scripture anchor validation", () => {
 		).toEqual({
 			"51:1:1:1": { before: "וַיָּבֹאוּ ", after: " לַיְלָה׃" },
 			"51:1:2:3": { before: "וַיָּבֹאוּ ", after: " לַיְלָה׃" },
+		});
+	});
+
+	it("uses all qri backreferences in the shipped corpus even when ktiv has no qriSpan", () => {
+		const corpus = JSON.parse(
+			readFileSync(
+				resolve(
+					"../bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+				),
+				"utf8",
+			),
+		) as Parameters<typeof packScriptureCorpus>[0];
+		const contextIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus(corpus.filter((book) => book.name === "שמואל")),
+		);
+		expect(
+			contextIndex.contexts([
+				{
+					perekId: 284,
+					pasukNumber: 12,
+					segmentStart: 24,
+					segmentEnd: 24,
+					text: "הפלשתים",
+				},
+			]),
+		).toEqual({
+			"284:12:24:24": {
+				before: expect.stringMatching(/אֲשֶׁ֨ר תְּלָא֥וּם שם $/u),
+				after: expect.stringMatching(/^ בְּי֨וֹם הַכּ֧וֹת פְּלִשְׁתִּ֛ים אֶת־/u),
+			},
 		});
 	});
 

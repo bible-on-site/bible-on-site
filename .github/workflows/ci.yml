@@ -1881,6 +1881,7 @@ jobs:
         id: bun-e2e-test
         env:
           DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
+          TANAHPEDIA_DEV_ACTOR: local
           S3_ENDPOINT: http://localhost:4566
           S3_BUCKET: bible-on-site-assets-test
           S3_REGION: us-east-1
@@ -1899,6 +1900,7 @@ jobs:
           else
             bun run coverage:e2e
           fi
+          bun run test:e2e -- --config playwright.reviewer.config.ts
 
       # Evidence is collected even after a failed run — passed tests keep
       # their coverage — but the tree marks incomplete so a partial run can
