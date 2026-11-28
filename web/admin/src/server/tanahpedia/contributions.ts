@@ -104,7 +104,9 @@ export const getContribution = createServerFn({ method: "GET" })
 					if (source.articleSource)
 						articleIds.add(source.articleSource.articleId);
 				}
-				for (const change of reviewedContributionChanges(snapshot)) {
+			}
+			if (!migrationBlocked(stored)) {
+				for (const change of reviewedContributionChanges(stored)) {
 					if (change.kind !== "source_reference") continue;
 					for (const state of [change.before, change.after]) {
 						const location = contributionCommentaryLocation(state);

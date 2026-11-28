@@ -101,6 +101,30 @@ describe("typed contribution diff", () => {
 			);
 		},
 	);
+	it("links the proposed chapter when the verse is cleared and the new commentary is unavailable", () => {
+		const before = { perekId: 52, perushId: 10, pasukNumber: 2 };
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before,
+			after: { ...before, perushId: 12, pasukNumber: null },
+			labels: { "perushId:10": "תרגום", "perushId:12": 'רש"י' },
+		};
+		render(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "52:10:2": "תרגום" }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52/${encodeURIComponent("תרגום")}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "פתיחת הפרק" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52`,
+		);
+	});
 	it("lets a reviewer address individual alias values and marks held properties", () => {
 		const original = { entryId: "old", label: "שם קודם" };
 		const updated = { ...original, label: "שם מעודכן" };

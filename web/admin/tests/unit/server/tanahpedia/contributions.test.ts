@@ -261,39 +261,37 @@ describe("contribution RPC boundary", () => {
 		);
 		expect(stored).not.toHaveProperty("articlePerekIds");
 	});
-	it("checks exact published commentary anchors once for live and historical source references", async () => {
+	it("checks published commentary anchors once for the displayed draft and skips historical references", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const source = {
 			kind: "source_reference",
 			before: { perekId: 51, perushId: 12, pasukNumber: 2 },
 			after: { perekId: 52, perushId: 12, pasukNumber: 2 },
 		};
+		const chapter = (perekId: number, pasukNumber: number | null = null) => ({
+			...source,
+			before: null,
+			after: { perekId, perushId: 12, pasukNumber },
+		});
 		const stored = {
 			kind: "pr",
 			changes: [],
 			evidence: [],
-			reviewDraft: { changes: [source], replacements: [] },
-			revisionHistory: [{ changes: [source], evidence: [] }],
+			apiVersion: CONTRIBUTION_API_VERSION,
+			reviewDraft: {
+				changes: [
+					source,
+					chapter(51),
+					chapter(51, 177),
+					{ kind: "entry", before: null, after: { perekId: 99, perushId: 12 } },
+				],
+				replacements: [],
+			},
+			revisionHistory: [{ changes: [chapter(29)], evidence: [] }],
 			events: [
 				{
 					snapshot: {
-						changes: [
-							{
-								...source,
-								before: null,
-								after: { perekId: 27, perushId: 12, pasukNumber: null },
-							},
-							{
-								kind: "entry",
-								before: null,
-								after: { perekId: 99, perushId: 12 },
-							},
-							{
-								...source,
-								before: null,
-								after: { perekId: 51, perushId: 12, pasukNumber: 177 },
-							},
-						],
+						changes: [chapter(27)],
 						evidence: [],
 					},
 				},
@@ -302,11 +300,11 @@ describe("contribution RPC boundary", () => {
 		mocks.read.mockResolvedValue(stored);
 		mocks.query.mockResolvedValue([
 			{ key: "51:12:2", name: 'רש"י' },
-			{ key: "27:12:0", name: 'רש"י' },
+			{ key: "51:12:0", name: 'רש"י' },
 		]);
 		await expect(getContribution({ data })).resolves.toEqual({
 			...stored,
-			commentarySourceNames: { "51:12:2": 'רש"י', "27:12:0": 'רש"י' },
+			commentarySourceNames: { "51:12:2": 'רש"י', "51:12:0": 'רש"י' },
 		});
 		expect(mocks.query).toHaveBeenCalledOnce();
 		expect(mocks.query).toHaveBeenCalledWith(
@@ -316,7 +314,7 @@ describe("contribution RPC boundary", () => {
 				JSON.stringify([
 					{ key: "51:12:2", perekId: 51, perushId: 12, pasuk: 2 },
 					{ key: "52:12:2", perekId: 52, perushId: 12, pasuk: 2 },
-					{ key: "27:12:0", perekId: 27, perushId: 12, pasuk: null },
+					{ key: "51:12:0", perekId: 51, perushId: 12, pasuk: null },
 				]),
 			],
 		);

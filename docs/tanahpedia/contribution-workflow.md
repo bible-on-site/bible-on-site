@@ -127,7 +127,7 @@ follows the ordinary review policy for its new revision. When no changes remain,
 the proposal closes.
 Explicitly reopening restores the last active sequence for a fresh review.
 
-Scripture links open the cited chapter and verse. A citation opens the
+Scripture links open the cited Perek and Pasuk. A citation opens the
 commentary when the cited passage has a published note. If the note is
 unavailable, reviewers can still open the scripture location.
 

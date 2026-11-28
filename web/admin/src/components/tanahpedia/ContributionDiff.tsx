@@ -341,13 +341,7 @@ function reviewValue(
 			: undefined;
 		const pasukNumber =
 			typeof state.pasukNumber === "number" ? state.pasukNumber : undefined;
-		if (field === "perushId" && !perushName) {
-			if (
-				changedFields(change).some(
-					(field) => field === "perekId" || field === "pasukNumber",
-				)
-			)
-				return label;
+		if (field === "perushId" && !perushName)
 			return (
 				<>
 					{label}{" "}
@@ -359,7 +353,6 @@ function reviewValue(
 					</ContributionScriptureLink>
 				</>
 			);
-		}
 		return (
 			<ContributionScriptureLink
 				perekId={state.perekId}

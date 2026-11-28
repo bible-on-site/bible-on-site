@@ -181,7 +181,13 @@ describe("category forms and domain diffs", () => {
 		expect(screen.getByText("אברהם (האב)")).toBeInTheDocument();
 		expect(screen.getByText("יצחק (הבן)")).toBeInTheDocument();
 		expect(screen.getByText("בראשית א")).toBeInTheDocument();
-		expect(screen.getByRole("cell", { name: "פירוש" })).toBeInTheDocument();
+		expect(
+			screen.getByRole("cell", { name: "פירוש פתיחת הפסוק" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "פתיחת הפסוק" })).toHaveAttribute(
+			"href",
+			"http://localhost:3001/929/1#pasuk-2",
+		);
 		expect(screen.queryByText("[object Object]")).not.toBeInTheDocument();
 	});
 });
