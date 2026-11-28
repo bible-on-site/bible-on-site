@@ -11,12 +11,7 @@ import {
 	getFurtherReadingSummariesByPerekId,
 } from "../../../lib/articles";
 import { authorPortraitCacheKey } from "../../../lib/authors/portrait-snapshot";
-import {
-	getPerekDedications,
-	getSeferDedications,
-	getSeferPerekDedicationLines,
-} from "../../../lib/dedications/loaders";
-import { seferIdByName } from "../../../lib/dedications/service";
+import { getPerekDedications } from "../../../lib/dedications/loaders";
 import { getPerushimByPerekId } from "../../../lib/perushim";
 import {
 	getPerekMetric,
@@ -31,7 +26,6 @@ import {
 } from "../../../lib/revalidate/tags";
 import { buildPerekGraph } from "../../../lib/seo/core-jsonld";
 import { pageMetadata } from "../../../lib/seo/opengraph";
-import { selectPerekImages } from "../../../lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../../../lib/seo/perek-images-data";
 import { fetchAllEntityRefs } from "../../../lib/tanahpedia/perek-entity-refs";
 import {
@@ -39,8 +33,8 @@ import {
 	dedicationLines,
 } from "../../components/dedications/DedicationLines";
 import { JsonLd } from "../../components/JsonLd";
-import Breadcrumb from "./components/Breadcrumb";
 import { ArticlesSection } from "./components/ArticlesSection";
+import Breadcrumb from "./components/Breadcrumb";
 import { DailyArticlesSection } from "./components/DailyArticlesSection";
 import { PerekHeading } from "./components/PerekHeading";
 import { PerekIntro } from "./components/PerekIntro";
@@ -182,25 +176,16 @@ export default async function Perek({
 		[],
 		() => getCachedPerekProgressUnits(perekId),
 	);
-	const entityRefsByPerek = await fetchAllEntityRefs(perekIds);
+	const entityRefs = (await fetchAllEntityRefs([perekId]))[perekId] ?? [];
 	const imagesByPerek = await getPerekImagesByChapter();
-	const seferImages = selectPerekImages(imagesByPerek, perekIds);
+	// The flipbook reads chapter text from its lazily loaded sefer payload;
+	// do not serialize another copy into every route's client props.
+	const bookPerekObj = { ...perekObj, pesukim: [], recitation: undefined };
 	const { prev: prevPerek, next: nextPerek } = getAdjacentPereks(perekId);
 
 	// Dedications (#2731): the flat page renders the perek's whole
-	// applicable set — direct perek scopes plus sefer/helek ancestors —
-	// while the book keeps the sefer+helek set on its cover and only
-	// perek-scoped lines on each spread header. The spread map resolves
-	// the sefer's whole perek range in one cached loader call rather than
-	// a per-perek fan-out; `perek:{id}:dedications`/`sefer:{id}:dedications`
-	// tags still map the page to exactly the scopes it renders.
-	const seferId = seferIdByName(perekObj.sefer);
-	const seferDedicationLines = dedicationLines(
-		seferId === undefined ? [] : await getSeferDedications(seferId),
-	);
+	// applicable set — direct perek scopes plus sefer/helek ancestors.
 	const flatPageLines = dedicationLines(await getPerekDedications(perekId));
-	const perekDedications =
-		seferId === undefined ? {} : await getSeferPerekDedicationLines(seferId);
 
 	return (
 		<>
@@ -214,17 +199,15 @@ export default async function Perek({
 			/>
 			<Suspense>
 				<SeferComposite
-					perekObj={perekObj}
+					perekObj={bookPerekObj}
 					articles={articles}
 					furtherArticles={furtherArticles}
 					perushim={perushim}
 					perekIds={perekIds}
-					entityRefsByPerek={entityRefsByPerek}
-					imagesByPerek={seferImages}
+					entityRefsByPerek={{ [perekId]: entityRefs }}
+					imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
 					perekPasukUnits={perekProgressUnits}
 					perekMetric={perekMetric}
-					seferDedications={seferDedicationLines}
-					perekDedications={perekDedications}
 				/>
 			</Suspense>
 			<main className={`${styles.perekContainer} seo-content`}>
@@ -242,10 +225,7 @@ export default async function Perek({
 					className={styles.readingTime}
 				/>
 				<PerekIntro images={imagesByPerek[perekId] ?? []} />
-				<PerekText
-					perekObj={perekObj}
-					entityRefs={entityRefsByPerek[perekId] ?? []}
-				/>
+				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 				<PerekNav prev={prevPerek} next={nextPerek} />
 
 				{/* Perushim section - commentaries carousel */}

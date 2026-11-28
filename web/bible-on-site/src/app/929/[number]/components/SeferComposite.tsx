@@ -5,9 +5,11 @@ import {
 	startTransition,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import type { PerekObj } from "@/data/perek-dto";
 import { TABLET_MIN_WIDTH, useIsWideEnough } from "@/hooks/useIsWideEnough";
@@ -32,6 +34,7 @@ import {
 	bookPageFromQuery,
 	seferBookExitPath,
 } from "./sefer-page-utils";
+import type { SeferPresentationData } from "./sefer-presentation-data";
 
 // Lazy-load the heavy Sefer (FlipBook) component so its JS bundle is not
 // included in the initial page load.  When the user toggles book-view the
@@ -78,6 +81,10 @@ const ClientWrapper = (props: {
 	const [everToggled, setEverToggled] = useState(false);
 	const [currentlyToggled, setCurrentlyToggled] = useState(false);
 	const [display, setDisplay] = useState("none");
+	const [bookPresentation, setBookPresentation] = useState<{
+		sefer: string;
+		data: SeferPresentationData;
+	} | null>(null);
 	const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => {
@@ -121,6 +128,35 @@ const ClientWrapper = (props: {
 		},
 		[everToggled],
 	);
+
+	// The book's sefer-wide references, illustrations and dedications are
+	// intentionally absent from the prerendered payload. Load them only after
+	// the reader is opened; a failed open retried after closing and reopening.
+	useEffect(() => {
+		if (!everToggled || !currentlyToggled) return;
+		if (bookPresentation?.sefer === props.perekObj.sefer) return;
+		let active = true;
+		getSeferPresentationData(props.perekObj.perekId)
+			.then((data) => {
+				if (active) {
+					setBookPresentation({ sefer: props.perekObj.sefer, data });
+				}
+			})
+			.catch((error) => {
+				if (active) {
+					console.error("Failed to load book presentation data", error);
+				}
+			});
+		return () => {
+			active = false;
+		};
+	}, [
+		bookPresentation?.sefer,
+		currentlyToggled,
+		everToggled,
+		props.perekObj.perekId,
+		props.perekObj.sefer,
+	]);
 
 	// Apply saved book preference once (tablet+): add ?book if user chose sefer view.
 	useEffect(() => {
@@ -207,6 +243,25 @@ const ClientWrapper = (props: {
 		};
 	}, [currentlyToggled, isWideEnough]);
 
+	const presentation =
+		bookPresentation?.sefer === props.perekObj.sefer
+			? bookPresentation.data
+			: null;
+	const entityRefsByPerek = useMemo(
+		() => ({
+			...props.entityRefsByPerek,
+			...presentation?.entityRefsByPerek,
+		}),
+		[presentation, props.entityRefsByPerek],
+	);
+	const imagesByPerek = useMemo(
+		() => ({
+			...props.imagesByPerek,
+			...presentation?.imagesByPerek,
+		}),
+		[presentation, props.imagesByPerek],
+	);
+
 	// Don't render anything on mobile - sefer view is tablet+ only
 	// Return null during SSR/initial render to avoid hydration mismatch,
 	// then check viewport after hydration
@@ -243,10 +298,14 @@ const ClientWrapper = (props: {
 						furtherArticles={props.furtherArticles}
 						perushim={props.perushim}
 						perekIds={props.perekIds}
-						entityRefsByPerek={props.entityRefsByPerek}
-						imagesByPerek={props.imagesByPerek}
-						seferDedications={props.seferDedications}
-						perekDedications={props.perekDedications}
+						entityRefsByPerek={entityRefsByPerek}
+						imagesByPerek={imagesByPerek}
+						seferDedications={
+							presentation?.seferDedications ?? props.seferDedications
+						}
+						perekDedications={
+							presentation?.perekDedications ?? props.perekDedications
+						}
 						initialSlug={initialSlug}
 						initialFurther={initialFurther}
 						initialBookPage={initialBookPage}

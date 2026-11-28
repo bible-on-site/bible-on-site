@@ -466,7 +466,7 @@ jobs:
         timeout-minutes: 8
         shell: bash
         env:
-          DB_URL: ${{ steps.rds_creds.outputs.db_url }}
+          DB_URL: ${{ steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url }}
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
         run: |
           # Exercise the cold release image at the deployed Fargate limits.
