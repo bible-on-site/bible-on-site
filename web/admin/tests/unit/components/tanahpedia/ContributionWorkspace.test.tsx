@@ -673,12 +673,33 @@ describe("issues and PR administration", () => {
 				error: null,
 				sequence: "Recovered sequence",
 			},
+			{
+				id: "validation",
+				status: "failed",
+				from: CONTRIBUTION_API_VERSION,
+				to: CONTRIBUTION_API_VERSION,
+				at: pr.updatedAt,
+				steps: [],
+				error: "Retained validation failure",
+				sequence: "Validated sequence",
+			},
 		];
 		show("pr");
 		fireEvent.click(await screen.findByRole("tab", { name: "שינויים 1" }));
+		expect(
+			screen.getAllByText("רצף הפעולות ממתין לשדרוג").length,
+		).toBeGreaterThan(0);
+		expect(screen.queryByRole("button", { name: "תיקון הרצף" })).toBeNull();
 		expect(screen.getByText("Retained migration failure")).toBeInTheDocument();
 		expect(screen.getByText("Original sequence")).toBeInTheDocument();
 		expect(screen.getByText("Recovered sequence")).toBeInTheDocument();
+		expect(screen.getByText("Validated sequence")).toBeInTheDocument();
+		expect(
+			screen.queryByText(
+				`v${CONTRIBUTION_API_VERSION} → v${CONTRIBUTION_API_VERSION}`,
+				{ exact: false },
+			),
+		).toBeNull();
 	});
 	it("never starts work from rendering or background reads", async () => {
 		mocks.search = { id: ID };
@@ -891,7 +912,17 @@ describe("issues and PR administration", () => {
 		).not.toBeInTheDocument();
 	});
 	it("starts raw repair from the version current when editing opens after an assignment", async () => {
-		pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
+		pr.apiVersion = CONTRIBUTION_API_VERSION - 1;
+		pr.apiMigration = {
+			status: "failed",
+			id: "failed-migration",
+			from: pr.apiVersion,
+			to: CONTRIBUTION_API_VERSION,
+			at: pr.updatedAt,
+			steps: [],
+			error: "Missing adapter",
+			sequence: JSON.stringify(pr.changes),
+		};
 		mocks.search = { id: PRID };
 		mocks.detail.mockImplementation(async () => structuredClone(pr));
 		mocks.update.mockImplementation(async () => {
@@ -975,13 +1006,12 @@ describe("issues and PR administration", () => {
 		);
 	});
 	it("renders failed migrations gray and shows the original sequence instead of a visual diff", async () => {
-		pr.author = owner;
-		pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
+		pr.apiVersion = CONTRIBUTION_API_VERSION - 1;
 		pr.apiMigration = {
 			status: "failed",
 			id: "failed-migration",
-			from: 2,
-			to: 3,
+			from: CONTRIBUTION_API_VERSION - 1,
+			to: CONTRIBUTION_API_VERSION,
 			at: pr.updatedAt,
 			steps: [],
 			error: "Missing adapter",
@@ -994,8 +1024,15 @@ describe("issues and PR administration", () => {
 		).toBeDisabled();
 		expect(screen.getByRole("button", { name: "עריכה" })).toBeDisabled();
 		expect(
+			screen.getByRole("button", { name: "אישור השינויים" }),
+		).toBeDisabled();
+		expect(screen.getByText("Missing adapter")).toBeInTheDocument();
+		expect(
 			screen.getAllByText("couldn't migrate to latest API").length,
 		).toBeGreaterThan(0);
+		expect(screen.getByText(/API v\d+ → v\d+/)).toHaveTextContent(
+			`API v${CONTRIBUTION_API_VERSION - 1} → v${CONTRIBUTION_API_VERSION}`,
+		);
 		fireEvent.click(screen.getByRole("tab", { name: "שינויים 1" }));
 		expect(screen.getByText("רצף פעולות לשחזור ידני")).toBeInTheDocument();
 		expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -1003,22 +1040,200 @@ describe("issues and PR administration", () => {
 			'"displayName": "חדש"',
 		);
 	});
-	it("uses a gray queue row without interpreting an obsolete change kind", async () => {
+	it("marks a newer sequence in the list as needing browser reload", async () => {
 		pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
 		show("pr");
-		expect(
-			await screen.findByText("couldn't migrate to latest API"),
-		).toBeInTheDocument();
+		expect(await screen.findByText("נדרש רענון הדף")).toBeInTheDocument();
 		expect(screen.getByText(pr.title).closest("article")).toHaveClass(
 			"incompatible",
 		);
 	});
+	it.each([false, true])(
+		"offers a reload for a newer sequence with no failed receipt (successful receipt %s)",
+		async (hasReceipt) => {
+			pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
+			if (hasReceipt)
+				pr.apiMigration = {
+					status: "succeeded",
+					id: "successful-migration",
+					from: CONTRIBUTION_API_VERSION,
+					to: pr.apiVersion,
+					at: pr.updatedAt,
+					steps: [],
+					error: null,
+					sequence: JSON.stringify(pr.changes),
+				};
+			mocks.search = { id: PRID, view: "changes" };
+			show("pr");
+			const reloadButton = await screen.findByRole("button", {
+				name: "רענון הדף",
+			});
+			expect(reloadButton).toBeEnabled();
+			const reload = vi.fn();
+			vi.stubGlobal(
+				"window",
+				Object.create(window, { location: { value: { reload } } }),
+			);
+			try {
+				fireEvent.click(reloadButton);
+				expect(reload).toHaveBeenCalledOnce();
+			} finally {
+				vi.unstubAllGlobals();
+			}
+			expect(screen.getByRole("button", { name: "עריכה" })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
+			expect(screen.queryByText("couldn't migrate to latest API")).toBeNull();
+			expect(screen.queryByText("רצף פעולות לשחזור ידני")).toBeNull();
+			expect(screen.queryByRole("table")).toBeNull();
+		},
+	);
+	it("keeps the actual failure visible when the repair target needs a newer browser", async () => {
+		pr.apiMigration = {
+			status: "failed",
+			id: "future-version-failure",
+			from: CONTRIBUTION_API_VERSION,
+			to: CONTRIBUTION_API_VERSION + 1,
+			at: pr.updatedAt,
+			steps: [],
+			error: "Unsupported published contract",
+			sequence: JSON.stringify(pr.changes),
+		};
+		mocks.search = { id: PRID, view: "changes" };
+		show("pr");
+		expect(
+			await screen.findByText("Unsupported published contract"),
+		).toBeVisible();
+		expect(screen.getByRole("button", { name: "רענון הדף" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "תיקון הרצף" })).toBeNull();
+	});
+	it("shows malformed recorded input in raw repair even with no recorded reason", async () => {
+		pr.changes = [null as unknown as Contribution["changes"][number]];
+		pr.evidence[0].url = null;
+		pr.apiMigration = {
+			status: "failed",
+			id: "invalid-operation",
+			from: CONTRIBUTION_API_VERSION,
+			to: CONTRIBUTION_API_VERSION,
+			at: pr.updatedAt,
+			steps: [],
+			error: "",
+			sequence: JSON.stringify(pr.changes),
+		};
+		mocks.search = { id: PRID };
+		show("pr");
+		expect(await screen.findByText("לא נשמר פירוט על הכשל.")).toBeVisible();
+		expect(screen.getByText("ציטוט")).toBeVisible();
+		fireEvent.click(screen.getByRole("tab", { name: "שינויים 1" }));
+		expect(document.querySelector("pre")?.textContent).toContain("null");
+		expect(screen.getByRole("button", { name: "תיקון הרצף" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "עריכה" })).toBeDisabled();
+		expect(screen.queryByRole("table")).toBeNull();
+	});
+	it.each([
+		{ targetId: ID, labels: null, citation: "פרק 1 פסוק ב" },
+		{
+			targetId: "",
+			labels: { "1:2:1:1": "בראשית א ב", invalid: 123 },
+			citation: "בראשית א ב",
+		},
+	])(
+		"uses the normal place editor for recoverable stored input ($citation)",
+		async ({ targetId, labels, citation }) => {
+			pr.changes = [
+				{
+					kind: "place_profile",
+					targetId,
+					before: null,
+					after: {
+						entry: { title: "תל", uniqueName: "תל", displayName: "תל" },
+						identification: null,
+						occurrences: [
+							{
+								perekId: 1,
+								pasukNumber: 2,
+								segmentStart: 1,
+								segmentEnd: 1,
+								text: "תל",
+							},
+						],
+					},
+					labels:
+						labels as unknown as Contribution["changes"][number]["labels"],
+				},
+			];
+			pr.apiMigration = {
+				status: "failed",
+				id: "same-version-failure",
+				from: CONTRIBUTION_API_VERSION,
+				to: CONTRIBUTION_API_VERSION,
+				at: pr.updatedAt,
+				steps: [],
+				error: "Noncanonical place profile base",
+				sequence: JSON.stringify(pr.changes),
+			};
+			mocks.detail.mockResolvedValue({ ...pr, canEditMigrationSequence: true });
+			mocks.edit.mockResolvedValue(pr);
+			mocks.search = { id: PRID, view: "changes" };
+			show("pr");
+			const edit = await screen.findByRole("button", {
+				name: "תיקון בעורך חזותי",
+			});
+			expect(edit).toBeEnabled();
+			expect(
+				screen.getByText("Noncanonical place profile base"),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(`API v${CONTRIBUTION_API_VERSION}`),
+			).toBeVisible();
+			expect(screen.queryByText(/API v\d+ → v\d+/)).toBeNull();
+			expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
+			expect(screen.queryByRole("table")).toBeNull();
+			fireEvent.click(edit);
+			const title = await screen.findByLabelText("כותרת הערך");
+			expect(title).toHaveValue("תל");
+			expect(screen.getByText(citation, { exact: false })).toBeVisible();
+			fireEvent.change(title, { target: { value: "תל בית שמש" } });
+			fireEvent.submit(screen.getByRole("form", { name: "טופס הצעת שינוי" }));
+			await waitFor(() =>
+				expect(mocks.edit).toHaveBeenCalledWith({
+					data: expect.objectContaining({
+						id: PRID,
+						version: pr.version,
+						changes: [
+							expect.objectContaining({
+								kind: "place_profile",
+								after: expect.objectContaining({
+									entry: {
+										title: "תל בית שמש",
+										uniqueName: "תל",
+										displayName: "תל",
+									},
+								}),
+							}),
+						],
+					}),
+				}),
+			);
+			expect(mocks.recover).not.toHaveBeenCalled();
+		},
+	);
 	it("keeps a raw repair draft on errors and submits a validated-current-version recovery", async () => {
-		pr.apiVersion = CONTRIBUTION_API_VERSION + 1;
+		pr.apiMigration = {
+			status: "failed",
+			id: "unparseable-sequence",
+			from: CONTRIBUTION_API_VERSION,
+			to: CONTRIBUTION_API_VERSION,
+			at: pr.updatedAt,
+			steps: [],
+			error: "Unsupported API sequence",
+			sequence: JSON.stringify(pr.changes),
+		};
 		mocks.search = { id: PRID };
 		mocks.recover.mockRejectedValueOnce(new Error("Invalid operation"));
 		show("pr");
 		fireEvent.click(await screen.findByRole("tab", { name: "שינויים 1" }));
+		expect(screen.getByRole("button", { name: "עריכה" })).toBeDisabled();
+		expect(screen.getByText("Unsupported API sequence")).toBeVisible();
 		fireEvent.click(screen.getByRole("button", { name: "תיקון הרצף" }));
 		const field = screen.getByLabelText("רצף פעולות לשחזור");
 		const raw = JSON.stringify(pr.changes);
@@ -1142,7 +1357,7 @@ describe("issues and PR administration", () => {
 		);
 		expect(linked.getByText("מוזג", { exact: true })).toBeVisible();
 		expect(linked.getByText("סגור", { exact: true })).toBeVisible();
-		expect(linked.getByText("couldn't migrate to latest API")).toBeVisible();
+		expect(linked.getByText("נדרש רענון הדף")).toBeVisible();
 	});
 	it("opens an issue's filtered PR queue and carries the filters back from Changes", async () => {
 		const unrelated = item({

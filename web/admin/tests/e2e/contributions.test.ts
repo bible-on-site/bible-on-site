@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "../../src/lib/tanahpedia/contribution-records";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
@@ -238,17 +239,16 @@ test.describe("Issues and typed pull requests", () => {
 		await page.reload();
 	}
 
-	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
-		page,
-	}, testInfo) => {
-		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
-		const reviewerDatabase = reviewer ? contributionReviewerDatabase() : null;
-		const title = `רעמסס - בדיקת הקשר ${randomUUID().slice(0, 8)}`;
+	async function createRamesesProposal(
+		page: Page,
+		title: string,
+		includeSecondOccurrence = false,
+	) {
 		await page.goto("/?tab=prs&id=new");
 		await page.getByLabel("כותרת", { exact: true }).fill(title);
 		await page
 			.getByLabel("תיאור", { exact: true })
-			.fill("ערך בדיקה עם קישורי מילים בשני פסוקים.");
+			.fill("ערך בדיקה עם קישורי מילים במקרא.");
 		await page
 			.getByRole("button", { name: "+ הוספת מקור", exact: true })
 			.click();
@@ -261,10 +261,9 @@ test.describe("Issues and typed pull requests", () => {
 			.getByLabel("כתובת הערך", { exact: true })
 			.fill(`test-rameses-${randomUUID()}`);
 		await page.getByLabel("שם המקום", { exact: true }).fill("רעמסס");
-		for (const [chapter, verse, index, word] of [
-			["51", "11", "14", "רַעַמְסֵֽס׃"],
-			["62", "37", "3", "מֵרַעְמְסֵ֖ס"],
-		]) {
+		const occurrences = [["51", "11", "14", "רַעַמְסֵֽס׃"]];
+		if (includeSecondOccurrence) occurrences.push(["62", "37", "3", "מֵרַעְמְסֵ֖ס"]);
+		for (const [chapter, verse, index, word] of occurrences) {
 			await page
 				.getByRole("button", { name: "+ הוספת מופע", exact: true })
 				.click();
@@ -284,6 +283,15 @@ test.describe("Issues and typed pull requests", () => {
 		}
 		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
 		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+	}
+
+	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
+		page,
+	}, testInfo) => {
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		const reviewerDatabase = reviewer ? contributionReviewerDatabase() : null;
+		const title = `רעמסס - בדיקת הקשר ${randomUUID().slice(0, 8)}`;
+		await createRamesesProposal(page, title, true);
 		if (reviewerDatabase)
 			await setPlaceReviewFixtureAuthor(reviewerDatabase, page, title);
 		await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
@@ -406,6 +414,101 @@ test.describe("Issues and typed pull requests", () => {
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();
 	});
+	test("repairs a current API place proposal in the visual editor", async ({
+		page,
+	}, testInfo) => {
+		const database = contributionReviewerDatabase();
+		const title = `רעמסס - בדיקת שחזור ${randomUUID().slice(0, 8)}`;
+		await createRamesesProposal(page, title);
+		const id = new URL(page.url()).searchParams.get("id");
+		if (!id) throw new Error("Created PR ID missing");
+		database.searchParams.delete("ssl-mode");
+		const connection = await mysql.createConnection(database.toString());
+		try {
+			// Exercise a real validator error from a malformed stored before snapshot.
+			// Only the owned, loopback proposal changes. The proposed fields stay valid.
+			const [result] = await connection.execute<mysql.ResultSetHeader>(
+				"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.changes[0].before',JSON_OBJECT('invalid',true),'$.apiMigration',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
+				[
+					JSON.stringify({
+						id: randomUUID(),
+						status: "failed",
+						from: CONTRIBUTION_API_VERSION,
+						to: CONTRIBUTION_API_VERSION,
+						at: new Date().toISOString(),
+						steps: [],
+						error: null,
+						sequence: "",
+					}),
+					id,
+					title,
+				],
+			);
+			expect(result.affectedRows).toBe(1);
+		} finally {
+			await connection.end();
+		}
+
+		await page.reload();
+		const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
+		await changes.click();
+		const notice = page.locator(".contribution-migration-notice");
+		await expect(notice).toContainText("בדיקת רצף הפעולות נכשלה");
+		await expect(
+			notice.getByText(`API v${CONTRIBUTION_API_VERSION}`, { exact: true }),
+		).toBeVisible();
+		await expect(notice).toContainText(
+			"A new place entry must have a null base",
+		);
+		await expect(
+			page.locator(".contribution-raw-sequence").first(),
+		).toContainText('"kind": "place_profile"');
+		await expect(
+			page.getByRole("button", { name: "מיזוג PR", exact: true }),
+		).toBeDisabled();
+		await capture(page, testInfo, "place-migration-recovery-notice");
+
+		await page
+			.getByRole("button", { name: "תיקון בעורך חזותי", exact: true })
+			.click();
+		const entryTitle = page.getByLabel("כותרת הערך", { exact: true });
+		await expect(entryTitle).toHaveValue("רעמסס");
+		await expect(page.getByLabel("כתובת הערך", { exact: true })).toHaveValue(
+			/^test-rameses-/,
+		);
+		await expect(page.getByLabel("שם המקום", { exact: true })).toHaveValue(
+			"רעמסס",
+		);
+		await expect(page.getByText(/רַעַמְסֵֽס׃ - שמות א יא/)).toBeVisible();
+		await capture(page, testInfo, "place-migration-recovery-editor");
+
+		const updatedTitle = "רעמסס מתוקנת";
+		await entryTitle.fill(updatedTitle);
+		await page
+			.getByRole("button", { name: "שמירת עדכון", exact: true })
+			.click();
+		await expect(
+			page.getByText("גרסה 2", { exact: true }).first(),
+		).toBeVisible();
+		await expect(notice).toHaveCount(0);
+		await changes.click();
+		await expect(
+			page.getByRole("heading", { name: "ערך מקום חדש" }),
+		).toBeVisible();
+		await expect(
+			page.locator("ins").getByText(updatedTitle, { exact: true }),
+		).toBeVisible();
+		await expect(
+			page
+				.getByRole("row", { name: /שמות א יא/ })
+				.getByRole("link", { name: "שמות א יא", exact: true }),
+		).toHaveAttribute("href", /\/929\/51#pasuk-11$/);
+		await capture(page, testInfo, "place-migration-recovery-restored");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
 	test("offers the exact family-tree relationship types under one family category", async ({
 		page,
 	}, testInfo) => {

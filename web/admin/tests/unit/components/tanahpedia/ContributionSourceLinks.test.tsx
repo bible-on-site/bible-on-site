@@ -273,22 +273,30 @@ it("uses the current published chapter even when a saved revision references old
 	);
 });
 
-it("preserves a known evidence destination when that occurrence is dismissed", () => {
-	const current = { ...place, labels: { "12:11:0:0": "בראשית יב יא" } };
-	const before = { changes: [place] } as NonNullable<
-		Parameters<typeof ContributionEvidenceList>[0]["item"]["revisionHistory"]
-	>[number];
-	render(
-		<ContributionEvidenceList
-			item={{
-				changes: [current],
-				revisionHistory: [before],
-				evidence: [evidence()],
-			}}
-		/>,
-	);
-	expect(screen.getByRole("link", { name: "פתיחת המקור" })).toHaveAttribute(
-		"href",
-		`${WEBSITE_BASE}/929/12#pasuk-10`,
-	);
-});
+it.each([false, true])(
+	"preserves historical evidence destinations despite malformed sequences (current sequence malformed: %s)",
+	(malformedCurrent) => {
+		const current = { ...place, labels: { "12:11:0:0": "בראשית יב יא" } };
+		const history = [
+			{ changes: null },
+			{ changes: [null, { ...place, labels: null }, place] },
+		] as unknown as Parameters<
+			typeof ContributionEvidenceList
+		>[0]["item"]["revisionHistory"];
+		render(
+			<ContributionEvidenceList
+				item={{
+					changes: malformedCurrent
+						? (null as unknown as ReviewedChange[])
+						: [current],
+					revisionHistory: history,
+					evidence: [evidence()],
+				}}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "פתיחת המקור" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/12#pasuk-10`,
+		);
+	},
+);

@@ -572,9 +572,16 @@ hides the visual diff, and displays the plain original sequence. Other PRs still
 migrate. Infrastructure failures fail the CD hook so it can be rerun.
 
 A later adapter can recover a gray PR automatically with its approval intact.
-Editors can also repair its raw sequence in the same PR. Manual repair refreshes
-base values and labels from the database and creates an authored revision under
-the usual review rules; the previous failed sequence remains in history.
+The status distinguishes a browser tab with an older contract, an unsuccessful
+version conversion, and a sequence that fails validation within the current
+contract. Conversion and validation failures show the saved reason. A stale tab
+offers a reload so it can use the current application.
+
+Editors can repair the raw sequence in the same PR. Current-version validation
+failures also offer the visual editor when all proposed operations load in that
+editor. Manual repair refreshes base values and labels from the database and
+creates an authored revision under the usual review rules. The previous failed
+sequence remains in history.
 If all obsolete operations are removed by a successful migration, merging is an
 explicit no-op that retains the audit record.
 

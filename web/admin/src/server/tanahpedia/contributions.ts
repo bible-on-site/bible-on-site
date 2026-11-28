@@ -1,14 +1,21 @@
 /** Client imports receive RPC stubs; persistence and providers stay server-only. */
 import { createServerFn } from "@tanstack/react-start";
-import { migrationBlocked } from "~/lib/tanahpedia/contribution-api";
+import {
+	CONTRIBUTION_API_VERSION,
+	contributionApiVersion,
+	migrationBlocked,
+} from "~/lib/tanahpedia/contribution-api";
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
+	type Contribution,
 	type ContributionDetail,
 	contributionCommentaryLocation,
 	record,
 	reviewedContributionChanges,
+	textField,
 	uuidField,
+	validateChanges,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
@@ -82,13 +89,41 @@ export const getContributions = createServerFn({ method: "GET" })
 		await contributionIdentity();
 		return listContributions(data);
 	});
+function hasVisualMigrationRepair(item: Contribution): boolean {
+	if (
+		item.kind !== "pr" ||
+		item.state !== "open" ||
+		item.reviewDraft ||
+		item.apiMigration?.status !== "failed" ||
+		contributionApiVersion(item) !== CONTRIBUTION_API_VERSION ||
+		item.apiMigration.from !== CONTRIBUTION_API_VERSION ||
+		item.apiMigration.to !== CONTRIBUTION_API_VERSION
+	)
+		return false;
+	try {
+		validateChanges(
+			item.changes.map(({ kind, targetId, after }) => ({
+				kind,
+				targetId: textField(targetId, "targetId", 255),
+				after,
+			})),
+		);
+		return true;
+	} catch {
+		// Keep the raw repair path when the current editor cannot load the inputs.
+		return false;
+	}
+}
+
 export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
 		await contributionIdentity();
 		const item: ContributionDetail = await withContributions(async (conn) => {
 			const stored = await readCurrentContribution(conn, data);
-			let detail: ContributionDetail = stored;
+			let detail: ContributionDetail = hasVisualMigrationRepair(stored)
+				? { ...stored, canEditMigrationSequence: true }
+				: stored;
 			const articleIds = new Set<string>();
 			const commentaryLocations = new Map<
 				string,

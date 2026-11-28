@@ -382,6 +382,8 @@ export interface Contribution {
 }
 
 export interface ContributionDetail extends Contribution {
+	/** A failed current-version sequence still has inputs the visual editor can load. */
+	canEditMigrationSequence?: boolean;
 	/** Current public article routes for display, independent of stored revisions. */
 	articlePerekIds?: Readonly<Record<string, number>>;
 	/** Names of published commentary anchors for the proposal's cited locations. */
