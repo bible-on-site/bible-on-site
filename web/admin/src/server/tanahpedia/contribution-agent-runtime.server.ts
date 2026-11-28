@@ -93,6 +93,7 @@ export async function reconcileContributionAgentAssignments(
 				const item = await readContribution(conn, row.id, true);
 				if (
 					item.state !== "open" ||
+					item.reviewDraft ||
 					(item.assignee.kind !== "local_llm" &&
 						item.assignee.kind !== "aws_llm")
 				)

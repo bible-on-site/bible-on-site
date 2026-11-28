@@ -15,6 +15,7 @@ import type {
 	Contributor,
 } from "~/lib/tanahpedia/contributions";
 import { contributionSnapshot } from "~/lib/tanahpedia/contributions";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 const mocks = vi.hoisted(() => ({
 	search: {} as Record<string, unknown>,
@@ -811,6 +812,51 @@ describe("issues and PR administration", () => {
 		expect(screen.getByText("Reviewed previous proposal")).toBeInTheDocument();
 		expect(screen.getByText(/גרסה קודמת/)).toBeInTheDocument();
 	});
+	it("opens the current public article from live and historical evidence after a chapter move", async () => {
+		mocks.search = { id: PRID };
+		pr.changes = [articleChange()];
+		pr.evidence = [
+			{
+				citation: "מקור במאמר",
+				quote: "ציטוט שנשמר",
+				url: null,
+				note: "",
+				articleSource: {
+					articleId: "17",
+					contentHash: "a".repeat(32),
+					spanStart: 10,
+					spanEnd: 20,
+				},
+			},
+		];
+		const snapshot = contributionSnapshot(pr);
+		pr.revisionHistory = [snapshot];
+		pr.events.push({
+			id: "old-review",
+			kind: "approved",
+			actor: owner,
+			at: pr.updatedAt,
+			revision: 1,
+			body: "",
+			snapshot,
+		});
+		mocks.detail.mockResolvedValue({
+			...pr,
+			state: "merged",
+			articlePerekIds: { "17": 31 },
+		});
+		show("pr");
+		for (const summary of await screen.findAllByText(/הצגת גרסה 1/))
+			fireEvent.click(summary);
+		const links = screen.getAllByRole("link", { name: "פתיחת המקור" });
+		expect(links).toHaveLength(3);
+		for (const link of links)
+			expect(link).toHaveAttribute(
+				"href",
+				`${WEBSITE_BASE}/929/31/17#article-view`,
+			);
+		expect(snapshot.changes[0].before?.perekId).toBe(1);
+	});
 	it("loads another keyset page and retains independently computed queue counts", async () => {
 		mocks.list.mockImplementation(async ({ data }) => ({
 			items: data.before
@@ -1083,7 +1129,7 @@ describe("issues and PR administration", () => {
 		expect(screen.getByText("הערה חשובה")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "פתיחת המקור" })).toHaveAttribute(
 			"href",
-			"https://example.com",
+			"https://example.com/",
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
@@ -1350,6 +1396,72 @@ describe("issues and PR administration", () => {
 			"תגובה נפרדת שטרם נשלחה",
 		);
 	});
+	it("keeps controls for a different change available while choosing all alias targets", async () => {
+		mocks.search = { id: PRID, view: "changes" };
+		pr.changes = [
+			{
+				kind: "alias_mapping",
+				targetId: ID,
+				before: { name: "כינוי", targets: [{ entryId: ID, label: "שם קודם" }] },
+				after: {
+					name: "כינוי",
+					targets: [
+						{ entryId: ID, label: "שם קודם" },
+						{ entryId: PRID, label: "יעד חדש" },
+					],
+				},
+				labels: { [PRID]: "יישות אחרת" },
+			},
+			{
+				kind: "metadata",
+				targetId: PRID,
+				before: { displayName: "ישנה" },
+				after: { displayName: "חדשה" },
+				labels: {},
+			},
+		];
+		show("pr");
+		const member = await screen.findByRole("checkbox", {
+			name: /^הסרת היעד.*יעד חדש/,
+		});
+		const property = screen.getByRole("checkbox", {
+			name: "הסרת הערך המוצע עבור יעדי הכינוי",
+		});
+		const other = screen.getByRole("checkbox", { name: /^הסרת שינוי 2 / });
+		fireEvent.click(member);
+		expect(member).toBeChecked();
+		fireEvent.click(property);
+		expect(member).not.toBeChecked();
+		expect(member).toBeDisabled();
+		expect(other).toBeEnabled();
+		fireEvent.click(other);
+		expect(other).toBeChecked();
+	});
+
+	it("explains why a held draft cannot be approved or merged", async () => {
+		mocks.search = { id: PRID, view: "changes" };
+		const change = pr.changes[0];
+		pr.changes = [];
+		pr.reviewDraft = {
+			changes: [change],
+			replacements: [
+				{
+					kind: change.kind,
+					targetId: change.targetId,
+					property: "displayName",
+				},
+			],
+		};
+		show("pr");
+		expect(
+			await screen.findByRole("heading", { name: "נדרשים ערכים חלופיים" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "אישור השינויים" }),
+		).toBeDisabled();
+		expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
+	});
+
 	it("dismisses selected place facts while keeping their original revision identity", async () => {
 		mocks.search = { id: PRID, view: "changes" };
 		const first = {

@@ -106,7 +106,156 @@ function description() {
 	});
 }
 
+const editableProposal: Contribution = {
+	id: ID,
+	number: 1,
+	kind: "pr",
+	state: "open",
+	author: {
+		id: "reviewed-author",
+		name: "עורך",
+		kind: "human",
+		isDoradsoft: false,
+	},
+	issueId: null,
+	revision: 1,
+	version: 1,
+	events: [],
+	createdAt: "2026-11-14T12:00:00Z",
+	updatedAt: "2026-11-14T12:00:00Z",
+	closeIssue: true,
+	provenance: null,
+	title: "תיקון ערך",
+	description: "תיאור",
+	assignee: { kind: "unassigned" },
+	evidence: [{ citation: "שמות יב לז", quote: "", url: null, note: "" }],
+	changes: [],
+};
+
 describe("contribution composer", () => {
+	it("identifies the held place properties without changing their input labels or retained values", () => {
+		const initial: Contribution = {
+			...editableProposal,
+			reviewDraft: {
+				changes: [
+					{
+						kind: "place_profile",
+						targetId: ID,
+						before: null,
+						after: {
+							entry: {
+								title: "כותרת שנדחתה",
+								uniqueName: "כתובת נשמרת",
+								displayName: "שם נשמר",
+							},
+							occurrences: [],
+							identification: {
+								modernName: "אתר לבדיקה",
+								basis: "consensus",
+								latitude: 30.1,
+								longitude: 32.2,
+								citation: "מקור",
+								coordinateCitation: "מפה",
+							},
+						},
+						labels: {},
+					},
+				],
+				replacements: [
+					{ kind: "place_profile", targetId: ID, property: "entry.title" },
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.coordinates",
+					},
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.basis",
+					},
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.modernName",
+					},
+				],
+			},
+		};
+		setup("pr", { initial });
+		const notice = screen.getByText(
+			"השדות הבאים דורשים ערך חלופי",
+		).parentElement;
+		expect(notice).toHaveTextContent("כותרת הערך");
+		expect(notice).toHaveTextContent("קו רוחב וקו אורך");
+		expect(notice).toHaveTextContent("בסיס הזיהוי");
+		expect(notice).toHaveTextContent("שם האתר המזוהה");
+		expect(notice).not.toHaveTextContent("כתובת הערך");
+		for (const label of [
+			"כותרת הערך",
+			"קו רוחב",
+			"קו אורך",
+			"בסיס הזיהוי",
+			"שם האתר המזוהה",
+		]) {
+			const input = screen.getByLabelText(label, { exact: true });
+			expect(input).toHaveClass("contribution-replacement-input");
+			expect(input).toHaveAttribute("aria-describedby", notice?.id);
+		}
+		const address = screen.getByLabelText("כתובת הערך", { exact: true });
+		expect(address).toHaveValue("כתובת נשמרת");
+		expect(address).not.toHaveClass("contribution-replacement-input");
+		expect(screen.getByLabelText("כותרת הערך", { exact: true })).toHaveValue(
+			"כותרת שנדחתה",
+		);
+	});
+
+	it("labels a held entry address and saves its replacement with the retained metadata", async () => {
+		const after = {
+			title: "דמות חדשה",
+			uniqueName: "כתובת שנדחתה",
+			entityType: "PERSON",
+			displayName: "שם תצוגה נשמר",
+		};
+		const initial: Contribution = {
+			...editableProposal,
+			reviewDraft: {
+				changes: [
+					{ kind: "entry", targetId: OTHER, before: null, after, labels: {} },
+				],
+				replacements: [
+					{ kind: "entry", targetId: OTHER, property: "uniqueName" },
+				],
+			},
+		};
+		const { submit } = setup("pr", { initial });
+
+		const notice = screen.getByText(
+			"השדות הבאים דורשים ערך חלופי",
+		).parentElement;
+		expect(notice).toHaveTextContent("שם ייחודי");
+		expect(notice).not.toHaveTextContent("שם תצוגה");
+		expect(
+			screen.getByRole("group", { name: "שינוי 1" }),
+		).toHaveAccessibleDescription("השדות הבאים דורשים ערך חלופי שם ייחודי");
+		fireEvent.change(screen.getByLabelText("שם ייחודי", { exact: true }), {
+			target: { value: "כתובת מתוקנת" },
+		});
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					changes: [
+						{
+							kind: "entry",
+							targetId: OTHER,
+							after: { ...after, uniqueName: "כתובת מתוקנת" },
+						},
+					],
+				}),
+			),
+		);
+	});
+
 	it("round-trips a place proposal and removes only the selected word anchor", async () => {
 		const occurrence = {
 			perekId: 67,

@@ -5,6 +5,7 @@ import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import { matchesReplacement } from "~/lib/tanahpedia/contribution-review-properties";
 import type { ChangeState } from "~/lib/tanahpedia/contributions";
 import {
 	type Assignee,
@@ -32,12 +33,14 @@ import {
 	type PreviewContributionArticle,
 	type SearchContributionArticles,
 } from "./ContributionArticleLinks";
+import { contributionReviewFieldLabel } from "./ContributionDiff";
 import { ContributionIssueScopeFields } from "./ContributionIssueScope";
 import {
 	ContributionPlaceProfileFields,
 	type PlaceProfileDraft,
 	placeProfileDraft,
 	placeProfileDraftValue,
+	placeProfilePropertyLabel,
 } from "./ContributionPlaceProfile";
 import {
 	ContributionRecordFields,
@@ -290,6 +293,8 @@ function ChangeFields({
 	discoverLinks,
 	openPr,
 	allowSingleChange,
+	replacementProperties,
+	replacementNoticeId,
 }: {
 	value: DraftChange;
 	onChange: (value: DraftChange) => void;
@@ -299,6 +304,8 @@ function ChangeFields({
 	discoverLinks?: DiscoverContributionArticleLinks;
 	openPr?: (id: string) => unknown;
 	allowSingleChange: boolean;
+	replacementProperties: ReadonlySet<string>;
+	replacementNoticeId?: string;
 }) {
 	const targets = catalogue.targets.filter(
 		(target) => target.kind === value.kind,
@@ -425,6 +432,8 @@ function ChangeFields({
 					value={value.placeProfile}
 					targetId={value.targetId}
 					places={catalogue.places}
+					replacementProperties={replacementProperties}
+					replacementNoticeId={replacementNoticeId}
 					onChange={(placeProfile, targetId) =>
 						onChange({ ...value, placeProfile, targetId })
 					}
@@ -684,7 +693,9 @@ export function ContributionComposer({
 	);
 	const [changes, setChanges] = useState<DraftChange[]>(
 		() =>
-			initial?.changes.map(fromReviewed) ?? [
+			(initial?.reviewDraft?.changes ?? initial?.changes)?.map(
+				fromReviewed,
+			) ?? [
 				newChange(
 					linkedIssue?.scope?.kind === "place_profile"
 						? "place_profile"
@@ -921,41 +932,79 @@ export function ContributionComposer({
 				<fieldset className="contribution-fieldset">
 					<legend>שינויים מוצעים</legend>
 					<div className="contribution-change-fields">
-						{changes.map((change, index) => (
-							<fieldset className="contribution-fieldset" key={change.key}>
-								<legend>שינוי {index + 1}</legend>
-								<ChangeFields
-									value={change}
-									catalogue={catalogue}
-									previewArticle={previewArticle}
-									searchArticles={searchArticles}
-									discoverLinks={discoverLinks}
-									openPr={openPr}
-									allowSingleChange={changes.length === 1}
-									onChange={(next) =>
-										setChanges(
-											changes.map((item) =>
-												item.key === change.key
-													? { ...next, key: change.key }
-													: item,
-											),
-										)
-									}
-								/>
-								<button
-									type="button"
-									className="contribution-button danger"
-									disabled={changes.length === 1}
-									onClick={() =>
-										setChanges(
-											changes.filter((item) => item.key !== change.key),
-										)
-									}
+						{changes.map((change, index) => {
+							const replacementProperties = new Set(
+								initial?.reviewDraft?.replacements
+									.filter((replacement) =>
+										matchesReplacement(change, replacement),
+									)
+									.map((replacement) => replacement.property),
+							);
+							const replacementNoticeId = replacementProperties.size
+								? `${change.key}-replacement-fields`
+								: undefined;
+							return (
+								<fieldset
+									className="contribution-fieldset"
+									key={change.key}
+									aria-describedby={replacementNoticeId}
 								>
-									הסרת שינוי
-								</button>
-							</fieldset>
-						))}
+									<legend>שינוי {index + 1}</legend>
+									{replacementNoticeId && (
+										<div
+											className="contribution-error"
+											id={replacementNoticeId}
+										>
+											<strong>השדות הבאים דורשים ערך חלופי</strong>
+											<ul>
+												{[...replacementProperties].map((property) => (
+													<li key={property}>
+														{change.kind === "place_profile"
+															? placeProfilePropertyLabel(property)
+															: contributionReviewFieldLabel(
+																	change.kind,
+																	property,
+																)}
+													</li>
+												))}
+											</ul>
+										</div>
+									)}
+									<ChangeFields
+										value={change}
+										catalogue={catalogue}
+										previewArticle={previewArticle}
+										searchArticles={searchArticles}
+										discoverLinks={discoverLinks}
+										openPr={openPr}
+										allowSingleChange={changes.length === 1}
+										replacementProperties={replacementProperties}
+										replacementNoticeId={replacementNoticeId}
+										onChange={(next) =>
+											setChanges(
+												changes.map((item) =>
+													item.key === change.key
+														? { ...next, key: change.key }
+														: item,
+												),
+											)
+										}
+									/>
+									<button
+										type="button"
+										className="contribution-button danger"
+										disabled={changes.length === 1}
+										onClick={() =>
+											setChanges(
+												changes.filter((item) => item.key !== change.key),
+											)
+										}
+									>
+										הסרת שינוי
+									</button>
+								</fieldset>
+							);
+						})}
 						<button
 							className="contribution-button"
 							type="button"

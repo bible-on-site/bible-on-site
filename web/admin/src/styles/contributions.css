@@ -161,6 +161,10 @@
 	padding: 8px 12px;
 	color: #1f2328;
 }
+.contribution-input.contribution-replacement-input {
+	border-color: #bf8700;
+	background: #fff8c5;
+}
 .contribution-input::placeholder {
 	color: #6e7781;
 }
@@ -568,6 +572,41 @@
 	font-size: 13px;
 	padding: 12px 16px;
 	color: var(--muted);
+}
+.contribution-place-details h4 {
+	color: #1f2328;
+	font-weight: 650;
+	margin-block-end: 10px;
+}
+.contribution-place-properties {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: 12px 20px;
+	margin: 0;
+}
+.contribution-place-properties > div {
+	min-width: 0;
+}
+.contribution-place-properties dt {
+	color: var(--muted);
+	font-weight: 650;
+	margin-block-end: 3px;
+}
+.contribution-place-properties dd {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+	margin: 0;
+	color: #1f2328;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.contribution-place-properties ins {
+	border-radius: 4px;
+	padding-inline: 5px;
+	color: #116329;
+	text-decoration: none;
 }
 .contribution-relationship-comparison {
 	display: grid;

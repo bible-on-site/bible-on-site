@@ -116,10 +116,20 @@ rows. An existing profile adds missing facts, and a new profile creates the
 empty entry, its place entity, and its links in one transaction after approval.
 
 In Changes, doradsoft can select whole changes or individual proposed place
-links and identifications to dismiss. Saving a dismissal records the selected
-parts and the previous revision. An open remainder follows the ordinary review
-policy for its new revision. When no changes remain, the proposal closes.
+links and individual property values to dismiss. Existing values revert to the
+reviewed base. Reviewers can select individual alias targets and article links,
+including a single exact Pasuk reference. The draft editor marks required or
+incompatible values that need a replacement. The proposal stays open until an
+editor supplies those replacements or the reviewer dismisses the remaining change.
+The held sequence cannot be approved, merged or applied by an agent. Saving a
+dismissal records the selected parts and the previous revision. An open remainder
+follows the ordinary review policy for its new revision. When no changes remain,
+the proposal closes.
 Explicitly reopening restores the last active sequence for a fresh review.
+
+Scripture links open the cited Perek and Pasuk. A citation opens the
+commentary when the cited passage has a published note. If the note is
+unavailable, reviewers can still open the scripture location.
 
 The agent can page through canonical Perakim to discover names, then search
 spellings throughout the Tanah. Bundle v16 tells the agent to check what each
@@ -144,6 +154,10 @@ changes an overlapping word link or resolves a proposed new address refreshes
 the comparison and requires fresh review. Bundle v15 exposes the scripture
 reads and place profile vocabulary over the existing worker protocol.
 
+API v8 also represents article coverage verification without changing links.
+The v7-to-v8 identity adapter preserves existing reviewed operations and
+approvals. The released agent bundle is v17.
+
 ## Article links
 
 Article links use the ordinary home PR queue, evidence, visual diff and owner
@@ -160,8 +174,10 @@ owner review; historical applied/rejected proposals remain historical. Invalid
 or unsupported sequences become gray PRs with raw recovery in the same record.
 Technical origin metadata stays out of the generated description and quote.
 Structured article evidence binds exact UTF-16 spans and source hashes; a content
-refresh relocates only an unambiguous surviving quote. Editing its quote manually
-clears the previous structured anchor while retaining the original audit.
+refresh relocates only an unambiguous surviving quote. Structured evidence links
+to the published article at its current chapter. The saved passage remains
+visible in the admin. Editing its quote manually clears the previous structured
+anchor while retaining the original audit.
 
 The legacy write fence uses an in-place rename of physical `status` to
 `legacy_status`, followed by a virtual compatibility `status` that masks approved
@@ -573,8 +589,9 @@ and a recoverable raw sequence, as requested.
 
 Every content merge durably queues a scan of pending PR sequences in the same
 transaction. The scan visits all open PRs, refreshing affected before-states,
-reference labels, MAIN-name preconditions and structured cited facts. Proposed
-metadata values and free-text evidence remain unchanged. Equal operations become
+reference labels, MAIN-name preconditions and structured cited facts. The refresh
+retains the proposed edits and picks up current values for unedited or dismissed
+fields and alias members. Free-text evidence remains unchanged. Equal operations become
 explicit no-ops and are not written again. Editing an existing proposal retains
 these satisfied updates and deletions while rechecking current targets and
 references, so evidence or remaining changes can still be edited. New proposals

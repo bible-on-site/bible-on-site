@@ -24,7 +24,9 @@ const mocks = vi.hoisted(() => ({
 	notifyAgents: vi.fn(),
 	preview: vi.fn(),
 	search: vi.fn(),
+	query: vi.fn(),
 }));
+vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	listContributionAgents: mocks.agents,
 	installRegisteredContributionAgent: mocks.installAgent,
@@ -146,7 +148,12 @@ describe("contribution RPC boundary", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.identity.mockResolvedValue({ id: "verified" });
-		mocks.read.mockResolvedValue({ kind: "issue" });
+		mocks.read.mockResolvedValue({
+			kind: "issue",
+			evidence: [],
+			changes: [],
+			events: [],
+		});
 		mocks.updateAgent.mockResolvedValue({ id: "agent", version: 2 });
 		mocks.reconcileAgents.mockResolvedValue({ queued: 1 });
 	});
@@ -213,8 +220,123 @@ describe("contribution RPC boundary", () => {
 		expect(mocks.catalogue).toHaveBeenCalled();
 		expect(mocks.status).toHaveBeenCalled();
 		expect(mocks.contexts).not.toHaveBeenCalled();
+		expect(mocks.query).not.toHaveBeenCalled();
 	});
-	it("adds canonical verse context to current place PR details without changing the stored diff", async () => {
+	it("resolves current public Perakim for live and historical article sources without editing the snapshots", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [{ articleSource: { articleId: "42" } }],
+			revisionHistory: [
+				{ changes: [], evidence: [{ articleSource: { articleId: "53" } }, {}] },
+			],
+			events: [
+				{},
+				{
+					snapshot: {
+						changes: [],
+						evidence: [
+							{ articleSource: { articleId: "42" } },
+							{ articleSource: { articleId: "67" } },
+						],
+					},
+				},
+			],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ id: 42, perekId: 17 },
+			{ id: 53, perekId: 31 },
+		]);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			articlePerekIds: { "42": 17, "53": 31 },
+		});
+		expect(mocks.query).toHaveBeenCalledOnce();
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("SELECT id,perek_id AS perekId"),
+			['["42","53","67"]'],
+		);
+		expect(stored).not.toHaveProperty("articlePerekIds");
+	});
+	it("checks published commentary anchors once for the displayed draft and skips historical references", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const source = {
+			kind: "source_reference",
+			before: { perekId: 51, perushId: 12, pasukNumber: 2 },
+			after: { perekId: 52, perushId: 12, pasukNumber: 2 },
+		};
+		const perekSource = (
+			perekId: number,
+			pasukNumber: number | null = null,
+		) => ({
+			...source,
+			before: null,
+			after: { perekId, perushId: 12, pasukNumber },
+		});
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [],
+			apiVersion: CONTRIBUTION_API_VERSION,
+			reviewDraft: {
+				changes: [
+					source,
+					perekSource(51),
+					perekSource(51, 177),
+					{ kind: "entry", before: null, after: { perekId: 99, perushId: 12 } },
+				],
+				replacements: [],
+			},
+			revisionHistory: [{ changes: [perekSource(29)], evidence: [] }],
+			events: [
+				{
+					snapshot: {
+						changes: [perekSource(27)],
+						evidence: [],
+					},
+				},
+			],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ key: "51:12:2", name: 'רש"י' },
+			{ key: "51:12:0", name: 'רש"י' },
+		]);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			commentarySourceNames: { "51:12:2": 'רש"י', "51:12:0": 'רש"י' },
+		});
+		expect(mocks.query).toHaveBeenCalledOnce();
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("requested.pasuk IS NULL OR n.pasuk"),
+			[
+				JSON.stringify([
+					{ key: "51:12:2", perekId: 51, perushId: 12, pasuk: 2 },
+					{ key: "52:12:2", perekId: 52, perushId: 12, pasuk: 2 },
+					{ key: "51:12:0", perekId: 51, perushId: 12, pasuk: null },
+				]),
+			],
+		);
+		expect(stored).not.toHaveProperty("commentarySourceNames");
+
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const error = new Error("Notes unavailable");
+			mocks.query.mockRejectedValue(error);
+			await expect(getContribution({ data })).resolves.toBe(stored);
+			expect(log).toHaveBeenCalledWith(
+				"Could not check published commentary sources",
+				error,
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+	it("adds canonical Pasuk context to current place PR details without changing the stored diff", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const occurrence = {
 			perekId: 51,
@@ -233,6 +355,8 @@ describe("contribution RPC boundary", () => {
 		};
 		const stored = {
 			kind: "pr",
+			evidence: [],
+			events: [],
 			apiVersion: CONTRIBUTION_API_VERSION,
 			changes: validateApiSequence([change]),
 		};
@@ -287,6 +411,29 @@ describe("contribution RPC boundary", () => {
 		mocks.read.mockResolvedValue(coordinatesOnly);
 		await expect(getContribution({ data })).resolves.toBe(coordinatesOnly);
 		expect(mocks.contexts).toHaveBeenCalledOnce();
+
+		const draft = {
+			...stored,
+			changes: [],
+			reviewDraft: {
+				changes: stored.changes,
+				replacements: [
+					{
+						kind: "place_profile",
+						targetId: change.targetId,
+						property: "entry.title",
+					},
+				],
+			},
+		};
+		mocks.read.mockResolvedValue(draft);
+		await expect(getContribution({ data })).resolves.toMatchObject({
+			changes: [],
+			reviewDraft: { changes: [{ occurrenceContexts }] },
+		});
+		expect(draft.reviewDraft.changes[0]).not.toHaveProperty(
+			"occurrenceContexts",
+		);
 
 		const error = new Error("Corpus unavailable");
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

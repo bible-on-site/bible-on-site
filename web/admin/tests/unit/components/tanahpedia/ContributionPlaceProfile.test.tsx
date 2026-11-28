@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { RenderContributionDismissal } from "~/components/tanahpedia/ContributionDiff";
 import {
 	ContributionPlaceProfileDiff,
 	ContributionPlaceProfileFields,
@@ -9,6 +10,7 @@ import {
 	placeProfileDraftValue,
 } from "~/components/tanahpedia/ContributionPlaceProfile";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
+import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 
 const savedPlace = "saved-place";
 const catalogue = [
@@ -288,5 +290,159 @@ describe("place profile comparison", () => {
 			/>,
 		);
 		expect(container).toBeEmptyDOMElement();
+	});
+});
+
+const span = {
+	perekId: 64,
+	pasukNumber: 2,
+	segmentStart: 14,
+	segmentEnd: 15,
+	text: "בַּ֣עַל צְפֹ֔ן",
+};
+const point = {
+	modernName: "אתר לבדיקה",
+	basis: "commentary",
+	citation: "מקור זיהוי",
+	latitude: 30.1,
+	longitude: 32.2,
+	coordinateCitation: "מקור מדידה",
+};
+const newPlace: ReviewedChange = {
+	kind: "place_profile",
+	targetId: "place",
+	before: null,
+	after: {
+		entry: {
+			title: "כותרת חדשה",
+			uniqueName: "כתובת-חדשה",
+			displayName: "שם מוצע",
+		},
+		occurrences: [span],
+		identification: point,
+	},
+	labels: { "64:2:14:15": "שמות יד ב" },
+};
+
+describe("place profile review properties", () => {
+	it("labels the entry as a place and marks every new value separately", () => {
+		render(<ContributionPlaceProfileDiff change={newPlace} />);
+		const entry = within(screen.getByRole("region", { name: "ערך חדש" }));
+		expect(entry.getByRole("heading", { name: "ערך מקום חדש" })).toBeVisible();
+		for (const [label, value] of [
+			["סוג הערך", "מקום"],
+			["כותרת הערך", "כותרת חדשה"],
+			["כתובת הערך", "כתובת-חדשה"],
+			["שם המקום", "שם מוצע"],
+		]) {
+			const group = entry.getByText(label, { selector: "dt" }).parentElement;
+			if (!group) throw Error("Expected a property group");
+			expect(within(group).getByText(value).closest("ins")).toHaveClass(
+				"added",
+			);
+		}
+
+		const sources = within(
+			screen.getByRole("region", { name: "קישורי מילים במקרא" }),
+		);
+		expect(
+			sources.getAllByRole("columnheader").map((cell) => cell.textContent),
+		).toEqual(["מקור", "פסוק"]);
+		expect(sources.getByRole("link", { name: "שמות יד ב" })).toHaveAttribute(
+			"href",
+			expect.stringContaining("/929/64#pasuk-2"),
+		);
+	});
+
+	it("offers independent dismissal for each new property and a book citation", () => {
+		const renderDismissal = vi.fn<RenderContributionDismissal>();
+		const { rerender } = render(
+			<ContributionPlaceProfileDiff
+				change={newPlace}
+				changeIndex={2}
+				renderDismissal={renderDismissal}
+			/>,
+		);
+		for (const property of [
+			"entry.title",
+			"entry.uniqueName",
+			"entry.displayName",
+			"identification.modernName",
+			"identification.basis",
+			"identification.coordinates",
+			"identification.citation",
+			"identification.coordinateCitation",
+		]) {
+			expect(renderDismissal).toHaveBeenCalledWith(
+				{ kind: "property", changeIndex: 2, property },
+				expect.any(String),
+			);
+		}
+		expect(renderDismissal).toHaveBeenCalledWith(
+			{ kind: "place_occurrence", changeIndex: 2, occurrenceKey: "64:2:14:15" },
+			expect.any(String),
+		);
+		renderDismissal.mockClear();
+		rerender(
+			<ContributionPlaceProfileDiff
+				change={newPlace}
+				changeIndex={2}
+				renderDismissal={renderDismissal}
+				replacementProperties={new Set(["entry.title"])}
+			/>,
+		);
+		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
+		expect(screen.queryByText("כותרת חדשה")).not.toBeInTheDocument();
+		expect(renderDismissal).not.toHaveBeenCalledWith(
+			{ kind: "property", changeIndex: 2, property: "entry.title" },
+			expect.any(String),
+		);
+	});
+
+	it("marks and links a new evidence value without marking existing facts", () => {
+		const change: ReviewedChange = {
+			...newPlace,
+			before: {
+				entryAddresses: ["כתובת-יעד"],
+				occurrences: [],
+				identification: { id: "point", citations: ["מקור זיהוי"] },
+			},
+			after: { entry: null, occurrences: [], identification: point },
+		};
+		const renderDismissal = vi.fn<RenderContributionDismissal>();
+		render(
+			<ContributionPlaceProfileDiff
+				change={change}
+				evidence={[
+					{
+						citation: "מקור מדידה",
+						url: "https://example.org/measurement",
+						quote: "",
+						note: "",
+					},
+				]}
+				renderDismissal={renderDismissal}
+			/>,
+		);
+		const identification = within(
+			screen.getByRole("region", { name: "זיהוי וקואורדינטות" }),
+		);
+		expect(identification.getByText("30.1, 32.2").closest("ins")).toBeNull();
+		expect(identification.getByText("מקור זיהוי").closest("ins")).toBeNull();
+		const source = identification.getByRole("link", { name: "מקור מדידה" });
+		expect(source).toHaveAttribute("href", "https://example.org/measurement");
+		expect(source.closest("ins")).toHaveClass("added");
+		expect(renderDismissal).toHaveBeenCalledWith(
+			{
+				kind: "property",
+				changeIndex: 0,
+				property: "identification.coordinateCitation",
+			},
+			expect.any(String),
+		);
+		expect(renderDismissal).not.toHaveBeenCalledWith(
+			{ kind: "property", changeIndex: 0, property: "identification.citation" },
+			expect.any(String),
+		);
 	});
 });

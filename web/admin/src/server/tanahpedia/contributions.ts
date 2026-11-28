@@ -4,10 +4,14 @@ import { migrationBlocked } from "~/lib/tanahpedia/contribution-api";
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
+	type ContributionDetail,
+	contributionCommentaryLocation,
 	record,
+	reviewedContributionChanges,
 	uuidField,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
+import { txQuery } from "../db";
 import {
 	installRegisteredContributionAgent,
 	listContributionAgents,
@@ -82,16 +86,82 @@ export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
 		await contributionIdentity();
-		const item = await withContributions((conn) =>
-			readCurrentContribution(conn, data),
-		);
-		if (
-			item.kind !== "pr" ||
-			migrationBlocked(item) ||
-			item.changes.length !== 1
-		)
+		const item: ContributionDetail = await withContributions(async (conn) => {
+			const stored = await readCurrentContribution(conn, data);
+			let detail: ContributionDetail = stored;
+			const articleIds = new Set<string>();
+			const commentaryLocations = new Map<
+				string,
+				NonNullable<ReturnType<typeof contributionCommentaryLocation>>
+			>();
+			const snapshots = [
+				stored,
+				...(stored.revisionHistory ?? []),
+				...stored.events.flatMap((event) => event.snapshot ?? []),
+			];
+			for (const snapshot of snapshots) {
+				for (const source of snapshot.evidence) {
+					if (source.articleSource)
+						articleIds.add(source.articleSource.articleId);
+				}
+			}
+			if (!migrationBlocked(stored)) {
+				for (const change of reviewedContributionChanges(stored)) {
+					if (change.kind !== "source_reference") continue;
+					for (const state of [change.before, change.after]) {
+						const location = contributionCommentaryLocation(state);
+						if (location) commentaryLocations.set(location.key, location);
+					}
+				}
+			}
+			if (articleIds.size) {
+				const articles = await txQuery<{ id: number; perekId: number }>(
+					conn,
+					"SELECT id,perek_id AS perekId FROM tanah_article WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id INT PATH '$')) ids)",
+					[JSON.stringify([...articleIds])],
+				);
+				detail = {
+					...detail,
+					articlePerekIds: Object.fromEntries(
+						articles.map(({ id, perekId }) => [String(id), Number(perekId)]),
+					),
+				};
+			}
+			if (commentaryLocations.size) {
+				try {
+					const commentaries = await txQuery<{ key: string; name: string }>(
+						conn,
+						`SELECT requested.location_key AS \`key\`, p.name
+					 FROM JSON_TABLE(?, '$[*]' COLUMNS (
+					   location_key VARCHAR(32) PATH '$.key',
+					   perek_id INT PATH '$.perekId',
+					   perush_id INT PATH '$.perushId',
+					   pasuk INT PATH '$.pasuk'
+					 )) requested
+					 JOIN perush p ON p.id = requested.perush_id
+					 WHERE EXISTS (
+					   SELECT 1 FROM note n
+					   WHERE n.perush_id = requested.perush_id AND n.perek_id = requested.perek_id
+					     AND (requested.pasuk IS NULL OR n.pasuk = requested.pasuk)
+					 )`,
+						[JSON.stringify([...commentaryLocations.values()])],
+					);
+					detail = {
+						...detail,
+						commentarySourceNames: Object.fromEntries(
+							commentaries.map(({ key, name }) => [key, name]),
+						),
+					};
+				} catch (error) {
+					console.error("Could not check published commentary sources", error);
+				}
+			}
+			return detail;
+		});
+		const changes = item.reviewDraft?.changes ?? item.changes;
+		if (item.kind !== "pr" || migrationBlocked(item) || changes.length !== 1)
 			return item;
-		const [place] = item.changes;
+		const [place] = changes;
 		if (place.kind !== "place_profile") return item;
 		const after = place.after as unknown as PlaceProfileChange | null;
 		if (!after?.occurrences?.length) return item;
@@ -99,10 +169,13 @@ export const getContribution = createServerFn({ method: "GET" })
 			const occurrenceContexts = await readScriptureOccurrenceContexts(
 				after.occurrences,
 			);
-			return {
-				...item,
-				changes: [{ ...place, occurrenceContexts }],
-			};
+			const withContext = [{ ...place, occurrenceContexts }];
+			return item.reviewDraft
+				? {
+						...item,
+						reviewDraft: { ...item.reviewDraft, changes: withContext },
+					}
+				: { ...item, changes: withContext };
 		} catch (error) {
 			console.error("Could not read canonical verse context", error);
 			return item;

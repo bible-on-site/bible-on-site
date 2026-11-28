@@ -46,6 +46,7 @@ import {
 	isContributionRecordKind,
 	validateContributionRecord,
 } from "./contribution-records";
+import type { RequiredReplacement } from "./contribution-review-properties";
 import {
 	type SpecialChangeInput,
 	validateSpecialChange,
@@ -255,6 +256,18 @@ export interface ContributionEvent {
 	};
 }
 
+export interface ContributionReviewDraft {
+	changes: ReviewedChange[];
+	replacements: RequiredReplacement[];
+}
+
+export function reviewedContributionChanges(item: {
+	changes: ReviewedChange[];
+	reviewDraft?: ContributionReviewDraft;
+}) {
+	return item.reviewDraft?.changes ?? item.changes;
+}
+
 export interface ContributionRevisionSnapshot {
 	revision: number;
 	version: number;
@@ -267,6 +280,7 @@ export interface ContributionRevisionSnapshot {
 	issueId: string | null;
 	closeIssue: boolean;
 	scope?: IssueScope;
+	reviewDraft?: ContributionReviewDraft;
 	at: string;
 }
 
@@ -285,6 +299,7 @@ export function contributionSnapshot(
 		issueId: item.issueId,
 		closeIssue: item.closeIssue,
 		scope: item.scope,
+		...(item.reviewDraft ? { reviewDraft: item.reviewDraft } : {}),
 		at: new Date().toISOString(),
 	});
 }
@@ -355,6 +370,8 @@ export interface Contribution {
 	apiMigrationHistory?: ContributionApiMigration[];
 	generation?: ContributionGeneration;
 	revisionHistory?: ContributionRevisionSnapshot[];
+	/** Held proposal with required values dismissed. Never part of the executable sequence. */
+	reviewDraft?: ContributionReviewDraft;
 	domainConflict?: string;
 	rebasePending?: boolean;
 	deferredContentMerge?: { id: string; number: number };
@@ -362,6 +379,43 @@ export interface Contribution {
 	 * revision; authored edits cannot race an unresolved external write. */
 	articleLinkMerge?: { id: string; revision: number; startedAt: string };
 	legacyArticleLinks?: { articleId: number; proposalIds: string[] };
+}
+
+export interface ContributionDetail extends Contribution {
+	/** Current public article routes for display, independent of stored revisions. */
+	articlePerekIds?: Readonly<Record<string, number>>;
+	/** Names of published commentary anchors for the proposal's cited locations. */
+	commentarySourceNames?: Readonly<Record<string, string>>;
+}
+
+export function contributionCommentaryLocation(state: ChangeState | null) {
+	const { perekId, perushId, pasukNumber } = state ?? {};
+	if (
+		typeof perekId !== "number" ||
+		typeof perushId !== "number" ||
+		!Number.isInteger(perekId) ||
+		!Number.isInteger(perushId) ||
+		perekId < 1 ||
+		perekId > 929 ||
+		perushId < 1 ||
+		perushId > 32767
+	)
+		return undefined;
+	const pasuk = pasukNumber ?? null;
+	if (
+		pasuk !== null &&
+		(typeof pasuk !== "number" ||
+			!Number.isInteger(pasuk) ||
+			pasuk < 1 ||
+			pasuk > 176)
+	)
+		return undefined;
+	return {
+		key: `${perekId}:${perushId}:${pasuk ?? 0}`,
+		perekId,
+		perushId,
+		pasuk,
+	};
 }
 
 export interface ContributionListRequest {
@@ -827,6 +881,7 @@ export function validateChanges(value: unknown): ChangeInput[] {
 export function reviewStatus(
 	pr: Contribution,
 ): "exempt" | "approved" | "changes_requested" | "required" {
+	if (pr.reviewDraft) return "changes_requested";
 	const revisionAuthor = pr.revisionAuthor ?? pr.author;
 	if (revisionAuthor.kind === "human" && revisionAuthor.isDoradsoft)
 		return "exempt";
@@ -849,6 +904,10 @@ export function reviewStatus(
 export function assertMergeAllowed(pr: Contribution): void {
 	if (pr.kind !== "pr" || pr.state !== "open")
 		throw new Error("Only an open PR can be merged");
+	if (pr.reviewDraft)
+		throw new Error(
+			"Supply replacements for the dismissed required values before merging",
+		);
 	if (
 		["local_llm", "aws_llm"].includes(pr.assignee.kind) &&
 		pr.generation &&

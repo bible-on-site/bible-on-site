@@ -9,6 +9,7 @@ import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import { aliasTargets } from "~/lib/tanahpedia/contribution-review-properties";
 import {
 	type ChangeInput,
 	type ChangeState,
@@ -221,16 +222,75 @@ async function assertNewEntryAddressFree(
 		);
 }
 
+function refreshedRecord(
+	input: ChangeInput,
+	before: State | null,
+	previous?: ReviewedChange,
+): ChangeInput {
+	const reviewed = previous?.before;
+	const saved = previous?.after;
+	if (
+		!before ||
+		!input.after ||
+		!reviewed ||
+		!saved ||
+		input.kind === "metadata"
+	)
+		return input;
+
+	const proposed = input.after as unknown as State;
+	const after = { ...proposed };
+	const untouched = (field: string) => {
+		const value = proposed[field] ?? null;
+		return (
+			sameState(reviewed[field] ?? null, value) &&
+			sameState(saved[field] ?? null, value)
+		);
+	};
+	const destination = ["targetKind", "targetId"];
+	const movesSource =
+		input.kind === "source_reference" && !destination.every(untouched);
+	for (const [field, value] of Object.entries(before)) {
+		if (movesSource && destination.includes(field)) continue;
+		if (untouched(field)) after[field] = value;
+	}
+	if (input.kind === "alias_mapping") {
+		const oldTargets = aliasTargets(reviewed);
+		const savedTargets = aliasTargets(saved);
+		const proposedTargets = aliasTargets(proposed);
+		const liveTargets = aliasTargets(before);
+		const keys = new Set([
+			...oldTargets.keys(),
+			...savedTargets.keys(),
+			...proposedTargets.keys(),
+		]);
+		for (const key of keys) {
+			const proposedTarget = proposedTargets.get(key);
+			const value = proposedTarget ?? null;
+			if (
+				sameState(oldTargets.get(key) ?? null, value) &&
+				sameState(savedTargets.get(key) ?? null, value)
+			)
+				continue;
+			if (proposedTarget) liveTargets.set(key, proposedTarget);
+			else liveTargets.delete(key);
+		}
+		after.targets = [...liveTargets.values()];
+	}
+	return validateChange({ ...input, after });
+}
+
 export async function prepareChanges(
 	conn: PoolConnection,
 	inputs: ChangeInput[],
-	options: { refresh?: boolean } = {},
+	options: { refresh?: boolean; previous?: readonly ReviewedChange[] } = {},
 ): Promise<ReviewedChange[]> {
 	const changes: ReviewedChange[] = [];
 	const resolved = options.refresh
 		? await resolveEntryCreations(conn, inputs)
 		: inputs;
-	for (const input of resolved) {
+	for (const initial of resolved) {
+		let input = initial;
 		if (input.kind === "place_profile") {
 			if (input.after.entry) {
 				assertEntryFieldsValid({
@@ -278,6 +338,13 @@ export async function prepareChanges(
 			throw new Error(
 				"The deleted relationship or identification does not exist",
 			);
+		const previous = options.previous?.find(
+			(change) =>
+				change.kind === input.kind &&
+				contributionIdentifierKey(change.targetId) ===
+					contributionIdentifierKey(targetId),
+		);
+		input = refreshedRecord(input, before, previous);
 		const after = input.after as unknown as State | null;
 		if (sameState(before, after) && !options.refresh)
 			throw new Error("This proposal does not change the target");

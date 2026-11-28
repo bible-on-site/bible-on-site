@@ -17,6 +17,13 @@ import {
 export function currentContributionApiContract(conn: PoolConnection) {
 	const adapters: AsyncApiVersionAdapter<unknown>[] = [
 		{
+			from: 7,
+			to: 8,
+			id: "article-coverage-verification-only",
+			// Additive operation vocabulary; preserve existing reviewed intent.
+			convert: (payload) => payload,
+		},
+		{
 			from: 6,
 			to: 7,
 			id: "place-word-occurrence-profiles",
