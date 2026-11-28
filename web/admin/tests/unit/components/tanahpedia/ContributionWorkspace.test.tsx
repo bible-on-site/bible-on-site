@@ -1460,6 +1460,36 @@ describe("issues and PR administration", () => {
 		await screen.findByRole("button", { name: "בחירת שינויים להסרה" });
 	});
 
+	it("shows the dismissed selection and source revision in the discussion", async () => {
+		mocks.search = { id: PRID };
+		pr.revision = 3;
+		pr.events.push({
+			id: "dismissal",
+			kind: "changes_dismissed",
+			actor: owner,
+			body: "הקישור הוסר לאחר סקירה",
+			at: pr.updatedAt,
+			revision: 3,
+			dismissal: {
+				fromRevision: 2,
+				dismissals: [
+					{
+						kind: "place_occurrence",
+						changeIndex: 0,
+						occurrenceKey: "51:11:12:12",
+					},
+					{ kind: "place_identification", changeIndex: 0 },
+				],
+			},
+		});
+		show("pr");
+		expect(
+			await screen.findByText("הקישור הוסר לאחר סקירה"),
+		).toBeInTheDocument();
+		expect(screen.getByText(/הסיר שינויים מההצעה/)).toBeInTheDocument();
+		expect(screen.getByText("2 נבחרו להסרה מגרסה 2")).toBeInTheDocument();
+	});
+
 	it("preserves an unsent dismissal reason and clears a submitted one", async () => {
 		mocks.search = { id: PRID, view: "changes" };
 		show("pr");

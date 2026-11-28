@@ -224,10 +224,16 @@ describe("contribution RPC boundary", () => {
 			kind: "place_profile",
 			after: { occurrences: [occurrence] },
 		};
+		const otherChange = {
+			kind: "entry",
+			targetId: "independent-entry",
+			before: null,
+			after: { title: "סוכות", uniqueName: "סוכות" },
+		};
 		const stored = {
 			kind: "pr",
 			apiVersion: CONTRIBUTION_API_VERSION,
-			changes: [change],
+			changes: [otherChange, change],
 		};
 		const occurrenceContexts = {
 			"51:11:12:12": { before: "אֶת־", after: " וְאֶת־רַעַמְסֵֽס׃" },
@@ -236,7 +242,7 @@ describe("contribution RPC boundary", () => {
 		mocks.contexts.mockResolvedValue(occurrenceContexts);
 		await expect(getContribution({ data })).resolves.toStrictEqual({
 			...stored,
-			changes: [{ ...change, occurrenceContexts }],
+			changes: [otherChange, { ...change, occurrenceContexts }],
 		});
 		expect(mocks.contexts).toHaveBeenCalledWith([occurrence]);
 		expect(change).not.toHaveProperty("occurrenceContexts");

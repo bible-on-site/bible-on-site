@@ -264,6 +264,20 @@ describe("reviewed scripture anchor validation", () => {
 		});
 	});
 
+	it("infers the adjacent reading of a legacy packed ktiv without offsets", () => {
+		const legacyIndex = createScriptureOccurrenceIndex([
+			{
+				perekId: 51,
+				book: "שמות",
+				chapter: 1,
+				verses: [["וַיָּבֹאוּ", ["מצרים"], "מִצְרַיִם", "מִצְרָיְמָה"]],
+			},
+		]);
+		expect(legacyIndex.contexts([{ ...occurrence, text: "מצרים" }])).toEqual({
+			"51:1:1:1": { before: "וַיָּבֹאוּ ", after: " מִצְרָיְמָה" },
+		});
+	});
+
 	it("replaces every word of a multi-segment qri when the ktiv is selected", () => {
 		const contextIndex = createScriptureOccurrenceIndex(
 			packScriptureCorpus([
