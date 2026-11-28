@@ -8,6 +8,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalJson } from "~/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import type {
 	Contribution,
@@ -921,7 +922,7 @@ describe("issues and PR administration", () => {
 			at: pr.updatedAt,
 			steps: [],
 			error: "Missing adapter",
-			sequence: JSON.stringify(pr.changes),
+			sequence: canonicalJson(pr.changes),
 		};
 		mocks.search = { id: PRID };
 		mocks.detail.mockImplementation(async () => structuredClone(pr));
@@ -1015,7 +1016,7 @@ describe("issues and PR administration", () => {
 			at: pr.updatedAt,
 			steps: [],
 			error: "Missing adapter",
-			sequence: JSON.stringify(pr.changes),
+			sequence: canonicalJson(pr.changes),
 		};
 		mocks.search = { id: PRID };
 		show("pr");
@@ -1061,7 +1062,7 @@ describe("issues and PR administration", () => {
 					at: pr.updatedAt,
 					steps: [],
 					error: null,
-					sequence: JSON.stringify(pr.changes),
+					sequence: canonicalJson(pr.changes),
 				};
 			mocks.search = { id: PRID, view: "changes" };
 			show("pr");
@@ -1112,7 +1113,7 @@ describe("issues and PR administration", () => {
 			at: pr.updatedAt,
 			steps: [],
 			error: "Unsupported published contract",
-			sequence: JSON.stringify(pr.changes),
+			sequence: canonicalJson(pr.changes),
 		};
 		mocks.search = { id: PRID, view: "changes" };
 		show("pr");
@@ -1146,19 +1147,18 @@ describe("issues and PR administration", () => {
 		expect(screen.queryByRole("table")).toBeNull();
 	});
 	it.each([
-		{ targetId: ID, labels: null, citation: "פרק 1 פסוק ב" },
+		{ labels: null, citation: "פרק 1 פסוק ב" },
 		{
-			targetId: "",
 			labels: { "1:2:1:1": "בראשית א ב", invalid: 123 },
 			citation: "בראשית א ב",
 		},
 	])(
 		"uses the normal place editor for recoverable stored input ($citation)",
-		async ({ targetId, labels, citation }) => {
+		async ({ labels, citation }) => {
 			pr.changes = [
 				{
 					kind: "place_profile",
-					targetId,
+					targetId: ID,
 					before: null,
 					after: {
 						entry: { title: "תל", uniqueName: "תל", displayName: "תל" },
@@ -1185,7 +1185,7 @@ describe("issues and PR administration", () => {
 				at: pr.updatedAt,
 				steps: [],
 				error: "Noncanonical place profile base",
-				sequence: JSON.stringify(pr.changes),
+				sequence: canonicalJson(pr.changes),
 			};
 			pr.evidence[0].citation = citation;
 			pr.evidence[0].url = null;
@@ -1249,7 +1249,7 @@ describe("issues and PR administration", () => {
 			at: pr.updatedAt,
 			steps: [],
 			error: "Unsupported API sequence",
-			sequence: JSON.stringify(pr.changes),
+			sequence: canonicalJson(pr.changes),
 		};
 		mocks.search = { id: PRID };
 		mocks.recover.mockRejectedValueOnce(new Error("Invalid operation"));

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	CONTRIBUTION_API_VERSION,
 	validateApiSequence,
@@ -363,7 +364,7 @@ describe("contribution RPC boundary", () => {
 			to: version,
 			status: "failed",
 			error: "A new place entry must have a null base",
-			sequence: JSON.stringify([change]),
+			sequence: canonicalJson([change]),
 		};
 		const stored = {
 			kind: "pr",

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { canonicalJson } from "../../src/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "../../src/lib/tanahpedia/contribution-records";
 import {
@@ -430,7 +431,7 @@ test.describe("Issues and typed pull requests", () => {
 			const [result] = await connection.execute<mysql.ResultSetHeader>(
 				"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.changes[0].before',JSON_OBJECT('invalid',true),'$.apiMigration',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
 				[
-					JSON.stringify({
+					canonicalJson({
 						id: randomUUID(),
 						status: "failed",
 						from: CONTRIBUTION_API_VERSION,

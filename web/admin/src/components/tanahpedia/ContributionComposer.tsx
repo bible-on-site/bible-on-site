@@ -277,7 +277,6 @@ function prepareVisualRepair(change: Contribution["changes"][number]) {
 			: {};
 	return {
 		...change,
-		targetId: input.targetId ?? "",
 		before: null,
 		after: input.after as unknown as ChangeState,
 		labels,
