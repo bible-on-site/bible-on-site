@@ -78,7 +78,7 @@ test.describe("aliyah marker viewport-safe detail (#3840)", () => {
 	}) => {
 		// Matot's first pill merges four coincident layers — the longest detail
 		// on any parasha page — so at this small viewport it always overflows.
-		await page.setViewportSize({ width: 280, height: 250 });
+		await page.setViewportSize({ width: 240, height: 200 });
 		await page.goto(`/${encodeURIComponent("פרשה")}/${encodeURIComponent("מטות")}`);
 		const marker = page
 			.locator('[data-unit-text="torah"] [data-aliyah-marker]')
