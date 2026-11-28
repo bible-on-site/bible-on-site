@@ -123,6 +123,8 @@ describe("AuthorArticlesTable", () => {
 
 	it("renders only the chapter letters in the פרק column", () => {
 		render(<AuthorArticlesTable rows={ROWS} />);
+		// Safe to assert non-null: every article name renders inside its own
+		// data row, so closest("tr") cannot be null.
 		const row = screen.getByText("מאמר ד").closest("tr") as HTMLElement;
 		const cells = within(row).getAllByRole("cell");
 		// ספר keeps the full additional-aware book name; פרק carries only the
@@ -130,11 +132,12 @@ describe("AuthorArticlesTable", () => {
 		expect(cells[1]).toHaveTextContent("שמואל א");
 		expect(cells[2]).toHaveTextContent("ה");
 		expect(cells[2]).not.toHaveTextContent("שמואל");
-		const bereshitRow = screen.getByText("מאמר א").closest("tr") as HTMLElement;
-		const bereshitCells = within(bereshitRow).getAllByRole("cell");
-		expect(bereshitCells[1]).toHaveTextContent("בראשית");
-		expect(bereshitCells[2]).toHaveTextContent("א");
-		expect(bereshitCells[2]).not.toHaveTextContent("בראשית");
+		// Safe to assert non-null: same row guarantee as above.
+		const plainRow = screen.getByText("מאמר א").closest("tr") as HTMLElement;
+		const plainCells = within(plainRow).getAllByRole("cell");
+		expect(plainCells[1]).toHaveTextContent("בראשית");
+		expect(plainCells[2]).toHaveTextContent("א");
+		expect(plainCells[2]).not.toHaveTextContent("בראשית");
 	});
 
 	it("still matches the full source in search", () => {
@@ -148,6 +151,7 @@ describe("AuthorArticlesTable", () => {
 
 	it("navigates to the article when a row is clicked", () => {
 		render(<AuthorArticlesTable rows={ROWS} />);
+		// Safe to assert non-null: the row renders because the search matched it.
 		const row = screen.getByText("מאמר ב").closest("tr") as HTMLElement;
 		fireEvent.click(within(row).getByText("שמות"));
 		expect(mockPush).toHaveBeenCalledWith("/929/20/2");

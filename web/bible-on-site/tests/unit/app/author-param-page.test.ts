@@ -239,16 +239,18 @@ describe("[authorParam] page", () => {
 				await AuthorPage({ params: Promise.resolve({ authorParam: SLUG }) }),
 			);
 
-			const estherCells = within(
+			// Safe to assert non-null: each rendered article name sits inside
+			// its own data row, so closest("tr") cannot be null.
+			const plainCells = within(
 				screen.getByText("מאמר אסתר").closest("tr") as HTMLElement,
 			).getAllByRole("cell");
-			expect(estherCells[1].textContent).toBe("אסתר");
-			expect(estherCells[2].textContent).toBe("י");
-			const shmuelCells = within(
+			expect(plainCells[1].textContent).toBe("אסתר");
+			expect(plainCells[2].textContent).toBe("י");
+			const splitCells = within(
 				screen.getByText("מאמר שמואל").closest("tr") as HTMLElement,
 			).getAllByRole("cell");
-			expect(shmuelCells[1].textContent).toBe("שמואל א");
-			expect(shmuelCells[2].textContent).toBe("ה");
+			expect(splitCells[1].textContent).toBe("שמואל א");
+			expect(splitCells[2].textContent).toBe("ה");
 		});
 
 		it("renders placeholder when author has no image", async () => {
