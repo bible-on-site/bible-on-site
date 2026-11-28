@@ -2,12 +2,16 @@ import {
 	allowedLiteralArticleCoordinates,
 	assertLiteralArticleCoverage,
 } from "~/lib/tanahpedia/contribution-article-grounding";
-import type { ArticleLinkChangeInput } from "~/lib/tanahpedia/contribution-article-links";
-import type { Contribution } from "~/lib/tanahpedia/contributions";
+import type {
+	ArticleLinkChange,
+	ArticleLinkChangeInput,
+	ArticleLinkState,
+} from "~/lib/tanahpedia/contribution-article-links";
+import { type Contribution, sameState } from "~/lib/tanahpedia/contributions";
 import type { ModelCatalogue } from "./contribution-llm.server";
 
 export const ARTICLE_LINK_AGENT_GUIDE =
-	"article_links: existing decimal article targetId required; after:{commands:[{relationshipKey,action,target}]}. Keep all commands for one article in a single article_links change and a separate PR; do not mix article_links with other change kinds. primaryPerek:replace {perekId}; coveringSources:add|remove|replace|clear {pasukCoordinates:[{perekId,pasuk}]}; dedicationAssignments:add|remove|replace {dedicationId,expiresAt?:UTC datetime|null}; moadim:add|remove|replace|clear {moedIds:number[]}. Use supplied perek/dedication/moed IDs only. New coveringSources add/replace coordinates must be exact paired points from this article's resolved literal citations; semantic meaning-only links are deferred. Ranges expand deterministically. Retain existing canonical/current-PR proposed points when preserving a sequence. If an explicit citation is unresolved, clarify instead of guessing; removal/clear and other metadata keep their normal validation. Reuse chapter IDs already supplied by currentRecords or catalogue. When a chapter identity is missing, search kind perek with its book/chapter label, then use its returned id for the appropriate perekId field and an integer pasuk verse number. currentRecords targets are already read; article_text supplies the remaining paged source prose. Never include coverageVerified, author attribution, article prose or pipeline-owned links.";
+	"article_links: existing decimal article targetId required; after:{commands:[{relationshipKey,action,target}]}. Keep all commands for one article in a single article_links change and a separate PR; do not mix article_links with other change kinds. primaryPerek:replace {perekId}; coveringSources:add|remove|replace|clear {pasukCoordinates:[{perekId,pasuk}]}; dedicationAssignments:add|remove|replace {dedicationId,expiresAt?:UTC datetime|null}; moadim:add|remove|replace|clear {moedIds:number[]}. Use supplied perek/dedication/moed IDs only. New coveringSources add/replace coordinates must be exact paired points from this article's resolved literal citations; semantic meaning-only links are deferred. Ranges expand deterministically. Retain existing canonical/current-PR proposed points when preserving a sequence. If an explicit citation is unresolved, clarify instead of guessing; removal/clear and other metadata keep their normal validation. Reuse chapter IDs already supplied by currentRecords or catalogue. When a chapter identity is missing, search kind perek with its book/chapter label, then use its returned id for the appropriate perekId field and an integer pasuk verse number. currentRecords targets are already read; article_text supplies the remaining paged source prose. Keep an existing standalone coverage verification only by copying the current PR's complete coveringSources sequence exactly, for the same unchanged source and canonical covering verses. Never introduce a new verification action. Omit author attribution, article prose and pipeline-owned links.";
 
 function referenceIds(catalogue: ModelCatalogue, family: string): number[] {
 	return [
@@ -29,7 +33,45 @@ function object(properties: Record<string, unknown>, required: string[]) {
 	return { type: "object", additionalProperties: false, properties, required };
 }
 
-/** Generated links can use read catalogue identities, never verification authority. */
+function coveringCommands(after: ArticleLinkChange) {
+	return after.commands.filter(
+		(command) => command.relationshipKey === "coveringSources",
+	);
+}
+
+function retainedVerification(
+	articleId: string,
+	current: unknown,
+	preservedChanges: Contribution["changes"],
+) {
+	const saved = preservedChanges.find(
+		(change) =>
+			change.kind === "article_links" && change.targetId === articleId,
+	);
+	if (!saved?.after || !saved.before) return null;
+	const live = current as Pick<
+		ArticleLinkState,
+		"sourceHash" | "coveringSources"
+	> | null;
+	if (
+		!live ||
+		live.sourceHash !== saved.before.sourceHash ||
+		!sameState(live.coveringSources, saved.before.coveringSources)
+	)
+		return null;
+	const commands = coveringCommands(
+		saved.after as unknown as ArticleLinkChange,
+	);
+	const command = commands.find(
+		(command) =>
+			command.action === "add" &&
+			!command.target.pasukCoordinates.length &&
+			typeof command.target.coverageVerified === "boolean",
+	);
+	return command ? { commands, value: command.target.coverageVerified } : null;
+}
+
+/** An agent revision may carry forward verification already in the reviewed sequence. */
 export function agentArticleLinkVariant(
 	catalogue: ModelCatalogue,
 	preservedChanges: Contribution["changes"] = [],
@@ -68,6 +110,11 @@ function articleLinkVariantForTarget(
 		articleId,
 		target?.current ?? target?.after,
 		catalogue.articleGroundings ?? [],
+		preservedChanges,
+	);
+	const retained = retainedVerification(
+		articleId,
+		target?.current ?? target?.after,
 		preservedChanges,
 	);
 	const perakim = referenceIds(catalogue, "perek");
@@ -115,6 +162,20 @@ function articleLinkVariantForTarget(
 				object({ pasukCoordinates: { ...coordinates, minItems: 1 } }, [
 					"pasukCoordinates",
 				]),
+			),
+		);
+	if (retained)
+		commands.push(
+			command(
+				"coveringSources",
+				{ const: "add" },
+				object(
+					{
+						pasukCoordinates: { type: "array", maxItems: 0 },
+						coverageVerified: { const: retained.value },
+					},
+					["pasukCoordinates", "coverageVerified"],
+				),
 			),
 		);
 	const versesByChapter = new Map<number, number[]>();
@@ -251,13 +312,21 @@ export function assertAgentArticleLinkReferences(
 	catalogue: ModelCatalogue,
 	preservedChanges: Contribution["changes"] = [],
 ): void {
-	if (
-		!catalogue.targets.some(
-			(target) =>
-				target.kind === "article_links" && target.id === change.targetId,
-		)
-	)
+	const target = catalogue.targets.find(
+		(target) =>
+			target.kind === "article_links" && target.id === change.targetId,
+	);
+	if (!target)
 		throw new Error("The agent did not read this article's current link state");
+	const current = target.current ?? target.after;
+	const retained = retainedVerification(
+		change.targetId,
+		current,
+		preservedChanges,
+	);
+	const keepsVerification = Boolean(
+		retained && sameState(coveringCommands(change.after), retained.commands),
+	);
 	const identities = {
 		perek: new Set(referenceIds(catalogue, "perek")),
 		dedication: new Set(referenceIds(catalogue, "dedication")),
@@ -275,7 +344,10 @@ export function assertAgentArticleLinkReferences(
 				known("perek", command.target.perekId);
 				break;
 			case "coveringSources":
-				if (Object.hasOwn(command.target, "coverageVerified"))
+				if (
+					Object.hasOwn(command.target, "coverageVerified") &&
+					!keepsVerification
+				)
 					throw new Error("Agents cannot change article coverage verification");
 				for (const coordinate of command.target.pasukCoordinates)
 					known("perek", coordinate.perekId);
@@ -288,13 +360,9 @@ export function assertAgentArticleLinkReferences(
 				break;
 		}
 	}
-	const target = catalogue.targets.find(
-		(target) =>
-			target.kind === "article_links" && target.id === change.targetId,
-	);
 	assertLiteralArticleCoverage(
 		change,
-		target?.current ?? target?.after,
+		current,
 		catalogue.articleGroundings ?? [],
 		preservedChanges,
 	);

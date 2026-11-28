@@ -127,6 +127,7 @@ export function proposedAliasMember(change: ReviewedChange, key: string) {
 function checkedAfter(
 	change: ReviewedChange,
 	after: ChangeState,
+	verseCounts?: ReadonlyMap<number, number | null>,
 ): ChangeState | null {
 	try {
 		if (
@@ -135,11 +136,24 @@ function checkedAfter(
 				after.targetKind !== change.after?.targetKind)
 		)
 			return null;
-		return validateChange({
+		const checked = validateChange({
 			kind: change.kind,
 			targetId: change.targetId,
 			after,
 		}).after as ChangeState;
+		if (
+			(change.kind === "source_reference" || change.kind === "entity_source") &&
+			typeof checked.perekId === "number" &&
+			typeof checked.pasukNumber === "number" &&
+			![change.before, change.after].some(
+				(state) =>
+					state?.perekId === checked.perekId &&
+					state.pasukNumber === checked.pasukNumber,
+			) &&
+			checked.pasukNumber > (verseCounts?.get(checked.perekId) ?? 0)
+		)
+			return null;
+		return checked;
 	} catch {
 		return null;
 	}
@@ -149,6 +163,7 @@ export function dismissReviewedProperties(
 	change: ReviewedChange,
 	properties: ReadonlySet<string>,
 	members: ReadonlyMap<string, ReadonlySet<string>>,
+	verseCounts?: ReadonlyMap<number, number | null>,
 ): { after: ChangeState | null; required: string[] } {
 	if (!change.after)
 		throw new Error("A deleted record can only be dismissed as a whole");
@@ -168,12 +183,14 @@ export function dismissReviewedProperties(
 		pending.targets = [...after.values()];
 		if (!after.size && !change.before) return { after: null, required: [] };
 	}
-	const afterMembers = members.size ? checkedAfter(change, pending) : pending;
+	const check = (after: ChangeState) =>
+		checkedAfter(change, after, verseCounts);
+	const afterMembers = members.size ? check(pending) : pending;
 	if (!afterMembers) throw new Error("Keep at least one valid alias target");
 	const restore = (property: string) => change.before?.[property] ?? null;
 	const restored = { ...afterMembers };
 	for (const property of properties) restored[property] = restore(property);
-	const all = checkedAfter(change, restored);
+	const all = check(restored);
 	if (all) return { after: all, required: [] };
 
 	const required: string[] = [];
@@ -181,7 +198,7 @@ export function dismissReviewedProperties(
 		change.kind === "place" &&
 		properties.has("latitude") &&
 		properties.has("longitude")
-			? checkedAfter(change, {
+			? check({
 					...afterMembers,
 					latitude: restore("latitude"),
 					longitude: restore("longitude"),
@@ -191,7 +208,7 @@ export function dismissReviewedProperties(
 	for (const property of properties) {
 		if (coordinates && (property === "latitude" || property === "longitude"))
 			continue;
-		const candidate = checkedAfter(change, {
+		const candidate = check({
 			...after,
 			[property]: restore(property),
 		});

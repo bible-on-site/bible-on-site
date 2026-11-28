@@ -12,6 +12,7 @@ import {
 	type Contribution,
 	type Contributor,
 	contributionSnapshot,
+	reviewedContributionChanges,
 	sameState,
 	validateChanges,
 } from "~/lib/tanahpedia/contributions";
@@ -46,8 +47,8 @@ function identifiers(value: unknown, result = new Set<string>()): Set<string> {
 	}
 	return result;
 }
-function changesAddressSpace(item: Contribution): boolean {
-	return item.changes.some(
+function changesAddressSpace(changes: Contribution["changes"]): boolean {
+	return changes.some(
 		(c) =>
 			c.kind === "entry" ||
 			c.kind === "alias_mapping" ||
@@ -59,10 +60,11 @@ function affected(
 	changed: Set<string>,
 	addressesChanged: boolean,
 ): boolean {
+	const changes = reviewedContributionChanges(item);
 	return (
 		Boolean(item.domainConflict || item.deferredContentMerge) ||
-		(addressesChanged && changesAddressSpace(item)) ||
-		[...identifiers(item.changes)].some((id) => changed.has(id))
+		(addressesChanged && changesAddressSpace(changes)) ||
+		[...identifiers(changes)].some((id) => changed.has(id))
 	);
 }
 function changedSequence(
@@ -106,7 +108,10 @@ async function refreshContributionBase(
 					})),
 				)
 			: [];
-		next = await prepareChanges(conn, inputs, { refresh: true });
+		next = await prepareChanges(conn, inputs, {
+			refresh: true,
+			previous: item.changes,
+		});
 		evidence = await refreshArticleLinkEvidence(conn, {
 			changes: next,
 			evidence: item.evidence,
@@ -145,7 +150,7 @@ async function refreshContributionBase(
 }
 
 /** API conversion itself retains approval. Reconcile a separately recorded
- * content merge only after the sequence is executable in the latest API. */
+ * content merge only after the held or migrated sequence is executable. */
 export async function refreshDeferredContributionBase(
 	conn: PoolConnection,
 	item: Contribution,
@@ -153,6 +158,7 @@ export async function refreshDeferredContributionBase(
 	if (
 		item.kind !== "pr" ||
 		item.state !== "open" ||
+		item.reviewDraft ||
 		migrationBlocked(item) ||
 		!item.deferredContentMerge
 	)
@@ -162,7 +168,7 @@ export async function refreshDeferredContributionBase(
 
 export async function refreshPendingContributionBases(trigger: Contribution) {
 	const changed = identifiers(trigger.changes);
-	const addressesChanged = changesAddressSpace(trigger);
+	const addressesChanged = changesAddressSpace(trigger.changes);
 	const renamed = trigger.changes
 		.filter((c) => c.kind === "metadata")
 		.map((c) => c.targetId);
@@ -222,7 +228,10 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 			const outcome = await withContributions(async (conn) => {
 				const item = await readContribution(conn, row.id, true);
 				if (item.kind !== "pr" || item.state !== "open") return "unchanged";
-				if (migrationBlocked(item) || item.articleLinkMerge) {
+				const incompatible = migrationBlocked(item);
+				if (!incompatible && !affected(item, changed, addressesChanged))
+					return "unchanged";
+				if (incompatible || item.articleLinkMerge || item.reviewDraft) {
 					if (!item.deferredContentMerge) {
 						item.deferredContentMerge = {
 							id: trigger.id,
@@ -232,7 +241,6 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 					}
 					return "unchanged";
 				}
-				if (!affected(item, changed, addressesChanged)) return "unchanged";
 				return refreshContributionBase(conn, item, trigger);
 			});
 			if (outcome !== "unchanged") result[outcome]++;

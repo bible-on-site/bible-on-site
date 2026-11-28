@@ -25,6 +25,7 @@ import {
 	CHANGE_LABELS,
 	CONTRIBUTION_UI,
 	type Contribution,
+	type ContributionDetail,
 	type ContributionListRequest,
 	type ContributionRevisionSnapshot,
 	type Contributor,
@@ -207,8 +208,10 @@ function date(value: string): string {
 
 function RevisionSnapshot({
 	snapshot,
+	articlePerekIds,
 }: {
 	snapshot: ContributionRevisionSnapshot;
+	articlePerekIds?: ContributionDetail["articlePerekIds"];
 }) {
 	return (
 		<details className="contribution-card contribution-card-body">
@@ -219,7 +222,11 @@ function RevisionSnapshot({
 			<p className="contribution-description">{snapshot.description}</p>
 			<ContributionIssueScopeSummary scope={snapshot.scope} />
 			<ContributionEvidenceList
-				item={{ ...snapshot, changes: reviewedContributionChanges(snapshot) }}
+				item={{
+					...snapshot,
+					changes: reviewedContributionChanges(snapshot),
+					articlePerekIds,
+				}}
 			/>
 			<p>רצף הפעולות שנשמר בגרסה זו (API v{snapshot.apiVersion})</p>
 			<pre className="contribution-raw-sequence" dir="ltr">
@@ -565,7 +572,7 @@ function Detail({
 	refresh,
 	agents,
 }: {
-	item: Contribution;
+	item: ContributionDetail;
 	all: Contribution[];
 	view?: ContributionSearch["view"];
 	onView: (view: ContributionSearch["view"]) => void;
@@ -819,6 +826,7 @@ function Detail({
 								<RevisionSnapshot
 									key={`${snapshot.revision}:${snapshot.version}`}
 									snapshot={snapshot}
+									articlePerekIds={item.articlePerekIds}
 								/>
 							))}
 							<section
@@ -871,7 +879,10 @@ function Detail({
 											</p>
 										)}
 										{event.snapshot && (
-											<RevisionSnapshot snapshot={event.snapshot} />
+											<RevisionSnapshot
+												snapshot={event.snapshot}
+												articlePerekIds={item.articlePerekIds}
+											/>
 										)}
 									</article>
 								))}

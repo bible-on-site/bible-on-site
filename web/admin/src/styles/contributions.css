@@ -161,6 +161,10 @@
 	padding: 8px 12px;
 	color: #1f2328;
 }
+.contribution-input.contribution-replacement-input {
+	border-color: #bf8700;
+	background: #fff8c5;
+}
 .contribution-input::placeholder {
 	color: #6e7781;
 }

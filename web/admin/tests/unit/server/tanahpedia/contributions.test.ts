@@ -24,7 +24,9 @@ const mocks = vi.hoisted(() => ({
 	notifyAgents: vi.fn(),
 	preview: vi.fn(),
 	search: vi.fn(),
+	query: vi.fn(),
 }));
+vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	listContributionAgents: mocks.agents,
 	installRegisteredContributionAgent: mocks.installAgent,
@@ -146,7 +148,7 @@ describe("contribution RPC boundary", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.identity.mockResolvedValue({ id: "verified" });
-		mocks.read.mockResolvedValue({ kind: "issue" });
+		mocks.read.mockResolvedValue({ kind: "issue", evidence: [], events: [] });
 		mocks.updateAgent.mockResolvedValue({ id: "agent", version: 2 });
 		mocks.reconcileAgents.mockResolvedValue({ queued: 1 });
 	});
@@ -213,6 +215,45 @@ describe("contribution RPC boundary", () => {
 		expect(mocks.catalogue).toHaveBeenCalled();
 		expect(mocks.status).toHaveBeenCalled();
 		expect(mocks.contexts).not.toHaveBeenCalled();
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+	it("resolves current public chapters for live and historical article sources without editing the snapshots", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [{ articleSource: { articleId: "42" } }],
+			revisionHistory: [
+				{ evidence: [{ articleSource: { articleId: "53" } }, {}] },
+			],
+			events: [
+				{},
+				{
+					snapshot: {
+						evidence: [
+							{ articleSource: { articleId: "42" } },
+							{ articleSource: { articleId: "67" } },
+						],
+					},
+				},
+			],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ id: 42, perekId: 17 },
+			{ id: 53, perekId: 31 },
+		]);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			articlePerekIds: { "42": 17, "53": 31 },
+		});
+		expect(mocks.query).toHaveBeenCalledOnce();
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("SELECT id,perek_id AS perekId"),
+			['["42","53","67"]'],
+		);
+		expect(stored).not.toHaveProperty("articlePerekIds");
 	});
 	it("adds canonical verse context to current place PR details without changing the stored diff", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
@@ -233,6 +274,8 @@ describe("contribution RPC boundary", () => {
 		};
 		const stored = {
 			kind: "pr",
+			evidence: [],
+			events: [],
 			apiVersion: CONTRIBUTION_API_VERSION,
 			changes: validateApiSequence([change]),
 		};

@@ -4010,6 +4010,194 @@ describe("all category contribution operations against canonical MySQL", () => {
 			}
 		},
 	);
+	it("preserves dismissed fields and alias members after a competing merge", async () => {
+		const place = {
+			placeId: ids.place,
+			modernName: "Original",
+			latitude: 30,
+			longitude: 35,
+			altGroupId: null,
+		};
+		const name = `review-alias-${randomUUID()}`;
+		const first = { entryId: String(recordRefs.entry), label: "First" };
+		const second = { entryId: otherEntry, label: "Second" };
+		const alias = { name, targets: [first, second] };
+		const created = await mergeChanges([
+			{ kind: "place", after: place },
+			{ kind: "alias_mapping", after: alias },
+		]);
+		const [placeChange, aliasChange] = created.changes;
+		const makeChange = (
+			kind: "place" | "alias_mapping",
+			after: ChangeState,
+		) => ({
+			kind,
+			targetId: kind === "place" ? placeChange.targetId : aliasChange.targetId,
+			after,
+		});
+		const draft = await service.createContribution(
+			{
+				kind: "pr",
+				title: "Selective dismissal before a competing merge",
+				description: "Review fixture",
+				evidence,
+				changes: [
+					makeChange("place", {
+						...place,
+						modernName: "Dismiss me",
+						latitude: 31,
+						longitude: 36,
+					}),
+					makeChange("alias_mapping", {
+						name,
+						targets: [
+							{ ...first, label: "Dismiss me" },
+							{ ...second, label: "Retained" },
+						],
+					}),
+				],
+			},
+			alice,
+		);
+		const revised = await service.updateContribution(
+			{
+				id: draft.id,
+				version: draft.version,
+				revision: draft.revision,
+				action: "dismiss_changes",
+				dismissals: [
+					{ kind: "property", changeIndex: 0, property: "modernName" },
+					{
+						kind: "set_member",
+						changeIndex: 1,
+						property: "targets",
+						memberKey: first.entryId,
+					},
+				],
+			},
+			owner,
+		);
+		await service.updateContribution(
+			{ id: revised.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		const livePlace = { ...place, modernName: "Other merge" };
+		const liveTarget = { ...first, label: "Other merge" };
+		await mergeChanges([
+			makeChange("place", livePlace),
+			makeChange("alias_mapping", { name, targets: [liveTarget, second] }),
+		]);
+		const refreshed = await fresh(revised);
+		expect(reviewStatus(refreshed)).toBe("required");
+		expect(refreshed.changes[0].after).toEqual({
+			...livePlace,
+			latitude: 31,
+			longitude: 36,
+		});
+		expect(refreshed.changes[1].after?.targets).toEqual(
+			expect.arrayContaining([liveTarget, { ...second, label: "Retained" }]),
+		);
+		const approved = await service.updateContribution(
+			{ id: refreshed.id, version: refreshed.version, action: "approve" },
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: approved.id, version: approved.version },
+			owner,
+		);
+		expect(await current("place", placeChange.targetId)).toEqual({
+			...livePlace,
+			latitude: 31,
+			longitude: 36,
+		});
+		expect(
+			(await current("alias_mapping", aliasChange.targetId))?.targets,
+		).toEqual(
+			expect.arrayContaining([liveTarget, { ...second, label: "Retained" }]),
+		);
+	});
+
+	it("holds an incompatible partial citation and refreshes it when the remaining dismissal clears the hold", async () => {
+		await conn.execute(
+			"INSERT INTO tanah_sefer (id,name,perek_id_from,perek_id_to) VALUES (8100,'שמות',810001,810001)",
+		);
+		await conn.execute(
+			"INSERT INTO tanah_perek (id,perek,pasuk_count) VALUES (810001,1,45)",
+		);
+		const source = {
+			targetKind: "entity",
+			targetId: ids.entity,
+			sourceType: "tanah",
+			perekId: 1,
+			pasukNumber: 2,
+			perushId: null,
+			sourceText: null,
+		};
+		const original = await mergeChanges([
+			{ kind: "source_reference", after: source },
+		]);
+		const targetId = original.changes[0].targetId;
+		const change = (after: ChangeState) => ({
+			kind: "source_reference",
+			targetId,
+			after,
+		});
+		const pending = await service.createContribution(
+			{
+				kind: "pr",
+				title: "Review a scripture reference",
+				description: "Review fixture",
+				evidence,
+				changes: [
+					change({ ...source, perekId: 810001, pasukNumber: 35, perushId: 1 }),
+				],
+			},
+			alice,
+		);
+		const dismiss = (item: Contribution, property: string) =>
+			service.updateContribution(
+				{
+					id: item.id,
+					version: item.version,
+					revision: item.revision,
+					action: "dismiss_changes",
+					dismissals: [{ kind: "property", changeIndex: 0, property }],
+				},
+				owner,
+			);
+		const held = await dismiss(pending, "perekId");
+		expect(held.changes).toEqual([]);
+		expect(held.reviewDraft?.replacements).toEqual([
+			{ kind: "source_reference", targetId, property: "perekId" },
+		]);
+
+		const live = { ...source, pasukNumber: 3 };
+		const intervening = await mergeChanges([change(live)]);
+		const deferred = await fresh(held);
+		expect(deferred.deferredContentMerge?.id).toBe(intervening.id);
+		expect(deferred.reviewDraft).toEqual(held.reviewDraft);
+		const refreshed = await dismiss(deferred, "pasukNumber");
+		expect(refreshed.reviewDraft).toBeUndefined();
+		expect(refreshed.deferredContentMerge).toBeUndefined();
+		expect(refreshed.changes[0]).toMatchObject({
+			before: live,
+			after: { ...live, perushId: 1 },
+		});
+		expect(reviewStatus(refreshed)).toBe("required");
+		const approved = await service.updateContribution(
+			{ id: refreshed.id, version: refreshed.version, action: "approve" },
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: approved.id, version: approved.version },
+			owner,
+		);
+		expect(await current("source_reference", targetId)).toEqual({
+			...live,
+			perushId: 1,
+		});
+	});
+
 	async function titleFixture(content: string | null) {
 		const id = randomUUID(),
 			uniqueName = `Cafe\u0301-${randomUUID()}`;

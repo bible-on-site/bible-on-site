@@ -367,9 +367,17 @@ test.describe("Issues and typed pull requests", () => {
 
 			await page.getByRole("button", { name: "עריכה", exact: true }).click();
 			const replacementTitle = "רעמסס חלופי";
-			await page
-				.getByLabel("כותרת הערך", { exact: true })
-				.fill(replacementTitle);
+			const replacementTitleField = page.getByLabel("כותרת הערך", {
+				exact: true,
+			});
+			await expect(
+				page.getByText("השדות הבאים דורשים ערך חלופי"),
+			).toBeVisible();
+			await expect(replacementTitleField).toHaveClass(
+				/contribution-replacement-input/,
+			);
+			await capture(page, testInfo, "place-required-field-editor");
+			await replacementTitleField.fill(replacementTitle);
 			await page
 				.getByRole("button", { name: "שמירת עדכון", exact: true })
 				.click();

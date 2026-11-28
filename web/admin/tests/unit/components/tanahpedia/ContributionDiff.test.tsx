@@ -2,8 +2,31 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 describe("typed contribution diff", () => {
+	it("opens the same cited commentary when only the verse changes", () => {
+		const before = { perekId: 51, pasukNumber: 2, perushId: 12 };
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before,
+			after: { ...before, pasukNumber: 3 },
+			labels: { "perushId:12": 'רש"י' },
+		};
+		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		const url = `${WEBSITE_BASE}/929/51/${encodeURIComponent('רש"י')}`;
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "ג" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=3`,
+		);
+		rerender(<ContributionDiff changes={[{ ...change, labels: {} }]} />);
+		expect(screen.queryByRole("link")).not.toBeInTheDocument();
+	});
 	it("lets a reviewer address individual alias values and marks held properties", () => {
 		const original = { entryId: "old", label: "שם קודם" };
 		const updated = { ...original, label: "שם מעודכן" };
@@ -42,6 +65,47 @@ describe("typed contribution diff", () => {
 		);
 		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
 		expect(screen.queryByText("רביעי (חדש)")).toBeNull();
+		rerender(
+			<ContributionDiff
+				changes={[{ ...change, after: null }]}
+				renderDismissal={(_item, label) => (
+					<input type="checkbox" aria-label={label} />
+				)}
+			/>,
+		);
+		expect(
+			screen.getByRole("checkbox", { name: /^הסרת שינוי 1/ }),
+		).toBeVisible();
+		expect(screen.queryByRole("checkbox", { name: /^הסרת היעד/ })).toBeNull();
+	});
+
+	it("omits the primary-person name preview while its proposed value is held", () => {
+		const change: ReviewedChange = {
+			kind: "metadata",
+			targetId: "person",
+			before: { displayName: "שם קודם" },
+			after: { displayName: "שם נדחה" },
+			personNames: [{ id: "person-name", name: "שם קודם" }],
+			labels: {},
+		};
+		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		expect(screen.getByText(/שם האיש הראשי יעודכן/)).toHaveTextContent(
+			"שם נדחה",
+		);
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				replacements={[
+					{
+						kind: change.kind,
+						targetId: change.targetId,
+						property: "displayName",
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
+		expect(screen.queryByText(/שם נדחה/)).toBeNull();
 	});
 	it("links a chapter-only typed source and a matching textual source", () => {
 		const chapter: ReviewedChange = {

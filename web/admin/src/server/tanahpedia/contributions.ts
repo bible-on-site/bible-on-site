@@ -4,10 +4,12 @@ import { migrationBlocked } from "~/lib/tanahpedia/contribution-api";
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
+	type ContributionDetail,
 	record,
 	uuidField,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
+import { txQuery } from "../db";
 import {
 	installRegisteredContributionAgent,
 	listContributionAgents,
@@ -82,9 +84,33 @@ export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
 		await contributionIdentity();
-		const item = await withContributions((conn) =>
-			readCurrentContribution(conn, data),
-		);
+		const item: ContributionDetail = await withContributions(async (conn) => {
+			const stored = await readCurrentContribution(conn, data);
+			const articleIds = new Set<string>();
+			const snapshots = [
+				stored,
+				...(stored.revisionHistory ?? []),
+				...stored.events.flatMap((event) => event.snapshot ?? []),
+			];
+			for (const snapshot of snapshots) {
+				for (const source of snapshot.evidence) {
+					if (source.articleSource)
+						articleIds.add(source.articleSource.articleId);
+				}
+			}
+			if (!articleIds.size) return stored;
+			const articles = await txQuery<{ id: number; perekId: number }>(
+				conn,
+				"SELECT id,perek_id AS perekId FROM tanah_article WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id INT PATH '$')) ids)",
+				[JSON.stringify([...articleIds])],
+			);
+			return {
+				...stored,
+				articlePerekIds: Object.fromEntries(
+					articles.map(({ id, perekId }) => [String(id), Number(perekId)]),
+				),
+			};
+		});
 		const changes = item.reviewDraft?.changes ?? item.changes;
 		if (item.kind !== "pr" || migrationBlocked(item) || changes.length !== 1)
 			return item;

@@ -4,7 +4,10 @@ import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
-import { applyContributionDismissals } from "~/lib/tanahpedia/contribution-dismissals";
+import {
+	applyContributionDismissals,
+	validateContributionDismissals,
+} from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	matchesReplacement,
 	reviewedPropertyValue,
@@ -48,7 +51,10 @@ import {
 	readChangeState,
 } from "./contribution-changes.server";
 import { readCurrentContribution } from "./contribution-migrations.server";
-import { contributionApplyRank } from "./contribution-records.server";
+import {
+	contributionApplyRank,
+	loadDismissalVerseCounts,
+} from "./contribution-records.server";
 import {
 	assertDistinctContributionAliases,
 	readContributionSourceFact,
@@ -257,11 +263,12 @@ function closeReviewedContribution(
 	addEvent(item, actor, "closed", "");
 }
 
-function dismissReviewedChanges(
+async function dismissReviewedChanges(
+	conn: PoolConnection,
 	item: Contribution,
 	input: Record<string, unknown>,
 	actor: Contributor,
-): void {
+): Promise<void> {
 	if (actor.kind !== "human" || !actor.isDoradsoft)
 		throw new Error("Only doradsoft can dismiss proposed changes");
 	if (item.kind !== "pr" || item.state !== "open")
@@ -282,10 +289,13 @@ function dismissReviewedChanges(
 	]);
 	const reason =
 		input.body === undefined ? "" : textField(input.body, "reason", 10000);
+	const changes = reviewedContributionChanges(item);
+	const selections = validateContributionDismissals(input.dismissals);
 	const result = applyContributionDismissals(
-		reviewedContributionChanges(item),
-		input.dismissals,
+		changes,
+		selections,
 		item.reviewDraft?.replacements,
+		await loadDismissalVerseCounts(conn, changes, selections),
 	);
 	const fromRevision = item.revision;
 	rememberRevision(item);
@@ -552,6 +562,7 @@ export async function editContribution(
 						// Existing proposals may retain operations satisfied by another
 						// merge. Re-read all bases and references while allowing no-ops.
 						refresh: true,
+						previous: item.reviewDraft?.changes,
 					})
 				: [];
 		if (item.kind === "pr" && evidence.length === 0)
@@ -616,6 +627,7 @@ export async function editContribution(
 		item.scope = scope;
 		item.evidence = freshEvidence;
 		item.changes = changes;
+		if (item.reviewDraft) delete item.deferredContentMerge;
 		delete item.reviewDraft;
 		delete item.domainConflict;
 		item.revisionAuthor = actor;
@@ -740,7 +752,18 @@ export async function updateContribution(
 					item.events[item.events.length - 1].id,
 				]);
 		} else if (input.action === "dismiss_changes") {
-			dismissReviewedChanges(item, input, actor);
+			await dismissReviewedChanges(conn, item, input, actor);
+			if (
+				item.state === "open" &&
+				!item.reviewDraft &&
+				item.deferredContentMerge
+			) {
+				const { refreshDeferredContributionBase } = await import(
+					"./contribution-rebases.server"
+				);
+				await refreshDeferredContributionBase(conn, item);
+				return item;
+			}
 		} else if (input.action === "run_agent") {
 			if (
 				actor.kind !== "human" ||

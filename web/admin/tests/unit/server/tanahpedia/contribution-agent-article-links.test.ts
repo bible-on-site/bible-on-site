@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateArticleLinkChange } from "~/lib/tanahpedia/contribution-article-links";
+import type { ChangeState } from "~/lib/tanahpedia/contributions";
 import {
 	agentArticleLinkVariant,
 	assertAgentArticleLinkReferences,
@@ -205,6 +206,76 @@ describe("article-link agent output authority", () => {
 			).toThrow("cannot change article coverage verification");
 		},
 	);
+	it("retains existing standalone verification only for the same covering sequence and source", () => {
+		const verification = {
+			relationshipKey: "coveringSources",
+			action: "add",
+			target: { pasukCoordinates: [], coverageVerified: true },
+		};
+		const before = {
+			sourceHash: "a".repeat(64),
+			coveringSources: [{ perekId: 1, pasuk: 2 }],
+		};
+		const current = {
+			...catalogue,
+			targets: [{ ...catalogue.targets[0], current: before }],
+		};
+		const saved = [
+			{
+				...change([verification]),
+				after: change([verification]).after as unknown as ChangeState,
+				before,
+				labels: {},
+			},
+		];
+		const revision = change([verification, commands[0]]);
+		expect(() =>
+			assertAgentArticleLinkReferences(revision, current, saved),
+		).not.toThrow();
+		expect(JSON.stringify(agentArticleLinkVariant(current, saved))).toContain(
+			'"coverageVerified":{"const":true}',
+		);
+		expect(() => assertAgentArticleLinkReferences(revision, current)).toThrow(
+			"cannot change article coverage verification",
+		);
+		expect(() =>
+			assertAgentArticleLinkReferences(
+				change([verification, commands[1]]),
+				current,
+				saved,
+			),
+		).toThrow("cannot change article coverage verification");
+		expect(() =>
+			assertAgentArticleLinkReferences(
+				change([
+					{
+						...verification,
+						target: { ...verification.target, coverageVerified: false },
+					},
+				]),
+				current,
+				saved,
+			),
+		).toThrow("cannot change article coverage verification");
+		const changed = {
+			...current,
+			targets: [
+				{
+					...current.targets[0],
+					current: {
+						...before,
+						sourceHash: "b".repeat(64),
+					},
+				},
+			],
+		};
+		expect(
+			JSON.stringify(agentArticleLinkVariant(changed, saved)),
+		).not.toContain("coverageVerified");
+		expect(() =>
+			assertAgentArticleLinkReferences(revision, changed, saved),
+		).toThrow("cannot change article coverage verification");
+	});
 	it("never creates or deletes articles and keeps each command's decoder closed", () => {
 		const schema = agentArticleLinkVariant(catalogue);
 		expect(schema).toMatchObject({

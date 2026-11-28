@@ -381,6 +381,11 @@ export interface Contribution {
 	legacyArticleLinks?: { articleId: number; proposalIds: string[] };
 }
 
+export interface ContributionDetail extends Contribution {
+	/** Current public article routes for display, independent of stored revisions. */
+	articlePerekIds?: Readonly<Record<string, number>>;
+}
+
 export interface ContributionListRequest {
 	kind?: Contribution["kind"];
 	state?: "open" | "closed" | "all";

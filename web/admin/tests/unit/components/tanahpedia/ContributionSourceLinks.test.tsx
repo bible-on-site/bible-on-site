@@ -160,7 +160,7 @@ describe("published contribution source links", () => {
 		expect(screen.getAllByRole("link")).toHaveLength(2);
 	});
 
-	it("links reviewed evidence to its website location, including exact article excerpts", () => {
+	it("opens the cited article without falsely locating an ambiguous quotation", () => {
 		const articleSource = {
 			articleId: article.targetId,
 			contentHash: "1".repeat(32),
@@ -173,6 +173,7 @@ describe("published contribution source links", () => {
 			<ContributionEvidenceList
 				item={{
 					changes: [place, article],
+					articlePerekIds: { "42": 12 },
 					evidence: [
 						evidence(),
 						evidence({
@@ -214,13 +215,13 @@ describe("published contribution source links", () => {
 		);
 		expect(cards[2].getByRole("link")).toHaveAttribute(
 			"href",
-			`${WEBSITE_BASE}/929/12/42?${new URLSearchParams({ q: shortQuote })}`,
+			`${WEBSITE_BASE}/929/12/42#article-view`,
 		);
 		expect(cards[2].getByText(shortQuote)).toBeInTheDocument();
 		expect(cards[2].getByText("Review note")).toBeInTheDocument();
 		expect(cards[3].getByRole("link")).toHaveAttribute(
 			"href",
-			`${WEBSITE_BASE}/929/12/42`,
+			`${WEBSITE_BASE}/929/12/42#article-view`,
 		);
 		for (const card of cards.slice(4)) {
 			expect(card.queryByRole("link")).not.toBeInTheDocument();
@@ -233,7 +234,7 @@ describe("published contribution source links", () => {
 	});
 });
 
-it("uses the published chapter after a merged PR moves its cited article", () => {
+it("uses the current published chapter even when a saved revision references older chapters", () => {
 	const moved: ReviewedChange = {
 		...article,
 		after: {
@@ -259,12 +260,16 @@ it("uses the published chapter after a merged PR moves its cited article", () =>
 	});
 	render(
 		<ContributionEvidenceList
-			item={{ state: "merged", changes: [moved], evidence: [source] }}
+			item={{
+				articlePerekIds: { "42": 17 },
+				changes: [moved],
+				evidence: [source],
+			}}
 		/>,
 	);
 	expect(screen.getByRole("link", { name: "פתיחת המקור" })).toHaveAttribute(
 		"href",
-		expect.stringContaining("/929/13/42?q="),
+		`${WEBSITE_BASE}/929/17/42#article-view`,
 	);
 });
 

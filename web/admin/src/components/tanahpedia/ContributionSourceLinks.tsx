@@ -1,8 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ArticleLinkChange } from "~/lib/tanahpedia/contribution-article-links";
 import {
-	type Contribution,
+	type ContributionDetail,
 	contributionCitation,
 	type Evidence,
 	type ReviewedChange,
@@ -128,37 +127,24 @@ export function ContributionSourceText({
 
 function articleSourceHref(
 	source: Evidence,
-	changes: readonly ReviewedChange[],
-	state?: Contribution["state"],
+	articlePerekIds: ContributionDetail["articlePerekIds"],
 ): string | undefined {
 	const articleId = source.articleSource?.articleId;
-	if (!articleId || !/^[1-9]\d*$/.test(articleId)) return undefined;
-	const article = changes.find(
-		(change) =>
-			change.kind === "article_links" && change.targetId === articleId,
-	);
-	const after = article?.after as unknown as ArticleLinkChange | null;
-	const moved =
-		state === "merged" && Array.isArray(after?.commands)
-			? (after as ArticleLinkChange).commands.find(
-					(command) => command.relationshipKey === "primaryPerek",
-				)?.target.perekId
-			: undefined;
-	const perekId = moved ?? article?.before?.perekId;
+	if (!articleId) return undefined;
+	const perekId = articlePerekIds?.[articleId];
 	if (!isPositiveInteger(perekId)) return undefined;
-	const path = `${WEBSITE_BASE}/929/${perekId}/${articleId}`;
-	// Public article search already highlights and scrolls to a body match.
-	const quote = source.quote.trim();
-	return quote && quote.length <= 200
-		? `${path}?${new URLSearchParams({ q: quote })}`
-		: path;
+	// The saved excerpt can include title or abstract text. Article search only
+	// locates the first match in the body.
+	return `${WEBSITE_BASE}/929/${perekId}/${articleId}#article-view`;
 }
 
 export function ContributionEvidenceList({
 	item,
 }: {
-	item: Pick<Contribution, "evidence" | "changes"> &
-		Partial<Pick<Contribution, "state" | "revisionHistory">>;
+	item: Pick<
+		ContributionDetail,
+		"evidence" | "changes" | "revisionHistory" | "articlePerekIds"
+	>;
 }) {
 	return (
 		<section className="contribution-evidence" aria-label="ראיות ומקורות">
@@ -175,7 +161,7 @@ export function ContributionEvidenceList({
 					const label = contributionCitation(source.citation);
 					const href =
 						sourceUrl(source.url) ??
-						articleSourceHref(source, item.changes, item.state) ??
+						articleSourceHref(source, item.articlePerekIds) ??
 						linkedScriptureCitation(label, [
 							...item.changes,
 							...(item.revisionHistory ?? []).flatMap(

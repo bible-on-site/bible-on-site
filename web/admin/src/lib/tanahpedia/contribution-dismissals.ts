@@ -20,7 +20,6 @@ import {
 	type ReviewedChange,
 	record,
 	rejectUnknown,
-	sameState,
 } from "./contributions";
 
 export type ContributionDismissal =
@@ -238,6 +237,7 @@ export function applyContributionDismissals(
 	changes: readonly ReviewedChange[],
 	value: unknown,
 	pending: readonly RequiredReplacement[] = [],
+	verseCounts?: ReadonlyMap<number, number | null>,
 ): {
 	changes: ReviewedChange[];
 	dismissals: ContributionDismissal[];
@@ -292,22 +292,21 @@ export function applyContributionDismissals(
 			}
 			return [next];
 		}
+		if (
+			change.kind === "metadata" &&
+			group.properties.has("displayName") &&
+			!group.members.size
+		)
+			return [];
 		const result = dismissReviewedProperties(
 			change,
-			group.properties,
+			new Set([...kept.map((entry) => entry.property), ...group.properties]),
 			group.members,
+			verseCounts,
 		);
 		if (!result.after) return [];
 		const next = { ...change, after: result.after };
 		if (!contributionHasEffect(next)) return [];
-		replacements.push(
-			...kept.filter((entry) =>
-				sameState(
-					reviewedPropertyValue(change.after, entry.property),
-					reviewedPropertyValue(next.after, entry.property),
-				),
-			),
-		);
 		replacements.push(
 			...result.required.map((property) => replacement(next, property)),
 		);

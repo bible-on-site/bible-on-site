@@ -19,6 +19,7 @@ import {
 	applyContributionRecord,
 	assertNoContributionDependents,
 	loadContributionReference,
+	loadDismissalVerseCounts,
 	structuredReferenceLabels,
 	validateScriptureVerse,
 } from "~/server/tanahpedia/contribution-records.server";
@@ -196,6 +197,53 @@ it("handles missing chapter references and refuses unknown reference contracts",
 	);
 	await expect(validateScriptureVerse(conn, 1, null)).resolves.toBeUndefined();
 });
+it("loads chapter bounds in one read for selected citation rows only", async () => {
+	const change: ReviewedChange = {
+		kind: "source_reference",
+		targetId: id,
+		labels: {},
+		before: { perekId: 2, pasukNumber: 20 },
+		after: { perekId: 1, pasukNumber: 30 },
+	};
+	const reviewed: ReviewedChange[] = [
+		change,
+		{ ...change, kind: "entity_source" },
+		{ ...change, kind: "place" },
+		{ ...change, before: { perekId: 3, pasukNumber: 30 } },
+	];
+	await expect(
+		loadDismissalVerseCounts(conn, reviewed, [
+			{ kind: "change", changeIndex: 0 },
+			{ kind: "property", changeIndex: 2, property: "modernName" },
+			{ kind: "property", changeIndex: 3, property: "perekId" },
+			{ kind: "property", changeIndex: 4, property: "perekId" },
+		]),
+	).resolves.toEqual(new Map());
+	expect(mocks.query).not.toHaveBeenCalled();
+
+	mocks.query.mockResolvedValue([
+		{ id: 1, count: 31 },
+		{ id: 2, count: 25 },
+	]);
+	await expect(
+		loadDismissalVerseCounts(conn, reviewed, [
+			{ kind: "property", changeIndex: 0, property: "perekId" },
+			{ kind: "property", changeIndex: 1, property: "pasukNumber" },
+		]),
+	).resolves.toEqual(
+		new Map([
+			[1, 31],
+			[2, 25],
+		]),
+	);
+	expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+		conn,
+		expect.stringContaining("FROM tanah_perek"),
+		["[2,1]"],
+	);
+	expect(mocks.execute).not.toHaveBeenCalled();
+});
+
 it("rejects absent referenced people and missing canonical lookup values before writing", async () => {
 	await expect(
 		structuredReferenceLabels(conn, "person_birth_date", { personId: id }),

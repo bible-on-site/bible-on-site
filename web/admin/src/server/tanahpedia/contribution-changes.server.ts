@@ -9,6 +9,7 @@ import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import { aliasTargets } from "~/lib/tanahpedia/contribution-review-properties";
 import {
 	type ChangeInput,
 	type ChangeState,
@@ -221,16 +222,54 @@ async function assertNewEntryAddressFree(
 		);
 }
 
+function refreshedRecord(
+	input: ChangeInput,
+	before: State | null,
+	previous?: ReviewedChange,
+): ChangeInput {
+	if (
+		!before ||
+		!input.after ||
+		!previous?.before ||
+		!previous.after ||
+		input.kind === "metadata"
+	)
+		return input;
+
+	const after = { ...(input.after as unknown as State) };
+	for (const [field, value] of Object.entries(before)) {
+		if (sameState(previous.before[field] ?? null, after[field] ?? null))
+			after[field] = value;
+	}
+	if (input.kind === "alias_mapping") {
+		const oldTargets = aliasTargets(previous.before);
+		const proposedTargets = aliasTargets(input.after as unknown as State);
+		const liveTargets = aliasTargets(before);
+		for (const key of new Set([
+			...oldTargets.keys(),
+			...proposedTargets.keys(),
+		])) {
+			const proposed = proposedTargets.get(key);
+			if (sameState(oldTargets.get(key) ?? null, proposed ?? null)) continue;
+			if (proposed) liveTargets.set(key, proposed);
+			else liveTargets.delete(key);
+		}
+		after.targets = [...liveTargets.values()];
+	}
+	return validateChange({ ...input, after });
+}
+
 export async function prepareChanges(
 	conn: PoolConnection,
 	inputs: ChangeInput[],
-	options: { refresh?: boolean } = {},
+	options: { refresh?: boolean; previous?: readonly ReviewedChange[] } = {},
 ): Promise<ReviewedChange[]> {
 	const changes: ReviewedChange[] = [];
 	const resolved = options.refresh
 		? await resolveEntryCreations(conn, inputs)
 		: inputs;
-	for (const input of resolved) {
+	for (const initial of resolved) {
+		let input = initial;
 		if (input.kind === "place_profile") {
 			if (input.after.entry) {
 				assertEntryFieldsValid({
@@ -278,6 +317,13 @@ export async function prepareChanges(
 			throw new Error(
 				"The deleted relationship or identification does not exist",
 			);
+		const previous = options.previous?.find(
+			(change) =>
+				change.kind === input.kind &&
+				contributionIdentifierKey(change.targetId) ===
+					contributionIdentifierKey(targetId),
+		);
+		input = refreshedRecord(input, before, previous);
 		const after = input.after as unknown as State | null;
 		if (sameState(before, after) && !options.refresh)
 			throw new Error("This proposal does not change the target");

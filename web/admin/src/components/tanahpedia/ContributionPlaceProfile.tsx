@@ -27,6 +27,14 @@ const pointFields = [
 	["citation", "מקור לזיהוי"],
 	["coordinateCitation", "מקור לקואורדינטות"],
 ] as const;
+export function placeProfilePropertyLabel(property: string): string {
+	if (property === "identification.basis") return "בסיס הזיהוי";
+	if (property === "identification.coordinates") return "קו רוחב וקו אורך";
+	const [section, field] = property.split(".");
+	const fields = section === "entry" ? entryFields : pointFields;
+	return fields.find(([key]) => key === field)?.[1] ?? property;
+}
+
 const spanFields = [
 	["perekId", "מזהה פרק"],
 	["pasukNumber", "מספר פסוק"],
@@ -180,11 +188,15 @@ export function ContributionPlaceProfileFields({
 	targetId,
 	places,
 	onChange,
+	replacementProperties,
+	replacementNoticeId,
 }: {
 	value: PlaceProfileDraft;
 	targetId: string;
 	places: readonly { id: string; name: string; hasEntry?: number }[];
 	onChange: (value: PlaceProfileDraft, targetId: string) => void;
+	replacementProperties?: ReadonlySet<string>;
+	replacementNoticeId?: string;
 }) {
 	const [page, setPage] = useState(0);
 	const [newSpanKey, setNewSpanKey] = useState("");
@@ -197,6 +209,15 @@ export function ContributionPlaceProfileFields({
 	const { entry, identification } = value;
 	const update = (fields: Partial<PlaceProfileDraft>) =>
 		onChange({ ...value, ...fields }, targetId);
+	const fieldProps = (property: string) => {
+		const replacement = replacementProperties?.has(property);
+		return {
+			className: replacement
+				? "contribution-input contribution-replacement-input"
+				: "contribution-input",
+			"aria-describedby": replacement ? replacementNoticeId : undefined,
+		};
+	};
 	return (
 		<>
 			<label>
@@ -224,7 +245,7 @@ export function ContributionPlaceProfileFields({
 						<label key={field}>
 							{label}
 							<input
-								className="contribution-input"
+								{...fieldProps(`entry.${field}`)}
 								required
 								maxLength={255}
 								value={entry[field]}
@@ -370,7 +391,7 @@ export function ContributionPlaceProfileFields({
 						<label>
 							בסיס הזיהוי
 							<select
-								className="contribution-input"
+								{...fieldProps("identification.basis")}
 								value={identification.basis}
 								onChange={(event) =>
 									update({
@@ -398,7 +419,11 @@ export function ContributionPlaceProfileFields({
 								<label key={field}>
 									{label}
 									<input
-										className="contribution-input"
+										{...fieldProps(
+											coordinate
+												? "identification.coordinates"
+												: `identification.${field}`,
+										)}
 										required
 										maxLength={field === "modernName" ? 255 : 500}
 										type={coordinate ? "number" : "text"}

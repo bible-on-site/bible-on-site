@@ -258,6 +258,73 @@ describe("pending proposal base refresh", () => {
 		expect(item(ID).version).toBe(waiting.version);
 		expect(item(ID).deferredContentMerge).toEqual(waiting.deferredContentMerge);
 	});
+	it("durably defers an overlapping merge until a held review draft becomes executable", async () => {
+		const original = {
+			placeId: ID,
+			modernName: "old",
+			latitude: null,
+			longitude: null,
+			altGroupId: null,
+		};
+		const place: Contribution["changes"][number] = {
+			kind: "place",
+			targetId: ID,
+			before: original,
+			after: {
+				...original,
+				modernName: "proposed",
+				latitude: 33,
+				longitude: 35,
+			},
+			labels: {},
+		};
+		const live = { ...original, latitude: 34, longitude: 36 };
+		trigger.changes = [{ ...place, after: live }];
+		const reviewDraft = {
+			changes: [place],
+			replacements: [{ kind: place.kind, targetId: ID, property: "latitude" }],
+		};
+		mocks.items.set(ID, { ...pending, changes: [], reviewDraft });
+		expect(await refreshPendingContributionBases(trigger)).toMatchObject({
+			refreshed: 0,
+			blocked: 0,
+		});
+		const held = item(ID);
+		expect(held.reviewDraft).toEqual(reviewDraft);
+		expect(held.revision).toBe(pending.revision);
+		expect(held.deferredContentMerge).toEqual({
+			id: trigger.id,
+			number: trigger.number,
+		});
+		await refreshDeferredContributionBase({} as never, held);
+		await refreshPendingContributionBases(trigger);
+		expect(item(ID).version).toBe(held.version);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+
+		const narrowed = [
+			{ ...place, after: { ...original, modernName: "proposed" } },
+		];
+		const refreshed = [
+			{ ...place, before: live, after: { ...live, modernName: "proposed" } },
+		];
+		delete held.reviewDraft;
+		held.changes = narrowed;
+		mocks.prepare.mockResolvedValue(refreshed);
+		await refreshDeferredContributionBase({} as never, held);
+		expect(held.deferredContentMerge).toBeUndefined();
+		expect(held.changes).toEqual(refreshed);
+		expect(held.events[0].snapshot?.changes).toEqual(narrowed);
+		expect(held.revision).toBe(pending.revision + 1);
+		expect(reviewStatus(held)).toBe("required");
+		expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.anything(),
+			{
+				refresh: true,
+				previous: narrowed,
+			},
+		);
+	});
 	it.each([true, false])(
 		"reconciles a recovered sequence and renews review only for changed content: %s",
 		async (changed) => {

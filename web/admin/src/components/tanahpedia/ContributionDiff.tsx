@@ -284,7 +284,10 @@ export type RenderContributionDismissal = (
 	visibleLabel?: string,
 ) => ReactNode;
 
-function fieldLabel(kind: ReviewedChange["kind"], field: string) {
+export function contributionReviewFieldLabel(
+	kind: ReviewedChange["kind"],
+	field: string,
+) {
 	return (
 		(isContributionRecordKind(kind)
 			? CONTRIBUTION_RECORDS[kind].fields[field]?.label
@@ -325,16 +328,16 @@ function reviewValue(
 		);
 	const label = shown(value, change.labels, field);
 	if (
-		(field === "perekId" ||
-			field === "pasukNumber" ||
-			(field === "perushId" && label !== String(value))) &&
+		["perekId", "pasukNumber", "perushId"].includes(field) &&
 		typeof state?.perekId === "number" &&
 		value != null
-	)
+	) {
+		const perushName = change.labels[`perushId:${state.perushId}`];
+		if (state.perushId != null && !perushName) return label;
 		return (
 			<ContributionScriptureLink
 				perekId={state.perekId}
-				perushName={field === "perushId" ? label : undefined}
+				perushName={perushName}
 				pasukNumber={
 					typeof state.pasukNumber === "number" ? state.pasukNumber : undefined
 				}
@@ -342,6 +345,7 @@ function reviewValue(
 				{label}
 			</ContributionScriptureLink>
 		);
+	}
 	return label;
 }
 
@@ -372,6 +376,7 @@ function AliasTargets({
 					>
 						<bdi>{label}</bdi>{" "}
 						{changed &&
+							change.after !== null &&
 							(!before || !proposed.has(key)) &&
 							renderDismissal?.(
 								{
@@ -404,7 +409,7 @@ function FieldComparison({
 	replacement: boolean;
 	renderDismissal?: RenderContributionDismissal;
 }) {
-	const label = fieldLabel(change.kind, field);
+	const label = contributionReviewFieldLabel(change.kind, field);
 	const targets = change.kind === "alias_mapping" && field === "targets";
 	const before = change.before?.[field];
 	const after = change.after?.[field];
@@ -478,6 +483,10 @@ export function ContributionDiff({
 						.filter((entry) => matchesReplacement(change, entry))
 						.map((entry) => entry.property),
 				);
+				const personNames = change.personNames ?? [];
+				const displayName = replacementProperties.has("displayName")
+					? undefined
+					: change.after?.displayName;
 				return (
 					<article
 						className="contribution-diff"
@@ -515,11 +524,11 @@ export function ContributionDiff({
 							</div>
 						)}
 						{change.kind === "place" && <Coordinates change={change} />}
-						{Boolean(change.personNames?.length) && (
+						{personNames.length > 0 && typeof displayName === "string" && (
 							<p className="contribution-diff-note">
-								שם האיש הראשי יעודכן גם ברשימת האישים:{" "}
-								{change.personNames?.map((name) => name.name).join(", ")} ←{" "}
-								{String(change.after?.displayName ?? "")}
+								שם האיש הראשי יעודכן גם ברשימת האישים{" "}
+								{personNames.map((name) => name.name).join(", ")} ←{" "}
+								{displayName}
 							</p>
 						)}
 						{change.sourceTarget && (

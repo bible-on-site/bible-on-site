@@ -118,8 +118,9 @@ empty entry, its place entity, and its links in one transaction after approval.
 In Changes, doradsoft can select whole changes or individual proposed place
 links and individual property values to dismiss. Existing values revert to the
 reviewed base. Reviewers can select individual alias targets and article links,
-including a single exact Pasuk reference. Dismissed required values hold the
-remaining proposal as an editable draft until an editor supplies a replacement.
+including a single exact Pasuk reference. The draft editor marks required or
+incompatible values that need a replacement. The proposal stays open until an
+editor supplies those replacements or the reviewer dismisses the remaining change.
 The held sequence cannot be approved, merged or applied by an agent. Saving a
 dismissal records the selected parts and the previous revision. An open remainder
 follows the ordinary review policy for its new revision. When no changes remain,
@@ -169,8 +170,10 @@ owner review; historical applied/rejected proposals remain historical. Invalid
 or unsupported sequences become gray PRs with raw recovery in the same record.
 Technical origin metadata stays out of the generated description and quote.
 Structured article evidence binds exact UTF-16 spans and source hashes; a content
-refresh relocates only an unambiguous surviving quote. Editing its quote manually
-clears the previous structured anchor while retaining the original audit.
+refresh relocates only an unambiguous surviving quote. Structured evidence links
+to the published article at its current chapter. The saved passage remains
+visible in the admin. Editing its quote manually clears the previous structured
+anchor while retaining the original audit.
 
 The legacy write fence uses an in-place rename of physical `status` to
 `legacy_status`, followed by a virtual compatibility `status` that masks approved
@@ -582,8 +585,9 @@ and a recoverable raw sequence, as requested.
 
 Every content merge durably queues a scan of pending PR sequences in the same
 transaction. The scan visits all open PRs, refreshing affected before-states,
-reference labels, MAIN-name preconditions and structured cited facts. Proposed
-metadata values and free-text evidence remain unchanged. Equal operations become
+reference labels, MAIN-name preconditions and structured cited facts. The refresh
+retains the proposed edits and picks up current values for unedited or dismissed
+fields and alias members. Free-text evidence remains unchanged. Equal operations become
 explicit no-ops and are not written again. Editing an existing proposal retains
 these satisfied updates and deletions while rechecking current targets and
 references, so evidence or remaining changes can still be edited. New proposals

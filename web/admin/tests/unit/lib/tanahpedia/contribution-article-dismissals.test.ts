@@ -117,6 +117,21 @@ describe("article-link dismissal projections", () => {
 		});
 	});
 
+	it("keeps an additions-only holiday delta after dismissing all removals", () => {
+		const result = applyArticleLinkDismissals(reviewed([moadim]), [
+			{ kind: "set_member", property: "moedIds", memberKey: "3" },
+			{ kind: "set_member", property: "moedIds", memberKey: "5" },
+		]);
+		const commands = narrowedCommands(result);
+		expect(commands).toEqual([
+			{ relationshipKey: "moadim", action: "add", target: { moedIds: [6] } },
+		]);
+		expect(
+			projectArticleLinks({ ...base, moedIds: [3, 5, 8] }, { commands })
+				.moedIds,
+		).toEqual([3, 5, 6, 8]);
+	});
+
 	it("dismisses an updated dedication by ID without affecting another assignment", () => {
 		const added: ArticleLinkCommand = {
 			relationshipKey: "dedicationAssignments",

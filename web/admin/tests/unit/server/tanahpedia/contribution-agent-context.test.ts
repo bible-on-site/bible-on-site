@@ -1311,6 +1311,38 @@ describe("complete contribution agent context", () => {
 		).rejects.toThrow("The place profile has no readable occurrences");
 	});
 
+	it("identifies held related proposals without exposing rejected values", async () => {
+		const [proposal] = relatedFixture(1);
+		proposal.changes = [];
+		proposal.reviewDraft = {
+			changes: [
+				{
+					kind: "place_profile",
+					targetId: entityId,
+					before: null,
+					after: { entry: { title: "Rejected title" } },
+					labels: { place: "Egypt" },
+				},
+			],
+			replacements: [
+				{ kind: "place_profile", targetId: entityId, property: "entry.title" },
+			],
+		};
+		const { data } = await readContributionAgentTool(conn, item, "related", {});
+		expect(data).toMatchObject({
+			items: [
+				{
+					id: proposal.id,
+					awaitingRequiredReplacements: true,
+					changes: [
+						{ kind: "place_profile", targetId: entityId, place: "Egypt" },
+					],
+				},
+			],
+		});
+		expect(JSON.stringify(data)).not.toContain("Rejected title");
+	});
+
 	it("follows the occurrence locator from an issue to its specific related place PR", async () => {
 		const [proposal] = relatedFixture(1);
 		const first = {

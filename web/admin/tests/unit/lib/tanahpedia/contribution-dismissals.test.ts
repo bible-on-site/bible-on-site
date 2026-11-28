@@ -460,13 +460,14 @@ describe("property and collection dismissal", () => {
 	});
 });
 
-it("drops the operation when its single proposed field is reverted", () => {
+it("drops a dismissed metadata rename even when the canonical MAIN name differs from the display name", () => {
 	const change: ReviewedChange = {
 		kind: "metadata",
 		targetId,
-		before: { displayName: "old" },
-		after: { displayName: "new" },
+		before: { displayName: "דוד" },
+		after: { displayName: "דוד בן ישי" },
 		labels: {},
+		personNames: [{ id: targetId, name: "דוד המלך" }],
 	};
 	expect(
 		applyContributionDismissals(
@@ -474,6 +475,26 @@ it("drops the operation when its single proposed field is reverted", () => {
 			[{ kind: "property", changeIndex: 0, property: "displayName" }],
 		).changes,
 	).toEqual([]);
+});
+
+it("dismisses a new alias when its last proposed target is removed and rejects duplicated selections", () => {
+	const change: ReviewedChange = {
+		kind: "alias_mapping",
+		targetId,
+		labels: {},
+		before: null,
+		after: { name: "כינוי", targets: [{ entryId: targetId, label: "ערך" }] },
+	};
+	const member = {
+		kind: "set_member",
+		changeIndex: 0,
+		property: "targets",
+		memberKey: targetId,
+	};
+	expect(() => applyContributionDismissals([change], [member, member])).toThrow(
+		"selected twice",
+	);
+	expect(applyContributionDismissals([change], [member]).changes).toEqual([]);
 });
 
 it("rejects overlapping and stale property selections", () => {
@@ -565,6 +586,136 @@ it("narrows an article coverage set through the common review service", () => {
 		applyContributionDismissals([change], [member(10), member(11)]).changes,
 	).toEqual([]);
 });
+
+const dismissProperty = (property: string) => [
+	{ kind: "property", changeIndex: 0, property },
+];
+
+it("clears a held latitude when the reviewer also dismisses longitude later", () => {
+	const change: ReviewedChange = {
+		kind: "place",
+		targetId,
+		labels: {},
+		before: {
+			placeId: targetId,
+			modernName: null,
+			latitude: null,
+			longitude: null,
+			altGroupId: null,
+		},
+		after: {
+			placeId: targetId,
+			modernName: "צור",
+			latitude: 33,
+			longitude: 35,
+			altGroupId: null,
+		},
+	};
+	const held = applyContributionDismissals(
+		[change],
+		dismissProperty("latitude"),
+	);
+	expect(held.replacements).toEqual([
+		{ kind: "place", targetId, property: "latitude" },
+	]);
+	expect(held.changes).toEqual([change]);
+	const revised = applyContributionDismissals(
+		held.changes,
+		dismissProperty("longitude"),
+		held.replacements,
+	);
+	expect(revised.replacements).toEqual([]);
+	expect(revised.changes).toEqual([
+		{ ...change, after: { ...change.before, modernName: "צור" } },
+	]);
+});
+
+it("clears a held linked place when its old text is also dismissed later", () => {
+	const before = {
+		personId: targetId,
+		placeId: null,
+		placeText: "לשון המקור",
+		altGroupId: null,
+	};
+	const change: ReviewedChange = {
+		kind: "person_birth_place",
+		targetId,
+		labels: {},
+		before,
+		after: { ...before, placeId: targetId, placeText: null },
+	};
+	const held = applyContributionDismissals(
+		[change],
+		dismissProperty("placeId"),
+	);
+	expect(held.replacements).toEqual([
+		{ kind: "person_birth_place", targetId, property: "placeId" },
+	]);
+	const revised = applyContributionDismissals(
+		held.changes,
+		dismissProperty("placeText"),
+		held.replacements,
+	);
+	expect(revised.replacements).toEqual([]);
+	expect(revised.changes).toEqual([]);
+});
+
+it.each(["source_reference", "entity_source"] as const)(
+	"checks chapter bounds when dismissing only part of a %s citation",
+	(kind) => {
+		const citation: ChangeState =
+			kind === "source_reference"
+				? {
+						targetKind: "entity",
+						targetId,
+						sourceType: "tanah",
+						perushId: null,
+						sourceText: null,
+					}
+				: { entityId: targetId, segmentStart: null, segmentEnd: null };
+		const change: ReviewedChange = {
+			kind,
+			targetId,
+			labels: {},
+			before: { ...citation, perekId: 2, pasukNumber: 20 },
+			after: { ...citation, perekId: 1, pasukNumber: 30 },
+		};
+		const bounds = new Map([
+			[1, 31],
+			[2, 25],
+		]);
+		const held = applyContributionDismissals(
+			[change],
+			dismissProperty("perekId"),
+			[],
+			bounds,
+		);
+		expect(held.replacements).toEqual([
+			{ kind, targetId, property: "perekId" },
+		]);
+		expect(held.changes).toEqual([change]);
+
+		const restored = applyContributionDismissals(
+			held.changes,
+			dismissProperty("pasukNumber"),
+			held.replacements,
+			bounds,
+		);
+		expect(restored.replacements).toEqual([]);
+		expect(restored.changes).toEqual([]);
+
+		const validHybrid = applyContributionDismissals(
+			[change],
+			dismissProperty("pasukNumber"),
+			[],
+			bounds,
+		);
+		expect(validHybrid.replacements).toEqual([]);
+		expect(validHybrid.changes).toEqual([
+			{ ...change, after: { ...change.after, pasukNumber: 20 } },
+		]);
+	},
+);
 
 it("reverts a coordinate pair together while holding a separate required place reference", () => {
 	const original: ReviewedChange = {

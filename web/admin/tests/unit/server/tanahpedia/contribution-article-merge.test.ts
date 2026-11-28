@@ -232,6 +232,20 @@ it("resumes a lost API response from the exact reviewed projection without repea
 	]);
 });
 
+it("omits coverage writes when only the primary chapter changes", async () => {
+	await applyReviewedArticleLinks(conn, pr([commands[0]]));
+	expect(deps.update).toHaveBeenCalledExactlyOnceWith(123, {
+		source: "contribution-pr:42:durable-intent",
+		expectedContentHash: initial().contentHash,
+		expectedCoveringSources: initial().coveringSources,
+		expectedMoedIds: initial().moedIds,
+		expectedCoverageVerified: true,
+		perekId: 3,
+	});
+	expect(live.coveringSources).toEqual(initial().coveringSources);
+	expect(live.coverageVerified).toBe(true);
+});
+
 it("updates only coverage verification with the full reviewed freshness checks", async () => {
 	live = {
 		...initial(),
