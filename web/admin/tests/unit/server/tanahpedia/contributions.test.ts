@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
+import {
+	CONTRIBUTION_API_VERSION,
+	validateApiSequence,
+} from "~/lib/tanahpedia/contribution-api";
 
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
@@ -220,20 +223,18 @@ describe("contribution RPC boundary", () => {
 			segmentEnd: 12,
 			text: "פִּתֹ֖ם",
 		};
+		const entry = { title: "פתם", uniqueName: "פתם", displayName: "פתם" };
 		const change = {
 			kind: "place_profile",
-			after: { occurrences: [occurrence] },
-		};
-		const otherChange = {
-			kind: "entry",
-			targetId: "independent-entry",
+			targetId: data,
 			before: null,
-			after: { title: "סוכות", uniqueName: "סוכות" },
+			after: { entry, occurrences: [occurrence], identification: null },
+			labels: { "51:11:12:12": "שמות א יא" },
 		};
 		const stored = {
 			kind: "pr",
 			apiVersion: CONTRIBUTION_API_VERSION,
-			changes: [otherChange, change],
+			changes: validateApiSequence([change]),
 		};
 		const occurrenceContexts = {
 			"51:11:12:12": { before: "אֶת־", after: " וְאֶת־רַעַמְסֵֽס׃" },
@@ -242,7 +243,7 @@ describe("contribution RPC boundary", () => {
 		mocks.contexts.mockResolvedValue(occurrenceContexts);
 		await expect(getContribution({ data })).resolves.toStrictEqual({
 			...stored,
-			changes: [otherChange, { ...change, occurrenceContexts }],
+			changes: [{ ...change, occurrenceContexts }],
 		});
 		expect(mocks.contexts).toHaveBeenCalledWith([occurrence]);
 		expect(change).not.toHaveProperty("occurrenceContexts");
@@ -254,6 +255,37 @@ describe("contribution RPC boundary", () => {
 		const empty = { ...stored, changes: [] };
 		mocks.read.mockResolvedValue(empty);
 		await expect(getContribution({ data })).resolves.toBe(empty);
+		const ordinary = {
+			...stored,
+			changes: validateApiSequence([
+				{ ...change, kind: "entry", after: { ...entry, entityType: "PLACE" } },
+			]),
+		};
+		mocks.read.mockResolvedValue(ordinary);
+		await expect(getContribution({ data })).resolves.toBe(ordinary);
+
+		const coordinatesOnly = {
+			...stored,
+			changes: validateApiSequence([
+				{
+					...change,
+					after: {
+						entry,
+						occurrences: [],
+						identification: {
+							modernName: "טאניס",
+							latitude: 30.975,
+							longitude: 31.88337,
+							basis: "consensus",
+							citation: "אטלס",
+							coordinateCitation: "אטלס",
+						},
+					},
+				},
+			]),
+		};
+		mocks.read.mockResolvedValue(coordinatesOnly);
+		await expect(getContribution({ data })).resolves.toBe(coordinatesOnly);
 		expect(mocks.contexts).toHaveBeenCalledOnce();
 
 		const error = new Error("Corpus unavailable");
