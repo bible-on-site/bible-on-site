@@ -34,11 +34,13 @@ public class PreferencesServiceTests : IDisposable
         _service.LessonsVolume.Should().Be(1);
         _service.EffectsVolume.Should().Be(1);
         _service.RecitationVersePauseMs.Should().Be(-1);
+        _service.RecitationAutoScroll.Should().BeTrue("legacy installs without the key keep playback-follow on");
         _service.RecitationSpeed = 1.5;
         _service.RecitationVolume = 0.4;
         _service.LessonsVolume = 0.3;
         _service.EffectsVolume = 0.6;
         _service.RecitationVersePauseMs = 1500;
+        _service.RecitationAutoScroll = false;
         var restored = PreferencesService.CreateForTesting(_storage);
         restored.Load();
         restored.RecitationSpeed.Should().Be(1.5);
@@ -46,6 +48,7 @@ public class PreferencesServiceTests : IDisposable
         restored.LessonsVolume.Should().Be(0.3);
         restored.EffectsVolume.Should().Be(0.6);
         restored.RecitationVersePauseMs.Should().Be(1500);
+        restored.RecitationAutoScroll.Should().BeFalse();
         restored.FontFactor.Should().Be(1);
         restored.RecitationVersePauseMs = -1;
         _service.Load();
