@@ -36,9 +36,13 @@ test.describe("fullscreen Sefer reader settings", () => {
 			toolbarMetrics.viewport,
 		);
 
-		await bottomSettings.click();
+		const indicator = page.locator(".flipbook-toolbar-indicator");
+		const spreadBeforeSettings = await indicator.inputValue();
+		await bottomSettings.focus();
+		await bottomSettings.press("Space");
 		const dialog = page.getByRole("dialog", { name: "הגדרות קריאה" });
 		await expect(dialog).toBeVisible();
+		await expect(indicator).toHaveValue(spreadBeforeSettings);
 		expect(
 			await dialog.evaluate(
 				(element) => element.parentElement === document.fullscreenElement,
@@ -61,6 +65,14 @@ test.describe("fullscreen Sefer reader settings", () => {
 		await expect(fontSize).toHaveValue("2");
 		await fontSize.press("ArrowRight");
 		await expect(fontSize).toHaveValue("3");
+
+		const spacing = dialog.getByRole("button", { name: "ריווח" });
+		await spacing.press("Space");
+		await expect(spacing).toHaveAttribute("aria-expanded", "true");
+		await expect(
+			dialog.getByRole("slider", { name: "ריווח אופקי" }),
+		).toBeVisible();
+		await expect(indicator).toHaveValue(spreadBeforeSettings);
 		await test.info().attach("fullscreen-reader-settings", {
 			body: await page.screenshot(),
 			contentType: "image/png",
@@ -69,10 +81,14 @@ test.describe("fullscreen Sefer reader settings", () => {
 		await page.keyboard.press("Escape");
 		await expect(dialog).toHaveCount(0);
 		await expect(bottomSettings).toBeFocused();
-		await page.getByRole("button", { name: "יציאה ממסך מלא" }).click();
+
+		await bottomSettings.click();
+		await expect(dialog).toBeVisible();
+		await page.evaluate(() => document.exitFullscreen());
 		await expect
 			.poll(() => page.evaluate(() => document.fullscreenElement == null))
 			.toBe(true);
+		await expect(dialog).toHaveCount(0);
 		await expect(bottomSettings).toHaveCount(0);
 
 		await page

@@ -71,6 +71,26 @@ describe("FullscreenReaderSettingsButton", () => {
 		window.removeEventListener(OPEN_READER_SETTINGS_EVENT, opened);
 	});
 
+	it("keeps activation keys out of document hotkeys without preventing them", () => {
+		render(<FullscreenReaderSettingsButton targetRef={targetRef} />);
+		setFullscreenElement(target);
+		fireEvent(document, new Event("fullscreenchange"));
+		const button = screen.getByRole("button", { name: "הגדרות קריאה" });
+		const hotkeys = jest.fn();
+		document.addEventListener("keydown", hotkeys);
+		try {
+			for (const key of [" ", "Enter"]) {
+				expect(fireEvent.keyDown(button, { key })).toBe(true);
+			}
+			expect(hotkeys).not.toHaveBeenCalled();
+
+			fireEvent.keyDown(button, { key: "ArrowRight" });
+			expect(hotkeys).toHaveBeenCalledTimes(1);
+		} finally {
+			document.removeEventListener("keydown", hotkeys);
+		}
+	});
+
 	it("tracks vendor-prefixed fullscreen state and errors", () => {
 		render(<FullscreenReaderSettingsButton targetRef={targetRef} />);
 		Object.defineProperty(document, "webkitFullscreenElement", {

@@ -178,6 +178,44 @@ test("using the open panel does not close popovers underneath it", () => {
 	expect(outside).toHaveBeenCalledTimes(1);
 	document.removeEventListener("mousedown", outside);
 });
+test("keydown inside the dialog stays out of document hotkeys without preventing native activation", () => {
+	render(<ReaderSettings />);
+	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
+	fireEvent.click(opener);
+	const hotkeys = jest.fn();
+	document.addEventListener("keydown", hotkeys);
+	try {
+		const disclosure = screen.getByRole("button", { name: "ריווח" });
+		expect(fireEvent.keyDown(disclosure, { key: " " })).toBe(true);
+		fireEvent.keyDown(disclosure, { key: "ArrowRight" });
+		expect(hotkeys).not.toHaveBeenCalled();
+
+		fireEvent.keyDown(disclosure, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(hotkeys).not.toHaveBeenCalled();
+		expect(opener).toHaveFocus();
+	} finally {
+		document.removeEventListener("keydown", hotkeys);
+	}
+});
+
+test("expanding a disclosure re-measures the panel height instead of keeping the opening cap", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const dialog = screen.getByRole("dialog");
+	let contentHeight = 400;
+	Object.defineProperty(dialog, "scrollHeight", {
+		configurable: true,
+		get: () => contentHeight,
+	});
+	fireEvent(window, new Event("resize"));
+	expect(dialog).toHaveStyle({ maxHeight: "400px" });
+
+	contentHeight = 520;
+	fireEvent.click(screen.getByRole("button", { name: "ריווח" }));
+	expect(dialog).toHaveStyle({ maxHeight: "520px" });
+});
+
 test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches level 5", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
