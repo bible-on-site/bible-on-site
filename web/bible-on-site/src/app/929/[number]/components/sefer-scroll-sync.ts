@@ -1,0 +1,251 @@
+"use client";
+
+import { type RefObject, useEffect, useSyncExternalStore } from "react";
+import {
+	getSeferScrollSyncServerSnapshot,
+	getSeferScrollSyncSnapshot,
+	subscribeSeferScrollSync,
+} from "@/lib/sefer-scroll-sync-settings";
+import {
+	findOpenPerushPanel,
+	PERUSH_PASUK_ATTR,
+	SEFER_PASUK_ATTR,
+	useSeferOpenPerush,
+} from "./sefer-pasuk-navigation";
+
+/**
+ * Continuous pasuk alignment between the two facing Sefer panes (#3889).
+ *
+ * The engine deliberately works only inside the two scroll containers of one
+ * canonical perek. It never asks the flipbook to turn, writes no URL/history
+ * state, and re-measures positions on every scroll frame so commentary
+ * switches, asynchronous note loading and resizing do not leave stale geometry
+ * behind.
+ */
+
+/** Scroll-container markers (the pasuk targets themselves stay shared). */
+const SCRIPTURE_SCROLL_ATTR = "data-sefer-scripture-scroll";
+const COMMENTARY_SCROLL_ATTR = "data-sefer-commentary-scroll";
+
+/** Both panes use the same small reading line below their top edge. */
+export const SEFER_SCROLL_SYNC_ANCHOR_OFFSET = 16;
+const SCROLL_WRITE_TOLERANCE_PX = 0.5;
+
+type PaneSide = "scripture" | "commentary";
+
+export interface SeferScrollPanes {
+	scripture: HTMLElement;
+	commentary: HTMLElement;
+}
+
+const TARGET_ATTR: Record<PaneSide, string> = {
+	scripture: SEFER_PASUK_ATTR,
+	commentary: PERUSH_PASUK_ATTR,
+};
+
+const OTHER_SIDE: Record<PaneSide, PaneSide> = {
+	scripture: "commentary",
+	commentary: "scripture",
+};
+
+function pasukNumber(element: Element, attr: string): number | null {
+	const value = Number(element.getAttribute(attr));
+	return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * Pasuk whose start has reached the reading line. Verse elements are inline
+ * and can span several lines, so their top edge — not their bottom — is the
+ * stable canonical position in both directions.
+ */
+export function pasukAtScrollAnchor(
+	container: HTMLElement,
+	attr: string,
+): number | null {
+	const anchor =
+		container.getBoundingClientRect().top + SEFER_SCROLL_SYNC_ANCHOR_OFFSET;
+	let current: number | null = null;
+	for (const element of container.querySelectorAll(`[${attr}]`)) {
+		const pasuk = pasukNumber(element, attr);
+		if (pasuk == null) continue;
+		if (element.getBoundingClientRect().top <= anchor) current = pasuk;
+		else break;
+	}
+	return current;
+}
+
+/**
+ * Aligns a target's top edge with the reading line, clamped to the scrollable
+ * range. Returns the written scrollTop, or null when the target already sits
+ * there (important because a no-op write emits no scroll event to suppress).
+ */
+export function alignElementToScrollAnchor(
+	container: HTMLElement,
+	target: Element,
+): number | null {
+	const containerRect = container.getBoundingClientRect();
+	const targetRect = target.getBoundingClientRect();
+	const maxScrollTop = Math.max(
+		0,
+		container.scrollHeight - container.clientHeight,
+	);
+	const next = Math.min(
+		Math.max(
+			container.scrollTop +
+				targetRect.top -
+				containerRect.top -
+				SEFER_SCROLL_SYNC_ANCHOR_OFFSET,
+			0,
+		),
+		maxScrollTop,
+	);
+	if (Math.abs(next - container.scrollTop) <= SCROLL_WRITE_TOLERANCE_PX)
+		return null;
+	container.scrollTop = next;
+	return next;
+}
+
+/** The two scroll containers of one canonical perek inside `root`. */
+export function findSeferScrollPanes(
+	perekId: number,
+	root: ParentNode = document,
+): SeferScrollPanes | null {
+	const scripture = root.querySelector<HTMLElement>(
+		`[data-sefer-perek="${perekId}"] [${SCRIPTURE_SCROLL_ATTR}]`,
+	);
+	const perushPanel = findOpenPerushPanel(perekId, root);
+	// The perush tabpanel stays mounted while the reader is in מאמרים. An
+	// inert panel is not an open commentary and must not participate.
+	const commentary = perushPanel?.hasAttribute("inert")
+		? null
+		: perushPanel?.querySelector<HTMLElement>(`[${COMMENTARY_SCROLL_ATTR}]`);
+	if (!scripture || !commentary) return null;
+	return { scripture, commentary };
+}
+
+function findPasukTarget(
+	container: HTMLElement,
+	attr: string,
+	pasuk: number,
+): Element | null {
+	return container.querySelector(`[${attr}="${pasuk}"]`);
+}
+
+type AnimationFrameWindow = Pick<
+	Window,
+	"requestAnimationFrame" | "cancelAnimationFrame"
+>;
+
+/**
+ * Attaches bidirectional synchronization until the returned cleanup runs.
+ *
+ * Scroll events cannot tell user scrolling apart from programmatic writes.
+ * Every sync write records its final scrollTop; the matching scroll event is
+ * consumed exactly once. A different position means a real user interruption
+ * and is processed normally. Alignment is reasserted on every user scroll —
+ * not only on pasuk changes — so after a sparse commentary gap the reader can
+ * scroll the still-visible group and pull the perek back without oscillation.
+ */
+export function createSeferScrollSync(
+	panes: SeferScrollPanes,
+	win: AnimationFrameWindow = window,
+): () => void {
+	const expectedScrollTop = new Map<PaneSide, number>();
+	let writingSide: PaneSide | null = null;
+	let pendingSource: PaneSide | null = null;
+	let frame: number | null = null;
+	let destroyed = false;
+
+	const alignFrom = (source: PaneSide) => {
+		const pasuk = pasukAtScrollAnchor(panes[source], TARGET_ATTR[source]);
+		if (pasuk == null) return;
+		const targetSide = OTHER_SIDE[source];
+		const target = findPasukTarget(
+			panes[targetSide],
+			TARGET_ATTR[targetSide],
+			pasuk,
+		);
+		// Sparse commentary deliberately stays put on pesukim it does not cover.
+		if (!target) return;
+		writingSide = targetSide;
+		let written: number | null = null;
+		try {
+			written = alignElementToScrollAnchor(panes[targetSide], target);
+		} finally {
+			writingSide = null;
+		}
+		if (written != null) expectedScrollTop.set(targetSide, written);
+	};
+
+	const flush = () => {
+		frame = null;
+		const source = pendingSource;
+		pendingSource = null;
+		if (!destroyed && source) alignFrom(source);
+	};
+
+	const schedule = (source: PaneSide) => {
+		if (destroyed || writingSide === source) return;
+		const expected = expectedScrollTop.get(source);
+		if (expected != null) {
+			expectedScrollTop.delete(source);
+			if (
+				Math.abs(panes[source].scrollTop - expected) <=
+				SCROLL_WRITE_TOLERANCE_PX
+			)
+				return;
+		}
+		pendingSource = source;
+		if (frame != null) return;
+		frame = win.requestAnimationFrame(flush);
+	};
+
+	const onScriptureScroll = () => schedule("scripture");
+	const onCommentaryScroll = () => schedule("commentary");
+	panes.scripture.addEventListener("scroll", onScriptureScroll, {
+		passive: true,
+	});
+	panes.commentary.addEventListener("scroll", onCommentaryScroll, {
+		passive: true,
+	});
+	return () => {
+		destroyed = true;
+		panes.scripture.removeEventListener("scroll", onScriptureScroll);
+		panes.commentary.removeEventListener("scroll", onCommentaryScroll);
+		if (frame != null) win.cancelAnimationFrame(frame);
+	};
+}
+
+/**
+ * Mounted inside the Sefer reader so only this null-rendering child — not the
+ * expensive book tree — re-renders when commentary coverage or the preference
+ * changes. The effect queries targets lazily, so replacement commentary notes
+ * do not require a reattach while the pane remains open.
+ */
+export function SeferScrollSync({
+	rootRef,
+	perekId,
+	isVisible,
+}: {
+	rootRef: RefObject<HTMLElement | null>;
+	perekId?: number;
+	isVisible: boolean;
+}) {
+	const settings = useSyncExternalStore(
+		subscribeSeferScrollSync,
+		getSeferScrollSyncSnapshot,
+		getSeferScrollSyncServerSnapshot,
+	);
+	const openPerush = useSeferOpenPerush(perekId ?? 0);
+	const commentaryOpen = openPerush != null;
+	useEffect(() => {
+		if (!settings.enabled || !isVisible || !commentaryOpen || perekId == null)
+			return;
+		const root = rootRef.current;
+		if (!root) return;
+		const panes = findSeferScrollPanes(perekId, root);
+		if (!panes) return;
+		return createSeferScrollSync(panes);
+	}, [settings.enabled, isVisible, commentaryOpen, perekId, rootRef]);
+	return null;
+}

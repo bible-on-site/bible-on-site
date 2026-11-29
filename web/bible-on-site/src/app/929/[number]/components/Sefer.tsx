@@ -107,6 +107,7 @@ import {
 	runDownload,
 	toHebrewChapterNumber,
 } from "./sefer-page-utils";
+import { SeferScrollSync } from "./sefer-scroll-sync";
 import { TanahpediaLink } from "./TanahpediaLink";
 import { useDailyArticleOverride } from "./use-daily-article-override";
 import { useSeferContentNavigation } from "./useSeferContentNavigation";
@@ -599,7 +600,10 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={styles.perekTextScrollWrapper}>
+								<div
+									className={styles.perekTextScrollWrapper}
+									data-sefer-scripture-scroll
+								>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
@@ -801,6 +805,11 @@ const Sefer = (props: {
 				ref={bookWrapperRef}
 				style={{ "--cover-color": seferColor } as React.CSSProperties}
 			>
+				<SeferScrollSync
+					rootRef={bookWrapperRef}
+					perekId={activePerekId}
+					isVisible={isVisible}
+				/>
 				<div className={styles.bookArea}>
 					<FlipBook
 						handlers={{

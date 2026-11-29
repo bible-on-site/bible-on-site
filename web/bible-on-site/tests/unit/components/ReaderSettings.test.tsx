@@ -6,7 +6,9 @@ jest.mock("next/navigation", () => {
 	const push = jest.fn();
 	return { useRouter: () => ({ push }), __push: push };
 });
+
 import * as nextNavigation from "next/navigation";
+
 const routerPush = () =>
 	(nextNavigation as unknown as { __push: jest.Mock }).__push;
 
@@ -24,6 +26,10 @@ import {
 	openReaderSettings,
 } from "@/lib/recitation-settings";
 import { getSeferBookmarkSettings } from "@/lib/sefer-bookmark-settings";
+import {
+	getSeferScrollSyncSettings,
+	SEFER_SCROLL_SYNC_KEY,
+} from "@/lib/sefer-scroll-sync-settings";
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -36,6 +42,7 @@ beforeAll(() => {
 beforeEach(() => {
 	localStorage.clear();
 	document.documentElement.removeAttribute("style");
+	document.documentElement.removeAttribute("data-sefer-view");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -193,6 +200,45 @@ test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches le
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual(expect.objectContaining({ lineStep: 4, wordStep: 2 }));
 });
+test("גלילה מסונכרנת appears only in Sefer view and persists independently", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const syncName = "גלילה מסונכרנת של הפרק והפירושים";
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-view", "");
+	});
+	await act(async () => {});
+	const toggle = screen.getByRole("checkbox", { name: syncName });
+	expect(toggle).not.toBeChecked();
+
+	fireEvent.click(toggle);
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+	expect(
+		JSON.parse(localStorage.getItem(SEFER_SCROLL_SYNC_KEY) ?? "null"),
+	).toEqual({ enabled: true });
+
+	act(() => {
+		localStorage.setItem(
+			SEFER_SCROLL_SYNC_KEY,
+			JSON.stringify({ enabled: false }),
+		);
+		window.dispatchEvent(storageEvent(SEFER_SCROLL_SYNC_KEY));
+	});
+	expect(screen.getByRole("checkbox", { name: syncName })).not.toBeChecked();
+	fireEvent.click(screen.getByRole("checkbox", { name: syncName }));
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+
+	act(() => {
+		document.documentElement.removeAttribute("data-sefer-view");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+	// Hiding the control with Sefer must not discard the persisted choice.
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+});
+
 test("recitation entry point shows only קריינות without tabs and never leaks into general preferences", () => {
 	render(<ReaderSettings />);
 	const general = screen.getByRole("button", { name: "הגדרות קריאה" });

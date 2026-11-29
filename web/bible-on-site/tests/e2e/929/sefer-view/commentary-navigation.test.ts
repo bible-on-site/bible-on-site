@@ -261,6 +261,216 @@ test.describe("Sefer commentary navigation", () => {
 	});
 
 	test.describe("Bidirectional pasuk navigation", () => {
+		test("synchronizes scrolling in both directions only while the preference is on", async ({
+			page,
+		}) => {
+			test.setTimeout(90_000);
+			await page.addInitScript(() => {
+				localStorage.setItem(
+					"seferScrollSync",
+					JSON.stringify({ enabled: true }),
+				);
+			});
+			const seferPage = new SeferPage(page);
+			await seferPage.openSeferViewForPerek(1);
+			const perekPage = page.locator('.he-book .page[data-page-index="3"]');
+			const blank = page.locator('.he-book .page[data-page-index="4"]');
+			await blank.getByRole("button", { name: /בחירת רש"י/ }).click();
+			await expect(blank.locator("[data-perush-pasuk]").first()).toBeAttached({
+				timeout: 30_000,
+			});
+			const initialUrl = page.url();
+			const initialPage = await page
+				.locator(".flipbook-toolbar-indicator")
+				.inputValue();
+
+			const coverage = await page.evaluate(() => {
+				const panel = document.querySelector(
+					'.he-book .page[data-page-index="4"] [data-sefer-perush-perek="1"]',
+				);
+				const scripture = document.querySelector(
+					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+				);
+				const covered = [
+					...(panel?.querySelectorAll("[data-perush-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-perush-pasuk")))
+					.filter(Number.isInteger);
+				const missing = [
+					...(scripture?.querySelectorAll("[data-sefer-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-sefer-pasuk")))
+					.find((pasuk) => !covered.includes(pasuk));
+				return { covered, missing };
+			});
+			expect(coverage.covered.length).toBeGreaterThan(1);
+			const targetPasuk = coverage.covered.at(-1) as number;
+			const reversePasuk = coverage.covered[0];
+
+			const scrollPaneToPasuk = (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) =>
+				page.evaluate(
+					({ pane: paneName, pasuk: target }) => {
+						const pageIndex = paneName === "scripture" ? "3" : "4";
+						const scrollAttr =
+							paneName === "scripture"
+								? "data-sefer-scripture-scroll"
+								: "data-sefer-commentary-scroll";
+						const targetAttr =
+							paneName === "scripture"
+								? "data-sefer-pasuk"
+								: "data-perush-pasuk";
+						const scroller = document.querySelector<HTMLElement>(
+							`.he-book .page[data-page-index="${pageIndex}"] [${scrollAttr}]`,
+						);
+						const element = scroller?.querySelector<HTMLElement>(
+							`[${targetAttr}="${target}"]`,
+						);
+						if (!scroller || !element) return null;
+						const before = scroller.scrollTop;
+						scroller.scrollTop +=
+							element.getBoundingClientRect().top -
+							scroller.getBoundingClientRect().top -
+							16;
+						return { before, after: scroller.scrollTop };
+					},
+					{ pane, pasuk },
+				);
+			const anchorDistance = (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) =>
+				page.evaluate(
+					({ pane: paneName, pasuk: target }) => {
+						const pageIndex = paneName === "scripture" ? "3" : "4";
+						const scrollAttr =
+							paneName === "scripture"
+								? "data-sefer-scripture-scroll"
+								: "data-sefer-commentary-scroll";
+						const targetAttr =
+							paneName === "scripture"
+								? "data-sefer-pasuk"
+								: "data-perush-pasuk";
+						const scroller = document.querySelector<HTMLElement>(
+							`.he-book .page[data-page-index="${pageIndex}"] [${scrollAttr}]`,
+						);
+						const element = scroller?.querySelector<HTMLElement>(
+							`[${targetAttr}="${target}"]`,
+						);
+						if (!scroller || !element) return Number.POSITIVE_INFINITY;
+						return Math.abs(
+							element.getBoundingClientRect().top -
+								scroller.getBoundingClientRect().top -
+								16,
+						);
+					},
+					{ pane, pasuk },
+				);
+			const settleSync = () =>
+				page.evaluate(
+					() =>
+						new Promise<void>((resolve) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => resolve()),
+							),
+						),
+				);
+
+			// Scripture → commentary: a covered pasuk pulls its exact group to the
+			// reading line without turning the page or touching the URL.
+			const scriptureWrite = await scrollPaneToPasuk("scripture", targetPasuk);
+			expect(scriptureWrite?.after).toBeGreaterThan(
+				scriptureWrite?.before ?? 0,
+			);
+			await expect
+				.poll(() => anchorDistance("commentary", targetPasuk))
+				.toBeLessThan(4);
+			expect(page.url()).toBe(initialUrl);
+			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
+				initialPage,
+			);
+
+			// Sparse commentary stays put through a pasuk with no matching group.
+			if (coverage.missing != null) {
+				const beforeMissing = await blank
+					.locator("[data-sefer-commentary-scroll]")
+					.evaluate((el) => el.scrollTop);
+				await scrollPaneToPasuk("scripture", coverage.missing);
+				await settleSync();
+				expect(
+					await blank
+						.locator("[data-sefer-commentary-scroll]")
+						.evaluate((el) => el.scrollTop),
+				).toBe(beforeMissing);
+			}
+
+			// Commentary → scripture: scrolling the group pulls the canonical pasuk
+			// on the facing leaf into view at the same reading line.
+			await scrollPaneToPasuk("commentary", reversePasuk);
+			await expect
+				.poll(() => anchorDistance("scripture", reversePasuk))
+				.toBeLessThan(4);
+
+			// Turning the preference off in תצוגה immediately restores independent
+			// scrolling while keeping both panes usable.
+			await page
+				.getByRole("button", { name: "הגדרות קריאה", exact: true })
+				.click();
+			const syncToggle = page.getByRole("checkbox", {
+				name: "גלילה מסונכרנת של הפרק והפירושים",
+			});
+			await expect(syncToggle).toBeChecked();
+			await syncToggle.click();
+			await expect
+				.poll(() =>
+					page.evaluate(() =>
+						JSON.parse(localStorage.getItem("seferScrollSync") ?? "null"),
+					),
+				)
+				.toEqual({ enabled: false });
+			await page.getByRole("button", { name: "סגירת הגדרות" }).click();
+			const scriptureBeforeDisabled = await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => el.scrollTop);
+			await scrollPaneToPasuk("commentary", targetPasuk);
+			await settleSync();
+			expect(
+				await perekPage
+					.locator("[data-sefer-scripture-scroll]")
+					.evaluate((el) => el.scrollTop),
+			).toBe(scriptureBeforeDisabled);
+
+			// Re-enable before testing the tab boundary: מאמרים is not an open
+			// commentary even while the preference itself is on.
+			await page
+				.getByRole("button", { name: "הגדרות קריאה", exact: true })
+				.click();
+			await page
+				.getByRole("checkbox", {
+					name: "גלילה מסונכרנת של הפרק והפירושים",
+				})
+				.click();
+			await page.getByRole("button", { name: "סגירת הגדרות" }).click();
+			await blank.getByRole("tab", { name: "מאמרים" }).click();
+			const hiddenCommentaryPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			await scrollPaneToPasuk("scripture", reversePasuk);
+			await settleSync();
+			expect(
+				await blank
+					.locator("[data-sefer-commentary-scroll]")
+					.evaluate((el) => el.scrollTop),
+			).toBe(hiddenCommentaryPosition);
+			await blank.getByRole("tab", { name: "פרשנים" }).click();
+			expect(page.url()).toBe(initialUrl);
+			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
+				initialPage,
+			);
+		});
+
 		test("jumps between scripture pasuk numbers and the open perush in both directions", async ({
 			page,
 		}) => {

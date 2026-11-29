@@ -14,13 +14,13 @@ import { useSyncExternalStore } from "react";
  */
 
 /** Marker on the root of the mounted open perush panel, keyed by perek id. */
-const OPEN_PERUSH_ATTR = "data-sefer-perush-perek";
+export const OPEN_PERUSH_ATTR = "data-sefer-perush-perek";
 /** Marker on a perek text page in the book, keyed by perek id. */
-const SEFER_PEREK_ATTR = "data-sefer-perek";
+export const SEFER_PEREK_ATTR = "data-sefer-perek";
 /** Marker on a pasuk inside the perek text page. */
-const SEFER_PASUK_ATTR = "data-sefer-pasuk";
+export const SEFER_PASUK_ATTR = "data-sefer-pasuk";
 /** Marker on a pasuk commentary group inside the open perush. */
-const PERUSH_PASUK_ATTR = "data-perush-pasuk";
+export const PERUSH_PASUK_ATTR = "data-perush-pasuk";
 /** Highlight marker applied to the navigation destination element. */
 const PASUK_HIGHLIGHT_ATTR = "data-pasuk-highlight";
 
