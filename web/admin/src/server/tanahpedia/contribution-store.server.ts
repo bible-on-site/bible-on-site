@@ -59,12 +59,22 @@ export const ARTICLE_LINK_IMPORT_LOCK_SCHEMA = `CREATE TABLE IF NOT EXISTS tanah
 	article_id INT NOT NULL PRIMARY KEY
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
+export const CONTRIBUTION_ISSUE_LINK_SCHEMA = `CREATE TABLE IF NOT EXISTS tanahpedia_contribution_issue_link (
+	pr_id CHAR(36) NOT NULL,
+	issue_id CHAR(36) NOT NULL,
+	PRIMARY KEY (pr_id, issue_id),
+	KEY idx_contribution_issue_link_issue (issue_id, pr_id),
+	CONSTRAINT fk_contribution_issue_link_pr FOREIGN KEY (pr_id) REFERENCES tanahpedia_contribution(id) ON DELETE CASCADE,
+	CONSTRAINT fk_contribution_issue_link_issue FOREIGN KEY (issue_id) REFERENCES tanahpedia_contribution(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
 let schemaPromise: Promise<void> | undefined;
 let queuePromise: Promise<void> | undefined;
 
 function ensureContributionTables(): Promise<void> {
 	schemaPromise ??= (async () => {
 		await execute(CONTRIBUTION_SCHEMA);
+		await execute(CONTRIBUTION_ISSUE_LINK_SCHEMA);
 		await execute(CONTRIBUTION_AGENT_SCHEMA);
 		await execute(CONTRIBUTION_AGENT_BUNDLE_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_SCHEMA);
@@ -155,6 +165,7 @@ export async function readContribution(
 export async function insertContribution(
 	conn: PoolConnection,
 	item: Contribution,
+	options: { historical?: boolean } = {},
 ): Promise<Contribution> {
 	await txExecute(
 		conn,
@@ -170,7 +181,7 @@ export async function insertContribution(
 		],
 	);
 	const stored = await readContribution(conn, item.id);
-	await indexContributionSubjects(conn, stored, { created: true });
+	await indexContributionSubjects(conn, stored, { ...options, created: true });
 	return stored;
 }
 
@@ -197,6 +208,18 @@ export async function saveContribution(
 		throw new Error("The issue or PR changed. Reload before retrying.");
 	await indexContributionSubjects(conn, item);
 	return item;
+}
+
+export async function indexContributionIssueLink(
+	conn: PoolConnection,
+	prId: string,
+	issueId: string,
+): Promise<void> {
+	await txExecute(
+		conn,
+		"INSERT INTO tanahpedia_contribution_issue_link (pr_id, issue_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE pr_id = pr_id",
+		[prId, issueId],
+	);
 }
 
 export async function listContributions(
@@ -233,9 +256,17 @@ export async function listContributions(
 	if (bodyFilter) where.push(bodyFilter);
 	if (input.relatedTo) {
 		where.push(
-			"(id = ? OR issue_id = ? OR id = (SELECT issue_id FROM tanahpedia_contribution related WHERE related.id = ?))",
+			"(id = ? OR issue_id = ? OR id = (SELECT issue_id FROM tanahpedia_contribution related WHERE related.id = ?)" +
+				" OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id = ?)" +
+				" OR id IN (SELECT issue_id FROM tanahpedia_contribution_issue_link WHERE pr_id = ?))",
 		);
-		values.push(input.relatedTo, input.relatedTo, input.relatedTo);
+		values.push(
+			input.relatedTo,
+			input.relatedTo,
+			input.relatedTo,
+			input.relatedTo,
+			input.relatedTo,
+		);
 	}
 	const base = where.length ? where.join(" AND ") : "1 = 1";
 	const [totals] = await query<{ open: number; closed: number; all: number }>(

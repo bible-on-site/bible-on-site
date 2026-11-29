@@ -105,17 +105,16 @@ function articleLinkAfter(existing: ReviewedChange, incoming: ReviewedChange) {
 		conflictingChange();
 	if (sameState(current, both)) return left;
 	const seen = new Set(left.commands.map(canonicalJson));
-	return {
+	const combined = {
 		commands: [
 			...left.commands,
-			...right.commands.filter(
-				(command) =>
-					command.relationshipKey === "coveringSources" ||
-					command.relationshipKey === "moadim" ||
-					!seen.has(canonicalJson(command)),
-			),
+			...right.commands.filter((command) => !seen.has(canonicalJson(command))),
 		],
 	};
+	// A repeat can restore a value changed by an intervening command.
+	if (!sameState(projectArticleLinks(base, combined), both))
+		conflictingChange();
+	return combined;
 }
 
 function placeProfileAfter(existing: ReviewedChange, incoming: ReviewedChange) {

@@ -1967,6 +1967,46 @@ describe("Article link contribution transactions", () => {
 		});
 		expect(api.write).not.toHaveBeenCalled();
 	});
+	it("preserves 41 pending legacy origins in two indexed open PRs", async () => {
+		for (let index = 0; index < 41; index++) await legacy();
+		const rows = await db.query<{ id: string }>(
+			"SELECT p.*,p.legacy_status AS status FROM tanah_article_link_proposal p WHERE p.article_id=1 ORDER BY p.id",
+		);
+		const result = await importer.importLegacyArticleLinkProposals();
+		expect(result.articles).toBe(1);
+		expect(result.prIds).toHaveLength(2);
+		const items = await Promise.all(
+			result.prIds.map((id) =>
+				store.withContributions((c) => store.readContribution(c, id)),
+			),
+		);
+		expect(items.map((item) => item.state)).toEqual(["open", "open"]);
+		expect(
+			items.map((item) => item.legacyArticleLinks?.proposalIds.length),
+		).toEqual([40, 1]);
+		const claims = await db.query<{ openNumbers: number[] }>(
+			"SELECT open_numbers AS openNumbers FROM tanahpedia_contribution_subject_lock WHERE subject_kind='article' AND subject_id='1'",
+		);
+		expect(claims[0]?.openNumbers).toEqual(items.map((item) => item.number));
+		const snapshots = await db.query<{ original: unknown }>(
+			"SELECT original FROM tanahpedia_article_link_import WHERE article_id=1 ORDER BY proposal_id",
+		);
+		expect(snapshots.map(({ original }) => original)).toEqual(
+			JSON.parse(JSON.stringify(rows)),
+		);
+		expect(await importer.importLegacyArticleLinkProposals()).toEqual({
+			articles: 0,
+			prIds: [],
+		});
+		await legacy();
+		await expect(
+			store.withContributions((c) =>
+				importer.promoteLegacyArticleLinkProposals(c, 1),
+			),
+		).rejects.toThrow(`PR #${items[0].number}`);
+		expect(await importer.articleLinkContributionIds([1])).toHaveLength(2);
+		expect(api.write).not.toHaveBeenCalled();
+	});
 	it("rolls back a newly created PR when persisting an origin marker fails and retries without a hole", async () => {
 		await legacy();
 		await conn.query(

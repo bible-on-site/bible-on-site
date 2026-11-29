@@ -69,7 +69,7 @@ import {
 	FAMILY_UNION_TYPES,
 } from "./family-api-spec";
 
-const PROMPT_VERSION = "tanahpedia-issues-v4";
+const PROMPT_VERSION = "tanahpedia-issues-v5";
 
 export interface ModelCatalogue {
 	articleGroundings?: ArticleLiteralGrounding[];
@@ -605,7 +605,7 @@ export function contributionSystemPrompt(): string {
 		"Catalogue targets[].current contains existing values, not proposed changes. In changes[].after put the new values requested by the issue. Preserve unrequested fields, and never copy an unchanged current value in place of an explicitly requested replacement.",
 		'Example: if an existing entry has current:{"title":"שם ישן"} and the issue requests the title "שם חדש", emit kind:"entry_title", its supplied targetId, and after:{"title":"שם חדש"}. The description alone does not apply the requested replacement; after must contain it.',
 		"Use evidenceIndexes to cite zero-based indexes from the issue evidence. Never fabricate evidence or add prose to entry content.",
-		"Group independent change types into separate PRs. If the supplied evidence is insufficient, return an empty pullRequests array.",
+		"Group compatible changes to the same article, entry, entity, or new address in one PR, even when their change types differ. Use separate PRs for unrelated objects, even if their change type is the same. Linked entries, citations, and other reference destinations do not count as objects being changed. If the supplied evidence is insufficient, return an empty pullRequests array.",
 		"For new rows omit targetId. Updating/deleting a relationship requires its exact known targetId. Never invent an existing row ID.",
 		"Supported changes (after fields only; never include before or labels):",
 		`parent_child: {parentId,childId,relationshipType:${FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES.join("|")},parentRole:${FAMILY_PARENT_ROLES.join("|")},sourceCitation?,altGroupId?,birthOrder?}`,
@@ -1097,7 +1097,10 @@ export async function createGeneratedContributionPrs(
 				orderedIndexes.flatMap((index) => drafts[index].changes),
 				modelCatalogue,
 			);
-			const prs: Contribution[] = [];
+			const persisted = new Map<
+				string,
+				{ pr: Contribution; firstIndex: number }
+			>();
 			for (const index of orderedIndexes) {
 				const draft = drafts[index];
 				const articleEvidence = await appendAgentArticleEvidence(
@@ -1111,7 +1114,7 @@ export async function createGeneratedContributionPrs(
 					draft.changes,
 					articleEvidence,
 				);
-				prs[index] = await createContribution(
+				const pr = await createContribution(
 					{ ...draft, evidence },
 					hooks.actor ?? {
 						id: `${provider}:${result.model}`,
@@ -1127,8 +1130,18 @@ export async function createGeneratedContributionPrs(
 					conn,
 					prelockedPrIds,
 				);
+				// The transaction already owns any proposal that it just wrote.
+				const prId = pr.id.toLowerCase();
+				prelockedPrIds.add(prId);
+				const prior = persisted.get(prId);
+				persisted.set(prId, {
+					pr,
+					firstIndex: Math.min(index, prior?.firstIndex ?? index),
+				});
 			}
-			const proposals = [...new Map(prs.map((pr) => [pr.id, pr])).values()];
+			const proposals = [...persisted.values()]
+				.sort((a, b) => a.firstIndex - b.firstIndex)
+				.map(({ pr }) => pr);
 			addEvent(
 				issue,
 				hooks.actor ?? {

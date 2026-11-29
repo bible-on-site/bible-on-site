@@ -262,6 +262,14 @@ describe("append work to a contribution", () => {
 				[article([add])],
 			),
 		).toThrow(/מתנגשת/);
+		const removeBoth = { ...remove, target: { moedIds: [4, 5] } };
+		// These plans commute, but dropping the repeated add leaves the new removal in effect.
+		expect(() =>
+			appendContributionChanges(
+				[article([removeBoth, add])],
+				[article([remove, add, perek])],
+			),
+		).toThrow(/מתנגשת/);
 	});
 });
 
@@ -423,6 +431,75 @@ describe("compatibility against retained and concurrent work", () => {
 				[{ ...article([coverage]), before: { ...base, authorId: 3 } }],
 			),
 		).toThrow(/מתנגשת/);
+	});
+
+	it("appends new article links when both proposals repeat coverage or moed commands", () => {
+		const base = {
+			contentHash: "a".repeat(32),
+			sourceHash: "b".repeat(64),
+			perekId: 1,
+			authorId: 2,
+			coverageVerified: false,
+			coveringSources: [],
+			dedicationAssignments: [],
+			moedIds: [],
+		};
+		const reference = { perekId: 1, pasuk: 3 };
+		const coverage = {
+			relationshipKey: "coveringSources",
+			action: "add",
+			target: { pasukCoordinates: [reference] },
+		};
+		const moed = {
+			relationshipKey: "moadim",
+			action: "add",
+			target: { moedIds: [4] },
+		};
+		const perek = {
+			relationshipKey: "primaryPerek",
+			action: "replace",
+			target: { perekId: 2 },
+		};
+		const article = (commands: ChangeState[]) =>
+			fixture("article_links", "27", { commands }, base);
+		const withMoed = appendContributionChanges(
+			[article([coverage])],
+			[article([coverage, moed])],
+		);
+		expect(withMoed).toEqual({
+			changed: true,
+			changes: [
+				{
+					kind: "article_links",
+					targetId: "27",
+					after: { commands: [coverage, moed] },
+				},
+			],
+		});
+		const withPerek = appendContributionChanges(
+			[article([coverage, moed])],
+			[article([coverage, moed, perek])],
+		);
+		expect(withPerek).toEqual({
+			changed: true,
+			changes: [
+				{
+					kind: "article_links",
+					targetId: "27",
+					after: { commands: [coverage, moed, perek] },
+				},
+			],
+		});
+		expect(
+			projectArticleLinks(
+				base,
+				withPerek.changes[0].after as ArticleLinkChange,
+			),
+		).toMatchObject({
+			perekId: 2,
+			coveringSources: [reference],
+			moedIds: [4],
+		});
 	});
 
 	it("retains matching place words and coordinates while rejecting disputed overlaps", () => {

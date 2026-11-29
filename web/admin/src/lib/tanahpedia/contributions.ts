@@ -356,6 +356,11 @@ export interface ContributionGeneration {
 	};
 }
 
+export interface ContributionIssueLink {
+	issueId: string;
+	closeOnMerge: boolean;
+}
+
 export interface Contribution {
 	id: string;
 	number: number;
@@ -370,6 +375,7 @@ export interface Contribution {
 	evidence: Evidence[];
 	changes: ReviewedChange[];
 	issueId: string | null;
+	issueLinks?: ContributionIssueLink[];
 	revision: number;
 	version: number;
 	events: ContributionEvent[];
@@ -385,12 +391,26 @@ export interface Contribution {
 	/** Held proposal with required values dismissed. Never part of the executable sequence. */
 	reviewDraft?: ContributionReviewDraft;
 	domainConflict?: string;
+	/** The open claim that prevented a refreshed comparison from replacing this proposal. */
+	subjectConflict?: {
+		subject: ContributionSubjectKey;
+		contributionNumber: number;
+	};
 	rebasePending?: boolean;
 	deferredContentMerge?: { id: string; number: number };
 	/** Durable intent precedes external API writes. Retries use the same reviewed
 	 * revision; authored edits cannot race an unresolved external write. */
 	articleLinkMerge?: { id: string; revision: number; startedAt: string };
 	legacyArticleLinks?: { articleId: number; proposalIds: string[] };
+}
+
+export function contributionIssueLinks(
+	item: Pick<Contribution, "issueId" | "issueLinks" | "closeIssue">,
+): ContributionIssueLink[] {
+	const additional = item.issueLinks ?? [];
+	return item.issueId
+		? [{ issueId: item.issueId, closeOnMerge: item.closeIssue }, ...additional]
+		: additional;
 }
 
 export interface ContributionDetail extends Contribution {

@@ -15,6 +15,7 @@ import type {
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
+import { readChangeState } from "./contribution-changes.server";
 import { readContributionSourceFact } from "./contribution-specials.server";
 
 interface SubjectRow {
@@ -67,12 +68,18 @@ const selectors: Record<string, string> = {
 export async function loadContributionSubjects(
 	conn: PoolConnection,
 	item: Parameters<typeof contributionSubjects>[0],
+	current = true,
 ): Promise<ProjectedContributionSubject[]> {
 	const refs = contributionSubjectReferences(item);
 	const factOwners = new Map<string, ContributionSubjectReference>();
 	for (const ref of refs) {
 		if (ref.kind !== "fact") continue;
-		const state = await readContributionSourceFact(conn, ref.factKind, ref.id);
+		const state = await readContributionSourceFact(
+			conn,
+			ref.factKind,
+			ref.id,
+			current,
+		);
 		if (!state) continue;
 		const owner = contributionSourceFactOwner(ref.factKind, ref.id, state);
 		if (owner) factOwners.set(contributionSubjectReferenceKey(ref), owner);
@@ -140,14 +147,21 @@ export async function loadContributionSubjects(
 }
 
 /** Find the draft's master before taking locks on the rows it proposes to edit. */
-export function loadDraftContributionSubjects(
+export async function loadDraftContributionSubjects(
 	conn: PoolConnection,
 	changes: readonly ChangeInput[],
 ) {
-	const proposed = changes.map((change) => ({
-		...change,
-		before: null,
-		labels: {},
-	})) as unknown as ReviewedChange[];
-	return loadContributionSubjects(conn, { kind: "pr", changes: proposed });
+	const proposed: ReviewedChange[] = [];
+	for (const change of changes) {
+		const before =
+			change.targetId && change.after === null
+				? await readChangeState(conn, change.kind, change.targetId, null, false)
+				: null;
+		proposed.push({ ...change, before, labels: {} } as ReviewedChange);
+	}
+	return loadContributionSubjects(
+		conn,
+		{ kind: "pr", changes: proposed },
+		false,
+	);
 }

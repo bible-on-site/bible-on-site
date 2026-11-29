@@ -302,18 +302,38 @@ export async function searchContributionSubjects(input: {
 	if (selected) {
 		filters.push("subject_kind = ? AND subject_id = ?");
 		params.push(selected.kind, selected.id);
-	} else {
-		if (kind) {
-			filters.push("subject_kind = ?");
-			params.push(kind);
-		}
-		filters.push("(LOCATE(LOWER(?), LOWER(label)) > 0 OR subject_id = ?)");
-		params.push(q, q);
+	} else if (kind) {
+		filters.push("subject_kind = ?");
+		params.push(kind);
 	}
+
+	// Resolve names only for indexed subjects. The newest proposal supplies
+	// a fallback for proposed addresses and objects removed from live data.
+	const candidates =
+		"SELECT s.subject_kind AS kind, s.subject_id AS id, " +
+		"COALESCE(NULLIF(a.name, ''), NULLIF(e.title, ''), NULLIF(t.name, ''), s.label) AS label, " +
+		"matched.has_open, matched.number FROM " +
+		"(SELECT subject_kind, subject_id, MAX(number) AS number, MAX(is_open) AS has_open " +
+		"FROM tanahpedia_contribution_subject_index WHERE " +
+		filters.join(" AND ") +
+		" GROUP BY subject_kind, subject_id) matched " +
+		"JOIN tanahpedia_contribution_subject_index s ON s.number = matched.number " +
+		"AND s.subject_kind = matched.subject_kind AND s.subject_id = matched.subject_id " +
+		"LEFT JOIN tanah_article a ON s.subject_kind = 'article' AND a.id = " +
+		"CAST(CASE WHEN s.subject_kind = 'article' THEN s.subject_id END AS UNSIGNED) " +
+		"LEFT JOIN tanahpedia_entry e ON s.subject_kind = 'entry' AND e.id = s.subject_id " +
+		"LEFT JOIN tanahpedia_entity t ON s.subject_kind = 'entity' AND t.id = s.subject_id";
+	const matchName = selected
+		? ""
+		: " WHERE (LOCATE(LOWER(?), LOWER(candidate.label)) > 0 OR candidate.id = ?)";
+	if (!selected) params.push(q, q);
 	return query<ContributionSubject>(
-		"SELECT subject_kind AS kind, subject_id AS id, MAX(label) AS label FROM tanahpedia_contribution_subject_index WHERE " +
-			filters.join(" AND ") +
-			" GROUP BY subject_kind, subject_id ORDER BY MAX(is_open) DESC, MAX(number) DESC LIMIT 20",
+		"SELECT candidate.kind, candidate.id, LEFT(candidate.label, 255) AS label " +
+			"FROM (" +
+			candidates +
+			") candidate" +
+			matchName +
+			" ORDER BY candidate.has_open DESC, candidate.number DESC, candidate.kind, candidate.id LIMIT 20",
 		params,
 	);
 }

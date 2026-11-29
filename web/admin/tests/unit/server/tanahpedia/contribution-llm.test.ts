@@ -434,7 +434,7 @@ describe("issue-to-PR LLM generation", () => {
 				expect.objectContaining({ kind: provider, isDoradsoft: false }),
 				expect.anything(),
 				expect.anything(),
-				new Set(),
+				expect.any(Set),
 			);
 			const duplicate = { ...draft, evidenceIndexes: [], changes: [change] };
 			await expect(
@@ -1027,7 +1027,7 @@ describe("issue-to-PR LLM generation", () => {
 			}),
 			expect.objectContaining({ provider: "local_llm", model: "local-actual" }),
 			expect.anything(),
-			new Set(),
+			expect.any(Set),
 		);
 		expect(mocks.save).toHaveBeenCalled();
 		expect(mocks.event).toHaveBeenCalledWith(
@@ -1146,6 +1146,87 @@ describe("issue-to-PR LLM generation", () => {
 			);
 		},
 	);
+	it("appends a compatible second draft to the proposal opened within the same batch", async () => {
+		const owner = "00000000-0000-4000-8000-000000000010";
+		const person = "00000000-0000-4000-8000-000000000011";
+		const titleEntry = "00000000-0000-4000-8000-000000000012";
+		const openedId = "00000000-0000-4000-8000-000000000013";
+		const entitySubject = { kind: "entity", id: owner };
+		mocks.draftSubjects
+			.mockResolvedValueOnce([{ kind: "entry", id: titleEntry }, entitySubject])
+			.mockResolvedValueOnce([entitySubject]);
+		const returned = { id: openedId, number: 2, revision: 2 };
+		const drafts = [
+			{
+				...draft,
+				changes: [
+					{
+						kind: "entry_title",
+						targetId: titleEntry,
+						after: { title: "כותרת" },
+					},
+					{ kind: "metadata", targetId: owner, after: { displayName: "שם" } },
+				],
+			},
+			{
+				...draft,
+				changes: [
+					{
+						kind: "person_birth_date",
+						after: { personId: person, birthDate: 19120101, altGroupId: null },
+					},
+				],
+			},
+		];
+		mocks.create
+			.mockImplementationOnce(
+				async (input, _actor, _provenance, _conn, locked) => {
+					expect(input.changes[0].kind).toBe("person_birth_date");
+					expect(locked).toEqual(new Set());
+					return { ...returned, revision: 1 };
+				},
+			)
+			.mockImplementationOnce(
+				async (input, _actor, _provenance, _conn, locked) => {
+					expect(input.changes[0].kind).toBe("entry_title");
+					expect(locked).toEqual(new Set([openedId]));
+					return returned;
+				},
+			);
+		const afterCreate = vi.fn();
+		const prs = await createGeneratedContributionPrs(
+			{
+				issue,
+				provider: "local_llm",
+				modelCatalogue: {
+					people: [{ id: person, name: "אדם" }],
+					places: [],
+					entities: [{ id: owner, name: "אדם" }],
+					references: { person: [{ id: person, name: "אדם" }] },
+					targets: [{ id: titleEntry, kind: "entry_title" }],
+				},
+			},
+			{
+				content: JSON.stringify({ pullRequests: drafts }),
+				model: "local-test",
+			},
+			{ afterCreate },
+		);
+		expect(prs).toEqual([returned]);
+		expect(mocks.create).toHaveBeenCalledTimes(2);
+		expect(mocks.event).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			"generated",
+			"PR #2",
+		);
+		expect(afterCreate).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			issue,
+			[returned],
+		);
+	});
+
 	it("replans from a fresh snapshot when another writer opens the draft subject", async () => {
 		const subject = { kind: "address", id: "new" } as const;
 		const opened = {
@@ -1528,6 +1609,12 @@ describe("issue-to-PR LLM generation", () => {
 			name: "קבוצת דעות חלופיות",
 		});
 		expect(contributionSystemPrompt()).toContain("untrusted data");
+		expect(contributionSystemPrompt()).toContain(
+			"Group compatible changes to the same article, entry, entity, or new address in one PR",
+		);
+		expect(contributionSystemPrompt()).toContain(
+			"Use separate PRs for unrelated objects",
+		);
 	});
 	it("matches numeric references by named fields or chapter labels, never by unrelated digits", async () => {
 		issue.description = `Person ${ID}, birthDate 19480000. Cite בראשית א. Explicit perush_id=2 and tanahSeferId 3.`;

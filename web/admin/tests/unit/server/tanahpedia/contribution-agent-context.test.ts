@@ -278,14 +278,14 @@ function relatedFixture(count: number) {
 	const one = mocks.one.getMockImplementation();
 	mocks.one.mockImplementation(async (...args) =>
 		args[1] ===
-		"SELECT COUNT(*) AS total FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=?"
+		"SELECT COUNT(*) AS total FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?)))"
 			? { total: rows.length }
 			: one?.(...args),
 	);
 	mocks.query.mockImplementation(async (_conn, sql) => {
 		if (
 			!sql.startsWith(
-				"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id",
+				"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id",
 			)
 		)
 			throw new Error(`Unexpected SQL: ${sql}`);
@@ -1161,8 +1161,8 @@ describe("complete contribution agent context", () => {
 		});
 		expect(mocks.query).toHaveBeenLastCalledWith(
 			conn,
-			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id LIMIT 25 OFFSET 100",
-			[id],
+			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id LIMIT 25 OFFSET 100",
+			[id, id],
 		);
 		const last = await readContributionAgentTool(conn, item, "related", {
 			cursor: 125,
@@ -1665,8 +1665,8 @@ describe("complete contribution agent context", () => {
 		]);
 		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
 			conn,
-			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id",
-			[issueId],
+			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id",
+			[issueId, issueId],
 		);
 	});
 

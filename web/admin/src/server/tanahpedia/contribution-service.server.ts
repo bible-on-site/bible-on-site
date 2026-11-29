@@ -26,6 +26,7 @@ import {
 	type ContributionGeneration,
 	type Contributor,
 	contributionHasEffect,
+	contributionIssueLinks,
 	contributionSnapshot,
 	type Evidence,
 	type ReviewedChange,
@@ -74,6 +75,7 @@ import {
 	readContributionSourceFact,
 } from "./contribution-specials.server";
 import {
+	indexContributionIssueLink,
 	insertContribution,
 	readContribution,
 	saveContribution,
@@ -252,6 +254,7 @@ export async function applyContributionAgentRevision(
 	item.apiVersion = CONTRIBUTION_API_VERSION;
 	if (changes.length !== 0) delete item.apiMigration;
 	delete item.domainConflict;
+	delete item.subjectConflict;
 	item.revision++;
 	addEvent(
 		item,
@@ -629,6 +632,25 @@ export async function appendOpenContributionWork(
 	);
 }
 
+async function recordAdditionalIssue(
+	conn: PoolConnection,
+	proposal: Contribution,
+	issueId: string | null,
+	closeOnMerge: boolean,
+): Promise<Contribution> {
+	if (!issueId || issueId === proposal.issueId?.toLowerCase()) return proposal;
+	const links = proposal.issueLinks ?? [];
+	const previous = links.find((link) => link.issueId === issueId);
+	if (previous && (previous.closeOnMerge || !closeOnMerge)) return proposal;
+
+	proposal.issueLinks = [
+		...links.filter((link) => link.issueId !== issueId),
+		{ issueId, closeOnMerge },
+	];
+	if (!previous) await indexContributionIssueLink(conn, proposal.id, issueId);
+	return saveContribution(conn, proposal);
+}
+
 export async function createContribution(
 	raw: unknown,
 	actor: Contributor,
@@ -721,7 +743,12 @@ export async function createContribution(
 						prelockedPrIds,
 					);
 					if (joined.status === "appended" || joined.status === "unchanged")
-						return joined.contribution;
+						return recordAdditionalIssue(
+							conn,
+							joined.contribution,
+							issueId,
+							item.closeIssue,
+						);
 					if (joined.status === "conflict") throw new Error(joined.reason);
 				}
 			}
@@ -832,6 +859,7 @@ export async function editContribution(
 		if (item.reviewDraft) delete item.deferredContentMerge;
 		delete item.reviewDraft;
 		delete item.domainConflict;
+		delete item.subjectConflict;
 		item.revisionAuthor = actor;
 		item.apiVersion = CONTRIBUTION_API_VERSION;
 		if (changes.length !== 0) delete item.apiMigration;
@@ -874,6 +902,7 @@ export async function recoverContributionSequence(
 		delete item.articleLinkMerge;
 		item.changes = await prepareChanges(conn, changes);
 		delete item.domainConflict;
+		delete item.subjectConflict;
 		try {
 			item.evidence = await refreshArticleLinkEvidence(conn, item);
 		} catch (error) {
@@ -1125,11 +1154,15 @@ export async function mergeContribution(
 		await ensureArticleSearchQueue();
 	}
 	let merged = await withContributions(async (conn) => {
-		// Agent completions lock the issue before its related PRs. Keep that
-		// order when merging may close the issue, including leave-open merges.
-		const issue = prepared.issueId
-			? await readContribution(conn, prepared.issueId, true)
-			: null;
+		// Lock every linked issue before the PR, in a consistent order.
+		const issues = [];
+		const links = contributionIssueLinks(prepared).sort((a, b) =>
+			a.issueId.localeCompare(b.issueId),
+		);
+		for (const link of links) {
+			const issue = await readContribution(conn, link.issueId, true);
+			issues.push({ issue, closeOnMerge: link.closeOnMerge });
+		}
 		const item = await readContribution(conn, id, true);
 		// Preparation may migrate the API or reconcile deferred comparisons.
 		// Any later authored edit/review still requires the caller to reload.
@@ -1147,13 +1180,12 @@ export async function mergeContribution(
 			`${item.changes.filter(contributionHasEffect).length} שינויים הוחלו`,
 		);
 		await saveContribution(conn, item);
-		if (issue && item.closeIssue) {
-			if (issue.state === "open") {
-				issue.state = "closed";
-				cancelGeneration(issue, "The linked PR was merged");
-				addEvent(issue, actor, "closed", `מוזג ב-PR #${item.number}`);
-				await saveContribution(conn, issue);
-			}
+		for (const { issue, closeOnMerge } of issues) {
+			if (!closeOnMerge || issue.state !== "open") continue;
+			issue.state = "closed";
+			cancelGeneration(issue, "The linked PR was merged");
+			addEvent(issue, actor, "closed", `מוזג ב-PR #${item.number}`);
+			await saveContribution(conn, issue);
 		}
 		return item;
 	});

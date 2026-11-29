@@ -5,6 +5,7 @@ import type { Contribution } from "~/lib/tanahpedia/contributions";
 import {
 	indexContributionSubjects,
 	prepareContributionSubjectIndex,
+	searchContributionSubjects,
 } from "~/server/tanahpedia/contribution-subjects-store.server";
 
 const db = vi.hoisted(() => ({
@@ -153,5 +154,42 @@ describe("contribution subject claims", () => {
 		]);
 		expect(decode).not.toHaveBeenCalled();
 		expect(db.txExecute).not.toHaveBeenCalled();
+	});
+});
+
+describe("contribution subject search", () => {
+	it("leaves one-letter searches out of the database", async () => {
+		expect(await searchContributionSubjects({ q: "מ" })).toEqual([]);
+		expect(db.query).not.toHaveBeenCalled();
+	});
+
+	it.each(["entity", undefined] as const)(
+		"searches the current displayed label, with optional kind %s",
+		async (kind) => {
+			const result = [{ kind: "entity", id: entityId, label: "שם עדכני" }];
+			db.query.mockResolvedValue(result);
+
+			expect(await searchContributionSubjects({ q: "שם", kind })).toEqual(
+				result,
+			);
+			expect(db.query).toHaveBeenCalledExactlyOnceWith(
+				expect.stringContaining("LOCATE(LOWER(?), LOWER(candidate.label))"),
+				kind ? [kind, "שם", "שם"] : ["שם", "שם"],
+			);
+		},
+	);
+
+	it("restores a selected object by its exact key even without a search term", async () => {
+		const selected = { kind: "entry", id: entityId } as const;
+		const newest = { ...selected, label: "כותרת עדכנית" };
+		db.query.mockResolvedValue([newest]);
+
+		expect(await searchContributionSubjects({ selected, q: "" })).toEqual([
+			newest,
+		]);
+		expect(db.query).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining("subject_kind = ? AND subject_id = ?"),
+			[selected.kind, selected.id],
+		);
 	});
 });

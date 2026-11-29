@@ -7,11 +7,21 @@ import {
 	oneContributionSubjectGroup,
 } from "~/server/tanahpedia/contribution-subjects.server";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), fact: vi.fn() }));
-vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
-vi.mock("~/server/tanahpedia/contribution-specials.server", () => ({
-	readContributionSourceFact: mocks.fact,
+const mocks = vi.hoisted(() => ({
+	query: vi.fn(),
+	one: vi.fn(),
+	fact: vi.fn(),
 }));
+vi.mock("~/server/db", () => ({ txQuery: mocks.query, txQueryOne: mocks.one }));
+vi.mock(
+	"~/server/tanahpedia/contribution-specials.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-specials.server")
+		>()),
+		readContributionSourceFact: mocks.fact,
+	}),
+);
 beforeEach(() => vi.resetAllMocks());
 
 const conn = {} as PoolConnection;
@@ -90,6 +100,48 @@ describe("canonical contribution subject projection", () => {
 		);
 	});
 
+	it("resolves a deletion's person owner before taking any SQL locks", async () => {
+		mocks.one.mockResolvedValue({ personId: person });
+		mocks.query.mockResolvedValue([
+			{ id: person, subjectId: entity, label: "משה" },
+		]);
+		const subjects = await loadDraftContributionSubjects(conn, [
+			{ kind: "person_birth_date", targetId: fact, after: null },
+		]);
+		expect(subjects).toEqual([{ kind: "entity", id: entity, label: "משה" }]);
+		expect(mocks.one).toHaveBeenCalledExactlyOnceWith(
+			conn,
+			expect.stringContaining("FROM tanahpedia_person_birth_date"),
+			[fact],
+		);
+		expect(mocks.one.mock.calls[0][1]).not.toContain("FOR UPDATE");
+	});
+
+	it("resolves the existing owner of a source deletion using snapshot reads", async () => {
+		mocks.one.mockResolvedValueOnce(null).mockResolvedValueOnce({
+			targetTable: "tanahpedia_person_name",
+			targetId: fact,
+			sourceText: "מקור",
+		});
+		mocks.fact.mockResolvedValue({ personId: person });
+		mocks.query.mockResolvedValue([
+			{ id: person, subjectId: entity, label: "משה" },
+		]);
+		const subjects = await loadDraftContributionSubjects(conn, [
+			{ kind: "source_reference", targetId: role, after: null },
+		]);
+		expect(subjects).toEqual([{ kind: "entity", id: entity, label: "משה" }]);
+		expect(mocks.fact).toHaveBeenCalledExactlyOnceWith(
+			conn,
+			"person_name",
+			fact,
+			false,
+		);
+		expect(mocks.one).toHaveBeenCalledTimes(2);
+		for (const [, sql] of mocks.one.mock.calls)
+			expect(sql).not.toContain("FOR UPDATE");
+	});
+
 	it.each([
 		[
 			"entry_entity",
@@ -115,7 +167,7 @@ describe("canonical contribution subject projection", () => {
 				changes: [change("source_reference", { targetKind, targetId: fact })],
 			});
 			expect(result).toEqual([{ kind, id, label }]);
-			expect(mocks.fact).toHaveBeenCalledWith(conn, targetKind, fact);
+			expect(mocks.fact).toHaveBeenCalledWith(conn, targetKind, fact, true);
 		},
 	);
 
@@ -196,7 +248,7 @@ describe("canonical contribution subject projection", () => {
 				},
 			],
 		});
-		expect(mocks.fact).toHaveBeenCalledWith(conn, "person_name", fact);
+		expect(mocks.fact).toHaveBeenCalledWith(conn, "person_name", fact, true);
 		expect(mocks.query).toHaveBeenCalledTimes(1);
 		expect(result).toEqual([
 			{ kind: "entity", id: entity, label: "משה" },

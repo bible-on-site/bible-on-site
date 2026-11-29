@@ -310,14 +310,19 @@ describe("issues and PR administration", () => {
 		});
 		mocks.list.mockImplementation(async ({ data }) => {
 			const all = [issue, pr, ...extraRows];
-			const parentId = all.find((row) => row.id === data.relatedTo)?.issueId;
+			const parent = all.find((row) => row.id === data.relatedTo);
+			const issueIds = [
+				parent?.issueId,
+				...(parent?.issueLinks ?? []).map((link) => link.issueId),
+			];
 			const base = all.filter(
 				(row) =>
 					(!data.kind || row.kind === data.kind) &&
 					(!data.relatedTo ||
 						row.id === data.relatedTo ||
 						row.issueId === data.relatedTo ||
-						row.id === parentId) &&
+						row.issueLinks?.some((link) => link.issueId === data.relatedTo) ||
+						issueIds.includes(row.id)) &&
 					(!data.assignee || row.assignee.kind === data.assignee) &&
 					(!data.subject ||
 						row.changes.some(
@@ -375,6 +380,26 @@ describe("issues and PR administration", () => {
 	});
 	afterEach(() => {
 		client?.clear();
+	});
+	it("lists every issue linked to a reused proposal", async () => {
+		const additional = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה מקושרת נוספת",
+		});
+		extraRows.push(additional);
+		pr.issueLinks = [{ issueId: additional.id, closeOnMerge: false }];
+		mocks.search = { id: pr.id };
+		show("pr");
+		const link = await screen.findByRole("link", {
+			name: /פנייה מקושרת נוספת/,
+		});
+		const url = new URL(
+			link.getAttribute("href") ?? "",
+			"https://fixture.invalid",
+		);
+		expect(url.searchParams.get("id")).toBe(additional.id);
+		expect(url.searchParams.get("tab")).toBe("issues");
 	});
 	it("labels deterministic authors honestly and explains resumable article merges", async () => {
 		mocks.search = { id: PRID };

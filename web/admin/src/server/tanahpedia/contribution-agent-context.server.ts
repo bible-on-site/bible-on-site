@@ -29,6 +29,7 @@ import {
 	type ChangeState,
 	type Contribution,
 	type ContributionRevisionSnapshot,
+	contributionIssueLinks,
 	type ReviewedChange,
 	reviewStatus,
 	validateIssueScope,
@@ -743,11 +744,28 @@ async function linkedIssue(
 	conn: PoolConnection,
 	item: Contribution,
 ): Promise<Contribution | null> {
-	return item.kind === "issue"
-		? item
-		: item.issueId
-			? readContribution(conn, item.issueId)
-			: null;
+	if (item.kind === "issue") return item;
+	const [first] = contributionIssueLinks(item);
+	return first ? readContribution(conn, first.issueId) : null;
+}
+
+function contributionContextIssueIds(item: Contribution): string[] {
+	if (item.kind === "issue") return [item.id.toLowerCase()];
+	return contributionIssueLinks(item).map(({ issueId }) =>
+		issueId.toLowerCase(),
+	);
+}
+
+function belongsToContributionIssues(
+	proposal: Contribution,
+	issueIds: string[],
+) {
+	return (
+		proposal.kind === "pr" &&
+		contributionIssueLinks(proposal).some(({ issueId }) =>
+			issueIds.includes(issueId.toLowerCase()),
+		)
+	);
 }
 
 async function readRelatedProposal(
@@ -755,13 +773,10 @@ async function readRelatedProposal(
 	current: Contribution,
 	id: string,
 ): Promise<Contribution> {
-	const owner = current.kind === "issue" ? current.id : current.issueId;
-	if (!owner) throw new Error("Proposal is not linked to this issue");
+	const issueIds = contributionContextIssueIds(current);
+	if (!issueIds.length) throw new Error("Proposal is not linked to this issue");
 	const proposal = await readContribution(conn, id);
-	if (
-		proposal.kind !== "pr" ||
-		proposal.issueId?.toLowerCase() !== owner.toLowerCase()
-	)
+	if (!belongsToContributionIssues(proposal, issueIds))
 		throw new Error("Proposal is not linked to this issue");
 	return proposal;
 }
@@ -792,29 +807,35 @@ async function relatedContributions(
 	item: Contribution,
 	window?: { cursor: number; limit: number },
 ) {
-	const owner = item.kind === "issue" ? item.id : item.issueId;
-	if (!owner) return { items: [], total: 0, nextCursor: null };
-	const where = "FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=?";
+	const issueIds = contributionContextIssueIds(item);
+	if (!issueIds.length) return { items: [], total: 0, nextCursor: null };
+	const placeholders = issueIds.map(() => "?").join(",");
+	const where =
+		"FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (" +
+		placeholders +
+		") OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (" +
+		placeholders +
+		")))";
+	const params = [...issueIds, ...issueIds];
 	const count = window
 		? await txQueryOne<{ total: number }>(
 				conn,
 				`SELECT COUNT(*) AS total ${where}`,
-				[owner],
+				params,
 			)
 		: null;
 	const rows = await txQuery<{ id: string }>(
 		conn,
 		`SELECT id ${where} ORDER BY number,id${window ? ` LIMIT ${window.limit} OFFSET ${window.cursor}` : ""}`,
-		[owner],
+		params,
 	);
 	const related = [];
 	for (const row of rows) {
 		const proposal = await readContribution(conn, row.id);
-		if (
-			proposal.kind !== "pr" ||
-			proposal.issueId?.toLowerCase() !== owner.toLowerCase()
-		)
-			throw new Error("Related proposal no longer belongs to this issue");
+		if (!belongsToContributionIssues(proposal, issueIds))
+			throw new Error(
+				"Related proposal no longer belongs to an issue in this context",
+			);
 		related.push(proposal);
 	}
 	const total = Number(count?.total ?? rows.length);
@@ -1303,6 +1324,7 @@ function summary(item: Contribution) {
 		closeIssue: item.closeIssue,
 		revision: item.revision,
 		issueId: item.issueId,
+		...(item.issueLinks ? { issueLinks: item.issueLinks } : {}),
 		eventCount: item.events.length,
 		eventHash: hash(semanticItem(item).events),
 		historyCount: item.revisionHistory?.length ?? 0,

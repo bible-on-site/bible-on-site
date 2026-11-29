@@ -2792,6 +2792,29 @@ describe("canonical open contribution queue on MySQL", () => {
 		expect(await searchContributionSubjects({ q: "%_" })).toEqual([]);
 		expect(await searchContributionSubjects({ q: "מ" })).toEqual([]);
 
+		const renamed = "כותרת עדכנית של יעד החיפוש";
+		await conn.execute("UPDATE tanah_article SET name=? WHERE id=?", [
+			renamed,
+			articleId,
+		]);
+		try {
+			expect(await searchContributionSubjects({ q: renamed })).toEqual([
+				{ ...subject, label: renamed },
+			]);
+			expect(
+				await searchContributionSubjects({ q: "", selected: subject }),
+			).toEqual([{ ...subject, label: renamed }]);
+			expect(
+				await searchContributionSubjects({ q: articleTitle, kind: "article" }),
+			).toEqual([{ kind: "article", id: otherArticleId, label: articleTitle }]);
+		} finally {
+			await conn.execute("UPDATE tanah_article SET name=? WHERE id=?", [
+				articleTitle,
+				articleId,
+			]);
+		}
+
+
 		const approved = await service.updateContribution(
 			{ id: winner.id, version: winner.version, action: "approve" },
 			owner,
@@ -2889,6 +2912,39 @@ describe("canonical open contribution queue on MySQL", () => {
 		expect(previous.items.map(({ id }) => id)).toEqual([winner.id]);
 		expect((await fresh(unrelated)).state).toBe("open");
 	});
+
+	it("uses only the newest historical label when an indexed address has no canonical name", async () => {
+		const { searchContributionSubjects } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const subject = {
+			kind: "address",
+			id: "address-" + randomUUID(),
+		} as const;
+		const input = {
+			kind: "alias_mapping",
+			after: { name: subject.id, targets: [{ entryId: otherEntry, label: "" }] },
+		};
+		const older = await createIndexedLegacyPr([input], owner);
+		const newer = await createIndexedLegacyPr([input], owner);
+		const oldLabel = "Zulu Historical Subject";
+		const newLabel = "Alpha Latest Subject";
+		for (const [proposal, label] of [[older, oldLabel], [newer, newLabel]] as const) {
+			await conn.execute(
+				"UPDATE tanahpedia_contribution_subject_index SET label=? WHERE number=? AND subject_kind=? AND subject_id=?",
+				[label, proposal.number, subject.kind, subject.id],
+			);
+		}
+		expect(await searchContributionSubjects({ q: oldLabel })).toEqual([]);
+		expect(await searchContributionSubjects({ q: newLabel })).toEqual([
+			{ ...subject, label: newLabel },
+		]);
+		expect(await searchContributionSubjects({ q: "", selected: subject })).toEqual([
+			{ ...subject, label: newLabel },
+		]);
+	});
+
+
 
 	it("rejects unrelated subject claims when creating or editing a proposal atomically", async () => {
 		const { openSubjectContributions } = await import(
@@ -4219,6 +4275,87 @@ describe("reviewed transactional PR merging", () => {
 			),
 		).rejects.toThrow("open PR");
 	});
+	it("keeps every source issue when different drafts reuse a proposal", async () => {
+		const issue = (title: string) =>
+			service.createContribution(
+				{ kind: "issue", title, description: "תיאור", evidence },
+				alice,
+			);
+		const original = await issue("פנייה ראשונה");
+		const second = await issue("פנייה נוספת");
+		const openAfterMerge = await issue("פנייה שנשארת פתוחה");
+		const change = metadata("שם משותף");
+		let pr = await createPr([change], bot, original.id);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		const appendFrom = (issueId: string, closeIssue: boolean) =>
+			service.createContribution(
+				{
+					kind: "pr",
+					title: "אותה הצעה",
+					description: "טיפול בפנייה נוספת",
+					evidence,
+					changes: [change],
+					issueId,
+					closeIssue,
+				},
+				bot,
+			);
+		expect(await appendFrom(original.id, false)).toMatchObject({
+			id: pr.id,
+			version: pr.version,
+		});
+		const linked = await appendFrom(second.id, false);
+		expect(linked).toMatchObject({
+			id: pr.id,
+			revision: pr.revision,
+			issueId: original.id,
+			issueLinks: [{ issueId: second.id, closeOnMerge: false }],
+		});
+		expect(await appendFrom(second.id, false)).toMatchObject({
+			id: pr.id,
+			version: linked.version,
+		});
+		expect(await appendFrom(second.id, true)).toMatchObject({
+			id: pr.id,
+			issueLinks: [{ issueId: second.id, closeOnMerge: true }],
+		});
+		const latest = await appendFrom(openAfterMerge.id, false);
+		expect(latest.issueLinks).toEqual([
+			{ issueId: second.id, closeOnMerge: true },
+			{ issueId: openAfterMerge.id, closeOnMerge: false },
+		]);
+		for (const origin of [original, second, openAfterMerge]) {
+			const page = await store.listContributions({
+				kind: "pr",
+				relatedTo: origin.id,
+			});
+			expect(page.items.map(({ id }) => id)).toEqual([pr.id]);
+		}
+		const linkedIssues = await store.listContributions({
+			kind: "issue",
+			relatedTo: pr.id,
+		});
+		expect(linkedIssues.items.map(({ id }) => id)).toEqual([
+			openAfterMerge.id, second.id, original.id,
+		]);
+		const { readContributionAgentTool } = await import(
+			"~/server/tanahpedia/contribution-agent-context.server"
+		);
+		const agentView = await store.withContributions((tx) =>
+			readContributionAgentTool(tx, second, "related", { section: "items" }),
+		);
+		expect(agentView.data).toMatchObject({ total: 1, items: [{ id: pr.id }] });
+
+		await expect(
+			service.mergeContribution({ id: pr.id, version: latest.version }, alice),
+		).resolves.toMatchObject({ state: "merged", revision: pr.revision });
+		expect((await fresh(original)).state).toBe("closed");
+		expect((await fresh(second)).state).toBe("closed");
+		expect((await fresh(openAfterMerge)).state).toBe("open");
+	});
 	it("invalidates approval when the PR content changes", async () => {
 		let pr = await createPr([metadata("שם מוצע")]);
 		pr = await service.updateContribution(
@@ -5480,6 +5617,77 @@ describe("all category contribution operations against canonical MySQL", () => {
 		});
 		expect((await fresh(proposal)).state).toBe("merged");
 	});
+	it("isolates an alias rebase collision and refreshes the remaining proposal in the same pass", async () => {
+		const { openSubjectContributions } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const entry = (uniqueName: string, title: string) =>
+			createPr(
+				[{
+					kind: "entry",
+					after: { title, uniqueName, displayName: title, entityType: "PERSON" },
+				}],
+				owner,
+			);
+		const canonical = await entry("canonical-" + randomUUID(), "ערך קיים");
+		const other = await entry("canonical-" + randomUUID(), "ערך נוסף");
+		for (const created of [canonical, other])
+			await service.mergeContribution({ id: created.id, version: created.version }, owner);
+		const entryId = canonical.changes[0].targetId;
+		const otherEntryId = other.changes[0].targetId;
+		const blocker = await createPr(
+			[{ kind: "entry_title", targetId: entryId, after: { title: "כותרת אחרת" } }],
+			owner,
+		);
+		const alias = "collision-" + randomUUID();
+		const otherAlias = "free-" + randomUUID();
+		const blocked = await entry(alias, "ערך מתנגש");
+		const refreshed = await entry(otherAlias, "ערך ללא התנגשות");
+		const merged = await mergeLegacyChanges([
+			{ kind: "alias_mapping", after: { name: alias, targets: [{ entryId, label: "" }] } },
+			{ kind: "alias_mapping", after: { name: otherAlias, targets: [{ entryId: otherEntryId, label: "" }] } },
+		]);
+
+		const slot = { kind: "entry", id: entryId } as const;
+		const retained = await fresh(blocked);
+		expect(retained).toMatchObject({
+			revision: blocked.revision + 1,
+			version: blocked.version + 1,
+			changes: blocked.changes,
+			subjectConflict: { subject: slot, contributionNumber: blocker.number },
+		});
+		expect(retained.domainConflict).toContain("#" + blocker.number);
+		expect(retained.events.filter((event) => event.kind === "rebased")).toHaveLength(1);
+		expect((await fresh(merged)).rebasePending).toBeUndefined();
+		const openIds = async (subject: Parameters<typeof openSubjectContributions>[1]) =>
+			store.withContributions(async (tx) =>
+				(await openSubjectContributions(tx, subject)).map((proposal) => proposal.id),
+			);
+		expect(await openIds(slot)).toEqual([blocker.id]);
+		expect(await openIds({ kind: "address", id: alias })).toEqual([blocked.id]);
+		const unblocked = await fresh(refreshed);
+		expect(unblocked.domainConflict).toBeUndefined();
+		expect(unblocked.changes[0]).toMatchObject({
+			kind: "entry_title",
+			targetId: otherEntryId,
+			before: { title: "ערך נוסף" },
+		});
+
+		await service.mergeContribution({ id: blocker.id, version: blocker.version }, owner);
+		const recovered = await fresh(blocked);
+		expect(recovered.domainConflict).toBeUndefined();
+		expect(recovered.subjectConflict).toBeUndefined();
+		expect(recovered.changes[0]).toMatchObject({
+			kind: "entry_title",
+			targetId: entryId,
+			before: { title: "כותרת אחרת" },
+		});
+		expect(await openIds(slot)).toEqual([blocked.id]);
+		expect(await openIds({ kind: "address", id: alias })).toEqual([]);
+	});
+
+
+
 	it("rolls back a sequence creating an alias and a new entry at the same address", async () => {
 		const name = `Same-PR-address-${randomUUID()}`;
 		const proposal = await service.createContribution(

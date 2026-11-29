@@ -14,7 +14,7 @@ import {
 } from "./family-api-spec";
 
 /** Bump when instructions or tool semantics change, independently of API data migrations. */
-export const CONTRIBUTION_AGENT_BUNDLE_VERSION = "tanahpedia-agents-v18";
+export const CONTRIBUTION_AGENT_BUNDLE_VERSION = "tanahpedia-agents-v19";
 const object = (properties: Record<string, unknown>, required: string[]) => ({
 	type: "object",
 	additionalProperties: false,
@@ -56,7 +56,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 			"Supported special operations: parent_child, union, place, metadata, entry (empty body metadata only), alias_mapping (complete destination set), source_reference (existing evidence only). Additional operations and fields follow in operationGuide.",
 			"For place discovery and place_profile word links, classify each matched span in the full verse and read nearby verses when needed. A spelling match is only a candidate. Include a span only when it refers to the same named geographic place, such as a land, city, region, or physical feature. Exclude uses that refer to a people (עם), tribe, inhabitants, a government or polity acting as a group, or an individual. A name can change meaning within one verse. A phrase about people can also contain an exact span naming a place. In שמות יב מא, מצרים in מארץ מצרים names the land. In שמות יד ל, מצרים in את מצרים מת refers to the Egyptians. Skip unresolved uses and explain them in the PR. Propose a new place entry only when the evidence supports at least one geographic use.",
 			"Person place facts (person_birth_place, person_death_place, person_activity_place) accept either an existing placeId reference or a nonblank placeText alternative, never both: prefer a verified existing place entity from the catalogue, and when no suitable place entity exists propose the source text verbatim in placeText without inventing a new entity. Several person_activity_place rows may exist for one person.",
-			'Issue result: {"outcome":"implemented","summary":"...","responses":[{"commentId":"...","status":"addressed|needs_input","body":"..."}],"pullRequests":[{"title":"...","description":"...","evidenceIndexes":[0],"changes":[{"kind":"...","targetId":"existing ID only","after":{}}]}]}. Split independent changes into 1-5 proposals.',
+			'Issue result: {"outcome":"implemented","summary":"...","responses":[{"commentId":"...","status":"addressed|needs_input","body":"..."}],"pullRequests":[{"title":"...","description":"...","evidenceIndexes":[0],"changes":[{"kind":"...","targetId":"existing ID only","after":{}}]}]}. Create 1-5 proposals, with one changed object per PR. Group compatible changes to the same article, entry, entity, or new address even if their change types differ. Split unrelated objects even if they use the same operation. Linked entries, citations, and other reference destinations do not count as objects being changed.',
 			'PR result: {"outcome":"revised","summary":"...","responses":[...],"draft":{"title":"optional replacement","description":"optional replacement","evidenceIndexes":[0],"changes":[...]}}. Omitted draft fields preserve current values. The changes array replaces the entire proposal sequence, so retain unrequested operations.',
 			'For clarification or unchanged, return {"outcome":"clarification|unchanged","summary":"...","responses":[...]} without draft or pullRequests. A PR cannot use implemented. An already-empty migrated PR may omit changes or preserve changes:[]; new proposals and nonempty PRs require 1-40 operations.',
 		].join("\n"),

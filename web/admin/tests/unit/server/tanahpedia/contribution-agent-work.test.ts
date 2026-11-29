@@ -1445,7 +1445,7 @@ describe("assignment-driven leased contribution work", () => {
 	it("uses current API article read receipts to resolve the same PR with known nested identities", async () => {
 		const input = await claim();
 		expect(input.apiVersion).toBe(CONTRIBUTION_API_VERSION);
-		expect(agent().installedVersion).toBe("tanahpedia-agents-v18");
+		expect(agent().installedVersion).toBe("tanahpedia-agents-v19");
 		mocks.tool.mockResolvedValue({
 			data: {
 				kind: "target:article_links",

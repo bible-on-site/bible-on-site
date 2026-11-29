@@ -55,9 +55,10 @@ describe("durable contribution storage", () => {
 			store.ensureContributionSchema(),
 			store.ensureContributionSchema(),
 		]);
-		expect(mocks.execute).toHaveBeenCalledTimes(7);
+		expect(mocks.execute).toHaveBeenCalledTimes(8);
 		expect(mocks.execute.mock.calls.map(([sql]) => sql)).toEqual([
 			store.CONTRIBUTION_SCHEMA,
+			store.CONTRIBUTION_ISSUE_LINK_SCHEMA,
 			store.CONTRIBUTION_AGENT_SCHEMA,
 			store.CONTRIBUTION_AGENT_BUNDLE_SCHEMA,
 			store.ARTICLE_LINK_IMPORT_SCHEMA,
@@ -77,7 +78,7 @@ describe("durable contribution storage", () => {
 			"unavailable",
 		);
 		await store.ensureContributionSchema();
-		expect(mocks.execute).toHaveBeenCalledTimes(8);
+		expect(mocks.execute).toHaveBeenCalledTimes(9);
 	});
 	it("holds production queue operations until the cutover finishes", async () => {
 		mocks.productionRuntime.mockReturnValue(true);
@@ -117,7 +118,7 @@ describe("durable contribution storage", () => {
 		await expect(store.activateContributionQueue()).rejects.toThrow(
 			"reconciliation failed",
 		);
-		expect(mocks.execute).toHaveBeenCalledTimes(7);
+		expect(mocks.execute).toHaveBeenCalledTimes(8);
 		await expect(store.ensureContributionSchema()).rejects.toBeInstanceOf(
 			store.ContributionQueueActivationPending,
 		);
@@ -175,6 +176,15 @@ describe("durable contribution storage", () => {
 			store.saveContribution(mocks.conn as never, { ...item }),
 		).rejects.toThrow("Reload");
 	});
+	it("indexes issue links with a bound, repeatable relationship write", async () => {
+		await store.indexContributionIssueLink(mocks.conn as never, "pr", "issue");
+		expect(mocks.txExecute).toHaveBeenCalledExactlyOnceWith(
+			mocks.conn,
+			expect.stringContaining("ON DUPLICATE KEY UPDATE pr_id = pr_id"),
+			["pr", "issue"],
+		);
+	});
+
 	it("lists newest discussions after schema initialization", async () => {
 		mocks.query
 			.mockResolvedValueOnce([])

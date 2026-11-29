@@ -33,6 +33,7 @@ import {
 	type ContributionListRequest,
 	type ContributionRevisionSnapshot,
 	type Contributor,
+	contributionIssueLinks,
 	reviewedContributionChanges,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
@@ -748,8 +749,13 @@ function Detail({
 		Boolean(
 			item.generation && ["queued", "running"].includes(item.generation.status),
 		);
-	const linked = all.filter((other) => other.issueId === item.id);
-	const linkedIssue = all.find((other) => other.id === item.issueId);
+	const linked = all.filter((other) =>
+		contributionIssueLinks(other).some(({ issueId }) => issueId === item.id),
+	);
+	const issueIds = new Set(
+		contributionIssueLinks(item).map(({ issueId }) => issueId),
+	);
+	const linkedIssues = all.filter((other) => issueIds.has(other.id));
 	const commentResponses = latestAgentResponses(item.events);
 	const submitReview = async (action: "approve" | "request_changes") => {
 		if (await act(action, { body: reviewNote })) setReviewNote("");
@@ -1234,16 +1240,20 @@ function Detail({
 							</Link>
 						</section>
 					)}
-					{linkedIssue && (
+					{linkedIssues.length > 0 && (
 						<section>
 							<h3>דיונים מקושרים</h3>
-							<Link
-								className="contribution-link"
-								to="/"
-								search={{ id: linkedIssue.id, tab: "issues" }}
-							>
-								#{linkedIssue.number} {linkedIssue.title}
-							</Link>
+							{linkedIssues.map((issue) => (
+								<p key={issue.id}>
+									<Link
+										className="contribution-link"
+										to="/"
+										search={{ id: issue.id, tab: "issues" }}
+									>
+										#{issue.number} {issue.title}
+									</Link>
+								</p>
+							))}
 						</section>
 					)}
 					{item.state !== "merged" && (

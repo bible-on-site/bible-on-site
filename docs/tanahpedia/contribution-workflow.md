@@ -184,6 +184,10 @@ the new revision. A repeated change can return unchanged. Conflicts identify
 the open PR and leave it intact. Registered and legacy agents use this path
 when they generate another proposal for the same object. Work that needs an
 incompatible merge executor can wait until the open PR is closed or merged.
+A reused PR appears under each contributing issue. Each issue keeps its own
+close-on-merge choice. Linking an issue to work already in the PR retains the
+current review. If a domain rebase moves a proposal onto an occupied object,
+the proposal records a repairable conflict while other PR comparisons refresh.
 
 The first production release briefly holds the contribution workspace and
 agent jobs while the previous admin task drains. Verify the running admin
@@ -562,6 +566,12 @@ removal/clear and other link metadata keep their normal validation, and human
 manual proposals remain independent. Retained discovery advances to linking-v3
 and retained issue generation to tanahpedia-issues-v4; historical proposals and
 heuristic-v1 checkpoints are preserved.
+
+Agent bundle v19 and the retained issue prompt tanahpedia-issues-v5 group
+compatible operations by the object they change. A proposed article link changes
+the article, for example, and the entry it links to remains a reference. Separate
+drafts for the same object can join one proposal during a single generation batch
+when all selected changes are compatible.
 
 For clear human requests to append/replace an exact quotation in a named title or
 description, v10 derives an exact field constraint from pending human comments.

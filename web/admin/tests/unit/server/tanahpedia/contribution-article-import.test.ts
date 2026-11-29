@@ -121,6 +121,7 @@ it("groups persisted identities by article and preserves every original audit in
 	mocks.txQuery.mockResolvedValue([first, second]);
 	const ids = await promoteLegacyArticleLinkProposals({} as never, 123);
 	expect(ids).toHaveLength(1);
+	expect(mocks.insert.mock.calls[0][2]).toEqual({});
 	const item = mocks.insert.mock.calls[0][1] as Contribution;
 	expect(item.legacyArticleLinks).toEqual({
 		articleId: 123,
@@ -288,19 +289,6 @@ it("retries identity import without creating another PR after the persisted mapp
 	expect(mocks.insert).toHaveBeenCalledTimes(1);
 	expect(mocks.one.mock.calls[0][1]).toContain("FOR UPDATE");
 });
-it("batches large histories without dropping identities", async () => {
-	mocks.txQuery.mockResolvedValue(
-		Array.from({ length: 41 }, (_, i) => row(`id-${i}`)),
-	);
-	expect(
-		await promoteLegacyArticleLinkProposals({} as never, 123),
-	).toHaveLength(2);
-	expect(
-		mocks.insert.mock.calls.map(
-			([, item]) => item.legacyArticleLinks.proposalIds.length,
-		),
-	).toEqual([40, 1]);
-});
 it("propagates storage and audit-marker failure to roll back the caller transaction", async () => {
 	const unavailable = Object.assign(new Error("DB unavailable"), {
 		code: "ER_LOCK_DEADLOCK",
@@ -331,6 +319,32 @@ it("backfills all keyset pages after ensuring schema outside data transactions",
 		[123],
 		[456],
 	]);
+});
+it("batches historical imports without dropping identities or snapshots", async () => {
+	const originals = Array.from({ length: 41 }, (_, i) => row(`id-${i}`));
+	mocks.txQuery.mockResolvedValue(originals);
+	mocks.query.mockResolvedValueOnce([{ articleId: 123 }]);
+	const result = await importLegacyArticleLinkProposals();
+	expect(result.articles).toBe(1);
+	expect(result.prIds).toHaveLength(2);
+	expect(
+		mocks.insert.mock.calls.map(([, item, options]) => ({
+			proposalIds: item.legacyArticleLinks.proposalIds,
+			historical: options.historical,
+		})),
+	).toEqual([
+		{
+			proposalIds: originals.slice(0, 40).map((item) => item.id),
+			historical: true,
+		},
+		{ proposalIds: [originals[40].id], historical: true },
+	]);
+	const snapshots = mocks.execute.mock.calls.filter(([, sql]) =>
+		String(sql).startsWith("INSERT INTO tanahpedia_article_link_import "),
+	);
+	expect(snapshots.map(([, , params]) => JSON.parse(params[3]))).toEqual(
+		originals,
+	);
 });
 it("returns stable ordinary PRs for old URLs and repeated checkpoint requests", async () => {
 	mocks.query
