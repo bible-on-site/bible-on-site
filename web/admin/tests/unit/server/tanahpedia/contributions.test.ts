@@ -146,6 +146,17 @@ describe("changed-object RPCs", () => {
 		});
 		expect(() => findContributionSubjects({ data: { q: 1 } })).toThrow("query");
 		expect(() =>
+			findContributionSubjects({ data: { q: "x".repeat(256) } }),
+		).toThrow("query");
+		expect(await findContributionSubjects({ data: { q: "שם" } })).toEqual([
+			{ ...article, label: "מאמר" },
+		]);
+		expect(mocks.findSubjects).toHaveBeenLastCalledWith({
+			q: "שם",
+			kind: undefined,
+			selected: undefined,
+		});
+		expect(() =>
 			findContributionSubjects({ data: { q: "", kind: "person" } }),
 		).toThrow("kind");
 	});

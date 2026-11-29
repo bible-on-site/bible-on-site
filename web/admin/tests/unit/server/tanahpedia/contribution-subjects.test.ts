@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import {
 	loadContributionSubjects,
+	loadDraftContributionSubjects,
 	oneContributionSubjectGroup,
 } from "~/server/tanahpedia/contribution-subjects.server";
 
@@ -55,6 +56,9 @@ describe("canonical contribution subject projection", () => {
 			expect(oneContributionSubjectGroup(subjects)).toEqual(
 				associated ? entryKey : null,
 			);
+			expect(oneContributionSubjectGroup([...subjects].reverse())).toEqual(
+				associated ? entryKey : null,
+			);
 			expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
 				conn,
 				expect.stringContaining("tanahpedia_entry_entity"),
@@ -64,6 +68,88 @@ describe("canonical contribution subject projection", () => {
 	);
 	it("returns no group for an empty projection", () => {
 		expect(oneContributionSubjectGroup([])).toBeNull();
+	});
+	it("resolves unsaved article drafts by article ID and catalogue name", async () => {
+		mocks.query.mockResolvedValue([
+			{ id: 27, subjectId: 27, label: "מאמר מקור" },
+		]);
+		const subjects = await loadDraftContributionSubjects(conn, [
+			{
+				kind: "article_mentions",
+				targetId: "27",
+				after: { contentHash: "f".repeat(64), links: [] },
+			},
+		]);
+		expect(subjects).toEqual([
+			{ kind: "article", id: "27", label: "מאמר מקור" },
+		]);
+		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+			conn,
+			expect.stringContaining("FROM tanah_article"),
+			["27"],
+		);
+	});
+
+	it.each([
+		[
+			"entry_entity",
+			{ entryId: entry, entityId: entity },
+			"entry",
+			entry,
+			entry,
+		],
+		[
+			"entity_source",
+			{ entityId: entity, title: "משה" },
+			"entity",
+			entity,
+			"משה",
+		],
+	] as const)(
+		"keeps the stored owner of a legacy %s source if its catalogue row disappeared",
+		async (targetKind, state, kind, id, label) => {
+			mocks.fact.mockResolvedValue(state);
+			mocks.query.mockResolvedValue([]);
+			const result = await loadContributionSubjects(conn, {
+				kind: "pr",
+				changes: [change("source_reference", { targetKind, targetId: fact })],
+			});
+			expect(result).toEqual([{ kind, id, label }]);
+			expect(mocks.fact).toHaveBeenCalledWith(conn, targetKind, fact);
+		},
+	);
+
+	it("omits deleted or unresolvable source facts without transferring them to another owner", async () => {
+		const deleted = "12345678-1234-4000-8000-123456789ac1";
+		const orphaned = "12345678-1234-4000-8000-123456789ac2";
+		mocks.fact
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ personId: null })
+			.mockResolvedValueOnce({ personId: person });
+		mocks.query.mockResolvedValue([]);
+		const result = await loadContributionSubjects(conn, {
+			kind: "pr",
+			changes: [
+				change("source_reference", {
+					targetKind: "person_name",
+					targetId: deleted,
+				}),
+				change("source_reference", {
+					targetKind: "person_name",
+					targetId: fact,
+				}),
+				change("source_reference", {
+					targetKind: "person_name",
+					targetId: orphaned,
+				}),
+			],
+		});
+		expect(result).toEqual([]);
+		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+			conn,
+			expect.stringContaining("FROM tanahpedia_person r"),
+			[person],
+		);
 	});
 	it("collapses nested role and person records onto the same entity with its name", async () => {
 		mocks.query

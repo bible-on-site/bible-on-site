@@ -1384,6 +1384,70 @@ describe("issues and PR administration", () => {
 		});
 	});
 
+	it("shows distinct loading, failed, and empty states for searches across subject types", async () => {
+		mocks.subjectSearch
+			.mockRejectedValueOnce(new Error("Temporary lookup failure"))
+			.mockResolvedValueOnce([]);
+		show("pr");
+		fireEvent.click(
+			screen.getByRole("button", { name: "סינון לפי יעד השינוי" }),
+		);
+		const picker = within(
+			screen.getByRole("region", { name: "בחירת יעד השינוי" }),
+		);
+		const input = picker.getByRole("searchbox", { name: "חיפוש יעד שינוי" });
+		fireEvent.change(input, { target: { value: "  מקום  " } });
+		expect(picker.getByRole("status")).toHaveTextContent("מחפש יעדים");
+		expect(await picker.findByRole("alert")).toHaveTextContent(
+			"חיפוש היעדים נכשל.",
+		);
+		expect(mocks.subjectSearch).toHaveBeenLastCalledWith({
+			data: { q: "מקום", kind: undefined },
+		});
+
+		fireEvent.change(input, { target: { value: "מקום אחר" } });
+		expect(picker.queryByRole("alert")).not.toBeInTheDocument();
+		expect(await picker.findByText("לא נמצאו יעדים מתאימים.")).toBeVisible();
+		expect(mocks.subjectSearch).toHaveBeenLastCalledWith({
+			data: { q: "מקום אחר", kind: undefined },
+		});
+	});
+
+	it("visually distinguishes address results from same-named entries and preserves the chosen address", async () => {
+		mocks.subjectSearch.mockResolvedValue([
+			{ kind: "address", id: "משה-רבנו", label: "משה" },
+			{ kind: "entry", id: ID, label: "משה" },
+		]);
+		show("pr");
+		fireEvent.click(
+			screen.getByRole("button", { name: "סינון לפי יעד השינוי" }),
+		);
+		const picker = within(
+			screen.getByRole("region", { name: "בחירת יעד השינוי" }),
+		);
+		fireEvent.change(
+			picker.getByRole("searchbox", { name: "חיפוש יעד שינוי" }),
+			{
+				target: { value: "משה" },
+			},
+		);
+		const address = await picker.findByRole("button", { name: /כתובת ערך/ });
+		const entry = picker.getByRole("button", { name: /ערך בתנכפדיה/ });
+		expect(address).toHaveTextContent("משה-רבנו");
+		expect(entry.textContent).not.toContain(ID);
+		fireEvent.click(address);
+		expect(mocks.navigate).toHaveBeenLastCalledWith({
+			to: "/",
+			search: { subject: "address:משה-רבנו", tab: "prs" },
+		});
+		expect(
+			validateContributionHomeSearch({
+				tab: "prs",
+				subject: "address:משה-רבנו",
+			}).subject,
+		).toBe("address:משה-רבנו");
+	});
+
 	it("preserves a named subject across state changes, PR detail and the queue back link", async () => {
 		const subject = { kind: "entity", id: ID };
 		const filters = {

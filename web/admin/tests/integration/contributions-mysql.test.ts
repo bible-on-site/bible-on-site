@@ -2777,6 +2777,20 @@ describe("canonical open contribution queue on MySQL", () => {
 			selected: subject,
 		});
 		expect(lookup).toEqual([{ ...subject, label: articleTitle }]);
+		expect(await searchContributionSubjects({ q: articleId })).toEqual([
+			{ ...subject, label: articleTitle },
+		]);
+		expect(
+			await searchContributionSubjects({ q: articleTitle, kind: "article" }),
+		).toEqual([
+			{ kind: "article", id: otherArticleId, label: articleTitle },
+			{ ...subject, label: articleTitle },
+		]);
+		expect(
+			await searchContributionSubjects({ q: articleTitle, kind: "entry" }),
+		).toEqual([]);
+		expect(await searchContributionSubjects({ q: "%_" })).toEqual([]);
+		expect(await searchContributionSubjects({ q: "מ" })).toEqual([]);
 
 		const approved = await service.updateContribution(
 			{ id: winner.id, version: winner.version, action: "approve" },
@@ -2855,6 +2869,18 @@ describe("canonical open contribution queue on MySQL", () => {
 		const page = await store.listContributions({ kind: "pr", subject });
 		expect(page.items.map(({ id }) => id)).toEqual([replacement.id, winner.id]);
 		expect(page.counts).toMatchObject({ open: 1, closed: 1, all: 2 });
+		const openPage = await store.listContributions({
+			kind: "pr",
+			state: "open",
+			subject,
+		});
+		expect(openPage.items.map(({ id }) => id)).toEqual([replacement.id]);
+		const closedPage = await store.listContributions({
+			kind: "pr",
+			state: "closed",
+			subject,
+		});
+		expect(closedPage.items.map(({ id }) => id)).toEqual([winner.id]);
 		const previous = await store.listContributions({
 			kind: "pr",
 			subject,
@@ -2862,6 +2888,52 @@ describe("canonical open contribution queue on MySQL", () => {
 		});
 		expect(previous.items.map(({ id }) => id)).toEqual([winner.id]);
 		expect((await fresh(unrelated)).state).toBe("open");
+	});
+
+	it("rejects unrelated subject claims when creating or editing a proposal atomically", async () => {
+		const { openSubjectContributions } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const original = {
+			kind: "metadata",
+			targetId: ids.entity,
+			after: { displayName: "תור לערך הראשון" },
+		};
+		const unrelated = {
+			kind: "metadata",
+			targetId: ids.parentEntity,
+			after: { displayName: "תור לערך השני" },
+		};
+		const open = (id: string) =>
+			store.withContributions((tx) =>
+				openSubjectContributions(tx, { kind: "entity", id }),
+			);
+		const incompatible = "כל PR חדש יכול לשנות מושא אחד בלבד";
+		await expect(createPr([original, unrelated], alice)).rejects.toThrow(
+			incompatible,
+		);
+		expect(await open(original.targetId)).toEqual([]);
+		expect(await open(unrelated.targetId)).toEqual([]);
+
+		const pr = await createPr([original], alice);
+		await expect(
+			service.editContribution(
+				{
+					id: pr.id,
+					version: pr.version,
+					title: pr.title,
+					description: pr.description,
+					evidence: pr.evidence,
+					changes: [original, unrelated],
+				},
+				alice,
+			),
+		).rejects.toThrow(incompatible);
+		expect(await open(unrelated.targetId)).toEqual([]);
+		expect(await open(original.targetId)).toEqual([
+			{ id: pr.id, number: pr.number, title: pr.title, version: pr.version },
+		]);
+		expect(await fresh(pr)).toEqual(pr);
 	});
 });
 

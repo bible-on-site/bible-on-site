@@ -264,3 +264,232 @@ describe("append work to a contribution", () => {
 		).toThrow(/מתנגשת/);
 	});
 });
+
+describe("compatibility against retained and concurrent work", () => {
+	it("rejects competing creations at the same address and handles an empty batch", () => {
+		const newer = fixture("entry", id, {
+			title: "New",
+			displayName: "New",
+			uniqueName: "New-address",
+			entityType: "PERSON",
+		});
+		const competing = fixture("entry", other, {
+			title: "Different",
+			displayName: "Different",
+			uniqueName: "new-address",
+			entityType: "PERSON",
+		});
+		expect(() => appendContributionChanges([newer], [competing])).toThrow(
+			/מתנגשת/,
+		);
+		expect(appendContributionChanges([], [])).toEqual({
+			changed: false,
+			changes: [],
+		});
+	});
+
+	it("reuses pending deletions of the same alias address", () => {
+		const current = {
+			name: "Alt-address",
+			targets: [{ entryId: entry, label: "" }],
+		};
+		const removal = fixture("alias_mapping", id, null, current);
+		expect(
+			appendContributionChanges([removal], [{ ...removal, targetId: other }]),
+		).toEqual({
+			changed: false,
+			changes: [{ kind: "alias_mapping", targetId: id, after: null }],
+		});
+	});
+
+	it("rejects attempts to append work for a renamed or invalid alias", () => {
+		const current = { name: "Address", targets: [{ entryId: id, label: "" }] };
+		const left = fixture(
+			"alias_mapping",
+			id,
+			{
+				...current,
+				targets: [{ entryId: other, label: "" }],
+			},
+			current,
+		);
+		const renamed = fixture(
+			"alias_mapping",
+			id,
+			{ ...current, name: "Other-address" },
+			current,
+		);
+		expect(() => appendContributionChanges([left], [renamed])).toThrow(
+			/מתנגשת/,
+		);
+		expect(() =>
+			appendContributionChanges([{ ...left, after: { name: null } }], [left]),
+		).toThrow(/מתנגשת/);
+	});
+
+	it("removes only the selected alias target while retaining independent destinations", () => {
+		const person = { entryId: id, label: "Person" };
+		const location = { entryId: other, label: "Place" };
+		const adjacent = { entryId: entry, label: "Neighbor" };
+		const current = { name: "Alt-address", targets: [person, location] };
+		const left = fixture(
+			"alias_mapping",
+			id,
+			{
+				...current,
+				targets: [person],
+			},
+			current,
+		);
+		const right = fixture(
+			"alias_mapping",
+			entry,
+			{
+				...current,
+				targets: [person, location, adjacent],
+			},
+			current,
+		);
+		expect(appendContributionChanges([left], [right]).changes).toEqual([
+			{
+				kind: "alias_mapping",
+				targetId: id,
+				after: { ...current, targets: [person, adjacent] },
+			},
+		]);
+	});
+
+	it("rejects edits from divergent bases and discards retired fields from a shared base", () => {
+		const legacy = { ...before, retired: "Old field" };
+		const left = fixture("person_name", id, { ...before, name: "New" }, legacy);
+		const right = fixture(
+			"person_name",
+			id,
+			{ ...before, nameType: "ADDITIONAL" },
+			legacy,
+		);
+		expect(() =>
+			appendContributionChanges([left], [{ ...right, before }]),
+		).toThrow(/מתנגשת/);
+		expect(appendContributionChanges([left], [right]).changes[0].after).toEqual(
+			{
+				...before,
+				name: "New",
+				nameType: "ADDITIONAL",
+			},
+		);
+	});
+
+	it("combines article coverage without repeating the same effect and rejects a stale article base", () => {
+		const base = {
+			contentHash: "a".repeat(32),
+			sourceHash: "b".repeat(64),
+			perekId: 1,
+			authorId: 2,
+			coverageVerified: false,
+			coveringSources: [],
+			dedicationAssignments: [],
+			moedIds: [],
+		};
+		const reference = { perekId: 1, pasuk: 3 };
+		const perek = {
+			relationshipKey: "primaryPerek",
+			action: "replace",
+			target: { perekId: 2 },
+		};
+		const coverage = {
+			relationshipKey: "coveringSources",
+			action: "add",
+			target: { pasukCoordinates: [reference] },
+		};
+		const article = (commands: ChangeState[]) =>
+			fixture("article_links", "27", { commands }, base);
+		const combined = appendContributionChanges(
+			[article([perek])],
+			[article([coverage])],
+		);
+		expect(
+			projectArticleLinks(base, combined.changes[0].after as ArticleLinkChange),
+		).toMatchObject({ perekId: 2, coveringSources: [reference] });
+		expect(
+			appendContributionChanges(
+				[article([perek, coverage])],
+				[article([coverage])],
+			).changed,
+		).toBe(false);
+		expect(() =>
+			appendContributionChanges(
+				[article([perek])],
+				[{ ...article([coverage]), before: { ...base, authorId: 3 } }],
+			),
+		).toThrow(/מתנגשת/);
+	});
+
+	it("retains matching place words and coordinates while rejecting disputed overlaps", () => {
+		const occurrence = {
+			perekId: 52,
+			pasukNumber: 1,
+			segmentStart: 0,
+			segmentEnd: 1,
+			text: "מצרים",
+		};
+		const identification = {
+			modernName: "Modern place",
+			latitude: 33,
+			longitude: 35,
+			basis: "consensus",
+			citation: "Catalogue",
+			coordinateCitation: "Map",
+		};
+		const disjoint = { ...occurrence, pasukNumber: 2 };
+		const profile = (occurrences: ChangeState[], place: ChangeState | null) =>
+			fixture("place_profile", id, {
+				entry: null,
+				occurrences,
+				identification: place,
+			});
+		const current = profile([occurrence], identification);
+		expect(
+			appendContributionChanges(
+				[current],
+				[profile([occurrence, disjoint], null)],
+			).changes[0].after,
+		).toMatchObject({
+			identification,
+			occurrences: [occurrence, disjoint],
+		});
+		for (const disagreement of [
+			profile([occurrence], { ...identification, latitude: 34 }),
+			profile([{ ...occurrence, text: "ארץ מצרים" }], identification),
+			profile([{ ...occurrence, segmentStart: 1, segmentEnd: 2 }], null),
+		])
+			expect(() =>
+				appendContributionChanges([current], [disagreement]),
+			).toThrow(/מתנגשת/);
+		expect(
+			appendContributionChanges([profile([occurrence], null)], [current])
+				.changes[0].after,
+		).toMatchObject({ identification });
+	});
+
+	it("rejects partially overlapping article anchors even when one endpoint matches", () => {
+		const contentHash = "a".repeat(64);
+		const anchor = {
+			entryId: entry,
+			spanStart: 4,
+			spanEnd: 7,
+			quote: "משה",
+			prefix: "",
+			suffix: "",
+		};
+		const article = (link: ChangeState) =>
+			fixture("article_mentions", "27", { contentHash, links: [link] });
+		for (const changed of [
+			{ ...anchor, spanStart: 5, quote: "שה" },
+			{ ...anchor, spanEnd: 8, quote: "משהו" },
+		])
+			expect(() =>
+				appendContributionChanges([article(anchor)], [article(changed)]),
+			).toThrow(/מתנגשת/);
+	});
+});

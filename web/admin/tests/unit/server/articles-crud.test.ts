@@ -343,6 +343,20 @@ describe("article write validation", () => {
 		expect(mocks.txExecute).not.toHaveBeenCalled();
 	});
 
+	it("lets an older editor save a title when the linked body still matches", async () => {
+		const content =
+			'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>';
+		mocks.txQueryOne.mockResolvedValue({ ...article, id: 7, content });
+		await updateArticle({
+			data: { ...article, id: 7, name: "כותרת חדשה", content },
+		});
+		expect(mocks.txExecute).toHaveBeenCalledWith(
+			mocks.conn,
+			expect.stringContaining("UPDATE tanah_article"),
+			expect.arrayContaining(["כותרת חדשה", content]),
+		);
+	});
+
 	it("keeps concurrent article coverage changes under the edit guard", async () => {
 		mocks.txQueryOne.mockResolvedValueOnce({ id: 7, ...article });
 		const loaded = await getArticle({ data: 7 });

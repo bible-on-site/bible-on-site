@@ -179,7 +179,8 @@ function aliasTargets(
 
 function aliasAfter(existing: ReviewedChange, incoming: ReviewedChange) {
 	const name = existing.after?.name;
-	if (typeof name !== "string") conflictingChange();
+	if (typeof name !== "string" || name !== incoming.after?.name)
+		conflictingChange();
 	const before = aliasTargets(existing.before?.targets);
 	const left = aliasTargets(existing.after?.targets);
 	const right = aliasTargets(incoming.after?.targets);
