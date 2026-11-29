@@ -10,7 +10,11 @@ test("local flip-book development preserves current builds and cached startup", 
 			[
 				"--test",
 				"--test-reporter=tap",
+				// Independent filesystem-heavy shards overlap in separate node --test
+				// processes instead of serializing all fixture IO inside one worker.
 				path.resolve("scripts/copy-local-flip-book.test.mjs"),
+				path.resolve("scripts/copy-local-flip-book-inputs.test.mjs"),
+				path.resolve("scripts/copy-local-flip-book-registry.test.mjs"),
 			],
 			{ timeout: 20_000 },
 		);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, utimesSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,16 @@ test("staging reproduces every canonical brand asset byte-for-byte", () => {
 			destination,
 		);
 	}
+});
+
+test("staging leaves a byte-identical asset untouched", () => {
+	stageBrandAssets();
+	const target = resolve(website, STAGED_ASSETS[0][1]);
+	const vintage = new Date("2000-01-01T00:00:00Z");
+	utimesSync(target, vintage, vintage);
+	const before = statSync(target).mtimeMs;
+	stageBrandAssets();
+	assert.equal(statSync(target).mtimeMs, before);
 });
 
 test("every historical brand URL still has a staged file", () => {
