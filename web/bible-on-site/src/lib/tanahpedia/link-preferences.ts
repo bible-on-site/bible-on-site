@@ -40,11 +40,12 @@ export function normalizeTanahpediaEntryKey(segment: string): string {
 }
 
 /**
- * Normalize an on-site `/pedia/{entry}` or legacy `/tanahpedia/entry/{entry}`
- * href for first-occurrence matching. Query strings, trailing slashes,
- * percent-encoding and Unicode composition differences all identify the same
- * entry; category aliases, off-site or deeper paths are not Tanahpedia entry
- * links.
+ * Normalize an on-site `/pedia/{entry}` href for first-occurrence matching.
+ * The legacy `/tanahpedia/jerusalem` alias is the only legacy entry URL the
+ * proxy still resolves; other legacy non-category slugs land on the index.
+ * Query strings, trailing slashes, percent-encoding and Unicode composition
+ * differences all identify the same entry; category aliases, off-site or
+ * deeper paths are not Tanahpedia entry links.
  */
 export function tanahpediaEntryKeyFromHref(
 	href: string,
@@ -67,19 +68,18 @@ export function tanahpediaEntryKeyFromHref(
 	if (!sameSite) return null;
 	const segments = url.pathname.split("/").filter(Boolean);
 	if (segments.length === 2) {
-		if (segments[0] !== "pedia" && segments[0] !== "tanahpedia") return null;
 		const key = normalizeTanahpediaEntryKey(segments[1]);
+		if (segments[0] === "tanahpedia") {
+			// The proxy preserves only the legacy English Jerusalem alias as an
+			// entry; other legacy non-category slugs land on the Tanahpedia index.
+			return key === "jerusalem" ? "ירושלים" : null;
+		}
+		if (segments[0] !== "pedia") return null;
 		// `/pedia/{slug}` is overloaded: category slugs render listings there,
 		// so only non-category segments denote entries.
 		if (categoryKeyFromSlug(key) != null) return null;
 		return key;
 	}
-	if (
-		segments.length === 3 &&
-		segments[0] === "tanahpedia" &&
-		segments[1] === "entry"
-	)
-		return normalizeTanahpediaEntryKey(segments[2]);
 	return null;
 }
 
@@ -103,9 +103,9 @@ function enabledForMode(
 /**
  * Disable or restore an anchor in place. Removing `href` (and any explicit
  * tabindex) takes it out of keyboard navigation while leaving every child,
- * inline formatting element, niqqud and taamim byte untouched. The original
- * attribute values stay in data attributes so switching the preference back
- * is lossless.
+ * inline formatting element, niqqud and taamim byte untouched. Restoration
+ * rebuilds the canonical entry URL from the stored key rather than trusting
+ * the remembered attribute as navigation input.
  */
 export function setTanahpediaLinkEnabled(
 	anchor: HTMLAnchorElement,
@@ -122,10 +122,15 @@ export function setTanahpediaLinkEnabled(
 			return;
 		const baseUrl =
 			typeof document !== "undefined" ? document.baseURI : "http://localhost/";
+		const storedEntryKey =
+			storedHref != null
+				? tanahpediaEntryKeyFromHref(storedHref, baseUrl)
+				: null;
+		// Rebuild a fixed-shape canonical URL rather than reinterpreting the
+		// stored attribute as HTML navigation input.
 		const safeStoredHref =
-			storedHref != null &&
-			tanahpediaEntryKeyFromHref(storedHref, baseUrl) != null
-				? storedHref
+			storedEntryKey != null
+				? `/pedia/${encodeURIComponent(storedEntryKey)}`
 				: null;
 		if (safeStoredHref != null && anchor.getAttribute("href") !== safeStoredHref)
 			anchor.setAttribute("href", safeStoredHref);
