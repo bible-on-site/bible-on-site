@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -83,6 +84,7 @@ function renderPage() {
 			<Page />
 		</QueryClientProvider>,
 	);
+	return client;
 }
 
 describe("RabbiEditPage", () => {
@@ -102,7 +104,9 @@ describe("RabbiEditPage", () => {
 				screen.getByRole("heading", { name: "רב חדש" }),
 			).toBeInTheDocument(),
 		);
-		expect(screen.getByText("שמור את הרב לפני העלאת תמונה")).toBeInTheDocument();
+		expect(
+			screen.getByText("שמור את הרב לפני העלאת תמונה"),
+		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "שמור עכשיו" })).toBeDisabled();
 		expect(server.getAuthor).not.toHaveBeenCalled();
 	});
@@ -111,9 +115,7 @@ describe("RabbiEditPage", () => {
 		server.updateAuthor.mockReturnValue(new Promise(() => {}));
 		renderPage();
 		await waitFor(() =>
-			expect(
-				screen.getByRole("button", { name: "שמור עכשיו" }),
-			).toBeEnabled(),
+			expect(screen.getByRole("button", { name: "שמור עכשיו" })).toBeEnabled(),
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
@@ -139,11 +141,13 @@ describe("RabbiEditPage", () => {
 		await waitFor(() => expect(server.imageUpload).not.toBeNull());
 
 		let settled = false;
-		const uploadPromise = getImageUploadProps().onUpload(
-			new File(["image-bytes"], "portrait.png", { type: "image/png" }),
-		).then(() => {
-			settled = true;
-		});
+		const uploadPromise = getImageUploadProps()
+			.onUpload(
+				new File(["image-bytes"], "portrait.png", { type: "image/png" }),
+			)
+			.then(() => {
+				settled = true;
+			});
 
 		await waitFor(() =>
 			expect(server.uploadAuthorImage).toHaveBeenCalledWith({
@@ -160,6 +164,26 @@ describe("RabbiEditPage", () => {
 		resolveUpload({});
 		await uploadPromise;
 		expect(settled).toBe(true);
+	});
+
+	it("keeps unsaved text when a portrait-only refetch refreshes the image URL", async () => {
+		const client = renderPage();
+		const details = await screen.findByDisplayValue("פרטים");
+		fireEvent.change(details, { target: { value: "ביוגרפיה חדשה" } });
+
+		const refreshedImageUrl = "https://img.example.com/7.jpg?v=replaced";
+		server.getAuthor.mockResolvedValue({
+			...author,
+			imageUrl: refreshedImageUrl,
+		});
+		await act(async () => {
+			await client.invalidateQueries({ queryKey: ["author", 7] });
+		});
+
+		await waitFor(() =>
+			expect(getImageUploadProps().currentImageUrl).toBe(refreshedImageUrl),
+		);
+		expect(details).toHaveValue("ביוגרפיה חדשה");
 	});
 
 	it("propagates image upload failures so ImageUpload can surface them", async () => {
