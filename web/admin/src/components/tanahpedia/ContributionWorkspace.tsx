@@ -30,6 +30,7 @@ import {
 	CONTRIBUTION_UI,
 	type Contribution,
 	type ContributionDetail,
+	type ContributionIssueLink,
 	type ContributionListRequest,
 	type ContributionRevisionSnapshot,
 	type Contributor,
@@ -229,12 +230,52 @@ function date(value: string): string {
 	});
 }
 
+type RelatedIssue = Pick<Contribution, "id" | "number" | "title">;
+
+function LinkedIssueClosures({
+	title,
+	links,
+	relatedIssues,
+}: {
+	title: string;
+	links: readonly ContributionIssueLink[];
+	relatedIssues: readonly RelatedIssue[];
+}) {
+	if (links.length === 0) return null;
+	return (
+		<section aria-label={title}>
+			<h3 className="font-semibold">{title}</h3>
+			<ul className="mt-2 grid gap-2">
+				{links.map(({ issueId, closeOnMerge }) => {
+					const issue = relatedIssues.find((item) => item.id === issueId);
+					return (
+						<li className="grid min-w-0 gap-0.5" key={issueId}>
+							<Link
+								className="contribution-link break-words"
+								to="/"
+								search={{ id: issueId, tab: "issues" }}
+							>
+								{issue ? `#${issue.number} ${issue.title}` : `פנייה ${issueId}`}
+							</Link>
+							<span className="contribution-muted">
+								{closeOnMerge ? "סגירה במיזוג" : "מצב הפנייה נשמר במיזוג"}
+							</span>
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	);
+}
+
 function RevisionSnapshot({
 	snapshot,
 	articlePerekIds,
+	relatedIssues,
 }: {
 	snapshot: ContributionRevisionSnapshot;
 	articlePerekIds?: ContributionDetail["articlePerekIds"];
+	relatedIssues: readonly RelatedIssue[];
 }) {
 	return (
 		<details className="contribution-card contribution-card-body">
@@ -250,6 +291,11 @@ function RevisionSnapshot({
 					changes: reviewedContributionChanges(snapshot),
 					articlePerekIds,
 				}}
+			/>
+			<LinkedIssueClosures
+				title="פניות מקושרות בגרסה זו"
+				links={contributionIssueLinks(snapshot)}
+				relatedIssues={relatedIssues}
 			/>
 			<p>רצף הפעולות שנשמר בגרסה זו (API v{snapshot.apiVersion})</p>
 			<pre className="contribution-raw-sequence" dir="ltr">
@@ -752,10 +798,7 @@ function Detail({
 	const linked = all.filter((other) =>
 		contributionIssueLinks(other).some(({ issueId }) => issueId === item.id),
 	);
-	const issueIds = new Set(
-		contributionIssueLinks(item).map(({ issueId }) => issueId),
-	);
-	const linkedIssues = all.filter((other) => issueIds.has(other.id));
+	const relatedIssues = all.filter((other) => other.kind === "issue");
 	const commentResponses = latestAgentResponses(item.events);
 	const submitReview = async (action: "approve" | "request_changes") => {
 		if (await act(action, { body: reviewNote })) setReviewNote("");
@@ -953,6 +996,7 @@ function Detail({
 									key={`${snapshot.revision}:${snapshot.version}`}
 									snapshot={snapshot}
 									articlePerekIds={item.articlePerekIds}
+									relatedIssues={relatedIssues}
 								/>
 							))}
 							<section
@@ -1008,6 +1052,7 @@ function Detail({
 											<RevisionSnapshot
 												snapshot={event.snapshot}
 												articlePerekIds={item.articlePerekIds}
+												relatedIssues={relatedIssues}
 											/>
 										)}
 									</article>
@@ -1240,22 +1285,11 @@ function Detail({
 							</Link>
 						</section>
 					)}
-					{linkedIssues.length > 0 && (
-						<section>
-							<h3>דיונים מקושרים</h3>
-							{linkedIssues.map((issue) => (
-								<p key={issue.id}>
-									<Link
-										className="contribution-link"
-										to="/"
-										search={{ id: issue.id, tab: "issues" }}
-									>
-										#{issue.number} {issue.title}
-									</Link>
-								</p>
-							))}
-						</section>
-					)}
+					<LinkedIssueClosures
+						title="פניות מקושרות"
+						links={contributionIssueLinks(item)}
+						relatedIssues={relatedIssues}
+					/>
 					{item.state !== "merged" && (
 						<section>
 							<button

@@ -1159,6 +1159,9 @@ export function ContributionComposer({
 										className="contribution-link break-words"
 										to="/"
 										search={{ id: issueId, tab: "issues" }}
+										target="_blank"
+										rel="noopener"
+										title="פתיחה בלשונית חדשה"
 									>
 										{label}
 									</Link>

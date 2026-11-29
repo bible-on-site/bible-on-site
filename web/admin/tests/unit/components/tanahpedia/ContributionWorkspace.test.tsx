@@ -433,7 +433,14 @@ describe("issues and PR administration", () => {
 		expect(namedUrl.pathname).toBe("/");
 		expect(namedUrl.searchParams.get("id")).toBe(additional.id);
 		expect(namedUrl.searchParams.get("tab")).toBe("issues");
-		expect(editor.getByRole("link", { name: unlistedLabel })).toBeVisible();
+		expect(namedLink).toHaveAttribute("target", "_blank");
+		expect(namedLink.getAttribute("rel")?.split(/\s+/)).toContain("noopener");
+		const fallbackLink = editor.getByRole("link", { name: unlistedLabel });
+		expect(fallbackLink).toBeVisible();
+		expect(fallbackLink).toHaveAttribute("target", "_blank");
+		expect(fallbackLink.getAttribute("rel")?.split(/\s+/)).toContain(
+			"noopener",
+		);
 
 		const primary = editor.getByRole("checkbox", {
 			name: "סגירת הפנייה המקושרת לאחר מיזוג",
@@ -914,29 +921,40 @@ describe("issues and PR administration", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
 	});
-	it.each(["open", "closed"] as const)("shows the saved context after an article reference conflict (%s)", async (state) => {
-		mocks.search = { id: PRID };
-		pr.state = state;
-		pr.domainConflict = "בחר את המופע מחדש";
-		const contentHash = "ab".repeat(32);
-		pr.changes = [{
-			kind: "article_mentions",
-			targetId: "42",
-			before: { perekId: 1, authorId: 2, existing: [], contentHash },
-			after: { contentHash, links: [] },
-			labels: { articleTitle: "מאמר לדוגמה" },
-		}];
-		show("pr");
-		expect(await screen.findByText("בחר את המופע מחדש")).toBeInTheDocument();
-		expect(screen.getByText("התצוגה בלשונית השינויים מציגה את ההקשר שנשמר בהצעה.")).toBeInTheDocument();
-		const repair = screen.queryByRole("button", { name: "בחירה מחדש של מופעים" });
-		if (state === "open") {
-			expect(repair).toBeEnabled();
-			expect(screen.getByText("נדרש תיקון של המופעים לפני הסקירה")).toBeInTheDocument();
-		} else {
-			expect(repair).not.toBeInTheDocument();
-		}
-	});
+	it.each(["open", "closed"] as const)(
+		"shows the saved context after an article reference conflict (%s)",
+		async (state) => {
+			mocks.search = { id: PRID };
+			pr.state = state;
+			pr.domainConflict = "בחר את המופע מחדש";
+			const contentHash = "ab".repeat(32);
+			pr.changes = [
+				{
+					kind: "article_mentions",
+					targetId: "42",
+					before: { perekId: 1, authorId: 2, existing: [], contentHash },
+					after: { contentHash, links: [] },
+					labels: { articleTitle: "מאמר לדוגמה" },
+				},
+			];
+			show("pr");
+			expect(await screen.findByText("בחר את המופע מחדש")).toBeInTheDocument();
+			expect(
+				screen.getByText("התצוגה בלשונית השינויים מציגה את ההקשר שנשמר בהצעה."),
+			).toBeInTheDocument();
+			const repair = screen.queryByRole("button", {
+				name: "בחירה מחדש של מופעים",
+			});
+			if (state === "open") {
+				expect(repair).toBeEnabled();
+				expect(
+					screen.getByText("נדרש תיקון של המופעים לפני הסקירה"),
+				).toBeInTheDocument();
+			} else {
+				expect(repair).not.toBeInTheDocument();
+			}
+		},
+	);
 
 	it("retains stale review snapshots and the pending refresh marker after a content merge", async () => {
 		mocks.search = { id: PRID };
@@ -1099,6 +1117,49 @@ describe("issues and PR administration", () => {
 		expect(screen.getByText("Original evidence")).toBeInTheDocument();
 		expect(screen.getByText("Original quote")).toBeInTheDocument();
 		expect(screen.getByText(/"displayName": "חדש"/)).toBeInTheDocument();
+	});
+	it("shows the linked issue closing preferences saved in the current and historical revisions", async () => {
+		const additional = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה מקושרת נוספת",
+		});
+		extraRows.push(additional);
+		pr.issueLinks = [{ issueId: additional.id, closeOnMerge: false }];
+		pr.revisionHistory = [contributionSnapshot(pr)];
+		pr.revision = 2;
+		pr.version = 2;
+		pr.closeIssue = false;
+		pr.issueLinks = [{ issueId: additional.id, closeOnMerge: true }];
+		mocks.search = { id: PRID };
+		show("pr");
+
+		const current = within(
+			await screen.findByRole("region", { name: "פניות מקושרות" }),
+		);
+		const primaryLabel = "#1 בדיקת מקורות";
+		const additionalLabel = "#3 פנייה מקושרת נוספת";
+		const closes = "סגירה במיזוג";
+		const stays = "מצב הפנייה נשמר במיזוג";
+		expect(
+			current.getByRole("link", { name: primaryLabel }).closest("li"),
+		).toHaveTextContent(stays);
+		expect(
+			current.getByRole("link", { name: additionalLabel }).closest("li"),
+		).toHaveTextContent(closes);
+
+		fireEvent.click(screen.getByText("הצגת גרסה 1 - Alice"));
+		const historical = within(
+			await screen.findByRole("region", {
+				name: "פניות מקושרות בגרסה זו",
+			}),
+		);
+		expect(
+			historical.getByRole("link", { name: primaryLabel }).closest("li"),
+		).toHaveTextContent(closes);
+		expect(
+			historical.getByRole("link", { name: additionalLabel }).closest("li"),
+		).toHaveTextContent(stays);
 	});
 	it("renders separate queues with creation and filtering controls", async () => {
 		show();

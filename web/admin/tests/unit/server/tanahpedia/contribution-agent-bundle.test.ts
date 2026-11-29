@@ -154,7 +154,10 @@ describe("versioned contribution agent declarations", () => {
 			({ name }) => name === "discussion",
 		);
 		expect(tool?.description).toContain(
-			"Omitting issueId reads the primary issue.",
+			"the first page with an explicit issueId includes the full issueReport (description, evidence, and any scope).",
+		);
+		expect(tool?.description).toContain(
+			"Omitting issueId selects the primary issue.",
 		);
 		expect(tool?.inputSchema).toMatchObject({
 			required: ["source"],

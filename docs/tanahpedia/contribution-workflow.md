@@ -184,10 +184,10 @@ the new revision. A repeated change can return unchanged. Conflicts identify
 the open PR and leave it intact. Registered and legacy agents use this path
 when they generate another proposal for the same object. Work that needs an
 incompatible merge executor can wait until the open PR is closed or merged.
-A reused PR appears under each contributing issue. Its editor exposes the
-close-on-merge choice for each issue, and the agent discussion tool can read
-each connected discussion. Linking an issue to work already in the PR retains
-the current review. Changing a closure choice in the editor creates a new
+A reused PR appears under each contributing issue. Reviewers can see each
+close-on-merge choice on the PR and in its revision history. Links in the
+editor open in a new tab to preserve drafts. Linking an issue to work already
+in the PR retains the current review. Changing a closure choice creates a new
 review revision. If a domain rebase moves a proposal onto an occupied object,
 the proposal records a repairable conflict while other PR comparisons refresh.
 
@@ -459,15 +459,16 @@ closed; instruction or tool changes require a new bundle version.
 
 Dynamic context is refreshed for each run rather than baked into that bundle.
 The initial context includes the current issue/PR, evidence, operation sequence,
-review and API/comparison state, linked issue and related proposal index. Read
-tools provide explicit pages of complete discussion and immutable history,
-related PRs, catalogue searches and exact current records. Pages expose totals
-and continuation cursors instead of silently dropping older comments. The model
-can retrieve all relevant dynamic context within the existing inference deadline
-and context window; the complete database is not inserted into every prompt.
+review and API/comparison state, linked issues and the related proposal index.
+An agent can read a connected issue's opening report, evidence and discussion
+by selecting its issue ID. Read tools provide explicit pages of complete
+discussion, immutable history, related PRs and catalogue searches, plus exact
+current records. Pages expose totals and continuation cursors. The model can
+retrieve relevant dynamic context within the existing inference deadline and
+context window.
 Completion rechecks context fingerprints and tool-read records so concurrent
 changes cannot silently apply a stale result. The final transaction locks the
-linked issue and its related proposals before validating that context, retaining
+relevant issues and related proposals before validating that context, retaining
 those locks through completion. Merging a linked PR uses the same issue-first
 order. Compatibility filtering runs before candidate pagination, so older
 incompatible work cannot hide a supported assignment later in the queue.

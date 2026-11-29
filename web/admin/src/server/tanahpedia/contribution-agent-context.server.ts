@@ -77,6 +77,9 @@ export interface AgentCatalogue {
 	references: Record<string, ContributionReference[]>;
 }
 
+const INITIAL_LINKED_ISSUE_REPORT_LIMIT = 4;
+const INITIAL_LINKED_ISSUE_REPORT_PREVIEW_LENGTH = 500;
+
 const FAMILY_TABLES = {
 	parent_child: "tanahpedia_person_parent_child",
 	union: "tanahpedia_person_union",
@@ -1034,16 +1037,29 @@ export async function readContributionAgentTool(
 			args.source === "item"
 				? current
 				: await linkedIssue(conn, current, args.issueId);
+		const events = page(
+			source
+				? filter === "pending_feedback"
+					? pendingFeedback(source).reverse()
+					: orderedEvents(source)
+				: [],
+			cursor,
+			limit,
+		);
 		return {
-			data: page(
-				source
-					? filter === "pending_feedback"
-						? pendingFeedback(source).reverse()
-						: orderedEvents(source)
-					: [],
-				cursor,
-				limit,
-			),
+			data:
+				source && args.issueId !== undefined && cursor === 0
+					? {
+							...events,
+							issueReport: {
+								id: source.id,
+								title: source.title,
+								description: source.description,
+								evidence: source.evidence,
+								...(source.scope ? { scope: source.scope } : {}),
+							},
+						}
+					: events,
 			catalogue: reader.catalogue,
 		};
 	}
@@ -1425,12 +1441,20 @@ export async function readContributionAgentInitialContext(
 	const data = {
 		item: summary(current),
 		issue: issue ? summary(issue) : null,
-		linkedIssues: linkedIssues.map((item) => ({
+		linkedIssues: linkedIssues.map((item, index) => ({
 			id: item.id,
 			number: item.number,
 			title: item.title,
 			state: item.state,
 			eventCount: item.events.length,
+			evidenceCount: item.evidence.length,
+			...(index > 0 && index <= INITIAL_LINKED_ISSUE_REPORT_LIMIT
+				? {
+						descriptionPreview: Array.from(item.description)
+							.slice(0, INITIAL_LINKED_ISSUE_REPORT_PREVIEW_LENGTH)
+							.join(""),
+					}
+				: {}),
 			readLocator: {
 				tool: "discussion",
 				arguments: { source: "issue", issueId: item.id },

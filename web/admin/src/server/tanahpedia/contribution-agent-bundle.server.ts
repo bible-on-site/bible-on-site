@@ -94,7 +94,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 			{
 				name: "discussion",
 				description:
-					"Read the current item or a linked issue discussion in chronological pages. For source issue, pass an issueId from linkedIssues to choose its discussion. Omitting issueId reads the primary issue. filter pending_feedback reads pending human feedback newest first with its latest response.",
+					"Read discussion in chronological pages. For source issue, use its linkedIssues locator: the first page with an explicit issueId includes the full issueReport (description, evidence, and any scope). Omitting issueId selects the primary issue. filter pending_feedback reads pending human feedback newest first with its latest response.",
 				inputSchema: object(
 					{
 						source: { enum: ["item", "issue"] },
