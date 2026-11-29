@@ -81,6 +81,58 @@ interface SeferPanelProps {
 const NO_ARTICLES: ArticleSummary[] = [];
 const NO_PERUSHIM: PerushSummary[] = [];
 
+const FOCUSABLE_SELECTOR =
+	'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const ARTICLE_READING_TARGET_SELECTOR = [
+	FOCUSABLE_SELECTOR,
+	'[data-article-body] p',
+	'[data-article-body] h2',
+	'[data-article-body] h3',
+	'[data-article-body] h4',
+	'[data-article-body] li',
+	'[data-article-body] blockquote',
+].join(',');
+
+function verticallyOverlaps(rect: DOMRect, bounds: DOMRect): boolean {
+	return rect.bottom > bounds.top && rect.top < bounds.bottom;
+}
+
+/** Return focus to a visible part of the embedded article after fullscreen.
+ * The command twin is preferred; deep in the article it is above the leaf,
+ * so focus the first visible reading block programmatically instead. `Tab`
+ * then continues forward from the restored passage instead of jumping back
+ * to the article header. */
+function focusEmbeddedArticleExitTarget(
+	fullscreenButton: HTMLElement | null,
+	scrollport: HTMLElement | null,
+): void {
+	if (!fullscreenButton) return;
+	if (!scrollport) {
+		fullscreenButton.focus({ preventScroll: true });
+		return;
+	}
+	const bounds = scrollport.getBoundingClientRect();
+	if (verticallyOverlaps(fullscreenButton.getBoundingClientRect(), bounds)) {
+		fullscreenButton.focus({ preventScroll: true });
+		return;
+	}
+	const article = fullscreenButton.closest("[data-article-view]");
+	for (const candidate of article?.querySelectorAll(
+		ARTICLE_READING_TARGET_SELECTOR,
+	) ?? []) {
+		if (
+			candidate instanceof HTMLElement &&
+			verticallyOverlaps(candidate.getBoundingClientRect(), bounds)
+		) {
+			if (!candidate.matches(FOCUSABLE_SELECTOR)) candidate.tabIndex = -1;
+			candidate.focus({ preventScroll: true });
+			return;
+		}
+	}
+	if (!scrollport.hasAttribute("tabindex")) scrollport.tabIndex = -1;
+	scrollport.focus({ preventScroll: true });
+}
+
 const PANEL_TAB_STORAGE_KEY = "seferPanelTab";
 
 function readStoredTab(): PanelTab | null {
@@ -342,11 +394,6 @@ export const SeferPanel = memo(function SeferPanel({
 				document.body.style.overflow = previousOverflow;
 			};
 		}
-		if (pendingArticleFocus.current == null) {
-			rootRef.current
-				?.querySelector<HTMLElement>("[data-article-action='fullscreen']")
-				?.focus({ preventScroll: true });
-		}
 		const embeddedBody = rootRef.current
 			?.querySelector<HTMLElement>("[data-article-view]")
 			?.closest<HTMLElement>(".flipbook-page-scrollport");
@@ -354,6 +401,14 @@ export const SeferPanel = memo(function SeferPanel({
 			embeddedBody.scrollTop = closingScrollTop.current;
 		}
 		closingScrollTop.current = null;
+		if (pendingArticleFocus.current == null) {
+			focusEmbeddedArticleExitTarget(
+				rootRef.current?.querySelector<HTMLElement>(
+					"[data-article-action='fullscreen']",
+				) ?? null,
+				embeddedBody ?? null,
+			);
+		}
 	}, [articleFullscreen]);
 
 	// After an explicit return to the grid, hand focus to the article's card —

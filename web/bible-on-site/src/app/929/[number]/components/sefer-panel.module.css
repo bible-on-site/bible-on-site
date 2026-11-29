@@ -782,7 +782,9 @@
 .articleFullscreenBody [data-article-view] > fieldset {
 	position: sticky;
 	top: 0;
-	z-index: 2;
+	/* ReadingProgress uses z-index 5 as a click-transparent overlay; keep
+	   the real command row visually above it. */
+	z-index: 6;
 	padding-block: 4px;
 	background: #fffdf5;
 }

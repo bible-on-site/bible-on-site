@@ -699,6 +699,59 @@ describe("article fullscreen", () => {
 		expect(embeddedBody.scrollTop).toBe(88);
 	});
 
+	it("moves exit focus to the visible passage at a deep restored offset", async () => {
+		mockGetArticleForBook.mockResolvedValue({
+			article: mockArticles[0],
+			dedicationLines: [],
+		});
+		const view = await renderPanelInLeafScrollport(
+			<SeferPanel {...PROPS} initialSlug="7" />,
+		);
+		const embeddedBody = view.container.querySelector<HTMLElement>(
+			".flipbook-page-scrollport",
+		);
+		if (!embeddedBody) throw new Error("leaf scrollport missing");
+		const rect = (top: number, bottom: number) =>
+			({
+				top,
+				bottom,
+				left: 0,
+				right: 300,
+				width: 300,
+				height: bottom - top,
+				x: 0,
+				y: top,
+				toJSON: () => ({}),
+			}) as DOMRect;
+		jest.spyOn(embeddedBody, "getBoundingClientRect").mockReturnValue(rect(0, 200));
+		const embeddedToggle = await screen.findByRole("button", { name: "מסך מלא" });
+		fireEvent.click(embeddedToggle);
+		const dialog = await screen.findByRole("dialog");
+		const dialogBody = dialog.querySelector<HTMLElement>(
+			"[data-article-scroll-owner]",
+		);
+		if (!dialogBody) throw new Error("fullscreen scroll owner missing");
+		dialogBody.scrollTop = 88;
+		for (const button of embeddedBody.querySelectorAll("button")) {
+			jest.spyOn(button, "getBoundingClientRect").mockReturnValue(rect(-80, -40));
+		}
+		const passage = embeddedBody.querySelector<HTMLElement>(
+			"[data-article-body] p",
+		);
+		if (!passage) throw new Error("article passage missing");
+		jest.spyOn(passage, "getBoundingClientRect").mockReturnValue(rect(70, 110));
+
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "יציאה ממסך מלא" }),
+		);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+		expect(embeddedBody.scrollTop).toBe(88);
+		expect(embeddedToggle).not.toHaveFocus();
+		expect(passage).toHaveFocus();
+		expect(passage).toHaveAttribute("tabindex", "-1");
+	});
+
 	it("returns to the articles grid from fullscreen, not just out of it (#2786)", async () => {
 		mockGetArticleForBook.mockResolvedValue({
 			article: mockArticles[0],
