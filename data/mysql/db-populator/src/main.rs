@@ -364,7 +364,10 @@ async fn run(cli: Cli) -> Result<()> {
 
         if !cli.skip_tanah_test_data {
             let data_path = base_path.join(&cli.data_script);
-            execute_script(&mut conn, &data_path, "data").await?;
+            // The article fixtures use multi-line string literals; execute the
+            // script statement-by-statement so a rejected fixture cannot be
+            // silently skipped inside one multi-statement request.
+            execute_script_chunked(&mut conn, &data_path, "data").await?;
         }
 
         let perushim_data_path = base_path.join(&cli.perushim_data_script);
