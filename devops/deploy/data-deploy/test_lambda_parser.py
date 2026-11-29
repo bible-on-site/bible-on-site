@@ -275,6 +275,23 @@ class LambdaParserSafetyTests(unittest.TestCase):
                 self.assertEqual(manifest.count(name), 1)
                 self.assertLess(base, manifest.index(name))
 
+    def test_place_polygon_upgrade_is_in_manifest_and_lambda_safe(self):
+        manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
+        migration = "tanahpedia_alter_place_polygon.sql"
+        self.assertIn(migration, manifest)
+        self.assertLess(manifest.index(migration), manifest.index("tanahpedia_seed_data.sql"))
+        path = ROOT / "data/mysql" / migration
+        VALIDATOR.validate_lambda_safe_comments(path)
+        source = path.read_text(encoding="utf-8")
+        processed = LAMBDA.preprocess_sql(source)
+        statements = LAMBDA.parse_statements(processed)
+        # Two session settings plus one SET/PREPARE/EXECUTE/DEALLOCATE block.
+        self.assertEqual(len(statements), 6)
+        self.assertIn("ADD COLUMN polygon json DEFAULT NULL", processed)
+        self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE|UPDATE|REPLACE)\b")
+        self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
+        self.assertEqual(VALIDATOR.parse_statements(processed), statements)
+
     def test_entry_synonym_index_upgrade_is_in_manifest_and_lambda_safe(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
         migration = "tanahpedia_alter_entry_synonym.sql"
