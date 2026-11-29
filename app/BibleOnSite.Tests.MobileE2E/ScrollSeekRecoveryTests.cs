@@ -25,12 +25,10 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
         Page.ScrollFlyoutTo("FlyoutPreferences");
         Page.Tap("FlyoutPreferences");
         Page.Tap("SettingsDisplayRow");
-        // Drive the switch above the viewport before the seek begins: the
-        // page's scroll surface is taller than the window, so a burst of
-        // steps lands past the target and prunes it from the source tree.
-        // Assert the overshoot actually happened — if the switch never left
-        // the viewport, the seek never reverses and proves nothing.
-        var id = "DivineNameMaskingSwitch";
+        // Start with a visible control in the first card. A large setup
+        // swipe can carry a deeper control across the entire viewport
+        // between observations, before the recovery even begins.
+        const string id = "FontFactorSlider";
         Assert.True(ScrolledOffscreen(id, () => Platform.ScrollPageDown(Driver!)),
             $"the display preferences never scrolled {id} off the viewport");
         Assert.NotNull(Page.ScrollToVisible(id));
@@ -40,9 +38,6 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
     public void SeekRecoversAnOvershotFlyoutItem() => Scenario(() =>
     {
         Page.Tap(Platform.FlyoutButton);
-        // The drawer's ScrollView carries no AutomationId on Android; a drawer
-        // item marks it open.
-        Page.WaitFor("FlyoutAlHaperek");
         // Same overshoot inside the flyout drawer on its FIRST row: a bottom
         // row can never pass the top edge (the scroll clamps at the end), but
         // a leading row does once deeper items fill the viewport. At densities
@@ -57,29 +52,20 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
         Assert.NotNull(Page.ScrollFlyoutTo(id));
     });
 
-    // Scrolls down until `id` was displayed and then left the viewport,
-    // proving the seek must reverse to recover it — not merely that it never
-    // rendered. Android prunes an offscreen node from the source tree; iOS
-    // keeps it with visible=false, so the display flag is the shared signal.
+    // Observe the target before scrolling so the seek must reverse to
+    // recover it. Android prunes an offscreen node from the source tree;
+    // iOS keeps it with visible=false, so the display flag is shared.
     private bool ScrolledOffscreen(string id, Action scrollDown)
     {
+        Page.WaitFor(id);
         var locator = Platform.AutomationId(id);
-        var wasDisplayed = Displayed(locator) is true;
         for (var step = 0; step < 8; step++)
         {
             scrollDown();
-            var displayed = Displayed(locator);
-            // A stale mid-read is no observation; counting it as "not
-            // displayed" would pass the assert without a real overshoot.
-            if (displayed == null)
-            {
-                continue;
-            }
-            if (wasDisplayed && !displayed.Value)
+            if (Displayed(locator) is false)
             {
                 return true;
             }
-            wasDisplayed |= displayed.Value;
         }
         return false;
     }
