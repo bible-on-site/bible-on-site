@@ -348,7 +348,9 @@ public sealed class NativeSnapshotTests
         {
             var moves = JsonSerializer.SerializeToElement(action)
                 .GetProperty("actions")[0].GetProperty("actions");
-            Assert.Equal(down, moves[0].GetProperty("y").GetInt32() > moves[2].GetProperty("y").GetInt32());
+            var startY = moves[0].GetProperty("y").GetInt32();
+            var endY = moves[2].GetProperty("y").GetInt32();
+            Assert.True(down ? startY > endY : startY < endY);
         });
     }
 
