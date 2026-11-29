@@ -271,7 +271,7 @@ public partial class ParashaPage
             // Toggling a pasuk in selection mode must not stop playback or the
             // moving word marker (#2473); the selection bar stays the pause surface.
             _doubleTap.Reset();
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdatePasukSelection();
             return;
         }

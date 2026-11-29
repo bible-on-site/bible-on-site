@@ -256,6 +256,30 @@ public class ParashaViewModelTests
         fixture.Model.Unit!.Rows.Should().OnlyContain(r => r.Display == null || !r.Display.Pasuk.IsSelected);
     }
 
+
+    [Fact]
+    public async Task ToggleSelectedPasuk_UsesThePressedReadingOccurrenceForShareAnchors()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var overlapping = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.PerekId == 4 && row.PasukNum == 2)
+            .ToList();
+        overlapping.Select(row => row.ReadingScope).Should()
+            .Equal("haftara-ashkenazi", "haftara-temani");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-temani",
+            "the share link must target the Haftarah copy the reader pressed, not the first canonical match");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi",
+            "removing the selection forgets its occurrence, so a caller without row identity keeps reader-order fallback");
+    }
+
     [Fact]
     public async Task Selection_WithoutUnit_StaysEmpty()
     {

@@ -41,7 +41,7 @@ public static class ScriptureShareLinkBuilder
     /// Builds a division-reader selection URL from the first selected pasuk in
     /// reading order. Range anchors carry canonical coordinates, so a unit
     /// crossing perakim (or a Haftarah jumping into another sefer) still lands
-    /// on the shared verse itself. A missing unit slug or coordinate falls
+    /// on the shared pasuk itself. A missing unit slug or coordinate falls
     /// back to the canonical perek/pasuk URL.
     /// </summary>
     public static string ForReadingSelection(

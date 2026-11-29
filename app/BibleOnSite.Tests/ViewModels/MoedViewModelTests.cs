@@ -263,6 +263,50 @@ public class MoedViewModelTests
             .Should().OnlyContain(r => r.Pasuk!.IsSelected == false);
     }
 
+
+    [Fact]
+    public async Task ToggleSelectedPasuk_UsesThePressedSectionOccurrenceForShareAnchors()
+    {
+        const string overlappingCatalogue = """
+            {"data":{"moadim":[
+                {"id":5,"slug":"overlap","name":"מועד חופף","summary":null,"hebrewMonth":"אב",
+                 "dateLabel":null,"annualOrder":1,"published":true,
+                 "sections":[
+                    {"id":41,"label":"ראשון","position":1,"ranges":[
+                        {"id":51,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]},
+                    {"id":42,"label":"שני","position":2,"ranges":[
+                        {"id":52,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]}
+                 ],
+                 "explicitArticleIds":[],"articles":[]}
+            ]}}
+            """;
+
+        await using var fixture = new Fixture(catalogue: overlappingCatalogue);
+        fixture.Model.GetAnchorScope(new MoedDisplayRow { Text = string.Empty, SectionId = 41 })
+            .Should().BeNull("a row cannot be scoped before its moed is loaded");
+        fixture.Model.GetAnchorScope(new MoedDisplayRow { Text = string.Empty })
+            .Should().BeNull("a row outside a section carries no share scope");
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("overlap");
+
+        var overlapping = fixture.Model.Rows
+            .Where(row => row.Pasuk != null && row.PerekId == 1 && row.PasukNum == 1)
+            .ToList();
+        overlapping.Select(row => row.SectionId).Should().Equal(41, 42);
+        fixture.Model.GetAnchorScope(overlapping[1]).Should().Be("moed-5-s42");
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(overlapping[1]));
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-5-s42",
+            "the share link must target the section copy the reader pressed, not the first canonical match");
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(overlapping[1]));
+        fixture.Model.ToggleSelectedPasuk(1, 1);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-5-s41",
+            "removing the selection forgets its occurrence, so a caller without row identity keeps reader-order fallback");
+    }
+
     [Fact]
     public async Task PlanSegments_PartitionedPerSection_AndWholeMoed()
     {

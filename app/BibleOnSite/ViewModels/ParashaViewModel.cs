@@ -163,6 +163,9 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     [ObservableProperty]
     private List<(int PerekId, int PasukNum)> _selectedPasukim = new();
 
+    /// <summary>Rendered reading occurrence chosen for each selected canonical pasuk.</summary>
+    private readonly Dictionary<(int PerekId, int PasukNum), string?> _selectedAnchorScopes = new();
+
     /// <summary>Formatted dedication lines applying to the displayed parasha (#2731).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDedications))]
@@ -457,17 +460,37 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
     /// <summary>Toggles selection of a rendered pasuk (keyed canonically so a
     /// repeated or שניים מקרא pasuk toggles once).</summary>
-    public void ToggleSelectedPasuk(int perekId, int pasukNum)
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, null, false);
+
+    /// <summary>Toggles selection of a rendered pasuk at a known reading occurrence.</summary>
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    /// <param name="anchorScope">Website anchor scope of the rendered occurrence, when known.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum, string? anchorScope) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, anchorScope, true);
+
+    private void ToggleSelectedPasukCore(int perekId, int pasukNum, string? anchorScope, bool hasAnchorScope)
     {
         var list = new List<(int PerekId, int PasukNum)>(SelectedPasukim);
         var key = (perekId, pasukNum);
         if (list.Contains(key))
         {
             list.Remove(key);
+            _selectedAnchorScopes.Remove(key);
         }
         else
         {
             list.Add(key);
+            if (hasAnchorScope)
+            {
+                // A null value is meaningful here: it is the pressed primary
+                // reading occurrence. A missing key instead means the caller
+                // had no occurrence identity and keeps reader-order fallback.
+                _selectedAnchorScopes[key] = anchorScope;
+            }
         }
         SelectedPasukim = list;
 
@@ -498,6 +521,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             }
         }
         SelectedPasukim = new List<(int PerekId, int PasukNum)>();
+        _selectedAnchorScopes.Clear();
         OnPropertyChanged(nameof(SelectedPasukCount));
     }
 
@@ -536,9 +560,12 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         var selected = new HashSet<(int, int)>(SelectedPasukim);
         foreach (var row in Unit.Rows)
         {
-            if (row.Display != null && selected.Contains((row.PerekId, row.PasukNum)))
+            var key = (row.PerekId, row.PasukNum);
+            if (row.Display != null && selected.Contains(key))
             {
-                return row.ReadingScope;
+                return _selectedAnchorScopes.TryGetValue(key, out var anchorScope)
+                    ? anchorScope
+                    : row.ReadingScope;
             }
         }
         return null;
