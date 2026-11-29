@@ -64,7 +64,9 @@ beforeEach(() => {
 
 describe("contribution subject claims", () => {
 	it("retains all historical claims when the driver returns stored JSON text", async () => {
-		db.txQueryOne.mockResolvedValue({ openNumbers: "[14]" });
+		db.txQueryOne
+			.mockResolvedValueOnce({ snapshot: [] })
+			.mockResolvedValueOnce({ openNumbers: "[14]" });
 		await indexContributionSubjects(db.conn, proposal, { historical: true });
 		expect(db.txExecute).toHaveBeenCalledWith(
 			db.conn,
@@ -82,15 +84,55 @@ describe("contribution subject claims", () => {
 
 	it("fails closed if the exact mutex row cannot be read", async () => {
 		db.txQueryOne.mockResolvedValue(null);
-		await expect(indexContributionSubjects(db.conn, proposal)).rejects.toThrow(
-			"Missing contribution subject lock",
-		);
+		await expect(
+			indexContributionSubjects(db.conn, proposal, { created: true }),
+		).rejects.toThrow("Missing contribution subject lock");
 		expect(db.txExecute).toHaveBeenCalledExactlyOnceWith(
 			db.conn,
 			expect.stringContaining(
 				"INSERT INTO tanahpedia_contribution_subject_lock",
 			),
 			["entity", entityId],
+		);
+	});
+
+	it.each(["native", "text"])(
+		"reads an existing proposal's current marker by exact key with %s JSON",
+		async (representation) => {
+			const projection = [
+				{ kind: "entity", id: entityId, label: "משה", isOpen: 1 },
+			];
+			const encoded = JSON.stringify(projection);
+			db.txQueryOne.mockResolvedValue({
+				snapshot: representation === "text" ? encoded : projection,
+			});
+			await indexContributionSubjects(db.conn, { ...proposal, version: 2 });
+			expect(db.txQuery).not.toHaveBeenCalled();
+			expect(db.txQueryOne).toHaveBeenCalledExactlyOnceWith(
+				db.conn,
+				expect.stringContaining(
+					"WHERE number = ? AND subject_kind = '' AND subject_id = '' FOR UPDATE",
+				),
+				[7],
+			);
+			expect(db.txExecute).toHaveBeenCalledTimes(2);
+			expect(db.txExecute).toHaveBeenLastCalledWith(
+				db.conn,
+				expect.stringContaining("subject_snapshot = ?"),
+				[7, 2, encoded, 2, encoded],
+			);
+		},
+	);
+
+	it("does not touch claims if the exact prior marker cannot be read", async () => {
+		db.txQueryOne.mockResolvedValue(null);
+		await expect(indexContributionSubjects(db.conn, proposal)).rejects.toThrow(
+			"Missing contribution subject projection marker",
+		);
+		expect(db.txExecute).toHaveBeenCalledExactlyOnceWith(
+			db.conn,
+			expect.stringContaining("subject_snapshot"),
+			[7],
 		);
 	});
 

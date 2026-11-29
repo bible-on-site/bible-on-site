@@ -7,6 +7,9 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
+	header: vi.fn(),
+	verifyService: vi.fn(),
+	activate: vi.fn(),
 	list: vi.fn(),
 	ensure: vi.fn(),
 	findSubjects: vi.fn(),
@@ -31,6 +34,12 @@ const mocks = vi.hoisted(() => ({
 	search: vi.fn(),
 	query: vi.fn(),
 	queryOne: vi.fn(),
+}));
+vi.mock("@tanstack/react-start/server", () => ({
+	getRequestHeader: mocks.header,
+}));
+vi.mock("~/server/auth", () => ({
+	verifyServiceAccessToken: mocks.verifyService,
 }));
 vi.mock("~/server/db", () => ({
 	txQuery: mocks.query,
@@ -65,6 +74,7 @@ vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	searchArticleLinkTargets: mocks.search,
 }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
+	activateContributionQueue: mocks.activate,
 	ensureContributionSchema: mocks.ensure,
 	listContributions: mocks.list,
 	withContributions: (fn: (conn: object) => unknown) => fn({}),
@@ -99,6 +109,7 @@ vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
 }));
 
 import {
+	activateContributionSubjectIndex,
 	appendContributionForSubject,
 	createContributionItem,
 	editContributionItem,
@@ -120,6 +131,70 @@ import {
 	updateContributionAgent,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
+
+describe("one-time contribution queue activation", () => {
+	const confirmed = { data: { confirm: "old-admin-drained" } };
+	beforeEach(() => {
+		mocks.header.mockReset();
+		mocks.verifyService.mockReset();
+		mocks.activate.mockReset();
+	});
+
+	it("activates only after valid general service authorization and returns its receipt", async () => {
+		mocks.header.mockReturnValue("Bearer general-service");
+		mocks.verifyService.mockResolvedValue(true);
+		mocks.activate.mockResolvedValue({ active: true });
+		await expect(activateContributionSubjectIndex(confirmed)).resolves.toEqual({
+			active: true,
+		});
+		expect(mocks.header).toHaveBeenCalledExactlyOnceWith("authorization");
+		expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+			"general-service",
+		);
+		expect(mocks.activate).toHaveBeenCalledExactlyOnceWith();
+	});
+	it.each([
+		{},
+		{ confirm: "wrong-confirmation" },
+		{ confirm: "old-admin-drained", reset: true },
+	])(
+		"requires explicit and exact confirmation that the old admin drained",
+		(data) => {
+			expect(() => activateContributionSubjectIndex({ data })).toThrow(
+				/previous admin tasks/,
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each(["Bearer worker-only", "Bearer invalid-token"])(
+		"rejects a token without verified general admin service authorization",
+		async (authorization) => {
+			mocks.header.mockReturnValue(authorization);
+			mocks.verifyService.mockResolvedValue(false);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+				authorization.slice(7),
+			);
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each([undefined, "Basic abc", "Bearer first, Bearer second"])(
+		"rejects cookie-only sessions and missing or ambiguous bearer headers",
+		async (authorization) => {
+			mocks.header.mockImplementation((name) =>
+				name === "cookie" ? "admin_session=browser-session" : authorization,
+			);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+});
 
 describe("changed-object RPCs", () => {
 	const article = { kind: "article", id: "42" } as const;

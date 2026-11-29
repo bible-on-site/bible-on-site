@@ -185,6 +185,19 @@ the open PR and leave it intact. Registered and legacy agents use this path
 when they generate another proposal for the same object. Work that needs an
 incompatible merge executor can wait until the open PR is closed or merged.
 
+The first production release briefly holds the contribution workspace and
+agent jobs while the previous admin task drains. Verify the running admin
+image matches the release digest and the preceding tasks have stopped. Then
+call the authenticated **activateContributionSubjectIndex** server function
+with `{ confirm: "old-admin-drained" }` under the existing general admin
+service identity. It backfills missing and outdated projections and activates
+the queue only after that succeeds. The public site, API, and other admin
+sections remain available. Subsequent index-aware admin versions can roll
+normally. If reverting to a pre-index writer, clear only the reserved
+activation row (empty subject kind, subject ID `queue-v1`) while that writer
+is the sole active admin before deploying forward. Repeat the drain and
+activation so work from the older version is included.
+
 ## Links from article prose to Tanahpedia
 
 A PR proposes one or more links for one article. A place creation PR remains
@@ -314,7 +327,7 @@ discussion, assignment, agent configuration, API contract or read catalogue
 rejects stale output. PR creation or revision, per-comment responses and the
 completion receipt commit together; an identical replay returns that receipt.
 Runtime v5 introduced Ollama's native read functions and assistant/tool messages;
-the current runtime v7 retains that transport. Once research ends, one separate request receives the
+the current runtime v8 retains that transport. Once research ends, one separate request receives the
 complete constrained result schema. This avoids losing schema constraints in
 Ollama's native function-parameter representation. Both phases share the existing
 120-second execution deadline, 16K context and 4,096-token output limit; reads

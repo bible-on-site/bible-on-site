@@ -6,9 +6,11 @@ import {
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
 import { execute, query, transaction, txExecute, txQueryOne } from "../db";
+import { productionRuntime } from "../environment.server";
 import {
+	ensureContributionSubjectTables,
 	indexContributionSubjects,
-	prepareContributionSubjectIndex,
+	reconcileContributionSubjectIndex,
 } from "./contribution-subjects-store.server";
 
 // DDL is outside transactions: MySQL implicitly commits schema statements.
@@ -57,20 +59,59 @@ export const ARTICLE_LINK_IMPORT_LOCK_SCHEMA = `CREATE TABLE IF NOT EXISTS tanah
 	article_id INT NOT NULL PRIMARY KEY
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
-let schemaPromise: Promise<unknown> | undefined;
-export async function ensureContributionSchema(): Promise<void> {
+let schemaPromise: Promise<void> | undefined;
+let queuePromise: Promise<void> | undefined;
+
+function ensureContributionTables(): Promise<void> {
 	schemaPromise ??= (async () => {
 		await execute(CONTRIBUTION_SCHEMA);
 		await execute(CONTRIBUTION_AGENT_SCHEMA);
 		await execute(CONTRIBUTION_AGENT_BUNDLE_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_LOCK_SCHEMA);
-		await prepareContributionSubjectIndex(decode);
+		await ensureContributionSubjectTables();
 	})().catch((error: unknown) => {
 		schemaPromise = undefined;
 		throw error;
 	});
-	await schemaPromise;
+	return schemaPromise;
+}
+
+export class ContributionQueueActivationPending extends Error {
+	constructor() {
+		super(
+			"תור ה-PRs ממתין לסיום עדכון מערכת הניהול. אפשר לרענן לאחר סיום העדכון.",
+		);
+	}
+}
+
+export async function ensureContributionSchema(): Promise<void> {
+	await ensureContributionTables();
+	queuePromise ??= (async () => {
+		if (!productionRuntime()) {
+			await reconcileContributionSubjectIndex(decode);
+			return;
+		}
+		// The empty kind is reserved for schema metadata. Production has one
+		// cutover after the pre-index writers have stopped during deployment.
+		const [active] = await query<{ active: number }>(
+			"SELECT 1 AS active FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v1'",
+		);
+		if (!active) throw new ContributionQueueActivationPending();
+	})().catch((error: unknown) => {
+		queuePromise = undefined;
+		throw error;
+	});
+	await queuePromise;
+}
+
+export async function activateContributionQueue(): Promise<{ active: true }> {
+	await ensureContributionTables();
+	await reconcileContributionSubjectIndex(decode);
+	await execute(
+		"INSERT INTO tanahpedia_contribution_subject_lock (subject_kind, subject_id, open_numbers) VALUES ('', 'queue-v1', JSON_ARRAY()) ON DUPLICATE KEY UPDATE subject_id = subject_id",
+	);
+	return { active: true };
 }
 
 interface ContributionRow {

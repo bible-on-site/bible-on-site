@@ -21,6 +21,7 @@ const INDEX_SCHEMA =
 	"CREATE TABLE IF NOT EXISTS tanahpedia_contribution_subject_index (" +
 	"number BIGINT UNSIGNED NOT NULL, subject_kind VARCHAR(16) NOT NULL, subject_id VARCHAR(255) NOT NULL, " +
 	"label VARCHAR(255) NOT NULL, is_open BOOLEAN NOT NULL, source_version INT UNSIGNED NOT NULL, " +
+	"subject_snapshot JSON NULL, " +
 	"PRIMARY KEY (number, subject_kind, subject_id), " +
 	"KEY idx_contribution_subject_queue (subject_kind, subject_id, is_open, number), " +
 	"CONSTRAINT fk_contribution_subject_number FOREIGN KEY (number) REFERENCES tanahpedia_contribution(number) ON DELETE CASCADE" +
@@ -114,6 +115,29 @@ async function setSubjectClaim(
 	);
 }
 
+async function readPreviousSubjects(
+	conn: PoolConnection,
+	number: number,
+): Promise<ProjectionRow[]> {
+	// Acquire the existing PR's exact marker before reading it. An old PR may
+	// have no marker yet; upsert avoids a shared locking read of an empty gap.
+	await txExecute(
+		conn,
+		"INSERT INTO tanahpedia_contribution_subject_index (number, subject_kind, subject_id, label, is_open, source_version, subject_snapshot) VALUES (?, '', '', '', FALSE, 0, JSON_ARRAY()) ON DUPLICATE KEY UPDATE source_version = source_version",
+		[number],
+	);
+	const marker = await txQueryOne<{ snapshot: ProjectionRow[] | string }>(
+		conn,
+		"SELECT subject_snapshot AS snapshot FROM tanahpedia_contribution_subject_index WHERE number = ? AND subject_kind = '' AND subject_id = '' FOR UPDATE",
+		[number],
+	);
+	if (!marker)
+		throw new Error("Missing contribution subject projection marker");
+	return typeof marker.snapshot === "string"
+		? JSON.parse(marker.snapshot)
+		: marker.snapshot;
+}
+
 /**
  * Index changes in the same transaction as the PR. New open subjects acquire
  * a claim. Pre-existing duplicate and multi-object PRs keep their claims so
@@ -125,11 +149,9 @@ export async function indexContributionSubjects(
 	options: { historical?: boolean; created?: boolean } = {},
 ) {
 	if (item.kind !== "pr") return;
-	const previous = await txQuery<ProjectionRow>(
-		conn,
-		"SELECT subject_kind AS kind, subject_id AS id, label, is_open AS isOpen FROM tanahpedia_contribution_subject_index WHERE number = ? AND subject_kind <> '' ORDER BY subject_kind, subject_id",
-		[item.number],
-	);
+	const previous = options.created
+		? []
+		: await readPreviousSubjects(conn, item.number);
 	const derived = await loadContributionSubjects(conn, item);
 	const subjects = derived.length > 0 ? derived : previous;
 	const open = item.state === "open";
@@ -205,11 +227,20 @@ export async function indexContributionSubjects(
 			);
 		}
 	}
-	// An empty key records completed projection for held or legacy empty PRs.
+	// The exact marker records the prior slots and the source version, even
+	// for held or legacy empty PRs.
+	const snapshot = JSON.stringify(
+		subjects.map(({ kind, id, label }) => ({
+			kind,
+			id,
+			label: label.slice(0, 255),
+			isOpen: Number(open),
+		})),
+	);
 	await txExecute(
 		conn,
-		"INSERT INTO tanahpedia_contribution_subject_index (number, subject_kind, subject_id, label, is_open, source_version) VALUES (?, '', '', '', FALSE, ?) ON DUPLICATE KEY UPDATE source_version = ?",
-		[item.number, item.version, item.version],
+		"INSERT INTO tanahpedia_contribution_subject_index (number, subject_kind, subject_id, label, is_open, source_version, subject_snapshot) VALUES (?, '', '', '', FALSE, ?, ?) ON DUPLICATE KEY UPDATE source_version = ?, subject_snapshot = ?",
+		[item.number, item.version, snapshot, item.version, snapshot],
 	);
 }
 
@@ -218,11 +249,14 @@ type IndexSourceRow = Pick<
 	"id" | "number" | "kind" | "state" | "title" | "version"
 > & { data: string | Contribution };
 
-export async function prepareContributionSubjectIndex(
-	decode: (row: IndexSourceRow) => Contribution,
-) {
+export async function ensureContributionSubjectTables() {
 	await execute(INDEX_SCHEMA);
 	await execute(LOCK_SCHEMA);
+}
+
+export async function reconcileContributionSubjectIndex(
+	decode: (row: IndexSourceRow) => Contribution,
+) {
 	let after = 0;
 	for (;;) {
 		const candidates = await query<{ number: number }>(
@@ -231,8 +265,9 @@ export async function prepareContributionSubjectIndex(
 		);
 		if (candidates.length === 0) return;
 		const numbers = candidates.map((candidate) => Number(candidate.number));
-		await transaction(async (conn) => {
-			for (const number of numbers) {
+		for (const number of numbers) {
+			// Release this PR and its subject locks before waiting for the next PR.
+			await transaction(async (conn) => {
 				const row = await txQueryOne<IndexSourceRow>(
 					conn,
 					"SELECT id, number, kind, state, title, version, data FROM tanahpedia_contribution WHERE number = ? FOR UPDATE",
@@ -242,10 +277,17 @@ export async function prepareContributionSubjectIndex(
 					await indexContributionSubjects(conn, decode(row), {
 						historical: true,
 					});
-			}
-		});
+			});
+		}
 		after = numbers[numbers.length - 1];
 	}
+}
+
+export async function prepareContributionSubjectIndex(
+	decode: (row: IndexSourceRow) => Contribution,
+) {
+	await ensureContributionSubjectTables();
+	await reconcileContributionSubjectIndex(decode);
 }
 
 export async function searchContributionSubjects(input: {

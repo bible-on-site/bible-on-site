@@ -1,5 +1,6 @@
 /** Client imports receive RPC stubs; persistence and providers stay server-only. */
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import {
 	CONTRIBUTION_API_VERSION,
 	contributionApiVersion,
@@ -23,6 +24,7 @@ import {
 	validateChanges,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
+import { verifyServiceAccessToken } from "../auth";
 import { txQuery } from "../db";
 import {
 	installRegisteredContributionAgent,
@@ -58,6 +60,7 @@ import {
 	updateContribution,
 } from "./contribution-service.server";
 import {
+	activateContributionQueue,
 	ensureContributionSchema,
 	listContributions,
 	withContributions,
@@ -130,6 +133,27 @@ export const findContributionSubjects = createServerFn({ method: "GET" })
 		await contributionIdentity();
 		await ensureContributionSchema();
 		return searchContributionSubjects(data);
+	});
+
+/** Production cutover after the operator verifies the old admin has stopped. */
+export const activateContributionSubjectIndex = createServerFn({
+	method: "POST",
+})
+	.validator((raw: unknown) => {
+		const input = record(raw);
+		if (
+			input.confirm !== "old-admin-drained" ||
+			Object.keys(input).length !== 1
+		)
+			throw new Error("Confirm that the previous admin tasks have stopped");
+		return input;
+	})
+	.handler(async () => {
+		const token =
+			getRequestHeader("authorization")?.match(/^Bearer +([^,\s]+)$/i)?.[1];
+		if (!token || !(await verifyServiceAccessToken(token)))
+			throw new Error("Admin service authorization required");
+		return activateContributionQueue();
 	});
 
 export const getOpenContributionForSubject = createServerFn({ method: "GET" })

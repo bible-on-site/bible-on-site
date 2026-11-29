@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	one: vi.fn(),
 	txExecute: vi.fn(),
+	productionRuntime: vi.fn(),
 	conn: { transaction: "test" },
 }));
 vi.mock("~/server/db", () => ({
@@ -14,6 +15,9 @@ vi.mock("~/server/db", () => ({
 	txQueryOne: mocks.one,
 	txExecute: mocks.txExecute,
 	transaction: (fn: (conn: unknown) => unknown) => fn(mocks.conn),
+}));
+vi.mock("~/server/environment.server", () => ({
+	productionRuntime: mocks.productionRuntime,
 }));
 let store: typeof import("~/server/tanahpedia/contribution-store.server");
 const item = {
@@ -43,6 +47,7 @@ describe("durable contribution storage", () => {
 			mock.mockReset();
 		mocks.execute.mockResolvedValue({});
 		mocks.query.mockResolvedValue([]);
+		mocks.productionRuntime.mockReset().mockReturnValue(false);
 		store = await import("~/server/tanahpedia/contribution-store.server");
 	});
 	it("ensures the additive schema once per process even for concurrent callers", async () => {
@@ -73,6 +78,52 @@ describe("durable contribution storage", () => {
 		);
 		await store.ensureContributionSchema();
 		expect(mocks.execute).toHaveBeenCalledTimes(8);
+	});
+	it("holds production queue operations until the cutover finishes", async () => {
+		mocks.productionRuntime.mockReturnValue(true);
+		let active = false;
+		mocks.query.mockImplementation(async (sql: string) =>
+			sql.includes("SELECT 1 AS active") && active ? [{ active: 1 }] : [],
+		);
+		mocks.execute.mockImplementation(async (sql: string) => {
+			if (sql.startsWith("INSERT INTO") && sql.includes("queue-v1"))
+				active = true;
+			return {};
+		});
+		const work = vi.fn().mockResolvedValue("ready");
+		await expect(store.withContributions(work)).rejects.toBeInstanceOf(
+			store.ContributionQueueActivationPending,
+		);
+		expect(work).not.toHaveBeenCalled();
+
+		await expect(store.activateContributionQueue()).resolves.toEqual({
+			active: true,
+		});
+		expect(mocks.query.mock.calls.map(([sql]) => sql)).toEqual([
+			expect.stringContaining("SELECT 1 AS active"),
+			expect.stringContaining("s.source_version <> c.version"),
+		]);
+		expect(mocks.execute.mock.calls.at(-1)?.[0]).toContain("queue-v1");
+		await expect(store.withContributions(work)).resolves.toBe("ready");
+
+		const queryCount = mocks.query.mock.calls.length;
+		await store.ensureContributionSchema();
+		expect(mocks.query).toHaveBeenCalledTimes(queryCount);
+	});
+
+	it("does not mark an incomplete projection active", async () => {
+		mocks.productionRuntime.mockReturnValue(true);
+		mocks.query.mockRejectedValueOnce(new Error("reconciliation failed"));
+		await expect(store.activateContributionQueue()).rejects.toThrow(
+			"reconciliation failed",
+		);
+		expect(mocks.execute).toHaveBeenCalledTimes(7);
+		await expect(store.ensureContributionSchema()).rejects.toBeInstanceOf(
+			store.ContributionQueueActivationPending,
+		);
+		await expect(store.activateContributionQueue()).resolves.toEqual({
+			active: true,
+		});
 	});
 	it("reads JSON stored as a string and uses authoritative scalar columns", async () => {
 		mocks.one.mockResolvedValue(row);

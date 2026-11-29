@@ -15,6 +15,7 @@ import type { Contribution } from "~/lib/tanahpedia/contributions";
 import { query } from "../db";
 import { currentContributionApiContract } from "./contribution-api-adapters.server";
 import {
+	ContributionQueueActivationPending,
 	ensureContributionSchema,
 	readContribution,
 	saveContribution,
@@ -224,6 +225,7 @@ export function ensureContributionMigrationsStarted(): void {
 		})
 		.catch((error: unknown) => {
 			startup = undefined;
+			if (error instanceof ContributionQueueActivationPending) return;
 			console.error(
 				"Contribution API startup migration failed",
 				error instanceof Error ? error.message : "unknown error",

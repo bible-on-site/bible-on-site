@@ -2935,6 +2935,177 @@ describe("canonical open contribution queue on MySQL", () => {
 		]);
 		expect(await fresh(pr)).toEqual(pr);
 	});
+
+	it("appends after a concurrent edit adds an associated subject to the same proposal", async () => {
+		const subjects = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const entryId = randomUUID();
+		const entityId = randomUUID();
+		const personId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry (id,title,unique_name,content) VALUES (?,'ערך ישן',?,NULL)",
+			[entryId, entryId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entity (id,entity_type,name) VALUES (?,'PERSON','שם ישן')",
+			[entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person (id,entity_id) VALUES (?,?)",
+			[personId, entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_entity (id,entry_id,entity_id) VALUES (?,?,?)",
+			[randomUUID(), entryId, entityId],
+		);
+
+		const subject = { kind: "entry", id: entryId } as const;
+		const title = {
+			kind: "entry_title",
+			targetId: entryId,
+			after: { title: "ערך מוצע" },
+		};
+		const rename = {
+			kind: "metadata",
+			targetId: entityId,
+			after: { displayName: "שם מוצע" },
+		};
+		const name = {
+			kind: "person_name",
+			after: {
+				personId,
+				name: "שם נוסף",
+				nameType: "ADDITIONAL",
+				altGroupId: null,
+			},
+		};
+		const pr = await createPr([title], alice);
+
+		let markLookup = () => {};
+		let permitAppend = () => {};
+		const reached = new Promise<void>((resolve) => {
+			markLookup = resolve;
+		});
+		const proceed = new Promise<void>((resolve) => {
+			permitAppend = resolve;
+		});
+		const lookup = subjects.openSubjectContributions;
+		const paused = vi
+			.spyOn(subjects, "openSubjectContributions")
+			.mockImplementationOnce(async (...args) => {
+				const result = await lookup(...args);
+				markLookup();
+				await proceed;
+				return result;
+			});
+		const append = service.appendOpenContributionWork(
+			{ subject, changes: [name], evidence },
+			alice,
+		);
+		try {
+			await Promise.race([
+				reached,
+				append.then(() => {
+					throw new Error("Append skipped its snapshot barrier");
+				}),
+			]);
+			const edited = await service.editContribution(
+				{
+					id: pr.id,
+					version: pr.version,
+					title: pr.title,
+					description: pr.description,
+					evidence,
+					changes: [title, rename],
+				},
+				alice,
+			);
+			permitAppend();
+			const result = await append;
+			expect(result.status).toBe("appended");
+			if (result.status !== "appended")
+				throw new Error("Missing appended proposal");
+			expect(result.contribution).toMatchObject({
+				id: pr.id,
+				version: edited.version + 1,
+			});
+			expect(result.contribution.changes.map(({ kind }) => kind)).toEqual([
+				"entry_title",
+				"metadata",
+				"person_name",
+			]);
+			expect(
+				await store.withContributions((tx) =>
+					lookup(tx, { kind: "entity", id: entityId }),
+				),
+			).toMatchObject([{ id: pr.id, version: edited.version + 1 }]);
+		} finally {
+			permitAppend();
+			await Promise.allSettled([append]);
+			paused.mockRestore();
+		}
+	});
+
+	it("reconciles late pre-index inserts, closes, and reopens after the old writer drains", async () => {
+		const { openSubjectContributions, reconcileContributionSubjectIndex } =
+			await import("~/server/tanahpedia/contribution-subjects-store.server");
+		const subject = { kind: "entity", id: ids.entity } as const;
+		const change = {
+			kind: "metadata",
+			targetId: subject.id,
+			after: { displayName: "שם מעודכן מהגרסה הקודמת" },
+		};
+		const lookup = () =>
+			store.withContributions((tx) => openSubjectContributions(tx, subject));
+		const reconcile = () =>
+			reconcileContributionSubjectIndex(({ data, ...row }) => ({
+				...(typeof data === "string"
+					? (JSON.parse(data) as Contribution)
+					: data),
+				...row,
+				number: Number(row.number),
+			}));
+		const legacySave = async (
+			pr: Contribution,
+			state: Contribution["state"],
+		) => {
+			const next = { ...pr, state, version: pr.version + 1 };
+			await conn.execute(
+				"UPDATE tanahpedia_contribution SET state = ?, version = ?, data = ? WHERE id = ?",
+				[state, next.version, canonicalJson(next), pr.id],
+			);
+			return next;
+		};
+		const claimNumbers = async () => {
+			const [[row]] = await conn.execute<
+				(RowDataPacket & { numbers: string })[]
+			>(
+				"SELECT CAST(open_numbers AS CHAR) AS numbers FROM tanahpedia_contribution_subject_lock WHERE subject_kind = ? AND subject_id = ?",
+				[subject.kind, subject.id],
+			);
+			return JSON.parse(row.numbers);
+		};
+
+		const initiallyIndexed = await createPr([change], alice);
+		const legacyClosed = await legacySave(initiallyIndexed, "closed");
+		const legacyInserted = await createLegacyPr([change], alice);
+		expect(await lookup()).toEqual([]);
+		expect(await claimNumbers()).toEqual([initiallyIndexed.number]);
+		await reconcile();
+		expect(await lookup()).toMatchObject([{ id: legacyInserted.id }]);
+		expect(await claimNumbers()).toEqual([legacyInserted.number]);
+
+		await legacySave(legacyInserted, "closed");
+		const legacyReopened = await legacySave(legacyClosed, "open");
+		await reconcile();
+		expect(await lookup()).toMatchObject([{ id: legacyReopened.id }]);
+		expect(await claimNumbers()).toEqual([legacyReopened.number]);
+		const indexed = await lookup();
+		await reconcile();
+		expect(await lookup()).toEqual(indexed);
+		expect(await fresh(legacyReopened)).toEqual(legacyReopened);
+	});
 });
 
 describe("word-level place profiles on MySQL", () => {
