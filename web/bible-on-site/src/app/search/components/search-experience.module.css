@@ -86,7 +86,7 @@
 }
 
 .filterChip:has(input:checked) {
-  color: var(--accent-900);
+  color: var(--foreground);
   background: color-mix(in srgb, var(--link-accent) 9%, var(--surface-elevated));
   border-color: var(--link-accent);
 }
