@@ -317,11 +317,11 @@ jobs:
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
-          # Operational/admin state is not reading-surface content, and the deploy
-          # replay recreates its schema. Do not copy user registrations, delivery
-          # artifacts or review-pipeline payloads into every build database. The
-          # reading catalogs themselves (parshan/perush/note included) always copy.
-          # zstd negotiation measured slower than the plain stream.
+          # Operational/admin rows are not reading-surface content. Do not copy
+          # user registrations, delivery artifacts or review-pipeline payloads
+          # into every build database. The reading catalogs themselves
+          # (parshan/perush/note included) always copy. zstd negotiation measured
+          # slower than the plain stream.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
@@ -356,6 +356,16 @@ jobs:
             --ignore-table="$DB_NAME.tanahpedia_entry_revision" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
+          # Row exclusion removes the table definition too. The deploy manifest
+          # alters this pre-existing operational table rather than creating it,
+          # so copy only its production schema before the replay.
+          mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+            --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --no-data --skip-add-drop-table --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
+            --set-gtid-purged=OFF --default-character-set=utf8mb4 \
+            "$DB_NAME" tanahpedia_entry_revision \
+            | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
+            | mysql -h 127.0.0.1 -u root -ptest_123 "$DB_NAME"
           unset MYSQL_PWD
           echo "local_db_url=mysql://root:test_123@127.0.0.1:3306/$DB_NAME" >> "$GITHUB_OUTPUT"
 

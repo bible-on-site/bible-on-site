@@ -500,7 +500,9 @@ function dumpFixture(t, failures = {}) {
 		CURL_ARGS: join(dir, "curl.args").replace(/\\/g, "/"),
 		MASK_CHECK_ARGS: join(dir, "mask-check.args").replace(/\\/g, "/"),
 		DUMP_ARGS: join(dir, "dump.args").replace(/\\/g, "/"),
+		SCHEMA_DUMP_ARGS: join(dir, "schema-dump.args").replace(/\\/g, "/"),
 		IMPORT_ARGS: join(dir, "import.args").replace(/\\/g, "/"),
+		SCHEMA_IMPORT_ARGS: join(dir, "schema-import.args").replace(/\\/g, "/"),
 		IMPORTED_SQL: join(dir, "import.sql").replace(/\\/g, "/"),
 		...failures,
 	};
@@ -509,7 +511,19 @@ function dumpFixture(t, failures = {}) {
 	const stub = String.raw`
 python3() { case "$*" in *u.hostname*) printf 'db.fixture.example 3306 ci fixture\n';; *) printf 'fixture-password';; esac; }
 curl() { printf '%s\0' "$@" > "$CURL_ARGS"; return "$CURL_EXIT"; }
-mysqldump() { printf '%s\0' "$@" > "$DUMP_ARGS"; printf 'CREATE DATABASE fixture;\n'; return "$DUMP_EXIT"; }
+mysqldump() {
+  case "$*" in
+    *--no-data*)
+      printf '%s\0' "$@" > "$SCHEMA_DUMP_ARGS"
+      printf 'CREATE TABLE tanahpedia_entry_revision (id CHAR(36));\n'
+      ;;
+    *)
+      printf '%s\0' "$@" > "$DUMP_ARGS"
+      printf 'CREATE DATABASE fixture;\n'
+      ;;
+  esac
+  return "$DUMP_EXIT"
+}
 mysql() {
   case "$*" in
     *information_schema.COLUMNS*)
@@ -518,8 +532,11 @@ mysql() {
       return "$MASK_CHECK_EXIT"
       ;;
   esac
-  printf '%s\0' "$@" > "$IMPORT_ARGS"
-  cat > "$IMPORTED_SQL"
+  case "$*" in
+    *fixture) printf '%s\0' "$@" > "$SCHEMA_IMPORT_ARGS" ;;
+    *) printf '%s\0' "$@" > "$IMPORT_ARGS" ;;
+  esac
+  cat >> "$IMPORTED_SQL"
   return "$IMPORT_EXIT"
 }
 `;
@@ -601,6 +618,25 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		!excludedTables.some((table) => ["parshan", "perush", "note"].includes(table)),
 	);
 	assert.ok(!dump.includes("--no-data"));
+	assert.deepEqual(f.args(f.env.SCHEMA_DUMP_ARGS), [
+		"-h",
+		"db.fixture.example",
+		"-P",
+		"3306",
+		"-u",
+		"ci",
+		`--ssl-ca=${bundle}`,
+		"--ssl-mode=VERIFY_IDENTITY",
+		"--no-data",
+		"--skip-add-drop-table",
+		"--no-tablespaces",
+		"--loose-skip-masking-policies",
+		"--column-statistics=0",
+		"--set-gtid-purged=OFF",
+		"--default-character-set=utf8mb4",
+		"fixture",
+		"tanahpedia_entry_revision",
+	]);
 	assert.deepEqual(f.args(f.env.IMPORT_ARGS), [
 		"-h",
 		"127.0.0.1",
@@ -608,10 +644,17 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		"root",
 		"-ptest_123",
 	]);
-	assert.match(
-		readFileSync(f.env.IMPORTED_SQL, "utf8"),
-		/CREATE DATABASE fixture;/,
-	);
+	assert.deepEqual(f.args(f.env.SCHEMA_IMPORT_ARGS), [
+		"-h",
+		"127.0.0.1",
+		"-u",
+		"root",
+		"-ptest_123",
+		"fixture",
+	]);
+	const importedSql = readFileSync(f.env.IMPORTED_SQL, "utf8");
+	assert.match(importedSql, /CREATE DATABASE fixture;/);
+	assert.match(importedSql, /CREATE TABLE tanahpedia_entry_revision/);
 	assert.equal(
 		readFileSync(f.env.GITHUB_OUTPUT, "utf8"),
 		"local_db_url=mysql://root:test_123@127.0.0.1:3306/fixture\n",

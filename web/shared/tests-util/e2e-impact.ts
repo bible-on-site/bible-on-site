@@ -8,8 +8,12 @@
  *   runtime test list the devops selector consumes through `--list` too);
  *   `onTestEnd`/`onEnd` write `test-results.json` with per-test outcomes.
  * - `dumpImpactCoverage` — called by the website/admin browser fixtures with
- *   the istanbul map drained for the current test; writes one JSON event per
- *   call under `coverage/` tagged with the realm that produced it.
+ *   the istanbul map drained for the current test; writes one compact JSON
+ *   event per call under `coverage/` tagged with the realm and the covered
+ *   file keys. Hit counts belong to the coverage reporter, not this impact
+ *   evidence; the collector only consumes file attribution.
+ * - `dumpSharedImpactCoverage` — called once by a suite teardown for coverage
+ *   that belongs to the shared dev-server process rather than any test.
  *
  * The API suite needs no fixture integration: Rust has no per-test coverage
  * channel, so its devops collector attributes endpoints to sources
@@ -107,7 +111,7 @@ const shortHash = (id: string) =>
 const writeJson = (dir: string, segments: string[], value: unknown) => {
 	const file = path.join(dir, ...segments);
 	mkdirSync(path.dirname(file), { recursive: true });
-	writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+	writeFileSync(file, `${JSON.stringify(value)}\n`);
 	return file;
 };
 
@@ -146,8 +150,37 @@ export function dumpImpactCoverage(
 			"coverage",
 			`${shortHash(id)}-${project}-w${testInfo.workerIndex}-r${testInfo.retry}-${seq}.json`,
 		],
-		{ id, project, file, titlePath, realm, coverage },
+		{
+			id,
+			project,
+			file,
+			titlePath,
+			realm,
+			coverageFiles: Object.keys(coverage).sort(),
+		},
 	);
+}
+
+/**
+ * Persists coverage owned by the shared dev-server process. Parallel workers
+ * cannot attribute those counters to individual tests, so one teardown-level
+ * record preserves the conservative shared-file signal without paying for a
+ * full server drain after every test.
+ */
+export function dumpSharedImpactCoverage(
+	realm: "server",
+	coverage: Record<string, unknown>,
+): void {
+	const dir = impactEvidenceDir();
+	if (dir === null || !coverage || Object.keys(coverage).length === 0) return;
+	writeJson(dir, ["coverage", `shared-${realm}.json`], {
+		id: `shared-${realm}-coverage`,
+		project: "shared",
+		file: "",
+		titlePath: [],
+		realm,
+		coverageFiles: Object.keys(coverage).sort(),
+	});
 }
 
 const outcomeOf = (test: TestCaseLike, result: TestResultLike) => {

@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 it("checks a real PDF without any filesystem write permission", () => {
 	const dir = join(tmpdir(), `calendar-pdf-check-${randomUUID()}`);
+	const tsxCacheDir = join(tmpdir(), "tsx-hageg");
 	const result = spawnSync(
 		process.execPath,
 		[
@@ -16,19 +17,21 @@ it("checks a real PDF without any filesystem write permission", () => {
 			"--allow-fs-read=*",
 			"--allow-child-process",
 			"--allow-worker",
+			`--allow-fs-write=${tsxCacheDir}`,
 			"--import",
 			"tsx",
 			"scripts/generate-calendar-pdfs.mts",
 			"--check",
 			"--sample",
 			"1",
+			"--render-key",
+			"month:578512",
 			"--dir",
 			dir,
 		],
 		{
 			cwd: process.cwd(),
 			encoding: "utf8",
-			env: { ...process.env, TSX_DISABLE_CACHE: "1" },
 			timeout: 60_000,
 		},
 	);

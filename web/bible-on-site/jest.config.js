@@ -39,7 +39,15 @@ const config = {
 	collectCoverage: false,
 
 	// Coverage suites write isolated shard files, so coverage measurement can use
-	// Jest's normal worker parallelism without write races.
+	// worker parallelism without write races. CI overlaps this track with the
+	// browser suite on a 4-vCPU runner; two workers leave scheduling headroom for
+	// the dev-server compile and browser critical path while remaining parallel.
+	...(shouldMeasureCov && isCI
+		? { maxWorkers: 2 }
+		: !isCI
+			? // Local Windows runs otherwise oversubscribe strict timer-sensitive tests.
+				{ maxWorkers: "50%" }
+			: {}),
 	setupFiles: ["./jest.setup.js"],
 	// Use setupFilesAfterEnv for jest-dom matchers and to collect coverage after tests complete
 	setupFilesAfterEnv: [

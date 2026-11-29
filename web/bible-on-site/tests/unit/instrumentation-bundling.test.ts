@@ -73,6 +73,18 @@ function compileBundle(
 			filename: "instrumentation.js",
 		},
 		devtool: false,
+		cache: {
+			type: "filesystem",
+			name: `instrumentation-${runtime}-${nodeEnv}-${entry.replace(/[^a-zA-Z0-9]/g, "-")}`,
+			cacheDirectory: path.resolve(
+				__dirname,
+				"../../.cache/instrumentation-bundling",
+			),
+			buildDependencies: {
+				config: [__filename],
+				loader: [tsLoader],
+			},
+		},
 		resolve: {
 			extensions: [".ts", ".tsx", ".js", ".json"],
 			alias: { "@": srcDir },
@@ -110,7 +122,10 @@ function compileBundle(
 }
 
 function moduleNames(stats: WebpackStatsLike): string[] {
-	return (stats.toJson({ all: false, modules: true }).modules ?? [])
+	return (
+		stats.toJson({ all: false, modules: true, cachedModules: true }).modules ??
+		[]
+	)
 		.map((m) => m.name ?? "")
 		.filter(Boolean);
 }
@@ -156,7 +171,9 @@ describe("instrumentation bundling", () => {
 			"./data/db/sefarim.ts",
 		);
 		expect(stats.hasErrors()).toBe(false);
-		const modules = stats.toJson({ all: false, modules: true }).modules ?? [];
+		const modules =
+			stats.toJson({ all: false, modules: true, cachedModules: true })
+				.modules ?? [];
 		expect(
 			modules
 				.filter((m) =>

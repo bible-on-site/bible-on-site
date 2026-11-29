@@ -74,15 +74,10 @@ async function handlePageCoverage(page: Page) {
 			window.collectIstanbulCoverage(window.__coverage__);
 		}
 	});
-	// The server realm drains independently of browser coverage: a page can
-	// hold client counters while its SSR route also executed server-only
-	// modules. Fetch it in the Node worker rather than serializing the whole
-	// instrumentation map into the page and back over CDP on every test.
-	const res = await fetch(new URL("/api/dev/coverage", page.url()));
-	const serverCoverage = await res.json();
-	if (serverCoverage && Object.keys(serverCoverage).length > 0) {
-		collectCoverage(serverCoverage, "server");
-	}
+	// Server counters belong to the shared dev-server process rather than this
+	// test. Draining them here cannot produce exact per-test evidence under
+	// parallel workers and serializes the whole instrumentation map hundreds of
+	// times; playwright-global-teardown-coverage.js drains them once instead.
 }
 
 function collectCoverage(coverage: CoverageData, realm: "browser" | "server") {

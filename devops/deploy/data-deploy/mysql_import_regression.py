@@ -147,18 +147,23 @@ def included_snapshot_tables(workflow):
             break
         step.append(line)
     commands = [index for index, line in enumerate(step) if line.strip().startswith("mysqldump ")]
-    if len(commands) != 1:
-        raise RuntimeError("Expected exactly one mysqldump command in the production snapshot step")
-    command = []
-    for line in step[commands[0]:]:
-        line = line.strip()
-        if line.startswith("|"):
-            break
-        continued = line.endswith("\\")
-        command.append(line[:-1] if continued else line)
-        if not continued:
-            break
-    tokens = shlex.split(" ".join(command))
+    if len(commands) != 2:
+        raise RuntimeError("Expected data and revision-schema mysqldump commands in the production snapshot step")
+
+    def parse_command(start):
+        command = []
+        for line in step[start:]:
+            line = line.strip()
+            if line.startswith("|"):
+                break
+            continued = line.endswith("\\")
+            command.append(line[:-1] if continued else line)
+            if not continued:
+                break
+        return shlex.split(" ".join(command))
+
+    tokens = parse_command(commands[0])
+    schema_tokens = parse_command(commands[1])
     expected = [
         "mysqldump", "-h", "$DB_HOST", "-P", "$DB_PORT", "-u", "$DB_USER",
         "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY", "--single-transaction",
@@ -166,6 +171,15 @@ def included_snapshot_tables(workflow):
         "--column-statistics=0", "--set-gtid-purged=OFF",
         "--default-character-set=utf8mb4", "--databases", "$DB_NAME",
     ]
+    expected_schema = [
+        "mysqldump", "-h", "$DB_HOST", "-P", "$DB_PORT", "-u", "$DB_USER",
+        "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY", "--no-data",
+        "--skip-add-drop-table", "--no-tablespaces", "--loose-skip-masking-policies", "--column-statistics=0",
+        "--set-gtid-purged=OFF", "--default-character-set=utf8mb4",
+        "$DB_NAME", "tanahpedia_entry_revision",
+    ]
+    if schema_tokens != expected_schema:
+        raise RuntimeError("Revision schema dump invocation drifted from the supported snapshot contract")
     tables = ("parshan", "perush", "note")
     excluded = set()
     actual = []

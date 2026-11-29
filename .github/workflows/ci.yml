@@ -1348,10 +1348,12 @@ jobs:
       # Unit coverage is independent of the browser/database track. Run it in
       # parallel with MySQL setup and the Playwright suite; the explicit wait
       # after E2E remains the failure gate and keeps the JUnit artifact upload.
+      # It is not the critical path, so yield CPU priority to the dev-server
+      # compile and browser suite while still using otherwise-idle cores.
       - name: Unit Test
         id: bun-unit-test
         background: true
-        run: bun run coverage:unit
+        run: nice -n 10 bun run coverage:unit
 
       - name: Local flip-book workflow guards
         run: >-
