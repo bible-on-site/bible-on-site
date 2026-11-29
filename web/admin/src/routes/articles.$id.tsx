@@ -318,6 +318,7 @@ function ArticleEditPage() {
 
 	const contentConflict =
 		saveMutation.error?.message === ARTICLE_CONTENT_CONFLICT;
+	const recoveryArticleId = articleId ?? savedIdRef.current;
 
 	function pendingDraft(): ArticleFormData | null {
 		editorRef.current?.flush();
@@ -673,10 +674,10 @@ function ArticleEditPage() {
 				{saveMutation.isError && (
 					<div className="px-8 py-3 bg-red-50 border-t border-red-100 text-sm text-red-700">
 						שמירה נכשלה: {saveMutation.error.message}
-						{contentConflict && articleId !== null && (
+						{contentConflict && recoveryArticleId !== null && (
 							<Link
 								to="/articles/$id"
-								params={{ id: String(articleId) }}
+								params={{ id: String(recoveryArticleId) }}
 								search={{}}
 								target="_blank"
 								rel="noopener noreferrer"

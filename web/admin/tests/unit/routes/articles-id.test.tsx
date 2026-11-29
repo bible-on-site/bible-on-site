@@ -545,6 +545,52 @@ describe("ArticleEditPage", () => {
 		expect(server.createArticle).toHaveBeenCalledTimes(1);
 	});
 
+	it("links a conflicted follow-up save to the article already created on the new route", async () => {
+		server.params.id = "new";
+		let finishCreate: ((value: unknown) => void) | undefined;
+		server.createArticle.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishCreate = resolve;
+				}),
+		);
+		server.updateArticle.mockRejectedValue(new Error(ARTICLE_CONTENT_CONFLICT));
+		renderPage();
+		const title = await screen.findByLabelText(/שם המאמר/);
+		const save = screen.getByRole("button", { name: "שמור עכשיו" });
+		fireEvent.change(title, { target: { value: "מאמר חדש" } });
+		fireEvent.click(save);
+		await waitFor(() => expect(server.createArticle).toHaveBeenCalledOnce());
+
+		const draft = "<p>טיוטה שנכתבה אחרי תחילת השמירה</p>";
+		act(() => server.editorOnChange?.(draft));
+		await act(async () =>
+			finishCreate?.({ ...article, id: 42, editFingerprint: "first-revision" }),
+		);
+		expect(server.navigate).not.toHaveBeenCalled();
+		await waitFor(() => expect(save).toBeEnabled());
+		fireEvent.click(save);
+		expect(
+			await screen.findByText(/פתח את הגרסה העדכנית בכרטיסייה חדשה/),
+		).toBeVisible();
+		expect(server.links).toContainEqual(
+			expect.objectContaining({
+				to: "/articles/$id",
+				params: { id: "42" },
+				target: "_blank",
+			}),
+		);
+		expect(server.updateArticle).toHaveBeenCalledWith({
+			data: expect.objectContaining({
+				id: 42,
+				content: draft,
+				expectedEditFingerprint: "first-revision",
+			}),
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", draft);
+		expect(server.navigate).not.toHaveBeenCalled();
+	});
+
 	it("renders an article with no stored content", async () => {
 		server.getArticle.mockResolvedValue({ ...article, content: null });
 		renderPage();
