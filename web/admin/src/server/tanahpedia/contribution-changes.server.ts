@@ -95,19 +95,18 @@ const READS = {
 	 pc.alt_group_id AS altGroupId, pc.birth_order AS birthOrder
 	 FROM tanahpedia_person_parent_child pc
 	 JOIN tanahpedia_lookup_parent_child_type t ON t.id = pc.relationship_type_id
-	 JOIN tanahpedia_lookup_parent_role r ON r.id = pc.parent_role_id WHERE pc.id = ? FOR UPDATE`,
+	 JOIN tanahpedia_lookup_parent_role r ON r.id = pc.parent_role_id WHERE pc.id = ?`,
 	union: `SELECT u.person1_id AS person1Id, u.person2_id AS person2Id, t.name AS unionType,
 	 u.union_order AS unionOrder, u.start_date AS startDate, u.end_date AS endDate,
 	 r.name AS endReason, u.source_citation AS sourceCitation, u.person_source_citation AS personSourceCitation,
 	 u.alt_group_id AS altGroupId FROM tanahpedia_person_union u
 	 JOIN tanahpedia_lookup_union_type t ON t.id = u.union_type_id
-	 LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id WHERE u.id = ? FOR UPDATE`,
+	 LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id WHERE u.id = ?`,
 	place: `SELECT place_id AS placeId, modern_name AS modernName, latitude, longitude, alt_group_id AS altGroupId
-	 FROM tanahpedia_place_identification WHERE id = ? FOR UPDATE`,
-	metadata:
-		"SELECT name AS displayName FROM tanahpedia_entity WHERE id = ? FOR UPDATE",
+	 FROM tanahpedia_place_identification WHERE id = ?`,
+	metadata: "SELECT name AS displayName FROM tanahpedia_entity WHERE id = ?",
 	entry:
-		"SELECT title, unique_name AS uniqueName FROM tanahpedia_entry WHERE id = ? FOR UPDATE",
+		"SELECT title, unique_name AS uniqueName FROM tanahpedia_entry WHERE id = ?",
 };
 
 export async function readChangeState(
@@ -115,6 +114,7 @@ export async function readChangeState(
 	kind: ReviewedChange["kind"],
 	targetId: string,
 	context?: State | null,
+	current = true,
 ): Promise<State | null> {
 	if (kind === "article_links")
 		return (await readArticleLinkState(conn, targetId)) as unknown as State;
@@ -135,11 +135,16 @@ export async function readChangeState(
 		)) as unknown as State | null;
 	}
 	if (isContributionRecordKind(kind))
-		return readContributionRecord(conn, kind, targetId);
+		return readContributionRecord(conn, kind, targetId, false, current);
 	if (kind === "alias_mapping")
-		return readAliasMapping(conn, targetId, context);
-	if (kind === "source_reference") return readSourceReference(conn, targetId);
-	const row = await txQueryOne<State>(conn, READS[kind], [targetId]);
+		return readAliasMapping(conn, targetId, context, current);
+	if (kind === "source_reference")
+		return readSourceReference(conn, targetId, current);
+	const row = await txQueryOne<State>(
+		conn,
+		`${READS[kind]}${current ? " FOR UPDATE" : ""}`,
+		[targetId],
+	);
 	if (row && kind === "place") {
 		for (const key of ["latitude", "longitude"])
 			if (row[key] !== null) row[key] = Number(row[key]);

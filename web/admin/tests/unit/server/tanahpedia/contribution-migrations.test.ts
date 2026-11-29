@@ -34,6 +34,7 @@ vi.mock("~/server/tanahpedia/contribution-article-import.server", () => ({
 
 const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
+	activationPending: class extends Error {},
 	ensure: vi.fn(),
 	read: vi.fn(),
 	save: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("~/server/tanahpedia/contribution-rebases.server", () => ({
 	refreshDeferredContributionBase: mocks.refreshDeferred,
 }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
+	ContributionQueueActivationPending: mocks.activationPending,
 	ensureContributionSchema: mocks.ensure,
 	readContribution: mocks.read,
 	saveContribution: mocks.save,
@@ -444,6 +446,15 @@ describe("pending PR API migration", () => {
 		await expect(migrateOpenContributionPrs()).rejects.toThrow(
 			"database unavailable",
 		);
+	});
+	it("defers startup while the production queue awaits activation", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		mocks.ensure.mockRejectedValueOnce(new mocks.activationPending());
+		ensureContributionMigrationsStarted();
+		await vi.waitFor(() => expect(mocks.ensure).toHaveBeenCalled());
+		expect(mocks.query).not.toHaveBeenCalled();
+		expect(log).not.toHaveBeenCalled();
+		log.mockRestore();
 	});
 	it("startup runs once and reports infrastructure failure without an unhandled rejection", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

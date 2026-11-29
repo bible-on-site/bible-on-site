@@ -3,6 +3,7 @@ import type mysql from "mysql2/promise";
 import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 import { canonicalJson } from "~/lib/canonical-json";
 import {
+	ARTICLE_LINK_ORIGIN,
 	articleContentFingerprint,
 	enqueueArticleSearch,
 	ensureArticleSearchQueue,
@@ -505,6 +506,15 @@ export const updateArticle = createServerFn({ method: "POST" })
 					}).editFingerprint !== data.expectedEditFingerprint
 				)
 					throw new Error(ARTICLE_CONTENT_CONFLICT);
+			} else if (
+				current?.content !== data.content &&
+				current?.content?.includes(
+					['<a href="', ARTICLE_LINK_ORIGIN, "/pedia/"].join(""),
+				)
+			) {
+				// A tab loaded during an earlier release can still call this RPC
+				// without a fingerprint. Preserve any links merged since it loaded.
+				throw new Error(ARTICLE_CONTENT_CONFLICT);
 			}
 			// Capture the old associations under the same lock as the guard.
 			previousPerekId = current?.perek_id ?? null;

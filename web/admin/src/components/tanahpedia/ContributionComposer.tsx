@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
@@ -19,6 +20,7 @@ import {
 	CONTRIBUTION_UI,
 	type Contribution,
 	type ContributionDetail,
+	type ContributionIssueLink,
 	type Evidence,
 	FIELD_LABELS,
 	type IssueScope,
@@ -751,6 +753,7 @@ export interface ComposeContribution {
 	changes: ChangeInput[];
 	issueId: string | null;
 	closeIssue: boolean;
+	issueLinks?: ContributionIssueLink[];
 	scope?: IssueScope | null;
 }
 
@@ -758,6 +761,7 @@ export function ContributionComposer({
 	kind,
 	initial,
 	linkedIssue,
+	relatedIssues,
 	catalogue,
 	busy,
 	onSubmit,
@@ -772,6 +776,7 @@ export function ContributionComposer({
 	kind: "issue" | "pr";
 	initial?: ContributionDetail;
 	linkedIssue?: Contribution;
+	relatedIssues?: readonly Pick<Contribution, "id" | "number" | "title">[];
 	catalogue: ContributionCatalogue;
 	busy: boolean;
 	onSubmit: (value: ComposeContribution) => Promise<void>;
@@ -822,6 +827,9 @@ export function ContributionComposer({
 			],
 	);
 	const [closeIssueChoice, setCloseIssueChoice] = useState(initial?.closeIssue);
+	const [issueLinks, setIssueLinks] = useState(
+		() => (kind === "pr" ? initial?.issueLinks : undefined) ?? [],
+	);
 	const closeIssue =
 		closeIssueChoice ??
 		(linkedIssue?.scope?.kind !== "place_profile" &&
@@ -859,6 +867,7 @@ export function ContributionComposer({
 						changes: inputs,
 						issueId: initial?.issueId ?? linkedIssue?.id ?? null,
 						closeIssue,
+						...(issueLinks.length ? { issueLinks } : {}),
 						...(kind === "issue"
 							? scope
 								? { scope: validateIssueScope(scope) }
@@ -1131,6 +1140,56 @@ export function ContributionComposer({
 						סגירת הפנייה המקושרת לאחר מיזוג
 					</span>
 				</label>
+			)}
+			{issueLinks.length > 0 && (
+				<fieldset className="contribution-fieldset">
+					<legend>פניות מקושרות נוספות</legend>
+					<div className="grid gap-2">
+						{issueLinks.map(({ issueId, closeOnMerge }) => {
+							const issue = relatedIssues?.find((item) => item.id === issueId);
+							const label = issue
+								? `#${issue.number} ${issue.title}`
+								: `פנייה ${issueId}`;
+							return (
+								<div
+									className="flex flex-wrap items-center gap-x-3 gap-y-1"
+									key={issueId}
+								>
+									<Link
+										className="contribution-link break-words"
+										to="/"
+										search={{ id: issueId, tab: "issues" }}
+										target="_blank"
+										rel="noopener"
+										title="פתיחה בלשונית חדשה"
+									>
+										{label}
+									</Link>
+									<label>
+										<span>
+											<input
+												type="checkbox"
+												aria-label={`סגירה לאחר מיזוג ${label}`}
+												checked={closeOnMerge}
+												onChange={(event) => {
+													const closeOnMerge = event.target.checked;
+													setIssueLinks((links) =>
+														links.map((link) =>
+															link.issueId === issueId
+																? { ...link, closeOnMerge }
+																: link,
+														),
+													);
+												}}
+											/>{" "}
+											סגירה לאחר מיזוג
+										</span>
+									</label>
+								</div>
+							);
+						})}
+					</div>
+				</fieldset>
 			)}
 			<div className="contribution-form-actions">
 				<button

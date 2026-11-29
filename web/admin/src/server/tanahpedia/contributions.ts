@@ -1,5 +1,6 @@
 /** Client imports receive RPC stubs; persistence and providers stay server-only. */
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import {
 	CONTRIBUTION_API_VERSION,
 	contributionApiVersion,
@@ -8,6 +9,11 @@ import {
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
 import { MAX_ARTICLE_MENTION_QUOTE } from "~/lib/tanahpedia/contribution-article-mentions";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
+import {
+	CONTRIBUTION_SUBJECT_KINDS,
+	type ContributionSubjectKind,
+	validateContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
 import {
 	type Contribution,
 	type ContributionDetail,
@@ -18,6 +24,7 @@ import {
 	validateChanges,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
+import { verifyServiceAccessToken } from "../auth";
 import { txQuery } from "../db";
 import {
 	installRegisteredContributionAgent,
@@ -45,6 +52,7 @@ import {
 import { readCurrentContribution } from "./contribution-migrations.server";
 import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
+	appendOpenContributionWork,
 	createContribution,
 	editContribution,
 	mergeContribution,
@@ -52,9 +60,16 @@ import {
 	updateContribution,
 } from "./contribution-service.server";
 import {
+	activateContributionQueue,
+	ensureContributionSchema,
 	listContributions,
 	withContributions,
 } from "./contribution-store.server";
+
+import {
+	openSubjectContributions,
+	searchContributionSubjects,
+} from "./contribution-subjects-store.server";
 
 export const getContributionSession = createServerFn({ method: "GET" }).handler(
 	contributionIdentity,
@@ -93,6 +108,70 @@ export const getContributions = createServerFn({ method: "GET" })
 		await contributionIdentity();
 		return listContributions(data);
 	});
+export const findContributionSubjects = createServerFn({ method: "GET" })
+	.validator((raw: unknown) => {
+		const input = record(raw);
+		if (typeof input.q !== "string" || input.q.length > 255)
+			throw new Error("Invalid subject query");
+		if (
+			input.kind !== undefined &&
+			!CONTRIBUTION_SUBJECT_KINDS.includes(
+				input.kind as ContributionSubjectKind,
+			)
+		)
+			throw new Error("Invalid subject kind");
+		return {
+			q: input.q.trim(),
+			kind: input.kind as ContributionSubjectKind | undefined,
+			selected:
+				input.selected === undefined
+					? undefined
+					: validateContributionSubjectKey(input.selected),
+		};
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		await ensureContributionSchema();
+		return searchContributionSubjects(data);
+	});
+
+/** Production cutover after the operator verifies the old admin has stopped. */
+export const activateContributionSubjectIndex = createServerFn({
+	method: "POST",
+})
+	.validator((raw: unknown) => {
+		const input = record(raw);
+		if (
+			input.confirm !== "old-admin-drained" ||
+			Object.keys(input).length !== 1
+		)
+			throw new Error("Confirm that the previous admin tasks have stopped");
+		return input;
+	})
+	.handler(async () => {
+		const token =
+			getRequestHeader("authorization")?.match(/^Bearer +([^,\s]+)$/i)?.[1];
+		if (!token || !(await verifyServiceAccessToken(token)))
+			throw new Error("Admin service authorization required");
+		return activateContributionQueue();
+	});
+
+export const getOpenContributionForSubject = createServerFn({ method: "GET" })
+	.validator(validateContributionSubjectKey)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		const [current, additional] = await withContributions((conn) =>
+			openSubjectContributions(conn, data),
+		);
+		return current ? { ...current, additionalOpen: Boolean(additional) } : null;
+	});
+
+export const appendContributionForSubject = createServerFn({ method: "POST" })
+	.validator((data: unknown) => data)
+	.handler(async ({ data }) =>
+		appendOpenContributionWork(data, await contributionIdentity()),
+	);
+
 function hasVisualMigrationRepair(item: Contribution): boolean {
 	if (
 		item.kind !== "pr" ||

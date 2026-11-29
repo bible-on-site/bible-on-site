@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import { appendContributionChanges } from "~/lib/tanahpedia/contribution-append";
 import {
 	applyContributionDismissals,
 	validateContributionDismissals,
@@ -13,6 +15,10 @@ import {
 	reviewedPropertyValue,
 } from "~/lib/tanahpedia/contribution-review-properties";
 import {
+	type ContributionSubjectKey,
+	validateContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
+import {
 	assertMergeAllowed,
 	assigneeLabel,
 	type Contribution,
@@ -20,7 +26,10 @@ import {
 	type ContributionGeneration,
 	type Contributor,
 	contributionHasEffect,
+	contributionIssueLinks,
 	contributionSnapshot,
+	type Evidence,
+	type ReviewedChange,
 	record,
 	rejectUnknown,
 	reviewedContributionChanges,
@@ -39,6 +48,7 @@ import {
 	pediaInvalidation,
 	revalidateWebsite,
 } from "../website-revalidate";
+import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
 import { getAssignedContributionAgent } from "./contribution-agent-registry.server";
 import { notifyContributionAgentWork } from "./contribution-agent-runtime.server";
 import { refreshArticleLinkEvidence } from "./contribution-article-evidence.server";
@@ -65,11 +75,22 @@ import {
 	readContributionSourceFact,
 } from "./contribution-specials.server";
 import {
+	indexContributionIssueLink,
 	insertContribution,
 	readContribution,
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import {
+	loadContributionSubjects,
+	loadDraftContributionSubjects,
+	oneContributionSubjectGroup,
+	type ProjectedContributionSubject,
+} from "./contribution-subjects.server";
+import {
+	ContributionSubjectConflict,
+	openSubjectContributions,
+} from "./contribution-subjects-store.server";
 import {
 	pediaChangesForEntities,
 	pediaChangesForEntryIds,
@@ -233,6 +254,7 @@ export async function applyContributionAgentRevision(
 	item.apiVersion = CONTRIBUTION_API_VERSION;
 	if (changes.length !== 0) delete item.apiMigration;
 	delete item.domainConflict;
+	delete item.subjectConflict;
 	item.revision++;
 	addEvent(
 		item,
@@ -473,11 +495,168 @@ function wakeAgent(item: Contribution): Contribution {
 	return item;
 }
 
+type AppendWorkResult =
+	| { status: "missing" }
+	| { status: "conflict"; reason: string; number: number }
+	| { status: "appended" | "unchanged"; contribution: Contribution };
+
+function hasSubject(
+	subjects: readonly ProjectedContributionSubject[],
+	key: ContributionSubjectKey,
+) {
+	return (
+		Boolean(oneContributionSubjectGroup(subjects)) &&
+		subjects.some(
+			(subject) => subject.kind === key.kind && subject.id === key.id,
+		)
+	);
+}
+
+async function appendPreparedWork(
+	conn: PoolConnection,
+	subject: ContributionSubjectKey,
+	prepareIncoming: () => Promise<ReviewedChange[]> | ReviewedChange[],
+	evidence: Evidence[],
+	note: string,
+	actor: Contributor,
+	prelockedPrIds?: ReadonlySet<string>,
+): Promise<AppendWorkResult> {
+	const [current, additional] = await openSubjectContributions(conn, subject);
+	if (!current) return { status: "missing" };
+	const conflict = (reason: string): AppendWorkResult => ({
+		status: "conflict",
+		reason,
+		number: current.number,
+	});
+	if (additional)
+		return conflict(
+			"למושא יש כמה PRs פתוחים מהגרסה הקודמת. סיים את הטיפול בהם לפני הוספת עבודה.",
+		);
+	if (prelockedPrIds && !prelockedPrIds.has(current.id))
+		throw new ContributionSubjectConflict(subject, current.number);
+	const item = await readContribution(conn, current.id, true);
+	if (item.state !== "open") return { status: "missing" };
+	if (
+		migrationBlocked(item) ||
+		item.domainConflict ||
+		item.reviewDraft ||
+		item.articleLinkMerge
+	)
+		return conflict("ה-PR הקיים צריך תיקון או השלמת מיזוג לפני הוספת שינויים.");
+
+	let changes: ReviewedChange[];
+	let sources: Evidence[];
+	try {
+		if (!hasSubject(await loadContributionSubjects(conn, item), subject))
+			return conflict("ה-PR הקיים כבר משנה מושא אחר או יותר ממושא אחד.");
+		const existing = await prepareChanges(
+			conn,
+			validateChanges(
+				item.changes.map(({ kind, targetId, after }) => ({
+					kind,
+					targetId,
+					after,
+				})),
+			),
+			{ refresh: true, previous: item.changes },
+		);
+		const incoming = await prepareIncoming();
+		const combined = appendContributionChanges(existing, incoming);
+		if (!combined.changed) return { status: "unchanged", contribution: item };
+		changes = await prepareChanges(conn, validateChanges(combined.changes), {
+			refresh: true,
+			previous: [...existing, ...incoming],
+		});
+		if (
+			!hasSubject(
+				await loadContributionSubjects(conn, { ...item, changes }),
+				subject,
+			)
+		)
+			return conflict("השינויים החדשים חורגים ממושא השינוי של ה-PR.");
+		const uniqueEvidence = new Map(
+			[...item.evidence, ...evidence].map((source) => [
+				canonicalJson(source),
+				source,
+			]),
+		);
+		const combinedEvidence = await appendAgentArticleMentionEvidence(
+			conn,
+			changes,
+			[...uniqueEvidence.values()],
+		);
+		sources = await refreshArticleLinkEvidence(conn, {
+			changes,
+			evidence: validateEvidence(combinedEvidence),
+		});
+	} catch (error) {
+		if (error && typeof error === "object" && "code" in error) throw error;
+		return conflict(
+			error instanceof Error ? error.message : "לא ניתן לשלב את השינויים.",
+		);
+	}
+	rememberRevision(item);
+	item.changes = changes;
+	item.evidence = sources;
+	item.revisionAuthor = actor;
+	item.revision += 1;
+	item.apiVersion = CONTRIBUTION_API_VERSION;
+	addEvent(item, actor, "edited", note);
+	return {
+		status: "appended",
+		contribution: await saveContribution(conn, item),
+	};
+}
+
+export async function appendOpenContributionWork(
+	raw: unknown,
+	actor: Contributor,
+): Promise<AppendWorkResult> {
+	const input = record(raw);
+	const subject = validateContributionSubjectKey(input.subject);
+	const changes = validateChanges(input.changes);
+	const evidence = validateEvidence(input.evidence ?? []);
+	const note =
+		input.note === undefined
+			? "נוספו שינויים תואמים ונדרש אישור לגרסה המעודכנת."
+			: textField(input.note, "note", 2_000);
+	return withContributions((conn) =>
+		appendPreparedWork(
+			conn,
+			subject,
+			() => prepareChanges(conn, changes),
+			evidence,
+			note,
+			actor,
+		),
+	);
+}
+
+async function recordAdditionalIssue(
+	conn: PoolConnection,
+	proposal: Contribution,
+	issueId: string | null,
+	closeOnMerge: boolean,
+): Promise<Contribution> {
+	if (!issueId || issueId === proposal.issueId?.toLowerCase()) return proposal;
+	const links = proposal.issueLinks ?? [];
+	const previous = links.find((link) => link.issueId === issueId);
+	if (previous && (previous.closeOnMerge || !closeOnMerge)) return proposal;
+
+	proposal.issueLinks = [
+		...links.filter((link) => link.issueId !== issueId),
+		{ issueId, closeOnMerge },
+	];
+	if (!previous) await indexContributionIssueLink(conn, proposal.id, issueId);
+	return saveContribution(conn, proposal);
+}
+
 export async function createContribution(
 	raw: unknown,
 	actor: Contributor,
 	provenance: Contribution["provenance"] = null,
 	existingConn?: PoolConnection,
+	prelockedPrIds?: ReadonlySet<string>,
 ): Promise<Contribution> {
 	const input = record(raw);
 	if (input.kind !== "issue" && input.kind !== "pr")
@@ -503,6 +682,22 @@ export async function createContribution(
 				throw new Error("The linked issue must be open");
 			if (input.issueVersion !== undefined)
 				assertVersion(issue, input.issueVersion);
+		}
+		const agentPr =
+			input.kind === "pr" &&
+			(actor.kind === "local_llm" || actor.kind === "aws_llm");
+		const draftSubjects = agentPr
+			? await loadDraftContributionSubjects(conn, changes)
+			: [];
+		const draftMaster = oneContributionSubjectGroup(draftSubjects);
+		if (!existingConn && draftMaster) {
+			const locks = new Set<string>();
+			for (const subject of draftSubjects) {
+				for (const pr of await openSubjectContributions(conn, subject))
+					locks.add(pr.id);
+			}
+			for (const id of [...locks].sort())
+				await readContribution(conn, id, true);
 		}
 		const now = new Date().toISOString();
 		const preparedChanges = await prepareChanges(conn, changes);
@@ -533,6 +728,31 @@ export async function createContribution(
 			provenance,
 			apiVersion: CONTRIBUTION_API_VERSION,
 		};
+		if (draftMaster) {
+			const subjects = await loadContributionSubjects(conn, item);
+			if (hasSubject(subjects, draftMaster)) {
+				for (const subject of subjects) {
+					if (!hasSubject(draftSubjects, subject)) continue;
+					const joined = await appendPreparedWork(
+						conn,
+						subject,
+						() => preparedChanges,
+						freshEvidence,
+						description,
+						actor,
+						prelockedPrIds,
+					);
+					if (joined.status === "appended" || joined.status === "unchanged")
+						return recordAdditionalIssue(
+							conn,
+							joined.contribution,
+							issueId,
+							item.closeIssue,
+						);
+					if (joined.status === "conflict") throw new Error(joined.reason);
+				}
+			}
+		}
 		addEvent(item, actor, "created", "");
 		await queueAssignedContributionAgent(conn, item, actor, "assignment", [
 			item.events[0].id,
@@ -542,6 +762,37 @@ export async function createContribution(
 	return existingConn
 		? create(existingConn)
 		: withContributions(create).then(wakeAgent);
+}
+
+function editedIssueLinks(
+	item: Contribution,
+	value: unknown,
+): Contribution["issueLinks"] {
+	if (value === undefined) return item.issueLinks;
+	if (item.kind !== "pr" || !Array.isArray(value))
+		throw new Error(
+			"Issue closure choices require a PR and an array of linked issues",
+		);
+
+	const updates = new Map<string, boolean>();
+	const linkedIds = new Set(item.issueLinks?.map(({ issueId }) => issueId));
+	for (const input of value) {
+		const link = record(input);
+		rejectUnknown(link, ["issueId", "closeOnMerge"]);
+		const issueId = uuidField(link.issueId, "issueId");
+		if (!linkedIds.has(issueId) || updates.has(issueId))
+			throw new Error(
+				"Issue closure choices must identify distinct linked issues",
+			);
+		if (typeof link.closeOnMerge !== "boolean")
+			throw new Error("closeOnMerge must be boolean");
+		updates.set(issueId, link.closeOnMerge);
+	}
+
+	return item.issueLinks?.map((link) => ({
+		...link,
+		closeOnMerge: updates.get(link.issueId) ?? link.closeOnMerge,
+	}));
 }
 
 export async function editContribution(
@@ -557,6 +808,11 @@ export async function editContribution(
 		const item = await readContribution(conn, id, true);
 		assertVersion(item, input.version);
 		if (item.state !== "open") throw new Error("Reopen before editing");
+		const issueLinks = editedIssueLinks(item, input.issueLinks);
+		const closeIssue =
+			input.closeIssue === undefined
+				? item.closeIssue
+				: input.closeIssue !== false;
 		const scope =
 			input.scope === undefined ? item.scope : validateIssueScope(input.scope);
 		if (item.kind !== "issue" && scope)
@@ -592,6 +848,7 @@ export async function editContribution(
 				evidence: item.evidence,
 				changes: item.changes,
 				closeIssue: item.closeIssue,
+				issueLinks: item.issueLinks,
 				scope: item.scope,
 			},
 			{
@@ -599,7 +856,8 @@ export async function editContribution(
 				description,
 				evidence: freshEvidence,
 				changes,
-				closeIssue: input.closeIssue !== false,
+				closeIssue,
+				issueLinks,
 				scope,
 			},
 		);
@@ -639,10 +897,12 @@ export async function editContribution(
 		if (item.reviewDraft) delete item.deferredContentMerge;
 		delete item.reviewDraft;
 		delete item.domainConflict;
+		delete item.subjectConflict;
 		item.revisionAuthor = actor;
 		item.apiVersion = CONTRIBUTION_API_VERSION;
 		if (changes.length !== 0) delete item.apiMigration;
-		item.closeIssue = input.closeIssue !== false;
+		item.closeIssue = closeIssue;
+		if (issueLinks) item.issueLinks = issueLinks;
 		item.revision += 1;
 		addEvent(item, actor, "edited", "העדכון מבטל אישורים של גרסאות קודמות");
 		await queueAssignedContributionAgent(conn, item, actor, "edit", [
@@ -681,6 +941,7 @@ export async function recoverContributionSequence(
 		delete item.articleLinkMerge;
 		item.changes = await prepareChanges(conn, changes);
 		delete item.domainConflict;
+		delete item.subjectConflict;
 		try {
 			item.evidence = await refreshArticleLinkEvidence(conn, item);
 		} catch (error) {
@@ -932,11 +1193,15 @@ export async function mergeContribution(
 		await ensureArticleSearchQueue();
 	}
 	let merged = await withContributions(async (conn) => {
-		// Agent completions lock the issue before its related PRs. Keep that
-		// order when merging may close the issue, including leave-open merges.
-		const issue = prepared.issueId
-			? await readContribution(conn, prepared.issueId, true)
-			: null;
+		// Lock every linked issue before the PR, in a consistent order.
+		const issues = [];
+		const links = contributionIssueLinks(prepared).sort((a, b) =>
+			a.issueId.localeCompare(b.issueId),
+		);
+		for (const link of links) {
+			const issue = await readContribution(conn, link.issueId, true);
+			issues.push({ issue, closeOnMerge: link.closeOnMerge });
+		}
 		const item = await readContribution(conn, id, true);
 		// Preparation may migrate the API or reconcile deferred comparisons.
 		// Any later authored edit/review still requires the caller to reload.
@@ -954,13 +1219,12 @@ export async function mergeContribution(
 			`${item.changes.filter(contributionHasEffect).length} שינויים הוחלו`,
 		);
 		await saveContribution(conn, item);
-		if (issue && item.closeIssue) {
-			if (issue.state === "open") {
-				issue.state = "closed";
-				cancelGeneration(issue, "The linked PR was merged");
-				addEvent(issue, actor, "closed", `מוזג ב-PR #${item.number}`);
-				await saveContribution(conn, issue);
-			}
+		for (const { issue, closeOnMerge } of issues) {
+			if (!closeOnMerge || issue.state !== "open") continue;
+			issue.state = "closed";
+			cancelGeneration(issue, "The linked PR was merged");
+			addEvent(issue, actor, "closed", `מוזג ב-PR #${item.number}`);
+			await saveContribution(conn, issue);
 		}
 		return item;
 	});

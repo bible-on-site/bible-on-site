@@ -11,6 +11,7 @@ import {
 import { contributionIdentifierKey } from "~/lib/tanahpedia/contribution-identifiers";
 import {
 	articleContentFingerprint,
+	ARTICLE_LINK_ORIGIN as PUBLIC_WEBSITE,
 	syncArticleContentWrite,
 } from "../article-content-write.server";
 import { txExecute, txQuery, txQueryOne } from "../db";
@@ -21,7 +22,6 @@ type Occurrence = { anchor: Anchor; linked: boolean };
 type ArticleMentions = ArticleMentionChangeInput["after"];
 type LinkPosition = ArticleMentionBase["existing"][number];
 
-const PUBLIC_WEBSITE = "https://xn--febl3a.co.il";
 const ENTRY_PATH = /^\/pedia\/([^/]+)\/?$/u;
 const HIDDEN_TAGS = new Set([
 	"audio",

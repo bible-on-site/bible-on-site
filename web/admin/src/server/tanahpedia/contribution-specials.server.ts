@@ -28,9 +28,10 @@ export async function readContributionSourceFact(
 	conn: PoolConnection,
 	kind: string,
 	id: string,
+	current = true,
 ): Promise<ChangeState | null> {
 	if (isContributionRecordKind(kind))
-		return readContributionRecord(conn, kind, id, true);
+		return readContributionRecord(conn, kind, id, true, current);
 	const fields: Record<string, string> = {
 		parent_child:
 			"parent_id AS parentId,child_id AS childId,(SELECT name FROM tanahpedia_lookup_parent_child_type WHERE id=relationship_type_id) AS relationshipType,(SELECT name FROM tanahpedia_lookup_parent_role WHERE id=parent_role_id) AS parentRole,source_citation AS sourceCitation,alt_group_id AS altGroupId,birth_order AS birthOrder",
@@ -42,7 +43,7 @@ export async function readContributionSourceFact(
 	if (!Object.hasOwn(fields, kind)) throw new Error("Unsupported source fact");
 	return txQueryOne<ChangeState>(
 		conn,
-		`SELECT ${fields[kind]} FROM ${SOURCE_TARGETS[kind]} WHERE id=? FOR UPDATE`,
+		`SELECT ${fields[kind]} FROM ${SOURCE_TARGETS[kind]} WHERE id=?${current ? " FOR UPDATE" : ""}`,
 		[id],
 	);
 }
@@ -98,23 +99,25 @@ export async function readAliasMapping(
 	conn: PoolConnection,
 	id: string,
 	context?: ChangeState | null,
+	current = true,
 ): Promise<ChangeState | null> {
+	const lock = current ? " FOR UPDATE" : "";
 	const row = await txQueryOne<{ name: string }>(
 		conn,
-		"SELECT name FROM tanahpedia_entry_synonym WHERE id=? FOR UPDATE",
+		`SELECT name FROM tanahpedia_entry_synonym WHERE id=?${lock}`,
 		[id],
 	);
 	const name = row?.name ?? context?.name;
 	if (typeof name !== "string") return null;
 	const synonyms = await txQuery<{ id: string; entryId: string }>(
 		conn,
-		"SELECT id,entry_id AS entryId FROM tanahpedia_entry_synonym WHERE name=? ORDER BY id FOR UPDATE",
+		`SELECT id,entry_id AS entryId FROM tanahpedia_entry_synonym WHERE name=? ORDER BY id${lock}`,
 		[name],
 	);
 	if (!synonyms.length) return null;
 	const labels = await txQuery<{ entryId: string; label: string }>(
 		conn,
-		"SELECT d.entry_id AS entryId,d.disambiguation_label AS label FROM tanahpedia_entry_synonym_disambiguation d JOIN tanahpedia_entry_synonym s ON s.id=d.synonym_id WHERE s.name=? ORDER BY d.id FOR UPDATE",
+		`SELECT d.entry_id AS entryId,d.disambiguation_label AS label FROM tanahpedia_entry_synonym_disambiguation d JOIN tanahpedia_entry_synonym s ON s.id=d.synonym_id WHERE s.name=? ORDER BY d.id${lock}`,
 		[name],
 	);
 	const targets = new Map<string, string>();
@@ -189,15 +192,17 @@ export async function applyAliasMapping(
 export async function readSourceReference(
 	conn: PoolConnection,
 	id: string,
+	current = true,
 ): Promise<ChangeState | null> {
+	const lock = current ? " FOR UPDATE" : "";
 	const scripture = await txQueryOne<ChangeState & { targetTable: string }>(
 		conn,
-		"SELECT g.target_table AS targetTable,g.target_id AS targetId,s.perek_id AS perekId,s.pasuk_number AS pasukNumber,s.perush_id AS perushId FROM tanahpedia_tanah_source s JOIN tanahpedia_source_group g ON g.id=s.source_group_id WHERE s.id=? FOR UPDATE",
+		`SELECT g.target_table AS targetTable,g.target_id AS targetId,s.perek_id AS perekId,s.pasuk_number AS pasukNumber,s.perush_id AS perushId FROM tanahpedia_tanah_source s JOIN tanahpedia_source_group g ON g.id=s.source_group_id WHERE s.id=?${lock}`,
 		[id],
 	);
 	const other = await txQueryOne<ChangeState & { targetTable: string }>(
 		conn,
-		"SELECT g.target_table AS targetTable,g.target_id AS targetId,s.source_text AS sourceText FROM tanahpedia_non_tanah_source s JOIN tanahpedia_source_group g ON g.id=s.source_group_id WHERE s.id=? FOR UPDATE",
+		`SELECT g.target_table AS targetTable,g.target_id AS targetId,s.source_text AS sourceText FROM tanahpedia_non_tanah_source s JOIN tanahpedia_source_group g ON g.id=s.source_group_id WHERE s.id=?${lock}`,
 		[id],
 	);
 	if (scripture && other)

@@ -278,14 +278,14 @@ function relatedFixture(count: number) {
 	const one = mocks.one.getMockImplementation();
 	mocks.one.mockImplementation(async (...args) =>
 		args[1] ===
-		"SELECT COUNT(*) AS total FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=?"
+		"SELECT COUNT(*) AS total FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?)))"
 			? { total: rows.length }
 			: one?.(...args),
 	);
 	mocks.query.mockImplementation(async (_conn, sql) => {
 		if (
 			!sql.startsWith(
-				"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id",
+				"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id",
 			)
 		)
 			throw new Error(`Unexpected SQL: ${sql}`);
@@ -657,6 +657,55 @@ describe("complete contribution agent context", () => {
 			mocks.item.mock.calls.every((call) => call[1] === id && call[2] === true),
 		).toBe(true);
 		expect(mocks.query).not.toHaveBeenCalled();
+	});
+
+	it("locks shared issue scopes in merge order and accepts secondary proposal membership", async () => {
+		const secondaryId = "00000000-0000-4000-8000-00000000000a";
+		const backup = { ...issue, id: secondaryId };
+		item.issueLinks = [
+			{ issueId: secondaryId.toUpperCase(), closeOnMerge: false },
+		];
+		const sibling = {
+			...item,
+			id: personId,
+			issueId: entityId,
+			issueLinks: [{ issueId: secondaryId, closeOnMerge: false }],
+		};
+		mocks.item.mockImplementation(async (_conn, requestedId) =>
+			new Map([
+				[issueId, issue],
+				[secondaryId, backup],
+				[id, item],
+				[personId, sibling],
+			]).get(requestedId),
+		);
+		await lockContributionAgentContext(conn, item, [personId, id]);
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, issueId, true],
+			[conn, secondaryId, true],
+			[conn, id, true],
+			[conn, personId, true],
+		]);
+		expect(mocks.query).not.toHaveBeenCalled();
+
+		mocks.item.mockClear();
+		await lockContributionAgentContext(conn, backup, [id]);
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, secondaryId, true],
+			[conn, id, true],
+		]);
+	});
+
+	it("rejects a new secondary relationship under the PR lock without acquiring issue locks out of order", async () => {
+		const prepared = structuredClone(item);
+		item.issueLinks = [{ issueId: personId, closeOnMerge: false }];
+		await expect(
+			lockContributionAgentContext(conn, prepared, [id]),
+		).rejects.toThrow("context changed");
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, issueId, true],
+			[conn, id, true],
+		]);
 	});
 
 	it("rejects a missing or moved PR from the locked issue graph", async () => {
@@ -1100,6 +1149,193 @@ describe("complete contribution agent context", () => {
 		]);
 	});
 
+	it("indexes every linked issue, exposes the full scoped report, and preserves ordinary discussion reads", async () => {
+		const secondaryId = "00000000-0000-4000-8000-00000000000a";
+		item.issueLinks = [{ issueId: secondaryId, closeOnMerge: false }];
+		issue.events = [event(0)];
+		const secondary: Contribution = {
+			...issue,
+			id: secondaryId,
+			number: 3,
+			title: "Secondary issue",
+			description: `Opening report: ${"x".repeat(600)}`,
+			evidence: [
+				{
+					citation: "Article 42",
+					quote: "River",
+					url: "https://example.com/article",
+					note: "Exact occurrence",
+					articleSource: {
+						articleId: "42",
+						contentHash: "a".repeat(32),
+						spanStart: 20,
+						spanEnd: 25,
+					},
+				},
+			],
+			scope: { kind: "article_mentions", targetId: "42" },
+			events: [{ ...event(1, "created"), body: "" }, event(2)],
+		};
+		mocks.item.mockImplementation(async (_conn, requestedId) =>
+			new Map([
+				[id, item],
+				[issueId, issue],
+				[secondaryId, secondary],
+			]).get(requestedId),
+		);
+
+		const initial = await readContributionAgentInitialContext(conn, item);
+		expect(initial.data).toMatchObject({
+			issue: { id: issueId },
+			linkedIssues: [
+				{ id: issueId, eventCount: 1 },
+				{
+					id: secondaryId,
+					title: secondary.title,
+					eventCount: 2,
+					evidenceCount: 1,
+					descriptionPreview: secondary.description.slice(0, 500),
+					readLocator: {
+						tool: "discussion",
+						arguments: { source: "issue", issueId: secondaryId },
+					},
+				},
+			],
+		});
+		expect(
+			(
+				await readContributionAgentTool(conn, item, "discussion", {
+					source: "issue",
+				})
+			).data,
+		).toEqual({ items: issue.events, total: 1, nextCursor: null });
+		expect(
+			(
+				await readContributionAgentTool(conn, item, "discussion", {
+					source: "issue",
+					issueId: secondaryId.toUpperCase(),
+					limit: 1,
+				})
+			).data,
+		).toEqual({
+			items: [secondary.events[0]],
+			total: 2,
+			nextCursor: 1,
+			issueReport: {
+				id: secondary.id,
+				title: secondary.title,
+				description: secondary.description,
+				evidence: secondary.evidence,
+				scope: secondary.scope,
+			},
+		});
+		expect(
+			(
+				await readContributionAgentTool(conn, item, "discussion", {
+					source: "issue",
+					issueId: secondaryId,
+					cursor: 1,
+					limit: 1,
+				})
+			).data,
+		).toEqual({ items: [secondary.events[1]], total: 2, nextCursor: null });
+		secondary.events.push({ ...event(3), body: "New secondary context" });
+		expect(
+			(await readContributionAgentInitialContext(conn, item)).hash,
+		).not.toBe(initial.hash);
+		const ownIssue = await readContributionAgentTool(
+			conn,
+			secondary,
+			"discussion",
+			{
+				source: "issue",
+				issueId: secondaryId,
+			},
+		);
+		expect(ownIssue.data).toMatchObject({ items: secondary.events });
+	});
+
+	it("previews only the first four secondary reports and preserves full locators for the rest", async () => {
+		const secondaryIssues = Array.from({ length: 6 }, (_, index) => ({
+			...issue,
+			id: `00000000-0000-4000-8000-00000000001${index}`,
+			title: `Linked issue ${index + 1}`,
+			description: `Report ${index + 1} ${"x".repeat(550)}`,
+		}));
+		item.issueLinks = secondaryIssues.map(({ id: issueId }) => ({
+			issueId,
+			closeOnMerge: false,
+		}));
+		const issues = new Map(
+			[item, issue, ...secondaryIssues].map((item) => [item.id, item]),
+		);
+		mocks.item.mockImplementation(async (_conn, requestedId) =>
+			issues.get(requestedId),
+		);
+
+		const initial = await readContributionAgentInitialContext(conn, item);
+		expect(initial.data).toMatchObject({
+			issue: { id: issueId, description: issue.description },
+			linkedIssues: [
+				{ id: issueId },
+				...secondaryIssues.map((issue) => ({
+					id: issue.id,
+					readLocator: {
+						tool: "discussion",
+						arguments: { source: "issue", issueId: issue.id },
+					},
+				})),
+			],
+		});
+		const { linkedIssues } = initial.data as {
+			linkedIssues: Array<{ descriptionPreview?: string }>;
+		};
+		expect(
+			linkedIssues.flatMap(({ descriptionPreview }) =>
+				descriptionPreview ? [descriptionPreview] : [],
+			),
+		).toEqual(
+			secondaryIssues
+				.slice(0, 4)
+				.map(({ description }) => description.slice(0, 500)),
+		);
+		const lastIssue = secondaryIssues[5];
+		const exact = await readContributionAgentTool(conn, item, "discussion", {
+			source: "issue",
+			issueId: lastIssue.id,
+		});
+		expect(exact.data).toMatchObject({
+			issueReport: {
+				id: lastIssue.id,
+				description: lastIssue.description,
+				evidence: lastIssue.evidence,
+			},
+		});
+	});
+
+	it("limits explicit discussion IDs to the current linked issue set", async () => {
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "issue",
+				issueId: personId,
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		expect(mocks.item).toHaveBeenCalledExactlyOnceWith(conn, id);
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "item",
+				issueId,
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		issue.kind = "pr";
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "issue",
+				issueId,
+			}),
+		).rejects.toThrow("Linked context item is not an issue");
+	});
+
 	it("pages every historical revision in stable order without a UI history cap", async () => {
 		item.revisionHistory = Array.from({ length: 73 }, (_, index) =>
 			snapshot(index),
@@ -1115,8 +1351,11 @@ describe("complete contribution agent context", () => {
 		});
 	});
 
-	it("returns an explicit empty page when an issue has no linked discussion", async () => {
+	it("returns an explicit empty page when a PR has no linked issue", async () => {
 		item.issueId = null;
+		expect(
+			(await readContributionAgentInitialContext(conn, item)).data,
+		).toMatchObject({ issue: null, linkedIssues: [] });
 		expect(
 			(
 				await readContributionAgentTool(conn, item, "discussion", {
@@ -1161,8 +1400,8 @@ describe("complete contribution agent context", () => {
 		});
 		expect(mocks.query).toHaveBeenLastCalledWith(
 			conn,
-			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id LIMIT 25 OFFSET 100",
-			[id],
+			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id LIMIT 25 OFFSET 100",
+			[id, id],
 		);
 		const last = await readContributionAgentTool(conn, item, "related", {
 			cursor: 125,
@@ -1665,8 +1904,8 @@ describe("complete contribution agent context", () => {
 		]);
 		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
 			conn,
-			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=? ORDER BY number,id",
-			[issueId],
+			"SELECT id FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (?) OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (?))) ORDER BY number,id",
+			[issueId, issueId],
 		);
 	});
 

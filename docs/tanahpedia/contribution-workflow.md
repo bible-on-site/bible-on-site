@@ -158,13 +158,60 @@ API v8 also represents article coverage verification without changing links.
 The v7-to-v8 identity adapter preserves existing reviewed operations and
 approvals. The released agent bundle is v17.
 
+## Queue by changed object
+
+Use the changed-object filter on the PR list to find one article, entry,
+entity, or proposed address. The selected object stays in the URL. The list
+uses the existing numbered cursor and counts together with an indexed object
+lookup. Article link destinations are references, so a proposal that links to an
+entry from article prose is grouped under the article. A new entry uses its
+proposed address until it exists.
+
+New proposals have one main object. An object can have one open PR. Existing
+open PRs remain readable after the queue index is built. If multiple older PRs
+target the same object, the queue shows them and asks the editor to resolve
+them before new work can be appended.
+
+The authenticated server function **getOpenContributionForSubject** accepts
+an object key such as { kind: "article", id: "42" }. It returns the open PR's
+ID, number, title, and version, with an indicator if additional older PRs
+exist. It returns null when the object is free.
+
+**appendContributionForSubject** accepts subject, changes, optional evidence,
+and an optional note. It adds compatible work to the existing PR in one
+transaction, records the contributor in the timeline, and asks for review of
+the new revision. A repeated change can return unchanged. Conflicts identify
+the open PR and leave it intact. Registered and legacy agents use this path
+when they generate another proposal for the same object. Work that needs an
+incompatible merge executor can wait until the open PR is closed or merged.
+A reused PR appears under each contributing issue. Reviewers can see each
+close-on-merge choice on the PR and in its revision history. Links in the
+editor open in a new tab to preserve drafts. Linking an issue to work already
+in the PR retains the current review. Changing a closure choice creates a new
+review revision. If a domain rebase moves a proposal onto an occupied object,
+the proposal records a repairable conflict while other PR comparisons refresh.
+
+The first production release briefly holds the contribution workspace and
+agent jobs while the previous admin task drains. Verify the running admin
+image matches the release digest and the preceding tasks have stopped. Then
+call the authenticated **activateContributionSubjectIndex** server function
+with `{ confirm: "old-admin-drained" }` under the existing general admin
+service identity. It backfills missing and outdated projections and activates
+the queue only after that succeeds. The public site, API, and other admin
+sections remain available. Subsequent index-aware admin versions can roll
+normally. If reverting to a pre-index writer, clear only the reserved
+activation row (empty subject kind, subject ID `queue-v1`) while that writer
+is the sole active admin before deploying forward. Repeat the drain and
+activation so work from the older version is included.
+
 ## Links from article prose to Tanahpedia
 
 A PR proposes one or more links for one article. A place creation PR remains
-separate. Once that entry exists, an article PR can link to it. Multiple open
-PRs may target the same article. A merge refreshes the others against the latest
-HTML and requires fresh review for changes. A competing destination at an
-already linked occurrence requires repair. The reviewer sees the wording in context
+separate. Once that entry exists, an article PR can link to it. Separate
+suggestions for the same article can add compatible passages to its open PR.
+Existing older duplicates still rebase against the latest HTML and require
+fresh review for changes. A competing destination at an already linked
+occurrence requires repair. The reviewer sees the wording in context
 with links to the published article and each destination, and can dismiss
 individual references or select a different occurrence. On merge, the proposal
 wraps each selected passage in a normal link to the current Tanahpedia entry on
@@ -286,7 +333,7 @@ discussion, assignment, agent configuration, API contract or read catalogue
 rejects stale output. PR creation or revision, per-comment responses and the
 completion receipt commit together; an identical replay returns that receipt.
 Runtime v5 introduced Ollama's native read functions and assistant/tool messages;
-the current runtime v7 retains that transport. Once research ends, one separate request receives the
+the current runtime v8 retains that transport. Once research ends, one separate request receives the
 complete constrained result schema. This avoids losing schema constraints in
 Ollama's native function-parameter representation. Both phases share the existing
 120-second execution deadline, 16K context and 4,096-token output limit; reads
@@ -412,15 +459,16 @@ closed; instruction or tool changes require a new bundle version.
 
 Dynamic context is refreshed for each run rather than baked into that bundle.
 The initial context includes the current issue/PR, evidence, operation sequence,
-review and API/comparison state, linked issue and related proposal index. Read
-tools provide explicit pages of complete discussion and immutable history,
-related PRs, catalogue searches and exact current records. Pages expose totals
-and continuation cursors instead of silently dropping older comments. The model
-can retrieve all relevant dynamic context within the existing inference deadline
-and context window; the complete database is not inserted into every prompt.
+review and API/comparison state, linked issues and the related proposal index.
+An agent can read a connected issue's opening report, evidence and discussion
+by selecting its issue ID. Read tools provide explicit pages of complete
+discussion, immutable history, related PRs and catalogue searches, plus exact
+current records. Pages expose totals and continuation cursors. The model can
+retrieve relevant dynamic context within the existing inference deadline and
+context window.
 Completion rechecks context fingerprints and tool-read records so concurrent
 changes cannot silently apply a stale result. The final transaction locks the
-linked issue and its related proposals before validating that context, retaining
+relevant issues and related proposals before validating that context, retaining
 those locks through completion. Merging a linked PR uses the same issue-first
 order. Compatibility filtering runs before candidate pagination, so older
 incompatible work cannot hide a supported assignment later in the queue.
@@ -521,6 +569,12 @@ removal/clear and other link metadata keep their normal validation, and human
 manual proposals remain independent. Retained discovery advances to linking-v3
 and retained issue generation to tanahpedia-issues-v4; historical proposals and
 heuristic-v1 checkpoints are preserved.
+
+Agent bundle v19 and the retained issue prompt tanahpedia-issues-v5 group
+compatible operations by the object they change. A proposed article link changes
+the article, for example, and the entry it links to remains a reference. Separate
+drafts for the same object can join one proposal during a single generation batch
+when all selected changes are compatible.
 
 For clear human requests to append/replace an exact quotation in a named title or
 description, v10 derives an exact field constraint from pending human comments.

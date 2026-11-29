@@ -26,6 +26,7 @@ import {
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import { ContributionSubjectConflict } from "./contribution-subjects-store.server";
 
 const system: Contributor = {
 	id: "system:contribution-rebase",
@@ -62,10 +63,18 @@ function affected(
 	item: Contribution,
 	changed: Set<string>,
 	addressesChanged: boolean,
+	mergedNumber: number,
 ): boolean {
 	const changes = reviewedContributionChanges(item);
+	const collision = item.domainConflict ? item.subjectConflict : undefined;
+	const collisionKey =
+		collision?.subject.kind === "article"
+			? `article:${collision.subject.id}`
+			: collision?.subject.id;
 	return (
-		Boolean(item.domainConflict || item.deferredContentMerge) ||
+		Boolean((item.domainConflict && !collision) || item.deferredContentMerge) ||
+		collision?.contributionNumber === mergedNumber ||
+		(collisionKey !== undefined && changed.has(collisionKey)) ||
 		(addressesChanged && changesAddressSpace(changes)) ||
 		[...identifiers(changes)].some((id) => changed.has(id))
 	);
@@ -95,6 +104,29 @@ function changedSequence(
 				? `יש לבחור מחדש את המופע במאמר. ${error}`
 				: "המופעים במאמר אותרו מחדש. נדרשת סקירה מחודשת של doradsoft.",
 	});
+}
+async function holdContributionBase(
+	conn: PoolConnection,
+	item: Contribution,
+	trigger: Pick<Contribution, "number"> | null,
+	deferred: boolean,
+	message: string,
+	subjectConflict?: Contribution["subjectConflict"],
+): Promise<"blocked" | "unchanged"> {
+	if (
+		item.domainConflict === message &&
+		sameState(item.subjectConflict, subjectConflict)
+	) {
+		if (deferred) await saveContribution(conn, item);
+		return "unchanged";
+	}
+
+	changedSequence(item, trigger, message);
+	item.domainConflict = message;
+	if (subjectConflict) item.subjectConflict = subjectConflict;
+	else delete item.subjectConflict;
+	await saveContribution(conn, item);
+	return "blocked";
 }
 async function refreshContributionBase(
 	conn: PoolConnection,
@@ -130,14 +162,7 @@ async function refreshContributionBase(
 			error instanceof Error
 				? error.message
 				: "The target can no longer be refreshed";
-		if (item.domainConflict === message) {
-			if (deferred) await saveContribution(conn, item);
-			return "unchanged";
-		}
-		changedSequence(item, trigger, message);
-		item.domainConflict = message;
-		await saveContribution(conn, item);
-		return "blocked";
+		return holdContributionBase(conn, item, trigger, deferred, message);
 	}
 	if (
 		sameState(next, item.changes) &&
@@ -147,12 +172,43 @@ async function refreshContributionBase(
 		if (deferred) await saveContribution(conn, item);
 		return "unchanged";
 	}
-	changedSequence(item, trigger);
-	item.changes = next;
-	item.evidence = evidence;
+	const updated = { ...item, events: [...item.events] };
+	changedSequence(updated, trigger);
+	updated.changes = next;
+	updated.evidence = evidence;
+	delete updated.domainConflict;
+	delete updated.subjectConflict;
+	updated.apiVersion = CONTRIBUTION_API_VERSION;
+
+	// The normal save writes the revision and can release its old claim
+	// before discovering that another PR owns the new subject.
+	await conn.query("SAVEPOINT contribution_rebase");
+	let collision: ContributionSubjectConflict | undefined;
+	try {
+		await saveContribution(conn, updated);
+	} catch (error) {
+		if (!(error instanceof ContributionSubjectConflict)) throw error;
+		await conn.query("ROLLBACK TO SAVEPOINT contribution_rebase");
+		collision = error;
+	}
+	await conn.query("RELEASE SAVEPOINT contribution_rebase");
+
+	if (collision) {
+		return holdContributionBase(
+			conn,
+			item,
+			trigger,
+			deferred,
+			collision.message,
+			{
+				subject: collision.subject,
+				contributionNumber: collision.contributionNumber,
+			},
+		);
+	}
 	delete item.domainConflict;
-	item.apiVersion = CONTRIBUTION_API_VERSION;
-	await saveContribution(conn, item);
+	delete item.subjectConflict;
+	Object.assign(item, updated);
 	return "refreshed";
 }
 
@@ -258,7 +314,7 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 					? (JSON.parse(row.data) as Contribution)
 					: row.data;
 			if (
-				!affected(candidate, changed, addressesChanged) &&
+				!affected(candidate, changed, addressesChanged, trigger.number) &&
 				!migrationBlocked(candidate)
 			)
 				continue;
@@ -266,7 +322,10 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 				const item = await readContribution(conn, row.id, true);
 				if (item.kind !== "pr" || item.state !== "open") return "unchanged";
 				const incompatible = migrationBlocked(item);
-				if (!incompatible && !affected(item, changed, addressesChanged))
+				if (
+					!incompatible &&
+					!affected(item, changed, addressesChanged, trigger.number)
+				)
 					return "unchanged";
 				if (incompatible || item.articleLinkMerge || item.reviewDraft) {
 					if (!item.deferredContentMerge) {

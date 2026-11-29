@@ -7,7 +7,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
+	header: vi.fn(),
+	verifyService: vi.fn(),
+	activate: vi.fn(),
 	list: vi.fn(),
+	ensure: vi.fn(),
+	findSubjects: vi.fn(),
+	openSubject: vi.fn(),
+	append: vi.fn(),
 	read: vi.fn(),
 	contexts: vi.fn(),
 	catalogue: vi.fn(),
@@ -28,6 +35,12 @@ const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	queryOne: vi.fn(),
 }));
+vi.mock("@tanstack/react-start/server", () => ({
+	getRequestHeader: mocks.header,
+}));
+vi.mock("~/server/auth", () => ({
+	verifyServiceAccessToken: mocks.verifyService,
+}));
 vi.mock("~/server/db", () => ({
 	txQuery: mocks.query,
 	txQueryOne: mocks.queryOne,
@@ -42,6 +55,7 @@ vi.mock("~/server/tanahpedia/contribution-agent-runtime.server", () => ({
 	notifyContributionAgentWork: mocks.notifyAgents,
 }));
 vi.mock("@tanstack/react-start", () => ({
+	createServerOnlyFn: (fn: unknown) => fn,
 	createServerFn: () => ({
 		handler: (fn: unknown) => fn,
 		validator: (validator: (input: unknown) => unknown) => ({
@@ -60,8 +74,14 @@ vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	searchArticleLinkTargets: mocks.search,
 }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
+	activateContributionQueue: mocks.activate,
+	ensureContributionSchema: mocks.ensure,
 	listContributions: mocks.list,
 	withContributions: (fn: (conn: object) => unknown) => fn({}),
+}));
+vi.mock("~/server/tanahpedia/contribution-subjects-store.server", () => ({
+	searchContributionSubjects: mocks.findSubjects,
+	openSubjectContributions: mocks.openSubject,
 }));
 vi.mock("~/server/tanahpedia/contribution-migrations.server", () => ({
 	readCurrentContribution: mocks.read,
@@ -76,6 +96,7 @@ vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	contributionCatalogue: mocks.catalogue,
 }));
 vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
+	appendOpenContributionWork: mocks.append,
 	createContribution: mocks.create,
 	editContribution: mocks.edit,
 	updateContribution: mocks.update,
@@ -88,8 +109,11 @@ vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
 }));
 
 import {
+	activateContributionSubjectIndex,
+	appendContributionForSubject,
 	createContributionItem,
 	editContributionItem,
+	findContributionSubjects,
 	generateIssuePrs,
 	getContribution,
 	getContributionAgents,
@@ -99,6 +123,7 @@ import {
 	getContributionLlmStatus,
 	getContributionSession,
 	getContributions,
+	getOpenContributionForSubject,
 	installContributionAgent,
 	mergeContributionItem,
 	recoverContributionItem,
@@ -106,6 +131,143 @@ import {
 	updateContributionAgent,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
+
+describe("one-time contribution queue activation", () => {
+	const confirmed = { data: { confirm: "old-admin-drained" } };
+	beforeEach(() => {
+		mocks.header.mockReset();
+		mocks.verifyService.mockReset();
+		mocks.activate.mockReset();
+	});
+
+	it("activates only after valid general service authorization and returns its receipt", async () => {
+		mocks.header.mockReturnValue("Bearer general-service");
+		mocks.verifyService.mockResolvedValue(true);
+		mocks.activate.mockResolvedValue({ active: true });
+		await expect(activateContributionSubjectIndex(confirmed)).resolves.toEqual({
+			active: true,
+		});
+		expect(mocks.header).toHaveBeenCalledExactlyOnceWith("authorization");
+		expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+			"general-service",
+		);
+		expect(mocks.activate).toHaveBeenCalledExactlyOnceWith();
+	});
+	it.each([
+		{},
+		{ confirm: "wrong-confirmation" },
+		{ confirm: "old-admin-drained", reset: true },
+	])(
+		"requires explicit and exact confirmation that the old admin drained",
+		(data) => {
+			expect(() => activateContributionSubjectIndex({ data })).toThrow(
+				/previous admin tasks/,
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each(["Bearer worker-only", "Bearer invalid-token"])(
+		"rejects a token without verified general admin service authorization",
+		async (authorization) => {
+			mocks.header.mockReturnValue(authorization);
+			mocks.verifyService.mockResolvedValue(false);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+				authorization.slice(7),
+			);
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each([undefined, "Basic abc", "Bearer first, Bearer second"])(
+		"rejects cookie-only sessions and missing or ambiguous bearer headers",
+		async (authorization) => {
+			mocks.header.mockImplementation((name) =>
+				name === "cookie" ? "admin_session=browser-session" : authorization,
+			);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+});
+
+describe("changed-object RPCs", () => {
+	const article = { kind: "article", id: "42" } as const;
+	const actor = { id: "reviewer", kind: "human" };
+	beforeEach(() => {
+		mocks.identity.mockReset().mockResolvedValue(actor);
+		mocks.ensure.mockReset().mockResolvedValue(undefined);
+		mocks.findSubjects.mockReset();
+		mocks.openSubject.mockReset();
+		mocks.append.mockReset();
+	});
+	it("authenticates named and exact object lookups before reading the index", async () => {
+		mocks.findSubjects.mockResolvedValue([{ ...article, label: "מאמר" }]);
+		expect(
+			await findContributionSubjects({
+				data: { q: " שם ", kind: "article", selected: article },
+			}),
+		).toMatchObject([{ ...article, label: "מאמר" }]);
+		expect(mocks.ensure).toHaveBeenCalled();
+		expect(mocks.findSubjects).toHaveBeenCalledWith({
+			q: "שם",
+			kind: "article",
+			selected: article,
+		});
+		expect(() => findContributionSubjects({ data: { q: 1 } })).toThrow("query");
+		expect(() =>
+			findContributionSubjects({ data: { q: "x".repeat(256) } }),
+		).toThrow("query");
+		expect(await findContributionSubjects({ data: { q: "שם" } })).toEqual([
+			{ ...article, label: "מאמר" },
+		]);
+		expect(mocks.findSubjects).toHaveBeenLastCalledWith({
+			q: "שם",
+			kind: undefined,
+			selected: undefined,
+		});
+		expect(() =>
+			findContributionSubjects({ data: { q: "", kind: "person" } }),
+		).toThrow("kind");
+	});
+	it("returns the open PR summary or signals that the object is free", async () => {
+		const summary = { id: "pr", number: 124, title: "links", version: 9 };
+		mocks.openSubject
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([summary, summary]);
+		expect(await getOpenContributionForSubject({ data: article })).toBeNull();
+		expect(await getOpenContributionForSubject({ data: article })).toEqual({
+			...summary,
+			additionalOpen: true,
+		});
+		expect(mocks.openSubject).toHaveBeenCalledWith({}, article);
+		expect(() =>
+			getOpenContributionForSubject({ data: { kind: "article", id: "0042" } }),
+		).toThrow("subject");
+	});
+	it("passes the authenticated actor into append and keeps conflict results", async () => {
+		const request = { subject: article, changes: [] };
+		mocks.identity.mockRejectedValueOnce(new Error("authentication required"));
+		await expect(
+			appendContributionForSubject({ data: request }),
+		).rejects.toThrow("authentication");
+		expect(mocks.append).not.toHaveBeenCalled();
+		mocks.append.mockResolvedValue({
+			status: "conflict",
+			number: 124,
+			reason: "overlapping",
+		});
+		expect(await appendContributionForSubject({ data: request })).toMatchObject(
+			{ status: "conflict", number: 124 },
+		);
+		expect(mocks.append).toHaveBeenCalledWith(request, actor);
+	});
+});
 
 describe("contribution RPC boundary", () => {
 	it("requires verified identity and a canonical numeric ID before article preview", async () => {

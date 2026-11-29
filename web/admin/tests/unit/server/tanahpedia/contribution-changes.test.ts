@@ -57,6 +57,25 @@ function reviewed(
 }
 
 describe("typed contribution domain API", () => {
+	it("reads family relations and existing aliases without locks during deletion planning", async () => {
+		mocks.one
+			.mockResolvedValueOnce(parent)
+			.mockResolvedValueOnce({ name: "Alias" });
+		mocks.query
+			.mockResolvedValueOnce([{ entryId: ID }])
+			.mockResolvedValueOnce([]);
+		await expect(
+			readChangeState(conn, "parent_child", ID, null, false),
+		).resolves.toEqual(parent);
+		await expect(
+			readChangeState(conn, "alias_mapping", ID, null, false),
+		).resolves.toEqual({
+			name: "Alias",
+			targets: [{ entryId: ID, label: "" }],
+		});
+		for (const [, sql] of [...mocks.one.mock.calls, ...mocks.query.mock.calls])
+			expect(sql).not.toContain("FOR UPDATE");
+	});
 	it("reads article bases through the guarded article adapter and rejects the generic SQL executor", async () => {
 		const state = {
 			contentHash: "a".repeat(32),

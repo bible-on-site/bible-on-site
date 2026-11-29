@@ -172,6 +172,69 @@
 	width: auto;
 	max-width: 220px;
 }
+.contribution-subject-filter {
+	display: contents;
+}
+.contribution-subject-control {
+	display: flex;
+	gap: 4px;
+	max-width: 100%;
+}
+.contribution-subject-control .contribution-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: #24292f;
+	max-width: min(56vw, 20rem);
+}
+.contribution-subject-control svg {
+	flex-shrink: 0;
+}
+.contribution-subject-caption {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.contribution-subject-panel {
+	display: grid;
+	gap: 8px;
+	flex: 1 0 100%;
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: white;
+}
+.contribution-subject-search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.contribution-subject-search input {
+	min-width: min(180px, 100%);
+}
+.contribution-subject-results {
+	display: grid;
+	gap: 4px;
+	max-height: 240px;
+	overflow: auto;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+}
+.contribution-subject-results .contribution-button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	text-align: start;
+}
+.contribution-subject-result-title,
+.contribution-subject-result-context {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
 .contribution-list {
 	background: white;
 	border: 1px solid var(--border);

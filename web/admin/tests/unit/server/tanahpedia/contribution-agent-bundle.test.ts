@@ -18,7 +18,7 @@ describe("versioned contribution agent declarations", () => {
 		expect(buildContributionAgentBundle()).toEqual({ ...bundle, hash });
 		expect(bundle.apiVersion).toBe(CONTRIBUTION_API_VERSION);
 		expect(bundle.protocolVersion).toBe(2);
-		expect(bundle.version).toBe("tanahpedia-agents-v18");
+		expect(bundle.version).toBe("tanahpedia-agents-v19");
 	});
 	it("closes search and record vocabulary without discarding the other parameter constraints", () => {
 		const original = buildContributionAgentBundle();
@@ -69,6 +69,10 @@ describe("versioned contribution agent declarations", () => {
 		).toBe(true);
 		const system = contributionAgentSystem(bundle);
 		expect(system).toContain("SAME PR");
+		expect(system).toContain("one changed object per PR");
+		expect(system).toContain(
+			"Split unrelated objects even if they use the same operation",
+		);
 		expect(system).toContain("no SQL");
 		expect(system).toContain("Human review is mandatory");
 		expect(system).toContain("not a truncated discussion");
@@ -144,6 +148,24 @@ describe("versioned contribution agent declarations", () => {
 		expect(
 			tools.find((tool) => tool.name === "scripture_chapter")?.description,
 		).toContain("Pesukim in a Perek");
+	});
+	it("advertises selection for linked issue discussion and keeps the primary as the default", () => {
+		const tool = buildContributionAgentBundle().tools.find(
+			({ name }) => name === "discussion",
+		);
+		expect(tool?.description).toContain(
+			"the first page with an explicit issueId includes the full issueReport (description, evidence, and any scope).",
+		);
+		expect(tool?.description).toContain(
+			"Omitting issueId selects the primary issue.",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			required: ["source"],
+			properties: {
+				source: { enum: ["item", "issue"] },
+				issueId: { type: "string" },
+			},
+		});
 	});
 	it("permits only declared tool action shapes and the supplied final decoder schema", () => {
 		const bundle = buildContributionAgentBundle(),

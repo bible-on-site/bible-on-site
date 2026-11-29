@@ -24,6 +24,10 @@ import {
 	type ArticleReviewSource,
 	articleReviewToken,
 } from "~/server/article-review-token.server";
+import {
+	backfillContributionSubjects,
+	insertLegacyOpenContribution,
+} from "../util/legacy-contribution-fixture";
 
 const api = vi.hoisted(() => ({ write: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
@@ -122,6 +126,15 @@ async function proposed(commands: unknown[] = [command], actor = human) {
 		},
 		actor,
 	);
+}
+async function legacyProposed(commands: unknown[], actor = human) {
+	const item = await insertLegacyOpenContribution(
+		[{ kind: "article_links", targetId: "1", after: { commands } }],
+		actor,
+		evidence,
+	);
+	await backfillContributionSubjects();
+	return item;
 }
 async function approved(item: Contribution) {
 	return service.updateContribution(action(item, "approve"), owner);
@@ -247,7 +260,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await conn.query(
-		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
+		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
 	);
 	loseResponse = false;
 	api.write.mockReset();
@@ -429,7 +442,7 @@ describe("Article link contribution transactions", () => {
 		expect(reviewStatus(revised)).toBe("required");
 		expect(api.write).not.toHaveBeenCalled();
 		await merge(
-			await proposed(
+			await legacyProposed(
 				[
 					{
 						relationshipKey: "coveringSources",
@@ -1729,7 +1742,7 @@ describe("Article link contribution transactions", () => {
 			]),
 		);
 		const item = await approved(
-			await proposed([
+			await legacyProposed([
 				command,
 				{
 					relationshipKey: "primaryPerek",
@@ -1952,6 +1965,46 @@ describe("Article link contribution transactions", () => {
 			target_json: command.target,
 			review_patch_json: { pasukCoordinates: [{ perekId: 2, pasuk: 4 }] },
 		});
+		expect(api.write).not.toHaveBeenCalled();
+	});
+	it("preserves 41 pending legacy origins in two indexed open PRs", async () => {
+		for (let index = 0; index < 41; index++) await legacy();
+		const rows = await db.query<{ id: string }>(
+			"SELECT p.*,p.legacy_status AS status FROM tanah_article_link_proposal p WHERE p.article_id=1 ORDER BY p.id",
+		);
+		const result = await importer.importLegacyArticleLinkProposals();
+		expect(result.articles).toBe(1);
+		expect(result.prIds).toHaveLength(2);
+		const items = await Promise.all(
+			result.prIds.map((id) =>
+				store.withContributions((c) => store.readContribution(c, id)),
+			),
+		);
+		expect(items.map((item) => item.state)).toEqual(["open", "open"]);
+		expect(
+			items.map((item) => item.legacyArticleLinks?.proposalIds.length),
+		).toEqual([40, 1]);
+		const claims = await db.query<{ openNumbers: number[] }>(
+			"SELECT open_numbers AS openNumbers FROM tanahpedia_contribution_subject_lock WHERE subject_kind='article' AND subject_id='1'",
+		);
+		expect(claims[0]?.openNumbers).toEqual(items.map((item) => item.number));
+		const snapshots = await db.query<{ original: unknown }>(
+			"SELECT original FROM tanahpedia_article_link_import WHERE article_id=1 ORDER BY proposal_id",
+		);
+		expect(snapshots.map(({ original }) => original)).toEqual(
+			JSON.parse(JSON.stringify(rows)),
+		);
+		expect(await importer.importLegacyArticleLinkProposals()).toEqual({
+			articles: 0,
+			prIds: [],
+		});
+		await legacy();
+		await expect(
+			store.withContributions((c) =>
+				importer.promoteLegacyArticleLinkProposals(c, 1),
+			),
+		).rejects.toThrow(`PR #${items[0].number}`);
+		expect(await importer.articleLinkContributionIds([1])).toHaveLength(2);
 		expect(api.write).not.toHaveBeenCalled();
 	});
 	it("rolls back a newly created PR when persisting an origin marker fails and retries without a hole", async () => {

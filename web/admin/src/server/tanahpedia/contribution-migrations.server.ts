@@ -15,6 +15,7 @@ import type { Contribution } from "~/lib/tanahpedia/contributions";
 import { query } from "../db";
 import { currentContributionApiContract } from "./contribution-api-adapters.server";
 import {
+	ContributionQueueActivationPending,
 	ensureContributionSchema,
 	readContribution,
 	saveContribution,
@@ -63,7 +64,10 @@ export async function migrateContributionSequence(
 		};
 		item.changes = changes;
 		item.apiVersion = to;
-		if (changes.length === 0) delete item.domainConflict;
+		if (changes.length === 0) {
+			delete item.domainConflict;
+			delete item.subjectConflict;
+		}
 	} catch (error) {
 		// Adapter lookup failures are infrastructure failures, not incompatible
 		// content. Preserve the row and fail the CD hook for a later retry.
@@ -224,6 +228,7 @@ export function ensureContributionMigrationsStarted(): void {
 		})
 		.catch((error: unknown) => {
 			startup = undefined;
+			if (error instanceof ContributionQueueActivationPending) return;
 			console.error(
 				"Contribution API startup migration failed",
 				error instanceof Error ? error.message : "unknown error",

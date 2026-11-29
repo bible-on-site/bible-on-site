@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -79,17 +78,15 @@ test.describe("Issues and typed pull requests", () => {
 			),
 		).toBe(true);
 	});
-	test("reviews a cross-category proposal with dates, names, sources and alias routing", async ({
-		page,
-	}, testInfo) => {
-		const problems: string[] = [];
-		page.on("pageerror", (error) => problems.push(error.message));
-		page.on("requestfailed", (request) =>
-			problems.push(
-				`${request.method()} ${request.url()} ${request.failure()?.errorText}`,
-			),
-		);
-		const title = `קטגוריות מובנות - ${randomUUID().slice(0, 8)}`;
+	const categoryKind = (page: Page) =>
+		page.getByRole("combobox", { name: "סוג שינוי", exact: true });
+
+	async function startCategoryDraft(
+		page: Page,
+		category: string,
+		citation: string,
+	) {
+		const title = `${category} - ${randomUUID().slice(0, 8)}`;
 		await page.goto("/pull-requests?id=new");
 		await page.getByLabel("כותרת", { exact: true }).fill(title);
 		await page
@@ -98,124 +95,136 @@ test.describe("Issues and typed pull requests", () => {
 		await page
 			.getByRole("button", { name: "+ הוספת מקור", exact: true })
 			.click();
-		await page.getByLabel("הפניה למקור", { exact: true }).fill("בראשית יא כו");
-		const kind = () =>
-			page.getByRole("combobox", { name: "סוג שינוי", exact: true });
+		await page.getByLabel("הפניה למקור", { exact: true }).fill(citation);
+		return title;
+	}
+
+	async function selectFirstCategoryOption(page: Page, label: string) {
+		const select = page.getByRole("combobox", { name: label, exact: true });
+		const id = await select
+			.locator('option[value]:not([value=""])')
+			.first()
+			.getAttribute("value");
+		if (!id) throw new Error(`Missing fixture for ${label}`);
+		await select.selectOption(id);
+		return id;
+	}
+
+	async function fillCategoryAlias(page: Page, alias: string) {
+		await page.getByLabel("כינוי", { exact: true }).fill(alias);
+		await page
+			.getByRole("button", { name: "הוספת יעד לכינוי", exact: true })
+			.click();
+		await selectFirstCategoryOption(page, "ערך יעד 1");
+	}
+
+	async function reviewCategoryDraft(page: Page, title: string, count: number) {
+		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+		await page
+			.getByRole("tab", { name: `שינויים ${count}`, exact: true })
+			.click();
+		await expect(page.locator(".contribution-diff")).toHaveCount(count);
+		await expect(
+			page.getByRole("button", { name: "מיזוג PR", exact: true }),
+		).toBeDisabled();
+	}
+
+	test("reviews typed dates and names for one person and rejects unrelated objects", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(page, "תאריך ושם", "בראשית יא כו");
 		for (const key of Object.keys(CONTRIBUTION_RECORDS))
 			await expect(
-				kind().first().locator(`option[value="${key}"]`),
+				categoryKind(page).first().locator(`option[value="${key}"]`),
 			).toHaveCount(1);
-		async function first(label: string, index = 0) {
-			const select = page
-				.getByRole("combobox", { name: label, exact: true })
-				.nth(index);
-			const id = await select
-				.locator('option[value]:not([value=""])')
-				.first()
-				.getAttribute("value");
-			if (!id) throw new Error(`Missing fixture for ${label}`);
-			await select.selectOption(id);
-			return id;
-		}
-		await kind().first().selectOption("person_birth_date");
-		const person = await first("איש");
+		await categoryKind(page).first().selectOption("person_birth_date");
+		const person = await selectFirstCategoryOption(page, "איש");
 		await page.getByLabel("שנה - תאריך לידה", { exact: true }).fill("1948");
 		await page
 			.getByLabel("חודש - תאריך לידה", { exact: true })
 			.selectOption("1");
 		await page.getByLabel("יום - תאריך לידה", { exact: true }).fill("2");
-		const formPath = testInfo.outputPath("category-hebrew-date-form.png");
-		await page
-			.locator(".contribution-change-fields")
-			.first()
-			.screenshot({ path: formPath });
-		await testInfo.attach("category-hebrew-date-form", {
-			path: formPath,
-			contentType: "image/png",
+		await capture(
+			page,
+			testInfo,
+			"category-hebrew-date-form",
+			page.locator(".contribution-change-fields").first(),
+		);
+		const addChange = page.getByRole("button", {
+			name: "+ הוספת שינוי",
+			exact: true,
 		});
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(1).selectOption("person_name");
+		await addChange.click();
+		await categoryKind(page).nth(1).selectOption("person_name");
 		await page
 			.getByRole("combobox", { name: "איש", exact: true })
 			.nth(1)
 			.selectOption(person);
 		await page.getByLabel("שם", { exact: true }).fill("כינוי בדיקה");
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(2).selectOption("source_reference");
-		await first("הטענה או היישות");
-		await page
-			.getByRole("combobox", { name: "פרק", exact: true })
-			.selectOption("1");
-		await page.getByLabel("פסוק", { exact: true }).fill("1");
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(3).selectOption("alias_mapping");
-		await page
-			.getByLabel("כינוי", { exact: true })
-			.fill(`כינוי-בדיקה-${randomUUID().slice(0, 8)}`);
-		await page
-			.getByRole("button", { name: "הוספת יעד לכינוי", exact: true })
-			.click();
-		await first("ערך יעד 1");
-		expect(
-			await page.locator("form").evaluate((form) =>
-				Array.from((form as HTMLFormElement).elements)
-					.filter(
-						(e) =>
-							e instanceof HTMLInputElement ||
-							e instanceof HTMLSelectElement ||
-							e instanceof HTMLTextAreaElement,
-					)
-					.filter((e) => !(e as HTMLInputElement).checkValidity())
-					.map((e) => ({
-						label: e.getAttribute("aria-label"),
-						value: (e as HTMLInputElement).value,
-					})),
-			),
-		).toEqual([]);
+
+		await addChange.click();
+		await categoryKind(page).nth(2).selectOption("alias_mapping");
+		await fillCategoryAlias(page, `כינוי-בדיקה-${randomUUID().slice(0, 8)}`);
 		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
-		try {
-			await expect(page.getByRole("heading", { level: 1 })).toContainText(
-				title,
-			);
-		} catch (error) {
-			const path = testInfo.outputPath("cross-category-failure.json");
-			await writeFile(
-				path,
-				JSON.stringify({
-					problems,
-					url: page.url(),
-					html: await page.content(),
-				}),
-			);
-			await testInfo.attach("cross-category-failure", {
-				path,
-				contentType: "application/json",
-			});
-			throw error;
-		}
-		await page.getByRole("tab", { name: "שינויים 4", exact: true }).click();
-		await expect(page.locator(".contribution-diff")).toHaveCount(4);
+		await expect(page.getByRole("alert")).toHaveText(
+			"כל PR חדש יכול לשנות מושא אחד בלבד",
+		);
+		await page
+			.getByRole("button", { name: "הסרת שינוי", exact: true })
+			.last()
+			.click();
+
+		await reviewCategoryDraft(page, title, 2);
 		await expect(page.locator(".contribution-diffs")).toContainText(
 			"2 תשרי 1948",
 		);
-		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");
 		await expect(page.locator(".contribution-diffs")).toContainText(
 			"כינוי בדיקה",
 		);
-		await expect(
-			page.getByRole("button", { name: "מיזוג PR", exact: true }),
-		).toBeDisabled();
-		await capture(page, testInfo, "cross-category-domain-diff");
+		await capture(page, testInfo, "category-person-diff");
 		await page
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();
 	});
+
+	test("reviews a typed source reference in its own proposal", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(page, "מקור מובנה", "בראשית א א");
+		await categoryKind(page).selectOption("source_reference");
+		await selectFirstCategoryOption(page, "הטענה או היישות");
+		await page
+			.getByRole("combobox", { name: "פרק", exact: true })
+			.selectOption("1");
+		await page.getByLabel("פסוק", { exact: true }).fill("1");
+		await reviewCategoryDraft(page, title, 1);
+		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");
+		await capture(page, testInfo, "category-source-diff");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
+	test("reviews typed alias routing in its own proposal", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(
+			page,
+			"הפניית כינוי",
+			"בראשית יא כו",
+		);
+		const alias = `כינוי-בדיקה-${randomUUID().slice(0, 8)}`;
+		await categoryKind(page).selectOption("alias_mapping");
+		await fillCategoryAlias(page, alias);
+		await reviewCategoryDraft(page, title, 1);
+		await expect(page.locator(".contribution-diffs")).toContainText(alias);
+		await capture(page, testInfo, "category-alias-diff");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
 	async function setPlaceReviewFixtureAuthor(
 		reviewerDatabase: URL,
 		page: Page,
@@ -1375,6 +1384,113 @@ test.describe("Issues and typed pull requests", () => {
 				await conn.execute("DELETE FROM tanah_author WHERE id=?", [authorId]);
 			await conn.execute("DELETE FROM tanahpedia_entry WHERE id=?", [entryId]);
 			await conn.end();
+		}
+	});
+
+	test("filters the PR queue by an unmerged entry address and keeps the filter on return", async ({
+		page,
+	}, testInfo) => {
+		const suffix = randomUUID().slice(0, 8);
+		const prefix = `בדיקת סינון ${suffix}`;
+		const fixtures = [
+			{
+				title: `${prefix} הראשון`,
+				name: "יעד ראשון",
+				address: `pr-filter-${suffix}-one`,
+			},
+			{
+				title: `${prefix} השני`,
+				name: "יעד שני",
+				address: `pr-filter-${suffix}-two`,
+			},
+		];
+		const proposedIds: string[] = [];
+		try {
+			for (const { title, name, address } of fixtures) {
+				await page.goto("/?tab=prs&id=new");
+				await page.getByLabel("כותרת", { exact: true }).fill(title);
+				await page
+					.getByLabel("תיאור", { exact: true })
+					.fill("הצעה עם יעד ייחודי לבדיקת סינון התור.");
+				await page
+					.getByRole("button", { name: "+ הוספת מקור", exact: true })
+					.click();
+				await page
+					.getByLabel("הפניה למקור", { exact: true })
+					.fill("בראשית יא כו");
+				await page
+					.getByLabel("ציטוט רלוונטי", { exact: true })
+					.fill("ויולד את אברם");
+				await page
+					.getByRole("combobox", { name: "סוג שינוי", exact: true })
+					.selectOption("entry");
+				await page.getByLabel("כותרת", { exact: true }).nth(1).fill(name);
+				await page.getByLabel("שם ייחודי", { exact: true }).fill(address);
+				await page.getByLabel("שם תצוגה", { exact: true }).fill(name);
+				await page
+					.getByRole("button", { name: "פתיחת PR", exact: true })
+					.click();
+				await expect(page.getByRole("heading", { level: 1 })).toContainText(
+					title,
+				);
+				const id = new URL(page.url()).searchParams.get("id");
+				if (!id) throw new Error("Created PR ID missing");
+				proposedIds.push(id);
+			}
+
+			const queue = new URLSearchParams({ tab: "prs", q: prefix });
+			await page.goto(`/?${queue}`);
+			const first = page.getByRole("link", { name: fixtures[0].title });
+			const second = page.getByRole("link", { name: fixtures[1].title });
+			await expect(first).toBeVisible();
+			await expect(second).toBeVisible();
+			await capture(page, testInfo, "subject-filter-queue-before");
+
+			await page.getByRole("button", { name: "סינון לפי יעד השינוי" }).click();
+			const picker = page.getByRole("region", { name: "בחירת יעד השינוי" });
+			await picker
+				.getByRole("combobox", { name: "סוג יעד השינוי" })
+				.selectOption("address");
+			await picker
+				.getByRole("searchbox", { name: "חיפוש יעד שינוי" })
+				.fill(fixtures[0].address);
+			const results = picker.getByRole("list", { name: "יעדי שינוי שנמצאו" });
+			await expect(results.getByRole("button")).toHaveCount(1);
+			await results.getByRole("button").click();
+			const key = `address:${fixtures[0].address}`;
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await capture(page, testInfo, "subject-filter-queue-after");
+
+			await first.click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				fixtures[0].title,
+			);
+			await page.getByRole("link", { name: "חזרה לרשימה" }).click();
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await page.reload();
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await page
+				.getByRole("button", { name: "ניקוי סינון לפי יעד השינוי" })
+				.click();
+			await expect(page).toHaveURL((url) => !url.searchParams.has("subject"));
+			await expect(second).toBeVisible();
+		} finally {
+			for (const id of proposedIds) {
+				await page.goto(`/?tab=prs&id=${id}`);
+				await page
+					.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+					.click();
+				await expect(
+					page.getByRole("button", { name: "פתיחה מחדש", exact: true }),
+				).toBeVisible();
+			}
 		}
 	});
 

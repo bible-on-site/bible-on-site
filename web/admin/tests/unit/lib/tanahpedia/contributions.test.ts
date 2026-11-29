@@ -63,6 +63,20 @@ it.each([
 ])("rejects invalid queue filters %j", (raw) =>
 	expect(() => validateContributionList(raw)).toThrow(),
 );
+it("applies a validated changed object only to PRs", () => {
+	const subject = { kind: "article", id: "42" };
+	expect(validateContributionList({ subject })).toMatchObject({
+		kind: "pr",
+		subject,
+	});
+	expect(() => validateContributionList({ kind: "issue", subject })).toThrow(
+		"apply to PRs",
+	);
+	expect(() =>
+		validateContributionList({ subject: { ...subject, id: "0042" } }),
+	).toThrow("subject");
+});
+
 it("normalizes optional queue filters", () => {
 	expect(validateContributionList({ q: "" }).q).toBeUndefined();
 	expect(validateContributionList(undefined).q).toBeUndefined();

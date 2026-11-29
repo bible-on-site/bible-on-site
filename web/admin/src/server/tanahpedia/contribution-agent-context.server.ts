@@ -29,6 +29,7 @@ import {
 	type ChangeState,
 	type Contribution,
 	type ContributionRevisionSnapshot,
+	contributionIssueLinks,
 	type ReviewedChange,
 	reviewStatus,
 	validateIssueScope,
@@ -75,6 +76,9 @@ export interface AgentCatalogue {
 	}[];
 	references: Record<string, ContributionReference[]>;
 }
+
+const INITIAL_LINKED_ISSUE_REPORT_LIMIT = 4;
+const INITIAL_LINKED_ISSUE_REPORT_PREVIEW_LENGTH = 500;
 
 const FAMILY_TABLES = {
 	parent_child: "tanahpedia_person_parent_child",
@@ -332,7 +336,7 @@ function page<T>(items: T[], cursor: number, limit: number) {
 
 function argumentsFor(name: string, raw: unknown): Record<string, unknown> {
 	const fields: Record<string, string[]> = {
-		discussion: ["source", "filter", "cursor", "limit"],
+		discussion: ["source", "issueId", "filter", "cursor", "limit"],
 		history: ["cursor", "limit"],
 		search: ["kind", "query", "cursor", "limit"],
 		record: ["kind", "id"],
@@ -704,6 +708,11 @@ class ContextReader {
 	}
 }
 
+type ContributionContextItem = Pick<
+	Contribution,
+	"id" | "kind" | "issueId" | "issueLinks" | "closeIssue"
+>;
+
 /** Call before any consistent read in the final transaction. The identity hint
  * comes from preparation outside it; reading it here first could create an old
  * REPEATABLE READ snapshot before a dependency lock becomes available. After
@@ -711,43 +720,88 @@ class ContextReader {
  * committed between preparation and acquiring the parent lock. */
 export async function lockContributionAgentContext(
 	conn: PoolConnection,
-	item: Pick<Contribution, "id" | "kind" | "issueId">,
+	item: ContributionContextItem,
 	relatedIds: readonly string[],
 ): Promise<void> {
-	const owner = item.kind === "issue" ? item.id : item.issueId;
-	if (!owner) {
-		const locked = await readContribution(conn, item.id, true);
-		if (locked.kind !== "pr" || locked.issueId)
+	const issueIds = contributionContextIssueIds(item).sort();
+	const itemId = item.id.toLowerCase();
+	if (!issueIds.length) {
+		const locked = await readContribution(conn, itemId, true);
+		if (locked.kind !== "pr" || contributionContextIssueIds(locked).length)
 			throw new Error("Contribution context changed before completion");
 		return;
 	}
-	const issue = await readContribution(conn, owner, true);
-	if (issue.kind !== "issue")
-		throw new Error("Contribution context changed before completion");
-	const ids = [...new Set(relatedIds.map((id) => id.toLowerCase()))].sort();
-	if (item.kind === "pr" && !ids.includes(item.id.toLowerCase()))
-		throw new Error("Contribution context changed before completion");
-	// Parent ownership prevents new canonical members. Exact primary-key locks
-	// avoid range gap locks that can deadlock independent issue implementations.
-	for (const id of ids) {
-		const proposal = await readContribution(conn, id, true);
-		if (
-			proposal.kind !== "pr" ||
-			proposal.issueId?.toLowerCase() !== owner.toLowerCase()
-		)
+
+	// Merge and agent completion both acquire issues before proposals.
+	for (const id of issueIds) {
+		const issue = await readContribution(conn, id, true);
+		if (issue.kind !== "issue")
 			throw new Error("Contribution context changed before completion");
 	}
+	const ids = [...new Set(relatedIds.map((id) => id.toLowerCase()))].sort();
+	if (item.kind === "pr" && !ids.includes(itemId))
+		throw new Error("Contribution context changed before completion");
+
+	// Exact primary-key locks avoid unnecessary gaps in the related index.
+	for (const id of ids) {
+		const proposal = await readContribution(conn, id, true);
+		if (!belongsToContributionIssues(proposal, issueIds))
+			throw new Error("Contribution context changed before completion");
+		if (
+			item.kind === "pr" &&
+			id === itemId &&
+			canonicalJson(contributionContextIssueIds(proposal).sort()) !==
+				canonicalJson(issueIds)
+		) {
+			throw new Error("Contribution context changed before completion");
+		}
+	}
+}
+
+function contributionContextIssueIds(item: ContributionContextItem): string[] {
+	if (item.kind === "issue") return [item.id.toLowerCase()];
+	return [
+		...new Set(
+			contributionIssueLinks(item).map(({ issueId }) => issueId.toLowerCase()),
+		),
+	];
+}
+
+async function readContextIssue(conn: PoolConnection, id: string) {
+	const issue = await readContribution(conn, id);
+	if (issue.kind !== "issue")
+		throw new Error("Linked context item is not an issue");
+	return issue;
 }
 
 async function linkedIssue(
 	conn: PoolConnection,
 	item: Contribution,
+	rawId?: unknown,
 ): Promise<Contribution | null> {
-	return item.kind === "issue"
-		? item
-		: item.issueId
-			? readContribution(conn, item.issueId)
-			: null;
+	const issueIds = contributionContextIssueIds(item);
+	const requestedId =
+		rawId === undefined
+			? undefined
+			: contributionRecordId(rawId, "issueId").toLowerCase();
+	if (requestedId && !issueIds.includes(requestedId)) {
+		throw new ContributionAgentToolInputError("invalid_arguments");
+	}
+	if (item.kind === "issue") return item;
+	const id = requestedId ?? issueIds[0];
+	return id ? readContextIssue(conn, id) : null;
+}
+
+function belongsToContributionIssues(
+	proposal: Contribution,
+	issueIds: string[],
+) {
+	return (
+		proposal.kind === "pr" &&
+		contributionIssueLinks(proposal).some(({ issueId }) =>
+			issueIds.includes(issueId.toLowerCase()),
+		)
+	);
 }
 
 async function readRelatedProposal(
@@ -755,13 +809,10 @@ async function readRelatedProposal(
 	current: Contribution,
 	id: string,
 ): Promise<Contribution> {
-	const owner = current.kind === "issue" ? current.id : current.issueId;
-	if (!owner) throw new Error("Proposal is not linked to this issue");
+	const issueIds = contributionContextIssueIds(current);
+	if (!issueIds.length) throw new Error("Proposal is not linked to this issue");
 	const proposal = await readContribution(conn, id);
-	if (
-		proposal.kind !== "pr" ||
-		proposal.issueId?.toLowerCase() !== owner.toLowerCase()
-	)
+	if (!belongsToContributionIssues(proposal, issueIds))
 		throw new Error("Proposal is not linked to this issue");
 	return proposal;
 }
@@ -792,29 +843,35 @@ async function relatedContributions(
 	item: Contribution,
 	window?: { cursor: number; limit: number },
 ) {
-	const owner = item.kind === "issue" ? item.id : item.issueId;
-	if (!owner) return { items: [], total: 0, nextCursor: null };
-	const where = "FROM tanahpedia_contribution WHERE kind='pr' AND issue_id=?";
+	const issueIds = contributionContextIssueIds(item);
+	if (!issueIds.length) return { items: [], total: 0, nextCursor: null };
+	const placeholders = issueIds.map(() => "?").join(",");
+	const where =
+		"FROM tanahpedia_contribution WHERE kind='pr' AND (issue_id IN (" +
+		placeholders +
+		") OR id IN (SELECT pr_id FROM tanahpedia_contribution_issue_link WHERE issue_id IN (" +
+		placeholders +
+		")))";
+	const params = [...issueIds, ...issueIds];
 	const count = window
 		? await txQueryOne<{ total: number }>(
 				conn,
 				`SELECT COUNT(*) AS total ${where}`,
-				[owner],
+				params,
 			)
 		: null;
 	const rows = await txQuery<{ id: string }>(
 		conn,
 		`SELECT id ${where} ORDER BY number,id${window ? ` LIMIT ${window.limit} OFFSET ${window.cursor}` : ""}`,
-		[owner],
+		params,
 	);
 	const related = [];
 	for (const row of rows) {
 		const proposal = await readContribution(conn, row.id);
-		if (
-			proposal.kind !== "pr" ||
-			proposal.issueId?.toLowerCase() !== owner.toLowerCase()
-		)
-			throw new Error("Related proposal no longer belongs to this issue");
+		if (!belongsToContributionIssues(proposal, issueIds))
+			throw new Error(
+				"Related proposal no longer belongs to an issue in this context",
+			);
 		related.push(proposal);
 	}
 	const total = Number(count?.total ?? rows.length);
@@ -974,18 +1031,35 @@ export async function readContributionAgentTool(
 		const filter = args.filter === undefined ? "all" : args.filter;
 		if (filter !== "all" && filter !== "pending_feedback")
 			throw new Error("Invalid discussion filter");
+		if (args.issueId !== undefined && args.source !== "issue")
+			throw new ContributionAgentToolInputError("invalid_arguments");
 		const source =
-			args.source === "item" ? current : await linkedIssue(conn, current);
+			args.source === "item"
+				? current
+				: await linkedIssue(conn, current, args.issueId);
+		const events = page(
+			source
+				? filter === "pending_feedback"
+					? pendingFeedback(source).reverse()
+					: orderedEvents(source)
+				: [],
+			cursor,
+			limit,
+		);
 		return {
-			data: page(
-				source
-					? filter === "pending_feedback"
-						? pendingFeedback(source).reverse()
-						: orderedEvents(source)
-					: [],
-				cursor,
-				limit,
-			),
+			data:
+				source && args.issueId !== undefined && cursor === 0
+					? {
+							...events,
+							issueReport: {
+								id: source.id,
+								title: source.title,
+								description: source.description,
+								evidence: source.evidence,
+								...(source.scope ? { scope: source.scope } : {}),
+							},
+						}
+					: events,
 			catalogue: reader.catalogue,
 		};
 	}
@@ -1303,6 +1377,7 @@ function summary(item: Contribution) {
 		closeIssue: item.closeIssue,
 		revision: item.revision,
 		issueId: item.issueId,
+		...(item.issueLinks ? { issueLinks: item.issueLinks } : {}),
 		eventCount: item.events.length,
 		eventHash: hash(semanticItem(item).events),
 		historyCount: item.revisionHistory?.length ?? 0,
@@ -1321,7 +1396,13 @@ export async function readContributionAgentInitialContext(
 	relatedIds: string[];
 }> {
 	const current = await readContribution(conn, item.id);
-	const issue = await linkedIssue(conn, current);
+	const linkedIssues = [];
+	if (current.kind === "pr") {
+		for (const id of contributionContextIssueIds(current)) {
+			linkedIssues.push(await readContextIssue(conn, id));
+		}
+	}
+	const issue = current.kind === "issue" ? current : (linkedIssues[0] ?? null);
 	const related = (await relatedContributions(conn, current)).items;
 	const reader = new ContextReader(
 		conn,
@@ -1360,6 +1441,25 @@ export async function readContributionAgentInitialContext(
 	const data = {
 		item: summary(current),
 		issue: issue ? summary(issue) : null,
+		linkedIssues: linkedIssues.map((item, index) => ({
+			id: item.id,
+			number: item.number,
+			title: item.title,
+			state: item.state,
+			eventCount: item.events.length,
+			evidenceCount: item.evidence.length,
+			...(index > 0 && index <= INITIAL_LINKED_ISSUE_REPORT_LIMIT
+				? {
+						descriptionPreview: Array.from(item.description)
+							.slice(0, INITIAL_LINKED_ISSUE_REPORT_PREVIEW_LENGTH)
+							.join(""),
+					}
+				: {}),
+			readLocator: {
+				tool: "discussion",
+				arguments: { source: "issue", issueId: item.id },
+			},
+		})),
 		pendingFeedback: {
 			...page([...pending].reverse(), 0, 10),
 			readLocator: {
@@ -1406,6 +1506,9 @@ export async function readContributionAgentInitialContext(
 		hash: hash({
 			item: semanticItem(current),
 			issue: issue ? semanticItem(issue) : null,
+			...(linkedIssues.length > 1
+				? { additionalIssues: linkedIssues.slice(1).map(semanticItem) }
+				: {}),
 			related: related.map(semanticItem),
 			records: reader.records,
 			catalogue: reader.catalogue,

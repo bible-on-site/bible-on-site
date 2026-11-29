@@ -23,6 +23,7 @@ import type {
 } from "~/lib/tanahpedia/contributions";
 import {
 	assertIssueScopeChanges,
+	contributionIssueLinks,
 	record,
 	textField,
 	uuidField,
@@ -60,6 +61,8 @@ import {
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import { ContributionSubjectConflict } from "./contribution-subjects-store.server";
+import { orderContributionWorkBatch } from "./contribution-work-order.server";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_PARENT_ROLES,
@@ -67,7 +70,7 @@ import {
 	FAMILY_UNION_TYPES,
 } from "./family-api-spec";
 
-const PROMPT_VERSION = "tanahpedia-issues-v4";
+const PROMPT_VERSION = "tanahpedia-issues-v5";
 
 export interface ModelCatalogue {
 	articleGroundings?: ArticleLiteralGrounding[];
@@ -603,7 +606,7 @@ export function contributionSystemPrompt(): string {
 		"Catalogue targets[].current contains existing values, not proposed changes. In changes[].after put the new values requested by the issue. Preserve unrequested fields, and never copy an unchanged current value in place of an explicitly requested replacement.",
 		'Example: if an existing entry has current:{"title":"שם ישן"} and the issue requests the title "שם חדש", emit kind:"entry_title", its supplied targetId, and after:{"title":"שם חדש"}. The description alone does not apply the requested replacement; after must contain it.',
 		"Use evidenceIndexes to cite zero-based indexes from the issue evidence. Never fabricate evidence or add prose to entry content.",
-		"Group independent change types into separate PRs. If the supplied evidence is insufficient, return an empty pullRequests array.",
+		"Group compatible changes to the same article, entry, entity, or new address in one PR, even when their change types differ. Use separate PRs for unrelated objects, even if their change type is the same. Linked entries, citations, and other reference destinations do not count as objects being changed. If the supplied evidence is insufficient, return an empty pullRequests array.",
 		"For new rows omit targetId. Updating/deleting a relationship requires its exact known targetId. Never invent an existing row ID.",
 		"Supported changes (after fields only; never include before or labels):",
 		`parent_child: {parentId,childId,relationshipType:${FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES.join("|")},parentRole:${FAMILY_PARENT_ROLES.join("|")},sourceCitation?,altGroupId?,birthOrder?}`,
@@ -952,6 +955,19 @@ export async function generateContributionPrs(
 	return createGeneratedContributionPrs(context, result);
 }
 
+function enableGeneratedIssueClosure(proposal: Contribution, issueId: string) {
+	if (proposal.issueId === issueId) {
+		proposal.closeIssue = true;
+		return true;
+	}
+	const link = proposal.issueLinks?.find(
+		(origin) => origin.issueId === issueId,
+	);
+	if (!link) return false;
+	link.closeOnMerge = true;
+	return true;
+}
+
 export async function createGeneratedContributionPrs(
 	context: {
 		issue: Contribution;
@@ -960,6 +976,7 @@ export async function createGeneratedContributionPrs(
 	},
 	result: { content: string; model: string },
 	hooks: {
+		relatedIds?: readonly string[];
 		beforeCreate?: (
 			conn: PoolConnection,
 			issue: Contribution,
@@ -1050,9 +1067,8 @@ export async function createGeneratedContributionPrs(
 			// Keep selected sources in the issue's order and include each once.
 			evidence,
 			assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
-			closeIssue:
-				context.issue.scope?.kind !== "place_profile" &&
-				(output.pullRequests as unknown[]).length === 1,
+			// Merging closes the issue only if its final batch has one proposal.
+			closeIssue: false,
 		};
 	});
 	const placeProfiles = drafts
@@ -1074,33 +1090,52 @@ export async function createGeneratedContributionPrs(
 	);
 	if (new Set(articles).size !== articles.length)
 		throw new Error("Generate at most one inline-links PR for each article");
-	return withContributions(async (conn) => {
-		const issue = await readContribution(conn, id, true);
-		assertVersion(issue, context.issue.version);
-		for (const draft of drafts)
-			assertIssueScopeChanges(draft.changes, issue.scope);
-		await hooks.beforeCreate?.(conn, issue);
-		await assertCurrentAgentArticleGrounding(
-			conn,
-			drafts.flatMap((draft) => draft.changes),
-			modelCatalogue,
+	const persistDrafts = async () => {
+		const { orderedIndexes, proposalIds } = await withContributions((conn) =>
+			orderContributionWorkBatch(conn, drafts, hooks.relatedIds),
 		);
-		const prs: Contribution[] = [];
-		for (const draft of drafts) {
-			draft.evidence = await appendAgentArticleEvidence(
+		return withContributions(async (conn) => {
+			const issue = await readContribution(conn, id, true);
+			assertVersion(issue, context.issue.version);
+			for (const draft of drafts)
+				assertIssueScopeChanges(draft.changes, issue.scope);
+			// Lock every dependency before the first consistent read. A snapshot
+			// from before a waited-for PR edit could otherwise validate stale context.
+			const existingIssueLinks = new Set<string>();
+			for (const proposalId of proposalIds) {
+				const proposal = await readContribution(conn, proposalId, true);
+				if (
+					contributionIssueLinks(proposal).some((link) => link.issueId === id)
+				) {
+					existingIssueLinks.add(proposalId);
+				}
+			}
+			const prelockedPrIds = new Set(proposalIds);
+			await hooks.beforeCreate?.(conn, issue);
+			await assertCurrentAgentArticleGrounding(
 				conn,
-				draft.changes,
+				orderedIndexes.flatMap((index) => drafts[index].changes),
 				modelCatalogue,
-				draft.evidence,
 			);
-			draft.evidence = await appendAgentArticleMentionEvidence(
-				conn,
-				draft.changes,
-				draft.evidence,
-			);
-			prs.push(
-				await createContribution(
-					draft,
+			const persisted = new Map<
+				string,
+				{ pr: Contribution; firstIndex: number }
+			>();
+			for (const index of orderedIndexes) {
+				const draft = drafts[index];
+				const articleEvidence = await appendAgentArticleEvidence(
+					conn,
+					draft.changes,
+					modelCatalogue,
+					draft.evidence,
+				);
+				const evidence = await appendAgentArticleMentionEvidence(
+					conn,
+					draft.changes,
+					articleEvidence,
+				);
+				const pr = await createContribution(
+					{ ...draft, evidence },
 					hooks.actor ?? {
 						id: `${provider}:${result.model}`,
 						name: result.model,
@@ -1113,22 +1148,50 @@ export async function createGeneratedContributionPrs(
 						promptVersion: hooks.promptVersion ?? PROMPT_VERSION,
 					},
 					conn,
-				),
+					prelockedPrIds,
+				);
+				// The transaction already owns any proposal that it just wrote.
+				const prId = pr.id.toLowerCase();
+				prelockedPrIds.add(prId);
+				const prior = persisted.get(prId);
+				persisted.set(prId, {
+					pr,
+					firstIndex: Math.min(index, prior?.firstIndex ?? index),
+				});
+			}
+			const proposals = [...persisted.values()]
+				.sort((a, b) => a.firstIndex - b.firstIndex)
+				.map(({ pr }) => pr);
+			if (
+				proposals.length === 1 &&
+				issue.scope?.kind !== "place_profile" &&
+				!existingIssueLinks.has(proposals[0].id.toLowerCase()) &&
+				enableGeneratedIssueClosure(proposals[0], id)
+			)
+				proposals[0] = await saveContribution(conn, proposals[0]);
+
+			addEvent(
+				issue,
+				hooks.actor ?? {
+					id: `${provider}:${result.model}`,
+					name: result.model,
+					kind: provider === "local_llm" ? "local_llm" : "aws_llm",
+					isDoradsoft: false,
+				},
+				"generated",
+				proposals.map((pr) => `PR #${pr.number}`).join(", "),
 			);
-		}
-		addEvent(
-			issue,
-			hooks.actor ?? {
-				id: `${provider}:${result.model}`,
-				name: result.model,
-				kind: provider === "local_llm" ? "local_llm" : "aws_llm",
-				isDoradsoft: false,
-			},
-			"generated",
-			prs.map((pr) => `PR #${pr.number}`).join(", "),
-		);
-		await hooks.afterCreate?.(conn, issue, prs);
-		await saveContribution(conn, issue);
-		return prs;
-	});
+			await hooks.afterCreate?.(conn, issue, proposals);
+			await saveContribution(conn, issue);
+			return proposals;
+		});
+	};
+	try {
+		return await persistDrafts();
+	} catch (error) {
+		if (!(error instanceof ContributionSubjectConflict)) throw error;
+		// A concurrent writer opened a PR after discovery. Replan once from
+		// the committed queue so the draft can join it if compatible.
+		return persistDrafts();
+	}
 }

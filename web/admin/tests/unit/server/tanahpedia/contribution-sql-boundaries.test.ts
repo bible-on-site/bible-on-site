@@ -20,6 +20,7 @@ import {
 	assertNoContributionDependents,
 	loadContributionReference,
 	loadDismissalVerseCounts,
+	readContributionRecord,
 	structuredReferenceLabels,
 	validateScriptureVerse,
 } from "~/server/tanahpedia/contribution-records.server";
@@ -93,6 +94,44 @@ beforeEach(() => {
 	mocks.query.mockResolvedValue([]);
 	mocks.one.mockResolvedValue(null);
 });
+it.each([
+	["person_birth_date", "tanahpedia_person_birth_date"],
+	["parent_child", "tanahpedia_person_parent_child"],
+])(
+	"reads a %s source fact from the snapshot without taking row locks",
+	async (kind, table) => {
+		const fact = { personId: id };
+		mocks.one.mockResolvedValue(fact);
+		await expect(
+			readContributionSourceFact(conn, kind, id, false),
+		).resolves.toEqual(fact);
+		expect(mocks.one).toHaveBeenCalledExactlyOnceWith(
+			conn,
+			expect.stringContaining(table),
+			[id],
+		);
+		expect(mocks.one.mock.calls[0][1]).not.toContain("FOR UPDATE");
+	},
+);
+
+it("preserves the person-name scope when planning a deletion from a snapshot", async () => {
+	const fact = { personId: id, name: "Name" };
+	mocks.one.mockResolvedValue(fact);
+	await expect(
+		readContributionRecord(conn, "person_name", id, false, false),
+	).resolves.toEqual(fact);
+	await expect(
+		readContributionSourceFact(conn, "person_name", id, false),
+	).resolves.toEqual(fact);
+	const [deletionPlan, sourceFact] = mocks.one.mock.calls.map(
+		(call) => call[1],
+	);
+	expect(deletionPlan).toContain("name IN ('ADDITIONAL','NICKNAME')");
+	expect(sourceFact).not.toContain("name IN");
+	expect(deletionPlan).not.toContain("FOR UPDATE");
+	expect(sourceFact).not.toContain("FOR UPDATE");
+});
+
 it("rejects unsupported or disappeared source facts and alias destinations", async () => {
 	await expect(
 		readContributionSourceFact(conn, "unregistered", id),
