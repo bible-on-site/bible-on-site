@@ -41,7 +41,7 @@ export function FullscreenReaderSettingsButton({
 	useEffect(() => {
 		if (!active) return;
 		const button = buttonRef.current;
-		/* istanbul ignore if -- the button mounts in the same commit that activates it */
+		/* istanbul ignore next -- the button mounts in the same commit that activates it */
 		if (!button) return;
 		// Space/Enter must activate this button rather than bubble into the
 		// flip-book's document-level next-page shortcut. Stopping propagation

@@ -274,7 +274,7 @@ export default function ReaderSettings() {
 	const position = useCallback(() => {
 		if (!anchor) return;
 		const panel = dialog.current;
-		/* istanbul ignore if -- the portal mounts in the same commit as its anchor */
+		/* istanbul ignore next -- the portal mounts in the same commit as its anchor */
 		if (!panel) return;
 		const box = anchor.getBoundingClientRect();
 		const next = computeReaderSettingsPosition(
