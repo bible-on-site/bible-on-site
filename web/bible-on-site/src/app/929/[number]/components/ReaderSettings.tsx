@@ -37,7 +37,10 @@ import {
 	READER_SETTINGS_STORAGE_KEY,
 	type ReaderSettings as ReaderState,
 	setStoredReaderSettings,
+	TANAHPEDIA_LINK_CHOICE_LABELS,
+	TANAHPEDIA_LINK_CHOICES,
 	TANAKH_FONT_LABELS,
+	type TanahpediaLinkChoice,
 } from "@/lib/reader-settings";
 import {
 	DEFAULT_RECITATION_SETTINGS,
@@ -135,6 +138,38 @@ function Disclosure({
 				{children}
 			</div>
 		</div>
+	);
+}
+
+/** One independently saved Tanahpedia link-density preference. */
+function TanahpediaLinkChoiceGroup({
+	label,
+	value,
+	onChange,
+}: {
+	label: string;
+	value: TanahpediaLinkChoice;
+	onChange: (choice: TanahpediaLinkChoice) => void;
+}) {
+	const name = useId();
+	return (
+		<fieldset className={styles.nameFieldset}>
+			<legend>{label}</legend>
+			<div className={styles.nameOptions}>
+				{TANAHPEDIA_LINK_CHOICES.map((choice) => (
+					<label key={choice}>
+						<input
+							type="radio"
+							name={name}
+							value={choice}
+							checked={value === choice}
+							onChange={() => onChange(choice)}
+						/>
+						{TANAHPEDIA_LINK_CHOICE_LABELS[choice]}
+					</label>
+				))}
+			</div>
+		</fieldset>
 	);
 }
 
@@ -293,14 +328,16 @@ export default function ReaderSettings() {
 		};
 	}, [anchor, push.refresh]);
 	useEffect(() => {
-		if (anchor)
-			dialog.current
-				?.querySelector<HTMLInputElement>(
-					section === "display"
-						? 'input[aria-label="גודל גופן"]'
-						: 'input[aria-label="מהירות"]',
-				)
-				?.focus();
+		if (!anchor) return;
+		const focusSelector =
+			section === "display"
+				? 'input[aria-label="גודל גופן"]'
+				: section === "recitation"
+					? 'input[aria-label="מהירות"]'
+					: 'input[type="radio"]';
+		dialog.current
+			?.querySelector<HTMLInputElement>(focusSelector)
+			?.focus();
 	}, [anchor, section]);
 	return (
 		<>
@@ -375,6 +412,13 @@ export default function ReaderSettings() {
 									onClick={() => setSection("recitation")}
 								>
 									קריינות
+								</button>
+								<button
+									type="button"
+									aria-pressed={section === "references"}
+									onClick={() => setSection("references")}
+								>
+									הפניות
 								</button>
 							</nav>
 						)}
@@ -599,7 +643,7 @@ export default function ReaderSettings() {
 									</fieldset>
 								)}
 							</section>
-						) : (
+						) : section === "recitation" ? (
 							<section aria-label="קריינות" className={styles.section}>
 								<label>
 									מהירות<output dir="ltr">{recitation.speed}×</output>
@@ -652,6 +696,27 @@ export default function ReaderSettings() {
 										}
 									/>
 								</label>
+							</section>
+						) : (
+							<section aria-label="הפניות" className={styles.section}>
+								<small>
+									בחירת צפיפות הקישורים לתנכפדיה בפסוקים ובמאמרים. כל בחירה
+									נשמרת בנפרד ומשפיעה מיד על הקריאה הפתוחה.
+								</small>
+								<TanahpediaLinkChoiceGroup
+									label="פסוקים"
+									value={display.tanahpediaPesukim}
+									onChange={(choice) =>
+										updateDisplay({ tanahpediaPesukim: choice })
+									}
+								/>
+								<TanahpediaLinkChoiceGroup
+									label="מאמרים"
+									value={display.tanahpediaArticles}
+									onChange={(choice) =>
+										updateDisplay({ tanahpediaArticles: choice })
+									}
+								/>
 							</section>
 						)}
 					</dialog>,

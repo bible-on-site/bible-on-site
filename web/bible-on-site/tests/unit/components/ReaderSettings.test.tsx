@@ -153,9 +153,47 @@ test("one settings button opens display controls and preserves existing preferen
 		lineStep: 2,
 		wordStep: 4,
 		fontId: 0,
+		tanahpediaPesukim: "all",
+		tanahpediaArticles: "all",
 		v: READER_SETTINGS_VERSION,
 	});
 });
+test("references section saves pesukim and article link preferences independently", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	fireEvent.click(screen.getByRole("button", { name: "הפניות" }));
+
+	const pesukim = screen.getByRole("group", { name: "פסוקים" });
+	const articles = screen.getByRole("group", { name: "מאמרים" });
+	for (const group of [pesukim, articles]) {
+		expect(within(group).getByRole("radio", { name: "כל המופעים" })).toBeChecked();
+	}
+
+	fireEvent.click(within(pesukim).getByRole("radio", { name: "מופע ראשון בלבד" }));
+	let stored = JSON.parse(
+		localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null",
+	);
+	expect(stored).toEqual(
+		expect.objectContaining({
+			tanahpediaPesukim: "first",
+			tanahpediaArticles: "all",
+		}),
+	);
+
+	fireEvent.click(within(articles).getByRole("radio", { name: "כבוי" }));
+	stored = JSON.parse(
+		localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null",
+	);
+	expect(stored).toEqual(
+		expect.objectContaining({
+			tanahpediaPesukim: "first",
+			tanahpediaArticles: "off",
+		}),
+	);
+	expect(within(pesukim).getByRole("radio", { name: "מופע ראשון בלבד" })).toBeChecked();
+	expect(within(articles).getByRole("radio", { name: "כבוי" })).toBeChecked();
+});
+
 test("using the open panel does not close popovers underneath it", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));

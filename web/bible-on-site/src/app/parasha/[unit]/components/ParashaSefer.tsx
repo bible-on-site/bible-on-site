@@ -304,7 +304,10 @@ const ParashaSefer = (props: {
 										handleUnitTextPasukClick(torahKey, event.target)
 									}
 								>
-									<article className={seferStyles.perekText}>
+									<article
+										className={seferStyles.perekText}
+										data-tanahpedia-pesukim-scope=""
+									>
 										<UnitTextBody
 											ranges={unit.ranges}
 											entityRefsByPerek={entityRefsByPerek}
@@ -367,7 +370,10 @@ const ParashaSefer = (props: {
 											<p className={unitPageStyles.haftaraRef}>
 												{haftaraReading.refSpan}
 											</p>
-											<article className={seferStyles.perekText}>
+											<article
+												className={seferStyles.perekText}
+												data-tanahpedia-pesukim-scope=""
+											>
 												<UnitTextBody
 													ranges={haftaraReading.ranges}
 													entityRefsByPerek={entityRefsByPerek}

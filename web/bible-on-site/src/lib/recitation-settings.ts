@@ -45,7 +45,7 @@ export function saveRecitationSettings(settings: RecitationSettings): void {
 		new CustomEvent(RECITATION_SETTINGS_EVENT, { detail: next }),
 	);
 }
-export type SettingsSection = "display" | "recitation";
+export type SettingsSection = "display" | "recitation" | "references";
 export type OpenReaderSettingsDetail = {
 	section: SettingsSection;
 	opener: HTMLElement;

@@ -1,0 +1,129 @@
+/** @jest-environment jsdom */
+import {
+	applyTanahpediaLinkPreferences,
+	normalizeTanahpediaEntryKey,
+	setTanahpediaLinkEnabled,
+	tanahpediaEntryKeyFromHref,
+} from "@/lib/tanahpedia/link-preferences";
+
+const preferences = (
+	tanahpediaPesukim: "off" | "first" | "all" = "all",
+	tanahpediaArticles: "off" | "first" | "all" = "all",
+) => ({ tanahpediaPesukim, tanahpediaArticles });
+
+const hrefs = () =>
+	[...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+beforeEach(() => {
+	document.body.innerHTML = "";
+});
+
+describe("tanahpediaEntryKeyFromHref", () => {
+	it("normalizes canonical and legacy alias entry targets", () => {
+		const encoded = encodeURIComponent("ישראל");
+		expect(
+			tanahpediaEntryKeyFromHref(`/pedia/${encoded}/`, "http://localhost/"),
+		).toBe("ישראל");
+		expect(
+			tanahpediaEntryKeyFromHref(
+				`/tanahpedia/${encoded}?from=article`,
+				"http://localhost/",
+			),
+		).toBe("ישראל");
+		expect(normalizeTanahpediaEntryKey(encoded)).toBe("ישראל");
+	});
+
+	it("rejects external, non-entry and malformed targets", () => {
+		expect(
+			tanahpediaEntryKeyFromHref(
+				"https://example.com/pedia/ישראל",
+				"http://localhost/",
+			),
+		).toBeNull();
+		expect(
+			tanahpediaEntryKeyFromHref("/929/1", "http://localhost/"),
+		).toBeNull();
+		expect(
+			tanahpediaEntryKeyFromHref("/pedia/a/b", "http://localhost/"),
+		).toBeNull();
+		expect(
+			tanahpediaEntryKeyFromHref("/pedia/%E0%A4%A", "http://localhost/"),
+		).toBe("%E0%A4%A");
+		expect(tanahpediaEntryKeyFromHref("http://[", "http://localhost/")).toBeNull();
+	});
+});
+
+describe("applyTanahpediaLinkPreferences", () => {
+	it("keeps only first pesukim occurrences independently in repeated scopes", () => {
+		document.body.innerHTML = `
+			<article data-tanahpedia-pesukim-scope>
+				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א1</a>
+				<a data-tanahpedia-entry="ישראל" href="/pedia/y">י1</a>
+				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א2</a>
+			</article>
+			<article data-tanahpedia-pesukim-scope>
+				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א again</a>
+			</article>`;
+		applyTanahpediaLinkPreferences(document, preferences("first", "all"));
+		expect(hrefs()).toEqual(["/pedia/x", "/pedia/y", null, "/pedia/x"]);
+	});
+
+	it("treats /pedia and /tanahpedia aliases as one article entry while leaving other links usable", () => {
+		document.body.innerHTML = `
+			<div data-tanahpedia-article-scope>
+				<a href="/pedia/${encodeURIComponent("ישראל")}">canonical</a>
+				<a href="/929/1">citation</a>
+				<a href="https://example.com/pedia/${encodeURIComponent("ישראל")}">external</a>
+				<a href="/tanahpedia/${encodeURIComponent("ישראל")}">alias repeat</a>
+				<a href="/pedia/${encodeURIComponent("אלהים")}">second entry</a>
+				<a href="#footnote-1">footnote</a>
+			</div>`;
+		applyTanahpediaLinkPreferences(document, preferences("off", "first"));
+		expect(hrefs()).toEqual([
+			`/pedia/${encodeURIComponent("ישראל")}`,
+			"/929/1",
+			`https://example.com/pedia/${encodeURIComponent("ישראל")}`,
+			null,
+			`/pedia/${encodeURIComponent("אלהים")}`,
+			"#footnote-1",
+		]);
+	});
+
+	it("turns every eligible occurrence off and losslessly restores href and tabindex", () => {
+		document.body.innerHTML = `
+			<div data-tanahpedia-article-scope>
+				<a href="/pedia/ישראל" tabindex="0">first</a>
+				<a href="/tanahpedia/ישראל">second</a>
+			</div>`;
+		applyTanahpediaLinkPreferences(document, preferences("all", "off"));
+		expect(hrefs()).toEqual([null, null]);
+		expect(document.querySelector("a")?.hasAttribute("tabindex")).toBe(false);
+
+		applyTanahpediaLinkPreferences(document, preferences("all", "all"));
+		expect(hrefs()).toEqual(["/pedia/ישראל", "/tanahpedia/ישראל"]);
+		expect(document.querySelector("a")?.getAttribute("tabindex")).toBe("0");
+	});
+
+	it("uses the root element itself as a scope and re-enters first occurrences statelessly", () => {
+		document.body.innerHTML = `<article data-tanahpedia-pesukim-scope><a data-tanahpedia-entry="א" href="/pedia/a">1</a><a data-tanahpedia-entry="א" href="/pedia/a">2</a></article>`;
+		const scope = document.querySelector("article") as HTMLElement;
+		applyTanahpediaLinkPreferences(scope, preferences("first", "all"));
+		expect(hrefs()).toEqual(["/pedia/a", null]);
+		applyTanahpediaLinkPreferences(scope, preferences("first", "all"));
+		expect(hrefs()).toEqual(["/pedia/a", null]);
+	});
+});
+
+describe("setTanahpediaLinkEnabled", () => {
+	it("is idempotent and does not invent a tabindex when none existed", () => {
+		document.body.innerHTML = `<a href="/pedia/a">entry</a>`;
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, false);
+		setTanahpediaLinkEnabled(anchor, false);
+		expect(anchor.getAttribute("href")).toBeNull();
+		setTanahpediaLinkEnabled(anchor, true);
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBe("/pedia/a");
+		expect(anchor.hasAttribute("tabindex")).toBe(false);
+	});
+});

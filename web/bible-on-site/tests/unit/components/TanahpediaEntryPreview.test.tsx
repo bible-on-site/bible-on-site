@@ -106,6 +106,9 @@ describe("previewUniqueNameFromHref", () => {
 		expect(previewUniqueNameFromHref("http://localhost/pedia/name/")).toBe(
 			"name",
 		);
+		expect(previewUniqueNameFromHref("/tanahpedia/%D7%99%D7%A2%D7%A7%D7%91")).toBe(
+			"יעקב",
+		);
 	});
 
 	it("returns null for non-entry paths and malformed hrefs", () => {

@@ -1,0 +1,189 @@
+import type {
+	ReaderSettings,
+	TanahpediaLinkChoice,
+} from "@/lib/reader-settings";
+
+/** Attribute present while a Tanahpedia anchor is temporarily unlinked. */
+export const TANAHPEDIA_LINK_DISABLED_ATTR = "data-tanahpedia-link-disabled";
+/** Selector used by click interception and the preview delegate. */
+export const TANAHPEDIA_DISABLED_LINK_SELECTOR =
+	"a[data-tanahpedia-link-disabled]";
+/** Canonical normalized entry key remembered after `href` is removed. */
+export const TANAHPEDIA_ENTRY_KEY_ATTR = "data-tanahpedia-entry-key";
+/** Emitted after the document link state is re-applied. */
+export const TANAHPEDIA_LINKS_APPLIED_EVENT = "tanahpedia-links-applied";
+
+const STORED_HREF_ATTR = "data-tanahpedia-original-href";
+const STORED_TABINDEX_ATTR = "data-tanahpedia-original-tabindex";
+const PESUKIM_SCOPE_SELECTOR = "[data-tanahpedia-pesukim-scope]";
+const ARTICLE_SCOPE_SELECTOR = "[data-tanahpedia-article-scope]";
+const PASUK_LINK_SELECTOR = "a[data-tanahpedia-entry]";
+const ARTICLE_LINK_CANDIDATE_SELECTOR = `a[href], a[${TANAHPEDIA_ENTRY_KEY_ATTR}]`;
+
+type LinkPreferenceState = Pick<
+	ReaderSettings,
+	"tanahpediaPesukim" | "tanahpediaArticles"
+>;
+
+/** Decode one route segment and compare Unicode-equivalent spellings together. */
+export function normalizeTanahpediaEntryKey(segment: string): string {
+	const trimmed = segment.trim();
+	let decoded = trimmed;
+	try {
+		decoded = decodeURIComponent(trimmed);
+	} catch {
+		// Malformed escapes are not valid entry references; keep a stable key.
+	}
+	return decoded.normalize("NFC");
+}
+
+/**
+ * Normalize an on-site `/pedia/{entry}` or `/tanahpedia/{entry}` href for
+ * first-occurrence matching. Query strings, trailing slashes, route aliases,
+ * percent-encoding and Unicode composition differences all identify the same
+ * entry; off-site or deeper paths are not Tanahpedia entry links.
+ */
+export function tanahpediaEntryKeyFromHref(
+	href: string,
+	baseUrl: string,
+): string | null {
+	let url: URL;
+	let base: URL;
+	try {
+		base = new URL(baseUrl);
+		url = new URL(href, base);
+	} catch {
+		return null;
+	}
+	if (url.origin !== base.origin) return null;
+	const segments = url.pathname.split("/").filter(Boolean);
+	if (segments.length !== 2) return null;
+	if (segments[0] !== "pedia" && segments[0] !== "tanahpedia") return null;
+	return normalizeTanahpediaEntryKey(segments[1]);
+}
+
+function scopeElements(root: ParentNode, selector: string): Element[] {
+	const scopes: Element[] = [];
+	if (root instanceof Element && root.matches(selector)) scopes.push(root);
+	scopes.push(...root.querySelectorAll(selector));
+	return scopes;
+}
+
+function enabledForMode(
+	mode: TanahpediaLinkChoice,
+	key: string,
+	seen: Set<string>,
+): boolean {
+	const first = !seen.has(key);
+	if (first) seen.add(key);
+	return mode === "all" || (mode === "first" && first);
+}
+
+/**
+ * Disable or restore an anchor in place. Removing `href` (and any explicit
+ * tabindex) takes it out of keyboard navigation while leaving every child,
+ * inline formatting element, niqqud and taamim byte untouched. The original
+ * attribute values stay in data attributes so switching the preference back
+ * is lossless.
+ */
+export function setTanahpediaLinkEnabled(
+	anchor: HTMLAnchorElement,
+	enabled: boolean,
+): void {
+	if (enabled) {
+		const storedHref = anchor.getAttribute(STORED_HREF_ATTR);
+		const storedTabIndex = anchor.getAttribute(STORED_TABINDEX_ATTR);
+		if (
+			storedHref == null &&
+			storedTabIndex == null &&
+			!anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR)
+		)
+			return;
+		if (storedHref != null && anchor.getAttribute("href") !== storedHref)
+			anchor.setAttribute("href", storedHref);
+		if (storedTabIndex != null) {
+			if (anchor.getAttribute("tabindex") !== storedTabIndex)
+				anchor.setAttribute("tabindex", storedTabIndex);
+		} else if (anchor.hasAttribute("tabindex")) anchor.removeAttribute("tabindex");
+		anchor.removeAttribute(STORED_HREF_ATTR);
+		anchor.removeAttribute(STORED_TABINDEX_ATTR);
+		anchor.removeAttribute(TANAHPEDIA_LINK_DISABLED_ATTR);
+		return;
+	}
+
+	if (
+		anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR) &&
+		!anchor.hasAttribute("href") &&
+		!anchor.hasAttribute("tabindex")
+	)
+		return;
+	const href = anchor.getAttribute("href");
+	if (href != null && anchor.getAttribute(STORED_HREF_ATTR) !== href)
+		anchor.setAttribute(STORED_HREF_ATTR, href);
+	const tabIndex = anchor.getAttribute("tabindex");
+	if (tabIndex != null && anchor.getAttribute(STORED_TABINDEX_ATTR) !== tabIndex)
+		anchor.setAttribute(STORED_TABINDEX_ATTR, tabIndex);
+	if (href != null) anchor.removeAttribute("href");
+	if (tabIndex != null) anchor.removeAttribute("tabindex");
+	if (!anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR))
+		anchor.setAttribute(TANAHPEDIA_LINK_DISABLED_ATTR, "");
+}
+
+function pesukimEntryKey(anchor: HTMLAnchorElement, baseUrl: string) {
+	const explicit = anchor.getAttribute("data-tanahpedia-entry");
+	if (explicit != null) return normalizeTanahpediaEntryKey(explicit);
+	return articleEntryKey(anchor, baseUrl);
+}
+
+function articleEntryKey(anchor: HTMLAnchorElement, baseUrl: string) {
+	const href = anchor.getAttribute("href");
+	if (href != null) {
+		const key = tanahpediaEntryKeyFromHref(href, baseUrl);
+		if (key != null) anchor.setAttribute(TANAHPEDIA_ENTRY_KEY_ATTR, key);
+		else anchor.removeAttribute(TANAHPEDIA_ENTRY_KEY_ATTR);
+		return key;
+	}
+	return anchor.getAttribute(TANAHPEDIA_ENTRY_KEY_ATTR);
+}
+
+/**
+ * Apply the reader's independent Tanahpedia link-density preferences below a
+ * document or subtree. Each marked pesukim reading scope and article body is
+ * processed in DOM (reading) order; repeating the scan is stateless, so leaving
+ * and re-entering the same content starts a fresh first-occurrence scope.
+ */
+export function applyTanahpediaLinkPreferences(
+	root: ParentNode,
+	preferences: LinkPreferenceState,
+	baseUrl?: string,
+): void {
+	const base =
+		baseUrl ??
+		(typeof document !== "undefined" ? document.baseURI : "http://localhost/");
+	for (const scope of scopeElements(root, PESUKIM_SCOPE_SELECTOR)) {
+		const seen = new Set<string>();
+		for (const anchor of scope.querySelectorAll<HTMLAnchorElement>(
+			PASUK_LINK_SELECTOR,
+		)) {
+			const key = pesukimEntryKey(anchor, base);
+			if (!key) continue;
+			setTanahpediaLinkEnabled(
+				anchor,
+				enabledForMode(preferences.tanahpediaPesukim, key, seen),
+			);
+		}
+	}
+	for (const scope of scopeElements(root, ARTICLE_SCOPE_SELECTOR)) {
+		const seen = new Set<string>();
+		for (const anchor of scope.querySelectorAll<HTMLAnchorElement>(
+			ARTICLE_LINK_CANDIDATE_SELECTOR,
+		)) {
+			const key = articleEntryKey(anchor, base);
+			if (!key) continue;
+			setTanahpediaLinkEnabled(
+				anchor,
+				enabledForMode(preferences.tanahpediaArticles, key, seen),
+			);
+		}
+	}
+}
