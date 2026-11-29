@@ -246,18 +246,6 @@ function ArticleEditPage() {
 				queryKey: ["articles", "perek", savedArticle.perek_id],
 			});
 			setLastSaved(new Date());
-
-			/* A save fired while unmounting (leaving the page inside the
-			   debounce window) must not hijack the user's navigation. */
-			if (isNew && mountedRef.current && !leavingRef.current) {
-				navigate({
-					to: "/articles/$id",
-					params: { id: String(savedArticle.id) },
-					search: {},
-					replace: true,
-					ignoreBlocker: true,
-				});
-			}
 		},
 	});
 
@@ -299,12 +287,24 @@ function ArticleEditPage() {
 		const tail = inFlightSaveRef.current ?? Promise.resolve();
 		inFlightSaveRef.current = tail.then(() =>
 			saveMutation.mutateAsync(data).then(
-				() => {
+				(savedArticle) => {
+					const followSavedArticle =
+						isNew && mountedRef.current && !leavingRef.current;
+					if (followSavedArticle) editorRef.current?.flush();
 					savedVersionRef.current = version;
 					// Only the newest edit's save clears the dirty flag — edits
 					// typed while it was in flight still need their own save.
 					if (editVersionRef.current === version) {
 						setHasChanges(false);
+						if (followSavedArticle) {
+							void navigate({
+								to: "/articles/$id",
+								params: { id: String(savedArticle.id) },
+								search: {},
+								replace: true,
+								ignoreBlocker: true,
+							});
+						}
 					}
 					return true;
 				},
@@ -330,7 +330,9 @@ function ArticleEditPage() {
 			const draft = pendingDraft();
 			if (!draft) return false;
 			if (saveMutation.isError || !draft.name.trim()) {
-				discardDraftRef.current = window.confirm("יש שינויים שלא נשמרו. לצאת מהעריכה?");
+				discardDraftRef.current = window.confirm(
+					"יש שינויים שלא נשמרו. לצאת מהעריכה?",
+				);
 				return !discardDraftRef.current;
 			}
 			leavingRef.current = true;
@@ -377,10 +379,7 @@ function ArticleEditPage() {
 				if (mountedRef.current || discardDraftRef.current) return;
 				const fd = latestRef.current;
 				const dirty = editVersionRef.current !== savedVersionRef.current;
-				if (
-					(dirty || contentRef.current !== fd.content) &&
-					fd.name.trim()
-				) {
+				if ((dirty || contentRef.current !== fd.content) && fd.name.trim()) {
 					saveLatestRef.current({ ...fd, content: contentRef.current });
 				}
 			}, 0);

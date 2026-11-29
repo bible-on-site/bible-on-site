@@ -316,20 +316,22 @@ export const getArticlesByPerek = createServerFn({ method: "GET" })
 // Get article by ID (with content)
 export const getArticle = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
-	.handler(async ({ data: id }) => {
-		const article = await queryArticleRow(queryOne, id);
-
-		if (!article) {
-			throw new Error("Article not found");
-		}
-
-		return withArticleEditFingerprint({
-			...article,
-			coveringSources: await loadCoveringSources(id),
-			hebrewDates: await loadHebrewDates(id),
-			moedIds: await loadArticleMoedIds(id),
-		});
-	});
+	.handler(async ({ data: id }) =>
+		transaction(async (conn) => {
+			// The editor's fingerprint must describe one database snapshot.
+			const article = await queryArticleRow(
+				(sql, params) => txQueryOne<ArticleRow>(conn, sql, params),
+				id,
+			);
+			if (!article) throw new Error("Article not found");
+			return withArticleEditFingerprint({
+				...article,
+				coveringSources: await txLoadCoveringSources(conn, id),
+				hebrewDates: await txLoadHebrewDates(conn, id),
+				moedIds: await loadArticleMoedIds(id, conn),
+			});
+		}),
+	);
 
 // Create article
 export const createArticle = createServerFn({ method: "POST" })

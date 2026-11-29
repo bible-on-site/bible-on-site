@@ -68,7 +68,11 @@ describe("article distribution eligibility", () => {
 			moedIds: [],
 			editFingerprint: created.editFingerprint,
 		});
-		expect(mocks.queryOne.mock.calls[0][0]).toContain("distributable");
+		expect(mocks.txQueryOne).toHaveBeenLastCalledWith(
+			mocks.conn,
+			expect.stringContaining("distributable"),
+			[7],
+		);
 	});
 	it("persists revocation and requires a boolean approval for old clients", async () => {
 		await updateArticle({ data: { ...article, id: 7, distributable: false } });
