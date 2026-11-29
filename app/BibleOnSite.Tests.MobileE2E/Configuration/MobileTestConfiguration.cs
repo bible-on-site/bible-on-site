@@ -15,9 +15,9 @@ public sealed record MobileTestConfiguration(
     public bool KeepAppForReview { get; init; }
 
     /// <summary>
-    /// run.mjs already installed the Android package itself — the session must
-    /// reuse it (noReset) because a driver-initiated install can pick the IncFS
-    /// incremental path that SIGSEGVs the app in libmonodroid (#2773).
+    /// The runner already installed the tested build. Android reuses the
+    /// nonincremental package. The first clean iOS session launches the
+    /// installed bundle by ID.
     /// </summary>
     public bool AppPreinstalled { get; init; }
 

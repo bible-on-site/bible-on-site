@@ -49,14 +49,17 @@ public sealed class MobileDeviceSessionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task IosRecoveryAppliesTheCurrentEnvironmentDuringReplacementCreationOnly(bool sessionDeath)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task IosRecoveryReinstallsAndAppliesTheCurrentEnvironment(bool sessionDeath, bool preinstalled)
     {
         var factory = new DriverFactory(MobilePlatform.IOS);
-        await using var session = CreateSession(factory);
+        await using var session = CreateSession(factory, preinstalled);
         session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: true));
         var original = Assert.Single(factory.Executors);
+        Assert.Equal(!preinstalled, factory.Options[0].ContainsKey("appium:app"));
         original.FailTermination(sessionDeath
             ? new UnknownErrorException("invalid session id")
             : new WebDriverTimeoutException("The restart did not answer."));
@@ -71,10 +74,28 @@ public sealed class MobileDeviceSessionTests
         Assert.Equal(0, replacement.Terminations);
         Assert.Empty(replacement.Launches);
         var environment = CreatedEnvironment(factory.Options[1]);
+        Assert.Equal("/test/app", factory.Options[1]["appium:app"]);
+        Assert.Equal(true, factory.Options[1]["appium:enforceAppInstall"]);
+        Assert.Equal(false, factory.Options[1]["appium:noReset"]);
         Assert.Equal(true, factory.Options[1]["appium:forceAppLaunch"]);
         Assert.Equal(NextLaunchId, environment[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
         Assert.False(environment.ContainsKey("BIBLE_E2E_PERUSHIM"));
         AssertBaseline(environment);
+    }
+
+    [Fact]
+    public async Task IosRetryAfterFailedPreinstalledStartupReinstallsFromTheVerifiedPath()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS) { FailFirstCreation = true };
+        await using var session = CreateSession(factory, preinstalled: true);
+
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: true));
+
+        Assert.Equal(2, factory.Options.Count);
+        Assert.False(factory.Options[0].ContainsKey("appium:app"));
+        Assert.Equal("/test/app", factory.Options[1]["appium:app"]);
+        Assert.Equal(true, factory.Options[1]["appium:enforceAppInstall"]);
+        Assert.Equal(FirstLaunchId, CreatedEnvironment(factory.Options[1])[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
     }
 
     [Theory]
@@ -111,11 +132,12 @@ public sealed class MobileDeviceSessionTests
         Assert.Equal(1, replacement.Activations);
     }
 
-    private static MobileDeviceSession CreateSession(DriverFactory factory) => new(
+    private static MobileDeviceSession CreateSession(DriverFactory factory, bool preinstalled = false) => new(
         new MobileTestConfiguration(factory.Platform, "/test/app", "unit-device", "/test/artifacts",
             new Uri("http://127.0.0.1:4723"))
         {
-            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app"
+            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app",
+            AppPreinstalled = preinstalled
         }, factory.Create);
 
     private static Dictionary<string, string> ScenarioEnvironment(string launchId, bool synthetic)
@@ -150,10 +172,15 @@ public sealed class MobileDeviceSessionTests
         public MobilePlatform Platform { get; } = platform;
         public List<Dictionary<string, object>> Options { get; } = [];
         public List<SessionExecutor> Executors { get; } = [];
+        public bool FailFirstCreation { get; init; }
         public AppiumDriver Create(Uri server, AppiumOptions options)
         {
             Assert.Equal(new Uri("http://127.0.0.1:4723"), server);
             Options.Add(new Dictionary<string, object>(options.ToDictionary()));
+            if (FailFirstCreation && Options.Count == 1)
+            {
+                throw new UnknownErrorException("invalid session id");
+            }
             var executor = new SessionExecutor(Platform);
             Executors.Add(executor);
             return Platform == MobilePlatform.IOS

@@ -26,6 +26,7 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
 {
     private readonly MobileDeviceSessionFactory _sessions = new();
     private readonly Func<Uri, AppiumOptions, AppiumDriver> _createDriver;
+    private bool _attemptedSessionCreation;
 
     public MobilePlatformAdapter Adapter { get; }
     public MobileTestConfiguration Configuration { get; }
@@ -179,7 +180,16 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
     private void Create(IReadOnlyDictionary<string, string>? environment)
     {
         Driver = _sessions.Create(() =>
-            _createDriver(Configuration.Server, Adapter.CreateOptions(Configuration, environment)));
+        {
+            // The runner guarantees a clean preinstall only on the first attempt.
+            // Reinstall a replacement session because Appium can ignore scrub errors.
+            var configuration = _attemptedSessionCreation && Configuration.Platform == MobilePlatform.IOS
+                && Configuration.AppPreinstalled
+                ? Configuration with { AppPreinstalled = false }
+                : Configuration;
+            _attemptedSessionCreation = true;
+            return _createDriver(configuration.Server, Adapter.CreateOptions(configuration, environment));
+        });
         Adapter.OnSessionRecreated();
     }
 }
