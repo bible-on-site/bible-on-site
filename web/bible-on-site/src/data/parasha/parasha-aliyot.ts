@@ -724,7 +724,10 @@ export function getUnitAliyahMarkers(unitId: number): UnitAliyahMarkers {
 					category,
 					includesBaseLayer: variant == null,
 					...(variant ? { variantIds: [variant.id] } : {}),
-					...(fallbackCustomIds.length > 0 ? { fallbackCustomIds } : {}),
+					// Keep an explicitly empty fallback list on base layers:
+					// undefined means legacy/unclassified marker data, while []
+					// means every published custom has its own substitute.
+					...(variant == null ? { fallbackCustomIds } : {}),
 					detail: markerDetail(reading, scheme, variant, boundary),
 				});
 			}

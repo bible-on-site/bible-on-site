@@ -351,7 +351,7 @@ test.describe("פרשה reading root", () => {
 		).toBeAttached();
 	});
 
-	test("saved aliyah and Haftarah customs filter divergent published variants", async ({
+	test("filters divergent published variants for saved aliyah and Haftarah customs", async ({
 		page,
 	}) => {
 		await page.addInitScript(() => {
@@ -410,6 +410,20 @@ test.describe("פרשה reading root", () => {
 				.locator("[data-aliyah-custom-chabad]:not([data-aliyah-custom-ashkenaz])")
 				.first(),
 		).toBeVisible();
+
+		// The lazy flipbook mounts after the legend's first scan. A book
+		// deep link must re-apply that explicit exemption when the markers
+		// mount rather than leaving the picked layer filtered out (#3883).
+		await page.goto(
+			`${unitPath("ויגש")}?book&variant=${encodeURIComponent('חב"ד')}`,
+		);
+		const overlay = page.locator('[class*="seferOverlay"]');
+		await expect(overlay).toBeVisible({ timeout: 15_000 });
+		await expect(
+			overlay
+				.locator(`[data-aliyah-exempt-key='Vayigash:shabbat:חב"ד']`)
+				.first(),
+		).toBeVisible({ timeout: 15_000 });
 
 		await page.goto(unitPath("נח"));
 		await expect(

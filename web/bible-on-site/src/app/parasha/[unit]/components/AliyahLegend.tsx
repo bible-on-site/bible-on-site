@@ -114,16 +114,42 @@ export function AliyahLegend({
 		// custom replaces, so keying the exemption on plain emphasis would
 		// keep every divergent base marker visible forever.
 		const explicit = selectedKey !== defaultKey;
-		for (const el of document.querySelectorAll<HTMLElement>(
-			"[data-aliyah-marker]",
-		)) {
-			// A merged marker carries every constituent layer key
-			// space-separated — selecting any of them emphasizes it.
-			const matches =
-				` ${el.dataset.aliyahKey ?? ""} `.includes(` ${selectedKey} `);
-			el.toggleAttribute("data-aliyah-selected", matches);
-			el.toggleAttribute("data-aliyah-exempt", matches && explicit);
-		}
+		const applySelection = () => {
+			for (const el of document.querySelectorAll<HTMLElement>(
+				"[data-aliyah-marker]",
+			)) {
+				// A merged marker carries every constituent layer key
+				// space-separated — selecting any of them emphasizes it.
+				const matches =
+					` ${el.dataset.aliyahKey ?? ""} `.includes(` ${selectedKey} `);
+				el.toggleAttribute("data-aliyah-selected", matches);
+				el.toggleAttribute("data-aliyah-exempt", matches && explicit);
+				if (matches && explicit) {
+					el.setAttribute("data-aliyah-exempt-key", selectedKey);
+				} else {
+					el.removeAttribute("data-aliyah-exempt-key");
+				}
+			}
+		};
+		applySelection();
+		// The flipbook is lazy client-only territory: an explicit deep link
+		// (or a click made before the reader opens the book) is already
+		// resolved here before those markers exist. Re-apply the same
+		// selection when a marker-bearing subtree mounts; childList-only
+		// observation keeps the attribute writes above from re-entering it.
+		const observer = new MutationObserver((mutations) => {
+			const markersAdded = mutations.some((mutation) =>
+				[...mutation.addedNodes].some(
+					(node) =>
+						node instanceof Element &&
+						(node.matches("[data-aliyah-marker]") ||
+							node.querySelector("[data-aliyah-marker]") != null),
+				),
+			);
+			if (markersAdded) applySelection();
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
+		return () => observer.disconnect();
 	}, [selectedKey, defaultKey]);
 
 	const select = useCallback(

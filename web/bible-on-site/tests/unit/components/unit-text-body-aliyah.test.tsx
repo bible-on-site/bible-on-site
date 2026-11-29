@@ -10,7 +10,7 @@
  * perek labels stay modest alongside them, and the legacy path stays
  * unchanged when no markers are passed.
  */
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import {
 	type UnitBoundaryMarker,
 	UnitTextBody,
@@ -32,6 +32,10 @@ const units = getAllParashaUnits();
 const bereshit = units[0];
 const layer = getUnitAliyahMarkers(bereshit.unitId);
 const markers = new Map(Object.entries(layer.markers));
+
+beforeEach(() => {
+	delete document.documentElement.dataset.aliyahCustom;
+});
 
 function renderBody(props: Partial<Parameters<typeof UnitTextBody>[0]> = {}) {
 	return render(
@@ -135,6 +139,60 @@ describe("aliyah boundary markers", () => {
 		expect(ariaLabel).toContain("קריאת חול");
 		expect(ariaLabel).toContain("חלוקה אחרת");
 		expect(ariaLabel).toContain("עלייה ראשונה");
+	});
+
+	it("filters merged tooltip detail and accessible name to the saved custom", async () => {
+		document.documentElement.dataset.aliyahCustom = "אשכנז";
+		const { container } = renderBody({
+			boundaryMarkers: markers,
+			emphasisMarkerKey: layer.defaultKey,
+		});
+		const merged = must(
+			container
+				.querySelector("#pasuk-1-1")
+				?.querySelector("[data-aliyah-marker]"),
+		);
+
+		await waitFor(() => {
+			const ariaLabel = merged.getAttribute("aria-label") ?? "";
+			expect(ariaLabel).toContain("קריאת שבת");
+			expect(ariaLabel).toContain("קריאת חול");
+			expect(ariaLabel).not.toContain("חלוקה אחרת");
+		});
+		expect(
+			merged.querySelector(".aliyahMarkerDetail")?.textContent ?? "",
+		).not.toContain("חלוקה אחרת");
+	});
+
+	it("restores an explicitly exempt layer inside the filtered merged detail", async () => {
+		document.documentElement.dataset.aliyahCustom = "אשכנז";
+		const { container } = renderBody({
+			boundaryMarkers: markers,
+			emphasisMarkerKey: layer.defaultKey,
+		});
+		const merged = must(
+			container
+				.querySelector("#pasuk-1-1")
+				?.querySelector("[data-aliyah-marker]"),
+		);
+		await waitFor(() => {
+			expect(merged.getAttribute("aria-label") ?? "").not.toContain(
+				"חלוקה אחרת",
+			);
+		});
+
+		act(() => {
+			merged.setAttribute(
+				"data-aliyah-exempt-key",
+				"Bereshit:shabbat:alt-hebcal",
+			);
+		});
+
+		await waitFor(() => {
+			expect(merged.getAttribute("aria-label") ?? "").toContain(
+				"חלוקה אחרת",
+			);
+		});
 	});
 
 	it("keeps a divergent community's own tagged marker", () => {

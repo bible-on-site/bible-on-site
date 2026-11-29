@@ -19,7 +19,7 @@ jest.mock("next/navigation", () => ({
 	useSearchParams: () => currentParams,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { renderToString } from "react-dom/server";
 import { AliyahLegend } from "../../../src/app/parasha/[unit]/components/AliyahLegend";
@@ -462,6 +462,24 @@ describe("AliyahLegend — minhag variants", () => {
 		renderVariantLayer(`variant=${encodeURIComponent('חב"ד')}`);
 
 		expect(exemptKeys()).toEqual(['vayigash:shabbat:חב"ד']);
+	});
+
+	it("applies an explicit deep-link exemption to markers that mount later", async () => {
+		renderVariantLayer(`variant=${encodeURIComponent('חב"ד')}`);
+		const lateMarker = document.createElement("span");
+		lateMarker.setAttribute("data-aliyah-marker", "");
+		lateMarker.setAttribute("data-aliyah-key", 'vayigash:shabbat:חב"ד');
+
+		document.querySelector("[data-unit-text]")?.append(lateMarker);
+
+		await waitFor(() => {
+			expect(lateMarker).toHaveAttribute("data-aliyah-selected");
+			expect(lateMarker).toHaveAttribute("data-aliyah-exempt");
+			expect(lateMarker).toHaveAttribute(
+				"data-aliyah-exempt-key",
+				'vayigash:shabbat:חב"ד',
+			);
+		});
 	});
 
 	it("exempts a clicked non-default layer and clears the exemption back on the default", () => {

@@ -1,6 +1,7 @@
 import {
 	ALIYAH_MINHAG_OPTIONS,
 	aliyahVariantDataAttributes,
+	filterAliyahDetailLayers,
 	HAFTARA_MINHAG_OPTIONS,
 	haftaraVariantVisibility,
 	isAliyahMinhagPreference,
@@ -44,6 +45,54 @@ describe("minhag preferences", () => {
 			"data-aliyah-custom-ashkenaz": "",
 		});
 		expect(aliyahVariantDataAttributes(undefined)).toEqual({});
+	});
+
+	it("filters merged detail layers to the divisions a saved custom still describes", () => {
+		const layers = [
+			{
+				key: "x:shabbat",
+				includesBaseLayer: true,
+				fallbackCustomIds: ["אשכנז"],
+			},
+			{
+				key: "x:shabbat:fully-substituted",
+				includesBaseLayer: true,
+				fallbackCustomIds: [],
+			},
+			{ key: 'x:shabbat:חב"ד', variantIds: ['חב"ד'] },
+			{ key: "x:shabbat:alt-hebcal", variantIds: ["alt-hebcal"] },
+			{ key: "legacy:shabbat", includesBaseLayer: true },
+			{ key: "unclassified" },
+		];
+
+		expect(
+			filterAliyahDetailLayers(layers, "אשכנז").map((layer) => layer.key),
+		).toEqual(["x:shabbat", "legacy:shabbat", "unclassified"]);
+		expect(
+			filterAliyahDetailLayers(layers, 'חב"ד').map((layer) => layer.key),
+		).toEqual(['x:shabbat:חב"ד', "legacy:shabbat", "unclassified"]);
+		expect(
+			filterAliyahDetailLayers(layers, "all").map((layer) => layer.key),
+		).toHaveLength(6);
+	});
+
+	it("keeps an explicitly exempt division detail despite the saved custom", () => {
+		const layers = [
+			{
+				key: "x:shabbat",
+				includesBaseLayer: true,
+				fallbackCustomIds: ["אשכנז"],
+			},
+			{ key: 'x:shabbat:חב"ד', variantIds: ['חב"ד'] },
+		];
+
+		expect(
+			filterAliyahDetailLayers(
+				layers,
+				"אשכנז",
+				'x:shabbat:חב"ד',
+			).map((layer) => layer.key),
+		).toEqual(["x:shabbat", 'x:shabbat:חב"ד']);
 	});
 
 	it("shows shared Haftarah variants for every community they include", () => {

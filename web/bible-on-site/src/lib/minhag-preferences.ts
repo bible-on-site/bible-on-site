@@ -54,6 +54,52 @@ export function aliyahVariantDataAttributes(
 	);
 }
 
+/** The structured per-layer division detail carried inside a merged marker. */
+export interface AliyahDetailLayer {
+	/** `"{reading}:{scheme}[:{variant}]"` layer key. */
+	key: string;
+	includesBaseLayer?: boolean;
+	variantIds?: readonly string[];
+	fallbackCustomIds?: readonly string[];
+}
+
+/**
+ * Whether one constituent division detail still describes a marker under
+ * the saved aliyah custom. Base layers rely on their explicit fallback
+ * list: an empty list means every published custom substitutes its own
+ * division, while undefined belongs to legacy/unclassified fixtures and
+ * stays visible rather than dropping information. An explicitly exempt
+ * deep-linked or clicked layer stays described even when it differs from
+ * the saved custom — the exemption intentionally reveals that layer.
+ */
+export function aliyahDetailLayerVisible(
+	layer: AliyahDetailLayer,
+	preference: AliyahMinhagPreference,
+	exemptKey?: string | null,
+): boolean {
+	if (preference === ALL_MINHAGIM) return true;
+	if (exemptKey != null && layer.key === exemptKey) return true;
+	if (layer.variantIds != null) return layer.variantIds.includes(preference);
+	if (layer.includesBaseLayer) {
+		return (
+			layer.fallbackCustomIds == null ||
+			layer.fallbackCustomIds.includes(preference)
+		);
+	}
+	return true;
+}
+
+/** Filter structured marker detail layers with `aliyahDetailLayerVisible`. */
+export function filterAliyahDetailLayers<T extends AliyahDetailLayer>(
+	layers: readonly T[],
+	preference: AliyahMinhagPreference,
+	exemptKey?: string | null,
+): T[] {
+	return layers.filter((layer) =>
+		aliyahDetailLayerVisible(layer, preference, exemptKey),
+	);
+}
+
 /**
  * Which Haftarah variant ids a selected custom renders. A variant shared
  * by several communities matches each of them. When a catalogue ever has

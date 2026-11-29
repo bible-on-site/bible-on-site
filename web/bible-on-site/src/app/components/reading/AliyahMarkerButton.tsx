@@ -4,16 +4,28 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { aliyahVariantDataAttributes } from "@/lib/minhag-preferences";
+import {
+	ALL_MINHAGIM,
+	type AliyahDetailLayer,
+	type AliyahMinhagPreference,
+	aliyahVariantDataAttributes,
+	filterAliyahDetailLayers,
+	isAliyahMinhagPreference,
+} from "@/lib/minhag-preferences";
+import { READER_SETTINGS_EVENT } from "@/lib/reader-settings";
 import {
 	computePreviewPosition,
 	type PreviewPosition,
 } from "@/app/components/tanahpedia-entry-preview";
 import styles from "./reading-unit-text.module.css";
+
+const asAliyahPreference = (value: unknown): AliyahMinhagPreference =>
+	isAliyahMinhagPreference(value) ? value : ALL_MINHAGIM;
 
 /**
  * Interactive shell for an aliyah boundary pill. SSR keeps the CSS-only
@@ -31,6 +43,7 @@ export function AliyahMarkerButton({
 	includesBaseLayer,
 	variantIds,
 	fallbackCustomIds,
+	detailLayers,
 }: {
 	markerKey: string;
 	label: string;
@@ -42,6 +55,7 @@ export function AliyahMarkerButton({
 	includesBaseLayer?: boolean;
 	variantIds?: readonly string[];
 	fallbackCustomIds?: readonly string[];
+	detailLayers?: readonly (AliyahDetailLayer & { detail?: string })[];
 }) {
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const tooltipRef = useRef<HTMLSpanElement>(null);
@@ -53,7 +67,66 @@ export function AliyahMarkerButton({
 	const [tapped, setTapped] = useState(false);
 	const [enhanced, setEnhanced] = useState(false);
 	const [position, setPosition] = useState<PreviewPosition | null>(null);
-	const open = Boolean(detail) && (hovered || focused || tapped);
+	const [aliyahCustom, setAliyahCustom] =
+		useState<AliyahMinhagPreference>(ALL_MINHAGIM);
+	const [exemptKey, setExemptKey] = useState<string | null>(null);
+
+	useEffect(() => {
+		const readRootPreference = () =>
+			asAliyahPreference(document.documentElement.dataset.aliyahCustom);
+		setAliyahCustom(readRootPreference());
+		const settingsChanged = (event: Event) => {
+			// Same-tab writes carry their next value even when storage itself
+			// is blocked; cross-tab storage events fall back to the root attr.
+			const detail = (event as CustomEvent<{ aliyahCustom?: unknown }>).detail;
+			setAliyahCustom(
+				asAliyahPreference(
+					detail?.aliyahCustom ?? document.documentElement.dataset.aliyahCustom,
+				),
+			);
+		};
+		const storageChanged = () => setAliyahCustom(readRootPreference());
+		window.addEventListener(READER_SETTINGS_EVENT, settingsChanged);
+		window.addEventListener("storage", storageChanged);
+		return () => {
+			window.removeEventListener(READER_SETTINGS_EVENT, settingsChanged);
+			window.removeEventListener("storage", storageChanged);
+		};
+	}, []);
+
+	useEffect(() => {
+		const button = buttonRef.current;
+		/* istanbul ignore next -- the ref mounts with the button */
+		if (!button) return;
+		const updateExemption = () =>
+			setExemptKey(button.getAttribute("data-aliyah-exempt-key"));
+		// AliyahLegend owns the explicit-selection scan and can run before or
+		// after this button's own effects, especially in the lazy flipbook.
+		updateExemption();
+		const observer = new MutationObserver(updateExemption);
+		observer.observe(button, {
+			attributes: true,
+			attributeFilter: ["data-aliyah-exempt-key"],
+		});
+		return () => observer.disconnect();
+	}, []);
+
+	// SSR/no-JS keeps the complete flattened detail. Once hydrated, a saved
+	// custom narrows merged detail lines to the layers that still describe
+	// the visible marker; an explicit exemption re-includes its picked layer.
+	const visibleDetail = useMemo(() => {
+		if (!detail) return undefined;
+		if (!detailLayers?.length || aliyahCustom === ALL_MINHAGIM) return detail;
+		const lines = filterAliyahDetailLayers(
+			detailLayers,
+			aliyahCustom,
+			exemptKey,
+		)
+			.map((layer) => layer.detail)
+			.filter((line): line is string => Boolean(line));
+		return lines.length > 0 ? lines.join("\n") : undefined;
+	}, [aliyahCustom, detail, detailLayers, exemptKey]);
+	const open = Boolean(visibleDetail) && (hovered || focused || tapped);
 
 	useEffect(() => {
 		setEnhanced(true);
@@ -89,7 +162,7 @@ export function AliyahMarkerButton({
 	}, [cancelHoverClose]);
 
 	useLayoutEffect(() => {
-		if (!open || !detail) return;
+		if (!open || !visibleDetail) return;
 		const button = buttonRef.current;
 		const tooltip = tooltipRef.current;
 		/* istanbul ignore next -- the portal and button mount in the same commit */
@@ -122,7 +195,7 @@ export function AliyahMarkerButton({
 			x: positioned.x + offsetX,
 			y: positioned.y + offsetY,
 		});
-	}, [open, detail]);
+	}, [open, visibleDetail]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -182,7 +255,7 @@ export function AliyahMarkerButton({
 					...(variantIds ?? []),
 					...(fallbackCustomIds ?? []),
 				])}
-				aria-label={detail ?? [tag, label].filter(Boolean).join(" ")}
+				aria-label={visibleDetail ?? [tag, label].filter(Boolean).join(" ")}
 				onMouseEnter={() => {
 					cancelHoverClose();
 					setHovered(true);
@@ -220,14 +293,14 @@ export function AliyahMarkerButton({
 					</span>
 				)}{" "}
 				<span className={styles.aliyahMarkerOrdinal}>{label}</span>
-				{detail && (
+				{visibleDetail && (
 					<span className={styles.aliyahMarkerDetail} aria-hidden="true">
-						{detail}
+						{visibleDetail}
 					</span>
 				)}
 			</button>
 			{open &&
-				detail &&
+				visibleDetail &&
 				createPortal(
 					<span
 						ref={tooltipRef}
@@ -243,7 +316,7 @@ export function AliyahMarkerButton({
 							visibility: position ? "visible" : "hidden",
 						}}
 					>
-						{detail}
+						{visibleDetail}
 					</span>,
 					document.fullscreenElement &&
 						buttonRef.current &&
