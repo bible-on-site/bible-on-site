@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { prepareDevDependencies } from "./predev-deps.mjs";
-import { fixture } from "./test-support/flip-book-fixture.mjs";
+import { prepareDevDependencies } from "../../scripts/predev-deps.mjs";
+import { fixture } from "../../scripts/test-support/flip-book-fixture.mjs";
 
 test("unchanged startup skips installs and builds; source, config, lock and dist changes rebuild", (t) => {
 	const f = fixture(t);

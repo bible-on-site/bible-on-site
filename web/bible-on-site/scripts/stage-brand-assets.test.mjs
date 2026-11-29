@@ -23,11 +23,16 @@ test("staging reproduces every canonical brand asset byte-for-byte", () => {
 test("staging leaves a byte-identical asset untouched", () => {
 	stageBrandAssets();
 	const target = resolve(website, STAGED_ASSETS[0][1]);
+	const original = statSync(target);
 	const vintage = new Date("2000-01-01T00:00:00Z");
 	utimesSync(target, vintage, vintage);
-	const before = statSync(target).mtimeMs;
-	stageBrandAssets();
-	assert.equal(statSync(target).mtimeMs, before);
+	try {
+		const before = statSync(target).mtimeMs;
+		stageBrandAssets();
+		assert.equal(statSync(target).mtimeMs, before);
+	} finally {
+		utimesSync(target, original.atime, original.mtime);
+	}
 });
 
 test("every historical brand URL still has a staged file", () => {

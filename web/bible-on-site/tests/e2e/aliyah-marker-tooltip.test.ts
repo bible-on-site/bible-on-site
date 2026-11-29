@@ -61,7 +61,9 @@ test.describe("aliyah marker viewport-safe detail (#3840)", () => {
 		// places it at the physical left edge of RTL text.
 		expect(nearest.left).toBeLessThan(160);
 		const marker = markers.nth(nearest.index);
-		await marker.evaluate((el) => el.scrollIntoView({ block: "end" }));
+		await marker.evaluate((el) =>
+			el.scrollIntoView({ block: "end", behavior: "instant" }),
+		);
 		const markerBox = await marker.boundingBox();
 		expect(markerBox).not.toBeNull();
 		if (markerBox) {

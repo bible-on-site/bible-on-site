@@ -1352,8 +1352,8 @@ jobs:
       - name: Local flip-book workflow guards
         run: >-
           node --test scripts/copy-local-flip-book.test.mjs
-          scripts/copy-local-flip-book-inputs.test.mjs
-          scripts/copy-local-flip-book-registry.test.mjs
+          tests/scripts/copy-local-flip-book-inputs.test.mjs
+          tests/scripts/copy-local-flip-book-registry.test.mjs
           scripts/copy-local-flip-book-windows.test.mjs
 
       - name: Store Website Unit JUnit Report

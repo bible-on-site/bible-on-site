@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { prepareDevDependencies } from "./predev-deps.mjs";
-import { fixture } from "./test-support/flip-book-fixture.mjs";
+import { prepareDevDependencies } from "../../scripts/predev-deps.mjs";
+import { fixture } from "../../scripts/test-support/flip-book-fixture.mjs";
 import {
 	NPM_VERSION,
 	toggleFlipBookDependency,
-} from "./toggle-flip-book-dep.mjs";
+} from "../../scripts/toggle-flip-book-dep.mjs";
 
 test("failed registry restoration rolls back the working local copy", (t) => {
 	const f = fixture(t);
