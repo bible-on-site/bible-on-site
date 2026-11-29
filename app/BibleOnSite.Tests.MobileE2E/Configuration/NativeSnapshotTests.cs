@@ -303,13 +303,14 @@ public sealed class NativeSnapshotTests
     }
 
     [Theory]
-    [InlineData(-205, 20, false, false, false)]
-    [InlineData(120, 20, false, true, false)]
-    [InlineData(-205, 20, true, true, true)]
-    [InlineData(-205, 0, false, true, true)]
-    [InlineData(-10, 20, false, true, true)]
+    [InlineData(-205, 20, false, false, false, null)]
+    [InlineData(-630, 34, false, false, false, -169)]
+    [InlineData(120, 20, false, true, false, null)]
+    [InlineData(-205, 20, true, true, true, null)]
+    [InlineData(-205, 0, false, true, true, null)]
+    [InlineData(-10, 20, false, true, true, null)]
     public void PageSeekUsesAnUnambiguousOffscreenTargetSnapshot(
-        int targetY, int targetHeight, bool ambiguous, bool down, bool readsPageSource)
+        int targetY, int targetHeight, bool ambiguous, bool down, bool readsPageSource, int? nextOffscreenY)
     {
         const string automationId = "FontFactorSlider";
         var first = Entry("target", displayed: false, y: targetY, height: targetHeight);
@@ -323,24 +324,32 @@ public sealed class NativeSnapshotTests
                 {
                     return new object[] { Entry("scrollview", width: 100, height: 100) };
                 }
-                if (++targetLookups != 1)
+                if (++targetLookups == 1)
                 {
-                    return new object[] { Entry("target", y: 40) };
+                    return ambiguous ? new object[] { first, Entry("other", displayed: false, y: 120) }
+                        : new object[] { first };
                 }
-                return ambiguous ? new object[] { first, Entry("other", displayed: false, y: 120) }
-                    : new object[] { first };
+                if (targetLookups == 2 && nextOffscreenY is int y)
+                {
+                    return new object[] { Entry("target", displayed: false, y: y, height: targetHeight) };
+                }
+                return new object[] { Entry("target", y: 40) };
             }
         };
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         var page = new PerekPage(driver, new IosPlatformAdapter());
 
         Assert.Equal("target", page.ScrollToVisible(automationId).Id);
-        Assert.Equal(2, targetLookups);
-        Assert.Single(executor.Commands, command => command == "actions");
+        var gestures = nextOffscreenY.HasValue ? 2 : 1;
+        Assert.Equal(gestures + 1, targetLookups);
+        Assert.Equal(gestures, executor.Actions.Count);
         Assert.Equal(readsPageSource, executor.Commands.Contains(DriverCommand.GetPageSource));
-        var moves = JsonSerializer.SerializeToElement(executor.LastAction)
-            .GetProperty("actions")[0].GetProperty("actions");
-        Assert.Equal(down, moves[0].GetProperty("y").GetInt32() > moves[2].GetProperty("y").GetInt32());
+        Assert.All(executor.Actions, action =>
+        {
+            var moves = JsonSerializer.SerializeToElement(action)
+                .GetProperty("actions")[0].GetProperty("actions");
+            Assert.Equal(down, moves[0].GetProperty("y").GetInt32() > moves[2].GetProperty("y").GetInt32());
+        });
     }
 
     [Fact]
@@ -616,7 +625,7 @@ public sealed class NativeSnapshotTests
         public List<string> Commands { get; } = [];
         public int Lookups { get; private set; }
         public Dictionary<string, object?>? LastParameters { get; private set; }
-        public Dictionary<string, object?>? LastAction { get; private set; }
+        public List<Dictionary<string, object?>> Actions { get; } = [];
         public string? PageSource { get; init; }
         public bool Stale { get; init; }
         public bool StaleOnText { get; init; }
@@ -670,7 +679,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == "actions")
             {
-                LastAction = command.Parameters;
+                Actions.Add(command.Parameters);
             }
             else if (command.Name == DriverCommand.GetElementRect)
             {
