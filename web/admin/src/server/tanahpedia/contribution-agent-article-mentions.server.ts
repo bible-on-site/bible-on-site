@@ -256,9 +256,14 @@ export async function appendAgentArticleMentionEvidence(
 		throw new Error(
 			"The article changed before its link evidence was attached",
 		);
-	const url = `${WEBSITE_BASE}/929/${source.perekId}/${source.articleId}#article-view`;
+	const articleBase = `${WEBSITE_BASE}/929/`;
+	const articleTarget = `/${source.articleId}#article-view`;
+	const url = `${articleBase}${source.perekId}${articleTarget}`;
 	const retained = evidence.filter(
-		(item) => item.url !== url || item.note !== ANCHOR_EVIDENCE_NOTE,
+		(item) =>
+			item.note !== ANCHOR_EVIDENCE_NOTE ||
+			!item.url?.startsWith(articleBase) ||
+			!item.url.endsWith(articleTarget),
 	);
 	if (retained.length === 30) return evidence;
 	const quotes = new Set(
@@ -272,9 +277,17 @@ export async function appendAgentArticleMentionEvidence(
 		if (next.length > 8000) break;
 		quote = next;
 	}
+	const title = source.title?.trim() || `מאמר ${source.articleId}`;
+	const citation =
+		title.length > 500
+			? `${title
+					.slice(0, 499)
+					.replace(/[\uD800-\uDBFF]$/u, "")
+					.trimEnd()}…`
+			: title;
 	const result = [
 		...retained,
-		{ citation: source.title, quote, url, note: ANCHOR_EVIDENCE_NOTE },
+		{ citation, quote, url, note: ANCHOR_EVIDENCE_NOTE },
 	];
 	return canonicalJson(result) === canonicalJson(evidence) ? evidence : result;
 }

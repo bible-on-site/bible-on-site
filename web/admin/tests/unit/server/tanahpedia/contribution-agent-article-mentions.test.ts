@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { validateContributionAgentToolArguments } from "~/lib/tanahpedia/contribution-agent-tool-arguments";
 import type { ArticleMentionChangeInput } from "~/lib/tanahpedia/contribution-article-mentions";
 import type { Contribution } from "~/lib/tanahpedia/contributions";
+import { validateEvidence } from "~/lib/tanahpedia/contributions";
 import {
 	agentArticleMentionVariants,
 	appendAgentArticleMentionEvidence,
@@ -51,7 +52,7 @@ const catalogue: ModelCatalogue = {
 };
 
 beforeEach(() => {
-	mocks.query.mockReset();
+	mocks.query.mockReset().mockResolvedValue([]);
 	mocks.one.mockReset();
 });
 
@@ -121,7 +122,7 @@ describe("agent article mention candidates", () => {
 
 	it("filters published spans and uses normalized lookup forms without changing the exact anchor", async () => {
 		const quote = "ובמִצְרַיִם";
-		const html = `<p>היה שם ${quote} לפני יציאתם.</p>`;
+		const html = "<p>היה שם ובמִצְרַיִם לפני יציאתם.</p>";
 		const spanStart = html.indexOf(quote);
 		const spanEnd = spanStart + quote.length;
 		mocks.query.mockResolvedValue([]);
@@ -285,5 +286,65 @@ describe("agent article mention output", () => {
 		await expect(
 			appendAgentArticleMentionEvidence(conn, [change], []),
 		).rejects.toThrow(/changed before/);
+	});
+
+	it("replaces generated evidence when the article moves and keeps manual and other article sources", async () => {
+		const article = {
+			title: source.title,
+			perekId: source.perekId,
+			authorId: source.authorId,
+			content: source.html,
+		};
+		mocks.one.mockResolvedValue(article);
+		const prepared = {
+			...change,
+			after: {
+				...change.after,
+				contentHash: createHash("sha256").update(source.html).digest("hex"),
+			},
+		};
+		const [old] = await appendAgentArticleMentionEvidence(conn, [prepared], []);
+		const manual = { ...old, note: "מקור ידני" };
+		const other = { ...old, url: old.url?.replace("/27#", "/127#") ?? null };
+		mocks.one.mockResolvedValue({ ...article, perekId: 68 });
+
+		const updated = await appendAgentArticleMentionEvidence(
+			conn,
+			[prepared],
+			[old, manual, other],
+		);
+		expect(updated).toEqual([
+			manual,
+			other,
+			{ ...old, url: expect.stringMatching(/\/929\/68\/27#article-view$/) },
+		]);
+	});
+
+	it("builds a valid citation for long and empty article titles", async () => {
+		const article = {
+			perekId: source.perekId,
+			authorId: source.authorId,
+			content: source.html,
+		};
+		const prepared = {
+			...change,
+			after: {
+				...change.after,
+				contentHash: createHash("sha256").update(source.html).digest("hex"),
+			},
+		};
+		mocks.one.mockResolvedValueOnce({
+			...article,
+			title: `${"א".repeat(498)}😀${"ב".repeat(3)}`,
+		});
+		const [shortened] = validateEvidence(
+			await appendAgentArticleMentionEvidence(conn, [prepared], []),
+		);
+		expect(shortened.citation).toBe(`${"א".repeat(498)}…`);
+		mocks.one.mockResolvedValueOnce({ ...article, title: "  " });
+		const [fallback] = validateEvidence(
+			await appendAgentArticleMentionEvidence(conn, [prepared], []),
+		);
+		expect(fallback.citation).toBe("מאמר 27");
 	});
 });

@@ -2559,6 +2559,73 @@ describe("reviewed article references on MySQL", () => {
 			{ article: { id: Number(articleId), perekIds: [67], authorIds: [1] } },
 		]);
 	});
+
+	it("merges separate PRs for distinct references and blocks competing links in the same article", async () => {
+		const { findArticleMentionOccurrences, readArticleMentionSource } =
+			await import("~/server/tanahpedia/contribution-article-mentions.server");
+		const articleId = "4042";
+		const html = "<p>First settlement and second settlement in the story.</p>";
+		await conn.execute(
+			"INSERT INTO tanah_article (id,perek_id,author_id,name,priority,content) VALUES (?,67,1,'שתי הצעות על מאמר אחד',0,?)",
+			[articleId, html],
+		);
+		const source = await store.withContributions((tx) =>
+			readArticleMentionSource(tx, articleId),
+		);
+		const change = (quote: string, entryId: string) => ({
+			kind: "article_mentions",
+			targetId: articleId,
+			after: {
+				contentHash: source.contentHash,
+				links: [{ entryId, ...findArticleMentionOccurrences(html, quote)[0] }],
+			},
+		});
+		const firstLink = change("First settlement", String(recordRefs.entry));
+		await expect(
+			createPr([firstLink, metadata("Separate change")], alice),
+		).rejects.toThrow();
+		const first = await createPr([firstLink], alice);
+		const second = await createPr(
+			[change("second settlement", otherEntry)],
+			alice,
+		);
+		const competing = await createPr(
+			[change("First settlement", otherEntry)],
+			alice,
+		);
+		const approve = (pr: Contribution) =>
+			service.updateContribution(
+				{ id: pr.id, version: pr.version, action: "approve" },
+				owner,
+			);
+		const merge = (pr: Contribution) =>
+			service.mergeContribution({ id: pr.id, version: pr.version }, owner);
+		const reviewedSecond = await approve(second);
+		const reviewedCompeting = await approve(competing);
+
+		await merge(await approve(first));
+		const moved = await fresh(reviewedSecond);
+		const blocked = await fresh(reviewedCompeting);
+		expect(moved.revision).toBeGreaterThan(reviewedSecond.revision);
+		expect(moved.domainConflict).toBeUndefined();
+		expect(reviewStatus(moved)).toBe("required");
+		expect(blocked.domainConflict).toContain("First settlement");
+		await expect(merge(blocked)).rejects.toThrow();
+
+		await merge(await approve(moved));
+		const [rows] = await conn.execute<RowDataPacket[]>(
+			"SELECT content FROM tanah_article WHERE id=?",
+			[articleId],
+		);
+		const savedHtml = String(rows[0].content);
+		expect(savedHtml.match(/<a href=/gu)).toHaveLength(2);
+		expect(savedHtml).toContain(
+			encodeURIComponent("ערך-בדיקה") + '">First settlement</a>',
+		);
+		expect(savedHtml).toContain(
+			encodeURIComponent("ערך-אחר") + '">second settlement</a>',
+		);
+	});
 });
 
 describe("word-level place profiles on MySQL", () => {

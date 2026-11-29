@@ -27,9 +27,8 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 
 import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
-import { articleContentFingerprint } from "~/server/article-content-write.server";
+import { _resetArticleSearchQueueCache } from "~/server/article-content-write.server";
 import {
-	_resetArticleSearchQueueCache,
 	createArticle,
 	deleteArticle,
 	getArticle,
@@ -255,34 +254,64 @@ describe("article write validation", () => {
 		expect(insert?.[2]).toEqual([1, 2, null, "מאמר", 1, false, null]);
 	});
 
-	it("keeps a newly merged link when the editor submits a stale body", async () => {
-		mocks.txQueryOne.mockResolvedValue({
-			id: 7,
-			...article,
-			content:
-				'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>',
-		});
+	it.each([
+		[
+			"body",
+			{
+				content:
+					'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>',
+			},
+		],
+		["metadata", { perek_id: 9 }],
+	])(
+		"retains a concurrent %s change instead of saving the stale article",
+		async (_, patch) => {
+			mocks.queryOne.mockResolvedValue({ id: 7, ...article });
+			const loaded = await getArticle({ data: 7 });
+			mocks.txQueryOne.mockResolvedValue({ id: 7, ...article, ...patch });
+			await expect(
+				updateArticle({
+					data: {
+						...article,
+						id: 7,
+						expectedEditFingerprint: loaded.editFingerprint,
+					},
+				}),
+			).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
+			expect(mocks.txQueryOne).toHaveBeenCalledWith(
+				mocks.conn,
+				expect.stringContaining("FOR UPDATE"),
+				[7],
+			);
+			expect(mocks.txExecute).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps concurrent article coverage changes under the edit guard", async () => {
+		mocks.queryOne.mockResolvedValue({ id: 7, ...article });
+		const loaded = await getArticle({ data: 7 });
+		mocks.txQueryOne.mockResolvedValue({ id: 7, ...article });
+		mocks.txQuery.mockImplementation(async (_conn, sql) =>
+			String(sql).includes("FROM tanah_article_covering_source")
+				? [{ perek_id: 1, pasuk: 2 }]
+				: undefined,
+		);
 		await expect(
 			updateArticle({
 				data: {
 					...article,
 					id: 7,
-					expectedContentFingerprint: articleContentFingerprint(
-						article.content,
-					),
+					expectedEditFingerprint: loaded.editFingerprint,
 				},
 			}),
 		).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
-		expect(mocks.txQueryOne).toHaveBeenCalledWith(
-			mocks.conn,
-			expect.stringContaining("FOR UPDATE"),
-			[7],
-		);
 		expect(mocks.txExecute).not.toHaveBeenCalled();
 	});
 
-	it("returns a fresh body fingerprint after a matching editor save", async () => {
+	it("returns a fresh edit fingerprint after a matching editor save", async () => {
 		const content = "<p>עריכה חדשה</p>";
+		mocks.queryOne.mockResolvedValue({ id: 7, ...article });
+		const loaded = await getArticle({ data: 7 });
 		mocks.txQueryOne
 			.mockResolvedValueOnce({ id: 7, ...article })
 			.mockResolvedValueOnce({ id: 7, ...article, content });
@@ -291,10 +320,11 @@ describe("article write validation", () => {
 				...article,
 				id: 7,
 				content,
-				expectedContentFingerprint: articleContentFingerprint(article.content),
+				expectedEditFingerprint: loaded.editFingerprint,
 			},
 		});
-		expect(saved.contentFingerprint).toBe(articleContentFingerprint(content));
+		expect(saved.editFingerprint).toMatch(/^[0-9a-f]{64}$/u);
+		expect(saved.editFingerprint).not.toBe(loaded.editFingerprint);
 		expect(mocks.txExecute).toHaveBeenCalledWith(
 			mocks.conn,
 			expect.stringContaining("UPDATE tanah_article"),

@@ -679,7 +679,8 @@ describe("[slug] page", () => {
 			const href = "https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F";
 			mockGetArticleById.mockResolvedValue({
 				...sampleArticle,
-				content: `<p>המאמר מזכיר את <a href="${href}">דתן</a>.</p>`,
+				content:
+					'<p>המאמר מזכיר את <a href="https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F">דתן</a>.</p>',
 			});
 
 			render(

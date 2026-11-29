@@ -23,7 +23,9 @@ vi.mock("~/server/db", () => ({
 	txExecute: db.execute,
 }));
 vi.mock("~/server/article-content-write.server", async (importOriginal) => ({
-	...(await importOriginal<typeof import("~/server/article-content-write.server")>()),
+	...(await importOriginal<
+		typeof import("~/server/article-content-write.server")
+	>()),
 	syncArticleContentWrite: db.sync,
 }));
 const conn = {} as never;
@@ -120,7 +122,17 @@ it("only selects whole words in an eligible text node and keeps existing anchor 
 
 it("limits context size without splitting surrogate pairs", () => {
 	const [found] = findArticleMentionOccurrences(
-		`<p>${"א".repeat(100)}😀${"א".repeat(78)} ירושלים ${"א".repeat(78)}😀${"א".repeat(100)}</p>`,
+		[
+			"<p>",
+			"א".repeat(100),
+			"😀",
+			"א".repeat(78),
+			" ירושלים ",
+			"א".repeat(78),
+			"😀",
+			"א".repeat(100),
+			"</p>",
+		].join(""),
 		"ירושלים",
 	);
 	expect(found.prefix).toBe(`${"א".repeat(78)} `);
@@ -212,7 +224,7 @@ it("detects renamed and removed destinations without changing the article snapsh
 });
 
 it("re-anchors an unchanged unique context after a separate paragraph changes", async () => {
-	const edited = `<p>הקדמה חדשה.</p>${html}`;
+	const edited = ["<p>הקדמה חדשה.</p>", html].join("");
 	db.one.mockResolvedValue(currentArticle(edited));
 	const input = change();
 	await expect(prepareArticleMentionChange(conn, input)).rejects.toThrow(
@@ -232,9 +244,8 @@ it("re-anchors an unchanged unique context after a separate paragraph changes", 
 });
 
 it.each([
-	`${html}<p>כאן מוזכרת ירושלים הקדומה.</p>`,
+	[html, "<p>כאן מוזכרת ירושלים הקדומה.</p>"].join(""),
 	"<p>כאן מוזכרת ירושלים המודרנית.</p>",
-	"<p>כאן מוזכרת <a href='/existing'>ירושלים</a> הקדומה.</p>",
 ])(
 	"leaves a changed or ambiguous anchor for explicit reviewer repair",
 	async (edited) => {
@@ -245,9 +256,42 @@ it.each([
 	},
 );
 
+it("counts occupied matches before determining whether a stale context is unique", async () => {
+	const occupied = "<p>כאן מוזכרת <a href='/existing'>ירושלים</a> הקדומה.</p>";
+	db.one.mockResolvedValueOnce(currentArticle(occupied));
+	await expect(
+		prepareArticleMentionChange(conn, change(), { refresh: true }),
+	).rejects.toThrow("חופף לקישור ידני קיים");
+	const withDuplicate = [occupied, "<p>כאן מוזכרת ירושלים הקדומה.</p>"].join(
+		"",
+	);
+	db.one.mockResolvedValueOnce(currentArticle(withDuplicate));
+	expect(findArticleMentionOccurrences(withDuplicate, "ירושלים")).toHaveLength(
+		1,
+	);
+	await expect(
+		prepareArticleMentionChange(conn, change(), { refresh: true }),
+	).rejects.toThrow("לא ניתן לזהות בוודאות");
+});
+
+it("counts a visible duplicate whose existing link splits the quote across formatting", async () => {
+	const duplicate =
+		"<p>כאן מוזכרת <a href='/existing'><strong>ירו</strong>שלים</a> הקדומה.</p>";
+	const edited = [duplicate, "<p>כאן מוזכרת ירושלים הקדומה.</p>"].join("");
+	db.one.mockResolvedValueOnce(currentArticle(edited));
+	expect(findArticleMentionOccurrences(edited, "ירושלים")).toHaveLength(1);
+	await expect(
+		prepareArticleMentionChange(conn, change(), { refresh: true }),
+	).rejects.toThrow("לא ניתן לזהות בוודאות");
+});
+
 it("repairs a selected occurrence and only relocates the original untouched siblings", async () => {
-	const original = `${html}<p>לצד חברון העתיקה.</p>`;
-	const edited = `<p>פתיחה חדשה.</p>${html}<p>מהעיר חברון ועד דרומה.</p>`;
+	const original = [html, "<p>לצד חברון העתיקה.</p>"].join("");
+	const edited = [
+		"<p>פתיחה חדשה.</p>",
+		html,
+		"<p>מהעיר חברון ועד דרומה.</p>",
+	].join("");
 	const previous = change(original);
 	previous.after.links.push(change(original, "חברון").after.links[0]);
 	const updated = change(edited, "חברון");
@@ -264,6 +308,35 @@ it("repairs a selected occurrence and only relocates the original untouched sibl
 	await expect(
 		prepareArticleMentionChange(conn, updated, { previous: previous.after }),
 	).rejects.toThrow("לא ניתן לזהות בוודאות");
+});
+
+it("requires an explicit current pick when a retained offset now has an identical copy", async () => {
+	const original = [html, "<p>לצד חברון העתיקה.</p>"].join("");
+	const edited = [
+		html,
+		"<p>מהעיר חברון ועד דרומה.</p><p>כאן מוזכרת ירושלים הקדומה.</p>",
+	].join("");
+	const previous = change(original);
+	previous.after.links.push(change(original, "חברון").after.links[0]);
+	const selected = change(edited, "חברון");
+	const untouched = previous.after.links[0];
+	selected.after.links.push(untouched);
+	db.one.mockResolvedValue(currentArticle(edited));
+	await expect(
+		prepareArticleMentionChange(conn, selected, {
+			refresh: true,
+			previous: previous.after,
+		}),
+	).rejects.toThrow('המופע של "ירושלים"');
+	selected.after.links[1] = {
+		...untouched,
+		selectedContentHash: selected.after.contentHash,
+	};
+	const prepared = await prepareArticleMentionChange(conn, selected, {
+		refresh: true,
+		previous: previous.after,
+	});
+	expect(prepared.after.links[0]).toEqual(untouched);
 });
 
 it("rejects existing conflicts, overlaps within a PR, and removed destinations", async () => {

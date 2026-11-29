@@ -313,8 +313,16 @@ export function applyContributionDismissals(
 				throw new Error("The dismissed article reference no longer exists");
 			if (!links.length) return [];
 			const before = validateArticleMentionBase(change.before);
+			const labels = { ...change.labels };
+			const retainedEntries = new Set(links.map(({ entryId }) => entryId));
+			for (const { entryId } of after.links) {
+				if (retainedEntries.has(entryId)) continue;
+				delete labels[`entryTitle:${entryId}`];
+				delete labels[`entryUniqueName:${entryId}`];
+			}
 			const next = {
 				...change,
+				labels,
 				before: {
 					...before,
 					existing: before.existing.filter((entry) =>

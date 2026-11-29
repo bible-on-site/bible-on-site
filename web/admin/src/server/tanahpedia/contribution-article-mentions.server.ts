@@ -17,6 +17,7 @@ import { txExecute, txQuery, txQueryOne } from "../db";
 
 type Node = DefaultTreeAdapterTypes.Node;
 type Anchor = Omit<ArticleMentionLink, "entryId">;
+type Occurrence = { anchor: Anchor; linked: boolean };
 type ArticleMentions = ArticleMentionChangeInput["after"];
 type LinkPosition = ArticleMentionBase["existing"][number];
 
@@ -67,7 +68,6 @@ const BLOCK_TAGS = new Set([
 	"tr",
 	"ul",
 ]);
-const WORD_PART = /[\p{L}\p{M}\p{N}_]/u;
 const ESCAPED_SOURCE =
 	/&(?:#[xX][\da-fA-F]+;?|#\d+;?|[A-Za-z][A-Za-z\d]*;?)|\r\n?|\0/g;
 
@@ -165,34 +165,39 @@ function articleTextNodes(root: Node) {
 	return { nodes, anchors };
 }
 
+function isWordPart(character: string | undefined): boolean {
+	return character?.search(/[\p{L}\p{M}\p{N}_]/u) === 0;
+}
+
 function wholeWords(text: string, start: number, end: number): boolean {
 	return (
-		!(
-			WORD_PART.test(text[start] ?? "") && WORD_PART.test(text[start - 1] ?? "")
-		) &&
-		!(WORD_PART.test(text[end - 1] ?? "") && WORD_PART.test(text[end] ?? ""))
+		!(isWordPart(text[start]) && isWordPart(text[start - 1])) &&
+		!(isWordPart(text[end - 1]) && isWordPart(text[end]))
 	);
 }
 
-function createOccurrenceFinder(html: string, existing: LinkPosition[]) {
+function mentionContext(text: string, start: number, end: number) {
+	return {
+		prefix: text
+			.slice(Math.max(0, start - MAX_ARTICLE_MENTION_CONTEXT), start)
+			.replace(/^[\uDC00-\uDFFF]/u, ""),
+		suffix: text
+			.slice(end, end + MAX_ARTICLE_MENTION_CONTEXT)
+			.replace(/[\uD800-\uDBFF]$/u, ""),
+	};
+}
+
+function createOccurrenceFinder(html: string, includeLinked: boolean) {
 	const { nodes } = articleTextNodes(
 		parseFragment(html, { sourceCodeLocationInfo: true }),
 	);
-	return (quote: string): Anchor[] => {
+	function find(quote: string): Occurrence[] {
 		if (!quote.trim() || quote.length > MAX_ARTICLE_MENTION_QUOTE) return [];
-		const occurrences: Anchor[] = [];
+		const occurrences: Occurrence[] = [];
 		for (const { node, block, blockOffset, linked } of nodes) {
 			const { sourceCodeLocation: location, value: text } = node;
 			if (!location || !text.includes(quote)) continue;
-			if (
-				linked &&
-				!existing.some(
-					(anchor) =>
-						anchor.spanStart === location.startOffset &&
-						anchor.spanEnd === location.endOffset,
-				)
-			)
-				continue;
+			if (linked && !includeLinked) continue;
 			const raw = html.slice(location.startOffset, location.endOffset);
 			const boundary = textBoundaries(raw, text);
 			if (!boundary) continue;
@@ -209,36 +214,52 @@ function createOccurrenceFinder(html: string, existing: LinkPosition[]) {
 					wholeWords(block.text, contextStart, contextEnd)
 				) {
 					const surface = raw.slice(rawStart, rawEnd);
-					if (
-						!surface.includes("<") &&
-						(!linked || (rawStart === 0 && rawEnd === raw.length))
-					) {
+					if (!surface.includes("<")) {
 						occurrences.push({
-							spanStart: location.startOffset + rawStart,
-							spanEnd: location.startOffset + rawEnd,
-							quote,
-							prefix: block.text
-								.slice(
-									Math.max(0, contextStart - MAX_ARTICLE_MENTION_CONTEXT),
-									contextStart,
-								)
-								.replace(/^[\uDC00-\uDFFF]/u, ""),
-							suffix: block.text
-								.slice(contextEnd, contextEnd + MAX_ARTICLE_MENTION_CONTEXT)
-								.replace(/[\uD800-\uDBFF]$/u, ""),
+							linked,
+							anchor: {
+								spanStart: location.startOffset + rawStart,
+								spanEnd: location.startOffset + rawEnd,
+								quote,
+								...mentionContext(block.text, contextStart, contextEnd),
+							},
 						});
 					}
 				}
 				start = text.indexOf(quote, start + 1);
 			}
 		}
-		return occurrences.sort((a, b) => a.spanStart - b.spanStart);
-	};
+		return occurrences.sort((a, b) => a.anchor.spanStart - b.anchor.spanStart);
+	}
+
+	function isUniqueVisibleContext({ quote, prefix, suffix }: Anchor): boolean {
+		// A formatted phrase can span several text nodes. Even when it cannot
+		// be wrapped in a link, it still counts as a possible stale match.
+		let found = false;
+		for (const { text } of new Set(nodes.map(({ block }) => block))) {
+			for (
+				let start = text.indexOf(quote);
+				start !== -1;
+				start = text.indexOf(quote, start + 1)
+			) {
+				const end = start + quote.length;
+				if (!wholeWords(text, start, end)) continue;
+				const context = mentionContext(text, start, end);
+				if (context.prefix !== prefix || context.suffix !== suffix) continue;
+				if (found) return false;
+				found = true;
+			}
+		}
+		return found;
+	}
+
+	return { find, isUniqueVisibleContext };
 }
 
 /** Parse once when looking for several phrases in the same article. */
 export function articleMentionOccurrenceFinder(html: string) {
-	return createOccurrenceFinder(html, []);
+	const { find } = createOccurrenceFinder(html, false);
+	return (quote: string) => find(quote).map(({ anchor }) => anchor);
 }
 
 export function findArticleMentionOccurrences(
@@ -449,8 +470,24 @@ function resolveLinks(
 	after: ArticleMentions,
 	options: { refresh?: boolean; previous?: ArticleMentions },
 ) {
-	const find = createOccurrenceFinder(source.html, source.existing);
-	const cache = new Map<string, Anchor[]>();
+	// Existing hyperlinks are unavailable for insertion but still participate
+	// in context matches so they cannot redirect a proposal to a duplicate.
+	const { find, isUniqueVisibleContext } = createOccurrenceFinder(
+		source.html,
+		true,
+	);
+	const cache = new Map<string, Occurrence[]>();
+	function choose({ anchor, linked }: Occurrence, entryId: string) {
+		const proposed = { entryId, ...anchor };
+		if (
+			linked &&
+			!source.existing.some((existing) => sameLink(existing, proposed))
+		)
+			throw new Error(
+				`הביטוי "${anchor.quote}" חופף לקישור ידני קיים. בחר מופע אחר או הסר את ההצעה לקישור זה.`,
+			);
+		return proposed;
+	}
 	return after.links
 		.map((link) => {
 			let locations = cache.get(link.quote);
@@ -458,24 +495,26 @@ function resolveLinks(
 				locations = find(link.quote);
 				cache.set(link.quote, locations);
 			}
-			if (source.contentHash === after.contentHash) {
-				const exact = locations.find((candidate) =>
-					sameAnchor(candidate, link),
-				);
-				if (exact) return { entryId: link.entryId, ...exact };
-			}
 			const wasReviewed = options.previous?.links.some(
 				(previous) =>
 					previous.entryId === link.entryId && sameAnchor(previous, link),
 			);
+			const selectionHash =
+				link.selectedContentHash ??
+				(wasReviewed ? options.previous?.contentHash : after.contentHash);
+			if (source.contentHash === selectionHash) {
+				const exact = locations.find((candidate) =>
+					sameAnchor(candidate.anchor, link),
+				);
+				if (exact) return choose(exact, link.entryId);
+			}
 			if (options.refresh || wasReviewed) {
 				const matches = locations.filter(
-					(candidate) =>
-						candidate.prefix === link.prefix &&
-						candidate.suffix === link.suffix,
+					({ anchor }) =>
+						anchor.prefix === link.prefix && anchor.suffix === link.suffix,
 				);
-				if (matches.length === 1)
-					return { entryId: link.entryId, ...matches[0] };
+				if (matches.length === 1 && isUniqueVisibleContext(link))
+					return choose(matches[0], link.entryId);
 			}
 			throw new Error(
 				`לא ניתן לזהות בוודאות את המופע של "${link.quote}" במאמר הנוכחי. בחר את המופע מחדש או הסר את הקישור.`,

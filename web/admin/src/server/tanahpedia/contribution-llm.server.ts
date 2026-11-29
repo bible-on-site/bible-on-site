@@ -520,11 +520,14 @@ export function contributionOutputSchema(
 					];
 				})
 			: variants);
-	const canCiteArticleAnchors = scopedVariants.some(
-		(candidate) =>
-			(candidate.properties as { kind?: { const?: string } } | undefined)?.kind
-				?.const === "article_mentions",
-	);
+	const availableVariants =
+		evidenceCount > 0
+			? scopedVariants
+			: scopedVariants.filter(
+					(candidate) =>
+						(candidate.properties as { kind?: { const?: string } } | undefined)
+							?.kind?.const === "article_mentions",
+				);
 	return {
 		type: "object",
 		additionalProperties: false,
@@ -540,22 +543,34 @@ export function contributionOutputSchema(
 					properties: {
 						title: { type: "string", minLength: 1, maxLength: 255 },
 						description: { type: "string", minLength: 1, maxLength: 20000 },
-						evidenceIndexes: {
-							type: "array",
-							minItems: evidenceCount === 0 && canCiteArticleAnchors ? 0 : 1,
-							uniqueItems: true,
-							items: {
-								type: "integer",
-								minimum: 0,
-								maximum: evidenceCount - 1,
-							},
-						},
+						// Protocol 1 hashes its serialized schema. Keep the original
+						// property order for jobs using attached evidence.
+						evidenceIndexes:
+							evidenceCount > 0
+								? {
+										type: "array",
+										minItems: 1,
+										uniqueItems: true,
+										items: {
+											type: "integer",
+											minimum: 0,
+											maximum: evidenceCount - 1,
+										},
+									}
+								: {
+										type: "array",
+										minItems: 0,
+										maxItems: 0,
+										uniqueItems: true,
+									},
 						changes: {
 							type: "array",
 							minItems: 1,
-							maxItems: placeVariants ? 1 : 40,
+							maxItems: placeVariants || evidenceCount === 0 ? 1 : 40,
 							items: {
-								oneOf: scopedVariants.length ? scopedVariants : [{ not: {} }],
+								oneOf: availableVariants.length
+									? availableVariants
+									: [{ not: {} }],
 							},
 						},
 					},

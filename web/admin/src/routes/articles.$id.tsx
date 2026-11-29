@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Link,
+	useBlocker,
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
@@ -65,6 +66,7 @@ export const Route = createFileRoute("/articles/$id")({
 		};
 	},
 	component: ArticleEditPage,
+	remountDeps: ({ params }) => params.id,
 });
 
 function ArticleEditPage() {
@@ -107,14 +109,16 @@ function ArticleEditPage() {
 	/* The editor debounces onChange, so formData.content can lag the editor by
 	   up to autoSaveDelay; contentRef always holds the newest content. */
 	const contentRef = useRef("");
-	const contentFingerprintRef = useRef<string | undefined>(undefined);
+	const editFingerprintRef = useRef<string | undefined>(undefined);
 	const loadedArticleIdRef = useRef<number | null>(null);
-	const latestRef = useRef({ formData, hasChanges });
+	const latestRef = useRef(formData);
+	const leavingRef = useRef(false);
+	const discardDraftRef = useRef(false);
 	const mountedRef = useRef(true);
 	/* Saves serialize through this promise so a second write never overtakes
 	   an in-flight one (an older save landing last would overwrite newer
 	   edits, and a second create would duplicate a new article). */
-	const inFlightSaveRef = useRef<Promise<unknown> | null>(null);
+	const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
 	/* Once an article exists, later saves update it — even ones queued while
 	   the create was still in flight. */
 	const savedIdRef = useRef<number | null>(null);
@@ -126,7 +130,7 @@ function ArticleEditPage() {
 	const savedVersionRef = useRef(0);
 
 	useEffect(() => {
-		latestRef.current = { formData, hasChanges };
+		latestRef.current = formData;
 	});
 	/* StrictMode replays mount/unmount in dev; the setup must restore
 	   mountedRef or the deferred unmount save and the isNew navigation are
@@ -182,14 +186,18 @@ function ArticleEditPage() {
 		(author) => author.id === formData.author_id,
 	);
 
-	// Load each editing snapshot once. Refetches can arrive while a delayed
-	// edit is still inside the editor, before the form has marked itself dirty.
+	// A clean form can pick up metadata updates. A different saved body stays
+	// guarded until the editor is reopened, including source-mode drafts.
 	useEffect(() => {
-		if (article && loadedArticleIdRef.current !== article.id &&
-			editVersionRef.current === savedVersionRef.current) {
+		if (!article) return;
+		if (loadedArticleIdRef.current === article.id) {
+			if (contentRef.current !== (article.content ?? "")) return;
+			editorRef.current?.flush();
+		}
+		if (editVersionRef.current === savedVersionRef.current) {
 			loadedArticleIdRef.current = article.id;
 			contentRef.current = article.content ?? "";
-			contentFingerprintRef.current = article.contentFingerprint;
+			editFingerprintRef.current = article.editFingerprint;
 			setFormData({
 				perek_id: article.perek_id,
 				author_id: article.author_id,
@@ -215,7 +223,7 @@ function ArticleEditPage() {
 					data.coverageVerified === true,
 				),
 			};
-			const targetId = savedIdRef.current ?? articleId;
+			const targetId = articleId ?? savedIdRef.current;
 			if (targetId === null) {
 				return createArticle({ data: payload });
 			}
@@ -223,14 +231,17 @@ function ArticleEditPage() {
 				data: {
 					id: targetId,
 					...payload,
-					expectedContentFingerprint: contentFingerprintRef.current,
+					expectedEditFingerprint: editFingerprintRef.current,
 				},
 			});
 		},
 		onSuccess: async (savedArticle: Article) => {
 			savedIdRef.current = savedArticle.id;
-			contentFingerprintRef.current = savedArticle.contentFingerprint;
-			queryClient.invalidateQueries({ queryKey: ["article", savedArticle.id] });
+			editFingerprintRef.current = savedArticle.editFingerprint;
+			const savedQueryKey = ["article", savedArticle.id];
+			await queryClient.cancelQueries({ queryKey: savedQueryKey });
+			queryClient.setQueryData(savedQueryKey, savedArticle);
+			void queryClient.invalidateQueries({ queryKey: savedQueryKey });
 			queryClient.invalidateQueries({
 				queryKey: ["articles", "perek", savedArticle.perek_id],
 			});
@@ -238,12 +249,13 @@ function ArticleEditPage() {
 
 			/* A save fired while unmounting (leaving the page inside the
 			   debounce window) must not hijack the user's navigation. */
-			if (isNew && mountedRef.current) {
+			if (isNew && mountedRef.current && !leavingRef.current) {
 				navigate({
 					to: "/articles/$id",
 					params: { id: String(savedArticle.id) },
 					search: {},
 					replace: true,
+					ignoreBlocker: true,
 				});
 			}
 		},
@@ -255,9 +267,11 @@ function ArticleEditPage() {
 			return deleteArticle({ data: articleId });
 		},
 		onSuccess: async () => {
+			discardDraftRef.current = true;
 			navigate({
 				to: "/articles/perek/$perekId",
 				params: { perekId: String(article?.perek_id ?? 1) },
+				ignoreBlocker: true,
 			});
 		},
 	});
@@ -297,12 +311,38 @@ function ArticleEditPage() {
 				() => false,
 			),
 		);
+		return inFlightSaveRef.current;
 	};
 	const saveLatestRef = useRef(saveLatest);
 	saveLatestRef.current = saveLatest;
 
 	const contentConflict =
 		saveMutation.error?.message === ARTICLE_CONTENT_CONFLICT;
+
+	function pendingDraft(): ArticleFormData | null {
+		editorRef.current?.flush();
+		if (editVersionRef.current === savedVersionRef.current) return null;
+		return { ...latestRef.current, content: contentRef.current };
+	}
+
+	useBlocker({
+		shouldBlockFn: async () => {
+			const draft = pendingDraft();
+			if (!draft) return false;
+			if (saveMutation.isError || !draft.name.trim()) {
+				discardDraftRef.current = window.confirm("יש שינויים שלא נשמרו. לצאת מהעריכה?");
+				return !discardDraftRef.current;
+			}
+			leavingRef.current = true;
+			try {
+				const saved = await saveLatestRef.current(draft);
+				return !saved || pendingDraft() !== null;
+			} finally {
+				leavingRef.current = false;
+			}
+		},
+		enableBeforeUnload: () => pendingDraft() !== null,
+	});
 
 	// Auto-save effect
 	useEffect(() => {
@@ -334,8 +374,9 @@ function ArticleEditPage() {
 	useEffect(() => {
 		return () => {
 			setTimeout(() => {
-				if (mountedRef.current) return;
-				const { formData: fd, hasChanges: dirty } = latestRef.current;
+				if (mountedRef.current || discardDraftRef.current) return;
+				const fd = latestRef.current;
+				const dirty = editVersionRef.current !== savedVersionRef.current;
 				if (
 					(dirty || contentRef.current !== fd.content) &&
 					fd.name.trim()

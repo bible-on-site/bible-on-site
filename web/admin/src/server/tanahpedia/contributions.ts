@@ -6,6 +6,7 @@ import {
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
 import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-links";
+import { MAX_ARTICLE_MENTION_QUOTE } from "~/lib/tanahpedia/contribution-article-mentions";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	type Contribution,
@@ -232,30 +233,52 @@ export const getContributionCatalogue = createServerFn({
 	await contributionIdentity();
 	return withContributions(contributionCatalogue);
 });
+const ARTICLE_MENTION_PAGE_SIZE = 100;
+
 export const getContributionArticleMentionOccurrences = createServerFn({
 	method: "GET",
 })
 	.validator((value: unknown) => {
 		const input = record(value, "article reference search");
 		const articleId = contributionArticleId(input.articleId);
-		const quote = input.quote;
-		if (typeof quote !== "string" || quote.length > 255)
-			throw new Error("Enter up to 255 characters from the article");
-		return { articleId, quote };
+		const { quote, page = 0, contentHash } = input;
+		if (typeof quote !== "string" || quote.length > MAX_ARTICLE_MENTION_QUOTE)
+			throw new Error(
+				`Enter up to ${MAX_ARTICLE_MENTION_QUOTE} characters from the article`,
+			);
+		if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 0)
+			throw new Error("Invalid article occurrence page");
+		if (
+			contentHash !== undefined &&
+			(typeof contentHash !== "string" || !/^[0-9a-f]{64}$/.test(contentHash))
+		)
+			throw new Error("Invalid article occurrence search revision");
+		return { articleId, quote, page, contentHash };
 	})
 	.handler(async ({ data }) => {
 		await contributionIdentity();
 		return withContributions(async (conn) => {
 			const { articleId, title, perekId, contentHash, html } =
 				await readArticleMentionSource(conn, data.articleId);
+			const occurrences = data.quote.trim()
+				? findArticleMentionOccurrences(html, data.quote)
+				: [];
+			const pageSize = ARTICLE_MENTION_PAGE_SIZE;
+			const total = occurrences.length;
+			const lastPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+			// A continuation describes positions in one revision of the article.
+			const page =
+				data.contentHash === contentHash ? Math.min(data.page, lastPage) : 0;
+			const start = page * pageSize;
 			return {
 				articleId,
 				title,
 				perekId,
 				contentHash,
-				occurrences: data.quote.trim()
-					? findArticleMentionOccurrences(html, data.quote).slice(0, 100)
-					: [],
+				page,
+				pageSize,
+				total,
+				occurrences: occurrences.slice(start, start + pageSize),
 			};
 		});
 	});

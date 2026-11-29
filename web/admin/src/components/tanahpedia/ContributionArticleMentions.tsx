@@ -11,6 +11,7 @@ import {
 	type ArticleMentionAnchor,
 	type ArticleMentionBase,
 	type ArticleMentionChange,
+	type ArticleMentionChangeInput,
 	articleMentionPositionKey,
 	MAX_ARTICLE_MENTION_QUOTE,
 } from "~/lib/tanahpedia/contribution-article-mentions";
@@ -22,18 +23,25 @@ import type {
 	SearchContributionArticles,
 } from "./ContributionArticleLinks";
 import type { RenderContributionDismissal } from "./ContributionDiff";
+import { ContributionOccurrencePage } from "./ContributionOccurrencePage";
 
 interface ArticleMentionOccurrences {
 	articleId: string;
 	title: string;
 	perekId: number;
 	contentHash: string;
+	page: number;
+	pageSize: number;
+	total: number;
 	occurrences: ArticleMentionAnchor[];
 }
+
+type ArticleMentionContinuation = { page: number; contentHash: string };
 
 export type FindArticleMentionOccurrences = (
 	articleId: string,
 	quote: string,
+	continuation?: ArticleMentionContinuation,
 ) => Promise<ArticleMentionOccurrences>;
 
 function PublicLink({ href, children }: { href: string; children: string }) {
@@ -81,10 +89,13 @@ export function ContributionArticleMentionFields({
 	searchEntries,
 }: {
 	articleId: string;
-	draft: ArticleMentionChange;
+	draft: ArticleMentionChangeInput["after"];
 	labels?: Record<string, string>;
 	conflict?: string;
-	onChange: (value: ArticleMentionChange, articleId: string) => void;
+	onChange: (
+		value: ArticleMentionChangeInput["after"],
+		articleId: string,
+	) => void;
 	findOccurrences?: FindArticleMentionOccurrences;
 	searchArticles?: SearchContributionArticles;
 	searchEntries: EntrySearch;
@@ -96,7 +107,8 @@ export function ContributionArticleMentionFields({
 		ContributionArticleTarget[] | null
 	>(null);
 	const [result, setResult] = useState<
-		(ArticleMentionOccurrences & { phrase: string }) | null
+		| (ArticleMentionOccurrences & { phrase: string; sourceChanged: boolean })
+		| null
 	>(null);
 	const [quote, setQuote] = useState("");
 	const [entry, setEntry] = useState<EntryLinkOption | null>(null);
@@ -108,7 +120,7 @@ export function ContributionArticleMentionFields({
 	const current = result?.articleId === articleId ? result : null;
 	const title = current?.title ?? labels?.articleTitle;
 	const matching =
-		!busy && current?.phrase === quote.trim() && quote.trim() ? current : null;
+		quote.trim() && current?.phrase === quote.trim() ? current : null;
 
 	async function search() {
 		const query = articleQuery.trim();
@@ -127,21 +139,36 @@ export function ContributionArticleMentionFields({
 		}
 	}
 
-	async function find(phrase: string, target = articleId) {
+	function clearMatches() {
+		setResult((previous) => previous && { ...previous, phrase: "" });
+		setSelected(null);
+	}
+
+	async function find(
+		phrase: string,
+		target = articleId,
+		continuation?: ArticleMentionContinuation,
+	) {
 		if (!findOccurrences) return;
 		const sequence = ++request.current;
-		setSelected(null);
-		setResult(
-			(previous) => previous && { ...previous, phrase: "", occurrences: [] },
-		);
+		if (continuation) setSelected(null);
+		else clearMatches();
 		setError("");
 		setBusy(true);
 		try {
 			const response = await findOccurrences(
 				contributionArticleId(target),
 				phrase,
+				continuation,
 			);
-			if (sequence === request.current) setResult({ ...response, phrase });
+			if (sequence === request.current)
+				setResult({
+					...response,
+					phrase,
+					sourceChanged:
+						continuation !== undefined &&
+						continuation.contentHash !== response.contentHash,
+				});
 		} catch (failure) {
 			if (sequence === request.current)
 				setError(
@@ -179,13 +206,17 @@ export function ContributionArticleMentionFields({
 		setEditing(null);
 		setQuote("");
 		setEntry(null);
-		setSelected(null);
+		clearMatches();
 		setError("");
 	}
 
 	function stage() {
-		if (!matching || !selected || !entry) return;
-		const next = { ...selected, entryId: entry.id };
+		if (busy || !matching || !selected || !entry) return;
+		const next = {
+			...selected,
+			entryId: entry.id,
+			selectedContentHash: matching.contentHash,
+		};
 		const links = [...draft.links];
 		if (
 			links.some(
@@ -369,7 +400,7 @@ export function ContributionArticleMentionFields({
 								}}
 								onChange={(event) => {
 									setQuote(event.target.value);
-									setSelected(null);
+									clearMatches();
 								}}
 							/>
 						</label>
@@ -392,14 +423,30 @@ export function ContributionArticleMentionFields({
 							</button>
 						)}
 					</div>
+					{matching?.sourceChanged && (
+						<p role="status">
+							גוף המאמר השתנה. החיפוש חזר לעמוד הראשון בגרסה העדכנית.
+						</p>
+					)}
 					{matching?.occurrences.length === 0 && (
 						<p role="status">
 							לא נמצא מופע זמין לקישור בגוף המאמר. אפשר לחפש ביטוי אחר.
 						</p>
 					)}
 					{matching && matching.occurrences.length > 0 && (
-						<fieldset className="contribution-source-fields">
+						<fieldset className="contribution-source-fields" disabled={busy}>
 							<legend>בחירת מופע לפי ההקשר</legend>
+							<ContributionOccurrencePage
+								count={matching.total}
+								page={matching.page}
+								pageSize={matching.pageSize}
+								selectPage={(page) =>
+									void find(matching.phrase, articleId, {
+										page,
+										contentHash: matching.contentHash,
+									})
+								}
+							/>
 							{matching.occurrences.map((anchor, index) => (
 								<label
 									key={articleMentionPositionKey(anchor)}
@@ -408,7 +455,7 @@ export function ContributionArticleMentionFields({
 									<input
 										type="radio"
 										name={`${id}-article-occurrence`}
-										aria-label={`מופע ${index + 1} של ${anchor.quote}`}
+										aria-label={`מופע ${matching.page * matching.pageSize + index + 1} של ${anchor.quote}`}
 										checked={selected === anchor}
 										onChange={() => setSelected(anchor)}
 									/>
@@ -432,7 +479,7 @@ export function ContributionArticleMentionFields({
 							<button
 								type="button"
 								className="contribution-button"
-								disabled={!entry}
+								disabled={busy || !entry}
 								onClick={stage}
 							>
 								{editing === null ? "הוספת קישור להצעה" : "עדכון המופע בהצעה"}

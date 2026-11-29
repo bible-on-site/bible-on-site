@@ -1486,9 +1486,13 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })
 									}
-									findArticleMentionOccurrences={(articleId, quote) =>
+									findArticleMentionOccurrences={(
+										articleId,
+										quote,
+										continuation,
+									) =>
 										getContributionArticleMentionOccurrences({
-											data: { articleId, quote },
+											data: { articleId, quote, ...continuation },
 										})
 									}
 									searchArticles={(query) =>

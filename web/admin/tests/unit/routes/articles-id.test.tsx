@@ -13,6 +13,7 @@ import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 
 const server = vi.hoisted(() => ({
 	navigate: vi.fn(),
+	blocker: null as null | { shouldBlockFn: () => Promise<boolean>; enableBeforeUnload: () => boolean },
 	getArticle: vi.fn(),
 	createArticle: vi.fn(),
 	updateArticle: vi.fn(),
@@ -100,6 +101,9 @@ vi.mock("@tanstack/react-router", () => ({
 	}),
 	useSearch: () => ({ perekId: undefined }),
 	useNavigate: () => server.navigate,
+	useBlocker: (options: typeof server.blocker) => {
+		server.blocker = options;
+	},
 	Link: (props: {
 		children?: React.ReactNode;
 		to?: string;
@@ -152,6 +156,7 @@ describe("ArticleEditPage", () => {
 		server.pendingContent = null;
 		server.flushCalls = 0;
 		server.editorOnChange = null;
+		server.blocker = null;
 		server.coverageOnChange = null;
 		for (const mock of Object.values(server)) {
 			if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
@@ -366,7 +371,7 @@ describe("ArticleEditPage", () => {
 		const fingerprint = "ab".repeat(32);
 		server.getArticle.mockResolvedValue({
 			...article,
-			contentFingerprint: fingerprint,
+			editFingerprint: fingerprint,
 		});
 		server.updateArticle.mockRejectedValue(new Error(ARTICLE_CONTENT_CONFLICT));
 		const { client } = renderPage();
@@ -377,12 +382,16 @@ describe("ArticleEditPage", () => {
 			client.setQueryData(["article", article.id], {
 				...article,
 				content: '<p><a href="/pedia/example">תוכן</a></p>',
-				contentFingerprint: "cd".repeat(32),
+				editFingerprint: "cd".repeat(32),
 			});
 		});
 		expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", article.content);
-		act(() => server.editorOnChange?.("<p>טיוטה שלא נשמרה</p>"));
-		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
+		server.pendingContent = "<p>טיוטה שלא נשמרה</p>";
+		await act(async () => {
+			expect(await server.blocker?.shouldBlockFn()).toBe(true);
+		});
+		server.pendingContent = null;
+		expect(server.blocker?.enableBeforeUnload()).toBe(true);
 
 		await waitFor(() =>
 			expect(server.links).toContainEqual(
@@ -392,13 +401,25 @@ describe("ArticleEditPage", () => {
 		expect(server.updateArticle).toHaveBeenCalledWith({
 			data: expect.objectContaining({
 				content: "<p>טיוטה שלא נשמרה</p>",
-				expectedContentFingerprint: fingerprint,
+				expectedEditFingerprint: fingerprint,
 			}),
 		});
 		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
 			"data-value",
 			"<p>טיוטה שלא נשמרה</p>",
 		);
+	});
+
+	it("refreshes clean metadata when the article body is unchanged", async () => {
+		const { client } = renderPage();
+		await screen.findByDisplayValue(article.name);
+		act(() => client.setQueryData(["article", article.id], {
+			...article,
+			name: "כותרת מעודכנת",
+			editFingerprint: "cd".repeat(32),
+		}));
+		expect(await screen.findByDisplayValue("כותרת מעודכנת")).toBeInTheDocument();
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", article.content);
 	});
 
 	it("saves a non-content edit on unmount", async () => {

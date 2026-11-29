@@ -1,7 +1,10 @@
 import { useId, useState } from "react";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
-import type { ArticleMentionChange } from "~/lib/tanahpedia/contribution-article-mentions";
+import type {
+	ArticleMentionChange,
+	ArticleMentionChangeInput,
+} from "~/lib/tanahpedia/contribution-article-mentions";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
@@ -164,7 +167,7 @@ type DraftChange = {
 	deleting: boolean;
 	fields: Record<string, string>;
 	placeProfile?: PlaceProfileDraft;
-	articleMentions?: ArticleMentionChange;
+	articleMentions?: ArticleMentionChangeInput["after"];
 	articleMentionLabels?: Record<string, string>;
 };
 const NUMBERS = new Set([

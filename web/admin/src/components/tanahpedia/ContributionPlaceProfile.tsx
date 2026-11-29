@@ -9,6 +9,7 @@ import {
 import type { Evidence, ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { toHebrewLetters } from "~/utils/hebrew";
 import type { RenderContributionDismissal } from "./ContributionDiff";
+import { ContributionOccurrencePage } from "./ContributionOccurrencePage";
 import {
 	ContributionScriptureLink,
 	ContributionSourceText,
@@ -144,42 +145,6 @@ function occurrenceCitation(
 	return (
 		labels[placeOccurrenceKey(occurrence)] ??
 		`פרק ${occurrence.perekId} פסוק ${verse}`
-	);
-}
-
-function OccurrencePage({
-	count,
-	page,
-	selectPage,
-}: {
-	count: number;
-	page: number;
-	selectPage: (page: number) => void;
-}) {
-	const pages = Math.ceil(count / PAGE_SIZE);
-	if (pages <= 1) return null;
-	return (
-		<nav aria-label="עמודי מופעים" className="contribution-form-actions">
-			<button
-				type="button"
-				className="contribution-button"
-				disabled={page === 0}
-				onClick={() => selectPage(page - 1)}
-			>
-				הקודם
-			</button>
-			<span aria-live="polite">
-				{page + 1} מתוך {pages}
-			</span>
-			<button
-				type="button"
-				className="contribution-button"
-				disabled={page === pages - 1}
-				onClick={() => selectPage(page + 1)}
-			>
-				הבא
-			</button>
-		</nav>
 	);
 }
 
@@ -347,7 +312,8 @@ export function ContributionPlaceProfileFields({
 							</details>
 						);
 					})}
-				<OccurrencePage
+				<ContributionOccurrencePage
+					pageSize={PAGE_SIZE}
 					count={value.occurrences.length}
 					page={currentPage}
 					selectPage={setPage}
@@ -614,7 +580,8 @@ export function ContributionPlaceProfileDiff({
 						</table>
 					</div>
 				)}
-				<OccurrencePage
+				<ContributionOccurrencePage
+					pageSize={PAGE_SIZE}
 					count={added.length}
 					page={currentPage}
 					selectPage={setPage}

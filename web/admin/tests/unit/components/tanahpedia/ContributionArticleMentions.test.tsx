@@ -109,16 +109,22 @@ function setup(
 		options.find ??
 		vi
 			.fn<FindArticleMentionOccurrences>()
-			.mockImplementation(async (_id, quote) => ({
-				...target,
-				contentHash: nextHash,
-				occurrences:
+			.mockImplementation(async (_id, quote) => {
+				const occurrences =
 					quote === "משה"
 						? [mention, repeated]
 						: quote === "אהרן"
 							? [another]
-							: [],
-			}));
+							: [];
+				return {
+					...target,
+					contentHash: nextHash,
+					page: 0,
+					pageSize: 100,
+					total: occurrences.length,
+					occurrences,
+				};
+			});
 	const searchEntries = vi.fn().mockResolvedValue([
 		{ id: MOSES, title: "משה רבנו", uniqueName: "משה" },
 		{ id: AARON, title: "אהרן הכהן", uniqueName: "אהרן" },
@@ -248,7 +254,7 @@ describe("article reference composer", () => {
 		expect(
 			await screen.findByRole("link", { name: labels.articleTitle }),
 		).toHaveAttribute("href", "/articles/42");
-		expect(find).toHaveBeenCalledWith("42", "");
+		expect(find).toHaveBeenCalledWith("42", "", undefined);
 		fireEvent.change(screen.getByLabelText("ביטוי מדויק מגוף המאמר"), {
 			target: { value: "משה" },
 		});
@@ -264,7 +270,7 @@ describe("article reference composer", () => {
 		expect(select).toHaveBeenLastCalledWith(
 			{
 				contentHash: nextHash,
-				links: [{ ...repeated, entryId: MOSES }],
+				links: [{ ...repeated, entryId: MOSES, selectedContentHash: nextHash }],
 			},
 			"42",
 		);
@@ -307,7 +313,10 @@ describe("article reference composer", () => {
 		expect(select).toHaveBeenLastCalledWith(
 			{
 				contentHash: nextHash,
-				links: [{ ...repeated, entryId: MOSES }, linkedAaron],
+				links: [
+					{ ...repeated, entryId: MOSES, selectedContentHash: nextHash },
+					linkedAaron,
+				],
 			},
 			"42",
 		);
@@ -323,7 +332,94 @@ describe("article reference composer", () => {
 			screen.getByRole("button", { name: "הסרת אהרן (קישור 2)" }),
 		);
 		expect(select).toHaveBeenLastCalledWith(
-			{ contentHash: nextHash, links: [{ ...repeated, entryId: MOSES }] },
+			{
+				contentHash: nextHash,
+				links: [{ ...repeated, entryId: MOSES, selectedContentHash: nextHash }],
+			},
+			"42",
+		);
+	});
+
+	it("browses later matches, clears selected anchors and restarts when the article changes", async () => {
+		const firstPage = {
+			...target,
+			contentHash: hash,
+			page: 0,
+			pageSize: 1,
+			total: 3,
+			occurrences: [mention],
+		};
+		const secondPage = { ...firstPage, page: 1, occurrences: [repeated] };
+		const changedPage = {
+			...firstPage,
+			contentHash: nextHash,
+			total: 1,
+			occurrences: [repeated],
+		};
+		const find = vi
+			.fn<FindArticleMentionOccurrences>()
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce(secondPage)
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce(secondPage)
+			.mockResolvedValueOnce(changedPage)
+			.mockResolvedValueOnce(changedPage);
+		const { select } = setup({ articleId: "42", find });
+		const searchField = screen.getByLabelText("ביטוי מדויק מגוף המאמר");
+		fireEvent.change(searchField, { target: { value: "משה" } });
+		fireEvent.click(screen.getByRole("button", { name: "חיפוש מופעים" }));
+		const pager = within(
+			await screen.findByRole("navigation", { name: "עמודי מופעים" }),
+		);
+		const back = pager.getByRole("button", { name: "הקודם" });
+		const next = pager.getByRole("button", { name: "הבא" });
+		expect(back).toBeDisabled();
+		expect(pager.getByText("1 מתוך 3")).toBeVisible();
+		fireEvent.click(screen.getByRole("radio", { name: "מופע 1 של משה" }));
+		fireEvent.click(next);
+		const second = await screen.findByRole("radio", { name: "מופע 2 של משה" });
+		expect(second).not.toBeChecked();
+		expect(screen.queryByLabelText("חפש ערך בתנכפדיה")).not.toBeInTheDocument();
+		expect(pager.getByText("2 מתוך 3")).toBeVisible();
+		expect(find).toHaveBeenLastCalledWith("42", "משה", {
+			page: 1,
+			contentHash: hash,
+		});
+		fireEvent.click(back);
+		expect(
+			await screen.findByRole("radio", { name: "מופע 1 של משה" }),
+		).toBeVisible();
+		expect(find).toHaveBeenLastCalledWith("42", "משה", {
+			page: 0,
+			contentHash: hash,
+		});
+		fireEvent.click(next);
+		await screen.findByRole("radio", { name: "מופע 2 של משה" });
+		fireEvent.click(next);
+		expect(await screen.findByText(/גוף המאמר השתנה/)).toBeVisible();
+		expect(
+			screen.getByRole("radio", { name: "מופע 1 של משה" }),
+		).not.toBeChecked();
+		expect(find).toHaveBeenLastCalledWith("42", "משה", {
+			page: 2,
+			contentHash: hash,
+		});
+
+		fireEvent.change(searchField, { target: { value: "מש" } });
+		fireEvent.change(searchField, { target: { value: "משה" } });
+		expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "חיפוש מופעים" }));
+		fireEvent.click(
+			await screen.findByRole("radio", { name: "מופע 1 של משה" }),
+		);
+		fireEvent.click(await screen.findByRole("button", { name: /משה רבנו/ }));
+		fireEvent.click(screen.getByRole("button", { name: "הוספת קישור להצעה" }));
+		expect(find).toHaveBeenLastCalledWith("42", "משה", undefined);
+		expect(select).toHaveBeenLastCalledWith(
+			{
+				contentHash: nextHash,
+				links: [{ ...repeated, entryId: MOSES, selectedContentHash: nextHash }],
+			},
 			"42",
 		);
 	});
@@ -334,6 +430,9 @@ describe("article reference composer", () => {
 			.mockResolvedValueOnce({
 				...target,
 				contentHash: nextHash,
+				page: 0,
+				pageSize: 100,
+				total: 0,
 				occurrences: [],
 			})
 			.mockRejectedValueOnce(new Error("המאמר אינו זמין"));

@@ -1330,7 +1330,7 @@ test.describe("Issues and typed pull requests", () => {
 				).toBeVisible();
 				const merged = revised.replace(
 					"בן עמרם",
-					`<a href="${href}">בן עמרם</a>`,
+					['<a href="', href, '">בן עמרם</a>'].join(""),
 				);
 				expect(await readContent()).toBe(merged);
 

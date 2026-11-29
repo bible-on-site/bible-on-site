@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CataloguePerek } from "~/lib/article-linking/catalogue";
@@ -2399,6 +2400,7 @@ describe("fresh article source context", () => {
 		item.issueId = null;
 		item.scope = { kind: "article_mentions", targetId: "27" };
 		const html = "<p>ארץ מצרים נזכרת כאן.</p>";
+		const contentHash = createHash("sha256").update(html).digest("hex");
 		const before = mocks.one.getMockImplementation();
 		mocks.one.mockImplementation(async (...args) => {
 			const [, sql] = args;
@@ -2407,7 +2409,12 @@ describe("fresh article source context", () => {
 					"name AS title, perek_id AS perekId, author_id AS authorId, content FROM tanah_article",
 				)
 			)
-				return { title: article.title, perekId: 52, authorId: 2, content: html };
+				return {
+					title: article.title,
+					perekId: 52,
+					authorId: 2,
+					content: html,
+				};
 			if (sql.includes("FROM tanahpedia_entry WHERE id=?"))
 				return { id: personId, name: "מצרים" };
 			return before?.(...args);
@@ -2430,10 +2437,11 @@ describe("fresh article source context", () => {
 		expect(context.data).toMatchObject({
 			scopeTarget: { kind: "article_mentions", id: "27" },
 		});
-		expect(context.catalogue.targets[0]).toMatchObject({
+		const [target] = context.catalogue.targets;
+		expect(target).toMatchObject({
 			kind: "article_mentions",
 			id: "27",
-			current: { contentHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
+			current: { contentHash },
 		});
 		const result = await readContributionAgentTool(
 			conn,
@@ -2445,7 +2453,7 @@ describe("fresh article source context", () => {
 		expect(result.catalogue.articleMentionGroundings).toEqual([
 			{
 				articleId: "27",
-				contentHash: context.catalogue.targets[0].current?.contentHash,
+				contentHash,
 				links: [
 					expect.objectContaining({
 						entryId: personId,

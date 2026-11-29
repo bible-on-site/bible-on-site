@@ -20,6 +20,11 @@ export interface ArticleMentionLink extends ArticleMentionAnchor {
 	entryId: string;
 }
 
+export interface ArticleMentionLinkInput extends ArticleMentionLink {
+	/** The exact article revision in which an editor explicitly picked this occurrence. */
+	selectedContentHash?: string;
+}
+
 type MentionPosition = Pick<
 	ArticleMentionLink,
 	"entryId" | "spanStart" | "spanEnd"
@@ -40,7 +45,9 @@ export interface ArticleMentionChange {
 export interface ArticleMentionChangeInput {
 	kind: "article_mentions";
 	targetId: string;
-	after: ArticleMentionChange;
+	after: Omit<ArticleMentionChange, "links"> & {
+		links: ArticleMentionLinkInput[];
+	};
 }
 
 function fields(value: unknown, allowed: readonly string[], label: string) {
@@ -113,12 +120,18 @@ export function validateArticleMentionChange(
 				MAX_ARTICLE_MENTION_LINKS +
 				" article references",
 		);
+	const allowedLinkFields = [
+		"entryId",
+		"spanStart",
+		"spanEnd",
+		"quote",
+		"prefix",
+		"suffix",
+	];
+	if (options.allowUnresolvedOverlap)
+		allowedLinkFields.push("selectedContentHash");
 	const links = after.links.map((value) => {
-		const input = fields(
-			value,
-			["entryId", "spanStart", "spanEnd", "quote", "prefix", "suffix"],
-			"Article reference",
-		);
+		const input = fields(value, allowedLinkFields, "Article reference");
 		const quote = exactText(input.quote, MAX_ARTICLE_MENTION_QUOTE, "quote");
 		if (!quote.trim())
 			throw new Error("Select a nonempty quote in the article");
@@ -127,6 +140,9 @@ export function validateArticleMentionChange(
 			quote,
 			prefix: exactText(input.prefix, MAX_ARTICLE_MENTION_CONTEXT, "prefix"),
 			suffix: exactText(input.suffix, MAX_ARTICLE_MENTION_CONTEXT, "suffix"),
+			...(input.selectedContentHash === undefined
+				? {}
+				: { selectedContentHash: contentHash(input.selectedContentHash) }),
 		};
 	});
 	return {

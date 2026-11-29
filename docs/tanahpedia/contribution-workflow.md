@@ -160,7 +160,11 @@ approvals. The released agent bundle is v17.
 
 ## Links from article prose to Tanahpedia
 
-A PR proposes links for one article. The reviewer sees the wording in context
+A PR proposes one or more links for one article. A place creation PR remains
+separate. Once that entry exists, an article PR can link to it. Multiple open
+PRs may target the same article. A merge refreshes the others against the latest
+HTML and requires fresh review for changes. A competing destination at an
+already linked occurrence requires repair. The reviewer sees the wording in context
 with links to the published article and each destination, and can dismiss
 individual references or select a different occurrence. On merge, the proposal
 wraps each selected passage in a normal link to the current Tanahpedia entry on

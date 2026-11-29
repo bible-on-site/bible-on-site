@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import type mysql from "mysql2/promise";
 import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	articleContentFingerprint,
 	enqueueArticleSearch,
@@ -38,8 +39,6 @@ import {
 	loadArticleMoedIds,
 	txReplaceArticleMoadim,
 } from "./moadim-links.server";
-
-export { _resetArticleSearchQueueCache } from "./article-content-write.server";
 
 import {
 	articleChange,
@@ -90,7 +89,7 @@ export interface Article {
 	moedIds?: number[];
 	content?: string | null;
 	/** Returned with detail/write responses for guarded editor saves. */
-	contentFingerprint?: string;
+	editFingerprint?: string;
 	author_name?: string; // Populated when joined with authors table
 }
 
@@ -232,21 +231,43 @@ type ArticleQueryOne = (
 async function queryArticleRow(
 	queryOneFn: ArticleQueryOne,
 	id: number,
+	lock = false,
 ): Promise<ArticleRow | null> {
+	const suffix = lock ? " FOR UPDATE" : "";
 	try {
 		const row = await queryOneFn(
-			`SELECT ${ARTICLE_COVERAGE_COLUMNS}, content FROM tanah_article WHERE id = ?`,
+			`SELECT ${ARTICLE_COVERAGE_COLUMNS}, content FROM tanah_article WHERE id = ?${suffix}`,
 			[id],
 		);
 		return row;
 	} catch (error) {
 		if (!isCoveringSourceSchemaMissing(error)) throw error;
 		const row = await queryOneFn(
-			`SELECT ${ARTICLE_COLUMNS}, content FROM tanah_article WHERE id = ?`,
+			`SELECT ${ARTICLE_COLUMNS}, content FROM tanah_article WHERE id = ?${suffix}`,
 			[id],
 		);
 		return row ? { ...row, coverage_verified: false } : null;
 	}
+}
+
+function withArticleEditFingerprint(article: Article) {
+	const version = [
+		article.perek_id,
+		article.author_id,
+		article.name,
+		article.abstract ?? "",
+		article.priority,
+		Boolean(article.distributable),
+		article.content ?? "",
+		Boolean(article.coverage_verified),
+		article.coveringSources ?? null,
+		article.hebrewDates ?? null,
+		article.moedIds ?? null,
+	];
+	return {
+		...article,
+		editFingerprint: articleContentFingerprint(canonicalJson(version)),
+	};
 }
 
 // Get all articles (without content for performance)
@@ -302,13 +323,12 @@ export const getArticle = createServerFn({ method: "GET" })
 			throw new Error("Article not found");
 		}
 
-		return {
+		return withArticleEditFingerprint({
 			...article,
-			contentFingerprint: articleContentFingerprint(article.content),
 			coveringSources: await loadCoveringSources(id),
 			hebrewDates: await loadHebrewDates(id),
 			moedIds: await loadArticleMoedIds(id),
-		};
+		});
 	});
 
 // Create article
@@ -404,12 +424,12 @@ export const createArticle = createServerFn({ method: "POST" })
 				},
 				hebrewDates,
 			);
-			return {
+			return withArticleEditFingerprint({
 				...newArticle,
-				contentFingerprint: articleContentFingerprint(newArticle.content),
 				coveringSources: await txLoadCoveringSources(conn, newArticle.id),
 				hebrewDates,
-			};
+				moedIds: await loadArticleMoedIds(newArticle.id, conn),
+			});
 		});
 		// Post-commit: expire the website's article caches so the new article
 		// becomes public without a redeploy (see server/website-revalidate.ts).
@@ -437,7 +457,7 @@ export const updateArticle = createServerFn({ method: "POST" })
 		(
 			data: {
 				id: number;
-				expectedContentFingerprint?: string;
+				expectedEditFingerprint?: string;
 			} & ArticleFormData,
 		) => data,
 	)
@@ -465,35 +485,34 @@ export const updateArticle = createServerFn({ method: "POST" })
 		let previousHebrewDates: HebrewDateAssignment[] = [];
 		const affectedMoadim: { id: number; slug: string }[] = [];
 		const updatedArticle = await transaction(async (conn) => {
+			const current = await queryArticleRow(
+				(sql, params) => txQueryOne<ArticleRow>(conn, sql, params),
+				data.id,
+				true,
+			);
+			const coveringSources = await txLoadCoveringSources(conn, data.id);
+			const currentHebrewDates = await txLoadHebrewDates(conn, data.id);
+			if (data.expectedEditFingerprint !== undefined) {
+				if (
+					!current ||
+					withArticleEditFingerprint({
+						...current,
+						coveringSources,
+						hebrewDates: currentHebrewDates,
+						moedIds: await loadArticleMoedIds(data.id, conn),
+					}).editFingerprint !== data.expectedEditFingerprint
+				)
+					throw new Error(ARTICLE_CONTENT_CONFLICT);
+			}
+			// Capture the old associations under the same lock as the guard.
+			previousPerekId = current?.perek_id ?? null;
+			previousAuthorId = current?.author_id ?? null;
+			previousCovering = coveringSources ?? [];
+			previousHebrewDates = currentHebrewDates ?? [];
+
 			if (coveringRows !== undefined) {
 				await assertCoveringSourcesExist(conn, coveringRows);
 			}
-			// A perek/author move changes which surfaces list the article —
-			// the old associations are unresolvable after the commit.
-			const guarded = data.expectedContentFingerprint !== undefined;
-			const prev = await txQueryOne<{
-				perek_id: number;
-				author_id: number;
-				content?: string | null;
-			}>(
-				conn,
-				guarded
-					? "SELECT perek_id, author_id, content FROM tanah_article WHERE id = ? FOR UPDATE"
-					: "SELECT perek_id, author_id FROM tanah_article WHERE id = ?",
-				[data.id],
-			);
-			if (
-				guarded &&
-				(!prev ||
-					articleContentFingerprint(prev.content) !==
-						data.expectedContentFingerprint)
-			)
-				throw new Error(ARTICLE_CONTENT_CONFLICT);
-			previousPerekId = prev?.perek_id ?? null;
-			previousAuthorId = prev?.author_id ?? null;
-			// Captured unconditionally: a coverage replace OR a verified→false
-			// flip both destroy the previously-effective coverage surfaces.
-			previousCovering = (await txLoadCoveringSources(conn, data.id)) ?? [];
 			await txExecute(
 				conn,
 				"UPDATE tanah_article SET perek_id = ?, author_id = ?, abstract = ?, name = ?, priority = ?, distributable = ?, content = ? WHERE id = ?",
@@ -520,7 +539,6 @@ export const updateArticle = createServerFn({ method: "POST" })
 				await updateCoverageVerified(conn, data.id, data.coverageVerified);
 			}
 			if (hebrewRows !== undefined) {
-				previousHebrewDates = (await txLoadHebrewDates(conn, data.id)) ?? [];
 				await assertHebrewDatesAvailable(conn, data.id, hebrewRows);
 				await replaceHebrewDates(conn, data.id, hebrewRows);
 			}
@@ -556,12 +574,12 @@ export const updateArticle = createServerFn({ method: "POST" })
 				},
 				hebrewDates,
 			);
-			return {
+			return withArticleEditFingerprint({
 				...updated,
-				contentFingerprint: articleContentFingerprint(updated.content),
 				coveringSources: await txLoadCoveringSources(conn, data.id),
 				hebrewDates,
-			};
+				moedIds: await loadArticleMoedIds(data.id, conn),
+			});
 		});
 		// Old ∪ new associations: a perek/author move or a coverage replace
 		// leaves the old surfaces stale — the change carries both sides.

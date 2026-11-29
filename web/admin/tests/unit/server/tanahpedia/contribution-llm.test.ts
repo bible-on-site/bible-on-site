@@ -125,6 +125,24 @@ function localOutput(output: unknown) {
 }
 
 describe("issue-to-PR LLM generation", () => {
+	it("preserves the serialized schema property order of legacy attached evidence", () => {
+		const catalogue = { people: [], places: [], entities: [], targets: [] };
+		const evidence = contributionOutputSchema(catalogue, 2).properties
+			.pullRequests.items.properties.evidenceIndexes;
+		expect(Object.keys(evidence)).toEqual([
+			"type",
+			"minItems",
+			"uniqueItems",
+			"items",
+		]);
+		expect(Object.keys(evidence.items ?? {})).toEqual([
+			"type",
+			"minimum",
+			"maximum",
+		]);
+		expect(evidence.items).toEqual({ type: "integer", minimum: 0, maximum: 1 });
+	});
+
 	it("does not advertise a scoped target absent from the supplied catalogue", () => {
 		const schema = contributionOutputSchema(
 			{

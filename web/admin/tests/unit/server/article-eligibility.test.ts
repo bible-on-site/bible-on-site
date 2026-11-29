@@ -27,12 +27,8 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
-import {
-	_resetArticleSearchQueueCache,
-	createArticle,
-	getArticle,
-	updateArticle,
-} from "~/server/articles";
+import { _resetArticleSearchQueueCache } from "~/server/article-content-write.server";
+import { createArticle, getArticle, updateArticle } from "~/server/articles";
 
 const article = {
 	perek_id: 1,
@@ -70,7 +66,7 @@ describe("article distribution eligibility", () => {
 			...article,
 			id: 7,
 			moedIds: [],
-			contentFingerprint: created.contentFingerprint,
+			editFingerprint: created.editFingerprint,
 		});
 		expect(mocks.queryOne.mock.calls[0][0]).toContain("distributable");
 	});

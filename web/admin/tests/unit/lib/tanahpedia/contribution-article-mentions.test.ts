@@ -61,6 +61,24 @@ describe("article reference changes", () => {
 		).toEqual(payload([overlap, first]));
 	});
 
+	it("accepts selection provenance only on authoring input", () => {
+		const selected = { ...first, selectedContentHash: contentHash };
+		expect(
+			validateArticleMentionChange(payload([selected]), {
+				allowUnresolvedOverlap: true,
+			}),
+		).toEqual(payload([selected]));
+		expect(() => validateArticleMentionChange(payload([selected]))).toThrow(
+			"unsupported fields",
+		);
+		expect(() =>
+			validateArticleMentionChange(
+				payload([{ ...selected, selectedContentHash: "stale" }]),
+				{ allowUnresolvedOverlap: true },
+			),
+		).toThrow("current article text");
+	});
+
 	it.each([
 		[undefined, contentHash],
 		[[], contentHash],
@@ -137,24 +155,35 @@ describe("article reference changes", () => {
 	});
 
 	it("dismisses only the exact selected link and its scoped before state", () => {
+		const toOtherEntry = { ...second, entryId: otherId };
+		const keptLabels = {
+			articleTitle: "מאמר",
+			[`entryTitle:${otherId}`]: "חברון",
+			[`entryUniqueName:${otherId}`]: "חברון",
+		};
 		const change: ReviewedChange = {
-			...payload([first, second]),
+			...payload([first, toOtherEntry]),
 			kind: "article_mentions",
-			after: { contentHash, links: [{ ...first }, { ...second }] },
+			after: { contentHash, links: [{ ...first }, toOtherEntry] },
 			before: {
 				contentHash,
 				perekId: 42,
 				authorId: 3,
 				existing: [position(first)],
 			},
-			labels: {},
+			labels: {
+				...keptLabels,
+				[`entryTitle:${entryId}`]: "ירושלים",
+				[`entryUniqueName:${entryId}`]: "ירושלים",
+			},
 		};
 		const dismissed = applyContributionDismissals([change], [request(first)]);
 		expect(dismissed.changes).toEqual([
 			{
 				...change,
 				before: { ...change.before, existing: [] },
-				after: { contentHash, links: [second] },
+				after: { contentHash, links: [toOtherEntry] },
+				labels: keptLabels,
 			},
 		]);
 		expect(
