@@ -288,7 +288,7 @@ public class MoedServiceTests
     }
 
     [Fact]
-    public async Task LoadWithRetry_PrefersFreshCatalogue_OverStaleCache()
+    public async Task LoadWithRetry_ServesCachedCatalogueBeforeBackgroundRefresh()
     {
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport(Response.Replace("ראש השנה", "מהמטמון"));
@@ -296,12 +296,30 @@ public class MoedServiceTests
         await seed.LoadWithRetryAsync(); // writes the stale cache
         http.Dispose();
 
-        using var http2 = new GraphQLTransport(Response);
+        using var http2 = new GraphQLTransport();
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRefresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        http2.Respond = cancellationToken =>
+        {
+            refreshStarted.TrySetResult();
+            return releaseRefresh.Task.WaitAsync(cancellationToken);
+        };
         var service = ServiceWith(http2, storage);
         await service.LoadWithRetryAsync();
 
+        service.GetMoedBySlug("rosh-hashana")!.Name.Should().Be("מהמטמון",
+            "the on-disk catalogue renders before the network responds");
+        service.IsFromCache.Should().BeTrue();
+
+        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        var refresh = service.TryRefreshAsync();
+        releaseRefresh.SetResult(GraphQLTransport.JsonResponse(Response));
+        await refresh.WaitAsync(TimeSpan.FromSeconds(1));
+
         service.GetMoedBySlug("rosh-hashana")!.Name.Should().Be("ראש השנה",
-            "a successful API load replaces the on-disk catalogue");
+            "a successful background refresh replaces the on-disk catalogue");
+        service.IsFromCache.Should().BeFalse();
+        http2.Requests.Should().ContainSingle();
     }
 
     [Fact]
