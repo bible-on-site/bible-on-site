@@ -534,8 +534,8 @@ class ContextReader {
 	}
 
 	async articleMentionSource(id: string) {
-		if (this.articleMentionSources.has(id))
-			return this.articleMentionSources.get(id) ?? null;
+		const cached = this.articleMentionSources.get(id);
+		if (cached !== undefined) return cached;
 		const source = (await this.reference("article", Number(id)))
 			? await readArticleMentionSource(
 					this.conn,
