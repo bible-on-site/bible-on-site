@@ -54,7 +54,7 @@ test.describe("Tanahpedia link preferences", () => {
 		await expect.poll(() => attribute(orLinks.nth(0), "href")).not.toBeNull();
 		await expect.poll(() => attribute(orLinks.nth(1), "href")).toBeNull();
 
-		await page.locator("header a").first().click();
+		await page.locator('.top-nav a[href="/"]').click();
 		await expect(page).toHaveURL(/\/$/);
 		await page.goBack();
 		await expect(page).toHaveURL(/\/929\/1/);

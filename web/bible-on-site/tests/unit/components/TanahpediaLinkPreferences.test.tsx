@@ -91,7 +91,7 @@ describe("TanahpediaLinkPreferences", () => {
 		expect(fireEvent.click(anchor)).toBe(false);
 	});
 
-	it("uses same-tab event detail when the storage write is blocked", () => {
+	it("uses same-tab event detail when the storage write is blocked", async () => {
 		setStoredReaderSettings({ tanahpediaPesukim: "first" });
 		jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 			throw new DOMException("quota", "QuotaExceededError");
@@ -103,7 +103,14 @@ describe("TanahpediaLinkPreferences", () => {
 		act(() => {
 			setStoredReaderSettings({ tanahpediaPesukim: "all" });
 		});
+		expect(repeat).toHaveAttribute("href", "/pedia/a");
 
+		// The applier's own href restoration queues a mutation scan. That scan
+		// must reuse the broadcast choice rather than stale blocked storage.
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		act(flushAnimationFrames);
 		expect(repeat).toHaveAttribute("href", "/pedia/a");
 	});
 

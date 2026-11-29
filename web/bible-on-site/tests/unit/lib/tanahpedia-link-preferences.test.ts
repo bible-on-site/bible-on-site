@@ -58,6 +58,18 @@ describe("tanahpediaEntryKeyFromHref", () => {
 		expect(
 			tanahpediaEntryKeyFromHref("/pedia/a/b", "http://localhost/"),
 		).toBeNull();
+		expect(
+			tanahpediaEntryKeyFromHref(
+				`/pedia/${encodeURIComponent("מקומות")}`,
+				"http://localhost/",
+			),
+		).toBeNull();
+		expect(
+			tanahpediaEntryKeyFromHref(
+				"ftp://xn--febl3a.co.il/pedia/ישראל",
+				"https://xn--febl3a.com/",
+			),
+		).toBeNull();
 		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 		try {
 			expect(

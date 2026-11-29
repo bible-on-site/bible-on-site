@@ -22,8 +22,13 @@ import {
 export function TanahpediaLinkPreferences() {
 	useEffect(() => {
 		let frame: number | null = null;
-		const apply = (settings = getStoredReaderSettings()) => {
-			applyTanahpediaLinkPreferences(document, settings);
+		// A blocked storage write still broadcasts the same-tab choice. Keep it
+		// for this session so the mutation-scan pass does not re-read stale storage
+		// and undo the user's just-selected density.
+		let currentSettings = getStoredReaderSettings();
+		const apply = (settings = currentSettings) => {
+			currentSettings = { ...currentSettings, ...settings };
+			applyTanahpediaLinkPreferences(document, currentSettings);
 			document.dispatchEvent(new Event(TANAHPEDIA_LINKS_APPLIED_EVENT));
 		};
 		const scheduleApply = () => {
@@ -55,7 +60,10 @@ export function TanahpediaLinkPreferences() {
 			);
 		};
 		const storageChanged = (event: StorageEvent) => {
-			if (event.key === READER_SETTINGS_STORAGE_KEY) apply();
+			if (event.key === READER_SETTINGS_STORAGE_KEY) {
+				currentSettings = getStoredReaderSettings();
+				apply(currentSettings);
+			}
 		};
 		// React-rendered Next links keep their render-time href in a client
 		// navigation handler even after the DOM href is removed. Intercepting

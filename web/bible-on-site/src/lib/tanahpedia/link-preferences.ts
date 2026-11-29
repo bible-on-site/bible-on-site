@@ -2,6 +2,7 @@ import type {
 	ReaderSettings,
 	TanahpediaLinkChoice,
 } from "@/lib/reader-settings";
+import { categoryKeyFromSlug } from "@/lib/tanahpedia/category-slug";
 
 /** Attribute present while a Tanahpedia anchor is temporarily unlinked. */
 export const TANAHPEDIA_LINK_DISABLED_ATTR = "data-tanahpedia-link-disabled";
@@ -58,6 +59,7 @@ export function tanahpediaEntryKeyFromHref(
 		console.warn("Malformed Tanahpedia entry reference", error);
 		return null;
 	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") return null;
 	const siteHosts = new Set(["xn--febl3a.co.il", "xn--febl3a.com"]);
 	const sameSite =
 		url.origin === base.origin ||
@@ -66,7 +68,11 @@ export function tanahpediaEntryKeyFromHref(
 	const segments = url.pathname.split("/").filter(Boolean);
 	if (segments.length === 2) {
 		if (segments[0] !== "pedia" && segments[0] !== "tanahpedia") return null;
-		return normalizeTanahpediaEntryKey(segments[1]);
+		const key = normalizeTanahpediaEntryKey(segments[1]);
+		// `/pedia/{slug}` is overloaded: category slugs render listings there,
+		// so only non-category segments denote entries.
+		if (categoryKeyFromSlug(key) != null) return null;
+		return key;
 	}
 	if (
 		segments.length === 3 &&
