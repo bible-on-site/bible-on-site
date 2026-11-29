@@ -119,12 +119,13 @@ export function fullQueue(response) {
 // A listing can be served inconsistent mid-replication; reread it within a
 // bounded window rather than going red on a transient shape. An inconsistency
 // that outlives the window still fails closed.
-async function fullRunPageRead(api, status, delay) {
+async function fullRunPageRead(api, status, delay, report) {
   for (let read = 1; ; read++) {
-    try { return { runs: fullRunPage(await api.listRuns(status)), reads: read }; }
+    try { return fullRunPage(await api.listRuns(status)); }
     catch (error) {
       if (!(error instanceof ReaperError && error.code === "INCOMPLETE_RUN_PAGE")
         || read >= POLICY.maxRunPageReads) throw error;
+      report.runPageRereads++;
       await delay(POLICY.pageRereadDelayMs);
     }
   }
@@ -192,9 +193,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     const collected = [];
     // No pagination is silently dropped. Overflow retains manual cleanup.
     for (const status of ["queued", "in_progress"]) {
-      const page = await fullRunPageRead(api, status, delay);
-      report.runPageRereads += page.reads - 1;
-      collected.push(...page.runs);
+      collected.push(...await fullRunPageRead(api, status, delay, report));
     }
     const candidates = new Map();
     for (const run of collected) {

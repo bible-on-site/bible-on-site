@@ -358,7 +358,11 @@ test("an inconsistent run page is reread within a bounded window before failing 
   failures++;
   return {...page, hasNextPage: true};
  };
- await assert.rejects(call(g, {dryRun: false, delay: async () => {}}), /INCOMPLETE_RUN_PAGE/);
+ await assert.rejects(call(g, {dryRun: false, delay: async () => {}}), error => {
+  assert.equal(error.code, "INCOMPLETE_RUN_PAGE");
+  assert.equal(error.report.runPageRereads, POLICY.maxRunPageReads - 1);
+  return true;
+ });
  assert.equal(failures, POLICY.maxRunPageReads);
  assert.deepEqual(g.state.cancels, []);
 });
