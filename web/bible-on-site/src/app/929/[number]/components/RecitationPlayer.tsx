@@ -54,6 +54,8 @@ interface RecitationTextState {
 	rangesByPasuk: Map<string, { startMs: number; endMs: number }>;
 	subscribeActive: (listener: () => void) => () => void;
 	isActive: (key: string) => boolean;
+	/** Whether audio is actively advancing now; paused highlights are stable position markers. */
+	playing: boolean;
 	/** `occurrence` picks which rendered copy of a repeated pasuk was
 	 * tapped (0-based in reading order); chapter players never pass it. */
 	play: (start: number, end: number, perekId?: number, occurrence?: number) => void;
@@ -152,6 +154,7 @@ export function RecitationWordControl({
 			className={styles.word}
 			label={word ? `השמעת המילה ${word.text}` : undefined}
 			pressed={pressed}
+			followPlayback={pressed && (context?.playing ?? false)}
 			onActivate={
 				word && context
 					? () => context.play(word.startMs, word.endMs, perek, occurrence)
@@ -242,6 +245,7 @@ export function InlineRecitationControl({
 	label,
 	title,
 	pressed,
+	followPlayback = pressed,
 	onActivate,
 }: {
 	children: ReactNode;
@@ -249,6 +253,8 @@ export function InlineRecitationControl({
 	label?: string;
 	title?: string;
 	pressed?: boolean;
+	/** Auto-scroll only while audio actively plays; a paused highlight must not pull the reader back. */
+	followPlayback?: boolean;
 	onActivate?: () => void;
 }) {
 	const element = useRef<HTMLSpanElement>(null);
@@ -261,12 +267,12 @@ export function InlineRecitationControl({
 	// verse sits outside the reading pane, bring it into view (#3728).
 	// Re-enabling the preference mid-word applies to the active word too (#3890).
 	useEffect(() => {
-		if (!pressed || !autoScroll) return;
+		if (!followPlayback || !autoScroll) return;
 		const node = element.current;
 		if (node && !visibleInPane(node)) {
 			node.scrollIntoView({ behavior: "instant", block: "nearest" });
 		}
-	}, [pressed, autoScroll]);
+	}, [followPlayback, autoScroll]);
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: The button role, ARIA, focus and keyboard handlers activate together while preserving inline Hebrew typography.
 		<span
@@ -644,9 +650,10 @@ export default function RecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			playing: state === "playing",
 			play: (start, end) => void play(start, end),
 		}),
-		[textEnabled, wordByKey, rangesByPasuk, subscribeActive, isActive, play],
+		[textEnabled, wordByKey, rangesByPasuk, subscribeActive, isActive, state, play],
 	);
 	useEffect(() => {
 		if (state !== "playing" || alignedWords.length === 0) return;

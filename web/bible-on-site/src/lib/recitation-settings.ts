@@ -50,8 +50,9 @@ export function saveRecitationSettings(settings: RecitationSettings): void {
 	try {
 		localStorage.setItem(RECITATION_SETTINGS_KEY, JSON.stringify(next));
 		memoryFallback = null;
-	} catch {
+	} catch (error) {
 		// Private mode cannot persist, but the choice still applies to this session.
+		console.warn("Could not persist recitation settings", error);
 		memoryFallback = next;
 	}
 	window.dispatchEvent(
@@ -62,7 +63,6 @@ export function saveRecitationSettings(settings: RecitationSettings): void {
 export function getRecitationAutoScrollSnapshot(): boolean {
 	return getRecitationSettings().autoScroll;
 }
-/* istanbul ignore next: SSR renders the default; hydration catches up before use. */
 export function getRecitationAutoScrollServerSnapshot(): boolean {
 	return DEFAULT_RECITATION_SETTINGS.autoScroll;
 }

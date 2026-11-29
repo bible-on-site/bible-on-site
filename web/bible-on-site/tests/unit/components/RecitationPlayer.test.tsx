@@ -1218,6 +1218,42 @@ test("auto-scroll applies to active playback immediately without restarting it",
 	expect(second).toHaveAttribute("aria-pressed", "true");
 });
 
+test("auto-scroll does not follow a frozen highlight while playback is paused", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	frame(1250);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledTimes(1);
+	scrollIntoView.mockClear();
+
+	fireEvent.click(screen.getByRole("button", { name: "השהיית ההקראה" }));
+	await screen.findByText("מושהה");
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: false,
+		}),
+	);
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: true,
+		}),
+	);
+
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
 test("playback leaves the scroll alone while the spoken word is already visible", async () => {
 	await openPlayer();
 	const scrollIntoView = jest.fn();

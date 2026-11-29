@@ -558,6 +558,7 @@ export function RangeRecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			playing: state === "playing",
 			play: (start: number, end: number, perekId?: number, occurrence?: number) =>
 				void play(start, end, perekId, occurrence),
 		}),
@@ -568,6 +569,7 @@ export function RangeRecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			state,
 			play,
 		],
 	);

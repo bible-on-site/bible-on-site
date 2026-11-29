@@ -1,5 +1,6 @@
 import {
 	DEFAULT_RECITATION_SETTINGS,
+	getRecitationAutoScrollServerSnapshot,
 	getRecitationAutoScrollSnapshot,
 	getRecitationSettings,
 	normalizeRecitationSettings,
@@ -65,7 +66,12 @@ test("private-mode storage still allows current-session settings", () => {
 		throw new Error("blocked");
 	});
 	const choice = { speed: 1, volume: 1, versePauseMs: null, autoScroll: false };
+	const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 	expect(() => saveRecitationSettings(choice)).not.toThrow();
+	expect(warn).toHaveBeenCalledWith(
+		"Could not persist recitation settings",
+		expect.anything(),
+	);
 	expect(getRecitationSettings()).toEqual(choice);
 });
 
@@ -77,12 +83,23 @@ test("a blocked write keeps applying over readable stale storage", () => {
 	jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 		throw new Error("write blocked");
 	});
+	const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 	saveRecitationSettings({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: false });
+	expect(warn).toHaveBeenCalledWith(
+		"Could not persist recitation settings",
+		expect.anything(),
+	);
 	expect(getRecitationSettings().autoScroll).toBe(false);
 	jest.restoreAllMocks();
 	saveRecitationSettings({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: true });
 	expect(getRecitationSettings().autoScroll).toBe(true);
 });
+test("the server snapshot is the stable default playback-follow choice", () => {
+	expect(getRecitationAutoScrollServerSnapshot()).toBe(
+		DEFAULT_RECITATION_SETTINGS.autoScroll,
+	);
+});
+
 test("cross-tab storage writes notify only for the recitation key", () => {
 	const changed = jest.fn();
 	const unsubscribe = subscribeRecitationSettings(changed);
