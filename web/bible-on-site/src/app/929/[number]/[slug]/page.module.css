@@ -151,7 +151,7 @@
 }
 
 @media (hover: hover) {
-	.articleBody a:global(.tanahpedia-mention):hover {
+	.articleBody a:global(.tanahpedia-mention):not([data-tanahpedia-link-disabled]):hover {
 	  border-bottom-style: solid;
 	  border-bottom-color: var(--link-accent-hover);
 	}

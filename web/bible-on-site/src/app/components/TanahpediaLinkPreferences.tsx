@@ -22,8 +22,8 @@ import {
 export function TanahpediaLinkPreferences() {
 	useEffect(() => {
 		let frame: number | null = null;
-		const apply = () => {
-			applyTanahpediaLinkPreferences(document, getStoredReaderSettings());
+		const apply = (settings = getStoredReaderSettings()) => {
+			applyTanahpediaLinkPreferences(document, settings);
 			document.dispatchEvent(new Event(TANAHPEDIA_LINKS_APPLIED_EVENT));
 		};
 		const scheduleApply = () => {
@@ -49,7 +49,11 @@ export function TanahpediaLinkPreferences() {
 			attributeFilter: ["href", "tabindex"],
 		});
 
-		const preferencesChanged = () => apply();
+		const preferencesChanged = (event: Event) => {
+			apply(
+				event instanceof CustomEvent ? event.detail : getStoredReaderSettings(),
+			);
+		};
 		const storageChanged = (event: StorageEvent) => {
 			if (event.key === READER_SETTINGS_STORAGE_KEY) apply();
 		};

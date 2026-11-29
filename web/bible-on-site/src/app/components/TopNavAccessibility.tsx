@@ -162,12 +162,20 @@ export function TopNavAccessibility() {
 	};
 
 	const reset = () => {
+		const readerReset = {
+			...DEFAULT_READER_SETTINGS,
+			tanahpediaPesukim: settings.tanahpediaPesukim,
+			tanahpediaArticles: settings.tanahpediaArticles,
+		};
 		const atDefault =
-			sameSettings(settings, DEFAULT_READER_SETTINGS) &&
+			settings.fontStep === DEFAULT_READER_SETTINGS.fontStep &&
+			settings.lineStep === DEFAULT_READER_SETTINGS.lineStep &&
+			settings.wordStep === DEFAULT_READER_SETTINGS.wordStep &&
+			settings.fontId === DEFAULT_READER_SETTINGS.fontId &&
 			sameA11y(a11y, DEFAULT_SITE_A11Y_SETTINGS);
-		setStoredReaderSettings(DEFAULT_READER_SETTINGS);
-		applyReaderSettings(DEFAULT_READER_SETTINGS);
-		setSettings(DEFAULT_READER_SETTINGS);
+		setStoredReaderSettings(readerReset);
+		applyReaderSettings(readerReset);
+		setSettings(readerReset);
 		setStoredSiteA11ySettings(DEFAULT_SITE_A11Y_SETTINGS);
 		applySiteA11ySettings(DEFAULT_SITE_A11Y_SETTINGS);
 		setA11y(DEFAULT_SITE_A11Y_SETTINGS);

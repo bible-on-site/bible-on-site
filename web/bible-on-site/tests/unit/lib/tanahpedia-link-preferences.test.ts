@@ -31,6 +31,18 @@ describe("tanahpediaEntryKeyFromHref", () => {
 			),
 		).toBe("ישראל");
 		expect(normalizeTanahpediaEntryKey(encoded)).toBe("ישראל");
+		expect(
+			tanahpediaEntryKeyFromHref(
+				`/tanahpedia/entry/${encoded}`,
+				"https://xn--febl3a.com/",
+			),
+		).toBe("ישראל");
+		expect(
+			tanahpediaEntryKeyFromHref(
+				`https://xn--febl3a.co.il/pedia/${encoded}`,
+				"https://xn--febl3a.com/",
+			),
+		).toBe("ישראל");
 	});
 
 	it("rejects external, non-entry and malformed targets", () => {
@@ -46,10 +58,25 @@ describe("tanahpediaEntryKeyFromHref", () => {
 		expect(
 			tanahpediaEntryKeyFromHref("/pedia/a/b", "http://localhost/"),
 		).toBeNull();
-		expect(
-			tanahpediaEntryKeyFromHref("/pedia/%E0%A4%A", "http://localhost/"),
-		).toBe("%E0%A4%A");
-		expect(tanahpediaEntryKeyFromHref("http://[", "http://localhost/")).toBeNull();
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			expect(
+				tanahpediaEntryKeyFromHref("/pedia/%E0%A4%A", "http://localhost/"),
+			).toBe("%E0%A4%A");
+			expect(
+				tanahpediaEntryKeyFromHref("http://[", "http://localhost/"),
+			).toBeNull();
+			expect(warn).toHaveBeenCalledWith(
+				"Malformed Tanahpedia entry escape",
+				expect.anything(),
+			);
+			expect(warn).toHaveBeenCalledWith(
+				"Malformed Tanahpedia entry reference",
+				expect.anything(),
+			);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });
 
@@ -123,6 +150,13 @@ describe("applyTanahpediaLinkPreferences", () => {
 		expect(hrefs()).toEqual(["/pedia/a", null]);
 	});
 });
+
+	it("does not restore a stored non-entry javascript destination", () => {
+		document.body.innerHTML = `<a data-tanahpedia-link-disabled data-tanahpedia-original-href="javascript:alert(1)">entry</a>`;
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBeNull();
+	});
 
 describe("setTanahpediaLinkEnabled", () => {
 	it("is idempotent and does not invent a tabindex when none existed", () => {

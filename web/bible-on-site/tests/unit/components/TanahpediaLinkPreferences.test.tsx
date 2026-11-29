@@ -91,6 +91,22 @@ describe("TanahpediaLinkPreferences", () => {
 		expect(fireEvent.click(anchor)).toBe(false);
 	});
 
+	it("uses same-tab event detail when the storage write is blocked", () => {
+		setStoredReaderSettings({ tanahpediaPesukim: "first" });
+		jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new DOMException("quota", "QuotaExceededError");
+		});
+		renderWithPesukim();
+		const repeat = document.querySelectorAll("a")[1];
+		expect(repeat).not.toHaveAttribute("href");
+
+		act(() => {
+			setStoredReaderSettings({ tanahpediaPesukim: "all" });
+		});
+
+		expect(repeat).toHaveAttribute("href", "/pedia/a");
+	});
+
 	it("reacts to cross-tab storage updates and stops observing on unmount", async () => {
 		setStoredReaderSettings({ tanahpediaPesukim: "off" });
 		const view = renderWithPesukim();

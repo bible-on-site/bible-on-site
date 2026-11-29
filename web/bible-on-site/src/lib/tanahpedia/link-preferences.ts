@@ -31,17 +31,19 @@ export function normalizeTanahpediaEntryKey(segment: string): string {
 	let decoded = trimmed;
 	try {
 		decoded = decodeURIComponent(trimmed);
-	} catch {
+	} catch (error) {
 		// Malformed escapes are not valid entry references; keep a stable key.
+		console.warn("Malformed Tanahpedia entry escape", error);
 	}
 	return decoded.normalize("NFC");
 }
 
 /**
- * Normalize an on-site `/pedia/{entry}` or `/tanahpedia/{entry}` href for
- * first-occurrence matching. Query strings, trailing slashes, route aliases,
+ * Normalize an on-site `/pedia/{entry}` or legacy `/tanahpedia/entry/{entry}`
+ * href for first-occurrence matching. Query strings, trailing slashes,
  * percent-encoding and Unicode composition differences all identify the same
- * entry; off-site or deeper paths are not Tanahpedia entry links.
+ * entry; category aliases, off-site or deeper paths are not Tanahpedia entry
+ * links.
  */
 export function tanahpediaEntryKeyFromHref(
 	href: string,
@@ -52,14 +54,27 @@ export function tanahpediaEntryKeyFromHref(
 	try {
 		base = new URL(baseUrl);
 		url = new URL(href, base);
-	} catch {
+	} catch (error) {
+		console.warn("Malformed Tanahpedia entry reference", error);
 		return null;
 	}
-	if (url.origin !== base.origin) return null;
+	const siteHosts = new Set(["xn--febl3a.co.il", "xn--febl3a.com"]);
+	const sameSite =
+		url.origin === base.origin ||
+		(siteHosts.has(url.hostname) && siteHosts.has(base.hostname));
+	if (!sameSite) return null;
 	const segments = url.pathname.split("/").filter(Boolean);
-	if (segments.length !== 2) return null;
-	if (segments[0] !== "pedia" && segments[0] !== "tanahpedia") return null;
-	return normalizeTanahpediaEntryKey(segments[1]);
+	if (segments.length === 2) {
+		if (segments[0] !== "pedia" && segments[0] !== "tanahpedia") return null;
+		return normalizeTanahpediaEntryKey(segments[1]);
+	}
+	if (
+		segments.length === 3 &&
+		segments[0] === "tanahpedia" &&
+		segments[1] === "entry"
+	)
+		return normalizeTanahpediaEntryKey(segments[2]);
+	return null;
 }
 
 function scopeElements(root: ParentNode, selector: string): Element[] {
@@ -99,8 +114,15 @@ export function setTanahpediaLinkEnabled(
 			!anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR)
 		)
 			return;
-		if (storedHref != null && anchor.getAttribute("href") !== storedHref)
-			anchor.setAttribute("href", storedHref);
+		const baseUrl =
+			typeof document !== "undefined" ? document.baseURI : "http://localhost/";
+		const safeStoredHref =
+			storedHref != null &&
+			tanahpediaEntryKeyFromHref(storedHref, baseUrl) != null
+				? storedHref
+				: null;
+		if (safeStoredHref != null && anchor.getAttribute("href") !== safeStoredHref)
+			anchor.setAttribute("href", safeStoredHref);
 		if (storedTabIndex != null) {
 			if (anchor.getAttribute("tabindex") !== storedTabIndex)
 				anchor.setAttribute("tabindex", storedTabIndex);

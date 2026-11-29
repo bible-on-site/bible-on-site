@@ -605,7 +605,7 @@
 	border-bottom: none;
 }
 @media (hover: hover) {
-	.tanahpediaLink:hover {
+	.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 		border-bottom-style: solid;
 		border-bottom-color: var(--link-accent-hover);
 	}
@@ -678,7 +678,7 @@
 	}
 
 	@media (hover: hover) {
-		.tanahpediaLink:hover {
+		.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 			border-bottom-color: var(--link-accent-hover);
 		}
 	}

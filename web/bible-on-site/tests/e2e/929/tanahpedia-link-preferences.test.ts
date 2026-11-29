@@ -54,9 +54,10 @@ test.describe("Tanahpedia link preferences", () => {
 		await expect.poll(() => attribute(orLinks.nth(0), "href")).not.toBeNull();
 		await expect.poll(() => attribute(orLinks.nth(1), "href")).toBeNull();
 
-		await page.goto("/");
-		await expect(page.locator("main")).toBeVisible();
-		await page.goto("/929/1");
+		await page.locator("header a").first().click();
+		await expect(page).toHaveURL(/\/$/);
+		await page.goBack();
+		await expect(page).toHaveURL(/\/929\/1/);
 		await expect.poll(() => attribute(elohimFirst, "href")).not.toBeNull();
 		await expect.poll(() => attribute(elohimRepeat, "href")).toBeNull();
 	});
