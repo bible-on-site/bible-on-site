@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { stopRecitation } from "@/app/929/[number]/components/RecitationPlayer";
 import { BookshelfModal } from "@/app/components/Bookshelf";
 import { FlipBook } from "@/app/components/reading/FlipBook";
+import { FullscreenReaderSettingsButton } from "@/app/components/reading/FullscreenReaderSettingsButton";
 import { getSeferColor } from "@/data/sefer-colors";
 import { SeferCoverContent } from "./SeferCoverContent";
 import seferStyles from "@/app/929/[number]/components/sefer.module.css";
@@ -243,6 +244,9 @@ export function UnitSeferBook({
 						<PageIndicator ariaLabel={pageIndicatorLabel} />
 						<NextButton />
 						<LastPageButton />
+					</div>
+					<div className="flipbook-toolbar-end">
+						<FullscreenReaderSettingsButton targetRef={bookWrapperRef} />
 					</div>
 				</Toolbar>
 			</div>

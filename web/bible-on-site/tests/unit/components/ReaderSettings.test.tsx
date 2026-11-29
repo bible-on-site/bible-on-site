@@ -47,7 +47,18 @@ afterEach(() => {
 	Reflect.deleteProperty(navigator, "serviceWorker");
 	Reflect.deleteProperty(window, "PushManager");
 	Reflect.deleteProperty(window, "Notification");
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: null,
+	});
 });
+
+const setFullscreenElement = (element: Element | null) => {
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: element,
+	});
+};
 
 // Minimal push environment mirroring PushNotificationsToggle's suite.
 function setupPush(
@@ -294,6 +305,50 @@ test("Escape closes the modal and cross-tab preferences update its controls", ()
 	);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(button).toHaveFocus();
+});
+
+test("fullscreen opener gets an upward in-surface popover, focus return, and exit cleanup", () => {
+	const surface = document.createElement("div");
+	const opener = document.createElement("button");
+	surface.append(opener);
+	document.body.append(surface);
+	setFullscreenElement(surface);
+	jest.spyOn(opener, "getBoundingClientRect").mockReturnValue({
+		left: 24,
+		top: 700,
+		bottom: 740,
+		right: 64,
+		width: 40,
+		height: 40,
+		x: 24,
+		y: 700,
+		toJSON: () => ({}),
+	});
+	const widthSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetWidth", "get")
+		.mockReturnValue(340);
+	const heightSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetHeight", "get")
+		.mockReturnValue(400);
+	render(<ReaderSettings />);
+
+	act(() => openReaderSettings("display", opener));
+	const dialog = screen.getByRole("dialog", { name: "הגדרות קריאה" });
+	expect(dialog.parentElement).toBe(surface);
+	expect(dialog).toHaveStyle({ left: "24px", top: "292px" });
+
+	fireEvent.click(screen.getByRole("button", { name: "סגירת הגדרות" }));
+	expect(opener).toHaveFocus();
+
+	act(() => openReaderSettings("display", opener));
+	expect(screen.getByRole("dialog", { name: "הגדרות קריאה" })).toBeVisible();
+	setFullscreenElement(null);
+	fireEvent(document, new Event("fullscreenchange"));
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	widthSpy.mockRestore();
+	heightSpy.mockRestore();
+	surface.remove();
 });
 
 test("display section exposes הסתר שם השם toggle and per-name choices", () => {

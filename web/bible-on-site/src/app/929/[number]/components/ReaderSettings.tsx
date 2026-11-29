@@ -20,6 +20,10 @@ import {
 	PUSH_SECTION_HREF,
 } from "@/lib/push-notifications";
 import {
+	FULLSCREEN_STATE_EVENTS,
+	getFullscreenElement,
+} from "@/lib/fullscreen";
+import {
 	DIVINE_NAME_MASKING_EVENT,
 	DIVINE_NAME_MASKING_KEY,
 	getDivineNameMaskingSettings,
@@ -39,6 +43,7 @@ import {
 	setStoredReaderSettings,
 	TANAKH_FONT_LABELS,
 } from "@/lib/reader-settings";
+import { computeReaderSettingsPosition } from "@/lib/reader-settings-position";
 import {
 	DEFAULT_RECITATION_SETTINGS,
 	getRecitationSettings,
@@ -279,19 +284,45 @@ export default function ReaderSettings() {
 		panel.addEventListener("mousedown", keepUnderlyingOpen);
 		const position = () => {
 			const box = anchor.getBoundingClientRect();
-			panel.style.left = `${Math.max(12, Math.min(box.left, window.innerWidth - panel.offsetWidth - 12))}px`;
-			panel.style.top = `${Math.max(12, Math.min(box.bottom + 8, window.innerHeight - panel.offsetHeight - 12))}px`;
+			const next = computeReaderSettingsPosition(
+				box,
+				{
+					width: panel.offsetWidth,
+					height: Math.max(panel.scrollHeight, panel.offsetHeight),
+				},
+				{ width: window.innerWidth, height: window.innerHeight },
+			);
+			panel.style.left = `${next.left}px`;
+			panel.style.top = `${next.top}px`;
+			panel.style.maxHeight = `${next.maxHeight}px`;
+		};
+		const fullscreenChanged = () => {
+			const fullscreenElement = getFullscreenElement();
+			// A popover anchored inside a fullscreen book cannot survive that
+			// surface leaving the browser top layer. Close it with the surface;
+			// while still fullscreen, only follow the gear's new position.
+			if (!fullscreenElement?.contains(anchor)) {
+				close();
+				return;
+			}
+			position();
 		};
 		position();
 		window.addEventListener("resize", position);
 		window.addEventListener("scroll", position, true);
+		for (const type of FULLSCREEN_STATE_EVENTS) {
+			document.addEventListener(type, fullscreenChanged);
+		}
 		return () => {
 			panel.close();
 			panel.removeEventListener("mousedown", keepUnderlyingOpen);
 			window.removeEventListener("resize", position);
 			window.removeEventListener("scroll", position, true);
+			for (const type of FULLSCREEN_STATE_EVENTS) {
+				document.removeEventListener(type, fullscreenChanged);
+			}
 		};
-	}, [anchor, push.refresh]);
+	}, [anchor, close, push.refresh]);
 	useEffect(() => {
 		if (anchor)
 			dialog.current
@@ -302,6 +333,13 @@ export default function ReaderSettings() {
 				)
 				?.focus();
 	}, [anchor, section]);
+	const fullscreenElement = anchor ? getFullscreenElement() : null;
+	const portalTarget =
+		anchor && fullscreenElement?.contains(anchor)
+			? fullscreenElement
+			: typeof document === "undefined"
+				? null
+				: document.body;
 	return (
 		<>
 			<div className={styles.container} data-testid="reader-settings">
@@ -321,6 +359,7 @@ export default function ReaderSettings() {
 				</button>
 			</div>
 			{anchor &&
+				portalTarget &&
 				createPortal(
 					<dialog
 						ref={dialog}
@@ -655,7 +694,7 @@ export default function ReaderSettings() {
 							</section>
 						)}
 					</dialog>,
-					document.body,
+					portalTarget,
 				)}
 		</>
 	);
