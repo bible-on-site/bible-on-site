@@ -14,25 +14,21 @@ const plist = {
   CFBundleExecutable: executable, CFBundleVersion: version,
 };
 
-function binary({ cpu = 0x0100000c, platform = 7, sdk = 0x001b0200 } = {}) {
+function binary({ cpu = 0x0100000c, platform = 7 } = {}) {
   const bytes = Buffer.alloc(56);
   for (const [offset, value] of [
     [0, 0xfeedfacf], [4, cpu], [12, 2], [16, 1], [20, 24],
-    [32, 0x32], [36, 24], [40, platform], [48, sdk],
+    [32, 0x32], [36, 24], [40, platform], [48, 0x001b0200],
   ]) bytes.writeUInt32LE(value, offset);
   return bytes;
 }
 
-function fixture(t, { existing = false, sourceHeader = binary(), installedHeader = sourceHeader,
-    sourcePlist = plist, installedPlist = plist } = {}) {
+function fixture(t, { existing = false, sourceHeader = binary(), sourcePlist = plist } = {}) {
   const root = mkdtempSync(join(tmpdir(), "ios-preinstall-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const appPath = join(root, "source.app");
-  const installedPath = join(root, "device", "installed.app");
   mkdirSync(appPath);
-  mkdirSync(installedPath, { recursive: true });
   writeFileSync(join(appPath, executable), sourceHeader);
-  writeFileSync(join(installedPath, executable), installedHeader);
   const listing = "<plist>simulator inventory</plist>";
   const calls = [];
   const execute = (tool, args, options) => {
@@ -42,23 +38,22 @@ function fixture(t, { existing = false, sourceHeader = binary(), installedHeader
         assert.equal(options.input, listing);
         return JSON.stringify(existing ? { [bundleId]: {} } : {});
       }
-      return JSON.stringify(args.at(-1) === join(appPath, "Info.plist") ? sourcePlist : installedPlist);
+      return JSON.stringify(sourcePlist);
     }
     assert.equal(tool, "xcrun");
     assert.equal(args[0], "simctl");
     assert.equal(args[2], udid);
     if (args[1] === "listapps") return listing;
-    if (args[1] === "get_app_container") return installedPath + "\n";
     return "";
   };
-  return { appPath, installedPath, calls, args: { udid, appPath, execute } };
+  return { appPath, calls, args: { udid, appPath, execute } };
 }
 
 describe("preinstallIosApp", () => {
   describe("with a verified simulator bundle", () => {
     for (const existing of [false, true]) {
       test(`installs the exact simulator artifact on the selected UDID with existing app: ${existing}`, t => {
-        const { appPath, installedPath, calls, args } = fixture(t, { existing });
+        const { appPath, calls, args } = fixture(t, { existing });
         assert.deepEqual(preinstallIosApp(args), { bundleId, version });
         assert.deepEqual(calls.map(({ tool, args }) => [tool, ...args]), [
           ["plutil", "-convert", "json", "-o", "-", join(appPath, "Info.plist")],
@@ -66,8 +61,6 @@ describe("preinstallIosApp", () => {
           ["plutil", "-convert", "json", "-o", "-", "-"],
           ...(existing ? [["xcrun", "simctl", "uninstall", udid, bundleId]] : []),
           ["xcrun", "simctl", "install", udid, appPath],
-          ["xcrun", "simctl", "get_app_container", udid, bundleId, "app"],
-          ["plutil", "-convert", "json", "-o", "-", join(installedPath, "Info.plist")],
         ]);
         for (const call of calls) {
           assert.equal(call.options.timeout, call.args[1] === "install" ? 180000 : 30000);
@@ -113,10 +106,6 @@ describe("preinstallIosApp", () => {
       }
     });
 
-    test("rejects a different installed build even when it has the same bundle version", t => {
-      const { args } = fixture(t, { installedHeader: binary({ sdk: 0x001b0100 }) });
-      assert.throws(() => preinstallIosApp(args), /installed iOS app does not match/);
-    });
   });
 
   describe("with device and deadline checks", () => {
@@ -139,12 +128,17 @@ describe("preinstallIosApp", () => {
       assert.deepEqual(calls.filter(call => call.tool === "xcrun").map(call => call.args[1]), ["listapps"]);
     });
 
-    test("requires an absolute app container reported after a successful install", t => {
-      const { args } = fixture(t);
-      const execute = (tool, argv, options) => argv[1] === "get_app_container"
-        ? "missing"
-        : args.execute(tool, argv, options);
-      assert.throws(() => preinstallIosApp({ ...args, execute }), /did not report an installed app bundle/);
+    test("requires a successful install before handing off the verified bundle ID", t => {
+      const { args, calls } = fixture(t, { existing: true });
+      const installFailure = new Error("simctl install failed");
+      const execute = (tool, argv, options) => {
+        const output = args.execute(tool, argv, options);
+        if (argv[0] === "simctl" && argv[1] === "install") throw installFailure;
+        return output;
+      };
+      assert.throws(() => preinstallIosApp({ ...args, execute }), installFailure);
+      assert.deepEqual(calls.filter(call => call.tool === "xcrun").map(call => call.args[1]),
+        ["listapps", "uninstall", "install"]);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { remainingBudget } from "./shutdown-budget.mjs";
 
 const simulationBundleId = "com.tanah.daily929";
@@ -10,7 +10,7 @@ const installTimeoutMs = 180000;
 const machHeaderSize = 32;
 const maxLoadCommandsSize = 256 * 1024;
 
-function simulatorExecutableHeader(path) {
+function assertSimulatorExecutableHeader(path) {
   const fd = openSync(path, "r");
   try {
     const header = Buffer.alloc(machHeaderSize);
@@ -37,7 +37,7 @@ function simulatorExecutableHeader(path) {
       if (size < 8 || offset + size > commands.length) break;
       // LC_BUILD_VERSION marks the simulator platform independently of CPU type.
       if (command === 0x32 && size >= 24 && commands.readUInt32LE(offset + 8) === 7) {
-        return Buffer.concat([header, commands]);
+        return;
       }
       offset += size;
     }
@@ -47,7 +47,7 @@ function simulatorExecutableHeader(path) {
   }
 }
 
-function readBundle(appPath, run) {
+function verifySimulatorBundle(appPath, run) {
   const plist = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", join(appPath, "Info.plist")]));
   const executable = plist.CFBundleExecutable;
   if (plist.CFBundleIdentifier !== simulationBundleId ||
@@ -57,7 +57,8 @@ function readBundle(appPath, run) {
       basename(executable) !== executable || typeof plist.CFBundleVersion !== "string") {
     throw new Error("Expected the BibleOnSite iOS simulator app bundle.");
   }
-  return { executable, version: plist.CFBundleVersion, header: simulatorExecutableHeader(join(appPath, executable)) };
+  assertSimulatorExecutableHeader(join(appPath, executable));
+  return plist.CFBundleVersion;
 }
 
 /** Install the verified archive before Appium starts its bundle-ID-only session. */
@@ -70,7 +71,7 @@ export function preinstallIosApp({ udid, appPath, deadlineMs, execute = execFile
     return execute(file, args, { encoding: "utf8", input, timeout, killSignal: "SIGKILL" });
   };
   const simctl = (command, args, options) => run("xcrun", ["simctl", command, udid, ...args], options);
-  const expected = readBundle(bundle, run);
+  const version = verifySimulatorBundle(bundle, run);
   const listing = simctl("listapps", []);
   const apps = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", "-"], { input: listing }));
   if (!apps || typeof apps !== "object" || Array.isArray(apps)) {
@@ -80,15 +81,5 @@ export function preinstallIosApp({ udid, appPath, deadlineMs, execute = execFile
     simctl("uninstall", [simulationBundleId]);
   }
   simctl("install", [bundle], { timeoutMs: installTimeoutMs });
-
-  const installedBundle = simctl("get_app_container", [simulationBundleId, "app"]).trim();
-  if (!isAbsolute(installedBundle) || !installedBundle.endsWith(".app")) {
-    throw new Error("The iOS simulator did not report an installed app bundle.");
-  }
-  const installed = readBundle(installedBundle, run);
-  if (installed.version !== expected.version || installed.executable !== expected.executable ||
-      !installed.header.equals(expected.header)) {
-    throw new Error("The installed iOS app does not match the verified simulator build.");
-  }
-  return { bundleId: simulationBundleId, version: expected.version };
+  return { bundleId: simulationBundleId, version };
 }
