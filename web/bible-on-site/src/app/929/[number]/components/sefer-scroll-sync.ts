@@ -7,9 +7,12 @@ import {
 	subscribeSeferScrollSync,
 } from "@/lib/sefer-scroll-sync-settings";
 import {
+	consumeExplicitPasukJump,
 	findOpenPerushPanel,
 	PERUSH_PASUK_ATTR,
+	SEFER_COMMENTARY_SCROLL_ATTR,
 	SEFER_PASUK_ATTR,
+	SEFER_SCRIPTURE_SCROLL_ATTR,
 	useSeferOpenPerush,
 } from "./sefer-pasuk-navigation";
 
@@ -22,10 +25,6 @@ import {
  * switches, asynchronous note loading and resizing do not leave stale geometry
  * behind.
  */
-
-/** Scroll-container markers (the pasuk targets themselves stay shared). */
-const SCRIPTURE_SCROLL_ATTR = "data-sefer-scripture-scroll";
-const COMMENTARY_SCROLL_ATTR = "data-sefer-commentary-scroll";
 
 /** Both panes use the same small reading line below their top edge. */
 export const SEFER_SCROLL_SYNC_ANCHOR_OFFSET = 16;
@@ -54,7 +53,7 @@ function pasukNumber(element: Element, attr: string): number | null {
 }
 
 /**
- * Pasuk whose start has reached the reading line. Verse elements are inline
+ * Pasuk whose start has reached the reading line. Pasuk elements are inline
  * and can span several lines, so their top edge — not their bottom — is the
  * stable canonical position in both directions.
  */
@@ -111,14 +110,16 @@ export function findSeferScrollPanes(
 	root: ParentNode = document,
 ): SeferScrollPanes | null {
 	const scripture = root.querySelector<HTMLElement>(
-		`[data-sefer-perek="${perekId}"] [${SCRIPTURE_SCROLL_ATTR}]`,
+		`[data-sefer-perek="${perekId}"] [${SEFER_SCRIPTURE_SCROLL_ATTR}]`,
 	);
 	const perushPanel = findOpenPerushPanel(perekId, root);
 	// The perush tabpanel stays mounted while the reader is in מאמרים. An
 	// inert panel is not an open commentary and must not participate.
 	const commentary = perushPanel?.hasAttribute("inert")
 		? null
-		: perushPanel?.querySelector<HTMLElement>(`[${COMMENTARY_SCROLL_ATTR}]`);
+		: perushPanel?.querySelector<HTMLElement>(
+				`[${SEFER_COMMENTARY_SCROLL_ATTR}]`,
+			);
 	if (!scripture || !commentary) return null;
 	return { scripture, commentary };
 }
@@ -186,6 +187,13 @@ export function createSeferScrollSync(
 
 	const schedule = (source: PaneSide) => {
 		if (destroyed || writingSide === source) return;
+		// Explicit pasuk navigation is a deliberate destination, not continuous
+		// reader input. In particular a clamped jump near the end of a perek must
+		// not feed back into the source pane and displace the clicked note.
+		if (consumeExplicitPasukJump(panes[source])) {
+			expectedScrollTop.delete(source);
+			return;
+		}
 		const expected = expectedScrollTop.get(source);
 		if (expected != null) {
 			expectedScrollTop.delete(source);

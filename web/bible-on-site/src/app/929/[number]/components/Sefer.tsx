@@ -438,11 +438,16 @@ const Sefer = (props: {
 	useEffect(() => {
 		if (!isVisible) {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 			return;
 		}
 		document.documentElement.dataset.seferView = "";
+		// Parasha and Masora share the scroll-lock marker through UnitSeferBook;
+		// only the canonical-perek Sefer mounts the commentary sync engine.
+		document.documentElement.dataset.seferScrollSyncCapable = "";
 		return () => {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 		};
 	}, [isVisible]);
 

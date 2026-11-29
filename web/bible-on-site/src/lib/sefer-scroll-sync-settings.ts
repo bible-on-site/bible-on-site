@@ -29,12 +29,16 @@ let snapshot = DEFAULT_SEFER_SCROLL_SYNC_SETTINGS;
 export function getSeferScrollSyncSettings(): SeferScrollSyncSettings {
 	/* istanbul ignore next: SSR */
 	if (typeof window === "undefined") return DEFAULT_SEFER_SCROLL_SYNC_SETTINGS;
+	// A rejected write still owns this session's choice even when reads keep
+	// returning the older persisted value (or null) instead of throwing.
+	if (memoryFallback) return memoryFallback;
 	try {
 		return normalizeSeferScrollSyncSettings(
 			JSON.parse(localStorage.getItem(SEFER_SCROLL_SYNC_KEY) ?? "null"),
 		);
-	} catch {
-		return memoryFallback ?? DEFAULT_SEFER_SCROLL_SYNC_SETTINGS;
+	} catch (error) {
+		console.warn("Failed to read Sefer scroll-sync settings", error);
+		return DEFAULT_SEFER_SCROLL_SYNC_SETTINGS;
 	}
 }
 
@@ -43,7 +47,8 @@ export function saveSeferScrollSyncSettings(enabled: boolean): void {
 	try {
 		localStorage.setItem(SEFER_SCROLL_SYNC_KEY, JSON.stringify(next));
 		memoryFallback = null;
-	} catch {
+	} catch (error) {
+		console.warn("Failed to persist Sefer scroll-sync settings", error);
 		// Private mode cannot persist, but the choice still applies to this session.
 		memoryFallback = next;
 	}

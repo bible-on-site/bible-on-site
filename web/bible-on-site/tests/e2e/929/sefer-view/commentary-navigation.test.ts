@@ -304,8 +304,8 @@ test.describe("Sefer commentary navigation", () => {
 				return { covered, missing };
 			});
 			expect(coverage.covered.length).toBeGreaterThan(1);
-			const targetPasuk = coverage.covered.at(-1) as number;
-			const reversePasuk = coverage.covered[0];
+			const firstCoveredPasuk = coverage.covered[0];
+			const lastCoveredPasuk = coverage.covered.at(-1) as number;
 
 			const scrollPaneToPasuk = (
 				pane: "scripture" | "commentary",
@@ -338,10 +338,7 @@ test.describe("Sefer commentary navigation", () => {
 					},
 					{ pane, pasuk },
 				);
-			const anchorDistance = (
-				pane: "scripture" | "commentary",
-				pasuk: number,
-			) =>
+			const paneGeometry = (pane: "scripture" | "commentary", pasuk: number) =>
 				page.evaluate(
 					({ pane: paneName, pasuk: target }) => {
 						const pageIndex = paneName === "scripture" ? "3" : "4";
@@ -359,15 +356,45 @@ test.describe("Sefer commentary navigation", () => {
 						const element = scroller?.querySelector<HTMLElement>(
 							`[${targetAttr}="${target}"]`,
 						);
-						if (!scroller || !element) return Number.POSITIVE_INFINITY;
-						return Math.abs(
-							element.getBoundingClientRect().top -
-								scroller.getBoundingClientRect().top -
-								16,
+						if (!scroller || !element) return null;
+						const scrollerRect = scroller.getBoundingClientRect();
+						const elementRect = element.getBoundingClientRect();
+						const maxScrollTop = Math.max(
+							0,
+							scroller.scrollHeight - scroller.clientHeight,
 						);
+						const desiredScrollTop =
+							scroller.scrollTop + elementRect.top - scrollerRect.top - 16;
+						return {
+							anchorDistance: Math.abs(
+								elementRect.top - scrollerRect.top - 16,
+							),
+							canAlign: desiredScrollTop >= 0 && desiredScrollTop <= maxScrollTop,
+							maxScrollTop,
+							scrollTop: scroller.scrollTop,
+							targetScrollTop: Math.min(
+								Math.max(desiredScrollTop, 0),
+								maxScrollTop,
+							),
+							visible:
+								elementRect.bottom > scrollerRect.top &&
+								elementRect.top < scrollerRect.bottom,
+						};
 					},
 					{ pane, pasuk },
 				);
+			const geometry = async (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) => {
+				const result = await paneGeometry(pane, pasuk);
+				if (!result) throw new Error(`Missing ${pane} geometry for pasuk ${pasuk}`);
+				return result;
+			};
+			const anchorDistance = async (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) => (await geometry(pane, pasuk)).anchorDistance;
 			const settleSync = () =>
 				page.evaluate(
 					() =>
@@ -378,14 +405,37 @@ test.describe("Sefer commentary navigation", () => {
 						),
 				);
 
-			// Scripture → commentary: a covered pasuk pulls its exact group to the
-			// reading line without turning the page or touching the URL.
-			const scriptureWrite = await scrollPaneToPasuk("scripture", targetPasuk);
+			// Scripture → commentary: the final fixture group sits too close to the
+			// bottom to reach the reading line. Correct synchronization still pulls it
+			// to the clamped end position rather than demanding impossible geometry.
+			const lastGeometry = await geometry("commentary", lastCoveredPasuk);
+			const scriptureWrite = await scrollPaneToPasuk(
+				"scripture",
+				lastCoveredPasuk,
+			);
 			expect(scriptureWrite?.after).toBeGreaterThan(
 				scriptureWrite?.before ?? 0,
 			);
 			await expect
-				.poll(() => anchorDistance("commentary", targetPasuk))
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", lastCoveredPasuk)).scrollTop -
+							lastGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			if (!lastGeometry.canAlign) {
+				expect((await geometry("commentary", lastCoveredPasuk)).visible).toBe(
+					true,
+				);
+			}
+
+			// Scrolling back to the first covered pasuk is exactly reachable, so the
+			// commentary group returns to the reading line without turning the page
+			// or touching the URL.
+			await scrollPaneToPasuk("scripture", firstCoveredPasuk);
+			await expect
+				.poll(() => anchorDistance("commentary", firstCoveredPasuk))
 				.toBeLessThan(4);
 			expect(page.url()).toBe(initialUrl);
 			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
@@ -406,11 +456,12 @@ test.describe("Sefer commentary navigation", () => {
 				).toBe(beforeMissing);
 			}
 
-			// Commentary → scripture: scrolling the group pulls the canonical pasuk
-			// on the facing leaf into view at the same reading line.
-			await scrollPaneToPasuk("commentary", reversePasuk);
+			// Commentary → scripture: scrolling the final group pulls the canonical
+			// pasuk on the facing leaf exactly into view; scripture has enough
+			// following content for that alignment even where commentary clamps.
+			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
 			await expect
-				.poll(() => anchorDistance("scripture", reversePasuk))
+				.poll(() => anchorDistance("scripture", lastCoveredPasuk))
 				.toBeLessThan(4);
 
 			// Turning the preference off in תצוגה immediately restores independent
@@ -434,7 +485,7 @@ test.describe("Sefer commentary navigation", () => {
 			const scriptureBeforeDisabled = await perekPage
 				.locator("[data-sefer-scripture-scroll]")
 				.evaluate((el) => el.scrollTop);
-			await scrollPaneToPasuk("commentary", targetPasuk);
+			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
 			await settleSync();
 			expect(
 				await perekPage
@@ -457,7 +508,7 @@ test.describe("Sefer commentary navigation", () => {
 			const hiddenCommentaryPosition = await blank
 				.locator("[data-sefer-commentary-scroll]")
 				.evaluate((el) => el.scrollTop);
-			await scrollPaneToPasuk("scripture", reversePasuk);
+			await scrollPaneToPasuk("scripture", firstCoveredPasuk);
 			await settleSync();
 			expect(
 				await blank

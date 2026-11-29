@@ -43,6 +43,7 @@ beforeEach(() => {
 	localStorage.clear();
 	document.documentElement.removeAttribute("style");
 	document.documentElement.removeAttribute("data-sefer-view");
+	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -200,14 +201,22 @@ test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches le
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual(expect.objectContaining({ lineStep: 4, wordStep: 2 }));
 });
-test("גלילה מסונכרנת appears only in Sefer view and persists independently", async () => {
+test("גלילה מסונכרנת appears only in a capable Sefer view and persists independently", async () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
 	const syncName = "גלילה מסונכרנת של הפרק והפירושים";
 	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
 
+	// Parasha and Masora flipbooks use the generic scroll-lock marker but do
+	// not mount the sync engine, so it alone must not expose a no-op toggle.
 	act(() => {
 		document.documentElement.setAttribute("data-sefer-view", "");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-scroll-sync-capable", "");
 	});
 	await act(async () => {});
 	const toggle = screen.getByRole("checkbox", { name: syncName });
@@ -231,7 +240,7 @@ test("גלילה מסונכרנת appears only in Sefer view and persists indepe
 	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
 
 	act(() => {
-		document.documentElement.removeAttribute("data-sefer-view");
+		document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
 	});
 	await act(async () => {});
 	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();

@@ -18,6 +18,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 test("missing, malformed and invalid values default off for existing readers", () => {
+	const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 	expect(getSeferScrollSyncSettings()).toEqual(
 		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
 	);
@@ -31,6 +32,10 @@ test("missing, malformed and invalid values default off for existing readers", (
 	localStorage.setItem(SEFER_SCROLL_SYNC_KEY, "bad JSON");
 	expect(getSeferScrollSyncSettings()).toEqual(
 		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
+	);
+	expect(warn).toHaveBeenCalledWith(
+		"Failed to read Sefer scroll-sync settings",
+		expect.any(Error),
 	);
 });
 
@@ -74,6 +79,7 @@ test("cross-tab storage writes notify only for the scroll-sync key", () => {
 });
 
 test("private-mode storage still applies the choice for the current session", () => {
+	jest.spyOn(console, "warn").mockImplementation(() => {});
 	jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
 		throw new Error("blocked");
 	});
@@ -86,6 +92,24 @@ test("private-mode storage still applies the choice for the current session", ()
 	expect(() => saveSeferScrollSyncSettings(true)).not.toThrow();
 	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
 	expect(getSeferScrollSyncSnapshot().enabled).toBe(true);
+});
+
+test("a blocked write keeps applying over readable stale storage", () => {
+	const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+	localStorage.setItem(
+		SEFER_SCROLL_SYNC_KEY,
+		JSON.stringify({ enabled: false }),
+	);
+	jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new Error("write blocked");
+	});
+	saveSeferScrollSyncSettings(true);
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+	expect(getSeferScrollSyncSnapshot().enabled).toBe(true);
+	expect(warn).toHaveBeenCalledWith(
+		"Failed to persist Sefer scroll-sync settings",
+		expect.any(Error),
+	);
 });
 
 test("same-tab changes carry the new value on the event", () => {

@@ -157,7 +157,7 @@ export default function ReaderSettings() {
 	const [scrollSync, setScrollSync] = useState<SeferScrollSyncSettings>(
 		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
 	);
-	const [seferView, setSeferView] = useState(false);
+	const [scrollSyncCapable, setScrollSyncCapable] = useState(false);
 	const [section, setSection] = useState<SettingsSection>("display");
 	const [scoped, setScoped] = useState(false);
 	// Lives on the always-mounted root so reopening keeps the reader's groups.
@@ -285,17 +285,23 @@ export default function ReaderSettings() {
 		};
 	}, []);
 	// The synchronized-scrolling choice belongs to תצוגה but is meaningful
-	// only while the flipbook reader owns the page. The root attribute is
-	// written outside React by Sefer, so observe it rather than inferring the
-	// view from the URL (a closing overlay can share the same route).
+	// only while the canonical-perek Sefer that implements it owns the page.
+	// Parasha and Masora flipbooks share the generic data-sefer-view scroll
+	// lock, so this observes the narrower capability marker written outside
+	// React by Sefer rather than inferring support from the URL (a closing
+	// overlay can share the same route).
 	useEffect(() => {
-		const readSeferView = () =>
-			setSeferView(document.documentElement.hasAttribute("data-sefer-view"));
-		readSeferView();
-		const observer = new MutationObserver(readSeferView);
+		const readCapability = () =>
+			setScrollSyncCapable(
+				document.documentElement.hasAttribute(
+					"data-sefer-scroll-sync-capable",
+				),
+			);
+		readCapability();
+		const observer = new MutationObserver(readCapability);
 		observer.observe(document.documentElement, {
 			attributes: true,
-			attributeFilter: ["data-sefer-view"],
+			attributeFilter: ["data-sefer-scroll-sync-capable"],
 		});
 		return () => observer.disconnect();
 	}, []);
@@ -447,7 +453,7 @@ export default function ReaderSettings() {
 									</select>
 									<small>גופני טעמים לפסוקים</small>
 								</label>
-								{seferView && (
+								{scrollSyncCapable && (
 									<fieldset className={styles.maskingGroup}>
 										<legend>
 											<label>

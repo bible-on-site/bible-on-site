@@ -21,6 +21,10 @@ export const SEFER_PEREK_ATTR = "data-sefer-perek";
 export const SEFER_PASUK_ATTR = "data-sefer-pasuk";
 /** Marker on a pasuk commentary group inside the open perush. */
 export const PERUSH_PASUK_ATTR = "data-perush-pasuk";
+/** Marker on the perek text pane's vertical scroll container. */
+export const SEFER_SCRIPTURE_SCROLL_ATTR = "data-sefer-scripture-scroll";
+/** Marker on the open perush pane's vertical scroll container. */
+export const SEFER_COMMENTARY_SCROLL_ATTR = "data-sefer-commentary-scroll";
 /** Highlight marker applied to the navigation destination element. */
 const PASUK_HIGHLIGHT_ATTR = "data-pasuk-highlight";
 
@@ -90,6 +94,41 @@ function movePasukHighlight(scope: Element, target: Element): void {
 }
 
 /**
+ * Final scroll positions requested through the explicit pasuk jump helpers.
+ * Continuous synchronization consumes these events without inferring a new
+ * pasuk from wherever the clamped scroll happened to stop.
+ */
+const explicitJumpScrollTop = new WeakMap<HTMLElement, number>();
+
+function scrollPasukJumpIntoView(target: Element, scrollAttr: string): void {
+	const scroller = target.closest<HTMLElement>(`[${scrollAttr}]`);
+	if (!scroller) {
+		target.scrollIntoView({ behavior: "instant", block: "start" });
+		return;
+	}
+	const before = scroller.scrollTop;
+	target.scrollIntoView({ behavior: "instant", block: "start" });
+	// Instant scrolling positions the scroller synchronously while its scroll
+	// event is queued. Record the final position so that queued event is not
+	// mistaken for independent reader scrolling; a no-op jump leaves no marker
+	// behind to swallow the reader's next real scroll.
+	if (scroller.scrollTop !== before)
+		explicitJumpScrollTop.set(scroller, scroller.scrollTop);
+}
+
+/**
+ * Consumes one explicit-jump scroll event for continuous synchronization.
+ * A different final position means the reader interrupted the jump, so the
+ * event remains input and must be processed normally.
+ */
+export function consumeExplicitPasukJump(scroller: HTMLElement): boolean {
+	const expected = explicitJumpScrollTop.get(scroller);
+	if (expected == null) return false;
+	explicitJumpScrollTop.delete(scroller);
+	return Math.abs(scroller.scrollTop - expected) <= 0.5;
+}
+
+/**
  * Scrolls the perek's open perush to the start of a pasuk's commentary group
  * and highlights it. Returns false when no perush is open for the perek or
  * the perush has no note on the pasuk — the caller then keeps the panel and
@@ -104,7 +143,7 @@ export function scrollToPerushPasuk(
 	const target = findPerushPasukGroup(perekId, pasuk, root);
 	if (!panel || !target) return false;
 	movePasukHighlight(panel, target);
-	target.scrollIntoView({ behavior: "instant", block: "start" });
+	scrollPasukJumpIntoView(target, SEFER_COMMENTARY_SCROLL_ATTR);
 	return true;
 }
 
@@ -121,7 +160,7 @@ export function scrollToSeferPasuk(
 	const target = findSeferPasuk(perekId, pasuk, root);
 	if (!page || !target) return false;
 	movePasukHighlight(page, target);
-	target.scrollIntoView({ behavior: "instant", block: "start" });
+	scrollPasukJumpIntoView(target, SEFER_SCRIPTURE_SCROLL_ATTR);
 	return true;
 }
 

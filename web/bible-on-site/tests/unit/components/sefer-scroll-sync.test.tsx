@@ -3,6 +3,8 @@ import { act, render } from "@testing-library/react";
 import {
 	PERUSH_PASUK_ATTR,
 	SEFER_PASUK_ATTR,
+	scrollToPerushPasuk,
+	scrollToSeferPasuk,
 	setSeferOpenPerush,
 } from "@/app/929/[number]/components/sefer-pasuk-navigation";
 import {
@@ -274,6 +276,72 @@ describe("createSeferScrollSync", () => {
 		dispatchScroll(commentary);
 		frames.flush();
 		expect(scripture.scrollTop).toBe(144);
+		stop();
+	});
+
+	it("consumes explicit pasuk jumps instead of inferring clamped positions", () => {
+		const fixture = mountPanes();
+		const note2 = document.createElement("div");
+		note2.setAttribute(PERUSH_PASUK_ATTR, "2");
+		note2.textContent = "note 2";
+		fixture.commentary.insertBefore(
+			note2,
+			fixture.commentary.querySelector(`[${PERUSH_PASUK_ATTR}="3"]`),
+		);
+		fixture.commentaryTargets.set(note2, 40);
+		// Both jumps clamp before their requested pasuk reaches the reading line:
+		// pasuk 3 wants 160/100px but these panes can only write 100/50px.
+		Object.defineProperty(fixture.scripture, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		Object.defineProperty(fixture.commentary, "scrollHeight", {
+			configurable: true,
+			value: 450,
+		});
+		Element.prototype.scrollIntoView = jest.fn(function (this: Element) {
+			const scroller = this.closest<HTMLElement>(
+				"[data-sefer-scripture-scroll],[data-sefer-commentary-scroll]",
+			);
+			if (!scroller) return;
+			const maxScrollTop = Math.max(
+				0,
+				scroller.scrollHeight - scroller.clientHeight,
+			);
+			scroller.scrollTop = Math.min(
+				maxScrollTop,
+				Math.max(
+					0,
+					scroller.scrollTop +
+						this.getBoundingClientRect().top -
+						scroller.getBoundingClientRect().top,
+				),
+			);
+		});
+		const { frames, win } = harness();
+		const stop = createSeferScrollSync(
+			{ scripture: fixture.scripture, commentary: fixture.commentary },
+			win,
+		);
+
+		expect(scrollToSeferPasuk(1, 3)).toBe(true);
+		expect(fixture.scripture.scrollTop).toBe(100);
+		dispatchScroll(fixture.scripture);
+		frames.flush();
+		// The clamped scripture stop reads as pasuk 2. Treating the explicit jump
+		// as reader input would pull commentary to note 2 and away from note 3's
+		// requested counterpart; consuming it leaves the facing pane untouched.
+		expect(fixture.commentary.scrollTop).toBe(0);
+		expect(frames.requestAnimationFrame).not.toHaveBeenCalled();
+
+		expect(scrollToPerushPasuk(1, 3)).toBe(true);
+		expect(fixture.commentary.scrollTop).toBe(50);
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+		// The reverse jump is deliberate too: scripture remains at its explicit
+		// destination instead of following the clamped commentary reading line.
+		expect(fixture.scripture.scrollTop).toBe(100);
+		expect(frames.requestAnimationFrame).not.toHaveBeenCalled();
 		stop();
 	});
 
