@@ -538,13 +538,16 @@ test("perek bookmark settings follow the active reader mode", async () => {
 });
 
 for (const path of ["/parasha/1", "/masora/1"]) {
-	test(`perek bookmark settings stay hidden in the ${path} book`, () => {
+	test(`perek bookmark settings stay hidden in the ${path} book`, async () => {
 		mockPathname(path);
 		render(<ReaderSettings />);
 		fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
 		act(() => {
 			document.documentElement.setAttribute("data-book-view", "");
 		});
+		// Flush the MutationObserver before asserting: a missing pathname
+		// guard reveals the group only in that asynchronous delivery.
+		await act(async () => {});
 		// The shared book flag is up, but only the 929 Sefer view renders
 		// Perek tabs — other divisions never show the group (#3873).
 		expect(document.documentElement.hasAttribute("data-book-view")).toBe(
