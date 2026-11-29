@@ -30,21 +30,31 @@ test.describe("aliyah marker viewport-safe detail (#3840)", () => {
 	test("keeps a left-edge plain-reader detail inside the viewport and flips it upward", async ({
 		page,
 	}) => {
-		await page.setViewportSize({ width: 360, height: 700 });
+		const viewport = { width: 360, height: 700 };
+		await page.setViewportSize(viewport);
 		await page.goto(VAYISHLACH);
 		const markers = page.locator(
 			'[data-unit-text="torah"] [data-aliyah-marker]',
 		);
 		await expect(markers.first()).toBeVisible();
+		await page.evaluate(() => document.fonts.ready);
 		const candidates = await markers.evaluateAll((els) =>
 			els.flatMap((el, index) => {
 				const rect = el.getBoundingClientRect();
 				return rect.width > 0 && rect.height > 0
-					? [{ index, left: rect.left }]
+					? [{ index, left: rect.left, top: rect.top }]
 					: [];
 			}),
 		);
-		const nearest = candidates.reduce((best, candidate) =>
+		// A pill that is already visible stays in place on scrollIntoView, and at
+		// scrollTop 0 there is no negative scroll range that could move it down.
+		// Pick a left-edge pill below the fold so block:"end" can establish the
+		// intended bottom-edge state on every platform's font metrics.
+		const belowFoldCandidates = candidates.filter(
+			(candidate) => candidate.top >= viewport.height,
+		);
+		expect(belowFoldCandidates.length).toBeGreaterThan(0);
+		const nearest = belowFoldCandidates.reduce((best, candidate) =>
 			candidate.left < best.left ? candidate : best,
 		);
 		// The regression is specifically about an inline pill whose line position
@@ -52,11 +62,13 @@ test.describe("aliyah marker viewport-safe detail (#3840)", () => {
 		expect(nearest.left).toBeLessThan(160);
 		const marker = markers.nth(nearest.index);
 		await marker.evaluate((el) => el.scrollIntoView({ block: "end" }));
-		await expect
-			.poll(async () => (await marker.boundingBox())?.y ?? 0)
-			.toBeGreaterThan(350);
 		const markerBox = await marker.boundingBox();
 		expect(markerBox).not.toBeNull();
+		if (markerBox) {
+			expect(markerBox.y + markerBox.height).toBeGreaterThan(
+				viewport.height - 2,
+			);
+		}
 
 		await marker.hover();
 		await expectPortalInsideViewport(page);
