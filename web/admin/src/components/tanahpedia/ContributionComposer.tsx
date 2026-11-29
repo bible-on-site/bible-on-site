@@ -235,6 +235,7 @@ const DEFAULTS: Record<ChangeInput["kind"], Record<string, string>> = {
 		modernName: "",
 		latitude: "",
 		longitude: "",
+		polygon: "",
 		altGroupId: "",
 	},
 	metadata: { displayName: "" },
@@ -665,6 +666,38 @@ function ChangeFields({
 										...value,
 										fields: { ...value.fields, [field]: next },
 									});
+								const polygonControl =
+									field === "polygon" ? (
+										<textarea
+											id={`${value.key}-${field}`}
+											className="contribution-input font-mono text-xs"
+											dir="ltr"
+											rows={4}
+											value={current}
+											placeholder='{"type":"Polygon","coordinates":[[[35.2,31.7],[35.3,31.7],[35.3,31.8],[35.2,31.8],[35.2,31.7]]]}'
+											onChange={(event) => update(event.target.value)}
+										/>
+									) : (
+										<input
+											id={`${value.key}-${field}`}
+											className="contribution-input"
+											value={current}
+											type={NUMBERS.has(field) ? "number" : "text"}
+											step={
+												["latitude", "longitude"].includes(field) ? "any" : "1"
+											}
+											maxLength={
+												field === "sourceCitation" ||
+												field === "personSourceCitation"
+													? 400
+													: 255
+											}
+											required={["displayName", "title", "uniqueName"].includes(
+												field,
+											)}
+											onChange={(event) => update(event.target.value)}
+										/>
+									);
 								if (field === "startDate" || field === "endDate")
 									return (
 										<HebrewDateField
@@ -706,29 +739,7 @@ function ChangeFields({
 												))}
 											</select>
 										) : (
-											<input
-												id={`${value.key}-${field}`}
-												className="contribution-input"
-												value={current}
-												type={NUMBERS.has(field) ? "number" : "text"}
-												step={
-													["latitude", "longitude"].includes(field)
-														? "any"
-														: "1"
-												}
-												maxLength={
-													field === "sourceCitation" ||
-													field === "personSourceCitation"
-														? 400
-														: 255
-												}
-												required={[
-													"displayName",
-													"title",
-													"uniqueName",
-												].includes(field)}
-												onChange={(event) => update(event.target.value)}
-											/>
+											polygonControl
 										)}
 									</label>
 								);

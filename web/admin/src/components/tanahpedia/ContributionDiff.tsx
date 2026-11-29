@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowLeftRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	CONTRIBUTION_RECORDS,
@@ -72,6 +73,7 @@ function shown(
 			)
 			.join("; ");
 	if (typeof value === "boolean") return value ? "טובה" : "פורענות";
+	if (field === "polygon" && typeof value === "object") return "גבול מוגדר";
 	if (field?.endsWith("Date") && typeof value === "number") {
 		if (value === -1) return "טרם נפטר";
 		if (value === 0) return "לא ידוע";
@@ -148,21 +150,34 @@ function Relationship({
 }
 
 function Coordinates({ change }: { change: ReviewedChange }) {
-	const before = change.before,
-		after = change.after;
-	const points = [
-		{ state: before, label: "לפני", color: "#cf222e" },
-		{ state: after, label: "אחרי", color: "#1a7f37" },
-	].filter(
-		(point) =>
-			typeof point.state?.latitude === "number" &&
-			typeof point.state.longitude === "number",
-	);
-	if (!points.length) return null;
+	const entries = [
+		{ state: change.before, label: "לפני", color: "#cf222e" },
+		{ state: change.after, label: "אחרי", color: "#1a7f37" },
+	].map((entry) => {
+		const parsed = validateGeoJsonPolygon(entry.state?.polygon);
+		return {
+			...entry,
+			polygon: parsed.valid ? parsed.polygon : null,
+			hasPin:
+				typeof entry.state?.latitude === "number" &&
+				typeof entry.state?.longitude === "number",
+		};
+	});
+	const positions: [number, number][] = [];
+	for (const entry of entries) {
+		if (entry.hasPin)
+			positions.push([
+				Number(entry.state?.longitude),
+				Number(entry.state?.latitude),
+			]);
+		for (const ring of entry.polygon?.coordinates ?? [])
+			positions.push(...ring);
+	}
+	if (!positions.length) return null;
 	// Fit the proposal, so a small coordinate correction remains visible rather
 	// than overlapping two pins on a world-sized plot. Axes retain real values.
-	const latitudes = points.map((point) => Number(point.state?.latitude));
-	const longitudes = points.map((point) => Number(point.state?.longitude));
+	const longitudes = positions.map((position) => position[0]);
+	const latitudes = positions.map((position) => position[1]);
 	const latSpan = Math.max(
 		Math.max(...latitudes) - Math.min(...latitudes),
 		0.002,
@@ -179,14 +194,29 @@ function Coordinates({ change }: { change: ReviewedChange }) {
 		40 + ((longitude - west) / (east - west)) * 280;
 	const y = (latitude: number) =>
 		150 - ((latitude - south) / (north - south)) * 120;
+	const polygonPath = (
+		polygon: NonNullable<(typeof entries)[number]["polygon"]>,
+	) =>
+		polygon.coordinates
+			.map(
+				(ring) =>
+					`${ring
+						.map(
+							(position, index) =>
+								`${index === 0 ? "M" : "L"}${x(position[0]).toFixed(2)},${y(position[1]).toFixed(2)}`,
+						)
+						.join(" ")} Z`,
+			)
+			.join(" ");
+	const pins = entries.filter((entry) => entry.hasPin);
 	return (
 		<figure className="contribution-coordinate-preview">
 			<svg
 				viewBox="0 0 360 180"
 				role="img"
-				aria-label="השוואת קואורדינטות על מפת קווי רוחב ואורך"
+				aria-label="השוואת קואורדינטות וגבולות על מפת קווי רוחב ואורך"
 			>
-				<title>מיקום קודם ומיקום מוצע</title>
+				<title>מיקום וגבול קודמים ומוצעים</title>
 				<rect width="360" height="180" fill="#f0f6fc" rx="8" />
 				{[60, 120, 180, 240, 300].map((x) => (
 					<path key={`x${x}`} d={`M${x},0V180`} stroke="#d0d7de" />
@@ -194,7 +224,21 @@ function Coordinates({ change }: { change: ReviewedChange }) {
 				{[30, 60, 90, 120, 150].map((y) => (
 					<path key={`y${y}`} d={`M0,${y}H360`} stroke="#d0d7de" />
 				))}
-				{points.map(({ state, color, label }) => (
+				{entries.map(({ polygon, color, label }) =>
+					polygon ? (
+						<path
+							key={`${label}-polygon`}
+							d={polygonPath(polygon)}
+							fill={color}
+							fillOpacity={label === "אחרי" ? 0.14 : 0.05}
+							fillRule="evenodd"
+							stroke={color}
+							strokeDasharray={label === "לפני" ? "4 3" : undefined}
+							strokeWidth="2"
+						/>
+					) : null,
+				)}
+				{pins.map(({ state, color, label }) => (
 					<g key={label}>
 						<circle
 							cx={x(Number(state?.longitude))}
@@ -228,8 +272,8 @@ function Coordinates({ change }: { change: ReviewedChange }) {
 					{south.toFixed(4)}°N
 				</text>
 			</svg>
-			<figcaption>השוואת קואורדינטות (קווי רוחב ואורך)</figcaption>
-			{points.map(({ state, label }) => (
+			<figcaption>השוואת קואורדינטות וגבולות (קווי רוחב ואורך)</figcaption>
+			{pins.map(({ state, label }) => (
 				<a
 					key={label}
 					href={`https://www.openstreetmap.org/?mlat=${state?.latitude}&mlon=${state?.longitude}#map=13/${state?.latitude}/${state?.longitude}`}

@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUndoAction } from "~/components/UndoToast";
+import {
+	type GeoJsonPolygon,
+	validateGeoJsonPolygon,
+} from "../../../../shared/tanahpedia/geojson";
 import type { EntityType } from "~/lib/tanahpedia/labels";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
@@ -515,6 +519,114 @@ function PersonCard({
 	);
 }
 
+function parsePolygonDraft(text: string): GeoJsonPolygon | null {
+	if (!text.trim()) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		throw new Error("פוליגון הזיהוי אינו JSON תקין");
+	}
+	const validation = validateGeoJsonPolygon(parsed);
+	if (!validation.valid)
+		throw new Error(`פוליגון הזיהוי אינו תקין: ${validation.error}`);
+	return validation.polygon;
+}
+
+function polygonDraftOrNull(text: string): GeoJsonPolygon | null {
+	try {
+		return parsePolygonDraft(text);
+	} catch {
+		return null;
+	}
+}
+
+function templatePolygon(
+	latitude: number | null,
+	longitude: number | null,
+): GeoJsonPolygon {
+	const lng = longitude ?? 35.0;
+	const lat = latitude ?? 31.5;
+	const delta = 0.01;
+	return {
+		type: "Polygon",
+		coordinates: [
+			[
+				[lng - delta, lat - delta],
+				[lng + delta, lat - delta],
+				[lng + delta, lat + delta],
+				[lng - delta, lat + delta],
+				[lng - delta, lat - delta],
+			],
+		],
+	};
+}
+
+function PolygonPreview({
+	polygon,
+	latitude,
+	longitude,
+}: {
+	polygon: GeoJsonPolygon;
+	latitude: number | null;
+	longitude: number | null;
+}) {
+	const positions = polygon.coordinates.flat();
+	const hasPin = latitude !== null && longitude !== null;
+	const xs = [
+		...positions.map((p) => p[0]),
+		...(hasPin ? [longitude ?? 0] : []),
+	];
+	const ys = [
+		...positions.map((p) => p[1]),
+		...(hasPin ? [latitude ?? 0] : []),
+	];
+	const minX = Math.min(...xs);
+	const maxX = Math.max(...xs);
+	const minY = Math.min(...ys);
+	const maxY = Math.max(...ys);
+	const width = Math.max(maxX - minX, 1e-9);
+	const height = Math.max(maxY - minY, 1e-9);
+	const project = ([lng, lat]: [number, number]): [number, number] => [
+		8 + ((lng - minX) / width) * 144,
+		8 + ((maxY - lat) / height) * 84,
+	];
+	const path = polygon.coordinates
+		.map((ring) => {
+			const points = ring.map((position) => project(position));
+			return `${points
+				.map(
+					([x, y], index) =>
+						`${index === 0 ? "M" : "L"}${x.toFixed(2)} ${y.toFixed(2)}`,
+				)
+				.join(" ")} Z`;
+		})
+		.join(" ");
+	const pin =
+		hasPin && longitude !== null && latitude !== null
+			? project([longitude, latitude])
+			: null;
+	return (
+		<svg
+			role="img"
+			aria-label="תצוגת גבול מקדימה"
+			viewBox="0 0 160 100"
+			className="h-24 w-full rounded border border-gray-200 bg-white"
+		>
+			<path
+				d={path}
+				fill="#4338ca"
+				fillOpacity={0.14}
+				fillRule="evenodd"
+				stroke="#4338ca"
+				strokeWidth={2}
+				vectorEffect="non-scaling-stroke"
+			/>
+			{pin && <circle cx={pin[0]} cy={pin[1]} r={3.5} fill="#be123c" />}
+		</svg>
+	);
+}
+
 function identKey(r: PlaceIdentificationRow, i: number): string {
 	return r.id || `new-${i}`;
 }
@@ -533,10 +645,27 @@ function PlaceCard({
 	const [rows, setRows] = useState<PlaceIdentificationRow[]>(
 		() => pl.identifications,
 	);
+	const [polygonDrafts, setPolygonDrafts] = useState<Record<string, string>>(
+		() =>
+			Object.fromEntries(
+				pl.identifications.map((r) => [
+					r.id,
+					r.polygon ? JSON.stringify(r.polygon) : "",
+				]),
+			),
+	);
 
 	useEffect(() => {
 		setDisplayName(row.displayName);
 		setRows([...pl.identifications]);
+		setPolygonDrafts(
+			Object.fromEntries(
+				pl.identifications.map((r) => [
+					r.id,
+					r.polygon ? JSON.stringify(r.polygon) : "",
+				]),
+			),
+		);
 	}, [row.displayName, pl.identifications]);
 
 	const mutEntity = useMutation({
@@ -556,6 +685,7 @@ function PlaceCard({
 						modern_name: r.modern_name,
 						latitude: r.latitude,
 						longitude: r.longitude,
+						polygon: parsePolygonDraft(polygonDrafts[r.id] ?? ""),
 					})),
 				},
 			}),
@@ -582,10 +712,11 @@ function PlaceCard({
 		setRows((prev) => [
 			...prev,
 			{
-				id: `new-${Date.now()}`,
+				id: `new-${crypto.randomUUID()}`,
 				modern_name: "",
 				latitude: null,
 				longitude: null,
+				polygon: null,
 			},
 		]);
 	}, []);
@@ -656,7 +787,7 @@ function PlaceCard({
 				{rows.map((r, i) => (
 					<div
 						key={identKey(r, i)}
-						className="grid grid-cols-1 md:grid-cols-4 gap-2 p-2 bg-gray-50 rounded-md"
+						className="grid grid-cols-1 gap-2 p-2 bg-gray-50 rounded-md"
 					>
 						<input
 							placeholder="שם מודרני"
@@ -692,15 +823,86 @@ function PlaceCard({
 							}
 							className="border border-gray-300 rounded px-2 py-1 text-sm"
 						/>
+						<div className="space-y-2 rounded border border-gray-200 bg-white p-2">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<span className="text-sm font-medium text-gray-700">
+									גבול שטח (GeoJSON Polygon)
+								</span>
+								<div className="flex gap-3">
+									<button
+										type="button"
+										onClick={() =>
+											setPolygonDrafts((prev) => ({
+												...prev,
+												[r.id]: JSON.stringify(
+													templatePolygon(r.latitude, r.longitude),
+												),
+											}))
+										}
+										className="text-xs text-blue-600 hover:text-blue-800"
+									>
+										{(polygonDrafts[r.id] ?? "").trim()
+											? "החלף בתבנית"
+											: "הוסף תבנית גבול"}
+									</button>
+									{(polygonDrafts[r.id] ?? "").trim() && (
+										<button
+											type="button"
+											onClick={() =>
+												setPolygonDrafts((prev) => ({ ...prev, [r.id]: "" }))
+											}
+											className="text-xs text-red-600 hover:text-red-800"
+										>
+											הסר גבול
+										</button>
+									)}
+								</div>
+							</div>
+							<textarea
+								aria-label={`גבול שטח GeoJSON עבור זיהוי ${i + 1}`}
+								value={polygonDrafts[r.id] ?? ""}
+								onChange={(e) =>
+									setPolygonDrafts((prev) => ({
+										...prev,
+										[r.id]: e.target.value,
+									}))
+								}
+								placeholder='{"type":"Polygon","coordinates":[[[35.2,31.7],[35.3,31.7],[35.3,31.8],[35.2,31.8],[35.2,31.7]]]}'
+								dir="ltr"
+								rows={3}
+								className="w-full border border-gray-300 rounded px-2 py-1 text-xs font-mono"
+							/>
+							{(() => {
+								const text = polygonDrafts[r.id] ?? "";
+								if (!text.trim()) return null;
+								const polygon = polygonDraftOrNull(text);
+								return polygon ? (
+									<PolygonPreview
+										polygon={polygon}
+										latitude={r.latitude}
+										longitude={r.longitude}
+									/>
+								) : (
+									<p className="text-xs text-red-600">
+										הפוליגון אינו תקין עדיין
+									</p>
+								);
+							})()}
+						</div>
 						<button
 							type="button"
 							onClick={() => removeRow(i)}
-							className="text-sm text-red-600"
+							className="text-sm text-red-600 justify-self-start"
 						>
-							מחק
+							מחק זיהוי
 						</button>
 					</div>
 				))}
+				{mutIdents.error instanceof Error && (
+					<p role="alert" className="text-sm text-red-600">
+						{mutIdents.error.message}
+					</p>
+				)}
 				<button
 					type="button"
 					disabled={busy}

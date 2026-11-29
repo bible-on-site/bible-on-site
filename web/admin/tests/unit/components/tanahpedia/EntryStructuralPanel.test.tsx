@@ -237,6 +237,7 @@ describe("EntryStructuralPanel", () => {
 									modern_name: "Jerusalem",
 									latitude: 31.77,
 									longitude: 35.23,
+									polygon: null,
 								},
 							],
 						},
@@ -615,6 +616,7 @@ describe("EntryStructuralPanel", () => {
 								modern_name: "Jerusalem City",
 								latitude: 31.8,
 								longitude: null,
+								polygon: null,
 							},
 							expect.objectContaining({ id: undefined, modern_name: "Zion" }),
 						],
@@ -664,6 +666,7 @@ describe("EntryStructuralPanel", () => {
 									modern_name: null,
 									latitude: null,
 									longitude: null,
+									polygon: null,
 								},
 							],
 						},
@@ -701,7 +704,9 @@ describe("EntryStructuralPanel", () => {
 			fireEvent.click(controls.getByRole("button", { name: "+ שורה" }));
 			expect(controls.getAllByPlaceholderText("שם מודרני")).toHaveLength(2);
 
-			fireEvent.click(controls.getAllByRole("button", { name: "מחק" })[1]);
+			fireEvent.click(
+				controls.getAllByRole("button", { name: "מחק זיהוי" })[1],
+			);
 			expect(controls.getAllByPlaceholderText("שם מודרני")).toHaveLength(1);
 
 			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
@@ -715,6 +720,7 @@ describe("EntryStructuralPanel", () => {
 								modern_name: "Jerusalem",
 								latitude: 31.77,
 								longitude: 35.23,
+								polygon: null,
 							},
 						],
 					},

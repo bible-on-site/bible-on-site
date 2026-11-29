@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import {
 	type EntityExternalReference,
 	EXTERNAL_REFERENCE_SUBJECT_KIND,
@@ -21,6 +22,7 @@ export interface PlaceIdentificationRow {
 	modern_name: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	polygon: ReturnType<typeof parseGeoJsonPolygonColumn>;
 }
 
 /** A person place fact is either a linked place entity or free text. */
@@ -73,6 +75,44 @@ function isDbEntityType(t: string): t is EntityType {
 /** Runs `fn` only when there are ids to look up, so empty IN lists never hit SQL. */
 async function whenAny<T>(ids: string[], fn: () => Promise<T[]>): Promise<T[]> {
 	return ids.length === 0 ? [] : fn();
+}
+
+interface PlaceIdentificationQueryRow {
+	place_id: string;
+	id: string;
+	modern_name: string | null;
+	latitude: unknown;
+	longitude: unknown;
+	polygon: unknown;
+}
+
+/** The additive polygon column can lag an admin deployment by one Data CD run;
+ * keep the structural editor readable with pin-only data in that window. */
+async function placeIdentificationsByPlace(
+	placeIds: string[],
+): Promise<PlaceIdentificationQueryRow[]> {
+	const inList = placeholders(placeIds.length);
+	try {
+		return await query<PlaceIdentificationQueryRow>(
+			`SELECT place_id, id, modern_name, latitude, longitude, polygon
+				 FROM tanahpedia_place_identification
+				 WHERE place_id IN (${inList})
+				 ORDER BY place_id, id`,
+			placeIds,
+		);
+	} catch (error) {
+		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; loading pin-only structural data",
+		);
+		return query<PlaceIdentificationQueryRow>(
+			`SELECT place_id, id, modern_name, latitude, longitude, NULL AS polygon
+				 FROM tanahpedia_place_identification
+				 WHERE place_id IN (${inList})
+				 ORDER BY place_id, id`,
+			placeIds,
+		);
+	}
 }
 
 /** First row per key; callers ORDER BY so the winner matches the old LIMIT 1 queries. */
@@ -276,21 +316,7 @@ export async function loadEntryStructuralContext(
 				personIds,
 			),
 		),
-		whenAny(placeIds, () =>
-			query<{
-				place_id: string;
-				id: string;
-				modern_name: string | null;
-				latitude: unknown;
-				longitude: unknown;
-			}>(
-				`SELECT place_id, id, modern_name, latitude, longitude
-					 FROM tanahpedia_place_identification
-					 WHERE place_id IN (${placeholders(placeIds.length)})
-					 ORDER BY place_id, id`,
-				placeIds,
-			),
-		),
+		whenAny(placeIds, () => placeIdentificationsByPlace(placeIds)),
 		personPlaceFactsByPerson(personIds),
 	]);
 
@@ -343,6 +369,7 @@ export async function loadEntryStructuralContext(
 						modern_name: i.modern_name,
 						latitude: toNum(i.latitude),
 						longitude: toNum(i.longitude),
+						polygon: parseGeoJsonPolygonColumn(i.polygon),
 					})),
 				};
 			}

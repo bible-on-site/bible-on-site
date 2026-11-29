@@ -361,8 +361,20 @@ describe("loadEntryStructuralContext", () => {
 		expect(ctx.linkedEntities[0].place).toEqual({
 			placeId: "pl1",
 			identifications: [
-				{ id: "i1", modern_name: "ירושלים", latitude: 31.7, longitude: 35.2 },
-				{ id: "i2", modern_name: null, latitude: null, longitude: null },
+				{
+					id: "i1",
+					modern_name: "ירושלים",
+					latitude: 31.7,
+					longitude: 35.2,
+					polygon: null,
+				},
+				{
+					id: "i2",
+					modern_name: null,
+					latitude: null,
+					longitude: null,
+					polygon: null,
+				},
 			],
 		});
 		expect(ctx.linkedEntities[1].place).toEqual({
@@ -373,6 +385,7 @@ describe("loadEntryStructuralContext", () => {
 					modern_name: "באר שבע",
 					latitude: 31.25,
 					longitude: 34.79,
+					polygon: null,
 				},
 			],
 		});

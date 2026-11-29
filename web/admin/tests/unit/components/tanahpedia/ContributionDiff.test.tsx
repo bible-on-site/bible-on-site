@@ -610,6 +610,43 @@ describe("typed contribution diff", () => {
 		);
 		expect(screen.queryByRole("img")).not.toBeInTheDocument();
 	});
+	it("plots a polygon-only identification without requiring a pin", () => {
+		const { container } = render(
+			<ContributionDiff
+				changes={[
+					{
+						kind: "place",
+						targetId: "place",
+						before: null,
+						after: {
+							placeId: "p",
+							modernName: "מקום",
+							latitude: null,
+							longitude: null,
+							polygon: {
+								type: "Polygon",
+								coordinates: [
+									[
+										[35.2, 31.7],
+										[35.3, 31.7],
+										[35.3, 31.8],
+										[35.2, 31.8],
+										[35.2, 31.7],
+									],
+								],
+							},
+						},
+						labels: {},
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByRole("img", { name: /גבולות/ })).toBeInTheDocument();
+		expect(screen.getByText("גבול מוגדר")).toBeInTheDocument();
+		expect(container.querySelectorAll("circle")).toHaveLength(0);
+		expect(container.querySelector('path[stroke="#1a7f37"]')).not.toBeNull();
+		expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
+	});
 	it("keeps nearby corrections visibly separated and represents equal/polar coordinates without invalid geometry", () => {
 		const change: ReviewedChange = {
 			kind: "place",

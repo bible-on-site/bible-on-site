@@ -270,7 +270,7 @@ describe("replacePlaceIdentifications", () => {
 			String(sql).includes("INSERT INTO tanahpedia_place_identification"),
 		);
 		expect(insert?.[1]?.[1]).toBe("place-1");
-		expect(insert?.[1]?.slice(2)).toEqual(["אל קודס", null, null]);
+		expect(insert?.[1]?.slice(2)).toEqual(["אל קודס", null, null, null]);
 	});
 
 	it("inserts every row when there is nothing to keep or delete", async () => {
@@ -315,6 +315,74 @@ describe("replacePlaceIdentifications", () => {
 		expect(executedStatements()).toEqual([
 			expect.stringContaining("UPDATE tanahpedia_place_identification"),
 		]);
+	});
+
+	it("serializes explicit polygons and rejects malformed geometry before writing", async () => {
+		const polygon = {
+			type: "Polygon" as const,
+			coordinates: [
+				[
+					[35.2, 31.7],
+					[35.3, 31.7],
+					[35.3, 31.8],
+					[35.2, 31.8],
+					[35.2, 31.7],
+				],
+			],
+		};
+		await replacePlaceIdentifications({
+			data: {
+				placeId: "place-1",
+				rows: [
+					{
+						id: "row-1",
+						modern_name: "ירושלים",
+						latitude: null,
+						longitude: null,
+						polygon,
+					},
+				],
+			},
+		});
+		const update = executeMock.mock.calls.find(([sql]) =>
+			String(sql).includes("polygon = ?"),
+		);
+		expect(update?.[1]?.slice(0, 4)).toEqual([
+			"ירושלים",
+			null,
+			null,
+			JSON.stringify(polygon),
+		]);
+
+		executeMock.mockClear();
+		await expect(
+			replacePlaceIdentifications({
+				data: {
+					placeId: "place-1",
+					rows: [
+						{
+							id: "row-1",
+							modern_name: null,
+							latitude: null,
+							longitude: null,
+							polygon: {
+								type: "Polygon",
+								coordinates: [
+									[
+										[0, 0],
+										[2, 2],
+										[0, 2],
+										[2, 0],
+										[0, 0],
+									],
+								],
+							},
+						},
+					],
+				},
+			}),
+		).rejects.toThrow("פוליגון הזיהוי אינו תקין");
+		expect(executeMock).not.toHaveBeenCalled();
 	});
 
 	it("runs the delete/update/insert sequence in one transaction", async () => {
