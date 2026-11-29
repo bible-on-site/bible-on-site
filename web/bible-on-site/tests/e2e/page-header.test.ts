@@ -435,10 +435,22 @@ test.describe("page header contract", () => {
 			const f = family(name);
 			await page.goto(f.url);
 			await expectReadableHeader(page, f, page.viewportSize()?.width ?? 1280);
-			await page.mouse.wheel(0, 1400);
-			await expect
-				.poll(() => page.evaluate(() => window.scrollY))
-				.toBeGreaterThan(0);
+			// The perek reader never scrolls the document — its own pane is the
+			// scroller (overflow hidden on the root), so the realistic scroll
+			// gesture and the measurement both target that pane.
+			const readerPane = page.locator('[class*="perekContainer"]');
+			if (name === "perek reader") {
+				await readerPane.hover();
+				await page.mouse.wheel(0, 1400);
+				await expect
+					.poll(() => readerPane.evaluate((el) => el.scrollTop))
+					.toBeGreaterThan(0);
+			} else {
+				await page.mouse.wheel(0, 1400);
+				await expect
+					.poll(() => page.evaluate(() => window.scrollY))
+					.toBeGreaterThan(0);
+			}
 			const nav = page.locator("nav.top-nav");
 			const navBox = await boxOrFail(nav, "scrolled top nav");
 			expect(navBox.y).toBe(0);
@@ -447,7 +459,12 @@ test.describe("page header contract", () => {
 			if (f.policy === "overlay") {
 				await expect(nav).toHaveCSS("background-color", NAV_BG);
 			}
+			// The hamburger shares the bar's fixed band (#3872) — it must not
+			// scroll offscreen with the content.
 			const hamburger = page.getByRole("button", { name: "תפריט ראשי" });
+			const hamBox = await boxOrFail(hamburger, "scrolled hamburger");
+			expect(hamBox.y).toBeGreaterThanOrEqual(0);
+			expect(hamBox.y).toBeLessThan(NAV_HEIGHT);
 			await hamburger.click();
 			await expect(hamburger).toHaveAttribute("aria-expanded", "true");
 			await page.keyboard.press("Escape");
