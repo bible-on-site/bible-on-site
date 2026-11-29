@@ -1189,27 +1189,33 @@ test("auto-scroll applies to active playback immediately without restarting it",
 	const second = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
 	jest.spyOn(first, "getBoundingClientRect").mockReturnValue(belowFoldRect);
 	jest.spyOn(second, "getBoundingClientRect").mockReturnValue(belowFoldRect);
-	saveRecitationSettings({
-		speed: 1,
-		volume: 1,
-		versePauseMs: null,
-		autoScroll: false,
-	});
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: false,
+		}),
+	);
 	frame(1250);
 	expect(first).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).not.toHaveBeenCalled();
-	saveRecitationSettings({
-		speed: 1,
-		volume: 1,
-		versePauseMs: null,
-		autoScroll: true,
-	});
-	frame(2000);
-	expect(second).toHaveAttribute("aria-pressed", "true");
+	// Re-enabling mid-word follows the still-active off-screen word at once.
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: true,
+		}),
+	);
+	expect(first).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledWith({
 		behavior: "instant",
 		block: "nearest",
 	});
+	frame(2000);
+	expect(second).toHaveAttribute("aria-pressed", "true");
 });
 
 test("playback leaves the scroll alone while the spoken word is already visible", async () => {

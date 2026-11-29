@@ -36,7 +36,7 @@
                         <Slider Minimum="0.5" Maximum="2" Value="{Binding Speed}" AutomationId="RecitationSpeedSlider" SemanticProperties.Description="מהירות"/>
                         <Grid ColumnDefinitions="*,Auto">
                             <Label Text="גלילה אוטומטית בזמן הקריינות" VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
-                            <Switch Grid.Column="1" IsToggled="{Binding AutoScroll}" AutomationId="RecitationAutoScrollSwitch"/>
+                            <Switch Grid.Column="1" IsToggled="{Binding AutoScroll}" AutomationId="RecitationAutoScrollSwitch" SemanticProperties.Description="גלילה אוטומטית בזמן הקריינות"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,Auto">
                             <Label Text="אורך הפסקה בין פסוקים" TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>

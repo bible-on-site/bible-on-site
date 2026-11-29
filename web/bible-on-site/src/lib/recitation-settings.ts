@@ -31,7 +31,12 @@ export function normalizeRecitationSettings(raw: unknown): RecitationSettings {
 		autoScroll: typeof s.autoScroll === "boolean" ? s.autoScroll : true,
 	};
 }
+/** Private-mode fallback: a rejected write still owns this session's choice. */
+let memoryFallback: RecitationSettings | null = null;
 export function getRecitationSettings(): RecitationSettings {
+	// A rejected write still owns this session's choice even when reads keep
+	// returning the older persisted value (or null) instead of throwing.
+	if (memoryFallback) return memoryFallback;
 	try {
 		return normalizeRecitationSettings(
 			JSON.parse(localStorage.getItem(RECITATION_SETTINGS_KEY) ?? "null"),
@@ -44,12 +49,33 @@ export function saveRecitationSettings(settings: RecitationSettings): void {
 	const next = normalizeRecitationSettings(settings);
 	try {
 		localStorage.setItem(RECITATION_SETTINGS_KEY, JSON.stringify(next));
+		memoryFallback = null;
 	} catch {
-		/* Private mode. */
+		// Private mode cannot persist, but the choice still applies to this session.
+		memoryFallback = next;
 	}
 	window.dispatchEvent(
 		new CustomEvent(RECITATION_SETTINGS_EVENT, { detail: next }),
 	);
+}
+/** Playback-follow preference as a primitive — stable snapshot identity across parses. */
+export function getRecitationAutoScrollSnapshot(): boolean {
+	return getRecitationSettings().autoScroll;
+}
+/* istanbul ignore next: SSR renders the default; hydration catches up before use. */
+export function getRecitationAutoScrollServerSnapshot(): boolean {
+	return DEFAULT_RECITATION_SETTINGS.autoScroll;
+}
+export function subscribeRecitationSettings(onChange: () => void): () => void {
+	const onStorage = (event: StorageEvent) => {
+		if (event.key === null || event.key === RECITATION_SETTINGS_KEY) onChange();
+	};
+	window.addEventListener(RECITATION_SETTINGS_EVENT, onChange);
+	window.addEventListener("storage", onStorage);
+	return () => {
+		window.removeEventListener(RECITATION_SETTINGS_EVENT, onChange);
+		window.removeEventListener("storage", onStorage);
+	};
 }
 export type SettingsSection = "display" | "recitation";
 export type OpenReaderSettingsDetail = {

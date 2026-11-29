@@ -24,10 +24,13 @@ import {
 } from "@/lib/recitation";
 import { RecitationAudio } from "@/lib/recitation-audio";
 import {
+	getRecitationAutoScrollServerSnapshot,
+	getRecitationAutoScrollSnapshot,
 	getRecitationSettings,
 	openReaderSettings,
 	RECITATION_SETTINGS_EVENT,
 	type RecitationSettings,
+	subscribeRecitationSettings,
 } from "@/lib/recitation-settings";
 import styles from "./recitation-player.module.css";
 import SettingsIcon from "./SettingsIcon";
@@ -249,15 +252,21 @@ export function InlineRecitationControl({
 	onActivate?: () => void;
 }) {
 	const element = useRef<HTMLSpanElement>(null);
+	const autoScroll = useSyncExternalStore(
+		subscribeRecitationSettings,
+		getRecitationAutoScrollSnapshot,
+		getRecitationAutoScrollServerSnapshot,
+	);
 	// Follow the recitation: when this control starts playing while its
 	// verse sits outside the reading pane, bring it into view (#3728).
+	// Re-enabling the preference mid-word applies to the active word too (#3890).
 	useEffect(() => {
-		if (!pressed || !getRecitationSettings().autoScroll) return;
+		if (!pressed || !autoScroll) return;
 		const node = element.current;
 		if (node && !visibleInPane(node)) {
 			node.scrollIntoView({ behavior: "instant", block: "nearest" });
 		}
-	}, [pressed]);
+	}, [pressed, autoScroll]);
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: The button role, ARIA, focus and keyboard handlers activate together while preserving inline Hebrew typography.
 		<span

@@ -1,13 +1,20 @@
 import {
 	DEFAULT_RECITATION_SETTINGS,
+	getRecitationAutoScrollSnapshot,
 	getRecitationSettings,
 	normalizeRecitationSettings,
 	RECITATION_SETTINGS_EVENT,
 	RECITATION_SETTINGS_KEY,
 	saveRecitationSettings,
+	subscribeRecitationSettings,
 } from "@/lib/recitation-settings";
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+	localStorage.clear();
+	// A successful write clears any session fallback a blocked-write test left.
+	saveRecitationSettings(DEFAULT_RECITATION_SETTINGS);
+	localStorage.clear();
+});
 afterEach(() => jest.restoreAllMocks());
 test("defaults preserve original pauses and malformed/old settings migrate safely", () => {
 	expect(getRecitationSettings()).toEqual(DEFAULT_RECITATION_SETTINGS);
@@ -57,7 +64,56 @@ test("private-mode storage still allows current-session settings", () => {
 	jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 		throw new Error("blocked");
 	});
-	expect(() =>
-		saveRecitationSettings(DEFAULT_RECITATION_SETTINGS),
-	).not.toThrow();
+	const choice = { speed: 1, volume: 1, versePauseMs: null, autoScroll: false };
+	expect(() => saveRecitationSettings(choice)).not.toThrow();
+	expect(getRecitationSettings()).toEqual(choice);
+});
+
+test("a blocked write keeps applying over readable stale storage", () => {
+	localStorage.setItem(
+		RECITATION_SETTINGS_KEY,
+		JSON.stringify({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: true }),
+	);
+	jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new Error("write blocked");
+	});
+	saveRecitationSettings({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: false });
+	expect(getRecitationSettings().autoScroll).toBe(false);
+	jest.restoreAllMocks();
+	saveRecitationSettings({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: true });
+	expect(getRecitationSettings().autoScroll).toBe(true);
+});
+test("cross-tab storage writes notify only for the recitation key", () => {
+	const changed = jest.fn();
+	const unsubscribe = subscribeRecitationSettings(changed);
+	const storageEvent = (key: string | null) =>
+		Object.assign(new Event("storage"), { key });
+
+	window.dispatchEvent(storageEvent("unrelated"));
+	expect(changed).not.toHaveBeenCalled();
+	localStorage.setItem(
+		RECITATION_SETTINGS_KEY,
+		JSON.stringify({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: false }),
+	);
+	window.dispatchEvent(storageEvent(RECITATION_SETTINGS_KEY));
+	expect(changed).toHaveBeenCalledTimes(1);
+	expect(getRecitationAutoScrollSnapshot()).toBe(false);
+	// A cross-tab clear (null key) also invalidates the cached read.
+	localStorage.clear();
+	window.dispatchEvent(storageEvent(null));
+	expect(changed).toHaveBeenCalledTimes(2);
+	expect(getRecitationAutoScrollSnapshot()).toBe(true);
+	unsubscribe();
+
+	saveRecitationSettings(DEFAULT_RECITATION_SETTINGS);
+	expect(changed).toHaveBeenCalledTimes(2);
+});
+
+test("same-tab saves notify subscribed controls with the new value", () => {
+	const changed = jest.fn();
+	const unsubscribe = subscribeRecitationSettings(changed);
+	saveRecitationSettings({ ...DEFAULT_RECITATION_SETTINGS, autoScroll: false });
+	expect(changed).toHaveBeenCalledTimes(1);
+	expect(getRecitationAutoScrollSnapshot()).toBe(false);
+	unsubscribe();
 });
