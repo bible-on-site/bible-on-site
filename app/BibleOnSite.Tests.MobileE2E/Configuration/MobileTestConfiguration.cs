@@ -16,8 +16,8 @@ public sealed record MobileTestConfiguration(
 
     /// <summary>
     /// The runner already installed the tested build. Android reuses the
-    /// nonincremental package. A clean iOS session launches the installed
-    /// bundle ID and lets Appium reset the data without reinstalling.
+    /// nonincremental package. The first clean iOS session launches the
+    /// installed bundle by ID.
     /// </summary>
     public bool AppPreinstalled { get; init; }
 
