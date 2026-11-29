@@ -20,6 +20,10 @@ import {
 } from "~/lib/tanahpedia/contribution-api";
 import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
+	type ContributionSubjectKey,
+	parseContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
+import {
 	type Assignee,
 	assigneeLabel,
 	CHANGE_LABELS,
@@ -66,6 +70,7 @@ import {
 } from "./ContributionDiff";
 import { ContributionIssueScopeSummary } from "./ContributionIssueScope";
 import { ContributionEvidenceList } from "./ContributionSourceLinks";
+import { ContributionSubjectFilter } from "./ContributionSubjectFilter";
 
 export interface ContributionSearch {
 	id?: string;
@@ -73,18 +78,32 @@ export interface ContributionSearch {
 	q?: string;
 	state?: "open" | "closed" | "all";
 	assignee?: string;
+	subject?: string;
 	view?: "changes";
 }
 export interface ContributionHomeSearch extends ContributionSearch {
 	tab?: "issues" | "prs";
 }
+function parseQueueSubject(value: unknown): ContributionSubjectKey | undefined {
+	if (typeof value !== "string") return undefined;
+	const separator = value.indexOf(":");
+	if (separator < 1) return undefined;
+	return parseContributionSubjectKey({
+		kind: value.slice(0, separator),
+		id: value.slice(separator + 1),
+	});
+}
+
+function subjectSearchValue(subject: ContributionSubjectKey): string {
+	return `${subject.kind}:${subject.id}`;
+}
+
 export function validateContributionHomeSearch(
 	search: Record<string, unknown>,
 ): ContributionHomeSearch {
-	return {
-		...validateContributionSearch(search),
-		tab: search.tab === "prs" ? "prs" : "issues",
-	};
+	const { subject, ...filters } = validateContributionSearch(search);
+	const tab = search.tab === "prs" ? "prs" : "issues";
+	return { ...filters, ...(tab === "prs" && subject ? { subject } : {}), tab };
 }
 export function validateContributionSearch(
 	search: Record<string, unknown>,
@@ -94,9 +113,11 @@ export function validateContributionSearch(
 		(value === "new" || /^[0-9a-f-]{36}$/i.test(value))
 			? value
 			: undefined;
+	const subject = parseQueueSubject(search.subject);
 	return {
 		id: id(search.id),
 		issueId: id(search.issueId),
+		...(subject ? { subject: subjectSearchValue(subject) } : {}),
 		view: search.view === "changes" ? "changes" : undefined,
 		q: typeof search.q === "string" ? search.q.slice(0, 500) : undefined,
 		state:
@@ -1254,6 +1275,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 	const [actionError, setActionError] = useState("");
 	const path = "/";
 	const scope = kind === "pr" ? search.issueId : undefined;
+	const subject = kind === "pr" ? parseQueueSubject(search.subject) : undefined;
 	const detailId = search.id === "new" ? undefined : search.id;
 	const queueSearch = (
 		next: ContributionSearch = {},
@@ -1262,6 +1284,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		state: search.state,
 		assignee: search.assignee,
 		issueId: scope,
+		...(subject ? { subject: subjectSearchValue(subject) } : {}),
 		...next,
 		tab: kind === "pr" ? "prs" : "issues",
 	});
@@ -1285,6 +1308,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 				q: search.q,
 				assignee: search.assignee as ContributionListRequest["assignee"],
 				...(scope ? { relatedTo: scope } : {}),
+				...(subject ? { subject } : {}),
 			};
 	const list = useInfiniteQuery({
 		// The worker may finish on a different computer while the issue is open.
@@ -1520,7 +1544,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									}}
 									openPr={(id) => {
 										setEditingItem(null);
-										return navigate({ to: "/", search: { tab: "prs", id } });
+										return navigate({ to: "/", search: queueSearch({ id }) });
 									}}
 									busy={save.isPending}
 									onSubmit={async (value) => {
@@ -1636,6 +1660,19 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							<option value="aws_llm">{CONTRIBUTION_UI.awsLlm}</option>
 							<option value="local_llm">{CONTRIBUTION_UI.localLlm}</option>
 						</select>
+						{kind === "pr" && (
+							<ContributionSubjectFilter
+								value={subject}
+								onChange={(next) =>
+									void navigate({
+										to: path,
+										search: queueSearch({
+											subject: next && subjectSearchValue(next),
+										}),
+									})
+								}
+							/>
+						)}
 					</div>
 					<div className="contribution-list">
 						<div className="contribution-list-head">
@@ -1670,7 +1707,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							<div className="contribution-empty">
 								<WorkflowIcon kind={kind} />
 								<h2>
-									{search.q || search.assignee
+									{search.q || search.assignee || subject
 										? "לא נמצאו דיונים מתאימים"
 										: kind === "issue"
 											? "מקום לשאלות ולרעיונות הבאים"

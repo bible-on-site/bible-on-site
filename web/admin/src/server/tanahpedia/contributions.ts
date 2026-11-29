@@ -9,6 +9,11 @@ import { contributionArticleId } from "~/lib/tanahpedia/contribution-article-lin
 import { MAX_ARTICLE_MENTION_QUOTE } from "~/lib/tanahpedia/contribution-article-mentions";
 import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
+	CONTRIBUTION_SUBJECT_KINDS,
+	type ContributionSubjectKind,
+	validateContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
+import {
 	type Contribution,
 	type ContributionDetail,
 	contributionCommentaryLocation,
@@ -45,6 +50,7 @@ import {
 import { readCurrentContribution } from "./contribution-migrations.server";
 import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
+	appendOpenContributionWork,
 	createContribution,
 	editContribution,
 	mergeContribution,
@@ -52,9 +58,15 @@ import {
 	updateContribution,
 } from "./contribution-service.server";
 import {
+	ensureContributionSchema,
 	listContributions,
 	withContributions,
 } from "./contribution-store.server";
+
+import {
+	openSubjectContributions,
+	searchContributionSubjects,
+} from "./contribution-subjects-store.server";
 
 export const getContributionSession = createServerFn({ method: "GET" }).handler(
 	contributionIdentity,
@@ -93,6 +105,49 @@ export const getContributions = createServerFn({ method: "GET" })
 		await contributionIdentity();
 		return listContributions(data);
 	});
+export const findContributionSubjects = createServerFn({ method: "GET" })
+	.validator((raw: unknown) => {
+		const input = record(raw);
+		if (typeof input.q !== "string" || input.q.length > 255)
+			throw new Error("Invalid subject query");
+		if (
+			input.kind !== undefined &&
+			!CONTRIBUTION_SUBJECT_KINDS.includes(
+				input.kind as ContributionSubjectKind,
+			)
+		)
+			throw new Error("Invalid subject kind");
+		return {
+			q: input.q.trim(),
+			kind: input.kind as ContributionSubjectKind | undefined,
+			selected:
+				input.selected === undefined
+					? undefined
+					: validateContributionSubjectKey(input.selected),
+		};
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		await ensureContributionSchema();
+		return searchContributionSubjects(data);
+	});
+
+export const getOpenContributionForSubject = createServerFn({ method: "GET" })
+	.validator(validateContributionSubjectKey)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		const [current, additional] = await withContributions((conn) =>
+			openSubjectContributions(conn, data),
+		);
+		return current ? { ...current, additionalOpen: Boolean(additional) } : null;
+	});
+
+export const appendContributionForSubject = createServerFn({ method: "POST" })
+	.validator((data: unknown) => data)
+	.handler(async ({ data }) =>
+		appendOpenContributionWork(data, await contributionIdentity()),
+	);
+
 function hasVisualMigrationRepair(item: Contribution): boolean {
 	if (
 		item.kind !== "pr" ||

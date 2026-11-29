@@ -6,6 +6,10 @@ import {
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
 import { execute, query, transaction, txExecute, txQueryOne } from "../db";
+import {
+	indexContributionSubjects,
+	prepareContributionSubjectIndex,
+} from "./contribution-subjects-store.server";
 
 // DDL is outside transactions: MySQL implicitly commits schema statements.
 // IF NOT EXISTS preserves review history across restarts and repeat deployments.
@@ -61,6 +65,7 @@ export async function ensureContributionSchema(): Promise<void> {
 		await execute(CONTRIBUTION_AGENT_BUNDLE_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_LOCK_SCHEMA);
+		await prepareContributionSubjectIndex(decode);
 	})().catch((error: unknown) => {
 		schemaPromise = undefined;
 		throw error;
@@ -123,7 +128,9 @@ export async function insertContribution(
 			JSON.stringify(item),
 		],
 	);
-	return readContribution(conn, item.id);
+	const stored = await readContribution(conn, item.id);
+	await indexContributionSubjects(conn, stored, { created: true });
+	return stored;
 }
 
 export async function saveContribution(
@@ -147,6 +154,7 @@ export async function saveContribution(
 	);
 	if (result.affectedRows !== 1)
 		throw new Error("The issue or PR changed. Reload before retrying.");
+	await indexContributionSubjects(conn, item);
 	return item;
 }
 
@@ -161,6 +169,13 @@ export async function listContributions(
 	if (input.kind) {
 		where.push("kind = ?");
 		values.push(input.kind);
+	}
+	const subjectFilterIndex = where.length;
+	const subjectRows =
+		"SELECT number FROM tanahpedia_contribution_subject_index WHERE subject_kind = ? AND subject_id = ?";
+	if (input.subject) {
+		where.push(["number IN (", subjectRows, ")"].join(""));
+		values.push(input.subject.kind, input.subject.id);
 	}
 	if (input.assignee) {
 		bodyFilters.push("JSON_UNQUOTE(JSON_EXTRACT(data, '$.assignee.kind')) = ?");
@@ -195,8 +210,17 @@ export async function listContributions(
 			 FROM tanahpedia_contribution AS body
 			 WHERE body.number = candidate.number LIMIT 1)`;
 	}
-	if (input.state && input.state !== "all")
-		where.push(input.state === "open" ? "state = 'open'" : "state <> 'open'");
+	if (input.state && input.state !== "all") {
+		const open = input.state === "open";
+		where.push(open ? "state = 'open'" : "state <> 'open'");
+		if (input.subject) {
+			where[subjectFilterIndex] = [
+				"number IN (",
+				subjectRows,
+				open ? " AND is_open = TRUE)" : " AND is_open = FALSE)",
+			].join("");
+		}
+	}
 	if (input.before) {
 		where.push("number < ?");
 		values.push(input.before);

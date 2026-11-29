@@ -1378,6 +1378,113 @@ test.describe("Issues and typed pull requests", () => {
 		}
 	});
 
+	test("filters the PR queue by an unmerged entry address and keeps the filter on return", async ({
+		page,
+	}, testInfo) => {
+		const suffix = randomUUID().slice(0, 8);
+		const prefix = `בדיקת סינון ${suffix}`;
+		const fixtures = [
+			{
+				title: `${prefix} הראשון`,
+				name: "יעד ראשון",
+				address: `pr-filter-${suffix}-one`,
+			},
+			{
+				title: `${prefix} השני`,
+				name: "יעד שני",
+				address: `pr-filter-${suffix}-two`,
+			},
+		];
+		const proposedIds: string[] = [];
+		try {
+			for (const { title, name, address } of fixtures) {
+				await page.goto("/?tab=prs&id=new");
+				await page.getByLabel("כותרת", { exact: true }).fill(title);
+				await page
+					.getByLabel("תיאור", { exact: true })
+					.fill("הצעה עם יעד ייחודי לבדיקת סינון התור.");
+				await page
+					.getByRole("button", { name: "+ הוספת מקור", exact: true })
+					.click();
+				await page
+					.getByLabel("הפניה למקור", { exact: true })
+					.fill("בראשית יא כו");
+				await page
+					.getByLabel("ציטוט רלוונטי", { exact: true })
+					.fill("ויולד את אברם");
+				await page
+					.getByRole("combobox", { name: "סוג שינוי", exact: true })
+					.selectOption("entry");
+				await page.getByLabel("כותרת", { exact: true }).nth(1).fill(name);
+				await page.getByLabel("שם ייחודי", { exact: true }).fill(address);
+				await page.getByLabel("שם תצוגה", { exact: true }).fill(name);
+				await page
+					.getByRole("button", { name: "פתיחת PR", exact: true })
+					.click();
+				await expect(page.getByRole("heading", { level: 1 })).toContainText(
+					title,
+				);
+				const id = new URL(page.url()).searchParams.get("id");
+				if (!id) throw new Error("Created PR ID missing");
+				proposedIds.push(id);
+			}
+
+			const queue = new URLSearchParams({ tab: "prs", q: prefix });
+			await page.goto(`/?${queue}`);
+			const first = page.getByRole("link", { name: fixtures[0].title });
+			const second = page.getByRole("link", { name: fixtures[1].title });
+			await expect(first).toBeVisible();
+			await expect(second).toBeVisible();
+			await capture(page, testInfo, "subject-filter-queue-before");
+
+			await page.getByRole("button", { name: "סינון לפי יעד השינוי" }).click();
+			const picker = page.getByRole("region", { name: "בחירת יעד השינוי" });
+			await picker
+				.getByRole("combobox", { name: "סוג יעד השינוי" })
+				.selectOption("address");
+			await picker
+				.getByRole("searchbox", { name: "חיפוש יעד שינוי" })
+				.fill(fixtures[0].address);
+			const results = picker.getByRole("list", { name: "יעדי שינוי שנמצאו" });
+			await expect(results.getByRole("button")).toHaveCount(1);
+			await results.getByRole("button").click();
+			const key = `address:${fixtures[0].address}`;
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await capture(page, testInfo, "subject-filter-queue-after");
+
+			await first.click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				fixtures[0].title,
+			);
+			await page.getByRole("link", { name: "חזרה לרשימה" }).click();
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await page.reload();
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await page
+				.getByRole("button", { name: "ניקוי סינון לפי יעד השינוי" })
+				.click();
+			await expect(page).toHaveURL((url) => !url.searchParams.has("subject"));
+			await expect(second).toBeVisible();
+		} finally {
+			for (const id of proposedIds) {
+				await page.goto(`/?tab=prs&id=${id}`);
+				await page
+					.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+					.click();
+				await expect(
+					page.getByRole("button", { name: "פתיחה מחדש", exact: true }),
+				).toBeVisible();
+			}
+		}
+	});
+
 	test("creates an evidence-backed metadata-only entry PR with a domain diff", async ({
 		page,
 	}, testInfo) => {

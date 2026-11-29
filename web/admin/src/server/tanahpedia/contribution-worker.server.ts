@@ -525,6 +525,7 @@ export async function completeContributionAgentWork(
 					provenanceProvider: "contribution_agent",
 					actor,
 					promptVersion: context.agent.installedVersion,
+					relatedIds: context.relatedIds,
 					beforeCreate: async (conn) => {
 						await lockContributionAgentContext(
 							conn,

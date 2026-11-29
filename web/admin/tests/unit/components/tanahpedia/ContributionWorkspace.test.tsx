@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 	catalogue: vi.fn(),
 	articlePreview: vi.fn(),
 	articleSearch: vi.fn(),
+	subjectSearch: vi.fn(),
 	articleGenerate: vi.fn(),
 	status: vi.fn(),
 	agents: vi.fn(),
@@ -83,6 +84,7 @@ vi.mock("~/server/tanahpedia/contributions", () => ({
 	getContributionCatalogue: mocks.catalogue,
 	getContributionArticleLinkPreview: mocks.articlePreview,
 	searchContributionArticles: mocks.articleSearch,
+	findContributionSubjects: mocks.subjectSearch,
 	getContributionLlmStatus: mocks.status,
 	getContributionAgents: mocks.agents,
 	createContributionItem: mocks.create,
@@ -277,6 +279,7 @@ describe("issues and PR administration", () => {
 			mocks.catalogue,
 			mocks.articlePreview,
 			mocks.articleSearch,
+			mocks.subjectSearch,
 			mocks.articleGenerate,
 			mocks.status,
 			mocks.agents,
@@ -316,6 +319,10 @@ describe("issues and PR administration", () => {
 						row.issueId === data.relatedTo ||
 						row.id === parentId) &&
 					(!data.assignee || row.assignee.kind === data.assignee) &&
+					(!data.subject ||
+						row.changes.some(
+							(change) => change.targetId === data.subject.id,
+						)) &&
 					(!data.q ||
 						`${row.title} ${row.description} ${row.number} ${row.author.name}`
 							.toLowerCase()
@@ -343,6 +350,7 @@ describe("issues and PR administration", () => {
 				},
 			};
 		});
+		mocks.subjectSearch.mockResolvedValue([]);
 		mocks.session.mockResolvedValue(owner);
 		mocks.detail.mockImplementation(async ({ data }) =>
 			data === PRID ? pr : issue,
@@ -1327,12 +1335,184 @@ describe("issues and PR administration", () => {
 			await screen.findByText("לא נמצאו דיונים מתאימים"),
 		).toBeInTheDocument();
 	});
+	it("finds named subjects by type and applies a stable PR queue filter", async () => {
+		mocks.search = {
+			q: "שינוי",
+			state: "all",
+			assignee: "unassigned",
+			issueId: ID,
+		};
+		mocks.subjectSearch.mockResolvedValue([
+			{ kind: "article", id: "42", label: "מאמר על משה" },
+		]);
+		show("pr");
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "סינון לפי יעד השינוי" }),
+		);
+		const picker = within(
+			screen.getByRole("region", { name: "בחירת יעד השינוי" }),
+		);
+		const subjectInput = picker.getByRole("searchbox", {
+			name: "חיפוש יעד שינוי",
+		});
+		fireEvent.change(subjectInput, { target: { value: "מ" } });
+		expect(picker.getByText("אפשר לחפש החל משני תווים.")).toBeVisible();
+		expect(mocks.subjectSearch).not.toHaveBeenCalled();
+		fireEvent.change(picker.getByRole("combobox", { name: "סוג יעד השינוי" }), {
+			target: { value: "article" },
+		});
+		fireEvent.change(subjectInput, { target: { value: "משה" } });
+		const result = await picker.findByRole("button", { name: /מאמר על משה/ });
+		expect(mocks.subjectSearch).toHaveBeenCalledWith({
+			data: { q: "משה", kind: "article" },
+		});
+		fireEvent.click(result);
+		expect(
+			screen.queryByRole("region", { name: "בחירת יעד השינוי" }),
+		).not.toBeInTheDocument();
+		expect(mocks.navigate).toHaveBeenCalledWith({
+			to: "/",
+			search: {
+				q: "שינוי",
+				state: "all",
+				assignee: "unassigned",
+				issueId: ID,
+				subject: "article:42",
+				tab: "prs",
+			},
+		});
+	});
+
+	it("preserves a named subject across state changes, PR detail and the queue back link", async () => {
+		const subject = { kind: "entity", id: ID };
+		const filters = {
+			state: "all",
+			q: "שינוי",
+			assignee: "unassigned",
+			subject: `entity:${ID}`,
+		};
+		mocks.search = filters;
+		mocks.subjectSearch.mockResolvedValue([{ ...subject, label: "משה" }]);
+		extraRows.push(
+			item({
+				...pr,
+				id: "00000000-0000-4000-8000-000000000003",
+				number: 3,
+				title: "שינוי אחר",
+				changes: [],
+			}),
+		);
+		const queue = show("pr");
+		const link = await screen.findByRole("link", { name: pr.title });
+		expect(
+			screen.queryByRole("link", { name: "שינוי אחר" }),
+		).not.toBeInTheDocument();
+		expect(
+			await screen.findByRole("button", { name: "ישות · משה" }),
+		).toBeVisible();
+		expect(mocks.subjectSearch).toHaveBeenCalledWith({
+			data: { q: "", selected: subject },
+		});
+		expect(mocks.list).toHaveBeenCalledWith({
+			data: {
+				kind: "pr",
+				q: filters.q,
+				state: filters.state,
+				assignee: filters.assignee,
+				subject,
+			},
+		});
+		fireEvent.click(screen.getByRole("button", { name: /פתוחים 1/ }));
+		expect(mocks.navigate).toHaveBeenCalledWith({
+			to: "/",
+			search: { ...filters, state: "open", tab: "prs" },
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "ניקוי סינון לפי יעד השינוי" }),
+		);
+		expect(mocks.navigate).toHaveBeenLastCalledWith({
+			to: "/",
+			search: { ...filters, subject: undefined, tab: "prs" },
+		});
+
+		const destination = new URL(
+			link.getAttribute("href") ?? "",
+			"https://fixture.invalid",
+		);
+		expect(Object.fromEntries(destination.searchParams)).toEqual({
+			...filters,
+			id: PRID,
+			tab: "prs",
+		});
+		queue.unmount();
+		mocks.search = Object.fromEntries(destination.searchParams);
+		show("pr");
+		const back = await screen.findByRole("link", { name: /חזרה לרשימה/ });
+		const returnUrl = new URL(
+			back.getAttribute("href") ?? "",
+			"https://fixture.invalid",
+		);
+		expect(Object.fromEntries(returnUrl.searchParams)).toEqual({
+			...filters,
+			tab: "prs",
+		});
+		expect(mocks.list).toHaveBeenLastCalledWith({ data: { relatedTo: PRID } });
+	});
+
+	it("carries the exact subject through a PR queue page cursor", async () => {
+		const subject = { kind: "article", id: "79" };
+		mocks.search = { subject: "article:79" };
+		mocks.list.mockImplementation(async ({ data }) => ({
+			items: data.before
+				? [{ ...pr, number: 2, title: "הצעה נוספת במאמר" }]
+				: [{ ...pr, id: ID, number: 1600 }],
+			nextCursor: data.before ? null : 1600,
+			counts: { issues: 3, prs: 1600, open: 2, closed: 3, all: 5 },
+		}));
+		show("pr");
+		fireEvent.click(
+			await screen.findByRole("button", { name: "טעינת דיונים נוספים" }),
+		);
+		expect(
+			await screen.findByRole("link", { name: "הצעה נוספת במאמר" }),
+		).toBeVisible();
+		expect(mocks.list).toHaveBeenLastCalledWith({
+			data: {
+				kind: "pr",
+				state: "open",
+				q: undefined,
+				assignee: undefined,
+				subject,
+				before: 1600,
+			},
+		});
+		expect(screen.getByRole("button", { name: /פתוחים 2/ })).toBeVisible();
+	});
+
 	it("shows closed and merged items under the closed filter", async () => {
 		mocks.search = { state: "closed" };
 		pr.state = "merged";
 		show("pr");
 		expect(await screen.findByText("שינוי שם")).toBeInTheDocument();
 	});
+	it("reports no matching PRs for an ordinary subject filter and ignores it on Issues", async () => {
+		mocks.search = { subject: "article:42" };
+		const prQueue = show("pr");
+		expect(await screen.findByText("לא נמצאו דיונים מתאימים")).toBeVisible();
+		prQueue.unmount();
+		show();
+		expect(
+			await screen.findByRole("link", { name: issue.title }),
+		).toBeVisible();
+		expect(
+			screen.queryByRole("button", { name: /סינון לפי יעד השינוי/ }),
+		).not.toBeInTheDocument();
+		expect(mocks.list).toHaveBeenLastCalledWith({
+			data: { kind: "issue", state: "open", q: undefined, assignee: undefined },
+		});
+	});
+
 	it("has informative empty states for both queues", async () => {
 		mocks.list.mockResolvedValue({
 			items: [],
@@ -2323,6 +2503,29 @@ describe("issues and PR administration", () => {
 			search: { tab: "prs", issueId: ID },
 		});
 	});
+	it("validates an atomic subject key and retains it only on a PR URL", () => {
+		for (const subject of [
+			"article",
+			"article:042",
+			"unknown:42",
+			"entity:42",
+			{ kind: "article", id: "42" },
+		]) {
+			expect(validateContributionSearch({ subject }).subject).toBeUndefined();
+		}
+		expect(validateContributionSearch({ subject: "article:42" }).subject).toBe(
+			"article:42",
+		);
+		expect(
+			validateContributionHomeSearch({ tab: "prs", subject: "article:42" })
+				.subject,
+		).toBe("article:42");
+		expect(
+			validateContributionHomeSearch({ tab: "issues", subject: "article:42" })
+				.subject,
+		).toBeUndefined();
+	});
+
 	it("validates deep-link and filter state and exposes both routes", () => {
 		expect(
 			validateContributionSearch({

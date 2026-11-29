@@ -58,6 +58,10 @@ import {
 	type SpecialChangeInput,
 	validateSpecialChange,
 } from "./contribution-specials";
+import {
+	type ContributionSubjectKey,
+	validateContributionSubjectKey,
+} from "./contribution-subjects";
 import type { EntityType } from "./labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "./schema-registry";
 
@@ -435,6 +439,7 @@ export interface ContributionListRequest {
 	assignee?: Assignee["kind"];
 	before?: number;
 	relatedTo?: string;
+	subject?: ContributionSubjectKey;
 }
 export interface ContributionPage {
 	items: Contribution[];
@@ -473,8 +478,15 @@ export function validateContributionList(
 		(!Number.isSafeInteger(input.before) || Number(input.before) < 1)
 	)
 		throw new Error("Invalid discussion cursor");
+	const subject =
+		input.subject === undefined
+			? undefined
+			: validateContributionSubjectKey(input.subject);
+	if (subject && input.kind === "issue")
+		throw new Error("Subject filters apply to PRs");
 	return {
-		kind: input.kind as ContributionListRequest["kind"],
+		kind: subject ? "pr" : (input.kind as ContributionListRequest["kind"]),
+		...(subject ? { subject } : {}),
 		state: input.state as ContributionListRequest["state"],
 		assignee: input.assignee as ContributionListRequest["assignee"],
 		q:

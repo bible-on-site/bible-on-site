@@ -60,6 +60,8 @@ import {
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import { ContributionSubjectConflict } from "./contribution-subjects-store.server";
+import { orderContributionWorkBatch } from "./contribution-work-order.server";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_PARENT_ROLES,
@@ -960,6 +962,7 @@ export async function createGeneratedContributionPrs(
 	},
 	result: { content: string; model: string },
 	hooks: {
+		relatedIds?: readonly string[];
 		beforeCreate?: (
 			conn: PoolConnection,
 			issue: Contribution,
@@ -1074,33 +1077,42 @@ export async function createGeneratedContributionPrs(
 	);
 	if (new Set(articles).size !== articles.length)
 		throw new Error("Generate at most one inline-links PR for each article");
-	return withContributions(async (conn) => {
-		const issue = await readContribution(conn, id, true);
-		assertVersion(issue, context.issue.version);
-		for (const draft of drafts)
-			assertIssueScopeChanges(draft.changes, issue.scope);
-		await hooks.beforeCreate?.(conn, issue);
-		await assertCurrentAgentArticleGrounding(
-			conn,
-			drafts.flatMap((draft) => draft.changes),
-			modelCatalogue,
+	const persistDrafts = async () => {
+		const { orderedIndexes, proposalIds } = await withContributions((conn) =>
+			orderContributionWorkBatch(conn, drafts, hooks.relatedIds),
 		);
-		const prs: Contribution[] = [];
-		for (const draft of drafts) {
-			draft.evidence = await appendAgentArticleEvidence(
+		return withContributions(async (conn) => {
+			const issue = await readContribution(conn, id, true);
+			assertVersion(issue, context.issue.version);
+			for (const draft of drafts)
+				assertIssueScopeChanges(draft.changes, issue.scope);
+			// Lock every dependency before the first consistent read. A snapshot
+			// from before a waited-for PR edit could otherwise validate stale context.
+			for (const proposalId of proposalIds)
+				await readContribution(conn, proposalId, true);
+			const prelockedPrIds = new Set(proposalIds);
+			await hooks.beforeCreate?.(conn, issue);
+			await assertCurrentAgentArticleGrounding(
 				conn,
-				draft.changes,
+				orderedIndexes.flatMap((index) => drafts[index].changes),
 				modelCatalogue,
-				draft.evidence,
 			);
-			draft.evidence = await appendAgentArticleMentionEvidence(
-				conn,
-				draft.changes,
-				draft.evidence,
-			);
-			prs.push(
-				await createContribution(
-					draft,
+			const prs: Contribution[] = [];
+			for (const index of orderedIndexes) {
+				const draft = drafts[index];
+				const articleEvidence = await appendAgentArticleEvidence(
+					conn,
+					draft.changes,
+					modelCatalogue,
+					draft.evidence,
+				);
+				const evidence = await appendAgentArticleMentionEvidence(
+					conn,
+					draft.changes,
+					articleEvidence,
+				);
+				prs[index] = await createContribution(
+					{ ...draft, evidence },
 					hooks.actor ?? {
 						id: `${provider}:${result.model}`,
 						name: result.model,
@@ -1113,22 +1125,32 @@ export async function createGeneratedContributionPrs(
 						promptVersion: hooks.promptVersion ?? PROMPT_VERSION,
 					},
 					conn,
-				),
+					prelockedPrIds,
+				);
+			}
+			const proposals = [...new Map(prs.map((pr) => [pr.id, pr])).values()];
+			addEvent(
+				issue,
+				hooks.actor ?? {
+					id: `${provider}:${result.model}`,
+					name: result.model,
+					kind: provider === "local_llm" ? "local_llm" : "aws_llm",
+					isDoradsoft: false,
+				},
+				"generated",
+				proposals.map((pr) => `PR #${pr.number}`).join(", "),
 			);
-		}
-		addEvent(
-			issue,
-			hooks.actor ?? {
-				id: `${provider}:${result.model}`,
-				name: result.model,
-				kind: provider === "local_llm" ? "local_llm" : "aws_llm",
-				isDoradsoft: false,
-			},
-			"generated",
-			prs.map((pr) => `PR #${pr.number}`).join(", "),
-		);
-		await hooks.afterCreate?.(conn, issue, prs);
-		await saveContribution(conn, issue);
-		return prs;
-	});
+			await hooks.afterCreate?.(conn, issue, proposals);
+			await saveContribution(conn, issue);
+			return proposals;
+		});
+	};
+	try {
+		return await persistDrafts();
+	} catch (error) {
+		if (!(error instanceof ContributionSubjectConflict)) throw error;
+		// A concurrent writer opened a PR after discovery. Replan once from
+		// the committed queue so the draft can join it if compatible.
+		return persistDrafts();
+	}
 }

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import { appendContributionChanges } from "~/lib/tanahpedia/contribution-append";
 import {
 	applyContributionDismissals,
 	validateContributionDismissals,
@@ -13,6 +15,10 @@ import {
 	reviewedPropertyValue,
 } from "~/lib/tanahpedia/contribution-review-properties";
 import {
+	type ContributionSubjectKey,
+	validateContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
+import {
 	assertMergeAllowed,
 	assigneeLabel,
 	type Contribution,
@@ -21,6 +27,8 @@ import {
 	type Contributor,
 	contributionHasEffect,
 	contributionSnapshot,
+	type Evidence,
+	type ReviewedChange,
 	record,
 	rejectUnknown,
 	reviewedContributionChanges,
@@ -39,6 +47,7 @@ import {
 	pediaInvalidation,
 	revalidateWebsite,
 } from "../website-revalidate";
+import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
 import { getAssignedContributionAgent } from "./contribution-agent-registry.server";
 import { notifyContributionAgentWork } from "./contribution-agent-runtime.server";
 import { refreshArticleLinkEvidence } from "./contribution-article-evidence.server";
@@ -70,6 +79,16 @@ import {
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import {
+	loadContributionSubjects,
+	loadDraftContributionSubjects,
+	oneContributionSubjectGroup,
+	type ProjectedContributionSubject,
+} from "./contribution-subjects.server";
+import {
+	ContributionSubjectConflict,
+	openSubjectContributions,
+} from "./contribution-subjects-store.server";
 import {
 	pediaChangesForEntities,
 	pediaChangesForEntryIds,
@@ -473,11 +492,149 @@ function wakeAgent(item: Contribution): Contribution {
 	return item;
 }
 
+type AppendWorkResult =
+	| { status: "missing" }
+	| { status: "conflict"; reason: string; number: number }
+	| { status: "appended" | "unchanged"; contribution: Contribution };
+
+function hasSubject(
+	subjects: readonly ProjectedContributionSubject[],
+	key: ContributionSubjectKey,
+) {
+	return (
+		Boolean(oneContributionSubjectGroup(subjects)) &&
+		subjects.some(
+			(subject) => subject.kind === key.kind && subject.id === key.id,
+		)
+	);
+}
+
+async function appendPreparedWork(
+	conn: PoolConnection,
+	subject: ContributionSubjectKey,
+	prepareIncoming: () => Promise<ReviewedChange[]> | ReviewedChange[],
+	evidence: Evidence[],
+	note: string,
+	actor: Contributor,
+	prelockedPrIds?: ReadonlySet<string>,
+): Promise<AppendWorkResult> {
+	const [current, additional] = await openSubjectContributions(conn, subject);
+	if (!current) return { status: "missing" };
+	const conflict = (reason: string): AppendWorkResult => ({
+		status: "conflict",
+		reason,
+		number: current.number,
+	});
+	if (additional)
+		return conflict(
+			"למושא יש כמה PRs פתוחים מהגרסה הקודמת. סיים את הטיפול בהם לפני הוספת עבודה.",
+		);
+	if (prelockedPrIds && !prelockedPrIds.has(current.id))
+		throw new ContributionSubjectConflict(subject, current.number);
+	const item = await readContribution(conn, current.id, true);
+	if (item.state !== "open") return { status: "missing" };
+	if (
+		migrationBlocked(item) ||
+		item.domainConflict ||
+		item.reviewDraft ||
+		item.articleLinkMerge
+	)
+		return conflict("ה-PR הקיים צריך תיקון או השלמת מיזוג לפני הוספת שינויים.");
+
+	let changes: ReviewedChange[];
+	let sources: Evidence[];
+	try {
+		if (!hasSubject(await loadContributionSubjects(conn, item), subject))
+			return conflict("ה-PR הקיים כבר משנה מושא אחר או יותר ממושא אחד.");
+		const existing = await prepareChanges(
+			conn,
+			validateChanges(
+				item.changes.map(({ kind, targetId, after }) => ({
+					kind,
+					targetId,
+					after,
+				})),
+			),
+			{ refresh: true, previous: item.changes },
+		);
+		const incoming = await prepareIncoming();
+		const combined = appendContributionChanges(existing, incoming);
+		if (!combined.changed) return { status: "unchanged", contribution: item };
+		changes = await prepareChanges(conn, validateChanges(combined.changes), {
+			refresh: true,
+			previous: [...existing, ...incoming],
+		});
+		if (
+			!hasSubject(
+				await loadContributionSubjects(conn, { ...item, changes }),
+				subject,
+			)
+		)
+			return conflict("השינויים החדשים חורגים ממושא השינוי של ה-PR.");
+		const uniqueEvidence = new Map(
+			[...item.evidence, ...evidence].map((source) => [
+				canonicalJson(source),
+				source,
+			]),
+		);
+		const combinedEvidence = await appendAgentArticleMentionEvidence(
+			conn,
+			changes,
+			[...uniqueEvidence.values()],
+		);
+		sources = await refreshArticleLinkEvidence(conn, {
+			changes,
+			evidence: validateEvidence(combinedEvidence),
+		});
+	} catch (error) {
+		if (error && typeof error === "object" && "code" in error) throw error;
+		return conflict(
+			error instanceof Error ? error.message : "לא ניתן לשלב את השינויים.",
+		);
+	}
+	rememberRevision(item);
+	item.changes = changes;
+	item.evidence = sources;
+	item.revisionAuthor = actor;
+	item.revision += 1;
+	item.apiVersion = CONTRIBUTION_API_VERSION;
+	addEvent(item, actor, "edited", note);
+	return {
+		status: "appended",
+		contribution: await saveContribution(conn, item),
+	};
+}
+
+export async function appendOpenContributionWork(
+	raw: unknown,
+	actor: Contributor,
+): Promise<AppendWorkResult> {
+	const input = record(raw);
+	const subject = validateContributionSubjectKey(input.subject);
+	const changes = validateChanges(input.changes);
+	const evidence = validateEvidence(input.evidence ?? []);
+	const note =
+		input.note === undefined
+			? "נוספו שינויים תואמים ונדרש אישור לגרסה המעודכנת."
+			: textField(input.note, "note", 2_000);
+	return withContributions((conn) =>
+		appendPreparedWork(
+			conn,
+			subject,
+			() => prepareChanges(conn, changes),
+			evidence,
+			note,
+			actor,
+		),
+	);
+}
+
 export async function createContribution(
 	raw: unknown,
 	actor: Contributor,
 	provenance: Contribution["provenance"] = null,
 	existingConn?: PoolConnection,
+	prelockedPrIds?: ReadonlySet<string>,
 ): Promise<Contribution> {
 	const input = record(raw);
 	if (input.kind !== "issue" && input.kind !== "pr")
@@ -503,6 +660,22 @@ export async function createContribution(
 				throw new Error("The linked issue must be open");
 			if (input.issueVersion !== undefined)
 				assertVersion(issue, input.issueVersion);
+		}
+		const agentPr =
+			input.kind === "pr" &&
+			(actor.kind === "local_llm" || actor.kind === "aws_llm");
+		const draftSubjects = agentPr
+			? await loadDraftContributionSubjects(conn, changes)
+			: [];
+		const draftMaster = oneContributionSubjectGroup(draftSubjects);
+		if (!existingConn && draftMaster) {
+			const locks = new Set<string>();
+			for (const subject of draftSubjects) {
+				for (const pr of await openSubjectContributions(conn, subject))
+					locks.add(pr.id);
+			}
+			for (const id of [...locks].sort())
+				await readContribution(conn, id, true);
 		}
 		const now = new Date().toISOString();
 		const preparedChanges = await prepareChanges(conn, changes);
@@ -533,6 +706,26 @@ export async function createContribution(
 			provenance,
 			apiVersion: CONTRIBUTION_API_VERSION,
 		};
+		if (draftMaster) {
+			const subjects = await loadContributionSubjects(conn, item);
+			if (hasSubject(subjects, draftMaster)) {
+				for (const subject of subjects) {
+					if (!hasSubject(draftSubjects, subject)) continue;
+					const joined = await appendPreparedWork(
+						conn,
+						subject,
+						() => preparedChanges,
+						freshEvidence,
+						description,
+						actor,
+						prelockedPrIds,
+					);
+					if (joined.status === "appended" || joined.status === "unchanged")
+						return joined.contribution;
+					if (joined.status === "conflict") throw new Error(joined.reason);
+				}
+			}
+		}
 		addEvent(item, actor, "created", "");
 		await queueAssignedContributionAgent(conn, item, actor, "assignment", [
 			item.events[0].id,

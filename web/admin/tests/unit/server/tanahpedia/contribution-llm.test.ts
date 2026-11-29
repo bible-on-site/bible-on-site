@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 	article: vi.fn(),
 	mentionSource: vi.fn(),
 	perek: vi.fn(),
+	draftSubjects: vi.fn(),
+	openSubject: vi.fn(),
 }));
 vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	readArticleLinkContext: mocks.article,
@@ -67,6 +69,18 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 	saveContribution: mocks.save,
 	withContributions: async (fn: (conn: object) => unknown) => fn({}),
 }));
+vi.mock("~/server/tanahpedia/contribution-subjects.server", () => ({
+	loadDraftContributionSubjects: mocks.draftSubjects,
+}));
+vi.mock(
+	"~/server/tanahpedia/contribution-subjects-store.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-subjects-store.server")
+		>()),
+		openSubjectContributions: mocks.openSubject,
+	}),
+);
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	contributionCatalogue: mocks.catalogue,
 }));
@@ -92,6 +106,7 @@ import {
 	generateContributionPrs,
 	prepareContributionGeneration,
 } from "~/server/tanahpedia/contribution-llm.server";
+import { ContributionSubjectConflict } from "~/server/tanahpedia/contribution-subjects-store.server";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const draft = {
@@ -419,6 +434,7 @@ describe("issue-to-PR LLM generation", () => {
 				expect.objectContaining({ kind: provider, isDoradsoft: false }),
 				expect.anything(),
 				expect.anything(),
+				new Set(),
 			);
 			const duplicate = { ...draft, evidenceIndexes: [], changes: [change] };
 			await expect(
@@ -957,6 +973,8 @@ describe("issue-to-PR LLM generation", () => {
 			events: [],
 		} as unknown as Contribution;
 		mocks.read.mockImplementation(async () => structuredClone(issue));
+		mocks.draftSubjects.mockResolvedValue([]);
+		mocks.openSubject.mockResolvedValue([]);
 		mocks.catalogue.mockResolvedValue({
 			people: [],
 			places: [],
@@ -1009,6 +1027,7 @@ describe("issue-to-PR LLM generation", () => {
 			}),
 			expect.objectContaining({ provider: "local_llm", model: "local-actual" }),
 			expect.anything(),
+			new Set(),
 		);
 		expect(mocks.save).toHaveBeenCalled();
 		expect(mocks.event).toHaveBeenCalledWith(
@@ -1025,6 +1044,181 @@ describe("issue-to-PR LLM generation", () => {
 			options: { temperature: 0 },
 		});
 		expect(request.headers.Authorization).toBeUndefined();
+	});
+	it.each([false, true])(
+		"locks target and related PRs before the hook, regardless of authored order (%s)",
+		async (reverse) => {
+			const related = "00000000-0000-4000-8000-000000000002";
+			const alpha = "00000000-0000-4000-8000-000000000004";
+			const beta = "00000000-0000-4000-8000-000000000003";
+			const proposed = (title: string, uniqueName: string) => ({
+				...draft,
+				title,
+				changes: [
+					{
+						kind: "entry",
+						after: { ...draft.changes[0].after, uniqueName },
+					},
+				],
+			});
+			const alpha1 = proposed("Alpha first", "alpha");
+			const alpha2 = proposed("Alpha second", "alpha");
+			const betaDraft = proposed("Beta", "beta");
+			const pullRequests = reverse
+				? [betaDraft, alpha1, alpha2]
+				: [alpha1, alpha2, betaDraft];
+			const steps: string[] = [];
+			mocks.read.mockImplementation(async (_conn, id: string, lock) => {
+				if (lock) steps.push(id);
+				return structuredClone(issue);
+			});
+			mocks.draftSubjects.mockImplementation(
+				async (_conn, changes: readonly ChangeInput[]) => {
+					const entry = changes.find((change) => change.kind === "entry");
+					return entry ? [{ kind: "address", id: entry.after.uniqueName }] : [];
+				},
+			);
+			mocks.openSubject.mockImplementation(async (_conn, subject) => [
+				{ id: subject.id === "alpha" ? alpha : beta },
+			]);
+			mocks.create
+				.mockImplementationOnce(async () => {
+					steps.push("Alpha first");
+					return { id: alpha, number: 4, version: 1 };
+				})
+				.mockImplementationOnce(async () => {
+					steps.push("Alpha second");
+					return { id: alpha, number: 4, version: 2 };
+				})
+				.mockImplementationOnce(async () => {
+					steps.push("Beta");
+					return { id: beta, number: 3, version: 1 };
+				});
+			const prs = await createGeneratedContributionPrs(
+				{
+					issue,
+					provider: "local_llm",
+					modelCatalogue: {
+						people: [],
+						places: [],
+						entities: [],
+						targets: [],
+					},
+				},
+				{
+					content: JSON.stringify({ pullRequests }),
+					model: "local-test",
+				},
+				{
+					relatedIds: [alpha, related],
+					beforeCreate: () => {
+						steps.push("hook");
+					},
+				},
+			);
+			expect(steps).toEqual([
+				ID,
+				related,
+				beta,
+				alpha,
+				"hook",
+				"Alpha first",
+				"Alpha second",
+				"Beta",
+			]);
+			expect(mocks.openSubject).toHaveBeenCalledTimes(2);
+			expect(prs.map(({ number, version }) => [number, version])).toEqual(
+				reverse
+					? [
+							[3, 1],
+							[4, 2],
+						]
+					: [
+							[4, 2],
+							[3, 1],
+						],
+			);
+			expect(mocks.event).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				"generated",
+				reverse ? "PR #3, PR #4" : "PR #4, PR #3",
+			);
+		},
+	);
+	it("replans from a fresh snapshot when another writer opens the draft subject", async () => {
+		const subject = { kind: "address", id: "new" } as const;
+		const opened = {
+			id: "00000000-0000-4000-8000-000000000002",
+			number: 2,
+			version: 2,
+		};
+		mocks.draftSubjects.mockResolvedValue([subject]);
+		mocks.openSubject.mockResolvedValueOnce([]).mockResolvedValueOnce([opened]);
+		mocks.create
+			.mockRejectedValueOnce(
+				new ContributionSubjectConflict(subject, opened.number),
+			)
+			.mockResolvedValueOnce(opened);
+		const context = {
+			issue,
+			provider: "local_llm" as const,
+			modelCatalogue: { people: [], places: [], entities: [], targets: [] },
+		};
+		const beforeCreate = vi.fn();
+		const afterCreate = vi.fn();
+		const prs = await createGeneratedContributionPrs(
+			context,
+			{
+				content: JSON.stringify({ pullRequests: [draft] }),
+				model: "local-test",
+			},
+			{ beforeCreate, afterCreate },
+		);
+		expect(prs).toEqual([opened]);
+		expect(mocks.openSubject).toHaveBeenCalledTimes(2);
+		expect(mocks.create.mock.calls.map((call) => call[4])).toEqual([
+			new Set(),
+			new Set([opened.id]),
+		]);
+		const [firstPlan, secondPlan] = mocks.openSubject.mock.calls.map(
+			(call) => call[0],
+		);
+		const [firstWrite, secondWrite] = mocks.create.mock.calls.map(
+			(call) => call[3],
+		);
+		expect(new Set([firstPlan, secondPlan, firstWrite, secondWrite]).size).toBe(
+			4,
+		);
+		expect(mocks.read).toHaveBeenCalledWith(secondWrite, opened.id, true);
+		expect(beforeCreate).toHaveBeenCalledTimes(2);
+		expect(afterCreate).toHaveBeenCalledExactlyOnceWith(secondWrite, issue, [
+			opened,
+		]);
+		expect(mocks.event).toHaveBeenCalledTimes(1);
+		expect(mocks.save).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps a semantic append conflict without replanning the batch", async () => {
+		const subject = { kind: "address", id: "new" } as const;
+		mocks.draftSubjects.mockResolvedValue([subject]);
+		mocks.create.mockRejectedValueOnce(new Error("proposed values conflict"));
+		await expect(
+			createGeneratedContributionPrs(
+				{
+					issue,
+					provider: "local_llm",
+					modelCatalogue: { people: [], places: [], entities: [], targets: [] },
+				},
+				{
+					content: JSON.stringify({ pullRequests: [draft] }),
+					model: "local-test",
+				},
+			),
+		).rejects.toThrow("proposed values conflict");
+		expect(mocks.openSubject).toHaveBeenCalledOnce();
+		expect(mocks.create).toHaveBeenCalledOnce();
+		expect(mocks.save).not.toHaveBeenCalled();
 	});
 	it("persists exact read citations alongside inherited evidence when creating an article-link PR", async () => {
 		const quote = "בראשית א כו";

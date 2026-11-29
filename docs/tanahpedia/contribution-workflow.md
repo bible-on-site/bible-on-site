@@ -158,13 +158,41 @@ API v8 also represents article coverage verification without changing links.
 The v7-to-v8 identity adapter preserves existing reviewed operations and
 approvals. The released agent bundle is v17.
 
+## Queue by changed object
+
+Use the changed-object filter on the PR list to find one article, entry,
+entity, or proposed address. The selected object stays in the URL. The list
+uses the existing numbered cursor and counts together with an indexed object
+lookup. Article link destinations are references, so a proposal that links to an
+entry from article prose is grouped under the article. A new entry uses its
+proposed address until it exists.
+
+New proposals have one main object. An object can have one open PR. Existing
+open PRs remain readable after the queue index is built. If multiple older PRs
+target the same object, the queue shows them and asks the editor to resolve
+them before new work can be appended.
+
+The authenticated server function **getOpenContributionForSubject** accepts
+an object key such as { kind: "article", id: "42" }. It returns the open PR's
+ID, number, title, and version, with an indicator if additional older PRs
+exist. It returns null when the object is free.
+
+**appendContributionForSubject** accepts subject, changes, optional evidence,
+and an optional note. It adds compatible work to the existing PR in one
+transaction, records the contributor in the timeline, and asks for review of
+the new revision. A repeated change can return unchanged. Conflicts identify
+the open PR and leave it intact. Registered and legacy agents use this path
+when they generate another proposal for the same object. Work that needs an
+incompatible merge executor can wait until the open PR is closed or merged.
+
 ## Links from article prose to Tanahpedia
 
 A PR proposes one or more links for one article. A place creation PR remains
-separate. Once that entry exists, an article PR can link to it. Multiple open
-PRs may target the same article. A merge refreshes the others against the latest
-HTML and requires fresh review for changes. A competing destination at an
-already linked occurrence requires repair. The reviewer sees the wording in context
+separate. Once that entry exists, an article PR can link to it. Separate
+suggestions for the same article can add compatible passages to its open PR.
+Existing older duplicates still rebase against the latest HTML and require
+fresh review for changes. A competing destination at an already linked
+occurrence requires repair. The reviewer sees the wording in context
 with links to the published article and each destination, and can dismiss
 individual references or select a different occurrence. On merge, the proposal
 wraps each selected passage in a normal link to the current Tanahpedia entry on
