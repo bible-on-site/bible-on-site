@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
 	type ReactNode,
 	useCallback,
@@ -148,7 +148,9 @@ export default function ReaderSettings() {
 	);
 	// SeferComposite exposes the active bookmark-capable view through the
 	// document's data-book-view flag; plain-text readers never mount those
-	// chapter tabs, so their settings stay out of the panel (#3873).
+	// Perek tabs, so their settings stay out of the panel (#3873). Parasha
+	// and Masora books share the same flag without rendering Perek tabs
+	// either, so the group is scoped to the 929 reader path as well.
 	const [seferMode, setSeferMode] = useState(false);
 	const [section, setSection] = useState<SettingsSection>("display");
 	const [scoped, setScoped] = useState(false);
@@ -214,9 +216,13 @@ export default function ReaderSettings() {
 			router.push(PUSH_SECTION_HREF);
 		}
 	};
+	const pathname = usePathname();
 	useEffect(() => {
 		const root = document.documentElement;
-		const syncMode = () => setSeferMode(root.hasAttribute("data-book-view"));
+		const syncMode = () =>
+			setSeferMode(
+				pathname.startsWith("/929") && root.hasAttribute("data-book-view"),
+			);
 		syncMode();
 		const observer = new MutationObserver(syncMode);
 		observer.observe(root, {
@@ -224,7 +230,7 @@ export default function ReaderSettings() {
 			attributeFilter: ["data-book-view"],
 		});
 		return () => observer.disconnect();
-	}, []);
+	}, [pathname]);
 
 	useEffect(() => {
 		setDisplay(getStoredReaderSettings());
@@ -554,7 +560,7 @@ export default function ReaderSettings() {
 											</label>
 										</legend>
 										<small>לשוניות פרקים בשולי הספר לניווט מהיר</small>
-										{/* קיבוע is the only remaining chapter-tab choice
+										{/* קיבוע is the only remaining perek-tab choice
 									   (#2974): placement, orientation, order and the
 									   upcoming-only filter are fixed reader constants, so
 									   the option group no longer needs its own disclosure. */}
