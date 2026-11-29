@@ -473,6 +473,10 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
                     placeId
                     placeName
                     modernName
+                    polygon {
+                        type
+                        coordinates
+                    }
                     lat
                     lng
                     entryUniqueName
@@ -487,6 +491,7 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
             PlaceId = dto.PlaceId ?? string.Empty,
             PlaceName = dto.PlaceName ?? string.Empty,
             ModernName = dto.ModernName,
+            Polygon = dto.Polygon,
             Lat = dto.Lat,
             Lng = dto.Lng,
             EntryUniqueName = dto.EntryUniqueName,
@@ -929,10 +934,12 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
         public string? PlaceName { get; set; }
         [JsonPropertyName("modernName")]
         public string? ModernName { get; set; }
+        [JsonPropertyName("polygon")]
+        public TanahpediaGeoJsonPolygon? Polygon { get; set; }
         [JsonPropertyName("lat")]
-        public double Lat { get; set; }
+        public double? Lat { get; set; }
         [JsonPropertyName("lng")]
-        public double Lng { get; set; }
+        public double? Lng { get; set; }
         [JsonPropertyName("entryUniqueName")]
         public string? EntryUniqueName { get; set; }
     }

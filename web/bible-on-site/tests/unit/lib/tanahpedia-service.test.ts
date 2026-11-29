@@ -401,7 +401,7 @@ describe("tanahpedia service", () => {
 		mockQuery
 			.mockResolvedValueOnce([{ id: "model-1", entityId: "entity-tool" }])
 			.mockResolvedValueOnce([
-				{ id: "place-identification-1", placeName: "שילה" },
+				{ id: "place-identification-1", placeName: "שילה", polygon: null },
 			]);
 
 		await expect(get3DModels("entity-tool")).resolves.toEqual([
@@ -412,8 +412,52 @@ describe("tanahpedia service", () => {
 		]);
 
 		await expect(getPlaceIdentifications()).resolves.toEqual([
-			{ id: "place-identification-1", placeName: "שילה" },
+			{ id: "place-identification-1", placeName: "שילה", polygon: null },
 		]);
+	});
+
+	it("serves pin-only markers while the polygon column is undeployed", async () => {
+		mockQuery
+			.mockRejectedValueOnce({ code: "ER_BAD_FIELD_ERROR", errno: 1054 })
+			.mockResolvedValueOnce([
+				{
+					placeId: "place-pin",
+					placeName: "שילה",
+					modernName: null,
+					latitude: 32.05,
+					longitude: 35.29,
+					polygon: null,
+					entryUniqueName: "שילה",
+				},
+			]);
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(getPlaceMapMarkers()).resolves.toEqual([
+				{
+					placeId: "place-pin",
+					placeName: "שילה",
+					modernName: null,
+					polygon: null,
+					lat: 32.05,
+					lng: 35.29,
+					entryUniqueName: "שילה",
+				},
+			]);
+			expect(mockQuery).toHaveBeenCalledTimes(2);
+			expect(mockQuery.mock.calls[1][0]).not.toContain("pi.polygon");
+			expect(mockQuery.mock.calls[1][0]).not.toContain(
+				"OR pi.polygon IS NOT NULL",
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("does not swallow unrelated place marker query failures", async () => {
+		const failure = new Error("connection refused");
+		mockQuery.mockRejectedValueOnce(failure);
+		await expect(getPlaceMapMarkers()).rejects.toBe(failure);
+		expect(mockQuery).toHaveBeenCalledTimes(1);
 	});
 
 	it("maps valid place markers and skips invalid coordinates", async () => {
@@ -424,6 +468,7 @@ describe("tanahpedia service", () => {
 				modernName: "Jerusalem",
 				latitude: "31.778",
 				longitude: 35.235,
+				polygon: null,
 				entryUniqueName: "ירושלים",
 			},
 			{
@@ -432,6 +477,7 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: "north",
 				longitude: "35.0",
+				polygon: null,
 				entryUniqueName: null,
 			},
 		]);
@@ -442,6 +488,7 @@ describe("tanahpedia service", () => {
 				placeName: "ירושלים",
 				modernName: "Jerusalem",
 				lat: 31.778,
+				polygon: null,
 				lng: 35.235,
 				entryUniqueName: "ירושלים",
 			},
@@ -456,6 +503,18 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: "31.93",
 				longitude: "35.22",
+				polygon: {
+				type: "Polygon",
+				coordinates: [
+					[
+						[35.2, 31.7],
+						[35.3, 31.7],
+						[35.3, 31.8],
+						[35.2, 31.8],
+						[35.2, 31.7],
+					],
+				],
+			},
 				entryUniqueName: "יעקב",
 			},
 			{
@@ -464,6 +523,7 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: null,
 				longitude: "35.22",
+				polygon: null,
 				entryUniqueName: "יעקב",
 			},
 		]);
@@ -473,6 +533,18 @@ describe("tanahpedia service", () => {
 				placeId: "place-entry-1",
 				placeName: "בית אל",
 				modernName: null,
+				polygon: {
+				type: "Polygon",
+				coordinates: [
+					[
+						[35.2, 31.7],
+						[35.3, 31.7],
+						[35.3, 31.8],
+						[35.2, 31.8],
+						[35.2, 31.7],
+					],
+				],
+			},
 				lat: 31.93,
 				lng: 35.22,
 				entryUniqueName: "יעקב",

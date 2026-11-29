@@ -97,6 +97,57 @@ public class TanahpediaMapHtmlTests
         html.Should().Contain("\"entryUniqueName\":null");
     }
 
+
+    [Fact]
+    public void BuildHtml_PolygonOnlyMarker_EmbedsPolygonLayersAndBoundsLogic()
+    {
+        var html = TanahpediaMapHtml.BuildHtml(
+        [
+            new TanahpediaPlaceMarker
+            {
+                PlaceId = "pi-polygon",
+                PlaceName = "ירושלים",
+                Polygon = new TanahpediaGeoJsonPolygon
+                {
+                    Coordinates =
+                    [
+                        [[35.2, 31.7], [35.3, 31.7], [35.3, 31.8], [35.2, 31.7]],
+                    ],
+                },
+            },
+        ], mapboxToken: "pk.test-token");
+
+        html.Should().Contain("tanahpedia-place-polygon-fill");
+        html.Should().Contain("\"type\":\"Polygon\"");
+        html.Should().Contain("markerIndex");
+        html.Should().Contain("event.lngLat");
+    }
+
+    [Fact]
+    public void BuildHtml_LeafletPinAndPolygon_BindsPopupToBothAndColorsPin()
+    {
+        var html = TanahpediaMapHtml.BuildHtml(
+        [
+            new TanahpediaPlaceMarker
+            {
+                PlaceId = "pi-both",
+                PlaceName = "ירושלים",
+                Lat = 31.75,
+                Lng = 35.25,
+                Polygon = new TanahpediaGeoJsonPolygon
+                {
+                    Coordinates =
+                    [
+                        [[35.2, 31.7], [35.3, 31.7], [35.3, 31.8], [35.2, 31.7]],
+                    ],
+                },
+            },
+        ]);
+
+        html.Should().Contain("if (geometryLayer) geometryLayer.bindPopup(wrap);");
+        html.Should().Contain("style=\"background:' + color");
+    }
+
     [Theory]
     [InlineData("tanahpedia://entry/%D7%99%D7%A8%D7%95%D7%A9%D7%9C%D7%99%D7%9D", "ירושלים")]
     [InlineData("tanahpedia://entry/plain-slug", "plain-slug")]

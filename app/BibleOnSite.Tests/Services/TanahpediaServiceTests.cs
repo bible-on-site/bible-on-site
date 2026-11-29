@@ -814,7 +814,8 @@ public class TanahpediaServiceTests
                   { "placeId": "pi-1", "placeName": "ירושלים", "modernName": "Jerusalem",
                     "lat": 31.778, "lng": 35.235, "entryUniqueName": "ירושלים" },
                   { "placeId": "pi-2", "placeName": "שילה", "modernName": null,
-                    "lat": 32.055, "lng": 35.289, "entryUniqueName": null }
+                    "polygon": {"type":"Polygon","coordinates":[[[35.2,31.7],[35.3,31.7],[35.3,31.8],[35.2,31.8],[35.2,31.7]]]},
+                    "lat": null, "lng": null, "entryUniqueName": null }
                 ]
               }
             }
@@ -828,7 +829,10 @@ public class TanahpediaServiceTests
         markers[0].Lat.Should().Be(31.778);
         markers[0].EntryUniqueName.Should().Be("ירושלים");
         markers[1].EntryUniqueName.Should().BeNull();
+        markers[1].Polygon.Should().NotBeNull();
+        markers[1].Polygon!.Coordinates[0].Should().HaveCount(5);
         transport.Requests[0].Should().Contain("tanahpediaPlaceMarkers");
+        transport.Requests[0].Should().Contain("coordinates");
     }
 
     [Fact]

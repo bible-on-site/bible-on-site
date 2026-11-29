@@ -1,4 +1,5 @@
 use async_graphql::SimpleObject;
+use serde::Deserialize;
 
 /// A person related to the focal person in a family edge — carries the linked
 /// entry (when one exists) so clients can render the name as a link.
@@ -108,6 +109,17 @@ pub struct TanahpediaPersonFamily {
     pub siblings: Vec<TanahpediaFamilySibling>,
 }
 
+/// RFC 7946 Polygon geometry exposed as structured GeoJSON coordinates.
+#[derive(SimpleObject, Debug, Clone, Deserialize)]
+pub struct TanahpediaGeoJsonPolygon {
+    /// Always `Polygon`.
+    #[graphql(name = "type")]
+    #[serde(rename = "type")]
+    pub geometry_type: String,
+    /// Linear rings in GeoJSON longitude/latitude coordinate order.
+    pub coordinates: Vec<Vec<Vec<f64>>>,
+}
+
 /// A place identification pin for the places map (OpenStreetMap tiles — no
 /// API key), with the place's first linked entry for in-app navigation.
 #[derive(SimpleObject, Debug, Clone)]
@@ -118,8 +130,12 @@ pub struct TanahpediaPlaceMarker {
     pub place_name: String,
     /// Modern identification name, when recorded.
     pub modern_name: Option<String>,
-    pub lat: f64,
-    pub lng: f64,
+    /// Optional GeoJSON Polygon geometry (longitude/latitude coordinate order).
+    pub polygon: Option<TanahpediaGeoJsonPolygon>,
+    /// Pin latitude; absent for a polygon-only identification.
+    pub lat: Option<f64>,
+    /// Pin longitude; absent for a polygon-only identification.
+    pub lng: Option<f64>,
     /// Canonical entry slug of the place's first linked entry; `None` when
     /// the place has no entry.
     pub entry_unique_name: Option<String>,

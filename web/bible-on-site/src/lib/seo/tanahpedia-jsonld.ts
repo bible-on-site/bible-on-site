@@ -205,11 +205,13 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 		if (ee.entityType === "PLACE") {
 			const marker = placeMarkers.find((m) => m.placeName === ee.entityName);
 			if (marker) {
-				node.geo = {
-					"@type": "GeoCoordinates",
-					latitude: marker.lat,
-					longitude: marker.lng,
-				};
+				if (marker.lat !== null && marker.lng !== null) {
+					node.geo = {
+						"@type": "GeoCoordinates",
+						latitude: marker.lat,
+						longitude: marker.lng,
+					};
+				}
 				if (marker.modernName) {
 					node.alternateName = marker.modernName;
 				}

@@ -1,3 +1,4 @@
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import {
 	CATEGORY_LABELS,
 	ENTITY_TYPE_LABELS,
@@ -283,15 +284,28 @@ export async function get3DModels(entityId: string): Promise<ThreeDModel[]> {
 export async function getPlaceIdentifications(): Promise<
 	(PlaceIdentification & { placeName: string })[]
 > {
-	return query(
+	type Row = Omit<PlaceIdentification, "polygon"> & {
+		placeName: string;
+		polygon: unknown;
+	};
+	const rows = await queryPlaceRowsWithPolygonFallback<Row>(
 		`SELECT pi.id, pi.place_id AS placeId, pi.modern_name AS modernName,
-		        pi.latitude, pi.longitude, pi.alt_group_id AS altGroupId,
+		        pi.latitude, pi.longitude, pi.polygon, pi.alt_group_id AS altGroupId,
 		        e.name AS placeName
 		 FROM tanahpedia_place_identification pi
 		 JOIN tanahpedia_place p ON p.id = pi.place_id
-		 JOIN tanahpedia_entity e ON e.id = p.entity_id
-		 WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
+		 JOIN tanahpedia_entity e ON e.id = p.entity_id`,
+		`SELECT pi.id, pi.place_id AS placeId, pi.modern_name AS modernName,
+		        pi.latitude, pi.longitude, NULL AS polygon, pi.alt_group_id AS altGroupId,
+		        e.name AS placeName
+		 FROM tanahpedia_place_identification pi
+		 JOIN tanahpedia_place p ON p.id = pi.place_id
+		 JOIN tanahpedia_entity e ON e.id = p.entity_id`,
 	);
+	return rows.map((row) => ({
+		...row,
+		polygon: parseGeoJsonPolygonColumn(row.polygon),
+	}));
 }
 
 function sqlFirstEntryUniqueNameForEntity(alias: string): string {
@@ -317,42 +331,77 @@ function parseCoordinate(value: unknown): number {
 	return Number.NaN;
 }
 
+/** The polygon column is additive; serve pin-only data if a web deploy lands
+ * momentarily before Data CD applies the column. */
+async function queryPlaceRowsWithPolygonFallback<T>(
+	modernSql: string,
+	legacySql: string,
+	params: string[] = [],
+): Promise<T[]> {
+	try {
+		return await query<T>(modernSql, params);
+	} catch (error) {
+		if (!isMissingMysqlSchema(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; serving pin-only place data",
+		);
+		return query<T>(legacySql, params);
+	}
+}
+
+type PlaceMarkerRow = {
+	placeId: string;
+	placeName: string;
+	modernName: string | null;
+	latitude: unknown;
+	longitude: unknown;
+	polygon: unknown;
+	entryUniqueName: string | null;
+};
+
+function placeMarkersFromRows(rows: PlaceMarkerRow[]): PlaceMapMarker[] {
+	const out: PlaceMapMarker[] = [];
+	for (const r of rows) {
+		const lat = parseCoordinate(r.latitude);
+		const lng = parseCoordinate(r.longitude);
+		const polygon = parseGeoJsonPolygonColumn(r.polygon);
+		const hasPin = Number.isFinite(lat) && Number.isFinite(lng);
+		if (!hasPin && !polygon) continue;
+		out.push({
+			placeId: r.placeId,
+			placeName: r.placeName,
+			modernName: r.modernName,
+			polygon,
+			lat: hasPin ? lat : null,
+			lng: hasPin ? lng : null,
+			entryUniqueName: r.entryUniqueName,
+		});
+	}
+	return out;
+}
+
 /**
  * Places with coordinates for the public map (OpenStreetMap tiles — no API key).
  */
 export async function getPlaceMapMarkers(): Promise<PlaceMapMarker[]> {
 	const uq = sqlFirstEntryUniqueNameForEntity("e");
-	const rows = await query<{
-		placeId: string;
-		placeName: string;
-		modernName: string | null;
-		latitude: unknown;
-		longitude: unknown;
-		entryUniqueName: string | null;
-	}>(
+	const rows = await queryPlaceRowsWithPolygonFallback<PlaceMarkerRow>(
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
-		        pi.latitude AS latitude, pi.longitude AS longitude,
+		        pi.latitude AS latitude, pi.longitude AS longitude, pi.polygon AS polygon,
+		        ${uq} AS entryUniqueName
+		 FROM tanahpedia_place_identification pi
+		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
+		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
+		 WHERE ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL) OR pi.polygon IS NOT NULL)`,
+		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
+		        pi.latitude AS latitude, pi.longitude AS longitude, NULL AS polygon,
 		        ${uq} AS entryUniqueName
 		 FROM tanahpedia_place_identification pi
 		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
 		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
 		 WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
 	);
-	const out: PlaceMapMarker[] = [];
-	for (const r of rows) {
-		const lat = parseCoordinate(r.latitude);
-		const lng = parseCoordinate(r.longitude);
-		if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-		out.push({
-			placeId: r.placeId,
-			placeName: r.placeName,
-			modernName: r.modernName,
-			lat,
-			lng,
-			entryUniqueName: r.entryUniqueName,
-		});
-	}
-	return out;
+	return placeMarkersFromRows(rows);
 }
 
 /**
@@ -361,16 +410,20 @@ export async function getPlaceMapMarkers(): Promise<PlaceMapMarker[]> {
 export async function getPlaceMapMarkersForEntry(
 	entryId: string,
 ): Promise<PlaceMapMarker[]> {
-	const rows = await query<{
-		placeId: string;
-		placeName: string;
-		modernName: string | null;
-		latitude: unknown;
-		longitude: unknown;
-		entryUniqueName: string | null;
-	}>(
+	const rows = await queryPlaceRowsWithPolygonFallback<PlaceMarkerRow>(
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
-		        pi.latitude AS latitude, pi.longitude AS longitude,
+		        pi.latitude AS latitude, pi.longitude AS longitude, pi.polygon AS polygon,
+		        ent.unique_name AS entryUniqueName
+		 FROM tanahpedia_entry_entity ee
+		 INNER JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
+		 INNER JOIN tanahpedia_entity e ON e.id = ee.entity_id
+		 INNER JOIN tanahpedia_place p ON p.entity_id = e.id
+		 INNER JOIN tanahpedia_place_identification pi ON pi.place_id = p.id
+		 WHERE ee.entry_id = ?
+		   AND e.entity_type = 'PLACE'
+		   AND ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL) OR pi.polygon IS NOT NULL)`,
+		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
+		        pi.latitude AS latitude, pi.longitude AS longitude, NULL AS polygon,
 		        ent.unique_name AS entryUniqueName
 		 FROM tanahpedia_entry_entity ee
 		 INNER JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
@@ -382,21 +435,7 @@ export async function getPlaceMapMarkersForEntry(
 		   AND pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
 		[entryId],
 	);
-	const out: PlaceMapMarker[] = [];
-	for (const r of rows) {
-		const lat = parseCoordinate(r.latitude);
-		const lng = parseCoordinate(r.longitude);
-		if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-		out.push({
-			placeId: r.placeId,
-			placeName: r.placeName,
-			modernName: r.modernName,
-			lat,
-			lng,
-			entryUniqueName: r.entryUniqueName,
-		});
-	}
-	return out;
+	return placeMarkersFromRows(rows);
 }
 
 type RelatedRow = {

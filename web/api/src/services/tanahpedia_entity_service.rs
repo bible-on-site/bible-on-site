@@ -9,10 +9,11 @@ use crate::{
     common::error_handling::{INTERNAL_SERVER_ERROR, ServiceError},
     dtos::tanahpedia_entity::{
         TanahpediaFamilyChildEdge, TanahpediaFamilyParentEdge, TanahpediaFamilyRelatedPerson,
-        TanahpediaFamilySibling, TanahpediaFamilySpouseEdge, TanahpediaPersonFamily,
-        TanahpediaPlaceMarker,
+        TanahpediaFamilySibling, TanahpediaFamilySpouseEdge, TanahpediaGeoJsonPolygon,
+        TanahpediaPersonFamily, TanahpediaPlaceMarker,
     },
     providers::Database,
+    services::tanahpedia_entries_service::is_missing_mysql_schema,
 };
 use sea_orm::{DatabaseBackend, FromQueryResult, Statement, Value};
 
@@ -451,25 +452,28 @@ struct PlaceMarkerRow {
     place_id: String,
     place_name: String,
     modern_name: Option<String>,
+    polygon: Option<sea_orm::prelude::Json>,
     latitude: Option<f64>,
     longitude: Option<f64>,
     entry_unique_name: Option<String>,
 }
 
-/// Place identification pins for the places map. `entry_id = None` returns
-/// every identified place (the category map); a value scopes the pins to the
-/// `PLACE` entities linked to that entry (the entry map) — same pairing as
-/// the website's `getPlaceMapMarkers`/`getPlaceMapMarkersForEntry`.
-pub async fn get_place_markers(
-    db: &Database,
-    entry_id: Option<&str>,
-) -> Result<Vec<TanahpediaPlaceMarker>, ServiceError> {
-    tracing::info_span!("tanahpedia_entity_service::get_place_markers", ?entry_id);
-
-    let (sql, values): (String, Vec<Value>) = match entry_id {
-        Some(entry_id) => (
+fn place_marker_sql(entry_scoped: bool, include_polygon: bool) -> String {
+    let polygon_select = if include_polygon {
+        "pi.polygon AS polygon"
+    } else {
+        "NULL AS polygon"
+    };
+    let polygon_filter = if include_polygon {
+        " OR pi.polygon IS NOT NULL"
+    } else {
+        ""
+    };
+    if entry_scoped {
+        format!(
             r#"SELECT pi.id AS place_id, e.name AS place_name,
                       pi.modern_name AS modern_name,
+                      {polygon_select},
                       CAST(pi.latitude AS DOUBLE) AS latitude,
                       CAST(pi.longitude AS DOUBLE) AS longitude,
                       ent.unique_name AS entry_unique_name
@@ -480,47 +484,88 @@ pub async fn get_place_markers(
                INNER JOIN tanahpedia_place_identification pi ON pi.place_id = p.id
                WHERE ee.entry_id = ?
                  AND e.entity_type = 'PLACE'
-                 AND pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL"#
-                .to_string(),
-            vec![entry_id.into()],
-        ),
-        None => (
-            format!(
-                r#"SELECT pi.id AS place_id, e.name AS place_name,
+                 AND ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL){polygon_filter})"#
+        )
+    } else {
+        format!(
+            r#"SELECT pi.id AS place_id, e.name AS place_name,
                       pi.modern_name AS modern_name,
+                      {polygon_select},
                       CAST(pi.latitude AS DOUBLE) AS latitude,
                       CAST(pi.longitude AS DOUBLE) AS longitude,
                       {uq} AS entry_unique_name
                    FROM tanahpedia_place_identification pi
                    INNER JOIN tanahpedia_place p ON p.id = pi.place_id
                    INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
-                   WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL"#,
-                uq = entry_unique_name_sql("e"),
-            ),
-            Vec::new(),
-        ),
-    };
+                   WHERE (pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL){polygon_filter}"#,
+            uq = entry_unique_name_sql("e"),
+        )
+    }
+}
 
-    let rows = PlaceMarkerRow::find_by_statement(Statement::from_sql_and_values(
+/// Place identification pins and polygons for the places map. `entry_id = None`
+/// returns every identified place (the category map); a value scopes the rows
+/// to the `PLACE` entities linked to that entry (the entry map) — same pairing
+/// as the website's `getPlaceMapMarkers`/`getPlaceMapMarkersForEntry`.
+pub async fn get_place_markers(
+    db: &Database,
+    entry_id: Option<&str>,
+) -> Result<Vec<TanahpediaPlaceMarker>, ServiceError> {
+    tracing::info_span!("tanahpedia_entity_service::get_place_markers", ?entry_id);
+
+    let values: Vec<Value> = entry_id.map(|id| vec![id.into()]).unwrap_or_default();
+    let modern_sql = place_marker_sql(entry_id.is_some(), true);
+    let result = PlaceMarkerRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
-        sql,
-        values,
+        modern_sql,
+        values.clone(),
     ))
     .all(db.get_connection())
-    .await
-    .map_err(db_error)?;
+    .await;
+
+    let rows = match result {
+        Ok(rows) => rows,
+        // The polygon column is additive. If this API deploys moments before
+        // Data CD applies it, keep serving pin-only rows instead of failing
+        // every public map read.
+        Err(err) if is_missing_mysql_schema(&err) => {
+            tracing::warn!(
+                "tanahpedia place polygon column is not deployed yet; serving pin-only place data"
+            );
+            PlaceMarkerRow::find_by_statement(Statement::from_sql_and_values(
+                DatabaseBackend::MySql,
+                place_marker_sql(entry_id.is_some(), false),
+                values,
+            ))
+            .all(db.get_connection())
+            .await
+            .map_err(db_error)?
+        }
+        Err(err) => return Err(db_error(err)),
+    };
 
     Ok(rows
         .into_iter()
         .filter_map(|row| {
-            // Identifications missing usable coordinates are skipped, same as
-            // the website's finite-coordinate check.
+            let polygon = row
+                .polygon
+                .and_then(|value| serde_json::from_value::<TanahpediaGeoJsonPolygon>(value).ok())
+                .filter(|polygon| {
+                    polygon.geometry_type == "Polygon" && !polygon.coordinates.is_empty()
+                });
+            // Pin-only, polygon-only and pin+polygon rows are all valid. A row
+            // with neither usable geometry form still has nothing map-renderable.
+            let has_pin = row.latitude.is_some() && row.longitude.is_some();
+            if !has_pin && polygon.is_none() {
+                return None;
+            }
             Some(TanahpediaPlaceMarker {
                 place_id: row.place_id,
                 place_name: row.place_name,
                 modern_name: row.modern_name,
-                lat: row.latitude?,
-                lng: row.longitude?,
+                polygon,
+                lat: row.latitude,
+                lng: row.longitude,
                 entry_unique_name: row.entry_unique_name,
             })
         })
@@ -874,6 +919,7 @@ mod tests {
                             ("place_id", "pi-1".into()),
                             ("place_name", "ירושלים".into()),
                             ("modern_name", "Jerusalem".into()),
+                            ("polygon", Value::Json(None)),
                             ("latitude", 31.778_f64.into()),
                             ("longitude", 35.235_f64.into()),
                             ("entry_unique_name", "ירושלים".into()),
@@ -883,6 +929,7 @@ mod tests {
                             ("place_id", "pi-2".into()),
                             ("place_name", "שילה".into()),
                             ("modern_name", Value::String(None)),
+                            ("polygon", Value::Json(None)),
                             ("latitude", Value::Double(None)),
                             ("longitude", 35.0_f64.into()),
                             ("entry_unique_name", Value::String(None)),
@@ -897,8 +944,89 @@ mod tests {
         assert_eq!(markers.len(), 1);
         assert_eq!(markers[0].place_name, "ירושלים");
         assert_eq!(markers[0].modern_name.as_deref(), Some("Jerusalem"));
-        assert_eq!(markers[0].lat, 31.778);
+        assert_eq!(markers[0].lat, Some(31.778));
         assert_eq!(markers[0].entry_unique_name.as_deref(), Some("ירושלים"));
+    }
+
+    #[tokio::test]
+    async fn get_place_markers_keeps_valid_polygon_rows_and_drops_malformed_geometry() {
+        let valid_polygon = serde_json::json!({
+            "type": "Polygon",
+            "coordinates": [[[35.2, 31.7], [35.3, 31.7], [35.3, 31.8], [35.2, 31.7]]],
+        });
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![
+                        // A polygon-only identification is returned without pin coordinates.
+                        mock_row([
+                            ("place_id", "pi-polygon".into()),
+                            ("place_name", "ירושלים".into()),
+                            ("modern_name", Value::String(None)),
+                            ("polygon", Value::Json(Some(Box::new(valid_polygon)))),
+                            ("latitude", Value::Double(None)),
+                            ("longitude", Value::Double(None)),
+                            ("entry_unique_name", "ירושלים".into()),
+                        ]),
+                        // Malformed polygon JSON cannot stand in for geometry.
+                        mock_row([
+                            ("place_id", "pi-malformed".into()),
+                            ("place_name", "שילה".into()),
+                            ("modern_name", Value::String(None)),
+                            (
+                                "polygon",
+                                Value::Json(Some(Box::new(serde_json::json!({
+                                    "type": "Point",
+                                    "coordinates": [35.2, 31.7],
+                                })))),
+                            ),
+                            ("latitude", Value::Double(None)),
+                            ("longitude", Value::Double(None)),
+                            ("entry_unique_name", Value::String(None)),
+                        ]),
+                    ],
+                ])
+                .into_connection(),
+        );
+
+        let markers = get_place_markers(&db, None).await.unwrap();
+
+        assert_eq!(markers.len(), 1);
+        assert_eq!(markers[0].place_id, "pi-polygon");
+        assert_eq!(markers[0].lat, None);
+        assert_eq!(markers[0].lng, None);
+        let polygon = markers[0].polygon.as_ref().unwrap();
+        assert_eq!(polygon.geometry_type, "Polygon");
+        assert_eq!(polygon.coordinates[0][0], vec![35.2, 31.7]);
+    }
+
+    #[tokio::test]
+    async fn get_place_markers_falls_back_to_pins_before_polygon_deploy() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_errors([DbErr::Custom(
+                    "Unknown column 'pi.polygon' in 'field list' (1054)".to_string(),
+                )])
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![mock_row([
+                        ("place_id", "pi-pin".into()),
+                        ("place_name", "שילה".into()),
+                        ("modern_name", Value::String(None)),
+                        ("polygon", Value::Json(None)),
+                        ("latitude", 32.05_f64.into()),
+                        ("longitude", 35.29_f64.into()),
+                        ("entry_unique_name", "שילה".into()),
+                    ])],
+                ])
+                .into_connection(),
+        );
+
+        let markers = get_place_markers(&db, None).await.unwrap();
+
+        assert_eq!(markers.len(), 1);
+        assert_eq!(markers[0].place_id, "pi-pin");
+        assert_eq!(markers[0].lat, Some(32.05));
+        assert!(markers[0].polygon.is_none());
     }
 
     #[tokio::test]

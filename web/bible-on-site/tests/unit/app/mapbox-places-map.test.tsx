@@ -43,7 +43,9 @@ const mockMapConstructor = jest.fn().mockImplementation(() => {
 				layerOrHandler: string | MapHandler,
 				handler?: MapHandler,
 			) => {
-				map.handlers[event] = handler ?? (layerOrHandler as MapHandler);
+				map.handlers[
+				handler ? `${event}:${layerOrHandler}` : event
+			] = handler ?? (layerOrHandler as MapHandler);
 			},
 		),
 	};
@@ -84,6 +86,7 @@ const jerusalem: PlaceMapMarker = {
 	placeId: "jerusalem",
 	placeName: "ירושלים",
 	modernName: "ירושלים כיום",
+	polygon: null,
 	lat: 31.778,
 	lng: 35.235,
 	entryUniqueName: "ירושלים",
@@ -137,11 +140,11 @@ it("shows the mapped place with a Hebrew link and cleans up the map", async () =
 		expect.objectContaining({ id: "tanahpedia-place-points", slot: "top" }),
 	);
 
-	act(() => map.handlers.mouseenter({}));
+	act(() => map.handlers["mouseenter:tanahpedia-place-points"]({}));
 	expect(map.getCanvas().style.cursor).toBe("pointer");
-	act(() => map.handlers.mouseleave({}));
+	act(() => map.handlers["mouseleave:tanahpedia-place-points"]({}));
 	expect(map.getCanvas().style.cursor).toBe("");
-	act(() => map.handlers.click({ features: [{ properties: { index: 0 } }] }));
+	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 0 } }] }));
 	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
 	expect(content.querySelector("a")?.getAttribute("href")).toBe(
 		`/pedia/${encodeURIComponent("ירושלים")}`,
@@ -176,14 +179,14 @@ it("groups coincident places and fits bounds for distinct locations", async () =
 		expect.objectContaining({ maxZoom: 12.5 }),
 	);
 	act(() => map.handlers.load({}));
-	expect(map.addSource.mock.calls[0][1].data.features).toHaveLength(2);
-	act(() => map.handlers.click({ features: [{ properties: { index: 0 } }] }));
+	expect(map.addSource.mock.calls[1][1].data.features).toHaveLength(2);
+	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 0 } }] }));
 	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
 	expect(content.querySelectorAll("a")).toHaveLength(1);
 	expect(content.querySelector("strong")?.textContent).toBe("מקום ללא ערך");
-	act(() => map.handlers.click({ features: [{ properties: { index: 1 } }] }));
+	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 1 } }] }));
 	expect(mockPopups[0].remove).toHaveBeenCalled();
-	act(() => map.handlers.click({ features: [{ properties: { index: 99 } }] }));
+	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 99 } }] }));
 	expect(mockPopups).toHaveLength(2);
 });
 
@@ -219,7 +222,7 @@ it("keeps an empty map at its default view", async () => {
 	expect(map.setCenter).not.toHaveBeenCalled();
 	expect(map.fitBounds).not.toHaveBeenCalled();
 	act(() => map.handlers.load({}));
-	expect(map.addSource.mock.calls[0][1].data.features).toEqual([]);
+	expect(map.addSource.mock.calls[1][1].data.features).toEqual([]);
 });
 
 it("ignores incomplete click features without opening a popup", async () => {
@@ -231,7 +234,7 @@ it("ignores incomplete click features without opening a popup", async () => {
 		{ features: [{}] },
 		{ features: [{ properties: {} }] },
 	]) {
-		act(() => mockMaps[0].handlers.click(event));
+		act(() => mockMaps[0].handlers["click:tanahpedia-place-points"](event));
 	}
 	expect(mockPopups).toHaveLength(0);
 });
