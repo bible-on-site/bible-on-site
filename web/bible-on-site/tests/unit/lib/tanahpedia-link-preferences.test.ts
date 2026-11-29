@@ -69,15 +69,25 @@ describe("applyTanahpediaLinkPreferences", () => {
 	});
 
 	it("treats /pedia and /tanahpedia aliases as one article entry while leaving other links usable", () => {
-		document.body.innerHTML = `
-			<div data-tanahpedia-article-scope>
-				<a href="/pedia/${encodeURIComponent("ישראל")}">canonical</a>
-				<a href="/929/1">citation</a>
-				<a href="https://example.com/pedia/${encodeURIComponent("ישראל")}">external</a>
-				<a href="/tanahpedia/${encodeURIComponent("ישראל")}">alias repeat</a>
-				<a href="/pedia/${encodeURIComponent("אלהים")}">second entry</a>
-				<a href="#footnote-1">footnote</a>
-			</div>`;
+		const scope = document.createElement("div");
+		scope.setAttribute("data-tanahpedia-article-scope", "");
+		for (const [href, text] of [
+			[`/pedia/${encodeURIComponent("ישראל")}`, "canonical"],
+			["/929/1", "citation"],
+			[
+				`https://example.com/pedia/${encodeURIComponent("ישראל")}`,
+				"external",
+			],
+			[`/tanahpedia/${encodeURIComponent("ישראל")}`, "alias repeat"],
+			[`/pedia/${encodeURIComponent("אלהים")}`, "second entry"],
+			["#footnote-1", "footnote"],
+		]) {
+			const anchor = document.createElement("a");
+			anchor.href = href;
+			anchor.textContent = text;
+			scope.append(anchor);
+		}
+		document.body.append(scope);
 		applyTanahpediaLinkPreferences(document, preferences("off", "first"));
 		expect(hrefs()).toEqual([
 			`/pedia/${encodeURIComponent("ישראל")}`,
