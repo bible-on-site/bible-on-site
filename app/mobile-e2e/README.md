@@ -30,8 +30,9 @@ CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
 (#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
 bundle identity and Mach-O headers, then installs it on its exact simulator
-before Appium starts the first session by bundle ID. This keeps the initial
-verification and install inside the existing pilot budget. Session recovery
+within the existing pilot budget. Successful completion of the synchronous
+install supplies the bundle ID to Appium, and the first session launch verifies
+that the installed app is available. Session recovery
 reinstalls the selected bundle to guarantee a clean replacement. Local review
 runs retain their existing app and data behavior.
 
