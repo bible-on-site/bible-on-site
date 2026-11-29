@@ -53,10 +53,16 @@ function manifestBody() {
 	});
 }
 
-function manifestGetObject() {
+function manifestGetObject(body = manifestBody()) {
 	return {
-		Body: { transformToString: () => Promise.resolve(manifestBody()) },
+		Body: { transformToString: () => Promise.resolve(body) },
 	};
+}
+
+function getObjectCallCount() {
+	return sendMock.mock.calls.filter(
+		([command]) => command.constructor.name === "GetObjectCommand",
+	).length;
 }
 
 async function loadS3() {
@@ -70,18 +76,20 @@ function routeSend(handlers: {
 	onGet?: () => unknown;
 	onHead?: (key: string) => unknown;
 }) {
-	sendMock.mockImplementation((command: { constructor: { name: string }; input?: { Key?: string } }) => {
-		const name = command.constructor.name;
-		if (name === "GetObjectCommand") {
-			if (handlers.onGet) return handlers.onGet();
-			return Promise.resolve(manifestGetObject());
-		}
-		if (name === "HeadObjectCommand") {
-			if (handlers.onHead) return handlers.onHead(command.input?.Key ?? "");
-			return Promise.resolve({ ETag: `"${RELEASE_ETAG}"` });
-		}
-		return Promise.resolve({});
-	});
+	sendMock.mockImplementation(
+		(command: { constructor: { name: string }; input?: { Key?: string } }) => {
+			const name = command.constructor.name;
+			if (name === "GetObjectCommand") {
+				if (handlers.onGet) return handlers.onGet();
+				return Promise.resolve(manifestGetObject());
+			}
+			if (name === "HeadObjectCommand") {
+				if (handlers.onHead) return handlers.onHead(command.input?.Key ?? "");
+				return Promise.resolve({ ETag: `"${RELEASE_ETAG}"` });
+			}
+			return Promise.resolve({});
+		},
+	);
 }
 
 describe("active portrait resolution", () => {
@@ -158,15 +166,110 @@ describe("active portrait resolution", () => {
 		);
 	});
 
+	it.each([
+		{
+			reason: "an unsupported version",
+			body: JSON.stringify({ version: 2, portraits: {} }),
+		},
+		{
+			reason: "a non-object portraits field",
+			body: JSON.stringify({ version: 1, portraits: "invalid" }),
+		},
+	])("falls back to legacy when the manifest has $reason", async ({ body }) => {
+		routeSend({
+			onGet: () => Promise.resolve(manifestGetObject(body)),
+			onHead: () => Promise.resolve({ ETag: `"${REPLACED_ETAG}"` }),
+		});
+		const { resolveAuthorPortraitUrl } = await loadS3();
+		await expect(resolveAuthorPortraitUrl(5)).resolves.toBe(
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/5.jpg?v=${REPLACED_ETAG}`,
+		);
+	});
+
+	it("falls back to legacy when the manifest object has no body", async () => {
+		routeSend({
+			onGet: () => Promise.resolve({}),
+			onHead: () => Promise.resolve({ ETag: `"${REPLACED_ETAG}"` }),
+		});
+		const { resolveAuthorPortraitUrl } = await loadS3();
+		await expect(resolveAuthorPortraitUrl(5)).resolves.toBe(
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/5.jpg?v=${REPLACED_ETAG}`,
+		);
+	});
+
+	it("ignores malformed portrait entries while keeping valid manifest rows", async () => {
+		const body = JSON.stringify({
+			version: 1,
+			portraits: {
+				"5": { key: PNG_KEY, legacyEtag: RELEASE_ETAG },
+				"6": { key: 6, legacyEtag: REPLACED_ETAG },
+				"7": {
+					key: "authors/caricatures/def456/high-res/7.png",
+					legacyEtag: "not-an-etag",
+				},
+				"8": {
+					key: "authors/caricatures/def456/high-res/8.png",
+					legacyEtag: 42,
+				},
+			},
+		});
+		routeSend({
+			onGet: () => Promise.resolve(manifestGetObject(body)),
+			onHead: (key) =>
+				Promise.resolve({
+					ETag: `"${key.endsWith("/5.jpg") ? RELEASE_ETAG : REPLACED_ETAG}"`,
+				}),
+		});
+		const { resolveAuthorPortraitUrls } = await loadS3();
+		await expect(resolveAuthorPortraitUrls([5, 6, 7, 8])).resolves.toEqual([
+			`https://bucket-x.s3.il-central-1.amazonaws.com/${PNG_KEY}`,
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/6.jpg?v=${REPLACED_ETAG}`,
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/7.jpg?v=${REPLACED_ETAG}`,
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/8.jpg?v=${REPLACED_ETAG}`,
+		]);
+	});
+
+	it("normalizes multipart ETags and treats malformed ETags as unprobeable", async () => {
+		routeSend({
+			onHead: (key) => {
+				if (key.endsWith("/10.jpg")) {
+					return Promise.resolve({
+						ETag: `"${REPLACED_ETAG.toUpperCase()}-7"`,
+					});
+				}
+				if (key.endsWith("/11.jpg")) {
+					return Promise.resolve({ ETag: "not-an-etag" });
+				}
+				return Promise.resolve({ ETag: `"${REPLACED_ETAG}"` });
+			},
+		});
+		const { resolveAuthorPortraitUrl } = await loadS3();
+		await expect(resolveAuthorPortraitUrl(10)).resolves.toBe(
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/10.jpg?v=${REPLACED_ETAG}-7`,
+		);
+		await expect(resolveAuthorPortraitUrl(11)).resolves.toBe(
+			"https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/11.jpg",
+		);
+	});
+
+	it("shares one in-flight manifest read across concurrent resolutions", async () => {
+		routeSend({});
+		const { resolveAuthorPortraitUrl } = await loadS3();
+		const first = resolveAuthorPortraitUrl(5);
+		const second = resolveAuthorPortraitUrl(6);
+		expect(getObjectCallCount()).toBe(1);
+		await expect(Promise.all([first, second])).resolves.toEqual([
+			`https://bucket-x.s3.il-central-1.amazonaws.com/${PNG_KEY}`,
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/6.jpg?v=${RELEASE_ETAG}`,
+		]);
+	});
+
 	it("reads the manifest once for a batch resolution", async () => {
 		routeSend({});
 		const { resolveAuthorPortraitUrls } = await loadS3();
 		const urls = await resolveAuthorPortraitUrls([5, 5, 5]);
 		expect(urls.every((url) => url.endsWith(".png"))).toBe(true);
-		const gets = sendMock.mock.calls.filter(
-			([command]) => command.constructor.name === "GetObjectCommand",
-		);
-		expect(gets).toHaveLength(1);
+		expect(getObjectCallCount()).toBe(1);
 	});
 
 	it("shows the replacement right after upload without a re-probe", async () => {
@@ -178,15 +281,17 @@ describe("active portrait resolution", () => {
 		);
 		// The write returns the replacement's fresh ETag; resolution must
 		// switch to the versioned legacy JPEG immediately.
-		sendMock.mockImplementation((command: { constructor: { name: string } }) => {
-			if (command.constructor.name === "PutObjectCommand") {
+		sendMock.mockImplementation(
+			(command: { constructor: { name: string } }) => {
+				if (command.constructor.name === "PutObjectCommand") {
+					return Promise.resolve({ ETag: `"${REPLACED_ETAG}"` });
+				}
+				if (command.constructor.name === "GetObjectCommand") {
+					return Promise.resolve(manifestGetObject());
+				}
 				return Promise.resolve({ ETag: `"${REPLACED_ETAG}"` });
-			}
-			if (command.constructor.name === "GetObjectCommand") {
-				return Promise.resolve(manifestGetObject());
-			}
-			return Promise.resolve({ ETag: `"${REPLACED_ETAG}"` });
-		});
+			},
+		);
 		await uploadAuthorImage({
 			data: {
 				authorId: 5,
