@@ -305,6 +305,14 @@ test("chapter shortcut opens the same modal focused on narration and returns foc
 	fireEvent.change(screen.getByRole("slider", { name: "עוצמה" }), {
 		target: { value: "0.4" },
 	});
+	const autoScroll = screen.getByRole("checkbox", {
+		name: "גלילה אוטומטית בזמן הקריינות",
+	});
+	expect(autoScroll).toBeChecked();
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(false);
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(true);
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),
 		{ target: { value: "1000" } },
@@ -313,6 +321,7 @@ test("chapter shortcut opens the same modal focused on narration and returns foc
 		speed: 1.5,
 		volume: 0.4,
 		versePauseMs: 1000,
+		autoScroll: true,
 	});
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),

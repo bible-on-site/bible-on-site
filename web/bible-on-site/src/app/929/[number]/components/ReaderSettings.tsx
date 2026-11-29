@@ -676,6 +676,21 @@ export default function ReaderSettings() {
 									/>
 								</label>
 								<label>
+									גלילה אוטומטית בזמן הקריינות
+									<input
+										aria-label="גלילה אוטומטית בזמן הקריינות"
+										className={styles.maskingToggle}
+										type="checkbox"
+										checked={recitation.autoScroll}
+										onChange={(event) =>
+											updateRecitation({ autoScroll: event.target.checked })
+										}
+									/>
+									<small>
+										הפסוק או המילה המושמעים נשארים גלויים בזמן ההשמעה
+									</small>
+								</label>
+								<label>
 									אורך הפסקה בין פסוקים
 									<select
 										aria-label="אורך הפסקה בין פסוקים"

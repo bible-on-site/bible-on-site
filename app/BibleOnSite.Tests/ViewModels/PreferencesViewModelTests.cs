@@ -914,6 +914,12 @@ public class PreferencesViewModelTests : IDisposable
         recitation.Volume = 0.7;
         sound.RecitationVolume.Should().Be(0.7);
 
+        recitation.AutoScroll.Should().BeTrue("the playback-follow preference defaults on");
+        recitation.AutoScroll = false;
+        _service.RecitationAutoScroll.Should().BeFalse();
+        _service.RecitationAutoScroll = true;
+        recitation.AutoScroll.Should().BeTrue();
+
         await recitation.OpenSoundCommand.ExecuteAsync(null);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage?focus=recitation"), Times.Once);
         await recitation.OpenExtensionPacksCommand.ExecuteAsync(null);

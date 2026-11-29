@@ -252,7 +252,7 @@ export function InlineRecitationControl({
 	// Follow the recitation: when this control starts playing while its
 	// verse sits outside the reading pane, bring it into view (#3728).
 	useEffect(() => {
-		if (!pressed) return;
+		if (!pressed || !getRecitationSettings().autoScroll) return;
 		const node = element.current;
 		if (node && !visibleInPane(node)) {
 			node.scrollIntoView({ behavior: "instant", block: "nearest" });

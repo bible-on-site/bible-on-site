@@ -3,6 +3,8 @@ export type RecitationSettings = {
 	volume: number;
 	/** null preserves the recording's original pauses; milliseconds otherwise. */
 	versePauseMs: number | null;
+	/** Keep the active pasuk/word in view while recitation plays. */
+	autoScroll: boolean;
 };
 export const RECITATION_SETTINGS_KEY = "perekRecitationSettings";
 export const RECITATION_SETTINGS_EVENT = "recitation-settings-changed";
@@ -11,6 +13,7 @@ export const DEFAULT_RECITATION_SETTINGS: RecitationSettings = {
 	speed: 1,
 	volume: 1,
 	versePauseMs: null,
+	autoScroll: true,
 };
 const bounded = (value: unknown, fallback: number, min: number, max: number) =>
 	typeof value === "number" && Number.isFinite(value)
@@ -23,6 +26,9 @@ export function normalizeRecitationSettings(raw: unknown): RecitationSettings {
 		volume: bounded(s.volume, 1, 0, 1),
 		versePauseMs:
 			s.versePauseMs == null ? null : bounded(s.versePauseMs, 0, 0, 5000),
+		// Missing values in settings written before #3890 intentionally mean
+		// on: playback-follow was the established behavior.
+		autoScroll: typeof s.autoScroll === "boolean" ? s.autoScroll : true,
 	};
 }
 export function getRecitationSettings(): RecitationSettings {

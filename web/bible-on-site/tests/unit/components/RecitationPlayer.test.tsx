@@ -341,7 +341,12 @@ test("chapter Play during a word preview starts continuous playback at the bookm
 });
 
 test("verse pauses resume mid-pasuk and continue through the rest of the perek", async () => {
-	saveRecitationSettings({ speed: 1, volume: 1, versePauseMs: 1000 });
+	saveRecitationSettings({
+		speed: 1,
+		volume: 1,
+		versePauseMs: 1000,
+		autoScroll: true,
+	});
 	await openPlayer();
 	fireEvent.click(screen.getByRole("button", { name: "השמעת המילה בָּרָא" }));
 	await screen.findByText("משמיע…");
@@ -610,7 +615,12 @@ test("chapter-only recordings use the same volume, speed and resumable audio eng
 		ok: true,
 		json: async () => ({ ...manifest, alignmentStatus: "needs_review" }),
 	});
-	saveRecitationSettings({ speed: 1.5, volume: 0.4, versePauseMs: 1000 });
+	saveRecitationSettings({
+		speed: 1.5,
+		volume: 0.4,
+		versePauseMs: 1000,
+		autoScroll: true,
+	});
 	const view = await openPlayer();
 	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
 	await screen.findByText("משמיע…");
@@ -628,12 +638,17 @@ test("chapter-only recordings use the same volume, speed and resumable audio eng
 	expect(clipResume).toHaveBeenCalledTimes(1);
 	expect(chapterPlay).toHaveBeenCalledTimes(1);
 	act(() =>
-		saveRecitationSettings({ speed: 0.75, volume: 0.6, versePauseMs: 1000 }),
+		saveRecitationSettings({
+			speed: 0.75,
+			volume: 0.6,
+			versePauseMs: 1000,
+			autoScroll: true,
+		}),
 	);
 	expect(setOptions).toHaveBeenLastCalledWith(0.75, 0.6);
 	localStorage.setItem(
 		RECITATION_SETTINGS_KEY,
-		JSON.stringify({ speed: 2, volume: 0.2, versePauseMs: 1000 }),
+		JSON.stringify({ speed: 2, volume: 0.2, versePauseMs: 1000, autoScroll: true }),
 	);
 	fireEvent(window, new Event("storage"));
 	expect(setOptions).toHaveBeenLastCalledWith(2, 0.2);
@@ -1158,6 +1173,39 @@ test("playback scrolls the spoken word into view when it sits below the fold", a
 	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
 	frame(2000);
 	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledWith({
+		behavior: "instant",
+		block: "nearest",
+	});
+});
+
+test("auto-scroll applies to active playback immediately without restarting it", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const first = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	const second = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
+	jest.spyOn(first, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	jest.spyOn(second, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	saveRecitationSettings({
+		speed: 1,
+		volume: 1,
+		versePauseMs: null,
+		autoScroll: false,
+	});
+	frame(1250);
+	expect(first).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).not.toHaveBeenCalled();
+	saveRecitationSettings({
+		speed: 1,
+		volume: 1,
+		versePauseMs: null,
+		autoScroll: true,
+	});
+	frame(2000);
+	expect(second).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledWith({
 		behavior: "instant",
 		block: "nearest",

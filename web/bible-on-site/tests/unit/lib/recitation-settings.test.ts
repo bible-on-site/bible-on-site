@@ -17,26 +17,34 @@ test("defaults preserve original pauses and malformed/old settings migrate safel
 		speed: 1.5,
 		volume: 1,
 		versePauseMs: null,
+		autoScroll: true,
 	});
 	expect(
 		normalizeRecitationSettings({
 			speed: NaN,
 			volume: Infinity,
 			versePauseMs: NaN,
+			autoScroll: false,
 		}),
-	).toEqual({ speed: 1, volume: 1, versePauseMs: 0 });
+	).toEqual({ speed: 1, volume: 1, versePauseMs: 0, autoScroll: false });
 	expect(
 		normalizeRecitationSettings({ speed: -1, volume: 2, versePauseMs: 99999 }),
-	).toEqual({ speed: 0.5, volume: 1, versePauseMs: 5000 });
+	).toEqual({ speed: 0.5, volume: 1, versePauseMs: 5000, autoScroll: true });
 });
-test("a muted volume and zero pause roundtrip and notify mounted players", () => {
+test("a muted volume, zero pause and auto-scroll choice roundtrip and notify mounted players", () => {
 	const changed = jest.fn();
 	window.addEventListener(RECITATION_SETTINGS_EVENT, changed);
-	saveRecitationSettings({ speed: 2, volume: 0, versePauseMs: 0 });
+	saveRecitationSettings({
+		speed: 2,
+		volume: 0,
+		versePauseMs: 0,
+		autoScroll: false,
+	});
 	expect(getRecitationSettings()).toEqual({
 		speed: 2,
 		volume: 0,
 		versePauseMs: 0,
+		autoScroll: false,
 	});
 	expect(changed.mock.calls[0][0].detail).toEqual(getRecitationSettings());
 	window.removeEventListener(RECITATION_SETTINGS_EVENT, changed);
