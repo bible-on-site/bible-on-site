@@ -238,13 +238,17 @@ public abstract class MobilePlatformAdapter
         IReadOnlyDictionary<string, string>? environment)
     {
         var android = configuration.Platform == MobilePlatform.Android;
+        var launchPreinstalledIosApp = !android && configuration.AppPreinstalled && !configuration.KeepAppForReview;
         var options = new AppiumOptions
         {
             PlatformName = android ? "Android" : "iOS",
             AutomationName = android ? "UiAutomator2" : "XCUITest",
-            DeviceName = configuration.DeviceId,
-            App = configuration.AppPath
+            DeviceName = configuration.DeviceId
         };
+        if (!launchPreinstalledIosApp)
+        {
+            options.App = configuration.AppPath;
+        }
         options.AddAdditionalAppiumOption("udid", configuration.DeviceId);
         if (!string.IsNullOrWhiteSpace(configuration.PlatformVersion))
         {
@@ -257,8 +261,8 @@ public abstract class MobilePlatformAdapter
         // open_from_bundles SIGSEGV (#2773).
         var reuseInstalledApp = configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
         options.AddAdditionalAppiumOption("noReset", reuseInstalledApp);
-        // Android fully uninstalls the app. iOS resets and reinstalls it through
-        // noReset=false and enforceAppInstall=true while the device stays booted.
+        // Android can fully reset the app. The iOS runner either starts the
+        // installed build with a clean data reset or lets Appium reinstall it.
         options.AddAdditionalAppiumOption("fullReset", android && !reuseInstalledApp);
         // noReset keeps a leftover app process alive across sessions, and
         // UiAutomator2's session-start short-circuits the launch when the
@@ -309,7 +313,10 @@ public abstract class MobilePlatformAdapter
             // Coverage scenarios handle any alerts explicitly for the whole
             // session: re-enabling requires a selector that changes acceptance.
             options.AddAdditionalAppiumOption("autoAcceptAlerts", !coverageEnabled);
-            options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            if (!launchPreinstalledIosApp)
+            {
+                options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            }
             options.AddAdditionalAppiumOption("isHeadless", true);
             // run.mjs exports device/lifecycle/crash logs independently. Appium's
             // duplicate live stream can stall cold simulator session startup.

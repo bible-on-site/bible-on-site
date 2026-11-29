@@ -28,7 +28,14 @@ The existing 15-second session-delete limit and the pilot deadline (below) remai
 
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
-(#2263). Before the matrix expands, the `plan_ios` job discovers the suite
+(#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
+bundle identity and Mach-O headers, then installs it on its exact simulator
+before Appium starts. Appium launches by bundle ID and resets app data on
+session recovery. This keeps the binary verification and install outside
+Appium's session request and inside the existing pilot budget. Local review
+runs retain their existing app and data behavior.
+
+Before the matrix expands, the `plan_ios` job discovers the suite
 statically, resolves the diff against the published coverage baseline, and
 partitions the selected cases with a deterministic longest-processing-time
 assignment balanced by the baseline's rolling per-case runtimes — unmeasured
