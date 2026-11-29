@@ -315,14 +315,42 @@ jobs:
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
-          # Commentary catalogs and notes must be cloned before the additive
-          # replay, so SSG uses the same IDs and retained chapters as RDS.
+          # Operational/admin state is not reading-surface content, and the deploy
+          # replay recreates its schema. Do not copy user registrations, delivery
+          # artifacts or review-pipeline payloads into every build database. The
+          # reading catalogs themselves (parshan/perush/note included) always copy.
+          # zstd negotiation measured slower than the plain stream.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
-            --compression-algorithms=zstd,zlib \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
             --set-gtid-purged=OFF --default-character-set=utf8mb4 \
             --databases "$DB_NAME" \
+            --ignore-table="$DB_NAME.tanah_article_link_checkpoint" \
+            --ignore-table="$DB_NAME.tanah_article_link_proposal" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_delivery" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_admission" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_cohort" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_notification" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_recipient" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_rollout" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_signup_intent" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_subscriber" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_telegram_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_telegram_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_verification" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_join_link_audit" \
+            --ignore-table="$DB_NAME.tanah_push_device" \
+            --ignore-table="$DB_NAME.tanah_web_push_subscription" \
+            --ignore-table="$DB_NAME.tanahpedia_article_link_import" \
+            --ignore-table="$DB_NAME.tanahpedia_article_link_import_lock" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution_agent" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution_agent_bundle" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
           unset MYSQL_PWD

@@ -23,6 +23,35 @@ CONFIG = None
 
 # Only these fixture-owned statements may pass through the query helper. Database
 # identifiers use a separately validated, server-side prepared statement below.
+OPERATIONAL_SNAPSHOT_EXCLUSIONS = frozenset({
+    "tanah_article_link_checkpoint",
+    "tanah_article_link_proposal",
+    "tanah_daily_bulletin",
+    "tanah_daily_bulletin_delivery",
+    "tanah_daily_bulletin_email_admission",
+    "tanah_daily_bulletin_email_cohort",
+    "tanah_daily_bulletin_email_job",
+    "tanah_daily_bulletin_email_notification",
+    "tanah_daily_bulletin_email_recipient",
+    "tanah_daily_bulletin_email_rollout",
+    "tanah_daily_bulletin_email_settings",
+    "tanah_daily_bulletin_signup_intent",
+    "tanah_daily_bulletin_subscriber",
+    "tanah_daily_bulletin_telegram_job",
+    "tanah_daily_bulletin_telegram_settings",
+    "tanah_daily_bulletin_whatsapp_job",
+    "tanah_daily_bulletin_whatsapp_settings",
+    "tanah_daily_bulletin_whatsapp_verification",
+    "tanah_daily_bulletin_join_link_audit",
+    "tanah_push_device",
+    "tanah_web_push_subscription",
+    "tanahpedia_article_link_import",
+    "tanahpedia_article_link_import_lock",
+    "tanahpedia_contribution",
+    "tanahpedia_contribution_agent",
+    "tanahpedia_contribution_agent_bundle",
+})
+
 QUERIES = {
     "seed_authors": (
         "INSERT INTO parshan (id,name,birth_year,has_pic) "
@@ -142,9 +171,13 @@ def included_snapshot_tables(workflow):
     for token in tokens:
         if token.startswith("--ignore-"):
             prefix = "--ignore-table=$DB_NAME."
-            if not token.startswith(prefix) or token[len(prefix):] not in tables:
+            if not token.startswith(prefix):
                 raise RuntimeError("Unrecognized production snapshot table exclusion")
             table = token[len(prefix):]
+            if table in tables:
+                raise RuntimeError("The production snapshot must clone live commentary tables")
+            if table not in OPERATIONAL_SNAPSHOT_EXCLUSIONS:
+                raise RuntimeError("Unrecognized production snapshot table exclusion")
             if table in excluded:
                 raise RuntimeError("Duplicate production snapshot table exclusion")
             excluded.add(table)
@@ -152,7 +185,9 @@ def included_snapshot_tables(workflow):
             actual.append(token)
     if actual != expected:
         raise RuntimeError("Production dump invocation changed beyond the supported snapshot contract")
-    return tuple(table for table in tables if table not in excluded)
+    if excluded != OPERATIONAL_SNAPSHOT_EXCLUSIONS:
+        raise RuntimeError("Operational production snapshot exclusions drifted from the reviewed contract")
+    return tables
 
 
 class S3Body:
