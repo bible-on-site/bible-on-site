@@ -84,6 +84,7 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
 
         if (ArticleId > 0)
         {
@@ -101,8 +102,25 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
         CleanupMediaElements();
     }
+
+    /// <summary>
+    /// A cold-start article query can win the race with the startup snapshot.
+    /// Once that snapshot arrives, attach its author metadata to the already
+    /// open article so the author link is not permanently dead (#3886).
+    /// </summary>
+    private void OnStarterDataChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            var article = _viewModel.Article;
+            if (article is { Author: null } missingAuthorArticle)
+            {
+                _viewModel.ResolveAuthor(
+                    StarterService.Instance.Authors.FirstOrDefault(a => a.Id == missingAuthorArticle.AuthorId));
+            }
+        });
 
     private async Task LoadArticleAsync()
     {

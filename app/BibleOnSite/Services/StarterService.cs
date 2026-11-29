@@ -40,7 +40,7 @@ public class StarterService : BaseGraphQLService
 
     private readonly PerekScheduleService _scheduleService;
     private readonly object _refreshGate = new();
-    private Task? _refreshInFlight;
+    private Task<Exception?>? _refreshInFlight;
 
     /// <summary>
     /// List of all authors loaded from the API.
@@ -67,6 +67,31 @@ public class StarterService : BaseGraphQLService
     /// True when data was loaded from local cache rather than from the API.
     /// </summary>
     public bool IsFromCache { get; private set; }
+
+    private readonly object _starterDataChangedGate = new();
+    private EventHandler? _starterDataChanged;
+
+    /// <summary>
+    /// Raised whenever a complete starter snapshot replaces the in-memory
+    /// authors/articles/counters. Subscribers must marshal to the UI thread.
+    /// </summary>
+    public event EventHandler? StarterDataChanged
+    {
+        add
+        {
+            lock (_starterDataChangedGate)
+            {
+                _starterDataChanged += value;
+            }
+        }
+        remove
+        {
+            lock (_starterDataChangedGate)
+            {
+                _starterDataChanged -= value;
+            }
+        }
+    }
 
     private const string GetStarterQuery = """
         query GetStarter {
@@ -117,7 +142,11 @@ public class StarterService : BaseGraphQLService
             return;
         }
 
-        await LoadFromApiAsync();
+        var refreshError = await RefreshSharedAsync();
+        if (refreshError != null)
+        {
+            throw refreshError;
+        }
     }
 
     /// <summary>
@@ -130,7 +159,11 @@ public class StarterService : BaseGraphQLService
             return;
         }
 
-        await LoadFromApiAsync();
+        var refreshError = await RefreshSharedAsync();
+        if (refreshError != null)
+        {
+            throw refreshError;
+        }
     }
 
     /// <summary>
@@ -151,6 +184,7 @@ public class StarterService : BaseGraphQLService
         ApplyResponse(response);
         IsFromCache = false;
         IsLoaded = true;
+        NotifyStarterDataChanged();
 
         // Finish persisting before reporting a completed load, so immediate offline
         // restarts can use the response and tests can observe the durable result.
@@ -399,7 +433,12 @@ public class StarterService : BaseGraphQLService
     /// callers share the in-flight request; a failure is log-only and never
     /// clears the last successful data.
     /// </summary>
-    public Task TryRefreshAsync()
+    public async Task TryRefreshAsync()
+    {
+        await RefreshSharedAsync();
+    }
+
+    private Task<Exception?> RefreshSharedAsync()
     {
         lock (_refreshGate)
         {
@@ -407,9 +446,9 @@ public class StarterService : BaseGraphQLService
         }
     }
 
-    private async Task RefreshOnceAsync()
+    private async Task<Exception?> RefreshOnceAsync()
     {
-        // Let TryRefreshAsync publish the task before it can complete; a fast
+        // Let RefreshSharedAsync publish the task before it can complete; a fast
         // cache/network test double may otherwise finish synchronously and
         // leave the in-flight slot permanently occupied.
         await Task.Yield();
@@ -421,12 +460,14 @@ public class StarterService : BaseGraphQLService
             {
                 Console.WriteLine($"Refreshed {Authors.Count} authors from API");
             }
+            return null;
         }
         #pragma warning disable S2221 // Deliberate failure boundary: background refresh failure is log-only
         catch (Exception ex) //NOSONAR — background refresh failure is log-only.
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"Refresh failed: {ex}");
+            return ex;
         }
         finally
         {
@@ -474,7 +515,18 @@ public class StarterService : BaseGraphQLService
         ApplyResponse(response);
         IsFromCache = true;
         IsLoaded = true;
+        NotifyStarterDataChanged();
         return true;
+    }
+
+    private void NotifyStarterDataChanged()
+    {
+        EventHandler? handler;
+        lock (_starterDataChangedGate)
+        {
+            handler = _starterDataChanged;
+        }
+        handler?.Invoke(this, EventArgs.Empty);
     }
 
     #endregion

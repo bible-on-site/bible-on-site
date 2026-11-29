@@ -174,4 +174,77 @@ public class StarterOfflineTests
         service.IsLoaded.Should().BeTrue();
         service.Authors.Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task ConcurrentLoadAndRefresh_ShareOneRequest()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        http.Respond = cancellationToken =>
+        {
+            started.TrySetResult();
+            return release.Task.WaitAsync(cancellationToken);
+        };
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+
+        var refresh = service.TryRefreshAsync();
+        var interactiveLoad = service.LoadAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        release.SetResult(GraphQLTransport.JsonResponse(Response));
+        await Task.WhenAll(refresh, interactiveLoad).WaitAsync(TimeSpan.FromSeconds(1));
+
+        service.IsLoaded.Should().BeTrue();
+        http.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ApplyingSnapshot_RaisesStarterDataChanged()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+        var raised = 0;
+        var loadedWhenRaised = false;
+        service.StarterDataChanged += (_, _) =>
+        {
+            raised++;
+            loadedWhenRaised = service.IsLoaded;
+        };
+
+        await service.LoadAsync();
+
+        raised.Should().Be(1);
+        loadedWhenRaised.Should().BeTrue("daily-override readers must see the completed snapshot in the first event");
+    }
+
+    [Fact]
+    public async Task CacheSnapshot_RaisesStarterDataChangedAfterCacheFlags()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var online = new StarterService(http.Client, storage.FileSystem.Object);
+        await online.LoadAsync();
+        var cached = new StarterService(http.Client, storage.FileSystem.Object);
+        var raised = 0;
+        var firstLoaded = false;
+        var firstFromCache = false;
+        cached.StarterDataChanged += (_, _) =>
+        {
+            if (raised++ == 0)
+            {
+                firstLoaded = cached.IsLoaded;
+                firstFromCache = cached.IsFromCache;
+            }
+        };
+
+        await cached.LoadWithRetryAsync();
+        await cached.TryRefreshAsync();
+
+        raised.Should().BeGreaterThan(0);
+        firstLoaded.Should().BeTrue();
+        firstFromCache.Should().BeTrue("offline readers must see the complete cache snapshot in the first event");
+    }
+
 }
