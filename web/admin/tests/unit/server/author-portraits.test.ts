@@ -169,7 +169,10 @@ describe("active portrait resolution", () => {
 	it.each([
 		{
 			reason: "an unsupported version",
-			body: JSON.stringify({ version: 2, portraits: {} }),
+			body: JSON.stringify({
+				version: 2,
+				portraits: { "5": { key: PNG_KEY, legacyEtag: RELEASE_ETAG } },
+			}),
 		},
 		{
 			reason: "a non-object portraits field",
@@ -178,11 +181,11 @@ describe("active portrait resolution", () => {
 	])("falls back to legacy when the manifest has $reason", async ({ body }) => {
 		routeSend({
 			onGet: () => Promise.resolve(manifestGetObject(body)),
-			onHead: () => Promise.resolve({ ETag: `"${REPLACED_ETAG}"` }),
+			onHead: () => Promise.resolve({ ETag: `"${RELEASE_ETAG}"` }),
 		});
 		const { resolveAuthorPortraitUrl } = await loadS3();
 		await expect(resolveAuthorPortraitUrl(5)).resolves.toBe(
-			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/5.jpg?v=${REPLACED_ETAG}`,
+			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/5.jpg?v=${RELEASE_ETAG}`,
 		);
 	});
 
@@ -215,17 +218,19 @@ describe("active portrait resolution", () => {
 		});
 		routeSend({
 			onGet: () => Promise.resolve(manifestGetObject(body)),
-			onHead: (key) =>
-				Promise.resolve({
-					ETag: `"${key.endsWith("/5.jpg") ? RELEASE_ETAG : REPLACED_ETAG}"`,
-				}),
+			onHead: (key) => {
+				if (key.endsWith("/5.jpg")) {
+					return Promise.resolve({ ETag: `"${RELEASE_ETAG}"` });
+				}
+				return Promise.reject(new Error("NotFound"));
+			},
 		});
 		const { resolveAuthorPortraitUrls } = await loadS3();
 		await expect(resolveAuthorPortraitUrls([5, 6, 7, 8])).resolves.toEqual([
 			`https://bucket-x.s3.il-central-1.amazonaws.com/${PNG_KEY}`,
-			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/6.jpg?v=${REPLACED_ETAG}`,
-			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/7.jpg?v=${REPLACED_ETAG}`,
-			`https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/8.jpg?v=${REPLACED_ETAG}`,
+			"https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/6.jpg",
+			"https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/7.jpg",
+			"https://bucket-x.s3.il-central-1.amazonaws.com/authors/high-res/8.jpg",
 		]);
 	});
 
