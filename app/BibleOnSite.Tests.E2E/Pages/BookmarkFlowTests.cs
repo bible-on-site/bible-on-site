@@ -34,6 +34,15 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
         fixture.MainWindow.Patterns.Transform.Pattern.Resize(430, 900);
 
+        // The deterministic startup perek stays 10. Bookmark perek 11 instead,
+        // then return the underlying reader to 10 so the later open assertion
+        // cannot pass merely because startup already showed the target.
+        await ClickAsync("CircularMenuButton");
+        await ClickAsync("NextPerekButton");
+        var nextSource = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
+        nextSource.Should().NotBeNull();
+        nextSource!.Name.Should().Be("בראשית יא");
+
         var bookmark = await WaitByAutomationIdAsync("ReaderBookmarkButton", TimeSpan.FromSeconds(20));
         bookmark.Should().NotBeNull("the reader exposes the one-tap bookmark action");
         bookmark!.Name.Should().Contain("שמירת סימנייה");
@@ -46,6 +55,12 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             .Should().NotBeNull("saving flips the action state and accessible name immediately");
         CaptureScreenshot("3884-reader-phone-filled.png");
 
+        await ClickAsync("CircularMenuButton");
+        await ClickAsync("PrevPerekButton");
+        var returnedSource = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
+        returnedSource.Should().NotBeNull();
+        returnedSource!.Name.Should().Be("בראשית י");
+
         await OpenPreferencesAsync();
         var rowEntry = await WaitByAutomationIdAsync("SettingsBookmarksRow");
         rowEntry.Should().NotBeNull("העדפות exposes the סימניות row");
@@ -54,15 +69,15 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         CaptureScreenshot("3884-preferences-phone-row.png");
         Invoke(rowEntry!);
 
-        var openRow = await WaitByAutomationIdAsync("BookmarkOpen_10");
+        var openRow = await WaitByAutomationIdAsync("BookmarkOpen_11");
         openRow.Should().NotBeNull("the saved perek appears in the manager");
         CaptureScreenshot("3884-manager-phone-source.png");
 
-        await ClickAsync("BookmarkRename_10");
-        var editor = await WaitByAutomationIdAsync("BookmarkNameEditor_10");
+        await ClickAsync("BookmarkRename_11");
+        var editor = await WaitByAutomationIdAsync("BookmarkNameEditor_11");
         editor.Should().NotBeNull("the rename action opens its own labeled editor");
         editor!.AsTextBox().Text = "פרק היום";
-        await ClickAsync("BookmarkNameSave_10");
+        await ClickAsync("BookmarkNameSave_11");
 
         (await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByName("פרק היום"))
@@ -70,23 +85,24 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             .Should().NotBeNull("the custom name renders alongside the canonical source");
         CaptureScreenshot("3884-manager-phone-renamed.png");
 
-        await ClickAsync("BookmarkOpen_10");
+        await ClickAsync("BookmarkOpen_11");
         var source = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
         source.Should().NotBeNull("the row opens the normal perek reader");
-        source!.Name.Should().Contain("בראשית");
+        source!.Name.Should().Be("בראשית יא",
+            "opening must navigate away from the startup perek to the bookmark target");
         CaptureScreenshot("3884-opened-bookmark-phone.png");
 
-        // The pushed reader's shared navigation button is Back here; it returns
-        // to the manager with the same row still present.
-        await ClickAsync("ReaderNavigationButton");
-        (await WaitByAutomationIdAsync("BookmarkOpen_10")).Should().NotBeNull(
+        // Windows owns in-app Back in the title bar; it returns to the manager
+        // with the same row still present.
+        await ClickAsync("TitleBarBackButton");
+        (await WaitByAutomationIdAsync("BookmarkOpen_11")).Should().NotBeNull(
             "Back returns from the opened bookmark to its manager row");
 
         fixture.MainWindow.Patterns.Transform.Pattern.Resize(1050, 900);
         await Task.Delay(400, TestContext.Current.CancellationToken);
         CaptureScreenshot("3884-manager-desktop-renamed.png");
 
-        await ClickAsync("BookmarkDelete_10");
+        await ClickAsync("BookmarkDelete_11");
         var destructive = await WaitByAutomationIdAsync("AppDialogDestructive");
         destructive.Should().NotBeNull("delete asks for destructive confirmation");
         CaptureScreenshot("3884-delete-confirmation.png");

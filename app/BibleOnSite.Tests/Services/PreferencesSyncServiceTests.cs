@@ -86,6 +86,9 @@ public class PreferencesSyncServiceTests : IDisposable
 
     private long _now = 10_000;
     private readonly InMemoryPreferencesStorage _inner = new();
+    private readonly string _bookmarkNamesDirectory = Path.Join(
+        Path.GetTempPath(), "BibleOnSite", Guid.NewGuid().ToString("N"));
+    private readonly string _bookmarkNamesPath;
     private readonly SyncStampingPreferencesStorage _storage;
     private readonly PreferencesService _preferences;
     private readonly FakeCloudStore _store = new();
@@ -94,8 +97,9 @@ public class PreferencesSyncServiceTests : IDisposable
 
     public PreferencesSyncServiceTests()
     {
+        _bookmarkNamesPath = Path.Join(_bookmarkNamesDirectory, "bookmarked-perek-names.json");
         _storage = new SyncStampingPreferencesStorage(_inner, () => _now);
-        _preferences = PreferencesService.CreateForTesting(_storage);
+        _preferences = PreferencesService.CreateForTesting(_storage, _bookmarkNamesPath);
         _sync = PreferencesSyncService.CreateForTesting(
             _storage, _preferences, _store, _identity,
             timeProvider: null, pushDebounce: TimeSpan.Zero);
@@ -107,6 +111,14 @@ public class PreferencesSyncServiceTests : IDisposable
         // Load()/apply publishes ambient masking options — restore disabled so
         // no state leaks into other suites sharing this collection.
         DivineNameMasking.Apply(DivineNameMaskingOptions.Disabled);
+        try
+        {
+            Directory.Delete(_bookmarkNamesDirectory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Temp residue is safer than hiding a file-handle race in test teardown.
+        }
     }
 
     private PreferencesCloudDocument RemoteDoc(params (string Key, object? Value, long Ts)[] entries)
@@ -770,10 +782,12 @@ public class PreferencesSyncServiceTests : IDisposable
         _preferences.IsBookmarked(2).Should().BeTrue();
         _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
             "names apply only after the ID array has created their bookmark");
-        DecodeBookmarkNames(_inner.Get("bookmarkedPerekNames", string.Empty))
+        DecodeBookmarkNames(File.ReadAllText(_bookmarkNamesPath))
             .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
+        _inner.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}",
+            "the packaged-settings value stays a small sync marker while the cloud keeps the legacy JSON shape");
 
-        var restored = PreferencesService.CreateForTesting(_storage);
+        var restored = PreferencesService.CreateForTesting(_storage, _bookmarkNamesPath);
         restored.Load();
         restored.GetBookmarkName(2).Should().Be("ההתחלה");
     }

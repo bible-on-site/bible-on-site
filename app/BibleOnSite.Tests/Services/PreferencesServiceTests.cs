@@ -727,6 +727,72 @@ public class PreferencesServiceTests : IDisposable
         _service.BookmarkedPerekNames.Should().Equal(new Dictionary<int, string> { [2] = "נכון" });
     }
 
+    [Fact]
+    public async Task BookmarkNames_FileBackingKeepsLargeHebrewAggregateOutOfPreferenceValue()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, path);
+        service.Load();
+
+        for (var perekId = 1; perekId <= 40; perekId++)
+        {
+            service.AddBookmark(perekId);
+            service.SetBookmarkName(perekId, new string('א', 40));
+        }
+
+        File.Exists(path).Should().BeTrue();
+        new FileInfo(path).Length.Should().BeGreaterThan(8192,
+            "the regression case is an aggregate too large for one packaged-Windows setting");
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}",
+            "LocalSettings keeps only the small sync marker, never the aggregate payload");
+
+        var restored = PreferencesService.CreateForTesting(storage, path);
+        restored.Load();
+        restored.BookmarkedPerekNames.Should().HaveCount(40);
+        restored.GetBookmarkName(40).Should().Be(new string('א', 40));
+    }
+
+    [Fact]
+    public async Task BookmarkNames_FileBackingMigratesLegacyPreferenceValue()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        service.Load();
+
+        service.GetBookmarkName(2).Should().Be("שם");
+        File.Exists(path).Should().BeTrue();
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+        var restored = PreferencesService.CreateForTesting(storage, path);
+        restored.Load();
+        restored.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
+    public async Task BookmarkName_FailedFileWrite_DoesNotCommitInMemoryRename()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, path);
+        service.Load();
+        service.AddBookmark(2);
+        service.SetBookmarkName(2, "ישן");
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+
+        var act = () => service.SetBookmarkName(2, "חדש");
+
+        act.Should().Throw<Exception>();
+        service.GetBookmarkName(2).Should().Be("ישן");
+    }
+
     #endregion
 
     #region InMemoryPreferencesStorage Tests
