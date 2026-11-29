@@ -148,6 +148,9 @@ const renderPanel = async (ui: React.ReactElement) => {
 	return view;
 };
 
+const renderPanelInLeafScrollport = async (ui: React.ReactElement) =>
+	renderPanel(<div className="flipbook-page-scrollport">{ui}</div>);
+
 test("does not repeat commentary eligibility work for an unchanged covered panel", async () => {
 	const readNoteCount = jest.fn(() => RASHI.noteCount);
 	const perushim = [
@@ -652,18 +655,20 @@ describe("article fullscreen", () => {
 			article: mockArticles[0],
 			dedicationLines: [],
 		});
-		const view = await renderPanel(<SeferPanel {...PROPS} initialSlug="7" />);
+		const view = await renderPanelInLeafScrollport(
+			<SeferPanel {...PROPS} initialSlug="7" />,
+		);
 		await screen.findByRole("button", { name: "מסך מלא" });
 		const embeddedBody = view.container.querySelector<HTMLElement>(
-			"[data-article-body]",
+			".flipbook-page-scrollport",
 		);
-		expect(embeddedBody).not.toBeNull();
-		// biome-ignore lint/style/noNonNullAssertion: asserted above
-		embeddedBody!.scrollTop = 120;
+		if (!embeddedBody) throw new Error("leaf scrollport missing");
+		embeddedBody.scrollTop = 120;
 		fireEvent.click(screen.getByRole("button", { name: "מסך מלא" }));
 		const dialog = await screen.findByRole("dialog");
 		expect(
-			dialog.querySelector<HTMLElement>("[data-article-body]")?.scrollTop,
+			dialog.querySelector<HTMLElement>("[data-article-scroll-owner]")
+				?.scrollTop,
 		).toBe(120);
 	});
 
@@ -672,10 +677,18 @@ describe("article fullscreen", () => {
 			article: mockArticles[0],
 			dedicationLines: [],
 		});
-		const view = await renderPanel(<SeferPanel {...PROPS} initialSlug="7" />);
+		const view = await renderPanelInLeafScrollport(
+			<SeferPanel {...PROPS} initialSlug="7" />,
+		);
+		const embeddedBody = view.container.querySelector<HTMLElement>(
+			".flipbook-page-scrollport",
+		);
+		if (!embeddedBody) throw new Error("leaf scrollport missing");
 		fireEvent.click(await screen.findByRole("button", { name: "מסך מלא" }));
 		const dialog = await screen.findByRole("dialog");
-		const dialogBody = dialog.querySelector<HTMLElement>("[data-article-body]");
+		const dialogBody = dialog.querySelector<HTMLElement>(
+			"[data-article-scroll-owner]",
+		);
 		expect(dialogBody).not.toBeNull();
 		// biome-ignore lint/style/noNonNullAssertion: asserted above
 		dialogBody!.scrollTop = 88;
@@ -683,10 +696,7 @@ describe("article fullscreen", () => {
 		// the fallback for focus outside the dialog).
 		fireEvent.keyDown(dialog, { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-		expect(
-			view.container.querySelector<HTMLElement>("[data-article-body]")
-				?.scrollTop,
-		).toBe(88);
+		expect(embeddedBody.scrollTop).toBe(88);
 	});
 
 	it("returns to the articles grid from fullscreen, not just out of it (#2786)", async () => {
@@ -1353,9 +1363,7 @@ describe("לקריאה נוספת recommendations (#3752)", () => {
 		await renderPanel(<SeferPanel {...PROPS} />);
 		await switchToArticlesTab();
 
-		expect(
-			screen.queryByRole("heading", { name: "לקריאה נוספת" }),
-		).toBeNull();
+		expect(screen.queryByRole("heading", { name: "לקריאה נוספת" })).toBeNull();
 	});
 
 	it("shows recommendations even when the perek has no articles of its own", async () => {
@@ -1369,9 +1377,7 @@ describe("לקריאה נוספת recommendations (#3752)", () => {
 		await switchToArticlesTab();
 
 		expect(screen.getByText("אין מאמרים לפרק זה")).toBeTruthy();
-		expect(
-			screen.getByRole("heading", { name: "לקריאה נוספת" }),
-		).toBeTruthy();
+		expect(screen.getByRole("heading", { name: "לקריאה נוספת" })).toBeTruthy();
 		expect(document.getElementById("article-42")).not.toBeNull();
 	});
 
@@ -1388,15 +1394,11 @@ describe("לקריאה נוספת recommendations (#3752)", () => {
 		fireEvent.click(document.getElementById("article-42") as HTMLElement);
 		await screen.findByRole("button", { name: "חזרה למאמרים" });
 		expect(mockGetArticleForBook).toHaveBeenCalledWith(42);
-		expect(
-			screen.getByRole("heading", { name: "מאמר מפרק אחר" }),
-		).toBeTruthy();
+		expect(screen.getByRole("heading", { name: "מאמר מפרק אחר" })).toBeTruthy();
 
 		fireEvent.click(screen.getByRole("button", { name: "חזרה למאמרים" }));
 		// Back lands on this panel's grid — recommendations still there.
-		expect(
-			screen.getByRole("heading", { name: "לקריאה נוספת" }),
-		).toBeTruthy();
+		expect(screen.getByRole("heading", { name: "לקריאה נוספת" })).toBeTruthy();
 		expect(document.getElementById("article-42")).not.toBeNull();
 	});
 

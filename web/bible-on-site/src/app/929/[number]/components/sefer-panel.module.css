@@ -176,6 +176,38 @@
 	min-height: 0;
 }
 
+
+/* Opened long articles scroll with their containing book leaf (#3875):
+   remove the bounded-page contract and let the leaf scrollport measure the
+   article flow. Hidden grid/commentary panes stay mounted for state without
+   contributing height; the article itself is back in normal flow. */
+.panelArticleOpen {
+	height: auto;
+	min-height: 100%;
+	overflow: visible;
+}
+
+.panelArticleOpen .panelStage,
+.panelArticleOpen .panel {
+	overflow: visible;
+}
+
+.panelArticleOpen .panel[data-active="false"],
+.panelArticleOpen .articlesScroll {
+	position: absolute;
+	inset: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.panelArticleOpen .panelArticleOverlay {
+	position: static;
+	inset: auto;
+	z-index: 1;
+	flex: 0 0 auto;
+	min-height: 0;
+}
+
 .panel[data-active="true"] {
 	/* Covered book panes retain layout while hiding their content. Respect that
 	   ancestor mask instead of making an active panel visible through it. */
@@ -719,16 +751,17 @@
 	overflow: hidden;
 }
 
-/* One active vertical scroller in article fullscreen (#2994): this box
-   only lays out the ArticleFullView — its own .articleBodyWrapper is
-   the single scrolling surface, so no scrolling wrapper wraps another
-   scroller here. */
+/* Article fullscreen owns exactly one vertical reading scroller (#3875):
+   this surface scrolls the whole continuous article flow, never the
+   article body inside it. */
 .articleFullscreenBody {
 	flex: 1;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	padding: 16px max(16px, 10vw);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 @media (prefers-color-scheme: dark) {

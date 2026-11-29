@@ -119,7 +119,13 @@ export function ArticleFullView({
 				>
 					<ReadingProgress
 						units={progressUnits}
-						scroller={fullPage ? `.${styles.articleBodyWrapper}` : undefined}
+						scroller={
+							fullscreen
+								? "[data-article-scroll-owner]"
+								: fullPage
+									? ".flipbook-page-scrollport"
+									: undefined
+						}
 						scope={`[data-article-view="${instanceId}"]`}
 						content={`.${articleStyles.articleBody}`}
 					/>

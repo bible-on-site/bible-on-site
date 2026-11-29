@@ -262,8 +262,8 @@
 	box-shadow: none;
 	border-radius: 0;
 	background: transparent;
-	height: 100%;
-	overflow: hidden;
+	min-height: 100%;
+	overflow: visible;
 	/* The article command row sizes against this box, not the viewport
 	   (#2786) — the standalone card carries the same container. */
 	container-type: inline-size;
@@ -272,13 +272,10 @@
 .articleFullViewInBook .articleBodyWrapper {
 	flex: 1;
 	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	/* Spine-side scrollbar (#2994): inner edge on whichever leaf hosts
-	   the article; the prose below keeps its own direction:rtl. */
-	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: #c4b896 transparent;
+	overflow: visible;
+	/* The containing leaf/fullscreen reading surface owns vertical scroll
+	   (#3875); the article body itself stays a continuous flow. */
+	direction: rtl;
 }
 
 .articleFullViewInBook .articleBodyWrapper > * {

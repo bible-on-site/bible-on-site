@@ -272,7 +272,7 @@ export const SeferPanel = memo(function SeferPanel({
 	const closeArticleFullscreen = useCallback(() => {
 		const body = document
 			.querySelector<HTMLElement>("[data-article-dialog]")
-			?.querySelector<HTMLElement>("[data-article-body]");
+			?.querySelector<HTMLElement>("[data-article-scroll-owner]");
 		closingScrollTop.current = body ? body.scrollTop : null;
 		setArticleFullscreen(false);
 	}, []);
@@ -326,11 +326,11 @@ export const SeferPanel = memo(function SeferPanel({
 					"[data-article-action='fullscreen']",
 				) ?? dialog
 			).focus();
-			const embeddedBody = rootRef.current?.querySelector<HTMLElement>(
-				"[data-article-body]",
-			);
+			const embeddedBody = rootRef.current
+				?.querySelector<HTMLElement>("[data-article-view]")
+				?.closest<HTMLElement>(".flipbook-page-scrollport");
 			const fullscreenBody = dialog.querySelector<HTMLElement>(
-				"[data-article-body]",
+				"[data-article-scroll-owner]",
 			);
 			if (embeddedBody && fullscreenBody) {
 				fullscreenBody.scrollTop = embeddedBody.scrollTop;
@@ -347,9 +347,9 @@ export const SeferPanel = memo(function SeferPanel({
 				?.querySelector<HTMLElement>("[data-article-action='fullscreen']")
 				?.focus({ preventScroll: true });
 		}
-		const embeddedBody = rootRef.current?.querySelector<HTMLElement>(
-			"[data-article-body]",
-		);
+		const embeddedBody = rootRef.current
+			?.querySelector<HTMLElement>("[data-article-view]")
+			?.closest<HTMLElement>(".flipbook-page-scrollport");
 		if (embeddedBody && closingScrollTop.current != null) {
 			embeddedBody.scrollTop = closingScrollTop.current;
 		}
@@ -625,12 +625,7 @@ export const SeferPanel = memo(function SeferPanel({
 			prefetch={false}
 			className={styles.articleCard}
 			onClick={(event) => {
-				if (
-					event.metaKey ||
-					event.ctrlKey ||
-					event.shiftKey ||
-					event.altKey
-				) {
+				if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
 					return;
 				}
 				event.preventDefault();
@@ -662,9 +657,7 @@ export const SeferPanel = memo(function SeferPanel({
 					// nosemgrep -- DOMPurify-sanitized abstract
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 					dangerouslySetInnerHTML={{
-						__html: DOMPurify.sanitize(
-							normalizeAbstractHtml(article.abstract),
-						),
+						__html: DOMPurify.sanitize(normalizeAbstractHtml(article.abstract)),
 					}}
 				/>
 			)}
@@ -678,7 +671,9 @@ export const SeferPanel = memo(function SeferPanel({
 	return (
 		<section
 			ref={rootRef}
-			className={`${styles.panelRoot} flipbook-page-bounded`}
+			className={`${styles.panelRoot} ${
+				selectedArticle ? styles.panelArticleOpen : "flipbook-page-bounded"
+			}`}
 			aria-label="פירושים ומאמרים"
 			inert={articleFullscreen}
 		>
@@ -805,8 +800,7 @@ export const SeferPanel = memo(function SeferPanel({
 									{displayPerushim.length === 1 && (
 										<ReadingTime
 											estimatedSeconds={
-												scopedMetricFor(displayPerushim[0])
-													?.estimatedSeconds
+												scopedMetricFor(displayPerushim[0])?.estimatedSeconds
 											}
 											className={styles.scopeMetric}
 										/>
@@ -993,10 +987,7 @@ export const SeferPanel = memo(function SeferPanel({
 					</div>
 
 					{selectedArticle && (
-						<div
-							className={styles.panelArticleOverlay}
-							data-flipbook-no-flip
-						>
+						<div className={styles.panelArticleOverlay} data-flipbook-no-flip>
 							<ArticleFullView
 								article={selectedArticle}
 								dedicationLines={articleDedicationLines}
@@ -1023,7 +1014,10 @@ export const SeferPanel = memo(function SeferPanel({
 						tabIndex={-1}
 						onKeyDown={onArticleDialogKeyDown}
 					>
-						<div className={styles.articleFullscreenBody}>
+						<div
+							className={styles.articleFullscreenBody}
+							data-article-scroll-owner
+						>
 							<ArticleFullView
 								article={selectedArticle}
 								dedicationLines={articleDedicationLines}
