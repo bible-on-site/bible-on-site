@@ -17,6 +17,12 @@ import {
 export function currentContributionApiContract(conn: PoolConnection) {
 	const adapters: AsyncApiVersionAdapter<unknown>[] = [
 		{
+			from: 8,
+			to: 9,
+			id: "article-tanahpedia-references",
+			convert: (payload) => payload,
+		},
+		{
 			from: 7,
 			to: 8,
 			id: "article-coverage-verification-only",

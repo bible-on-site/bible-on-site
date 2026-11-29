@@ -28,12 +28,8 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
-import {
-	_resetArticleSearchQueueCache,
-	createArticle,
-	deleteArticle,
-	updateArticle,
-} from "~/server/articles";
+import { _resetArticleSearchQueueCache } from "~/server/article-content-write.server";
+import { createArticle, deleteArticle, updateArticle } from "~/server/articles";
 
 const article = {
 	perek_id: 1,

@@ -28,6 +28,7 @@ import {
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { toHebrewLetters } from "~/utils/hebrew";
 import { ContributionArticleLinkDiff } from "./ContributionArticleLinks";
+import { ContributionArticleMentionDiff } from "./ContributionArticleMentions";
 import { ContributionPlaceProfileDiff } from "./ContributionPlaceProfile";
 import {
 	HEBREW_MONTHS,
@@ -579,6 +580,12 @@ export function ContributionDiff({
 						)}
 						{change.kind === "article_links" ? (
 							<ContributionArticleLinkDiff
+								change={change}
+								changeIndex={index}
+								renderDismissal={renderDismissal}
+							/>
+						) : change.kind === "article_mentions" ? (
+							<ContributionArticleMentionDiff
 								change={change}
 								changeIndex={index}
 								renderDismissal={renderDismissal}

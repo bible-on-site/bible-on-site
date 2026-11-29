@@ -8,9 +8,13 @@ import {
 const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	prepare: vi.fn(),
+	articleComparison: vi.fn(),
 	items: new Map<string, Contribution>(),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
+vi.mock("~/server/tanahpedia/contribution-article-mentions.server", () => ({
+	readArticleMentionComparison: mocks.articleComparison,
+}));
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	prepareChanges: mocks.prepare,
 }));
@@ -26,6 +30,7 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 }));
 
 import {
+	refreshCurrentArticleMentionBase,
 	refreshDeferredContributionBase,
 	refreshPendingContributionBases,
 	resumePendingContributionRebases,
@@ -101,6 +106,130 @@ beforeEach(() => {
 			return params[0] === 0 ? [{ id: OTHER, number: 2 }] : [];
 		return [];
 	});
+});
+
+describe("article reference comparison outside a content merge", () => {
+	function articleProposal() {
+		const contentHash = "a".repeat(64);
+		const change = {
+			kind: "article_mentions" as const,
+			targetId: "42",
+			before: { contentHash, perekId: 12, authorId: 7, existing: [] },
+			labels: { articleTitle: "המאמר", [`entryTitle:${ID}`]: "ירושלים" },
+			after: {
+				contentHash,
+				links: [
+					{
+						entryId: ID,
+						quote: "ירושלים",
+						spanStart: 8,
+						spanEnd: 15,
+						prefix: "העיר ",
+						suffix: ".",
+					},
+				],
+			},
+		};
+		pending.changes = [change];
+		mocks.items.set(ID, structuredClone(pending));
+		mocks.articleComparison.mockResolvedValue(change);
+		mocks.prepare.mockResolvedValue([change]);
+		return change;
+	}
+
+	it("skips unrelated PRs and preserves review when the article and destination still match", async () => {
+		const conn = {} as never;
+		await refreshCurrentArticleMentionBase(conn, pending);
+		expect(mocks.articleComparison).not.toHaveBeenCalled();
+		const original = articleProposal();
+		await refreshCurrentArticleMentionBase(conn, pending);
+		expect(mocks.articleComparison).toHaveBeenCalledWith(
+			conn,
+			"42",
+			original.after,
+		);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		expect(item(ID).revision).toBe(1);
+		expect(reviewStatus(item(ID))).toBe(reviewStatus(pending));
+	});
+
+	it.each(["article body", "destination label", "recovered conflict"])(
+		"refreshes the reviewed comparison after a changed %s",
+		async (changed) => {
+			const original = articleProposal();
+			const before =
+				changed === "article body"
+					? { ...original.before, contentHash: "b".repeat(64) }
+					: original.before;
+			const labels =
+				changed === "destination label"
+					? { ...original.labels, [`entryTitle:${ID}`]: "ירושלים הקדומה" }
+					: original.labels;
+			if (changed === "recovered conflict") pending.domainConflict = "מופע חסר";
+			const refreshed = {
+				...original,
+				before,
+				labels,
+				after: { ...original.after, contentHash: before.contentHash },
+			};
+			mocks.articleComparison.mockResolvedValue({ before, labels });
+			mocks.prepare.mockResolvedValue([refreshed]);
+			await refreshCurrentArticleMentionBase({} as never, pending);
+			const stored = item(ID);
+			expect(stored.changes).toEqual([refreshed]);
+			expect(stored.evidence).toEqual(pending.evidence);
+			expect(stored.domainConflict).toBeUndefined();
+			expect(reviewStatus(stored)).toBe("required");
+			expect(stored.events[0]).toMatchObject({
+				kind: "rebased",
+				body: expect.stringContaining("נדרשת סקירה מחודשת"),
+				snapshot: { changes: [original] },
+			});
+		},
+	);
+
+	it("keeps the original sequence for manual repair after a missing occurrence", async () => {
+		const original = articleProposal();
+		const conflict = "המופע אינו מזוהה";
+		mocks.articleComparison.mockRejectedValue(new Error("היעד נמחק"));
+		mocks.prepare.mockRejectedValue(new Error(conflict));
+		await refreshCurrentArticleMentionBase({} as never, pending);
+		expect(item(ID).changes).toEqual([original]);
+		expect(item(ID).domainConflict).toBe(conflict);
+		expect(item(ID).events[0].body).toContain("יש לבחור מחדש את המופע במאמר");
+	});
+
+	it("propagates transient storage errors without changing the review", async () => {
+		const original = articleProposal();
+		const storageError = Object.assign(new Error("Lost row lock"), {
+			code: "ER_LOCK_DEADLOCK",
+		});
+		mocks.articleComparison.mockRejectedValue(storageError);
+		await expect(
+			refreshCurrentArticleMentionBase({} as never, pending),
+		).rejects.toBe(storageError);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		expect(item(ID).changes).toEqual([original]);
+		expect(item(ID).revision).toBe(1);
+	});
+
+	it.each(["article_links", "article_mentions"] as const)(
+		"finds a pending proposal for the same article after merging %s",
+		async (kind) => {
+			const original = articleProposal();
+			trigger.changes = [
+				{
+					...original,
+					kind,
+					after: { contentHash: "b".repeat(64), links: [] },
+				},
+			];
+			mocks.items.set(OTHER, structuredClone(trigger));
+			await refreshPendingContributionBases(trigger);
+			expect(mocks.prepare).toHaveBeenCalledOnce();
+			expect(item(ID).revision).toBe(1);
+		},
+	);
 });
 describe("pending proposal base refresh", () => {
 	it("reads JSON-encoded queue snapshots and handles non-Error refresh failures", async () => {

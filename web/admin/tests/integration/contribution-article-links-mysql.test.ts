@@ -191,8 +191,9 @@ beforeAll(async () => {
 	);
 	created = true;
 	await conn.query(`USE \`${schema}\``);
-	await conn.query(`CREATE TABLE tanah_article (id MEDIUMINT NOT NULL PRIMARY KEY,name TEXT NOT NULL,abstract TEXT NULL,content MEDIUMTEXT NULL,perek_id INT NOT NULL,author_id INT NOT NULL,coverage_verified BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB;
+	await conn.query(`CREATE TABLE tanah_article (id MEDIUMINT NOT NULL PRIMARY KEY,name TEXT NOT NULL,abstract TEXT NULL,content MEDIUMTEXT NULL,perek_id INT NOT NULL,author_id INT NOT NULL,priority SMALLINT NOT NULL DEFAULT 1,distributable BOOLEAN NOT NULL DEFAULT FALSE,coverage_verified BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB;
  CREATE TABLE tanah_article_covering_source (article_id MEDIUMINT NOT NULL,perek_id INT NOT NULL,pasuk INT NOT NULL,PRIMARY KEY(article_id,perek_id,pasuk),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
+ CREATE TABLE tanah_article_hebrew_date (article_id MEDIUMINT NOT NULL,hebrew_month TINYINT NOT NULL,hebrew_day TINYINT NOT NULL,PRIMARY KEY(article_id,hebrew_month,hebrew_day),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_dedication (id INT NOT NULL PRIMARY KEY,subject VARCHAR(255) NOT NULL) ENGINE=InnoDB;
  CREATE TABLE tanah_article_dedication (article_id MEDIUMINT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(article_id,dedication_id),FOREIGN KEY(article_id) REFERENCES tanah_article(id),FOREIGN KEY(dedication_id) REFERENCES tanah_dedication(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_sefer_dedication (sefer_id INT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(sefer_id,dedication_id)) ENGINE=InnoDB;
@@ -246,7 +247,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await conn.query(
-		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
+		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
 	);
 	loseResponse = false;
 	api.write.mockReset();
@@ -330,6 +331,72 @@ afterAll(async () => {
 });
 
 describe("Article link contribution transactions", () => {
+	it("reads the article and all editor associations from one MySQL snapshot", async () => {
+		const { getArticle } = await import("~/server/articles");
+		await conn.query(
+			"INSERT INTO tanah_article_covering_source VALUES (1,1,3); INSERT INTO tanah_article_hebrew_date VALUES (1,1,2); INSERT INTO tanah_article_moed VALUES (1,3)",
+		);
+		const before = await getArticle({ data: 1 });
+		expect(before).toMatchObject({
+			content: "<p>מקור בדיקה</p>",
+			coveringSources: [{ perek_id: 1, pasuk: 3 }],
+			hebrewDates: [{ hebrew_month: 1, hebrew_day: 2 }],
+			moedIds: [3],
+			editFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+		});
+
+		const writer = await scopedConnection();
+		const readRow = db.txQueryOne;
+		let writerCommitted = false;
+		// Only pause after the native row read has established the snapshot.
+		// The remaining statements and both connections use real MySQL.
+		const checkpoint = vi
+			.spyOn(db, "txQueryOne")
+			.mockImplementation(async (connection, sql, params) => {
+				const row = await readRow(connection, sql, params);
+				if (
+					!writerCommitted &&
+					sql.includes("FROM tanah_article WHERE id = ?")
+				) {
+					await writer.beginTransaction();
+					await writer.execute(
+						"UPDATE tanah_article SET content=?, name=?, coverage_verified=1 WHERE id=1",
+						["<p>מקור מעודכן</p>", "מאמר מעודכן"],
+					);
+					await writer.execute(
+						"UPDATE tanah_article_covering_source SET perek_id=2,pasuk=4 WHERE article_id=1",
+					);
+					await writer.execute(
+						"UPDATE tanah_article_hebrew_date SET hebrew_month=2,hebrew_day=5 WHERE article_id=1",
+					);
+					await writer.execute(
+						"DELETE FROM tanah_article_moed WHERE article_id=1",
+					);
+					await writer.commit();
+					writerCommitted = true;
+				}
+				return row;
+			});
+		try {
+			const snapshot = await getArticle({ data: 1 });
+			expect(writerCommitted).toBe(true);
+			expect(snapshot).toEqual(before);
+		} finally {
+			checkpoint.mockRestore();
+			await writer.end();
+		}
+
+		const after = await getArticle({ data: 1 });
+		expect(after).toMatchObject({
+			name: "מאמר מעודכן",
+			content: "<p>מקור מעודכן</p>",
+			coveringSources: [{ perek_id: 2, pasuk: 4 }],
+			hebrewDates: [{ hebrew_month: 2, hebrew_day: 5 }],
+			moedIds: [],
+		});
+		expect(after.editFingerprint).not.toBe(before.editFingerprint);
+	});
+
 	it("merges verification after dismissing a proposed Pasuk and rebasing over another addition", async () => {
 		const existing = { perekId: 1, pasuk: 2 };
 		const dismissed = { perekId: 2, pasuk: 3 };

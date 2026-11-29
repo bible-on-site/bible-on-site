@@ -26,8 +26,9 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
+import { _resetArticleSearchQueueCache } from "~/server/article-content-write.server";
 import {
-	_resetArticleSearchQueueCache,
 	createArticle,
 	deleteArticle,
 	getArticle,
@@ -83,11 +84,54 @@ describe("article reads", () => {
 	});
 
 	it("throws when the requested article does not exist", async () => {
-		mocks.queryOne.mockResolvedValue(null);
+		mocks.txQueryOne.mockResolvedValue(null);
 
 		await expect(getArticle({ data: 999 })).rejects.toThrow(
 			"Article not found",
 		);
+	});
+
+	it("reads the edit fingerprint and all relationships from one article snapshot", async () => {
+		mocks.txQueryOne.mockResolvedValue({ id: 7, ...article });
+		mocks.txQuery
+			.mockResolvedValueOnce([{ perek_id: 1, pasuk: 5 }])
+			.mockResolvedValueOnce([{ hebrew_month: 11, hebrew_day: 9 }])
+			.mockResolvedValueOnce([{ moed_id: 3 }]);
+
+		await expect(getArticle({ data: 7 })).resolves.toMatchObject({
+			id: 7,
+			content: article.content,
+			coveringSources: [{ perek_id: 1, pasuk: 5 }],
+			hebrewDates: [{ hebrew_month: 11, hebrew_day: 9 }],
+			moedIds: [3],
+			editFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/u),
+		});
+		expect(mocks.transaction).toHaveBeenCalledTimes(1);
+		expect(mocks.txQueryOne).toHaveBeenCalledExactlyOnceWith(
+			mocks.conn,
+			expect.stringContaining("FROM tanah_article WHERE id = ?"),
+			[7],
+		);
+		expect(mocks.txQuery).toHaveBeenNthCalledWith(
+			1,
+			mocks.conn,
+			expect.stringContaining("FROM tanah_article_covering_source"),
+			[7],
+		);
+		expect(mocks.txQuery).toHaveBeenNthCalledWith(
+			2,
+			mocks.conn,
+			expect.stringContaining("FROM tanah_article_hebrew_date"),
+			[7],
+		);
+		expect(mocks.txQuery).toHaveBeenNthCalledWith(
+			3,
+			mocks.conn,
+			expect.stringContaining("FROM tanah_article_moed"),
+			[7],
+		);
+		expect(mocks.queryOne).not.toHaveBeenCalled();
+		expect(mocks.query).not.toHaveBeenCalled();
 	});
 });
 
@@ -145,10 +189,10 @@ describe("article reads on a pre-upgrade schema", () => {
 	});
 
 	it("degrades article fetch when the coverage schema is missing", async () => {
-		mocks.queryOne
+		mocks.txQueryOne
 			.mockRejectedValueOnce(errBadField)
 			.mockResolvedValueOnce({ id: 7, name: "מאמר" });
-		mocks.query.mockRejectedValue(errBadField);
+		mocks.txQuery.mockRejectedValue(errBadField);
 
 		const result = await getArticle({ data: 7 });
 
@@ -157,11 +201,11 @@ describe("article reads on a pre-upgrade schema", () => {
 			coverage_verified: false,
 			coveringSources: undefined,
 		});
-		expect(mocks.queryOne).toHaveBeenCalledTimes(2);
+		expect(mocks.txQueryOne).toHaveBeenCalledTimes(2);
 	});
 
 	it("propagates a non-schema failure when fetching one article", async () => {
-		mocks.queryOne.mockRejectedValue(new Error("deadlock"));
+		mocks.txQueryOne.mockRejectedValue(new Error("deadlock"));
 
 		await expect(getArticle({ data: 7 })).rejects.toThrow("deadlock");
 	});
@@ -173,14 +217,14 @@ describe("article reads on a pre-upgrade schema", () => {
 	});
 
 	it("reports a missing article when the degraded retry returns null", async () => {
-		mocks.queryOne
+		mocks.txQueryOne
 			.mockRejectedValueOnce(errBadField)
 			.mockResolvedValueOnce(null);
 
 		await expect(getArticle({ data: 999 })).rejects.toThrow(
 			"Article not found",
 		);
-		expect(mocks.queryOne).toHaveBeenCalledTimes(2);
+		expect(mocks.txQueryOne).toHaveBeenCalledTimes(2);
 	});
 });
 
@@ -251,6 +295,84 @@ describe("article write validation", () => {
 			String(sql).includes("INSERT INTO tanah_article"),
 		);
 		expect(insert?.[2]).toEqual([1, 2, null, "מאמר", 1, false, null]);
+	});
+
+	it.each([
+		[
+			"body",
+			{
+				content:
+					'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>',
+			},
+		],
+		["metadata", { perek_id: 9 }],
+	])(
+		"retains a concurrent %s change instead of saving the stale article",
+		async (_, patch) => {
+			mocks.txQueryOne.mockResolvedValueOnce({ id: 7, ...article });
+			const loaded = await getArticle({ data: 7 });
+			mocks.txQueryOne.mockResolvedValue({ id: 7, ...article, ...patch });
+			await expect(
+				updateArticle({
+					data: {
+						...article,
+						id: 7,
+						expectedEditFingerprint: loaded.editFingerprint,
+					},
+				}),
+			).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
+			expect(mocks.txQueryOne).toHaveBeenCalledWith(
+				mocks.conn,
+				expect.stringContaining("FOR UPDATE"),
+				[7],
+			);
+			expect(mocks.txExecute).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps concurrent article coverage changes under the edit guard", async () => {
+		mocks.txQueryOne.mockResolvedValueOnce({ id: 7, ...article });
+		const loaded = await getArticle({ data: 7 });
+		mocks.txQueryOne.mockResolvedValue({ id: 7, ...article });
+		mocks.txQuery.mockImplementation(async (_conn, sql) =>
+			String(sql).includes("FROM tanah_article_covering_source")
+				? [{ perek_id: 1, pasuk: 2 }]
+				: undefined,
+		);
+		await expect(
+			updateArticle({
+				data: {
+					...article,
+					id: 7,
+					expectedEditFingerprint: loaded.editFingerprint,
+				},
+			}),
+		).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
+		expect(mocks.txExecute).not.toHaveBeenCalled();
+	});
+
+	it("returns a fresh edit fingerprint after a matching editor save", async () => {
+		const content = "<p>עריכה חדשה</p>";
+		mocks.txQueryOne.mockResolvedValueOnce({ id: 7, ...article });
+		const loaded = await getArticle({ data: 7 });
+		mocks.txQueryOne
+			.mockResolvedValueOnce({ id: 7, ...article })
+			.mockResolvedValueOnce({ id: 7, ...article, content });
+		const saved = await updateArticle({
+			data: {
+				...article,
+				id: 7,
+				content,
+				expectedEditFingerprint: loaded.editFingerprint,
+			},
+		});
+		expect(saved.editFingerprint).toMatch(/^[0-9a-f]{64}$/u);
+		expect(saved.editFingerprint).not.toBe(loaded.editFingerprint);
+		expect(mocks.txExecute).toHaveBeenCalledWith(
+			mocks.conn,
+			expect.stringContaining("UPDATE tanah_article"),
+			expect.arrayContaining([content]),
+		);
 	});
 
 	it("persists null/0 fallbacks for empty optional fields on update", async () => {
@@ -661,12 +783,12 @@ describe("article covering sources", () => {
 	});
 
 	it("getArticle returns the persisted covering sources", async () => {
-		mocks.queryOne.mockResolvedValue({
+		mocks.txQueryOne.mockResolvedValue({
 			id: 7,
 			name: "מאמר",
 			coverage_verified: true,
 		});
-		mocks.query.mockResolvedValue([
+		mocks.txQuery.mockResolvedValueOnce([
 			{ perek_id: 1, pasuk: 5 },
 			{ perek_id: 2, pasuk: 3 },
 		]);
@@ -681,12 +803,12 @@ describe("article covering sources", () => {
 	});
 
 	it("getArticle reports coveringSources undefined when the schema is missing", async () => {
-		mocks.queryOne.mockResolvedValue({
+		mocks.txQueryOne.mockResolvedValue({
 			id: 7,
 			name: "מאמר",
 			coverage_verified: false,
 		});
-		mocks.query.mockRejectedValue(errMissingTable);
+		mocks.txQuery.mockRejectedValue(errMissingTable);
 
 		const loaded = await getArticle({ data: 7 });
 
@@ -694,8 +816,8 @@ describe("article covering sources", () => {
 	});
 
 	it("propagates a non-schema failure from the covering-source query", async () => {
-		mocks.queryOne.mockResolvedValue({ id: 7, name: "מאמר" });
-		mocks.query.mockRejectedValue(new Error("disk full"));
+		mocks.txQueryOne.mockResolvedValue({ id: 7, name: "מאמר" });
+		mocks.txQuery.mockRejectedValue(new Error("disk full"));
 
 		await expect(getArticle({ data: 7 })).rejects.toThrow("disk full");
 	});
@@ -1279,8 +1401,8 @@ describe("article Hebrew dates (#3098)", () => {
 	});
 
 	it("getArticle returns the persisted date assignments", async () => {
-		mocks.queryOne.mockResolvedValue({ id: 7, name: "מאמר" });
-		mocks.query.mockImplementation((sql: string) => {
+		mocks.txQueryOne.mockResolvedValue({ id: 7, name: "מאמר" });
+		mocks.txQuery.mockImplementation((_conn, sql: string) => {
 			if (String(sql).includes("tanah_article_hebrew_date")) {
 				return Promise.resolve([
 					{ hebrew_month: 8, hebrew_day: 5 },
@@ -1299,8 +1421,8 @@ describe("article Hebrew dates (#3098)", () => {
 	});
 
 	it("getArticle reports hebrewDates undefined when the schema is missing", async () => {
-		mocks.queryOne.mockResolvedValue({ id: 7, name: "מאמר" });
-		mocks.query.mockImplementation((sql: string) => {
+		mocks.txQueryOne.mockResolvedValue({ id: 7, name: "מאמר" });
+		mocks.txQuery.mockImplementation((_conn, sql: string) => {
 			if (String(sql).includes("tanah_article_hebrew_date")) {
 				return Promise.reject(errMissingTable);
 			}

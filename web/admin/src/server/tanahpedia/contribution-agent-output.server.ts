@@ -281,8 +281,7 @@ export function contributionAgentResultSchema(
 							},
 						}),
 					]
-				: item.evidence.length &&
-						prs.items.properties.changes.items.oneOf.some(
+				: prs.items.properties.changes.items.oneOf.some(
 							(variant) => variant.properties,
 						)
 					? [branch("implemented", { pullRequests: { ...prs, minItems: 1 } })]

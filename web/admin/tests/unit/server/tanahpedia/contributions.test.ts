@@ -26,8 +26,12 @@ const mocks = vi.hoisted(() => ({
 	preview: vi.fn(),
 	search: vi.fn(),
 	query: vi.fn(),
+	queryOne: vi.fn(),
 }));
-vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
+vi.mock("~/server/db", () => ({
+	txQuery: mocks.query,
+	txQueryOne: mocks.queryOne,
+}));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	listContributionAgents: mocks.agents,
 	installRegisteredContributionAgent: mocks.installAgent,
@@ -90,6 +94,7 @@ import {
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
+	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
 	getContributionLlmStatus,
 	getContributionSession,
@@ -120,6 +125,80 @@ describe("contribution RPC boundary", () => {
 		).rejects.toThrow("Sign in");
 		expect(mocks.preview).not.toHaveBeenCalled();
 	});
+	it("serves exact occurrences beyond the first page and resets a stale continuation", async () => {
+		const html = Array.from({ length: 101 }, (_, index) =>
+			["<p>", index, " משה</p>"].join(""),
+		).join("");
+		const fixture = { title: "מאמר", perekId: 9, authorId: 4, content: html };
+		mocks.queryOne.mockResolvedValue(fixture);
+		const articleId = "123";
+		const quote = "משה";
+		const first = await getContributionArticleMentionOccurrences({
+			data: { articleId, quote },
+		});
+		expect(first).toMatchObject({
+			articleId,
+			page: 0,
+			pageSize: 100,
+			total: 101,
+		});
+		expect(first.occurrences).toHaveLength(100);
+		const second = await getContributionArticleMentionOccurrences({
+			data: { articleId, quote, page: 1, contentHash: first.contentHash },
+		});
+		expect(second).toMatchObject({
+			page: 1,
+			total: 101,
+			occurrences: [{ prefix: "100 ", quote }],
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: {
+					articleId,
+					quote,
+					page: Number.MAX_SAFE_INTEGER,
+					contentHash: first.contentHash,
+				},
+			}),
+		).toEqual(second);
+		mocks.queryOne.mockResolvedValue({
+			...fixture,
+			content: "<p>במהדורה זו משה מופיע פעם אחת.</p>",
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: { articleId, quote, page: 1, contentHash: first.contentHash },
+			}),
+		).toMatchObject({
+			page: 0,
+			total: 1,
+			occurrences: [{ quote, prefix: "במהדורה זו " }],
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: { articleId, quote: "" },
+			}),
+		).toMatchObject({ page: 0, total: 0, occurrences: [] });
+		expect(() =>
+			getContributionArticleMentionOccurrences({
+				data: { articleId, quote, page: -1 },
+			}),
+		).toThrow("Invalid article occurrence page");
+		expect(() =>
+			getContributionArticleMentionOccurrences({
+				data: { articleId, quote, contentHash: "invalid" },
+			}),
+		).toThrow("Invalid article occurrence search revision");
+	});
+
+	it.each([false, "ש".repeat(256)])("rejects invalid occurrence quotes before touching article data", (quote) => {
+		mocks.queryOne.mockClear();
+		expect(() =>
+			getContributionArticleMentionOccurrences({ data: { articleId: "123", quote } }),
+		).toThrow("Enter up to 255 characters");
+		expect(mocks.queryOne).not.toHaveBeenCalled();
+	});
+
 	it("bounds and authenticates article title search without querying empty input", async () => {
 		mocks.search.mockResolvedValue([{ id: "17", title: "מאמר" }]);
 		expect(

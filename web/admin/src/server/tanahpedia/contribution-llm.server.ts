@@ -36,6 +36,12 @@ import {
 	assertAgentArticleLinkReferences,
 } from "./contribution-agent-article-links.server";
 import {
+	type AgentArticleMentionGrounding,
+	agentArticleMentionVariants,
+	appendAgentArticleMentionEvidence,
+	assertAgentArticleMentionReferences,
+} from "./contribution-agent-article-mentions.server";
+import {
 	agentPlaceProfileVariants,
 	assertAgentPlaceEvidence,
 	assertAgentPlaceReferences,
@@ -65,6 +71,7 @@ const PROMPT_VERSION = "tanahpedia-issues-v4";
 
 export interface ModelCatalogue {
 	articleGroundings?: ArticleLiteralGrounding[];
+	articleMentionGroundings?: AgentArticleMentionGrounding[];
 	scriptureOccurrencePages?: ScriptureOccurrencePage[];
 	references?: Record<
 		string,
@@ -96,6 +103,10 @@ export function assertGeneratedReferences(
 		}
 		if (change.kind === "article_links") {
 			assertAgentArticleLinkReferences(change, catalogue, preservedChanges);
+			continue;
+		}
+		if (change.kind === "article_mentions") {
+			assertAgentArticleMentionReferences(change, catalogue, preservedChanges);
 			continue;
 		}
 		if (
@@ -220,6 +231,11 @@ export function contributionOutputSchema(
 	const variants: Record<string, unknown>[] = [];
 	const articleLinks = agentArticleLinkVariant(catalogue, preservedChanges);
 	if (articleLinks) variants.push(articleLinks);
+	const articleMentions = agentArticleMentionVariants(
+		catalogue,
+		preservedChanges,
+	);
+	variants.push(...articleMentions);
 	const variant = (
 		kind: string,
 		fields: Record<string, unknown>,
@@ -504,6 +520,14 @@ export function contributionOutputSchema(
 					];
 				})
 			: variants);
+	const availableVariants =
+		evidenceCount > 0
+			? scopedVariants
+			: scopedVariants.filter(
+					(candidate) =>
+						(candidate.properties as { kind?: { const?: string } } | undefined)
+							?.kind?.const === "article_mentions",
+				);
 	return {
 		type: "object",
 		additionalProperties: false,
@@ -519,22 +543,34 @@ export function contributionOutputSchema(
 					properties: {
 						title: { type: "string", minLength: 1, maxLength: 255 },
 						description: { type: "string", minLength: 1, maxLength: 20000 },
-						evidenceIndexes: {
-							type: "array",
-							minItems: 1,
-							uniqueItems: true,
-							items: {
-								type: "integer",
-								minimum: 0,
-								maximum: evidenceCount - 1,
-							},
-						},
+						// Protocol 1 hashes its serialized schema. Keep the original
+						// property order for jobs using attached evidence.
+						evidenceIndexes:
+							evidenceCount > 0
+								? {
+										type: "array",
+										minItems: 1,
+										uniqueItems: true,
+										items: {
+											type: "integer",
+											minimum: 0,
+											maximum: evidenceCount - 1,
+										},
+									}
+								: {
+										type: "array",
+										minItems: 0,
+										maxItems: 0,
+										uniqueItems: true,
+									},
 						changes: {
 							type: "array",
 							minItems: 1,
-							maxItems: placeVariants ? 1 : 40,
+							maxItems: placeVariants || evidenceCount === 0 ? 1 : 40,
 							items: {
-								oneOf: scopedVariants.length ? scopedVariants : [{ not: {} }],
+								oneOf: availableVariants.length
+									? availableVariants
+									: [{ not: {} }],
 							},
 						},
 					},
@@ -683,6 +719,10 @@ export async function prepareContributionGeneration(
 			throw new Error("Generation requires an open issue");
 		if (!["local_llm", "aws_llm"].includes(issue.assignee.kind))
 			throw new Error("Assign the issue to Local LLM or AWS LLM first");
+		if (issue.scope?.kind === "article_mentions")
+			throw new Error(
+				"יש להקצות את הפנייה לסוכן מקומי או לסוכן AWS מותקן כדי להציע קישורים מתוך המאמר.",
+			);
 		if (issue.evidence.length === 0)
 			throw new Error("Add evidence to the issue before generating PRs");
 		const scopeContext = issue.scope
@@ -952,9 +992,14 @@ export async function createGeneratedContributionPrs(
 		);
 	const drafts = output.pullRequests.map((rawDraft) => {
 		const draft = record(rawDraft);
+		const hasArticleAnchorEvidence =
+			context.issue.evidence.length === 0 &&
+			Array.isArray(draft.changes) &&
+			draft.changes.length === 1 &&
+			draft.changes[0]?.kind === "article_mentions";
 		if (
 			!Array.isArray(draft.evidenceIndexes) ||
-			draft.evidenceIndexes.length === 0 ||
+			(draft.evidenceIndexes.length === 0 && !hasArticleAnchorEvidence) ||
 			draft.evidenceIndexes.some(
 				(index) =>
 					!Number.isInteger(index) ||
@@ -1022,6 +1067,13 @@ export async function createGeneratedContributionPrs(
 		);
 	if (new Set(placeProfiles).size !== placeProfiles.length)
 		throw new Error("Generate at most one PR for each place");
+	const articles = drafts.flatMap((draft) =>
+		draft.changes
+			.filter((change) => change.kind === "article_mentions")
+			.map((change) => change.targetId),
+	);
+	if (new Set(articles).size !== articles.length)
+		throw new Error("Generate at most one inline-links PR for each article");
 	return withContributions(async (conn) => {
 		const issue = await readContribution(conn, id, true);
 		assertVersion(issue, context.issue.version);
@@ -1039,6 +1091,11 @@ export async function createGeneratedContributionPrs(
 				conn,
 				draft.changes,
 				modelCatalogue,
+				draft.evidence,
+			);
+			draft.evidence = await appendAgentArticleMentionEvidence(
+				conn,
+				draft.changes,
 				draft.evidence,
 			);
 			prs.push(

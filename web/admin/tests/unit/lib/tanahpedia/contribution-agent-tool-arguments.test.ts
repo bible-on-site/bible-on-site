@@ -39,6 +39,7 @@ describe("finite current-call read argument rejection", () => {
 			).toEqual({ kind, query: "" });
 			const recordId =
 				kind === "target:article_links" ||
+				kind === "target:article_mentions" ||
 				["article", "article_author", "dedication", "moed"].includes(kind)
 					? "19"
 					: kind.startsWith("target:")

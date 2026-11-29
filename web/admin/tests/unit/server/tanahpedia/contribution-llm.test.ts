@@ -16,11 +16,21 @@ const mocks = vi.hoisted(() => ({
 	scopeContext: vi.fn(),
 	grounding: vi.fn(),
 	article: vi.fn(),
+	mentionSource: vi.fn(),
 	perek: vi.fn(),
 }));
 vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	readArticleLinkContext: mocks.article,
 }));
+vi.mock(
+	"~/server/tanahpedia/contribution-article-mentions.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-article-mentions.server")
+		>()),
+		readArticleMentionSource: mocks.mentionSource,
+	}),
+);
 vi.mock(
 	"~/server/tanahpedia/contribution-perek-reads.server",
 	async (original) => ({
@@ -115,6 +125,24 @@ function localOutput(output: unknown) {
 }
 
 describe("issue-to-PR LLM generation", () => {
+	it("preserves the serialized schema property order of legacy attached evidence", () => {
+		const catalogue = { people: [], places: [], entities: [], targets: [] };
+		const evidence = contributionOutputSchema(catalogue, 2).properties
+			.pullRequests.items.properties.evidenceIndexes;
+		expect(Object.keys(evidence)).toEqual([
+			"type",
+			"minItems",
+			"uniqueItems",
+			"items",
+		]);
+		expect(Object.keys(evidence.items ?? {})).toEqual([
+			"type",
+			"minimum",
+			"maximum",
+		]);
+		expect(evidence.items).toEqual({ type: "integer", minimum: 0, maximum: 1 });
+	});
+
 	it("does not advertise a scoped target absent from the supplied catalogue", () => {
 		const schema = contributionOutputSchema(
 			{
@@ -314,6 +342,99 @@ describe("issue-to-PR LLM generation", () => {
 		).rejects.toThrow("outside the issue scope");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
+	it("routes inline article work to the installed context-aware agent", async () => {
+		issue.scope = { kind: "article_mentions", targetId: "27" };
+		issue.evidence = [];
+		await expect(prepareContributionGeneration(input)).rejects.toThrow(
+			/סוכן מקומי/,
+		);
+		expect(mocks.catalogue).not.toHaveBeenCalled();
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+	it.each(["local_llm", "aws_llm"] as const)(
+		"creates a grounded %s article-link draft with source evidence even when the issue had no attachments",
+		async (provider) => {
+			issue.scope = { kind: "article_mentions", targetId: "27" };
+			issue.evidence = [];
+			const html = "<p>ארץ מצרים מוזכרת כאן.</p>";
+			const contentHash = createHash("sha256").update(html).digest("hex");
+			const anchor = {
+				entryId: ID,
+				spanStart: html.indexOf("מצרים"),
+				spanEnd: html.indexOf("מצרים") + "מצרים".length,
+				quote: "מצרים",
+				prefix: "ארץ ",
+				suffix: " מוזכרת כאן.",
+			};
+			const change = {
+				kind: "article_mentions",
+				targetId: "27",
+				after: { contentHash, links: [anchor] },
+			};
+			const modelCatalogue = {
+				people: [],
+				places: [],
+				entities: [],
+				targets: [{ kind: "article_mentions", id: "27" }],
+				articleMentionGroundings: [
+					{ articleId: "27", contentHash, links: [anchor] },
+				],
+			};
+			expect(
+				contributionOutputSchema(modelCatalogue, 0, issue.scope).properties
+					.pullRequests.items.properties.evidenceIndexes.minItems,
+			).toBe(0);
+			mocks.mentionSource.mockResolvedValue({
+				articleId: "27",
+				contentHash,
+				html,
+				perekId: 52,
+				authorId: 3,
+				title: "מקור המאמר",
+				existing: [],
+			});
+			const result = await createGeneratedContributionPrs(
+				{ issue, provider, modelCatalogue },
+				{
+					content: JSON.stringify({
+						pullRequests: [
+							{ ...draft, evidenceIndexes: [], changes: [change] },
+						],
+					}),
+					model: provider,
+				},
+			);
+			expect(result).toHaveLength(1);
+			expect(mocks.create).toHaveBeenCalledWith(
+				expect.objectContaining({
+					evidence: [
+						expect.objectContaining({
+							citation: "מקור המאמר",
+							quote: "ארץ מצרים מוזכרת כאן.",
+							url: expect.stringMatching(/\/929\/52\/27#article-view$/),
+						}),
+					],
+					changes: [change],
+				}),
+				expect.objectContaining({ kind: provider, isDoradsoft: false }),
+				expect.anything(),
+				expect.anything(),
+			);
+			const duplicate = { ...draft, evidenceIndexes: [], changes: [change] };
+			await expect(
+				createGeneratedContributionPrs(
+					{ issue, provider, modelCatalogue },
+					{
+						content: JSON.stringify({ pullRequests: [duplicate, duplicate] }),
+						model: provider,
+					},
+				),
+			).rejects.toThrow(
+				"Generate at most one inline-links PR for each article",
+			);
+			expect(mocks.create).toHaveBeenCalledTimes(1);
+		},
+	);
 	it("rechecks the locked issue scope even when the earlier context omitted it", async () => {
 		issue.scope = { kind: "entry" };
 		const stale = { ...structuredClone(issue), scope: undefined };

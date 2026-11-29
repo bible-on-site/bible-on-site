@@ -9,7 +9,7 @@ process.env.TANAHPEDIA_DEV_ACTOR = "doradsoft";
 
 export default defineConfig({
 	...standard,
-	grep: /reviews canonical word contexts and dismisses only a selected place occurrence$/,
+	grep: /(?:reviews canonical word contexts and dismisses only a selected place occurrence|reviews and repairs a Tanahpedia link in an edited article)$/,
 	testMatch: "**/contributions.test.ts",
 	reporter: [
 		["line"],

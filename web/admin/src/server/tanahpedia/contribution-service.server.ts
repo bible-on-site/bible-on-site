@@ -32,8 +32,13 @@ import {
 	validateEvidence,
 	validateIssueScope,
 } from "~/lib/tanahpedia/contributions";
+import { ensureArticleSearchQueue } from "../article-content-write.server";
 import { query } from "../db";
-import { pediaInvalidation, revalidateWebsite } from "../website-revalidate";
+import {
+	articleChange,
+	pediaInvalidation,
+	revalidateWebsite,
+} from "../website-revalidate";
 import { getAssignedContributionAgent } from "./contribution-agent-registry.server";
 import { notifyContributionAgentWork } from "./contribution-agent-runtime.server";
 import { refreshArticleLinkEvidence } from "./contribution-article-evidence.server";
@@ -562,7 +567,11 @@ export async function editContribution(
 						// Existing proposals may retain operations satisfied by another
 						// merge. Re-read all bases and references while allowing no-ops.
 						refresh: true,
-						previous: item.reviewDraft?.changes,
+						previous:
+							item.reviewDraft?.changes ??
+							(item.changes[0]?.kind === "article_mentions"
+								? item.changes
+								: undefined),
 					})
 				: [];
 		if (item.kind === "pr" && evidence.length === 0)
@@ -918,6 +927,10 @@ export async function mergeContribution(
 			return item;
 		});
 	}
+	if (prepared.changes[0]?.kind === "article_mentions") {
+		assertMergeAllowed(prepared);
+		await ensureArticleSearchQueue();
+	}
 	let merged = await withContributions(async (conn) => {
 		// Agent completions lock the issue before its related PRs. Keep that
 		// order when merging may close the issue, including leave-open merges.
@@ -968,6 +981,17 @@ export async function mergeContribution(
 	// Invalidate only after committing; a website read must see merged data.
 	if (isArticleLinkPr(merged)) {
 		await invalidateMergedArticleLinks(merged);
+		return merged;
+	}
+	const [articleReferenceChange] = merged.changes;
+	if (articleReferenceChange?.kind === "article_mentions") {
+		await revalidateWebsite([
+			articleChange({
+				id: Number(articleReferenceChange.targetId),
+				perekIds: [Number(articleReferenceChange.before?.perekId)],
+				authorIds: [Number(articleReferenceChange.before?.authorId)],
+			}),
+		]);
 		return merged;
 	}
 	try {

@@ -10,6 +10,7 @@ const FIELDS: Record<string, readonly string[]> = {
 	record: ["kind", "id"],
 	related: ["cursor", "limit", "id", "section"],
 	article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
+	article_mention_candidates: ["id", "quote", "cursor", "limit"],
 	scripture_occurrences: ["spellings", "book", "cursor", "limit"],
 	scripture_chapter: ["perekId", "cursor", "limit"],
 	place_profile_words: ["id", "cursor", "limit"],
@@ -59,6 +60,15 @@ export function validateContributionAgentToolArguments(
 			articleId(args.id);
 			page(args.cursor ?? 0, args.limit ?? 4000, 16000);
 			page(args.citationCursor ?? 0, args.citationLimit ?? 25, 50);
+		} else if (name === "article_mention_candidates") {
+			articleId(args.id);
+			if (
+				typeof args.quote !== "string" ||
+				!args.quote.trim() ||
+				args.quote.length > 255
+			)
+				throw new Error("Invalid article mention quote");
+			page(args.cursor ?? 0, args.limit ?? 8, 25);
 		} else if (name === "scripture_occurrences") {
 			const { spellings, book, cursor = 0, limit = 20 } = args;
 			if (
@@ -126,6 +136,7 @@ export function validateContributionAgentToolArguments(
 					throw new Error("Invalid read identifier");
 				if (
 					args.kind === "target:article_links" ||
+					args.kind === "target:article_mentions" ||
 					ARTICLE_REFERENCES.has(args.kind)
 				)
 					articleId(typeof id === "number" ? String(id) : id);

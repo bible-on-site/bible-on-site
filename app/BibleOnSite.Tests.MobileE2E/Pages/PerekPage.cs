@@ -409,14 +409,23 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             try
             {
-                var visible = FindVisible(locator, condition).FirstOrDefault();
+                var visible = FindVisible(locator, condition, seekOffscreen: condition == null, out var targetDirection)
+                    .FirstOrDefault();
                 if (visible != null)
                 {
                     return visible.Element;
                 }
-                var surface = ScrollSurfaceSignature(driver.PageSource);
-                scrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface);
-                lastSurface = surface;
+                if (targetDirection is bool down)
+                {
+                    scrollingDown = down;
+                    lastSurface = null;
+                }
+                else
+                {
+                    var surface = ScrollSurfaceSignature(driver.PageSource);
+                    scrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface);
+                    lastSurface = surface;
+                }
                 scroll(scrollingDown);
             }
             catch (StaleElementReferenceException)
@@ -651,8 +660,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement, Rectangle Frame);
 
-    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null)
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null) =>
+        FindVisible(locator, condition, seekOffscreen: false, out _);
+
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition,
+        bool seekOffscreen, out bool? targetDirection)
     {
+        targetDirection = null;
         if (driver is IosSnapshotDriver snapshots)
         {
             var matches = snapshots.FindSnapshots(locator);
@@ -664,6 +678,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             // The viewport is fresh for this poll, read only when a candidate
             // can satisfy the condition, and shared by candidates in the poll.
             Size? window = null;
+            // WDA retains offscreen nodes. Their identifiers can stay constant
+            // while their frames move, so an unchanged page signature can
+            // reverse an in-progress sweep before it reaches the target.
+            if (seekOffscreen && matches.Count == 1)
+            {
+                targetDirection = OffscreenTargetDirection(matches[0].Snapshot, Window());
+            }
             return matches.Where(match => match.Snapshot.Displayed
                     && match.Snapshot.Width > 0 && match.Snapshot.Height > 0
                     && (condition == null || condition(match.ConditionElement)))
@@ -708,6 +729,23 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             viewport ??= DriverTelemetry.WindowSize(driver);
             return viewport.Value;
         }
+    }
+
+    private static bool? OffscreenTargetDirection(NativeElementSnapshot target, Size window)
+    {
+        var centerX = target.X + target.Width / 2;
+        if (target.Width <= 0 || target.Height <= 0 || window.Height <= 0 ||
+            centerX < 0 || centerX >= window.Width)
+        {
+            return null;
+        }
+        // Target coordinates are finite on decode. A clipped target can be
+        // hidden by an overlay, so only a wholly offscreen frame sets direction.
+        if (target.Y + target.Height <= 0)
+        {
+            return false;
+        }
+        return target.Y >= window.Height ? true : null;
     }
 
     private static bool HasVisibleCenter(Point location, Size size, Size window)

@@ -27,6 +27,13 @@ import {
 	validateArticleLinkChange,
 	validateArticleLinkState,
 } from "./contribution-article-links";
+import {
+	type ArticleMentionBase,
+	type ArticleMentionChange,
+	type ArticleMentionChangeInput,
+	articleMentionsHaveEffect,
+	validateArticleMentionChange,
+} from "./contribution-article-mentions";
 import type { ContributionDismissal } from "./contribution-dismissals";
 import {
 	contributionIdentifierKey,
@@ -140,6 +147,7 @@ export type ChangeInput =
 	| ContributionRecordInput
 	| SpecialChangeInput
 	| ArticleLinkChangeInput
+	| ArticleMentionChangeInput
 	| PlaceProfileInput
 	| { kind: "parent_child"; targetId?: string; after: ParentChildChange | null }
 	| { kind: "union"; targetId?: string; after: UnionChange | null }
@@ -170,7 +178,7 @@ export function validateIssueScope(value: unknown): IssueScope | undefined {
 				: "Choose a place in each proposed profile",
 		);
 	const targetId =
-		kind === "article_links"
+		kind === "article_links" || kind === "article_mentions"
 			? contributionArticleId(input.targetId)
 			: contributionRecordId(input.targetId, "scope.targetId");
 	return { kind, targetId };
@@ -496,6 +504,7 @@ export const CHANGE_LABELS: Record<ChangeInput["kind"], string> = {
 	metadata: "מטא-נתונים",
 	entry: "ערך חדש",
 	article_links: "קישורי מאמר",
+	article_mentions: "קישורים לתנכפדיה במאמר",
 	place_profile: "מקום ומופעים במקרא",
 };
 
@@ -701,6 +710,10 @@ export function validateChange(value: unknown): ChangeInput {
 	const input = record(value, "change");
 	rejectUnknown(input, ["kind", "targetId", "after"]);
 	if (input.kind === "article_links") return validateArticleLinkChange(input);
+	if (input.kind === "article_mentions")
+		return validateArticleMentionChange(input, {
+			allowUnresolvedOverlap: true,
+		});
 	if (input.kind === "place_profile") return validatePlaceProfile(input);
 	if (isContributionRecordKind(input.kind))
 		return validateContributionRecord(input);
@@ -861,7 +874,10 @@ export function validateChanges(value: unknown): ChangeInput[] {
 		throw new Error("A PR requires 1-40 typed changes");
 	const changes = value.map(validateChange);
 	if (
-		changes.some((change) => change.kind === "article_links") &&
+		changes.some(
+			(change) =>
+				change.kind === "article_links" || change.kind === "article_mentions",
+		) &&
 		changes.length !== 1
 	)
 		throw new Error(
@@ -955,6 +971,11 @@ export function sameState(a: unknown, b: unknown): boolean {
 	return canonicalJson(a) === canonicalJson(b);
 }
 export function contributionHasEffect(change: ReviewedChange): boolean {
+	if (change.kind === "article_mentions")
+		return articleMentionsHaveEffect(
+			change.before as unknown as ArticleMentionBase,
+			change.after as unknown as ArticleMentionChange,
+		);
 	if (change.kind === "article_links")
 		return articleLinksHaveEffect(
 			validateArticleLinkState(change.before),

@@ -675,6 +675,26 @@ describe("[slug] page", () => {
 			mockGetPerushimByPerekId.mockResolvedValue([]);
 		});
 
+		it("preserves a saved Tanahpedia link in the standalone article", async () => {
+			const href = "https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F";
+			mockGetArticleById.mockResolvedValue({
+				...sampleArticle,
+				content:
+					'<p>המאמר מזכיר את <a href="https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F">דתן</a>.</p>',
+			});
+
+			render(
+				await ArticlePage({
+					params: Promise.resolve({ number: "5", slug: "42" }),
+				}),
+			);
+
+			expect(screen.getByRole("link", { name: "דתן" })).toHaveAttribute(
+				"href",
+				href,
+			);
+		});
+
 		it("renders article with author info and content", async () => {
 			const jsx = await ArticlePage({
 				params: Promise.resolve({ number: "5", slug: "42" }),

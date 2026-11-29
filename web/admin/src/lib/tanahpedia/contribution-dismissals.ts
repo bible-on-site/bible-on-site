@@ -1,5 +1,11 @@
 import { applyArticleLinkDismissals } from "./contribution-article-dismissals";
 import {
+	articleMentionPositionKey,
+	validateArticleMentionBase,
+	validateArticleMentionChange,
+	validateArticleMentionSpan,
+} from "./contribution-article-mentions";
+import {
 	MAX_PLACE_OCCURRENCES,
 	placeIdentificationCitations,
 	placeOccurrenceKey,
@@ -26,6 +32,12 @@ export type ContributionDismissal =
 	| { kind: "change"; changeIndex: number }
 	| { kind: "place_occurrence"; changeIndex: number; occurrenceKey: string }
 	| { kind: "place_identification"; changeIndex: number }
+	| {
+			kind: "article_mention";
+			changeIndex: number;
+			spanStart: number;
+			spanEnd: number;
+	  }
 	| { kind: "property"; changeIndex: number; property: string }
 	| {
 			kind: "set_member";
@@ -62,6 +74,14 @@ export function validateContributionDismissals(
 		)
 			throw new Error("Invalid dismissed change index");
 		const changeIndex = Number(input.changeIndex);
+		if (input.kind === "article_mention") {
+			rejectUnknown(input, ["kind", "changeIndex", "spanStart", "spanEnd"]);
+			return {
+				kind: input.kind,
+				changeIndex,
+				...validateArticleMentionSpan(input.spanStart, input.spanEnd),
+			};
+		}
 		if (input.kind === "place_occurrence") {
 			rejectUnknown(input, ["kind", "changeIndex", "occurrenceKey"]);
 			return {
@@ -100,6 +120,7 @@ function selectionGroup() {
 	return {
 		whole: false,
 		occurrences: new Set<string>(),
+		articleReferences: new Set<string>(),
 		identification: false,
 		properties: new Set<string>(),
 		members: new Map<string, Set<string>>(),
@@ -117,11 +138,23 @@ function select(
 	if (
 		group.whole ||
 		(dismissal.kind === "change" &&
-			(group.occurrences.size || group.identification || group.granular.length))
+			(group.occurrences.size ||
+				group.articleReferences.size ||
+				group.identification ||
+				group.granular.length))
 	)
 		throw new Error("Dismissal selections overlap");
 	if (dismissal.kind === "change") group.whole = true;
-	else if (dismissal.kind === "property" || dismissal.kind === "set_member") {
+	else if (dismissal.kind === "article_mention") {
+		if (change.kind !== "article_mentions")
+			throw new Error(
+				"Only an article reference proposal supports this selection",
+			);
+		const key = articleMentionPositionKey(dismissal);
+		if (group.articleReferences.has(key))
+			throw new Error("An article reference was selected twice");
+		group.articleReferences.add(key);
+	} else if (dismissal.kind === "property" || dismissal.kind === "set_member") {
 		const { property } = dismissal;
 		if (
 			group.properties.has(property) ||
@@ -265,6 +298,44 @@ export function applyContributionDismissals(
 		if (change.kind === "article_links") {
 			const next = applyArticleLinkDismissals(change, group.granular);
 			return next ? [next] : [];
+		}
+		if (change.kind === "article_mentions") {
+			if (group.granular.length)
+				throw new Error("Select each proposed article reference by its span");
+			const { after } = validateArticleMentionChange({
+				targetId: change.targetId,
+				after: change.after,
+			});
+			const links = after.links.filter(
+				(link) => !group.articleReferences.has(articleMentionPositionKey(link)),
+			);
+			if (after.links.length - links.length !== group.articleReferences.size)
+				throw new Error("The dismissed article reference no longer exists");
+			if (!links.length) return [];
+			const before = validateArticleMentionBase(change.before);
+			const labels = { ...change.labels };
+			const retainedEntries = new Set(links.map(({ entryId }) => entryId));
+			for (const { entryId } of after.links) {
+				if (retainedEntries.has(entryId)) continue;
+				delete labels[`entryTitle:${entryId}`];
+				delete labels[`entryUniqueName:${entryId}`];
+			}
+			const next = {
+				...change,
+				labels,
+				before: {
+					...before,
+					existing: before.existing.filter((entry) =>
+						links.some(
+							(link) =>
+								link.spanStart < entry.spanEnd &&
+								entry.spanStart < link.spanEnd,
+						),
+					),
+				} as unknown as ChangeState,
+				after: { ...after, links } as unknown as ChangeState,
+			};
+			return contributionHasEffect(next) ? [next] : [];
 		}
 		for (const property of group.properties) {
 			if (

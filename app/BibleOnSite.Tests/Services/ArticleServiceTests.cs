@@ -61,7 +61,7 @@ public class ArticleServiceTests
                   "perekId": 7,
                   "authorId": 3,
                   "abstract": null,
-                  "articleContent": "<p>full article</p>",
+                  "articleContent": "<p>המאמר מזכיר את <a href=\"https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F\">דתן</a>.</p>",
                   "name": null,
                   "priority": 4
                 }
@@ -75,7 +75,8 @@ public class ArticleServiceTests
         article.Should().NotBeNull();
         article!.Id.Should().Be(42);
         article.Abstract.Should().BeEmpty();
-        article.ArticleContent.Should().Be("<p>full article</p>");
+        article.ArticleContent.Should().Be(
+            """<p>המאמר מזכיר את <a href="https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F">דתן</a>.</p>""");
         article.Name.Should().BeEmpty();
         article.Priority.Should().Be(4);
         server.RequestBody.Should().Contain("ArticleById");

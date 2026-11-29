@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import { canonicalJson } from "../../src/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
@@ -16,14 +16,20 @@ import {
 import { contributionReviewerDatabase } from "../util/contribution-reviewer-fixture";
 import { expect, test } from "../util/test-fixture";
 
-async function capture(page: Page, info: TestInfo, name: string) {
+async function capture(
+	page: Page,
+	info: TestInfo,
+	name: string,
+	focus?: Locator,
+) {
 	const path = info.outputPath(`${name}.png`);
-	await page.evaluate(() => window.scrollTo(0, 0));
-	await page.screenshot({
-		path,
-		fullPage: true,
-		style: ".TanStackRouterDevtools { display: none !important; }",
-	});
+	const style = ".TanStackRouterDevtools { display: none !important; }";
+	if (focus) {
+		await focus.screenshot({ path, style });
+	} else {
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await page.screenshot({ path, fullPage: true, style });
+	}
 	await info.attach(name, { path, contentType: "image/png" });
 }
 
@@ -1161,6 +1167,217 @@ test.describe("Issues and typed pull requests", () => {
 			await connection.end();
 		}
 	});
+
+	test("reviews and repairs a Tanahpedia link in an edited article", async ({
+		page,
+	}, testInfo) => {
+		const address = contributionReviewerDatabase();
+		address.searchParams.delete("ssl-mode");
+		const conn = await mysql.createConnection(address.toString());
+		const entryId = randomUUID();
+		const nonce = entryId.slice(0, 8);
+		const entrySlug = `article-reference-${nonce}`;
+		const entryTitle = `משה רבנו - ערך בדיקה ${nonce}`;
+		const articleTitle = `אזכור בתנכפדיה - מאמר בדיקה ${nonce}`;
+		const original =
+			'<p data-fixture="original"><em>לפי המסורת</em>, משה הוביל את העם.</p>';
+		const revised =
+			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, בן עמרם הוביל את העם.</p>';
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		let articleId: number | undefined, authorId: number | undefined;
+		try {
+			const [chapters] = await conn.execute<RowDataPacket[]>(
+				"SELECT id FROM tanah_perek WHERE pasuk_count>0 ORDER BY id LIMIT 1",
+			);
+			if (!chapters.length) throw new Error("Canonical test chapter missing");
+			await conn.execute(
+				"INSERT INTO tanahpedia_entry(id,unique_name,title,content) VALUES (?,?,?,?)",
+				[entryId, entrySlug, entryTitle, ""],
+			);
+			const [author] = await conn.execute<mysql.ResultSetHeader>(
+				"INSERT INTO tanah_author(name,details) VALUES (?,?)",
+				[articleTitle, "מחבר לבדיקת קישור בגוף המאמר"],
+			);
+			authorId = author.insertId;
+			const [article] = await conn.execute<mysql.ResultSetHeader>(
+				"INSERT INTO tanah_article (perek_id,author_id,name,abstract,content,priority) VALUES (?,?,?,?,?,0)",
+				[chapters[0].id, authorId, articleTitle, "תקציר בדיקה", original],
+			);
+			const createdArticleId = article.insertId;
+			articleId = createdArticleId;
+			const title = `קישור מתוך ${articleTitle}`;
+			await page.goto("/?tab=prs&id=new");
+			await page.getByLabel("כותרת", { exact: true }).fill(title);
+			await page
+				.getByLabel("תיאור", { exact: true })
+				.fill("קישור של שם מתוך גוף המאמר לערך הקיים.");
+			await page
+				.getByRole("button", { name: "+ הוספת מקור", exact: true })
+				.click();
+			await page.getByLabel("הפניה למקור", { exact: true }).fill(articleTitle);
+			await page
+				.getByRole("combobox", { name: "סוג שינוי", exact: true })
+				.selectOption("article_mentions");
+			await page
+				.getByLabel("מספר מאמר", { exact: true })
+				.fill(String(articleId));
+			await page.getByLabel("ביטוי מדויק מגוף המאמר").fill("משה");
+			await page
+				.getByRole("button", { name: "חיפוש מופעים", exact: true })
+				.click();
+			await page.getByRole("radio", { name: "מופע 1 של משה" }).check();
+			await page.getByLabel("חפש ערך בתנכפדיה").fill(entryTitle);
+			await page
+				.getByRole("button")
+				.filter({ has: page.getByText(entryTitle, { exact: true }) })
+				.click();
+			await page.getByRole("button", { name: "הוספת קישור להצעה" }).click();
+			await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				title,
+			);
+			const prId = new URL(page.url()).searchParams.get("id");
+			expect(prId).toBeTruthy();
+
+			const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
+			const review = page.getByRole("region", {
+				name: "השוואת קישורים בגוף המאמר",
+			});
+			await changes.click();
+			await expect(review.locator("mark")).toHaveText("משה");
+			const destinationHref = await review
+				.getByRole("link", { name: entryTitle })
+				.getAttribute("href");
+			expect(new URL(destinationHref ?? "about:blank").pathname).toBe(
+				`/pedia/${entrySlug}`,
+			);
+			const sourceHref = await review
+				.getByRole("link", { name: articleTitle })
+				.getAttribute("href");
+			const articleSource = new URL(sourceHref ?? "about:blank");
+			expect(articleSource.pathname).toBe(
+				`/929/${chapters[0].id}/${articleId}`,
+			);
+			expect(articleSource.hash).toBe("#article-view");
+			await capture(page, testInfo, "article-reference-in-context");
+			const readContent = async () => {
+				const [rows] = await conn.execute<RowDataPacket[]>(
+					"SELECT content FROM tanah_article WHERE id=?",
+					[createdArticleId],
+				);
+				return rows[0].content;
+			};
+			expect(await readContent()).toBe(original);
+
+			await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+				revised,
+				articleId,
+			]);
+			await page.reload();
+			await expect(
+				page.getByRole("button", { name: "מיזוג PR", exact: true }),
+			).toBeDisabled();
+			const repair = page.getByRole("button", { name: "בחירה מחדש של מופעים" });
+			await expect(repair).toBeVisible();
+			await capture(page, testInfo, "article-reference-conflict");
+			await repair.click();
+			await page
+				.getByRole("button", { name: "בחירה מחדש של משה (קישור 1)" })
+				.click();
+			await expect(page.getByText(/לא נמצא מופע זמין לקישור/)).toBeVisible();
+			await page.getByLabel("ביטוי לבחירה מחדש").fill("בן עמרם");
+			await page
+				.getByRole("button", { name: "חיפוש מופעים", exact: true })
+				.click();
+			await page.getByRole("radio", { name: "מופע 1 של בן עמרם" }).check();
+			await capture(page, testInfo, "article-reference-select-current-text");
+			await page.getByRole("button", { name: "עדכון המופע בהצעה" }).click();
+			await page
+				.getByRole("button", { name: "שמירת עדכון", exact: true })
+				.click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				title,
+			);
+			expect(new URL(page.url()).searchParams.get("id")).toBe(prId);
+			await changes.click();
+			await expect(review.locator("mark")).toHaveText("בן עמרם");
+			await expect(repair).toHaveCount(0);
+			await capture(page, testInfo, "article-reference-repaired");
+			expect(await readContent()).toBe(revised);
+			if (reviewer) {
+				const href = `https://xn--febl3a.co.il/pedia/${entrySlug}`;
+				const editorPage = await page.context().newPage();
+				await editorPage.goto(`/articles/${articleId}`);
+				const editor = editorPage.locator(".tiptap");
+				const editableBody = editorPage
+					.getByText("תוכן המאמר", { exact: true })
+					.locator("..");
+				await expect(editor).toContainText("בן עמרם");
+				await expect(editor.getByRole("link", { name: "בן עמרם" })).toHaveCount(
+					0,
+				);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-editor-before",
+					editableBody,
+				);
+				await page
+					.getByRole("button", { name: "מיזוג PR", exact: true })
+					.click();
+				await expect(
+					page.getByRole("heading", { name: "ההצעה מוזגה בהצלחה" }),
+				).toBeVisible();
+				const merged = revised.replace(
+					"בן עמרם",
+					['<a href="', href, '">בן עמרם</a>'].join(""),
+				);
+				expect(await readContent()).toBe(merged);
+
+				const staleDraft = "טיוטה משלי בעורך שנפתח לפני המיזוג";
+				await editor.fill(staleDraft);
+				await editorPage
+					.getByRole("button", { name: "שמור עכשיו", exact: true })
+					.click();
+				await expect(
+					editorPage.getByRole("link", {
+						name: "פתח את הגרסה העדכנית בכרטיסייה חדשה",
+					}),
+				).toBeVisible();
+				await expect(editor).toHaveText(staleDraft);
+				expect(await readContent()).toBe(merged);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-stale-editor-protected",
+				);
+
+				await editorPage.reload();
+				await expect(
+					editor.getByRole("link", { name: "בן עמרם" }),
+				).toHaveAttribute("href", href);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-editor-after",
+					editableBody,
+				);
+				await editorPage.close();
+			} else {
+				await page
+					.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+					.click();
+			}
+		} finally {
+			if (articleId !== undefined)
+				await conn.execute("DELETE FROM tanah_article WHERE id=?", [articleId]);
+			if (authorId !== undefined)
+				await conn.execute("DELETE FROM tanah_author WHERE id=?", [authorId]);
+			await conn.execute("DELETE FROM tanahpedia_entry WHERE id=?", [entryId]);
+			await conn.end();
+		}
+	});
+
 	test("creates an evidence-backed metadata-only entry PR with a domain diff", async ({
 		page,
 	}, testInfo) => {

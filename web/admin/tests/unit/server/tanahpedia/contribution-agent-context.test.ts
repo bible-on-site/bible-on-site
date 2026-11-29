@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CataloguePerek } from "~/lib/article-linking/catalogue";
@@ -544,6 +545,7 @@ describe("complete contribution agent context", () => {
 			(kind) =>
 				kind !== "entry" &&
 				kind !== "article_links" &&
+				kind !== "article_mentions" &&
 				kind !== "place_profile",
 		),
 	)(
@@ -2392,6 +2394,186 @@ describe("fresh article source context", () => {
 			record: { id: 27, name: article.title },
 		});
 		expect(mocks.article).not.toHaveBeenCalled();
+	});
+	it("preloads an inline-links scope and grants only exact article candidates", async () => {
+		item.kind = "issue";
+		item.issueId = null;
+		item.scope = { kind: "article_mentions", targetId: "27" };
+		const html = "<p>ארץ מצרים נזכרת כאן.</p>";
+		const contentHash = createHash("sha256").update(html).digest("hex");
+		const before = mocks.one.getMockImplementation();
+		mocks.one.mockImplementation(async (...args) => {
+			const [, sql] = args;
+			if (
+				sql.includes(
+					"name AS title, perek_id AS perekId, author_id AS authorId, content FROM tanah_article",
+				)
+			)
+				return {
+					title: article.title,
+					perekId: 52,
+					authorId: 2,
+					content: html,
+				};
+			if (sql.includes("FROM tanahpedia_entry WHERE id=?"))
+				return args[2]?.[0] === personId
+					? { id: personId, name: "מצרים" }
+					: null;
+			return before?.(...args);
+		});
+		mocks.query.mockImplementation(async (_conn, sql) =>
+			sql.includes("WITH matches AS")
+				? [
+						{
+							entryId: personId,
+							title: "מצרים",
+							uniqueName: "מצרים",
+							matchedName: "מצרים",
+							disambiguation: null,
+							entityTypes: "PLACE",
+						},
+						{
+							entryId: entityId,
+							title: "מצרים (עם)",
+							uniqueName: "מצרים-עם",
+							matchedName: "מצרים",
+							disambiguation: "העם",
+							entityTypes: "NATION",
+						},
+					]
+				: [],
+		);
+		const context = await readContributionAgentInitialContext(conn, item);
+		expect(context.data).toMatchObject({
+			scopeTarget: { kind: "article_mentions", id: "27" },
+		});
+		const [target] = context.catalogue.targets;
+		expect(target).toMatchObject({
+			kind: "article_mentions",
+			id: "27",
+			current: { contentHash },
+		});
+		const result = await readContributionAgentTool(
+			conn,
+			item,
+			"article_mention_candidates",
+			{ id: "27", quote: "מצרים" },
+			true,
+		);
+		expect(result.data).toMatchObject({
+			entries: [expect.objectContaining({ entryId: personId })],
+		});
+		expect(
+			mergeAgentCatalogues(emptyCatalogue(), result.catalogue, result.catalogue)
+				.articleMentionGroundings,
+		).toEqual(result.catalogue.articleMentionGroundings);
+		expect(result.catalogue.articleMentionGroundings).toEqual([
+			{
+				articleId: "27",
+				contentHash,
+				links: [
+					expect.objectContaining({
+						entryId: personId,
+						quote: "מצרים",
+						spanStart: html.indexOf("מצרים"),
+					}),
+				],
+			},
+		]);
+		expect(mocks.one).toHaveBeenCalledWith(
+			conn,
+			expect.stringMatching(
+				/content FROM tanah_article WHERE id = \? FOR SHARE$/,
+			),
+			["27"],
+		);
+	});
+	it.each([
+		{ quote: " " },
+		{ quote: 27 },
+		{ quote: "א".repeat(256) },
+		{ cursor: -1 },
+		{ cursor: 0.5 },
+		{ cursor: "1" },
+		{ limit: 0 },
+		{ limit: 1.5 },
+		{ limit: 26 },
+		{ limit: "8" },
+	])(
+		"rejects invalid article mention candidate query arguments",
+		async (args) => {
+			await expect(
+				readContributionAgentTool(conn, item, "article_mention_candidates", {
+					id: "27",
+					quote: "מצרים",
+					...args,
+				}),
+			).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+			expect(mocks.one).not.toHaveBeenCalled();
+		},
+	);
+
+	it("reports a removed article without granting a scope target or querying matches", async () => {
+		item.kind = "issue";
+		item.issueId = null;
+		item.scope = { kind: "article_mentions", targetId: "27" };
+		mocks.one.mockResolvedValue(null);
+		const result = await readContributionAgentTool(
+			conn,
+			item,
+			"article_mention_candidates",
+			{ id: "27", quote: "מצרים" },
+		);
+		expect(result.data).toEqual({ id: "27", record: null });
+		expect(result.catalogue.articleMentionGroundings).toBeUndefined();
+		expect(mocks.query).not.toHaveBeenCalled();
+		const scope = await readContributionIssueScopeContext(conn, item);
+		expect(scope?.catalogue.targets).toEqual([]);
+		expect(scope?.records).toContainEqual({
+			kind: "target:article_mentions",
+			id: "27",
+			current: null,
+		});
+	});
+
+	it("preloads valid referenced entries from saved discussion changes", async () => {
+		const content = "<p>מצרים</p>";
+		const contentHash = createHash("sha256").update(content).digest("hex");
+		references.set(`entry:${personId}`, { id: personId, name: "מצרים" });
+		const previous = mocks.one.getMockImplementation();
+		mocks.one.mockImplementation(async (...args) => {
+			const [, sql] = args;
+			if (sql.includes("content FROM tanah_article WHERE id ="))
+				return { title: article.title, perekId: 52, authorId: 2, content };
+			return previous?.(...args);
+		});
+		item.changes = [
+			{
+				kind: "article_mentions",
+				targetId: "27",
+				before: null,
+				labels: {},
+				after: {
+					contentHash,
+					links: [
+						null,
+						"legacy",
+						{},
+						{ entryId: 27 },
+						{
+							entryId: personId,
+							spanStart: 3,
+							spanEnd: 8,
+							quote: "מצרים",
+						},
+					],
+				},
+			},
+		];
+		const result = await readContributionAgentInitialContext(conn, item);
+		expect(result.catalogue.references.entry).toEqual([
+			{ id: personId, name: "מצרים" },
+		]);
 	});
 	it("reads all proposed article relationship dependencies once alongside their current state", async () => {
 		item.changes = [

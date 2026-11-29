@@ -8,7 +8,6 @@ import {
 } from "~/lib/tanahpedia/contribution-agent-tool-errors";
 import type { RegisteredContributionAgent } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
-import type { ArticleLiteralGrounding } from "~/lib/tanahpedia/contribution-article-grounding";
 import type { Contribution } from "~/lib/tanahpedia/contributions";
 import { buildContributionAgentBundle } from "~/server/tanahpedia/contribution-agent-bundle.server";
 
@@ -57,40 +56,17 @@ vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	readContributionAgentBundle: async () => structuredClone(mocks.agent?.bundle),
 	touchContributionAgent: mocks.touch,
 }));
-vi.mock("~/server/tanahpedia/contribution-agent-context.server", () => ({
-	readContributionAgentInitialContext: mocks.initial,
-	readContributionAgentTool: mocks.tool,
-	lockContributionAgentContext: mocks.lockContext,
-	mergeAgentCatalogues: (
-		...catalogues: {
-			entities: unknown[];
-			targets: unknown[];
-			references: Record<string, unknown[]>;
-			articleGroundings?: ArticleLiteralGrounding[];
-		}[]
-	) => ({
-		...catalogues[0],
-		...(catalogues.some((catalogue) => catalogue.articleGroundings?.length)
-			? {
-					articleGroundings: catalogues.flatMap(
-						(catalogue) => catalogue.articleGroundings ?? [],
-					),
-				}
-			: {}),
-		entities: catalogues.flatMap((catalogue) => catalogue.entities),
-		targets: catalogues.flatMap((catalogue) => catalogue.targets),
-		references: Object.fromEntries(
-			[
-				...new Set(
-					catalogues.flatMap((catalogue) => Object.keys(catalogue.references)),
-				),
-			].map((family) => [
-				family,
-				catalogues.flatMap((catalogue) => catalogue.references[family] ?? []),
-			]),
-		),
+vi.mock(
+	"~/server/tanahpedia/contribution-agent-context.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-agent-context.server")
+		>()),
+		readContributionAgentInitialContext: mocks.initial,
+		readContributionAgentTool: mocks.tool,
+		lockContributionAgentContext: mocks.lockContext,
 	}),
-}));
+);
 vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	addEvent: (
 		item: Contribution,
@@ -306,6 +282,86 @@ async function claim() {
 }
 
 describe("assignment-driven leased contribution work", () => {
+	it("offers attachment-free article proposals in the worker action schema only after a grounded read", async () => {
+		current().kind = "issue";
+		current().changes = [];
+		current().events = [];
+		current().evidence = [];
+		job().task = "issue_implementation";
+		const input = await claim();
+		const ungrounded = await readContributionWorkerContext({
+			...input,
+			name: "record",
+			arguments: { kind: "entity", id },
+		});
+		if ("error" in ungrounded) throw new Error("Expected a source receipt");
+		const completion = (schema: typeof ungrounded.schema) => {
+			const properties = schema.oneOf.find(
+				(action) => action.properties.action.const === "complete",
+			)?.properties;
+			return properties && "result" in properties
+				? properties.result
+				: undefined;
+		};
+		expect(completion(ungrounded.schema)).toMatchObject({
+			oneOf: [
+				{ properties: { outcome: { const: "unchanged" } } },
+				{ properties: { outcome: { const: "clarification" } } },
+			],
+		});
+
+		const contentHash = "a".repeat(64);
+		const anchor = {
+			entryId: id,
+			spanStart: 3,
+			spanEnd: 6,
+			quote: "משה",
+			prefix: "",
+			suffix: "",
+		};
+		mocks.tool.mockResolvedValue({
+			data: { articleId: "27", occurrences: [anchor] },
+			catalogue: {
+				...empty,
+				articleMentionGroundings: [
+					{ articleId: "27", contentHash, links: [anchor] },
+				],
+			},
+		});
+		const grounded = await readContributionWorkerContext({
+			...input,
+			name: "article_mention_candidates",
+			arguments: { id: "27", quote: "משה" },
+		});
+		if ("error" in grounded) throw new Error("Expected a source receipt");
+		expect(completion(grounded.schema)).toMatchObject({
+			oneOf: [
+				{
+					properties: {
+						outcome: { const: "implemented" },
+						pullRequests: {
+							items: {
+								properties: {
+									evidenceIndexes: { minItems: 0, maxItems: 0 },
+									changes: {
+										maxItems: 1,
+										items: {
+											oneOf: [
+												{ properties: { kind: { const: "article_mentions" } } },
+											],
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+				{ properties: { outcome: { const: "unchanged" } } },
+				{ properties: { outcome: { const: "clarification" } } },
+			],
+		});
+	});
+
 	it("adds receipt-backed article evidence while revising the same PR and retaining its other fields", async () => {
 		const input = await claim();
 		const quote = "בראשית א כו";
@@ -1389,7 +1445,7 @@ describe("assignment-driven leased contribution work", () => {
 	it("uses current API article read receipts to resolve the same PR with known nested identities", async () => {
 		const input = await claim();
 		expect(input.apiVersion).toBe(CONTRIBUTION_API_VERSION);
-		expect(agent().installedVersion).toBe("tanahpedia-agents-v17");
+		expect(agent().installedVersion).toBe("tanahpedia-agents-v18");
 		mocks.tool.mockResolvedValue({
 			data: {
 				kind: "target:article_links",

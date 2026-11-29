@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using BibleOnSite.Tests.MobileE2E.Pages;
 using OpenQA.Selenium;
@@ -301,6 +302,58 @@ public sealed class NativeSnapshotTests
         Assert.Throws<StaleElementReferenceException>(() => driver.FindSnapshots(By.XPath("//*")));
     }
 
+    [Theory]
+    [InlineData(-205, 20, false, false, false, null)]
+    [InlineData(-630, 34, false, false, false, -169)]
+    [InlineData(120, 20, false, true, false, null)]
+    [InlineData(-205, 20, true, true, true, null)]
+    [InlineData(-205, 0, false, true, true, null)]
+    [InlineData(-10, 20, false, true, true, null)]
+    public void PageSeekUsesAnUnambiguousOffscreenTargetSnapshot(
+        int targetY, int targetHeight, bool ambiguous, bool down, bool readsPageSource, int? nextOffscreenY)
+    {
+        const string automationId = "FontFactorSlider";
+        var first = Entry("target", displayed: false, y: targetY, height: targetHeight);
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="DisplaySettings" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return new object[] { Entry("scrollview", width: 100, height: 100) };
+                }
+                if (++targetLookups == 1)
+                {
+                    return ambiguous ? new object[] { first, Entry("other", displayed: false, y: 120) }
+                        : new object[] { first };
+                }
+                if (targetLookups == 2 && nextOffscreenY is int y)
+                {
+                    return new object[] { Entry("target", displayed: false, y: y, height: targetHeight) };
+                }
+                return new object[] { Entry("target", y: 40) };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        Assert.Equal("target", page.ScrollToVisible(automationId).Id);
+        var gestures = nextOffscreenY.HasValue ? 2 : 1;
+        Assert.Equal(gestures + 1, targetLookups);
+        Assert.Equal(gestures, executor.Actions.Count);
+        Assert.Equal(readsPageSource, executor.Commands.Contains(DriverCommand.GetPageSource));
+        Assert.All(executor.Actions, action =>
+        {
+            var moves = JsonSerializer.SerializeToElement(action)
+                .GetProperty("actions")[0].GetProperty("actions");
+            var startY = moves[0].GetProperty("y").GetInt32();
+            var endY = moves[2].GetProperty("y").GetInt32();
+            Assert.True(down ? startY > endY : startY < endY);
+        });
+    }
+
     [Fact]
     public void PreloadedOffscreenElementsAreExcludedEvenWhenDisplayed()
     {
@@ -574,6 +627,8 @@ public sealed class NativeSnapshotTests
         public List<string> Commands { get; } = [];
         public int Lookups { get; private set; }
         public Dictionary<string, object?>? LastParameters { get; private set; }
+        public List<Dictionary<string, object?>> Actions { get; } = [];
+        public string? PageSource { get; init; }
         public bool Stale { get; init; }
         public bool StaleOnText { get; init; }
         public int StaleOnRect { get; set; }
@@ -619,6 +674,14 @@ public sealed class NativeSnapshotTests
                             ? Array.Empty<object>()
                             : new object[] { results[(Lookups - 1) % results.Length] });
                 }
+            }
+            else if (command.Name == DriverCommand.GetPageSource)
+            {
+                value = PageSource;
+            }
+            else if (command.Name == "actions")
+            {
+                Actions.Add(command.Parameters);
             }
             else if (command.Name == DriverCommand.GetElementRect)
             {
