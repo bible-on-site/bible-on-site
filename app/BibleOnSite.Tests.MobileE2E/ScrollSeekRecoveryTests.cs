@@ -52,9 +52,6 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
         Assert.NotNull(Page.ScrollFlyoutTo(id));
     });
 
-    // Observe the target before scrolling so the seek must reverse to
-    // recover it. Android prunes an offscreen node from the source tree;
-    // iOS keeps the node and marks it hidden, so both use the display flag.
     private bool ScrolledOffscreen(string id, Action scrollDown)
     {
         Page.WaitFor(id);
