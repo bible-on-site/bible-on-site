@@ -26,6 +26,11 @@ import {
 	saveDivineNameMaskingSettings,
 } from "@/lib/divine-name-settings";
 import {
+	ALIYAH_MINHAG_OPTIONS,
+	ALL_MINHAGIM,
+	HAFTARA_MINHAG_OPTIONS,
+} from "@/lib/minhag-preferences";
+import {
 	applyReaderSettings,
 	DEFAULT_READER_SETTINGS,
 	getStoredReaderSettings,
@@ -413,6 +418,48 @@ export default function ReaderSettings() {
 										))}
 									</select>
 									<small>גופני טעמים לפסוקים</small>
+								</label>
+								<label>
+									מנהג חלוקת העליות
+									<select
+										aria-label="מנהג חלוקת העליות"
+										value={display.aliyahCustom}
+										onChange={(e) =>
+											updateDisplay({
+												aliyahCustom: e.target
+													.value as ReaderState["aliyahCustom"],
+											})
+										}
+									>
+										<option value={ALL_MINHAGIM}>כל המנהגים</option>
+										{ALIYAH_MINHAG_OPTIONS.map((option) => (
+											<option key={option.id} value={option.id}>
+												{option.label}
+											</option>
+										))}
+									</select>
+									<small>חלוקת העליות בפרשה ובתצוגת הספר</small>
+								</label>
+								<label>
+									מנהג קריאת ההפטרה
+									<select
+										aria-label="מנהג קריאת ההפטרה"
+										value={display.haftaraCustom}
+										onChange={(e) =>
+											updateDisplay({
+												haftaraCustom: e.target
+													.value as ReaderState["haftaraCustom"],
+											})
+										}
+									>
+										<option value={ALL_MINHAGIM}>כל המנהגים</option>
+										{HAFTARA_MINHAG_OPTIONS.map((option) => (
+											<option key={option.id} value={option.id}>
+												{option.label}
+											</option>
+										))}
+									</select>
+									<small>הפטרות בפרשה ובתצוגת הספר</small>
 								</label>
 								<Disclosure
 									label="ריווח"

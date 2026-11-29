@@ -68,6 +68,13 @@ function mergeBoundaryMarkers(
 			role: group[0].role,
 			tag: [...tags].join("+"),
 			category,
+			includesBaseLayer: group.some((mark) => mark.includesBaseLayer),
+			variantIds: [
+				...new Set(group.flatMap((mark) => mark.variantIds ?? [])),
+			],
+			fallbackCustomIds: [
+				...new Set(group.flatMap((mark) => mark.fallbackCustomIds ?? [])),
+			],
 			detail: group
 				.map(
 					(mark) =>
@@ -102,6 +109,15 @@ export interface UnitBoundaryMarker {
 	category?: string;
 	/** Richer hover/focus/touch detail; also the accessible name. */
 	detail?: string;
+	/** True when one of the merged layers is the catalogue's common
+	 * division rather than a named alternative. */
+	includesBaseLayer?: boolean;
+	/** Published custom ids whose alternative layers this (possibly
+	 * merged) marker represents. Empty/absent for the common division. */
+	variantIds?: readonly string[];
+	/** Customs without a named alternative for which the common division is
+	 * the documented fallback. */
+	fallbackCustomIds?: readonly string[];
 }
 
 /**
@@ -322,9 +338,12 @@ function UnitPerekSlice({
 											role={mark.role}
 											tag={mark.tag}
 											category={mark.category}
+											includesBaseLayer={mark.includesBaseLayer}
+											variantIds={mark.variantIds}
+											fallbackCustomIds={mark.fallbackCustomIds}
 											selected={
 												emphasisMarkerKey != null &&
-												mark.key.split(" ").includes(emphasisMarkerKey)
+												` ${mark.key} `.includes(` ${emphasisMarkerKey} `)
 											}
 											detail={mark.detail}
 										/>

@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { aliyahVariantDataAttributes } from "@/lib/minhag-preferences";
 import {
 	computePreviewPosition,
 	type PreviewPosition,
@@ -27,6 +28,9 @@ export function AliyahMarkerButton({
 	category,
 	selected,
 	detail,
+	includesBaseLayer,
+	variantIds,
+	fallbackCustomIds,
 }: {
 	markerKey: string;
 	label: string;
@@ -35,6 +39,9 @@ export function AliyahMarkerButton({
 	category?: string;
 	selected?: boolean;
 	detail?: string;
+	includesBaseLayer?: boolean;
+	variantIds?: readonly string[];
+	fallbackCustomIds?: readonly string[];
 }) {
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const tooltipRef = useRef<HTMLSpanElement>(null);
@@ -169,6 +176,12 @@ export function AliyahMarkerButton({
 				data-aliyah-role={role}
 				data-aliyah-category={category}
 				data-aliyah-selected={selected ? "" : undefined}
+				data-aliyah-base={includesBaseLayer ? "" : undefined}
+				data-aliyah-variant={variantIds?.length ? "" : undefined}
+				{...aliyahVariantDataAttributes([
+					...(variantIds ?? []),
+					...(fallbackCustomIds ?? []),
+				])}
 				aria-label={detail ?? [tag, label].filter(Boolean).join(" ")}
 				onMouseEnter={() => {
 					cancelHoverClose();

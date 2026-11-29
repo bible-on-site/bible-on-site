@@ -24,6 +24,7 @@ import { type ReactNode, useLayoutEffect } from "react";
 import { renderToString } from "react-dom/server";
 import { AliyahLegend } from "../../../src/app/parasha/[unit]/components/AliyahLegend";
 import type { UnitAliyahContextOption } from "../../../src/data/parasha/parasha-aliyot";
+import { setStoredReaderSettings } from "../../../src/lib/reader-settings";
 
 /** A standalone context with both schemes plus a shabbat-only joined
  * context — the shape a unit in a joined reading gets. */
@@ -107,6 +108,7 @@ describe("AliyahLegend", () => {
 	beforeEach(() => {
 		mockReplace.mockClear();
 		currentParams = new URLSearchParams();
+		localStorage.clear();
 	});
 
 	it("lists every rendered layer as a legend entry in its own style", () => {
@@ -271,6 +273,7 @@ describe("AliyahLegend — minhag variants", () => {
 	beforeEach(() => {
 		mockReplace.mockClear();
 		currentParams = new URLSearchParams();
+		localStorage.clear();
 	});
 
 	/** A context whose shabbat scheme carries one variant division —
@@ -393,6 +396,27 @@ describe("AliyahLegend — minhag variants", () => {
 		expect(emphasizedKeys()).toEqual(['vayigash:shabbat:חב"ד']);
 	});
 
+	it("keeps only the saved custom's variant entries while base divisions stay", () => {
+		setStoredReaderSettings({ aliyahCustom: "אשכנז" });
+		const utils = renderVariantLayer();
+
+		const entries = Array.from(
+			utils.container.querySelectorAll("fieldset button"),
+		) as HTMLElement[];
+		expect(entries.map((el) => el.textContent)).toEqual(["שבת", "חול"]);
+		expect(screen.queryByRole("button", { name: 'חב"ד' })).toBeNull();
+	});
+
+	it("keeps an explicitly deep-linked variant entry available despite the saved custom", () => {
+		setStoredReaderSettings({ aliyahCustom: "אשכנז" });
+		const utils = renderVariantLayer(
+			`variant=${encodeURIComponent('חב"ד')}`,
+		);
+
+		expect(pressed(utils, 'חב"ד')).toBeDefined();
+		expect(emphasizedKeys()).toEqual(['vayigash:shabbat:חב"ד']);
+	});
+
 	it("resyncs variant emphasis when back and forward commit URL changes", () => {
 		const utils = renderVariantLayer(`variant=${encodeURIComponent('חב"ד')}`);
 		expect(emphasizedKeys()).toEqual(['vayigash:shabbat:חב"ד']);
@@ -415,6 +439,57 @@ describe("AliyahLegend — minhag variants", () => {
 		renderVariantLayer(`variant=${encodeURIComponent('חב"ד')}`);
 
 		expect(emphasizedKeys()).toEqual(['vayigash:shabbat:חב"ד']);
+	});
+
+	/** Keys of markers the explicit-selection exemption tags — the
+	 * saved-custom CSS filter leaves those visible (#3883). */
+	const exemptKeys = () =>
+		markers()
+			.filter((el) => el.hasAttribute("data-aliyah-exempt"))
+			.map((el) => el.dataset.aliyahKey);
+
+	it("never exempts the passive default emphasis from custom filtering", () => {
+		renderVariantLayer();
+
+		// The default layer is emphasized, but emphasis alone must not
+		// exempt: a saved custom replaces the divergent base division
+		// exactly while this passive default is active.
+		expect(emphasizedKeys()).toEqual(["vayigash:shabbat"]);
+		expect(exemptKeys()).toEqual([]);
+	});
+
+	it("exempts an explicitly deep-linked variant layer", () => {
+		renderVariantLayer(`variant=${encodeURIComponent('חב"ד')}`);
+
+		expect(exemptKeys()).toEqual(['vayigash:shabbat:חב"ד']);
+	});
+
+	it("exempts a clicked non-default layer and clears the exemption back on the default", () => {
+		const utils = renderVariantLayer();
+
+		fireEvent.click(pressed(utils, 'חב"ד'));
+		expect(exemptKeys()).toEqual(['vayigash:shabbat:חב"ד']);
+
+		fireEvent.click(pressed(utils, "שבת"));
+		expect(exemptKeys()).toEqual([]);
+	});
+
+	it("exempts merged markers matching an explicit selection for any constituent layer", () => {
+		currentParams = new URLSearchParams("scheme=weekday");
+		render(
+			<>
+				<div data-unit-text="">
+					<span
+						data-aliyah-marker=""
+						data-aliyah-key="vayigash:shabbat vayigash:weekday"
+					/>
+					<span data-aliyah-marker="" data-aliyah-key="vayigash:shabbat" />
+				</div>
+				<AliyahLegend contexts={[WITH_VARIANT]} defaultKey="vayigash:shabbat" />
+			</>,
+		);
+
+		expect(exemptKeys()).toEqual(["vayigash:shabbat vayigash:weekday"]);
 	});
 
 	it("ignores a ?variant= the selected scheme never offered", () => {

@@ -2,6 +2,14 @@
 import type { UnitAliyahContextOption } from "@/data/parasha/parasha-aliyot";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	ALL_MINHAGIM,
+	type AliyahMinhagPreference,
+} from "@/lib/minhag-preferences";
+import {
+	getStoredReaderSettings,
+	READER_SETTINGS_EVENT,
+} from "@/lib/reader-settings";
 import styles from "./aliyah-legend.module.css";
 
 /**
@@ -28,8 +36,20 @@ export function AliyahLegend({
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
 	const [isInteractive, setInteractive] = useState(false);
+	const [aliyahCustom, setAliyahCustom] = useState<AliyahMinhagPreference>(
+		ALL_MINHAGIM,
+	);
 	useEffect(() => {
 		setInteractive(true);
+		const update = () =>
+			setAliyahCustom(getStoredReaderSettings().aliyahCustom);
+		update();
+		window.addEventListener(READER_SETTINGS_EVENT, update);
+		window.addEventListener("storage", update);
+		return () => {
+			window.removeEventListener(READER_SETTINGS_EVENT, update);
+			window.removeEventListener("storage", update);
+		};
 	}, []);
 
 	const [defaultContext, defaultScheme] = defaultKey.split(":");
@@ -88,17 +108,23 @@ export function AliyahLegend({
 	useEffect(() => {
 		// Emphasize the chosen layer everywhere markers render — the flat
 		// article and the book's Torah spreads share the same contract.
+		// Only a NON-DEFAULT choice — a deep link or a deliberate click —
+		// exempts the layer's markers from the saved-custom filtering
+		// (#3883): the passive default emphasis covers the scheme a saved
+		// custom replaces, so keying the exemption on plain emphasis would
+		// keep every divergent base marker visible forever.
+		const explicit = selectedKey !== defaultKey;
 		for (const el of document.querySelectorAll<HTMLElement>(
 			"[data-aliyah-marker]",
 		)) {
 			// A merged marker carries every constituent layer key
 			// space-separated — selecting any of them emphasizes it.
-			el.toggleAttribute(
-				"data-aliyah-selected",
-				(el.dataset.aliyahKey ?? "").split(" ").includes(selectedKey),
-			);
+			const matches =
+				` ${el.dataset.aliyahKey ?? ""} `.includes(` ${selectedKey} `);
+			el.toggleAttribute("data-aliyah-selected", matches);
+			el.toggleAttribute("data-aliyah-exempt", matches && explicit);
 		}
-	}, [selectedKey]);
+	}, [selectedKey, defaultKey]);
 
 	const select = useCallback(
 		(contextId: string, schemeId: string, variantId?: string) => {
@@ -138,17 +164,24 @@ export function AliyahLegend({
 						title: `${context.label} · ${scheme.label}`,
 						select: () => select(context.contextId, scheme.schemeId),
 					},
-					...scheme.variants.map((variant) => ({
-						key: `${context.contextId}:${scheme.schemeId}:${variant.variantId}`,
+					...scheme.variants
+						.filter(
+							(variant) =>
+								aliyahCustom === ALL_MINHAGIM ||
+								variant.variantId === aliyahCustom ||
+								variant.variantId === searchParams.get("variant"),
+						)
+						.map((variant) => ({
+							key: `${context.contextId}:${scheme.schemeId}:${variant.variantId}`,
 						label: variant.label,
 						category: "variant",
 						title: `${context.label} · ${scheme.label} · ${variant.label}`,
-						select: () =>
-							select(context.contextId, scheme.schemeId, variant.variantId),
-					})),
+							select: () =>
+								select(context.contextId, scheme.schemeId, variant.variantId),
+						})),
 				]),
 			),
-		[contexts, select],
+		[aliyahCustom, contexts, searchParams, select],
 	);
 
 	// Entries reflect the ACTIVE selection — the URL may lag behind it

@@ -2,6 +2,7 @@ import type {
 	ScriptureCoordinate,
 	ScriptureRange,
 } from "@/lib/reading/contract";
+import { ALIYAH_MINHAG_OPTIONS } from "@/lib/minhag-preferences";
 import { canonicalPasukCount } from "@/lib/reading/queries";
 import {
 	compareCoordinates,
@@ -579,6 +580,14 @@ export interface AliyahMarker {
 	/** Richer hover/focus/touch detail and accessible name — context,
 	 * scheme or custom, ordinal, and the aliyah's verse span. */
 	detail: string;
+	/** True for the catalogue's common division rather than a named
+	 * alternative layer. */
+	includesBaseLayer: boolean;
+	/** Published custom id for an alternative layer. */
+	variantIds?: readonly string[];
+	/** Customs without a named alternative in this scheme, for which this
+	 * common division is the documented fallback. */
+	fallbackCustomIds?: readonly string[];
 }
 
 /** One selectable alternative division inside a scheme — a documented
@@ -693,6 +702,7 @@ export function getUnitAliyahMarkers(unitId: number): UnitAliyahMarkers {
 			boundaries: AliyahBoundary[],
 			tag: string,
 			category: AliyahMarkerCategory,
+			fallbackCustomIds: readonly string[] = [],
 		): void => {
 			for (const boundary of boundaries) {
 				if (
@@ -712,6 +722,9 @@ export function getUnitAliyahMarkers(unitId: number): UnitAliyahMarkers {
 					role: boundary.role,
 					tag,
 					category,
+					includesBaseLayer: variant == null,
+					...(variant ? { variantIds: [variant.id] } : {}),
+					...(fallbackCustomIds.length > 0 ? { fallbackCustomIds } : {}),
 					detail: markerDetail(reading, scheme, variant, boundary),
 				});
 			}
@@ -737,6 +750,12 @@ export function getUnitAliyahMarkers(unitId: number): UnitAliyahMarkers {
 				boundaries,
 				tag,
 				category,
+				ALIYAH_MINHAG_OPTIONS.map((option) => option.id).filter(
+					(custom) =>
+						!(reading.schemeVariants[scheme.id] ?? []).some(
+							(variant) => variant.id === custom,
+						),
+				),
 			);
 			// Each variant is a complete substituted layer under its own
 			// three-part key — the same clip rules apply (joined contexts
