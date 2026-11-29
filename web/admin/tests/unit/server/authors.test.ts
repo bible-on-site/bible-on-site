@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executeMock, queryMock, queryOneMock } = vi.hoisted(() => ({
-	executeMock: vi.fn(),
-	queryMock: vi.fn(),
-	queryOneMock: vi.fn(),
-}));
+const { executeMock, queryMock, queryOneMock, resolveAuthorPortraitUrlsMock } =
+	vi.hoisted(() => ({
+		executeMock: vi.fn(),
+		queryMock: vi.fn(),
+		queryOneMock: vi.fn(),
+		resolveAuthorPortraitUrlsMock: vi.fn(),
+	}));
 
 vi.mock("@tanstack/react-start", () => ({
 	createServerFn: () => ({
@@ -28,14 +30,14 @@ vi.mock("~/server/s3", () => ({
 	getAuthorImageUrl: (id: number) => `https://img.example.com/${id}.jpg`,
 	resolveAuthorPortraitUrl: (id: number) =>
 		Promise.resolve(`https://img.example.com/${id}.jpg`),
-	resolveAuthorPortraitUrls: (ids: number[]) =>
-		Promise.resolve(ids.map((id) => `https://img.example.com/${id}.jpg`)),
+	resolveAuthorPortraitUrls: resolveAuthorPortraitUrlsMock,
 }));
 
 import {
 	createAuthor,
 	deleteAuthor,
 	getAuthor,
+	getAuthorOptions,
 	getAuthors,
 	updateAuthor,
 } from "~/server/authors";
@@ -46,6 +48,11 @@ describe("authors api", () => {
 		executeMock.mockReset().mockResolvedValue({ insertId: 7 });
 		queryMock.mockReset().mockResolvedValue([]);
 		queryOneMock.mockReset();
+		resolveAuthorPortraitUrlsMock
+			.mockReset()
+			.mockImplementation((ids: number[]) =>
+				Promise.resolve(ids.map((id) => `https://img.example.com/${id}.jpg`)),
+			);
 	});
 
 	it("lists authors with derived image urls", async () => {
@@ -59,6 +66,19 @@ describe("authors api", () => {
 				imageUrl: "https://img.example.com/1.jpg",
 			},
 		]);
+		expect(resolveAuthorPortraitUrlsMock).toHaveBeenCalledWith([1]);
+	});
+
+	it("lists picker options without resolving portraits", async () => {
+		queryMock.mockResolvedValue([{ id: 1, name: 'רש"י' }]);
+
+		await expect(getAuthorOptions()).resolves.toEqual([
+			{ id: 1, name: 'רש"י' },
+		]);
+		expect(queryMock).toHaveBeenCalledWith(
+			"SELECT id, name FROM tanah_author ORDER BY name",
+		);
+		expect(resolveAuthorPortraitUrlsMock).not.toHaveBeenCalled();
 	});
 
 	it("returns one author by id", async () => {

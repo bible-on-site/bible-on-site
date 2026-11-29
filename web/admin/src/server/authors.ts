@@ -14,6 +14,11 @@ export interface Author {
 	imageUrl: string;
 }
 
+export interface AuthorOption {
+	id: number;
+	name: string;
+}
+
 export interface AuthorFormData {
 	name: string;
 	details: string;
@@ -37,6 +42,12 @@ function toAuthor(row: AuthorRow, imageUrl: string): Author {
 async function toResolvedAuthor(row: AuthorRow): Promise<Author> {
 	return toAuthor(row, await resolveAuthorPortraitUrl(row.id));
 }
+
+// Lightweight author choices for pickers that do not render portraits.
+export const getAuthorOptions = createServerFn({ method: "GET" }).handler(
+	async (): Promise<AuthorOption[]> =>
+		query<AuthorOption>("SELECT id, name FROM tanah_author ORDER BY name"),
+);
 
 // Get all authors
 export const getAuthors = createServerFn({ method: "GET" }).handler(
