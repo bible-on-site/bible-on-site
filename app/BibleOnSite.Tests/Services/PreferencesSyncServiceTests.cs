@@ -122,6 +122,10 @@ public class PreferencesSyncServiceTests : IDisposable
     private Task SeedRemoteAsync(PreferencesCloudDocument document) =>
         _store.SaveAsync("u1", document);
 
+    private static Dictionary<int, string>? DecodeBookmarkNames(object? value) =>
+        System.Text.Json.JsonSerializer.Deserialize(
+            (string)value!, BibleOnSite.Models.AppJsonContext.Default.IntStringDictionary);
+
     private async Task StartSignedInAsync()
     {
         _identity.SignIn("u1");
@@ -751,6 +755,114 @@ public class PreferencesSyncServiceTests : IDisposable
         // The remote entry wins the merge but its negative value fails the
         // >= 0 guard, so the local value is kept.
         _preferences.LastLearntPerek.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_ApplyAfterTheirIds_AndPersistAcrossReload()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "{\"2\":\"ההתחלה\"}", 21_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
+            "names apply only after the ID array has created their bookmark");
+        DecodeBookmarkNames(_inner.Get("bookmarkedPerekNames", string.Empty))
+            .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
+
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.GetBookmarkName(2).Should().Be("ההתחלה");
+    }
+
+    [Fact]
+    public async Task BookmarkNames_EmptyRemoteMap_ClearsALocalNameWithoutDeletingBookmark()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+        _preferences.SetBookmarkName(2, "ישן"); // both stamped at 10000
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 5_000),
+            ("bookmarkedPerekNames", "{}", 20_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _preferences.GetBookmarkName(2).Should().BeEmpty();
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{}");
+    }
+
+    [Fact]
+    public async Task BookmarkDeletion_DoesNotLetAStaleMergedNameResurrectMetadata()
+    {
+        _preferences.Load();
+        // Independently merged fields can diverge: the ID array says the
+        // bookmark is gone while the older names field still carries a rename.
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[]", 30_000),
+            ("bookmarkedPerekNames", "{\"2\":\"שם\"}", 20_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeFalse();
+        _preferences.BookmarkedPerekNames.Should().BeEmpty();
+        _store.Document!.Entries["bookmarkedPerakim"].Value.Should().Be("[]");
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{}",
+            "the cross-field invariant is written back instead of re-failing forever");
+        _store.Document!.Entries["bookmarkedPerekNames"].UpdatedAtMs.Should().BeGreaterThan(30_000,
+            "the repair is causally newer than every remotely observed write");
+    }
+
+    [Fact]
+    public async Task LegacyRemoteBookmarksRemainAnIdArray_WhenNoNamesKeyExists()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(("bookmarkedPerakim", "[4,2]", 20_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.BookmarkedPerakim.Should().BeEquivalentTo([2,4]);
+        _store.Document!.Entries["bookmarkedPerakim"].Value.Should().Be("[4,2]",
+            "older clients continue to consume the untouched ID-array format");
+        _store.SaveCount.Should().Be(1, "a remote-only legacy document needs no rewrite just to add names");
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_InvalidJson_IsHealedWithoutLosingIds()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "{not-json", 21_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _preferences.BookmarkedPerekNames.Should().BeEmpty();
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{}");
+        _store.Document!.Entries["bookmarkedPerekNames"].UpdatedAtMs.Should().Be(21_000,
+            "the malformed winner itself is healed at its own stamp");
+    }
+
+    [Fact]
+    public async Task LocalBookmarkRename_PushesNamesInTheSeparateAuxiliaryKey()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+
+        await StartSignedInAsync();
+        _now = 25_000;
+        _preferences.SetBookmarkName(2, "ההתחלה");
+        await _sync.PendingSync;
+
+        var doc = _store.Document!;
+        doc.Entries["bookmarkedPerakim"].Value.Should().Be("[2]");
+        DecodeBookmarkNames(doc.Entries["bookmarkedPerekNames"].Value)
+            .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
+        doc.Entries["bookmarkedPerekNames"].UpdatedAtMs.Should().Be(25_000);
     }
 
     [Fact]

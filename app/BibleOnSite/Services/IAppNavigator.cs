@@ -128,6 +128,7 @@ public static class AppRoutes
     public static string RecitationPreferences => "RecitationPreferencesPage";
     public static string DisplayPreferences => "DisplayPreferencesPage";
     public static string PerekPreferences => "PerekPreferencesPage";
+    public static string Bookmarks => "BookmarksPage";
     public static string ExtensionPacks => "ExtensionPacksPage";
     public static string SoundPreferences => "SoundPreferencesPage";
     public static string SupportPreferences => "SupportPreferencesPage";

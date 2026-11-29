@@ -884,6 +884,7 @@ public class PreferencesViewModelTests : IDisposable
 
         await viewModel.OpenDisplayCommand.ExecuteAsync(null);
         await viewModel.OpenPerekCommand.ExecuteAsync(null);
+        await viewModel.OpenBookmarksCommand.ExecuteAsync(null);
         await viewModel.OpenExtensionPacksCommand.ExecuteAsync(null);
         await viewModel.OpenRecitationCommand.ExecuteAsync(null);
         await viewModel.OpenSoundCommand.ExecuteAsync(null);
@@ -891,6 +892,7 @@ public class PreferencesViewModelTests : IDisposable
 
         navigator.Verify(n => n.GoToAsync("DisplayPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("PerekPreferencesPage"), Times.Once);
+        navigator.Verify(n => n.GoToAsync("BookmarksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("ExtensionPacksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("RecitationPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage"), Times.Once);
@@ -949,6 +951,18 @@ public class PreferencesViewModelTests : IDisposable
         _viewModel.IsPerekToLoadLastLearnt = true;
         _service.PerekToLoad.Should().Be(PerekToLoad.LastLearnt);
         _viewModel.PerekToLoadSummary.Should().Be("האחרון שלמדתי");
+    }
+
+    [Fact]
+    public void OverviewBookmarksSummary_TracksPreferenceChanges()
+    {
+        _viewModel.BookmarksSummaryText.Should().Be("אין סימניות");
+
+        _service.AddBookmark(2);
+        _viewModel.BookmarksSummaryText.Should().Be("סימנייה אחת");
+
+        _service.AddBookmark(4);
+        _viewModel.BookmarksSummaryText.Should().Be("2 סימניות");
     }
 
     [Fact]

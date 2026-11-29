@@ -107,6 +107,9 @@ public class PreferencesService
     internal const string LastLearntPerekKey = "lastLearntPerek";
     internal const string PerekToLoadKey = "perekToLoad";
     internal const string BookmarkedPerakimKey = "bookmarkedPerakim";
+    // Names travel beside the legacy ID array instead of changing that array's
+    // shape: older clients keep reading and writing bookmarkedPerakim as int[].
+    internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
     // Deliberately NOT synced (#1095): an Android-only device override that
     // must never leak to other platforms.
@@ -484,6 +487,7 @@ public class PreferencesService
     private int? _lastLearntPerek;
     private PerekToLoad _perekToLoad = PerekToLoad.Todays;
     private HashSet<int> _bookmarkedPerakim = new();
+    private Dictionary<int, string> _bookmarkedPerekNames = new();
 
     public event EventHandler? PreferencesChanged;
 
@@ -619,6 +623,13 @@ public class PreferencesService
     public IReadOnlySet<int> BookmarkedPerakim => _bookmarkedPerakim;
 
     /// <summary>
+    /// Optional reader-supplied bookmark names by perek ID. Entries exist only
+    /// for IDs in <see cref="BookmarkedPerakim"/>; an absent entry means the
+    /// bookmark is shown by its canonical source alone.
+    /// </summary>
+    public IReadOnlyDictionary<int, string> BookmarkedPerekNames => _bookmarkedPerekNames;
+
+    /// <summary>
     /// Loads preferences from storage.
     /// </summary>
     public void Load()
@@ -671,6 +682,9 @@ public class PreferencesService
             OnPreferencesChanged();
         }
 
+        // Start from an empty set on every load: reloading an externally
+        // cleared preference must not leave the previous in-memory bookmarks.
+        _bookmarkedPerakim = new HashSet<int>();
         var bookmarksJson = _storage.Get(BookmarkedPerakimKey, string.Empty);
         if (!string.IsNullOrEmpty(bookmarksJson))
         {
@@ -690,6 +704,25 @@ public class PreferencesService
             }
         }
 
+        _bookmarkedPerekNames = new Dictionary<int, string>();
+        var bookmarkNamesJson = _storage.Get(BookmarkedPerekNamesKey, string.Empty);
+        if (!string.IsNullOrEmpty(bookmarkNamesJson))
+        {
+            try
+            {
+                var names = System.Text.Json.JsonSerializer.Deserialize(bookmarkNamesJson, AppJsonContext.Default.IntStringDictionary);
+                _bookmarkedPerekNames = CanonicalBookmarkNames(names ?? new Dictionary<int, string>(), _bookmarkedPerakim);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                // Names are auxiliary metadata: corrupt JSON loses only the
+                // custom labels, never the underlying ID bookmarks.
+                Console.Error.WriteLine(
+                    $"Stored perek bookmark names reset — corrupt JSON ignored ({ex.Message})");
+                _bookmarkedPerekNames = new Dictionary<int, string>();
+            }
+        }
+
         // Bulk-loaded state is a change for subscribers that bound earlier
         // (e.g. the Shell flyout content inflates before startup Load runs).
         OnPreferencesChanged();
@@ -704,6 +737,13 @@ public class PreferencesService
     }
 
     /// <summary>
+    /// Gets the optional custom bookmark name, or an empty string when the
+    /// bookmark is source-only (including when the perek is not bookmarked).
+    /// </summary>
+    public string GetBookmarkName(int perekId) =>
+        _bookmarkedPerekNames.GetValueOrDefault(perekId, string.Empty);
+
+    /// <summary>
     /// Toggles the bookmark status of a perek.
     /// </summary>
     public void ToggleBookmark(int perekId)
@@ -711,6 +751,7 @@ public class PreferencesService
         if (_bookmarkedPerakim.Contains(perekId))
         {
             _bookmarkedPerakim.Remove(perekId);
+            _bookmarkedPerekNames.Remove(perekId);
         }
         else
         {
@@ -733,18 +774,73 @@ public class PreferencesService
     }
 
     /// <summary>
+    /// Sets or clears a bookmark's optional custom name. Names cannot be
+    /// attached to a perek that is not bookmarked, and surrounding whitespace
+    /// is never significant.
+    /// </summary>
+    public void SetBookmarkName(int perekId, string? name)
+    {
+        if (!_bookmarkedPerakim.Contains(perekId))
+        {
+            return;
+        }
+
+        var normalized = name?.Trim() ?? string.Empty;
+        var existing = GetBookmarkName(perekId);
+        if (string.Equals(existing, normalized, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (normalized.Length == 0)
+        {
+            _bookmarkedPerekNames.Remove(perekId);
+        }
+        else
+        {
+            _bookmarkedPerekNames[perekId] = normalized;
+        }
+        SaveBookmarkNames();
+        OnPreferencesChanged();
+    }
+
+    /// <summary>
     /// Replaces the bookmark set in one write — used by cloud sync to apply a
-    /// remote winner without a per-bookmark save/notify storm (#1095).
+    /// remote winner without a per-bookmark save/notify storm (#1095). Names
+    /// for vanished IDs are pruned in the same write so a deletion cannot
+    /// leave metadata behind.
     /// </summary>
     internal void ReplaceBookmarks(IEnumerable<int> perekIds)
     {
         var incoming = new HashSet<int>(perekIds ?? []);
-        if (incoming.SetEquals(_bookmarkedPerakim))
+        var incomingNames = CanonicalBookmarkNames(_bookmarkedPerekNames, incoming);
+        if (incoming.SetEquals(_bookmarkedPerakim)
+            && BookmarkNamesEqual(incomingNames, _bookmarkedPerekNames))
         {
             return;
         }
         _bookmarkedPerakim = incoming;
+        _bookmarkedPerekNames = incomingNames;
         SaveBookmarks();
+        OnPreferencesChanged();
+    }
+
+    /// <summary>
+    /// Replaces bookmark names in one write — the sync-side counterpart of
+    /// <see cref="ReplaceBookmarks"/>. Entries for unbookmarked perakim are
+    /// ignored because a name cannot exist without its bookmark.
+    /// </summary>
+    internal void ReplaceBookmarkNames(IEnumerable<KeyValuePair<int, string>>? names)
+    {
+        var incoming = CanonicalBookmarkNames(
+            names is null ? new Dictionary<int, string>() : new Dictionary<int, string>(names),
+            _bookmarkedPerakim);
+        if (BookmarkNamesEqual(incoming, _bookmarkedPerekNames))
+        {
+            return;
+        }
+        _bookmarkedPerekNames = incoming;
+        SaveBookmarkNames();
         OnPreferencesChanged();
     }
 
@@ -755,15 +851,50 @@ public class PreferencesService
     {
         if (_bookmarkedPerakim.Remove(perekId))
         {
+            _bookmarkedPerekNames.Remove(perekId);
             SaveBookmarks();
             OnPreferencesChanged();
         }
     }
 
+    private static Dictionary<int, string> CanonicalBookmarkNames(
+        IEnumerable<KeyValuePair<int, string>> names,
+        IReadOnlySet<int> bookmarkedPerakim)
+    {
+        var canonical = new Dictionary<int, string>();
+        foreach (var (perekId, name) in names)
+        {
+            var normalized = name?.Trim() ?? string.Empty;
+            if (normalized.Length > 0 && bookmarkedPerakim.Contains(perekId))
+            {
+                canonical[perekId] = normalized;
+            }
+        }
+        return canonical;
+    }
+
+    private static bool BookmarkNamesEqual(
+        IReadOnlyDictionary<int, string> left,
+        IReadOnlyDictionary<int, string> right) =>
+        left.Count == right.Count
+        && left.All(pair => right.TryGetValue(pair.Key, out var value)
+            && string.Equals(value, pair.Value, StringComparison.Ordinal));
+
     private void SaveBookmarks()
     {
-        var json = System.Text.Json.JsonSerializer.Serialize(_bookmarkedPerakim.ToArray(), AppJsonContext.Default.BookmarkedPerakim);
-        _storage.Set(BookmarkedPerakimKey, json);
+        var idsJson = System.Text.Json.JsonSerializer.Serialize(
+            _bookmarkedPerakim.OrderBy(id => id).ToArray(), AppJsonContext.Default.BookmarkedPerakim);
+        _storage.Set(BookmarkedPerakimKey, idsJson);
+        SaveBookmarkNames();
+    }
+
+    private void SaveBookmarkNames()
+    {
+        var ordered = _bookmarkedPerekNames
+            .OrderBy(pair => pair.Key)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        var namesJson = System.Text.Json.JsonSerializer.Serialize(ordered, AppJsonContext.Default.IntStringDictionary);
+        _storage.Set(BookmarkedPerekNamesKey, namesJson);
     }
 
     private void OnPreferencesChanged()
