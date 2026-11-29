@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using BibleOnSite.Tests.MobileE2E.Pages;
 using OpenQA.Selenium;
@@ -301,6 +302,47 @@ public sealed class NativeSnapshotTests
         Assert.Throws<StaleElementReferenceException>(() => driver.FindSnapshots(By.XPath("//*")));
     }
 
+    [Theory]
+    [InlineData(-205, 20, false, false, false)]
+    [InlineData(120, 20, false, true, false)]
+    [InlineData(-205, 20, true, true, true)]
+    [InlineData(-205, 0, false, true, true)]
+    [InlineData(-10, 20, false, true, true)]
+    public void PageSeekUsesAnUnambiguousOffscreenTargetSnapshot(
+        int targetY, int targetHeight, bool ambiguous, bool down, bool readsPageSource)
+    {
+        const string automationId = "FontFactorSlider";
+        var first = Entry("target", displayed: false, y: targetY, height: targetHeight);
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="DisplaySettings" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return new object[] { Entry("scrollview", width: 100, height: 100) };
+                }
+                if (++targetLookups != 1)
+                {
+                    return new object[] { Entry("target", y: 40) };
+                }
+                return ambiguous ? new object[] { first, Entry("other", displayed: false, y: 120) }
+                    : new object[] { first };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        Assert.Equal("target", page.ScrollToVisible(automationId).Id);
+        Assert.Equal(2, targetLookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+        Assert.Equal(readsPageSource, executor.Commands.Contains(DriverCommand.GetPageSource));
+        var moves = JsonSerializer.SerializeToElement(executor.LastAction)
+            .GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(down, moves[0].GetProperty("y").GetInt32() > moves[2].GetProperty("y").GetInt32());
+    }
+
     [Fact]
     public void PreloadedOffscreenElementsAreExcludedEvenWhenDisplayed()
     {
@@ -574,6 +616,8 @@ public sealed class NativeSnapshotTests
         public List<string> Commands { get; } = [];
         public int Lookups { get; private set; }
         public Dictionary<string, object?>? LastParameters { get; private set; }
+        public Dictionary<string, object?>? LastAction { get; private set; }
+        public string? PageSource { get; init; }
         public bool Stale { get; init; }
         public bool StaleOnText { get; init; }
         public int StaleOnRect { get; set; }
@@ -619,6 +663,14 @@ public sealed class NativeSnapshotTests
                             ? Array.Empty<object>()
                             : new object[] { results[(Lookups - 1) % results.Length] });
                 }
+            }
+            else if (command.Name == DriverCommand.GetPageSource)
+            {
+                value = PageSource;
+            }
+            else if (command.Name == "actions")
+            {
+                LastAction = command.Parameters;
             }
             else if (command.Name == DriverCommand.GetElementRect)
             {
