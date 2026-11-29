@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -9,6 +10,7 @@ import type { ComponentProps } from "react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
+	ContributionArticleMentionDiff,
 	ContributionArticleMentionFields,
 	type FindArticleMentionOccurrences,
 } from "~/components/tanahpedia/ContributionArticleMentions";
@@ -97,6 +99,8 @@ function setup(
 		draft?: ArticleMentionChange;
 		find?: FindArticleMentionOccurrences;
 		conflict?: string;
+		includeLabels?: boolean;
+		lookupUnavailable?: boolean;
 		search?: (
 			query: string,
 		) => Promise<
@@ -133,9 +137,11 @@ function setup(
 		<Controlled
 			initialArticleId={options.articleId}
 			initialDraft={options.draft}
-			labels={options.draft ? labels : undefined}
+			labels={
+				options.draft && options.includeLabels !== false ? labels : undefined
+			}
 			conflict={options.conflict}
-			findOccurrences={find}
+			findOccurrences={options.lookupUnavailable ? undefined : find}
 			searchArticles={options.search}
 			searchEntries={searchEntries}
 			onChange={select}
@@ -225,6 +231,26 @@ describe("article reference review", () => {
 		expect(
 			screen.queryByRole("link", { name: "משה רבנו" }),
 		).not.toBeInTheDocument();
+	});
+	it("shows saved context when the article and entry metadata are unavailable", () => {
+		const change: ReviewedChange = {
+			kind: "article_mentions",
+			targetId: "42",
+			before: null,
+			after: {
+				contentHash: hash,
+				links: [linkedMoses],
+			} as unknown as ChangeState,
+			labels: {},
+		};
+		render(<ContributionArticleMentionDiff change={change} changeIndex={0} />);
+		const review = within(
+			screen.getByRole("region", { name: "השוואת קישורים בגוף המאמר" }),
+		);
+		expect(review.getByText("מאמר 42")).toBeVisible();
+		expect(review.queryByRole("link")).not.toBeInTheDocument();
+		expect(review.getByText(MOSES)).toBeVisible();
+		expect(review.getByRole("listitem")).toHaveTextContent("המנהיג משה דיבר");
 	});
 });
 
@@ -420,6 +446,96 @@ describe("article reference composer", () => {
 				contentHash: nextHash,
 				links: [{ ...repeated, entryId: MOSES, selectedContentHash: nextHash }],
 			},
+			"42",
+		);
+	});
+
+	it("ignores stale lookup results when the editor switches articles", async () => {
+		const search = vi
+			.fn()
+			.mockResolvedValueOnce([{ id: "42", title: labels.articleTitle }])
+			.mockRejectedValueOnce(new Error("חיפוש ישן"));
+		const find = vi
+			.fn<FindArticleMentionOccurrences>()
+			.mockResolvedValueOnce({
+				...target,
+				contentHash: hash,
+				page: 0,
+				pageSize: 100,
+				total: 1,
+				occurrences: [mention],
+			})
+			.mockRejectedValueOnce(new Error("בקשה ישנה"))
+			.mockRejectedValueOnce("בעיה זמנית");
+		setup({ search, find });
+		const articleSearch = screen.getByLabelText("חיפוש מאמר לפי שם");
+		const articleId = screen.getByLabelText("מספר מאמר");
+		fireEvent.keyDown(articleSearch, { key: "Enter" });
+		fireEvent.change(articleSearch, { target: { value: "מנהיגים" } });
+		fireEvent.keyDown(articleSearch, { key: "ArrowDown" });
+		expect(search).not.toHaveBeenCalled();
+		const searchButton = screen.getByRole("button", { name: "חיפוש מאמר" });
+
+		await act(async () => {
+			fireEvent.click(searchButton);
+			fireEvent.change(articleId, { target: { value: "41" } });
+		});
+		expect(screen.queryByText(labels.articleTitle)).not.toBeInTheDocument();
+		await act(async () => {
+			fireEvent.click(searchButton);
+			fireEvent.change(articleId, { target: { value: "42" } });
+		});
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(search).toHaveBeenCalledTimes(2);
+
+		const quote = screen.getByLabelText("ביטוי מדויק מגוף המאמר");
+		fireEvent.keyDown(quote, { key: "Enter" });
+		fireEvent.change(quote, { target: { value: " משה " } });
+		fireEvent.keyDown(quote, { key: "ArrowDown" });
+		expect(find).not.toHaveBeenCalled();
+
+		await act(async () => {
+			fireEvent.keyDown(quote, { key: "Enter" });
+			fireEvent.change(articleId, { target: { value: "43" } });
+		});
+		expect(find).toHaveBeenLastCalledWith("42", "משה", undefined);
+		expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+		expect(screen.queryByText(labels.articleTitle)).not.toBeInTheDocument();
+
+		fireEvent.change(quote, { target: { value: "משה" } });
+		await act(async () => {
+			fireEvent.keyDown(quote, { key: "Enter" });
+			fireEvent.change(articleId, { target: { value: "44" } });
+		});
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		fireEvent.change(quote, { target: { value: "משה" } });
+		fireEvent.keyDown(quote, { key: "Enter" });
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"קריאת המאמר נכשלה.",
+		);
+		expect(find).toHaveBeenLastCalledWith("44", "משה", undefined);
+	});
+
+	it("keeps an unlabeled draft removable while the occurrence lookup is unavailable", () => {
+		const { select, find } = setup({
+			articleId: "42",
+			draft: { contentHash: hash, links: [linkedMoses] },
+			includeLabels: false,
+			lookupUnavailable: true,
+		});
+		expect(screen.getByRole("link", { name: "מאמר 42" })).toHaveAttribute(
+			"href",
+			"/articles/42",
+		);
+		expect(screen.getByText(MOSES)).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("button", { name: "בחירה מחדש של משה (קישור 1)" }),
+		);
+		expect(find).not.toHaveBeenCalled();
+		expect(screen.queryByText("טוען…")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "הסרת משה (קישור 1)" }));
+		expect(select).toHaveBeenLastCalledWith(
+			{ contentHash: hash, links: [] },
 			"42",
 		);
 	});

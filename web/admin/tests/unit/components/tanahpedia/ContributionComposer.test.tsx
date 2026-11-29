@@ -15,6 +15,12 @@ import {
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
 
+vi.mock("~/components/editor/entryLinkSearch", () => ({
+	searchEntriesForLink: vi.fn(async () => [
+		{ id: OTHER, title: "יצחק אבינו", uniqueName: "יצחק" },
+	]),
+}));
+
 it.each([
 	...FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES.map((type) => [
 		"parent_child",
@@ -631,6 +637,132 @@ describe("contribution composer", () => {
 			),
 		);
 	});
+	it.each(["42", undefined])(
+		"prefills an article mention draft from a linked issue without requiring a fixed article (%s)",
+		(targetId) => {
+			const linkedIssue = {
+				id: ID,
+				kind: "issue",
+				title: "קישורים בגוף המאמר",
+				description: "איתור אזכורים במאמרים",
+				evidence: [],
+				scope: { kind: "article_mentions", targetId },
+			} as unknown as Contribution;
+			setup("pr", { linkedIssue });
+			expect(screen.getByLabelText("סוג שינוי")).toHaveValue(
+				"article_mentions",
+			);
+			expect(screen.getByLabelText("מספר מאמר")).toHaveValue(targetId ?? "");
+			expect(
+				screen.getByRole("button", { name: "+ הוספת שינוי" }),
+			).toBeDisabled();
+		},
+	);
+
+	it("edits a reviewed article mention and clears old destination labels when retargeting it", async () => {
+		const hash = "a".repeat(64);
+		const mention = {
+			spanStart: 5,
+			spanEnd: 9,
+			quote: "יצחק",
+			prefix: "דברי ",
+			suffix: " במאמר",
+		};
+		const initial = {
+			id: ID,
+			kind: "pr",
+			title: "קישורים בגוף המאמר",
+			description: "תיאור",
+			assignee: { kind: "unassigned" },
+			evidence: [
+				{ citation: "בראשית א ב", quote: "מקור", note: "", url: null },
+			],
+			changes: [
+				{
+					kind: "article_mentions",
+					targetId: "42",
+					before: { contentHash: hash, perekId: 1, existing: [] },
+					after: { contentHash: hash, links: [{ ...mention, entryId: OTHER }] },
+					labels: {
+						articleTitle: "המאמר הקודם",
+						[`entryTitle:${OTHER}`]: "יצחק",
+					},
+				},
+			],
+		} as unknown as Contribution;
+		const newerHash = "b".repeat(64);
+		const findArticleMentionOccurrences = vi.fn().mockResolvedValue({
+			contentHash: newerHash,
+			title: "המאמר הנוכחי",
+			perekId: 1,
+			articleId: "43",
+			page: 0,
+			pageSize: 100,
+			total: 1,
+			occurrences: [mention],
+		});
+		const { submit } = setup("pr", { initial, findArticleMentionOccurrences });
+		expect(screen.getByRole("link", { name: "המאמר הקודם" })).toHaveAttribute(
+			"href",
+			"/articles/42",
+		);
+		expect(screen.getByText("דברי", { exact: false })).toHaveTextContent(
+			"דברי יצחק במאמר",
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "הסרת יצחק (קישור 1)" }),
+		);
+		expect(screen.getByRole("link", { name: "המאמר הקודם" })).toBeVisible();
+		fireEvent.change(screen.getByLabelText("מספר מאמר"), {
+			target: { value: "43" },
+		});
+		expect(
+			screen.queryByRole("link", { name: "המאמר הקודם" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText("ביטוי מדויק מגוף המאמר"), {
+			target: { value: "יצחק" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "חיפוש מופעים" }));
+		fireEvent.click(
+			await screen.findByRole("radio", { name: "מופע 1 של יצחק" }),
+		);
+		fireEvent.click(await screen.findByRole("button", { name: /יצחק אבינו/ }));
+		fireEvent.click(screen.getByRole("button", { name: "הוספת קישור להצעה" }));
+		expect(screen.getByRole("link", { name: "המאמר הנוכחי" })).toHaveAttribute(
+			"href",
+			"/articles/43",
+		);
+		expect(findArticleMentionOccurrences).toHaveBeenCalledWith(
+			"43",
+			"יצחק",
+			undefined,
+		);
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					changes: [
+						{
+							kind: "article_mentions",
+							targetId: "43",
+							after: {
+								contentHash: newerHash,
+								links: [
+									{
+										...mention,
+										entryId: OTHER,
+										selectedContentHash: newerHash,
+									},
+								],
+							},
+						},
+					],
+				}),
+			),
+		);
+	});
+
 	it("offers an article aggregate only when there is one change in the PR", () => {
 		setup("pr");
 		fireEvent.click(screen.getByRole("button", { name: "+ הוספת שינוי" }));

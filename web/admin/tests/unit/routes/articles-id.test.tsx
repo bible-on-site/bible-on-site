@@ -407,15 +407,27 @@ describe("ArticleEditPage", () => {
 			"data-value",
 			"<p>טיוטה שלא נשמרה</p>",
 		);
+		const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+		try {
+			await act(async () => {
+				expect(await server.blocker?.shouldBlockFn()).toBe(true);
+			});
+			expect(confirm).toHaveBeenCalledOnce();
+			expect(server.updateArticle).toHaveBeenCalledOnce();
+		} finally {
+			confirm.mockRestore();
+		}
 	});
 
-	it("refreshes clean metadata when the article body is unchanged", async () => {
+	it.each([article.content, null])("refreshes clean metadata when the article body is unchanged (%s)", async (content) => {
+		server.getArticle.mockResolvedValue({ ...article, content });
 		const { client } = renderPage();
 		await screen.findByDisplayValue(article.name);
 		act(() =>
 			client.setQueryData(["article", article.id], {
 				...article,
 				name: "כותרת מעודכנת",
+				content,
 				editFingerprint: "cd".repeat(32),
 			}),
 		);
@@ -424,8 +436,53 @@ describe("ArticleEditPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
 			"data-value",
-			article.content,
+			content ?? "",
 		);
+	});
+
+	it("lets a clean editor navigate without making a save", async () => {
+		renderPage();
+		await screen.findByDisplayValue(article.name);
+		await act(async () => {
+			expect(await server.blocker?.shouldBlockFn()).toBe(false);
+		});
+		expect(server.blocker?.enableBeforeUnload()).toBe(false);
+		expect(server.updateArticle).not.toHaveBeenCalled();
+	});
+
+	it("asks before discarding a draft with a missing title", async () => {
+		const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+		try {
+			renderPage();
+			const title = await screen.findByDisplayValue(article.name);
+			fireEvent.change(title, { target: { value: "" } });
+			await act(async () => {
+				expect(await server.blocker?.shouldBlockFn()).toBe(true);
+				expect(await server.blocker?.shouldBlockFn()).toBe(false);
+			});
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(server.updateArticle).not.toHaveBeenCalled();
+		} finally {
+			confirm.mockRestore();
+		}
+	});
+
+	it.each([false, true])("awaits navigation save and preserves newer edits (%s)", async (newerEdit) => {
+		let resolve: (saved: typeof article) => void = () => {
+			throw new Error("Expected the navigation save to start");
+		};
+		server.updateArticle.mockImplementation(() => new Promise((done) => { resolve = done; }));
+		renderPage();
+		const title = await screen.findByDisplayValue(article.name);
+		fireEvent.change(title, { target: { value: "עריכה לפני יציאה" } });
+		let navigation: Promise<boolean> | undefined;
+		act(() => { navigation = server.blocker?.shouldBlockFn(); });
+		await waitFor(() => expect(server.updateArticle).toHaveBeenCalledTimes(1));
+		if (newerEdit) fireEvent.change(title, { target: { value: "עריכה נוספת" } });
+		await act(async () => {
+			resolve({ ...article, name: "עריכה לפני יציאה" });
+			expect(await navigation).toBe(newerEdit);
+		});
 	});
 
 	it("saves a non-content edit on unmount", async () => {

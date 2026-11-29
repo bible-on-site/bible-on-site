@@ -812,6 +812,30 @@ describe("issues and PR administration", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "מיזוג PR" })).toBeDisabled();
 	});
+	it.each(["open", "closed"] as const)("shows the saved context after an article reference conflict (%s)", async (state) => {
+		mocks.search = { id: PRID };
+		pr.state = state;
+		pr.domainConflict = "בחר את המופע מחדש";
+		const contentHash = "ab".repeat(32);
+		pr.changes = [{
+			kind: "article_mentions",
+			targetId: "42",
+			before: { perekId: 1, authorId: 2, existing: [], contentHash },
+			after: { contentHash, links: [] },
+			labels: { articleTitle: "מאמר לדוגמה" },
+		}];
+		show("pr");
+		expect(await screen.findByText("בחר את המופע מחדש")).toBeInTheDocument();
+		expect(screen.getByText("התצוגה בלשונית השינויים מציגה את ההקשר שנשמר בהצעה.")).toBeInTheDocument();
+		const repair = screen.queryByRole("button", { name: "בחירה מחדש של מופעים" });
+		if (state === "open") {
+			expect(repair).toBeEnabled();
+			expect(screen.getByText("נדרש תיקון של המופעים לפני הסקירה")).toBeInTheDocument();
+		} else {
+			expect(repair).not.toBeInTheDocument();
+		}
+	});
+
 	it("retains stale review snapshots and the pending refresh marker after a content merge", async () => {
 		mocks.search = { id: PRID };
 		const snapshot = contributionSnapshot({ ...pr, apiVersion: undefined });

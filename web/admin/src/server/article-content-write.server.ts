@@ -43,12 +43,8 @@ export function _resetArticleSearchQueueCache(): void {
 	searchQueueReady = null;
 }
 
-export function articleContentFingerprint(
-	content: string | null | undefined,
-): string {
-	return createHash("sha256")
-		.update(content ?? "", "utf8")
-		.digest("hex");
+export function articleContentFingerprint(content: string): string {
+	return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
 export function enqueueArticleSearch(conn: PoolConnection, id: number) {

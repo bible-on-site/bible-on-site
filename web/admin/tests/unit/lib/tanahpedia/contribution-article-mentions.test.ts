@@ -202,5 +202,40 @@ describe("article reference changes", () => {
 				[{ ...request(first), spanStart: -1 }],
 			),
 		).toThrow();
+		expect(() =>
+			applyContributionDismissals(
+				[change],
+				[{ kind: "property", changeIndex: 0, property: "links" }],
+			),
+		).toThrow("Select each proposed article reference by its span");
+		expect(() =>
+			applyContributionDismissals(
+				[{ ...change, kind: "metadata" }],
+				[request(first)],
+			),
+		).toThrow("Only an article reference proposal supports this selection");
+	});
+
+	it("keeps an already-applied occurrence as context but removes a proposal with no new links", () => {
+		const last = { ...second, spanStart: 48, spanEnd: 55 };
+		const change: ReviewedChange = {
+			...payload([first, second, last]),
+			kind: "article_mentions",
+			after: { contentHash, links: [{ ...first }, { ...second }, last] },
+			before: {
+				contentHash,
+				perekId: 42,
+				authorId: 3,
+				existing: [position(last)],
+			},
+			labels: { articleTitle: "מאמר", [`entryTitle:${entryId}`]: "ירושלים" },
+		};
+		expect(
+			applyContributionDismissals([change], [request(second)]).changes,
+		).toEqual([{ ...change, after: { contentHash, links: [first, last] } }]);
+		expect(
+			applyContributionDismissals([change], [request(first), request(second)])
+				.changes,
+		).toEqual([]);
 	});
 });

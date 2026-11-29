@@ -342,6 +342,15 @@ describe("issue-to-PR LLM generation", () => {
 		).rejects.toThrow("outside the issue scope");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
+	it("routes inline article work to the installed context-aware agent", async () => {
+		issue.scope = { kind: "article_mentions", targetId: "27" };
+		issue.evidence = [];
+		await expect(prepareContributionGeneration(input)).rejects.toThrow(
+			/סוכן מקומי/,
+		);
+		expect(mocks.catalogue).not.toHaveBeenCalled();
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
 	it.each(["local_llm", "aws_llm"] as const)(
 		"creates a grounded %s article-link draft with source evidence even when the issue had no attachments",
 		async (provider) => {
@@ -411,6 +420,19 @@ describe("issue-to-PR LLM generation", () => {
 				expect.anything(),
 				expect.anything(),
 			);
+			const duplicate = { ...draft, evidenceIndexes: [], changes: [change] };
+			await expect(
+				createGeneratedContributionPrs(
+					{ issue, provider, modelCatalogue },
+					{
+						content: JSON.stringify({ pullRequests: [duplicate, duplicate] }),
+						model: provider,
+					},
+				),
+			).rejects.toThrow(
+				"Generate at most one inline-links PR for each article",
+			);
+			expect(mocks.create).toHaveBeenCalledTimes(1);
 		},
 	);
 	it("rechecks the locked issue scope even when the earlier context omitted it", async () => {

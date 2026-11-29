@@ -68,6 +68,27 @@ it("rejects mixed article aggregates, extra base fields and a non-null new-entry
 		]),
 	).toThrow("null base");
 });
+it("requires a canonical stored base for article references", () => {
+	const contentHash = "ab".repeat(32);
+	const early = { entryId: id, spanStart: 1, spanEnd: 5 };
+	const later = { entryId: id, spanStart: 21, spanEnd: 25 };
+	const before = { contentHash, perekId: 10, authorId: 2, existing: [early, later] };
+	const operation = {
+		kind: "article_mentions",
+		targetId: "42",
+		before,
+		after: {
+			contentHash,
+			links: [{ ...early, quote: "test", prefix: "", suffix: "" }],
+		},
+		labels: {},
+	};
+	expect(validateApiSequence([operation])).toEqual([operation]);
+	expect(() =>
+		validateApiSequence([{ ...operation, before: { ...before, existing: [later, early] } }]),
+	).toThrow("Article reference base contains unsupported fields");
+});
+
 it("validates place snapshot shape and separate place sequences before applying API v7 operations", () => {
 	const occurrence = {
 		perekId: 67,

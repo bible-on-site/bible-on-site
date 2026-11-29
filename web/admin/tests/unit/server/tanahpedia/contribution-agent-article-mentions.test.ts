@@ -68,6 +68,14 @@ describe("agent article mention candidates", () => {
 				entityTypes: "PLACE",
 			},
 			{
+				entryId,
+				title: "מצרים",
+				uniqueName: "מצרים",
+				matchedName: "ארץ מצרים",
+				disambiguation: "הארץ",
+				entityTypes: "PLACE",
+			},
+			{
 				entryId: alternateId,
 				title: "מצרים (עם)",
 				uniqueName: "מצרים-עם",
@@ -89,7 +97,14 @@ describe("agent article mention candidates", () => {
 			nextCursor: 1,
 			total: 2,
 			entries: [
-				{ entryId, entityTypes: ["PLACE"] },
+				{
+					entryId,
+					entityTypes: ["PLACE"],
+					matches: [
+						{ matchedName: "מצרים", disambiguation: null },
+						{ matchedName: "ארץ מצרים", disambiguation: "הארץ" },
+					],
+				},
 				{
 					entryId: alternateId,
 					entityTypes: ["NATION"],
@@ -152,6 +167,18 @@ describe("agent article mention candidates", () => {
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
 
+	it("handles selected marks that have no normalized spelling", async () => {
+		const mark = "ְ";
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html: "<p>ְ</p>" },
+			mark,
+			0,
+			8,
+		);
+		expect(result.entries).toEqual([]);
+		expect(result.tooManyMatches).toBe(false);
+	});
 	it("holds names whose catalogue matches cannot be shown completely", async () => {
 		mocks.query.mockResolvedValue(
 			Array.from({ length: 21 }, (_, index) => ({
@@ -237,6 +264,25 @@ describe("agent article mention output", () => {
 			).toThrow(/exact occurrence and entry/);
 	});
 
+	it("rejects revisions that switch articles even when the replacement has its own receipt", () => {
+		const differentArticle = { ...change, targetId: "28" };
+		const receipts = {
+			...catalogue,
+			articleMentionGroundings: [
+				{ articleId: "28", contentHash, links: [link] },
+			],
+		};
+		expect(() =>
+			assertAgentArticleMentionReferences(differentArticle, receipts, [
+				{
+					...change,
+					before: null,
+					labels: {},
+					after: { contentHash, links: [link] },
+				},
+			]),
+		).toThrow("An agent revision must retain the original article");
+	});
 	it("can retain the previous operation only while its source and entry are current", () => {
 		const preserved = [{ ...change }] as unknown as Contribution["changes"];
 		const current = { ...catalogue, articleMentionGroundings: [] };
@@ -320,6 +366,76 @@ describe("agent article mention output", () => {
 		]);
 	});
 
+	it("keeps all attached sources when their quota is already full", async () => {
+		mocks.one.mockResolvedValue({
+			title: source.title,
+			perekId: source.perekId,
+			authorId: source.authorId,
+			content: source.html,
+		});
+		const prepared = {
+			...change,
+			after: {
+				...change.after,
+				contentHash: createHash("sha256").update(source.html).digest("hex"),
+			},
+		};
+		const attached = Array.from({ length: 30 }, (_, index) => ({
+			citation: String(index),
+			url: null,
+			quote: "",
+			note: "",
+		}));
+		expect(
+			await appendAgentArticleMentionEvidence(conn, [prepared], attached),
+		).toBe(attached);
+	});
+
+	it("truncates large evidence at complete excerpt boundaries", async () => {
+		const prefix = "א".repeat(80);
+		const suffix = "ב".repeat(80);
+		let content = "<p>";
+		const excerpts: string[] = [];
+		const links = Array.from({ length: 25 }, (_, index) => {
+			const quote = `מקום ${String(index).padStart(2, "0")}${"ג".repeat(200)}`;
+			const spanStart = content.length + prefix.length;
+			const excerpt = prefix + quote + suffix;
+			excerpts.push(excerpt);
+			content += [excerpt, " "].join("");
+			return {
+				...link,
+				spanStart,
+				spanEnd: spanStart + quote.length,
+				quote,
+				prefix,
+				suffix,
+			};
+		});
+		content += "</p>";
+		mocks.one.mockResolvedValue({
+			title: source.title,
+			perekId: source.perekId,
+			authorId: source.authorId,
+			content,
+		});
+		const [evidence] = validateEvidence(
+			await appendAgentArticleMentionEvidence(
+				conn,
+				[
+					{
+						...change,
+						after: {
+							links,
+							contentHash: createHash("sha256").update(content).digest("hex"),
+						},
+					},
+				],
+				[],
+			),
+		);
+		expect(evidence.quote).toBe(excerpts.slice(0, 21).join("\n\n"));
+		expect(evidence.quote.length).toBeLessThanOrEqual(8000);
+	});
 	it("builds a valid citation for long and empty article titles", async () => {
 		const article = {
 			perekId: source.perekId,

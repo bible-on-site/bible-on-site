@@ -95,6 +95,43 @@ it("preserves raw UTF-16 offsets and decodes character references in the review 
 	).toBe("A ¬it ");
 });
 
+it("preserves literal entity-shaped prose and skips text without a verified raw span", () => {
+	const source = "<p>&unknown;&nbsp; ירושלים.</p>";
+	const [anchor] = findArticleMentionOccurrences(source, "ירושלים");
+	expect(anchor.prefix).toBe("&unknown;\u00a0 ");
+	expect(source.slice(anchor.spanStart, anchor.spanEnd)).toBe("ירושלים");
+	expect(
+		findArticleMentionOccurrences("<p>א\u0000 ירושלים.</p>", "ירושלים"),
+	).toEqual([]);
+	expect(findArticleMentionOccurrences("<p>A < B</p>", "A < B")).toEqual([]);
+	expect(
+		findArticleMentionOccurrences("<p>A &lt; B</p>", "A < B"),
+	).toHaveLength(1);
+});
+
+it("ignores other occurrences of the same words when their surrounding prose differs", async () => {
+	const input = change();
+	const edited = [
+		"<p>נזכרה ירושלים הקדומה.</p>",
+		"<p>כאן מוזכרת ירושלים החדשה.</p>",
+		html,
+	].join("");
+	db.one.mockResolvedValue(currentArticle(edited));
+	const reviewed = await prepareArticleMentionChange(conn, input, {
+		refresh: true,
+	});
+	expect(reviewed.after).toEqual({
+		contentHash: hash(edited),
+		links: [
+			{
+				...input.after.links[0],
+				spanStart: edited.lastIndexOf("ירושלים"),
+				spanEnd: edited.lastIndexOf("ירושלים") + "ירושלים".length,
+			},
+		],
+	});
+});
+
 it("only selects whole words in an eligible text node and keeps existing anchor text as agent context", () => {
 	const source = `<p data-name="ירושלים > ירושלים">מירושלים, <a href="/pedia/ירושלים">ירושלים</a>.
 	<!-- ירושלים --><script>ירושלים</script><style>ירושלים</style>
@@ -442,12 +479,45 @@ it("does not sync derived content when the guarded update loses the article snap
 
 it("skips external and malformed hrefs while recognizing existing relative Pedia links", async () => {
 	const source =
-		'<p><a href="https://unrelated.example/pedia/ירושלים">א</a> <a href="/pedia/%FF">ב</a> <a href="/pedia/ירושלים">ג</a> <a>ד</a> <a href="/pedia/ירושלים"></a> <a href="/pedia/עיר-אחרת">ה</p>';
+		'<p><a href="https://unrelated.example/pedia/ירושלים">א</a> <a href="/pedia/%FF">ב</a> <a href="/pedia/ירושלים">ג</a> <a>ד</a> <a href="/pedia/ירושלים"></a> <a href="/pedia/לא-קיים">ו</a> <a href="/pedia/עיר-אחרת">ה</p>';
 	db.one.mockResolvedValue(currentArticle(source));
 	const state = await readArticleMentionSource(conn, articleId);
 	const start = source.indexOf(">ג") + 1;
 	expect(state.existing).toEqual([
 		{ entryId, spanStart: start, spanEnd: start + 1 },
 	]);
-	expect(db.query.mock.calls[0][2]).toEqual(["ירושלים"]);
+	expect(db.query.mock.calls[0][2]).toEqual(["ירושלים", "לא-קיים"]);
+});
+
+it("reads a single stored link when a legacy fragment requires implicit HTML nodes", async () => {
+	const source = '<a href="/pedia/ירושלים">עיר</b> קדומה <p> בירושלים </a>';
+	db.one.mockResolvedValue(currentArticle(source));
+	const result = await readArticleMentionSource(conn, articleId, "share");
+	expect(result.existing).toEqual([
+		{
+			entryId,
+			spanStart: source.indexOf(">עיר") + 1,
+			spanEnd: source.indexOf("</a>"),
+		},
+	]);
+	expect(db.query.mock.calls[0][1]).toContain("FOR SHARE");
+});
+
+it("refuses to splice a recovered table cell into the raw span of a malformed stored anchor", async () => {
+	const source =
+		'<table><a href="/pedia/ירושלים">עיר<td> חברון </table> קדומה </a>';
+	const selected = change(source, "חברון");
+	expect(selected.after.links[0].quote).toBe("חברון");
+	const input = {
+		...selected,
+		after: {
+			...selected.after,
+			links: [{ ...selected.after.links[0], entryId: otherEntryId }],
+		},
+	};
+	db.one.mockResolvedValue(currentArticle(source));
+	await expect(prepareArticleMentionChange(conn, input)).rejects.toThrow(
+		"חופף לקישור ידני קיים",
+	);
+	expect(db.execute).not.toHaveBeenCalled();
 });
