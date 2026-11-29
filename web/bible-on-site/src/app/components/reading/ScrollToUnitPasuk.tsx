@@ -32,22 +32,46 @@ export function ScrollToUnitPasuk({ scope = "" }: { scope?: string }) {
 				verse.removeAttribute("data-pasuk-highlight");
 				verse.removeAttribute("aria-current");
 			}
-			const match = /^#pasuk-([1-9]\d*)-([1-9]\d*)$/.exec(window.location.hash);
+			const match = /^#pasuk-([1-9]\d*)-([1-9]\d*)(?:-(.+))?$/.exec(
+				window.location.hash,
+			);
 			if (!match) return;
-			let verse = document.getElementById(`pasuk-${match[1]}-${match[2]}`);
-			if (
-				(!verse || !scopeArticle.contains(verse)) &&
-				scope !== "" &&
-				scope !== "torah"
-			) {
-				// Auxiliary readings scope-suffix their anchors so several
-				// variants can render the same canonical pasuk on one page.
-				const scoped = document.getElementById(
-					`pasuk-${match[1]}-${match[2]}-${scope}`,
-				);
-				if (scoped) verse = scoped;
-			}
-			if (!verse || !scopeArticle.contains(verse)) return;
+			const requestedScope = match[3];
+			const resolveIn = (article: HTMLElement) => {
+				const articleScope = article.dataset.unitText ?? "";
+				if (requestedScope) {
+					// An explicitly scoped share target selects that reading
+					// occurrence rather than the first canonical occurrence (#3885).
+					if (requestedScope !== articleScope) return null;
+					const exact = document.getElementById(
+						`pasuk-${match[1]}-${match[2]}-${requestedScope}`,
+					);
+					return exact && article.contains(exact) ? exact : null;
+				}
+				const canonical = document.getElementById(`pasuk-${match[1]}-${match[2]}`);
+				if (canonical && article.contains(canonical)) return canonical;
+				if (articleScope !== "" && articleScope !== "torah") {
+					// Auxiliary readings scope-suffix their anchors so several
+					// variants can render the same canonical pasuk on one page.
+					const scoped = document.getElementById(
+						`pasuk-${match[1]}-${match[2]}-${articleScope}`,
+					);
+					if (scoped && article.contains(scoped)) return scoped;
+				}
+				return null;
+			};
+			// Every article mounts this scroller, but one hash has one target:
+			// the first reading occurrence in document order owns the scroll.
+			// Without this arbitration a Torah match and a Haftarah fallback
+			// both scroll, landing the user in whichever article happened to
+			// schedule last instead of the shared reading occurrence (#3885).
+			const owner = Array.from(
+				document.querySelectorAll<HTMLElement>("[data-unit-text]"),
+			)
+				.map((article) => ({ article, verse: resolveIn(article) }))
+				.find((candidate) => candidate.verse != null);
+			if (owner?.article !== scopeArticle || !owner.verse) return;
+			const verse = owner.verse;
 			verse.dataset.pasukHighlight = "";
 			verse.setAttribute("aria-current", "location");
 			frame = requestAnimationFrame(() => {

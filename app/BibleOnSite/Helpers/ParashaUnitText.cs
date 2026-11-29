@@ -53,19 +53,19 @@ public static class ParashaUnitText
         var pasukimCache = new Dictionary<int, List<Pasuk>>();
 
         rows.Add(ParashaDisplayItem.SectionHeader("תורה"));
-        await AppendReadingRowsAsync(unit.TorahRange);
+        await AppendReadingRowsAsync(unit.TorahRange, null);
         foreach (var haftara in unit.Haftarot)
         {
             rows.Add(ParashaDisplayItem.SectionHeader($"הפטרה - {haftara.Label}"));
             foreach (var range in haftara.Ranges)
             {
-                await AppendReadingRowsAsync(range);
+                await AppendReadingRowsAsync(range, haftara.Id);
             }
         }
 
         return (rows, tikkunPasukim);
 
-        async Task AppendReadingRowsAsync(ScriptureRange range)
+        async Task AppendReadingRowsAsync(ScriptureRange range, string? readingScope)
         {
             foreach (var slice in MasoraUnitText.PerekSlicesForRange(range))
             {
@@ -89,12 +89,12 @@ public static class ParashaUnitText
                     // מקרא, מקרא, פירוש — the shared PasukDisplayItem contract.
                     rows.Add(ParashaDisplayItem.PasukItem(new PasukDisplayItem(
                         clipped, isRepeatedCopy: false, isLastCopy: !repeatEachPasuk,
-                        fontSize, markerFontSize), slice.PerekId));
+                        fontSize, markerFontSize), slice.PerekId, readingScope));
                     if (repeatEachPasuk)
                     {
                         rows.Add(ParashaDisplayItem.PasukItem(new PasukDisplayItem(
                             clipped, isRepeatedCopy: true, isLastCopy: true,
-                            fontSize, markerFontSize), slice.PerekId));
+                            fontSize, markerFontSize), slice.PerekId, readingScope));
                     }
                 }
             }

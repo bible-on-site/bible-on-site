@@ -235,6 +235,16 @@ public class ParashaViewModelTests
         var pesukim = fixture.Model.GetSelectedPesukim();
         pesukim.Select(p => p.PerekId).Should().Equal(1, 2);
         pesukim.Select(p => p.Pasuk.PasukNum).Should().Equal(2, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull(
+            "the primary Torah reading uses canonical unsuffixed anchors");
+        fixture.Model.Unit!.Rows.Where(row => row.PerekId == 4)
+            .Should().OnlyContain(row => row.ReadingScope != null);
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(4, 1);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi");
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(1, 2);
+        fixture.Model.ToggleSelectedPasuk(2, 2);
 
         // Toggling again removes just that canonical position.
         fixture.Model.ToggleSelectedPasuk(1, 2);

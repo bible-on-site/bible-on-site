@@ -834,7 +834,16 @@ public partial class MasoraPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Heading });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "מסורה", _viewModel.Unit?.Slug, selected);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Heading,
+            });
         }
     }
 

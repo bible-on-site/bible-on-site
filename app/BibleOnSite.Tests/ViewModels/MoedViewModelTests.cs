@@ -255,6 +255,7 @@ public class MoedViewModelTests
         fixture.Model.IsPasukSelected(1, 2).Should().BeTrue();
         fixture.Model.GetSelectedPesukim().Should().ContainSingle()
             .Which.Pasuk.Text.Should().Be("ג ד");
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-1-s11");
 
         fixture.Model.ClearSelected();
         fixture.Model.SelectedPasukCount.Should().Be(0);

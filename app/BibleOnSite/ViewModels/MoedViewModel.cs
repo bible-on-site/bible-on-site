@@ -450,6 +450,24 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
         return result;
     }
 
+    /// <summary>Website anchor scope of the first selected pesuk in reader order.</summary>
+    public string? GetFirstSelectedAnchorScope()
+    {
+        if (Unit == null || SelectedPasukim.Count == 0)
+        {
+            return null;
+        }
+        var selected = new HashSet<(int, int)>(SelectedPasukim);
+        foreach (var row in Rows)
+        {
+            if (row.Pasuk != null && selected.Contains((row.PerekId, row.PasukNum)))
+            {
+                return row.SectionId > 0 ? $"moed-{Unit.Id}-s{row.SectionId}" : null;
+            }
+        }
+        return null;
+    }
+
     #endregion
 
     #region Load Methods

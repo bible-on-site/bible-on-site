@@ -835,7 +835,16 @@ public partial class MoedPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Heading });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "מועדים", _viewModel.Unit?.Slug, selected, _viewModel.GetFirstSelectedAnchorScope());
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Heading,
+            });
         }
     }
 

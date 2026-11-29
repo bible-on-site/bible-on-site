@@ -102,6 +102,43 @@ describe("ScrollToUnitPasuk", () => {
 		).toHaveAttribute("data-pasuk-highlight");
 	});
 
+	it("lets only the first matching reading occurrence scroll when several articles match", () => {
+		mountArticle("torah", [HASH.slice(1)]);
+		mountArticle("haftara-x", [`${HASH.slice(1)}-haftara-x`]);
+		setHash(HASH);
+		render(<ScrollToUnitPasuk scope="torah" />);
+		render(<ScrollToUnitPasuk scope="haftara-x" />);
+
+		expect(document.getElementById(HASH.slice(1))).toHaveAttribute(
+			"data-pasuk-highlight",
+		);
+		expect(
+			document.getElementById(`${HASH.slice(1)}-haftara-x`),
+		).not.toHaveAttribute("data-pasuk-highlight");
+	});
+
+	it("selects the explicitly scoped occurrence rather than the first canonical one", () => {
+		mountArticle("torah", [HASH.slice(1)]);
+		mountArticle("haftara-x", [`${HASH.slice(1)}-haftara-x`]);
+		setHash(`${HASH}-haftara-x`);
+		render(<ScrollToUnitPasuk scope="torah" />);
+		render(<ScrollToUnitPasuk scope="haftara-x" />);
+
+		expect(document.getElementById(HASH.slice(1))).not.toHaveAttribute(
+			"data-pasuk-highlight",
+		);
+		expect(
+			document.getElementById(`${HASH.slice(1)}-haftara-x`),
+		).toHaveAttribute("data-pasuk-highlight");
+	});
+
+	it("ignores an explicit scope owned by another article", () => {
+		mountArticle("torah", [HASH.slice(1)]);
+		setHash(`${HASH}-haftara-x`);
+		render(<ScrollToUnitPasuk scope="torah" />);
+		expect(document.querySelector("[data-pasuk-highlight]")).toBeNull();
+	});
+
 	it("never scope-falls-back for the torah scope", () => {
 		mountArticle("torah", [], []);
 		setHash(HASH);
