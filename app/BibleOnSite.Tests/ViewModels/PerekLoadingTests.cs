@@ -496,8 +496,8 @@ public class PerekLoadingTests
             }
 
             // Non-stalled calls must stay well inside the deliberately tiny
-            // 50 ms attempt budget even while the full test host is under load;
-            // hitting SQLite here made the timeout assertions dependent on
+            // 50 ms attempt budget even while the full test host is under load.
+            // Hitting SQLite here made the timeout assertions dependent on
             // machine scheduling rather than on the supersession behavior.
             return Task.FromResult(new List<Pasuk> { new() { PasukNum = 1, Text = "בראשית" } });
         }
