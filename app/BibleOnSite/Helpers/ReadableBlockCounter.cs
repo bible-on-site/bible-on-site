@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace BibleOnSite.Helpers;
 
@@ -55,7 +56,39 @@ public static class ReadableBlockCounter
         {
             return 0;
         }
-        return ReadableSegments(html).Count(HasWordChar);
+        return ReadableSegments(StripArticleFootnoteContent(html)).Count(HasWordChar);
+    }
+
+
+    /// <summary>Article metric rows stop at the main-prose boundary (#3876):
+    /// canonical/legacy footnote apparatus is reference material, not counted
+    /// reading content.</summary>
+    private static string StripArticleFootnoteContent(string html)
+    {
+        const string containerPattern =
+            "<(?:ol|ul|section|aside|div)(?=[\\s>/])" +
+            "(?=[^>]*(?:class\\s*=\\s*[\"'][^\"']*(?:footnotes|endnotes)" +
+            "|role\\s*=\\s*[\"']doc-endnotes[\"']" +
+            "|aria-label\\s*=\\s*[\"'](?:הערות|הערות שוליים|footnotes|endnotes)[\"']))" +
+            "[^>]*>";
+        var container = Regex.Matches(
+            html,
+            containerPattern,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Cast<System.Text.RegularExpressions.Match>()
+            .OrderBy(match => match.Index)
+            .FirstOrDefault();
+        var main = container is null ? html : html[..container.Index];
+        return Regex.Replace(
+            main,
+            "<sup(?=[\\s>])[^>]*>[\\s\\S]*?</sup>",
+            match => Regex.IsMatch(
+                match.Value,
+                "doc-noteref|footnote-ref|href\\s*=\\s*[\"']#[^\"']*(?:fn:|note-)",
+                RegexOptions.IgnoreCase)
+                ? string.Empty
+                : match.Value,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     /// <summary>

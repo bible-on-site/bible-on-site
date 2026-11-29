@@ -21,7 +21,9 @@ pub const READING_WORDS_PER_MINUTE: i64 = 220;
 /// v1: script/style removal, entity decode, NFD mark strip (niqqud/taamim
 /// never become words), quote/geresh/gershayim strip, maqaf and intra-word
 /// hyphen join words, everything else separates.
-pub const READING_METRICS_CALC_VERSION: i64 = 1;
+/// v2: article metrics count main prose only; recognized footnote/endnote
+/// apparatus no longer contributes words or progress units.
+pub const READING_METRICS_CALC_VERSION: i64 = 2;
 
 /// `ceil(word_count * 60 / words_per_minute)`. A verified-empty body honestly
 /// estimates 0 — callers distinguish it from a missing metric and never
@@ -460,7 +462,7 @@ mod tests {
         assert_eq!(estimate_reading_seconds(0), 0);
         assert_eq!(estimate_reading_seconds(-5), 0);
         assert_eq!(READING_WORDS_PER_MINUTE, 220);
-        assert_eq!(READING_METRICS_CALC_VERSION, 1);
+        assert_eq!(READING_METRICS_CALC_VERSION, 2);
     }
 
     #[test]

@@ -127,6 +127,19 @@ public sealed class ReadingProgressEngineTests
     }
 
     [Fact]
+    public void ScrollExtent_UncountedTail_KeepsCompletionPinned()
+    {
+        ReadingProgressEngine.Fraction(TwoRegions(), totalWords: 100,
+            scrollY: 800, viewportHeight: 200, scrollContentHeight: 2000, TwoExtents(),
+            pinCompletionToCountedEnd: true)
+            .Should().Be(1);
+        ReadingProgressEngine.Fraction(TwoRegions(), totalWords: 100,
+            scrollY: 1200, viewportHeight: 200, scrollContentHeight: 2000, TwoExtents(),
+            pinCompletionToCountedEnd: true)
+            .Should().Be(1);
+    }
+
+    [Fact]
     public void ScrollExtent_BackScrolling_LowersTheFraction()
     {
         var forward = ReadingProgressEngine.Fraction(TwoRegions(), 100,

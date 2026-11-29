@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import {
+	type PositionedUnit,
 	positionUnits,
 	progressFraction,
 	readableDomSegments,
 	readingAnchor,
-	type PositionedUnit,
 	type UnitLineBox,
 } from "@/lib/reading-metrics/progress";
 import type { ReadingProgressUnit } from "@/lib/reading-metrics/types";
@@ -51,6 +51,8 @@ interface ReadingProgressProps {
 	 * rows by document order.
 	 */
 	unitSelector?: string;
+	/** Exclude recognized footnote/endnote apparatus from positional HTML mapping. */
+	excludeFootnotes?: boolean;
 	/** Sticky offset from the scroll container's top edge (e.g. `"72px"`). */
 	stickyTop?: string;
 	/** Extra class for the track (layout hooks only — geometry stays internal). */
@@ -111,6 +113,7 @@ export function ReadingProgress({
 	scope,
 	content,
 	unitSelector,
+	excludeFootnotes = false,
 	stickyTop = "0px",
 	className,
 }: ReadingProgressProps) {
@@ -206,7 +209,7 @@ export function ReadingProgress({
 					});
 				}
 			} else {
-				const segments = readableDomSegments(contentEl);
+				const segments = readableDomSegments(contentEl, excludeFootnotes);
 				if (segments.length === units.length) {
 					for (let i = 0; i < segments.length; i += 1) {
 						const segment = segments[i];
@@ -226,19 +229,24 @@ export function ReadingProgress({
 					// sanitization dropped a whole block): fall back to honest
 					// position progress over the counted content element itself —
 					// still scoped to the counted text, never to page chrome.
-					const rect = contentEl.getBoundingClientRect();
+					const first = segments[0]?.[0];
+					const lastSegment = segments[segments.length - 1];
+					const last = lastSegment?.[lastSegment.length - 1];
 					const range = document.createRange();
-					range.selectNodeContents(contentEl);
+					if (first && last) {
+						range.setStartBefore(first);
+						range.setEndAfter(last);
+					} else {
+						range.selectNodeContents(contentEl);
+					}
+					const rect = range.getBoundingClientRect();
 					positioned = [
 						{
 							wordsBefore: 0,
 							wordCount: totalWords,
 							top: geo.toContentY(rect.top),
 							bottom: geo.toContentY(rect.bottom),
-							lines: lineBoxes(
-								range.getClientRects(),
-								geo.toContentY,
-							),
+							lines: lineBoxes(range.getClientRects(), geo.toContentY),
 						},
 					];
 					return;
@@ -274,12 +282,18 @@ export function ReadingProgress({
 			const contentTop = positioned[0]?.top ?? measuredTop;
 			const contentBottom =
 				positioned[positioned.length - 1]?.bottom ?? measuredTop;
+			// Article footnotes are the bounded case this exception exists for
+			// (#3876): generic readers keep their historical whole-scroller
+			// mapping, while calc-v2 article prose pins completion at its own end.
 			const anchor = readingAnchor(
 				geo.scrollTop,
 				geo.scrollHeight,
 				geo.clientHeight,
 				contentTop,
 				contentBottom,
+				excludeFootnotes
+					? Math.max(contentBottom - geo.clientHeight, 0)
+					: undefined,
 			);
 			const fraction = progressFraction(anchor, positioned, totalWords);
 			const percent = Math.round(fraction * 1000) / 10;
@@ -318,7 +332,7 @@ export function ReadingProgress({
 			window.removeEventListener("resize", onResize);
 			observer.disconnect();
 		};
-	}, [units, unitSelector, locateScroller, locateContent]);
+	}, [units, unitSelector, excludeFootnotes, locateScroller, locateContent]);
 
 	if (units.length === 0) return null;
 

@@ -122,6 +122,7 @@ export function ArticleFullView({
 						scroller={fullPage ? `.${styles.articleBodyWrapper}` : undefined}
 						scope={`[data-article-view="${instanceId}"]`}
 						content={`.${articleStyles.articleBody}`}
+						excludeFootnotes
 					/>
 					<div
 						className={articleStyles.articleBody}

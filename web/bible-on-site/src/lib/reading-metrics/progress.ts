@@ -60,8 +60,17 @@ export function readingAnchor(
 	clientHeight: number,
 	contentTop = 0,
 	contentBottom = scrollHeight,
+	completionScrollTop?: number,
 ): number {
-	const range = scrollHeight - clientHeight;
+	const scrollable = scrollHeight - clientHeight;
+	if (scrollable <= 0) return contentBottom;
+	// Counted reference apparatus below the prose must not delay completion:
+	// once the counted bottom has reached the viewport bottom, further
+	// scrolling keeps the anchor pinned there (#3876).
+	const range = Math.min(
+		scrollable,
+		Math.max(completionScrollTop ?? scrollable, 0),
+	);
 	if (range <= 0) return contentBottom;
 	const clamped = Math.min(Math.max(scrollTop, 0), range);
 	const ratio = clamped / range;
@@ -165,7 +174,20 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
  * reports CONTAINED_BY, not PRECEDING), so nested blocks split exactly
  * where the scanner's close tags did.
  */
-export function readableDomSegments(root: Element): Text[][] {
+const FOOTNOTE_CONTAINER_SELECTOR = [
+	"ol.footnotes",
+	"ul.footnotes",
+	".footnotes",
+	".endnotes",
+	'[role="doc-endnotes"]',
+	'section[aria-label="הערות"]',
+	'section[aria-label="הערות שוליים"]',
+].join(",");
+
+export function readableDomSegments(
+	root: Element,
+	excludeFootnotes = false,
+): Text[][] {
 	const boundaries = Array.from(root.querySelectorAll(BLOCK_SELECTOR));
 	const walker = root.ownerDocument.createTreeWalker(
 		root,
@@ -179,7 +201,10 @@ export function readableDomSegments(root: Element): Text[][] {
 		// script/style bodies are stripped by sanitization already, but a
 		// stray one must not grow a readable segment the counter never saw.
 		const inert = text.parentElement?.closest("script,style,noscript");
-		if (!inert) {
+		const footnote =
+			excludeFootnotes &&
+			text.parentElement?.closest(FOOTNOTE_CONTAINER_SELECTOR);
+		if (!inert && !footnote) {
 			while (
 				boundaryIdx < boundaries.length &&
 				(text.compareDocumentPosition(boundaries[boundaryIdx]) &

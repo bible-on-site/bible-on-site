@@ -254,6 +254,34 @@ export function htmlToReadableSegments(html: string): string[] {
 	return segments.map(decodeEntities);
 }
 
+/**
+ * Remove recognized footnote/endnote apparatus from an article before
+ * counting (#3876). Canonical editor output ends at `ol.footnotes`; the
+ * legacy long-form article format wraps its notes in a section labelled
+ * הערות שוליים. Inline references are not reading prose either, but only
+ * recognized footnote-reference sups are stripped — ordinary superscript
+ * stays counted with the prose.
+ */
+export function stripArticleFootnoteContent(html: string): string {
+	const containerPatterns = [
+		/<(?:ol|ul)\b(?=[^>]*\bclass\s*=\s*["'][^"']*(?:footnotes|endnotes))[^>]*>/gi,
+		/<(?:section|aside|div)\b(?=[^>]*\bclass\s*=\s*["'][^"']*(?:footnotes|endnotes))[^>]*>/gi,
+		/<(?:section|aside|div)\b(?=[^>]*\brole\s*=\s*["']doc-endnotes["'])[^>]*>/gi,
+		/<section\b(?=[^>]*\baria-label\s*=\s*["'](?:הערות|הערות שוליים|footnotes|endnotes)["'])[^>]*>/gi,
+	];
+	let start = -1;
+	for (const pattern of containerPatterns) {
+		const match = pattern.exec(html);
+		if (match && (start === -1 || match.index < start)) start = match.index;
+	}
+	const main = start === -1 ? html : html.slice(0, start);
+	return main.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, (sup) =>
+		/doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(sup)
+			? ""
+			: sup,
+	);
+}
+
 /** Flat readable text of an HTML fragment — the segments joined by spaces. */
 export function htmlToPlainText(html: string): string {
 	return htmlToReadableSegments(html).join(" ");

@@ -58,9 +58,20 @@ public sealed class CountedContentUnitsTests
         // it must not index past the unit list (issue #2607).
         var regions = CountedContentUnits.Attribute([1, 0], Units((10, 10)));
 
+        regions.Should().ContainSingle();
+        regions[0].Should().Be(new CountedProgressRegion(0, 1, 0, 10));
+    }
+
+
+    [Fact]
+    public void Trailing_Footnote_Children_Are_Outside_The_Counted_Boundary()
+    {
+        // Stored article rows stop before footnotes; rendered footnote views
+        // count zero blocks and must not become the axis tail (#3876).
+        var regions = CountedContentUnits.Attribute([1, 1, 0, 0], Units((10, 10), (5, 15)));
+
         regions.Should().HaveCount(2);
-        regions[1].WordsBefore.Should().Be(10);
-        regions[1].Words.Should().Be(0);
+        regions[^1].FirstChild.Should().Be(1);
     }
 
     [Fact]

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+	READING_METRICS_CALC_VERSION,
+	READING_WORDS_PER_MINUTE,
+	countArticleHtmlBlocks,
 	countHtmlBlocks,
 	countTextWords,
 	decodeEntities,
@@ -8,8 +11,6 @@ import {
 	htmlToReadableSegments,
 	normalizeForCount,
 	pasukCountedText,
-	READING_METRICS_CALC_VERSION,
-	READING_WORDS_PER_MINUTE,
 	stripScriptsAndStyles,
 } from "../../../../shared/reading-metrics/index";
 
@@ -28,7 +29,7 @@ describe("estimateReadingSeconds", () => {
 
 	it("uses the shared Hebrew baseline of 220 wpm", () => {
 		expect(READING_WORDS_PER_MINUTE).toBe(220);
-		expect(READING_METRICS_CALC_VERSION).toBe(1);
+		expect(READING_METRICS_CALC_VERSION).toBe(2);
 	});
 });
 
@@ -172,6 +173,26 @@ describe("countHtmlBlocks", () => {
 		expect(countHtmlBlocks("<p>אחת</p><p></p><p>שתים</p>").blocks).toEqual([
 			1, 1,
 		]);
+	});
+});
+
+describe("countArticleHtmlBlocks", () => {
+	it("excludes canonical footnotes while ordinary headings and lists count", () => {
+		const html =
+			'<h2>כותרת רגילה</h2><p>ערך<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p><ol><li>ראשון</li><li>שני</li></ol><ol class="footnotes"><li id="fn:1">הערה ארוכה <a class="footnote-backref" href="#fnref:1">↩</a></li></ol>';
+		expect(countArticleHtmlBlocks(html).blocks).toEqual([2, 1, 1, 1]);
+		expect(countArticleHtmlBlocks(html).countedText).not.toContain(
+			"הערה ארוכה",
+		);
+	});
+
+	it("excludes the legacy labelled footnote section and backlinks", () => {
+		const html =
+			'<p>גוף<sup id="ps90-ref-1"><a href="#ps90-note-1" role="doc-noteref">1</a></sup></p><section aria-label="הערות שוליים"><h3>הערות שוליים</h3><ol><li id="ps90-note-1" role="doc-footnote">הערה <a role="doc-backlink" href="#ps90-ref-1">↩</a></li></ol></section>';
+		expect(countArticleHtmlBlocks(html)).toMatchObject({
+			wordCount: 1,
+			blocks: [1],
+		});
 	});
 });
 

@@ -18,9 +18,15 @@ content at request time.
   non-counted decoration are stripped; words split on Hebrew-aware
   whitespace/word boundaries. The same counters feed admin writes and the
   backfill, so stored values share one definition.
-- `calc_version` pins the counting algorithm version. `source_hash`
-  (SHA-256 over the canonical counted text) lets readers/backfill detect
-  content drift without recounting.
+- `calc_version` pins the counting algorithm version. Version **2** is
+  the current article policy: canonical/legacy footnote and endnote
+  apparatus (for example `ol.footnotes`, `role="doc-endnotes"`, or a
+  `section` labelled `הערות שוליים`) is reference material rather than
+  main prose, so article words and progress blocks stop at that boundary;
+  ordinary headings, lists and non-reference superscripts remain counted.
+  `source_hash` (SHA-256 over the canonical counted text, after that
+  article end-matter exclusion) lets readers/backfill detect content
+  drift without recounting.
 
 ## Tables
 
@@ -100,4 +106,8 @@ counted words _through the end of that block_. A GUI maps the reader's
 position to a block, then reports `cumulative / aggregate.word_count`.
 Pesukim are the perek's block unit; readable HTML blocks are the unit for
 articles and entries; perushim expose both note-level
-(`tanah_note_metric`) and aggregate rows.
+(`tanah_note_metric`) and aggregate rows. For calc-v2 articles the block
+axis ends before footnotes/endnotes. Website and native readers therefore
+pin completion to the end of the last counted prose block: scrolling
+farther through reference apparatus cannot hold the bar below 100%, while
+back-scrolling into the prose lowers the reported position again.

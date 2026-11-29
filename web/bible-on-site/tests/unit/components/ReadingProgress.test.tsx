@@ -274,7 +274,9 @@ describe("ReadingProgress", () => {
 			await scroll(scroller, 400);
 			expect(scrollerReads()).toBe(1);
 			expect(
-				container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+				container
+					.querySelector('[role="progressbar"]')
+					?.getAttribute("aria-valuenow"),
 			).toBe("50");
 
 			// A later layout gets a fresh origin without retaining stale geometry.
@@ -283,7 +285,9 @@ describe("ReadingProgress", () => {
 			await remeasure();
 			expect(scrollerReads()).toBe(2);
 			expect(
-				container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+				container
+					.querySelector('[role="progressbar"]')
+					?.getAttribute("aria-valuenow"),
 			).toBe("50");
 		},
 	);
@@ -484,6 +488,7 @@ describe("ReadingProgress", () => {
 		const scroller = container.querySelector(".scroll") as Element;
 		const content = container.querySelector(".content") as Element;
 		setRect(content, 0, 200);
+		rangeRect.set(content, { top: 0, height: 200 });
 		rangeLines.set(content, [
 			{ top: 0, height: 100 },
 			{ top: 100, height: 100 },

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { READING_METRICS_CALC_VERSION } from "../../../../shared/reading-metrics/index";
 
 const mocks = vi.hoisted(() => ({
 	txExecute: vi.fn(),
@@ -56,7 +57,7 @@ describe("recomputeArticleMetrics", () => {
 			3,
 			1,
 			220,
-			1,
+			READING_METRICS_CALC_VERSION,
 			expect.stringMatching(/^[0-9a-f]{64}$/),
 		]);
 		expect(calls[1]).toContain("DELETE FROM tanah_article_metric_block");
@@ -65,8 +66,20 @@ describe("recomputeArticleMetrics", () => {
 		);
 		expect(blockInserts).toHaveLength(2);
 		// cumulative words: 2 then 3.
-		expect(mocks.txExecute.mock.calls[2][2]).toEqual([7, 0, 2, 2, 1]);
-		expect(mocks.txExecute.mock.calls[3][2]).toEqual([7, 1, 1, 3, 1]);
+		expect(mocks.txExecute.mock.calls[2][2]).toEqual([
+			7,
+			0,
+			2,
+			2,
+			READING_METRICS_CALC_VERSION,
+		]);
+		expect(mocks.txExecute.mock.calls[3][2]).toEqual([
+			7,
+			1,
+			1,
+			3,
+			READING_METRICS_CALC_VERSION,
+		]);
 	});
 
 	it("stores a verified-empty metric for empty content", async () => {
@@ -76,7 +89,7 @@ describe("recomputeArticleMetrics", () => {
 			0,
 			0,
 			220,
-			1,
+			READING_METRICS_CALC_VERSION,
 			expect.stringMatching(/^[0-9a-f]{64}$/),
 		]);
 	});

@@ -142,4 +142,17 @@ public sealed class ReadableBlockCounterTests
         // Niqqud/taamim carry no word char of their own.
         ReadableBlockCounter.Count("<p>ּ֑</p><p>א</p>").Should().Be(1);
     }
+    [Fact]
+    public void Count_ArticleFootnotesExcluded_OrdinaryListsRemain()
+    {
+        const string html = "<h2>כותרת</h2><p>ערך<sup id=\"fnref:1\"><a class=\"footnote-ref\" href=\"#fn:1\">1</a></sup></p><ol><li>ראשון</li><li>שני</li></ol><section aria-label=\"הערות שוליים\"><h3>הערות שוליים</h3><ol><li id=\"ps90-note-1\" role=\"doc-footnote\">הערה <a role=\"doc-backlink\" href=\"#ps90-ref-1\">↩</a></li></ol></section>";
+        ReadableBlockCounter.Count(html).Should().Be(4);
+    }
+
+    [Fact]
+    public void Count_CanonicalFootnoteListExcluded()
+    {
+        const string html = "<p>א</p><ol class=\"footnotes\"><li id=\"fn:1\">ב <a class=\"footnote-backref\" href=\"#fnref:1\">↩</a></li></ol>";
+        ReadableBlockCounter.Count(html).Should().Be(1);
+    }
 }

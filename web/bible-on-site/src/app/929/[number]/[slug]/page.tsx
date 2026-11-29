@@ -426,6 +426,7 @@ export default async function ArticlePage({
 						units={articleProgressUnits}
 						scope={`.${styles.expandedArticle}`}
 						content={`.${styles.articleBody}`}
+						excludeFootnotes
 						stickyTop="72px"
 					/>
 					<header className={styles.articleHeader}>
@@ -558,10 +559,7 @@ export default async function ArticlePage({
 			<Suspense fallback={null}>
 				<ScrollToPerushPasukNote />
 			</Suspense>
-			<main
-				id="perush-view"
-				className={`${styles.expandedPerush} seo-content`}
-			>
+			<main id="perush-view" className={`${styles.expandedPerush} seo-content`}>
 				<ReadingProgress
 					units={perushProgressUnits}
 					scope={`.${styles.expandedPerush}`}
