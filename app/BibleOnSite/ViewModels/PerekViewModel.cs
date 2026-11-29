@@ -395,7 +395,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
         // Sync FontFactor from preferences and listen for changes
         _fontFactor = _preferencesService.PasukFontFactor;
-        _divineNameMaskingRevision = DivineNameMasking.Revision;
+        _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
 
         // E2E-only mode preset: the Windows suite cannot reliably reach the
@@ -414,12 +414,13 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private double _fontFactor = 1.0;
 
     /// <summary>
-    /// Bumped whenever הסתר שם השם settings change. Bound into the pasukim
-    /// ItemsSource MultiBinding and TikkunFlowView.MaskingRevision so every
-    /// realized or recycled text row re-renders with the new masking.
+    /// Bumped whenever הסתר שם השם or עשרת הדברות display settings change.
+    /// Bound into the pasukim ItemsSource MultiBinding and
+    /// TikkunFlowView.TextDisplayRevision so every realized or recycled text
+    /// row re-renders with the active display text.
     /// </summary>
     [ObservableProperty]
-    private int _divineNameMaskingRevision;
+    private int _textDisplayRevision;
 
     /// <summary>הסתר שם השם toggle — persisted through PreferencesService.</summary>
     public bool DivineNameMaskingEnabled
@@ -1547,9 +1548,10 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             FontFactor = _preferencesService.PasukFontFactor;
         }
-        if (_divineNameMaskingRevision != DivineNameMasking.Revision)
+        var textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
+        if (_textDisplayRevision != textDisplayRevision)
         {
-            DivineNameMaskingRevision = DivineNameMasking.Revision;
+            TextDisplayRevision = textDisplayRevision;
         }
         OnPropertyChanged(nameof(DivineNameMaskingEnabled));
         OnPropertyChanged(nameof(IsQriynotEnabled));

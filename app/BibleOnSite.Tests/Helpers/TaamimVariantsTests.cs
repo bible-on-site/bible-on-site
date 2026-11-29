@@ -1,5 +1,8 @@
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
+using BibleOnSite.Services;
+using BibleOnSite.Tests.Support;
+using BibleOnSite.ViewModels;
 using FluentAssertions;
 
 namespace BibleOnSite.Tests.Helpers;
@@ -119,4 +122,42 @@ public class TaamimVariantsTests : IDisposable
         words.Select(w => w.Text).Should().Equal("ב", "אָֽנֹכִ֖י");
         pasuk.Segments[0].Value.Should().Be("אָֽנֹכִי֙");
     }
+
+    [Fact]
+    public void segment_display_helpers_apply_variant_text_and_maqaf_spacing()
+    {
+        var pasuk = new Pasuk
+        {
+            PerekId = 70,
+            PasukNum = 3,
+            Text = string.Empty,
+            Segments =
+            [
+                new PasukSegment { Type = SegmentType.Ktiv, Value = "לֹֽ֣א" },
+                new PasukSegment { Type = SegmentType.Ktiv, Value = "canonical" },
+            ],
+        };
+
+        TaamimVariants.Apply(TaamimMode.Meshulav);
+        TaamimVariants.SegmentEndsWithMaqaf(pasuk, 0).Should().BeFalse();
+
+        TaamimVariants.Apply(TaamimMode.Tachton);
+        TaamimVariants.SegmentDisplayValue(pasuk, 0).Should().Be("לֹֽא־");
+        TaamimVariants.SegmentEndsWithMaqaf(pasuk, 0).Should().BeTrue();
+    }
+
+    [Fact]
+    public void perek_view_model_text_display_revision_bumps_when_taamim_mode_changes()
+    {
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage);
+        service.Load();
+        var viewModel = new PerekViewModel(service, null, null, null, null, null, null, null);
+        var revision = viewModel.TextDisplayRevision;
+
+        service.TaamimMode = TaamimMode.Tachton;
+
+        viewModel.TextDisplayRevision.Should().Be(revision + 1);
+    }
+
 }

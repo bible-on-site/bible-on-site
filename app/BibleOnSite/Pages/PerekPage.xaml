@@ -255,7 +255,7 @@
                                         <Binding Path="BindingContext.FontFactor" Source="{x:Reference PerekPageRoot}"/>
                                         <!-- Re-evaluates the items when הסתר שם השם changes so every
                                              realized/recycled row re-reads Pasuk.FormattedText. -->
-                                        <Binding Path="BindingContext.DivineNameMaskingRevision" Source="{x:Reference PerekPageRoot}"/>
+                                        <Binding Path="BindingContext.TextDisplayRevision" Source="{x:Reference PerekPageRoot}"/>
                                     </MultiBinding>
                                 </CollectionView.ItemsSource>
                                 <CollectionView.Footer>
@@ -355,7 +355,7 @@
                                                              Pasukim="{Binding Pasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference PerekPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference PerekPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference PerekPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference PerekPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>

@@ -138,6 +138,15 @@ const storageEvent = (key: string | null) =>
 // Secondary display settings sit in collapsed groups until revealed.
 const expand = (name: string) =>
 	fireEvent.click(screen.getByRole("button", { name }));
+test("mount applies a cantillation choice stored by another tab", () => {
+	localStorage.setItem(
+		READER_SETTINGS_STORAGE_KEY,
+		JSON.stringify({ taamim: "elyon", v: READER_SETTINGS_VERSION }),
+	);
+	render(<ReaderSettings />);
+	expect(document.documentElement.dataset.taamim).toBe("elyon");
+});
+
 test("one settings button opens display controls and preserves existing preferences", () => {
 	localStorage.setItem(
 		READER_SETTINGS_STORAGE_KEY,

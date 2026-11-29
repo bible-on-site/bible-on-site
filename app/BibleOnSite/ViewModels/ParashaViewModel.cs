@@ -154,11 +154,11 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     private bool _tikkunMarksHidden;
 
     /// <summary>
-    /// Bumped whenever הסתר שם השם settings change so every realized or
-    /// recycled text row re-renders with the new masking.
+    /// Bumped whenever הסתר שם השם or עשרת הדברות display settings change so
+    /// every realized or recycled text row re-renders with the active display text.
     /// </summary>
     [ObservableProperty]
-    private int _divineNameMaskingRevision;
+    private int _textDisplayRevision;
 
     /// <summary>Canonical positions of the selected pesukim — (perekId, pasukNum).</summary>
     [ObservableProperty]
@@ -360,7 +360,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         // category percent) applies here like on the perek and masora
         // readers (#2461) — not the bare master.
         _fontFactor = _preferencesService.PasukFontFactor;
-        _divineNameMaskingRevision = DivineNameMasking.Revision;
+        _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
     }
 
@@ -954,9 +954,10 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         {
             FontFactor = _preferencesService.PasukFontFactor;
         }
-        if (_divineNameMaskingRevision != DivineNameMasking.Revision)
+        var textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
+        if (_textDisplayRevision != textDisplayRevision)
         {
-            DivineNameMaskingRevision = DivineNameMasking.Revision;
+            TextDisplayRevision = textDisplayRevision;
             rebuild = true;
         }
         OnPropertyChanged(nameof(DivineNameMaskingEnabled));

@@ -13,6 +13,7 @@ public class TaamimModePicker : Picker
     private static readonly string[] Labels = ["משולב", "טעם תחתון", "טעם עליון"];
     private readonly PreferencesService _preferences;
     private bool _updating;
+    private bool _subscribed;
 
     public TaamimModePicker() : this(PreferencesService.Instance)
     {
@@ -28,8 +29,21 @@ public class TaamimModePicker : Picker
         HorizontalOptions = LayoutOptions.End;
         VerticalOptions = LayoutOptions.Center;
         SyncFromPreferences();
-        _preferences.PreferencesChanged += OnPreferencesChanged;
-        Unloaded += (_, _) => _preferences.PreferencesChanged -= OnPreferencesChanged;
+        Loaded += (_, _) =>
+        {
+            if (!_subscribed)
+            {
+                _preferences.PreferencesChanged += OnPreferencesChanged;
+                _subscribed = true;
+            }
+            SyncFromPreferences();
+        };
+        Unloaded += (_, _) =>
+        {
+            if (!_subscribed) { return; }
+            _preferences.PreferencesChanged -= OnPreferencesChanged;
+            _subscribed = false;
+        };
     }
 
     private void OnPreferencesChanged(object? sender, EventArgs e) => SyncFromPreferences();

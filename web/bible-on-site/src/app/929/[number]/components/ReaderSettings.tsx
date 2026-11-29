@@ -256,7 +256,9 @@ export default function ReaderSettings() {
 		}
 	};
 	useEffect(() => {
-		setDisplay(getStoredReaderSettings());
+		const storedDisplay = getStoredReaderSettings();
+		setDisplay(storedDisplay);
+		applyReaderSettings(storedDisplay);
 		setRecitation(getRecitationSettings());
 		setMasking(getDivineNameMaskingSettings());
 		setBookmarks(getSeferBookmarkSettings());

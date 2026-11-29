@@ -20,7 +20,7 @@ public enum TaamimMode
 /// </summary>
 public static class TaamimVariants
 {
-    private static readonly Lazy<Dictionary<string, VariantSegment>> Segments = new(Load);
+    private static readonly Lazy<Dictionary<string, VariantSegment>> VariantSegments = new(Load);
     private static int _revision;
     private static TaamimMode _mode = TaamimMode.Meshulav;
 
@@ -38,12 +38,26 @@ public static class TaamimVariants
     public static string DisplayValue(int perekId, int pasuk, int segmentIndex, string canonical)
     {
         if (_mode == TaamimMode.Meshulav ||
-            !Segments.Value.TryGetValue($"{perekId}:{pasuk}:{segmentIndex}", out var segment))
+            !VariantSegments.Value.TryGetValue($"{perekId}:{pasuk}:{segmentIndex}", out var segment))
         {
             return canonical;
         }
         return _mode == TaamimMode.Tachton ? segment.Tachton : segment.Elyon;
     }
+
+    /// <summary>Display text for one typed segment in a possibly clipped pasuk.</summary>
+    public static string SegmentDisplayValue(Pasuk pasuk, int segmentListIndex)
+    {
+        var segment = pasuk.Segments[segmentListIndex];
+        return segment.Type is SegmentType.Ktiv or SegmentType.Qri
+            ? DisplayValue(pasuk.PerekId, pasuk.PasukNum,
+                pasuk.SegmentIndexOffset + segmentListIndex + 1, segment.Value)
+            : segment.Value;
+    }
+
+    /// <summary>Whether the displayed variant of a segment joins the next word by maqaf.</summary>
+    public static bool SegmentEndsWithMaqaf(Pasuk pasuk, int segmentListIndex) =>
+        SegmentDisplayValue(pasuk, segmentListIndex).EndsWith('־');
 
     /// <summary>Whether a canonical perek contains עשרת הדברות variant text.</summary>
     public static bool IsPassagePerek(int perekId) => perekId is 70 or 158;
@@ -101,4 +115,6 @@ public static class TaamimVariants
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(TaamimVariants.TaamimMapping))]
+#pragma warning disable S2333 // System.Text.Json source generation supplies this partial implementation.
 internal partial class TaamimJsonContext : JsonSerializerContext;
+#pragma warning restore S2333

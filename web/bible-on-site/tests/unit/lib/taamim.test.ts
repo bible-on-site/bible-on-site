@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import mapping from "../../../../shared/taamim/aseret-hadibrot.json";
 import {
 	isTaamimSegment,
@@ -57,5 +59,17 @@ describe("taamim mapping", () => {
 				end: { perekId: 70, pasuk: 18 },
 			}),
 		).toBe(false);
+	});
+
+	it("keeps variant visibility rules in the global stylesheet and references comma-free", () => {
+		const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+		expect(css).toContain('[data-taamim-variant="tachton"]');
+		expect(css).toContain(
+			'html[data-taamim="elyon"] [data-taamim-variant="elyon"]',
+		);
+		expect(mapping.passages.map((p) => p.reference)).toEqual([
+			"שמות כ ב-יד",
+			"דברים ה ו-יח",
+		]);
 	});
 });
