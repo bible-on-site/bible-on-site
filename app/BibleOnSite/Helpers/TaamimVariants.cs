@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using BibleOnSite.Models;
 
 namespace BibleOnSite.Helpers;
@@ -83,7 +82,7 @@ public static class TaamimVariants
         var assembly = typeof(TaamimVariants).Assembly;
         var name = assembly.GetManifestResourceNames().First(n => n.EndsWith("aseret-hadibrot.json", StringComparison.Ordinal));
         using var stream = assembly.GetManifestResourceStream(name)!;
-        var mapping = JsonSerializer.Deserialize(stream, TaamimJsonContext.Default.TaamimMapping) ??
+        var mapping = JsonSerializer.Deserialize(stream, AppJsonContext.Default.TaamimMapping) ??
             throw new InvalidDataException("עשרת הדברות variant mapping is empty");
         var result = new Dictionary<string, VariantSegment>(StringComparer.Ordinal);
         foreach (var passage in mapping.Passages)
@@ -112,9 +111,3 @@ public static class TaamimVariants
         public string Elyon { get; set; } = "";
     }
 }
-
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(TaamimVariants.TaamimMapping))]
-#pragma warning disable S2333 // System.Text.Json source generation supplies this partial implementation.
-internal partial class TaamimJsonContext : JsonSerializerContext;
-#pragma warning restore S2333
