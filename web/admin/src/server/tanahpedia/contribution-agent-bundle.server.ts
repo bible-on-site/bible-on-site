@@ -94,10 +94,11 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 			{
 				name: "discussion",
 				description:
-					"Read the complete current item or linked issue discussion in chronological pages. filter pending_feedback reads pending human feedback newest first, with its latest response; its cursor matches the initial pendingFeedback page.",
+					"Read the current item or a linked issue discussion in chronological pages. For source issue, pass an issueId from linkedIssues to choose its discussion. Omitting issueId reads the primary issue. filter pending_feedback reads pending human feedback newest first with its latest response.",
 				inputSchema: object(
 					{
 						source: { enum: ["item", "issue"] },
+						issueId: { type: "string" },
 						filter: { enum: ["all", "pending_feedback"] },
 						cursor: { type: "integer", minimum: 0 },
 						limit: { type: "integer", minimum: 1, maximum: 50 },

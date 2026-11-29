@@ -290,6 +290,7 @@ export interface ContributionRevisionSnapshot {
 	evidence: Evidence[];
 	changes: ReviewedChange[];
 	issueId: string | null;
+	issueLinks?: ContributionIssueLink[];
 	closeIssue: boolean;
 	scope?: IssueScope;
 	reviewDraft?: ContributionReviewDraft;
@@ -309,6 +310,7 @@ export function contributionSnapshot(
 		evidence: item.evidence,
 		changes: item.changes,
 		issueId: item.issueId,
+		...(item.issueLinks ? { issueLinks: item.issueLinks } : {}),
 		closeIssue: item.closeIssue,
 		scope: item.scope,
 		...(item.reviewDraft ? { reviewDraft: item.reviewDraft } : {}),

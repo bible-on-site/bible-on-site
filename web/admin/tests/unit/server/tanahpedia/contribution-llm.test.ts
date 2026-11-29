@@ -975,6 +975,7 @@ describe("issue-to-PR LLM generation", () => {
 		mocks.read.mockImplementation(async () => structuredClone(issue));
 		mocks.draftSubjects.mockResolvedValue([]);
 		mocks.openSubject.mockResolvedValue([]);
+		mocks.save.mockImplementation(async (_conn, item) => item);
 		mocks.catalogue.mockResolvedValue({
 			people: [],
 			places: [],
@@ -1155,7 +1156,13 @@ describe("issue-to-PR LLM generation", () => {
 		mocks.draftSubjects
 			.mockResolvedValueOnce([{ kind: "entry", id: titleEntry }, entitySubject])
 			.mockResolvedValueOnce([entitySubject]);
-		const returned = { id: openedId, number: 2, revision: 2 };
+		const returned = {
+			id: openedId,
+			number: 2,
+			revision: 2,
+			issueId: ID,
+			closeIssue: false,
+		};
 		const drafts = [
 			{
 				...draft,
@@ -1190,7 +1197,8 @@ describe("issue-to-PR LLM generation", () => {
 				async (input, _actor, _provenance, _conn, locked) => {
 					expect(input.changes[0].kind).toBe("entry_title");
 					expect(locked).toEqual(new Set([openedId]));
-					return returned;
+					expect(input.closeIssue).toBe(false);
+					return { ...returned };
 				},
 			);
 		const afterCreate = vi.fn();
@@ -1212,7 +1220,8 @@ describe("issue-to-PR LLM generation", () => {
 			},
 			{ afterCreate },
 		);
-		expect(prs).toEqual([returned]);
+		expect(prs).toEqual([{ ...returned, closeIssue: true }]);
+		expect(mocks.save).toHaveBeenCalledWith(expect.anything(), prs[0]);
 		expect(mocks.create).toHaveBeenCalledTimes(2);
 		expect(mocks.event).toHaveBeenCalledWith(
 			expect.anything(),
@@ -1223,9 +1232,55 @@ describe("issue-to-PR LLM generation", () => {
 		expect(afterCreate).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			issue,
-			[returned],
+			[{ ...returned, closeIssue: true }],
 		);
 	});
+
+	it.each([
+		{ initial: undefined, expected: true },
+		{ initial: false, expected: false },
+		{ initial: true, expected: true },
+	])(
+		"updates only a new origin when reusing a proposal with existing flag $initial",
+		async ({ initial, expected }) => {
+			const existingId = "00000000-0000-4000-8000-000000000030";
+			const primaryId = "00000000-0000-4000-8000-000000000031";
+			const unrelatedId = "00000000-0000-4000-8000-000000000032";
+			const unrelated = { issueId: unrelatedId, closeOnMerge: true };
+			const previous = {
+				id: existingId,
+				number: 2,
+				revision: 4,
+				issueId: primaryId,
+				closeIssue: false,
+				issueLinks:
+					initial === undefined
+						? [unrelated]
+						: [unrelated, { issueId: ID, closeOnMerge: initial }],
+			};
+			mocks.draftSubjects.mockResolvedValue([{ kind: "address", id: "new" }]);
+			mocks.openSubject.mockResolvedValue([previous]);
+			mocks.read.mockImplementation(async (_conn, id: string) =>
+				structuredClone(id === existingId ? previous : issue),
+			);
+			mocks.create.mockImplementation(async (data) => ({
+				...structuredClone(previous),
+				issueLinks: [
+					unrelated,
+					{ issueId: ID, closeOnMerge: initial ?? data.closeIssue },
+				],
+			}));
+			const [pr] = await generateContributionPrs(input);
+			expect(pr).toMatchObject({
+				id: existingId,
+				issueId: primaryId,
+				closeIssue: false,
+				revision: 4,
+				issueLinks: [unrelated, { issueId: ID, closeOnMerge: expected }],
+			});
+			expect(mocks.save).toHaveBeenCalledTimes(initial === undefined ? 2 : 1);
+		},
+	);
 
 	it("replans from a fresh snapshot when another writer opens the draft subject", async () => {
 		const subject = { kind: "address", id: "new" } as const;

@@ -184,9 +184,11 @@ the new revision. A repeated change can return unchanged. Conflicts identify
 the open PR and leave it intact. Registered and legacy agents use this path
 when they generate another proposal for the same object. Work that needs an
 incompatible merge executor can wait until the open PR is closed or merged.
-A reused PR appears under each contributing issue. Each issue keeps its own
-close-on-merge choice. Linking an issue to work already in the PR retains the
-current review. If a domain rebase moves a proposal onto an occupied object,
+A reused PR appears under each contributing issue. Its editor exposes the
+close-on-merge choice for each issue, and the agent discussion tool can read
+each connected discussion. Linking an issue to work already in the PR retains
+the current review. Changing a closure choice in the editor creates a new
+review revision. If a domain rebase moves a proposal onto an occupied object,
 the proposal records a repairable conflict while other PR comparisons refresh.
 
 The first production release briefly holds the contribution workspace and

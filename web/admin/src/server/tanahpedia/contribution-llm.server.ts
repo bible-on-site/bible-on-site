@@ -23,6 +23,7 @@ import type {
 } from "~/lib/tanahpedia/contributions";
 import {
 	assertIssueScopeChanges,
+	contributionIssueLinks,
 	record,
 	textField,
 	uuidField,
@@ -954,6 +955,19 @@ export async function generateContributionPrs(
 	return createGeneratedContributionPrs(context, result);
 }
 
+function enableGeneratedIssueClosure(proposal: Contribution, issueId: string) {
+	if (proposal.issueId === issueId) {
+		proposal.closeIssue = true;
+		return true;
+	}
+	const link = proposal.issueLinks?.find(
+		(origin) => origin.issueId === issueId,
+	);
+	if (!link) return false;
+	link.closeOnMerge = true;
+	return true;
+}
+
 export async function createGeneratedContributionPrs(
 	context: {
 		issue: Contribution;
@@ -1053,9 +1067,8 @@ export async function createGeneratedContributionPrs(
 			// Keep selected sources in the issue's order and include each once.
 			evidence,
 			assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
-			closeIssue:
-				context.issue.scope?.kind !== "place_profile" &&
-				(output.pullRequests as unknown[]).length === 1,
+			// Merging closes the issue only if its final batch has one proposal.
+			closeIssue: false,
 		};
 	});
 	const placeProfiles = drafts
@@ -1088,8 +1101,15 @@ export async function createGeneratedContributionPrs(
 				assertIssueScopeChanges(draft.changes, issue.scope);
 			// Lock every dependency before the first consistent read. A snapshot
 			// from before a waited-for PR edit could otherwise validate stale context.
-			for (const proposalId of proposalIds)
-				await readContribution(conn, proposalId, true);
+			const existingIssueLinks = new Set<string>();
+			for (const proposalId of proposalIds) {
+				const proposal = await readContribution(conn, proposalId, true);
+				if (
+					contributionIssueLinks(proposal).some((link) => link.issueId === id)
+				) {
+					existingIssueLinks.add(proposalId);
+				}
+			}
 			const prelockedPrIds = new Set(proposalIds);
 			await hooks.beforeCreate?.(conn, issue);
 			await assertCurrentAgentArticleGrounding(
@@ -1142,6 +1162,14 @@ export async function createGeneratedContributionPrs(
 			const proposals = [...persisted.values()]
 				.sort((a, b) => a.firstIndex - b.firstIndex)
 				.map(({ pr }) => pr);
+			if (
+				proposals.length === 1 &&
+				issue.scope?.kind !== "place_profile" &&
+				!existingIssueLinks.has(proposals[0].id.toLowerCase()) &&
+				enableGeneratedIssueClosure(proposals[0], id)
+			)
+				proposals[0] = await saveContribution(conn, proposals[0]);
+
 			addEvent(
 				issue,
 				hooks.actor ?? {

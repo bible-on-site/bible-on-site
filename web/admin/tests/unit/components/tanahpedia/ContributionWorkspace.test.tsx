@@ -401,6 +401,75 @@ describe("issues and PR administration", () => {
 		expect(url.searchParams.get("id")).toBe(additional.id);
 		expect(url.searchParams.get("tab")).toBe("issues");
 	});
+	it("edits the closing preference for each secondary issue independently", async () => {
+		const additional = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה מקושרת נוספת",
+		});
+		const unlistedId = "00000000-0000-4000-8000-000000000004";
+		const unlistedLabel = `פנייה ${unlistedId}`;
+		extraRows.push(additional);
+		pr.issueLinks = [
+			{ issueId: additional.id, closeOnMerge: false },
+			{ issueId: unlistedId, closeOnMerge: true },
+		];
+		mocks.edit.mockResolvedValue(pr);
+		mocks.search = { id: PRID };
+		show("pr");
+
+		fireEvent.click(await screen.findByRole("button", { name: "עריכה" }));
+		const form = await screen.findByRole("form", {
+			name: "טופס הצעת שינוי",
+		});
+		const editor = within(form);
+		const namedLink = await editor.findByRole("link", {
+			name: "#3 פנייה מקושרת נוספת",
+		});
+		const namedUrl = new URL(
+			namedLink.getAttribute("href") ?? "",
+			"https://fixture.invalid",
+		);
+		expect(namedUrl.pathname).toBe("/");
+		expect(namedUrl.searchParams.get("id")).toBe(additional.id);
+		expect(namedUrl.searchParams.get("tab")).toBe("issues");
+		expect(editor.getByRole("link", { name: unlistedLabel })).toBeVisible();
+
+		const primary = editor.getByRole("checkbox", {
+			name: "סגירת הפנייה המקושרת לאחר מיזוג",
+		});
+		const first = editor.getByRole("checkbox", {
+			name: "סגירה לאחר מיזוג #3 פנייה מקושרת נוספת",
+		});
+		const second = editor.getByRole("checkbox", {
+			name: `סגירה לאחר מיזוג ${unlistedLabel}`,
+		});
+		expect(primary).toBeChecked();
+		expect(first).not.toBeChecked();
+		expect(second).toBeChecked();
+		fireEvent.click(first);
+		expect(first).toBeChecked();
+		expect(second).toBeChecked();
+		fireEvent.click(second);
+		expect(first).toBeChecked();
+		expect(second).not.toBeChecked();
+		expect(primary).toBeChecked();
+
+		fireEvent.submit(form);
+		await waitFor(() =>
+			expect(mocks.edit).toHaveBeenCalledWith({
+				data: expect.objectContaining({
+					id: PRID,
+					version: pr.version,
+					closeIssue: true,
+					issueLinks: [
+						{ issueId: additional.id, closeOnMerge: true },
+						{ issueId: unlistedId, closeOnMerge: false },
+					],
+				}),
+			}),
+		);
+	});
 	it("labels deterministic authors honestly and explains resumable article merges", async () => {
 		mocks.search = { id: PRID };
 		pr.author = {

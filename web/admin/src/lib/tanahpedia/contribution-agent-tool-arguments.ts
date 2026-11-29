@@ -4,7 +4,7 @@ import { contributionArticleId } from "./contribution-article-links";
 import { contributionRecordId } from "./contribution-identifiers";
 
 const FIELDS: Record<string, readonly string[]> = {
-	discussion: ["source", "filter", "cursor", "limit"],
+	discussion: ["source", "issueId", "filter", "cursor", "limit"],
 	history: ["cursor", "limit"],
 	search: ["kind", "query", "cursor", "limit"],
 	record: ["kind", "id"],
@@ -117,6 +117,11 @@ export function validateContributionAgentToolArguments(
 			if (name === "discussion") {
 				if (args.source !== "item" && args.source !== "issue")
 					throw new Error("Invalid discussion source");
+				if (args.issueId !== undefined) {
+					if (args.source !== "issue")
+						throw new Error("Unexpected issue identifier");
+					contributionRecordId(args.issueId, "issueId");
+				}
 				if (
 					args.filter !== undefined &&
 					args.filter !== "all" &&

@@ -659,6 +659,55 @@ describe("complete contribution agent context", () => {
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
 
+	it("locks shared issue scopes in merge order and accepts secondary proposal membership", async () => {
+		const secondaryId = "00000000-0000-4000-8000-00000000000a";
+		const backup = { ...issue, id: secondaryId };
+		item.issueLinks = [
+			{ issueId: secondaryId.toUpperCase(), closeOnMerge: false },
+		];
+		const sibling = {
+			...item,
+			id: personId,
+			issueId: entityId,
+			issueLinks: [{ issueId: secondaryId, closeOnMerge: false }],
+		};
+		mocks.item.mockImplementation(async (_conn, requestedId) =>
+			new Map([
+				[issueId, issue],
+				[secondaryId, backup],
+				[id, item],
+				[personId, sibling],
+			]).get(requestedId),
+		);
+		await lockContributionAgentContext(conn, item, [personId, id]);
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, issueId, true],
+			[conn, secondaryId, true],
+			[conn, id, true],
+			[conn, personId, true],
+		]);
+		expect(mocks.query).not.toHaveBeenCalled();
+
+		mocks.item.mockClear();
+		await lockContributionAgentContext(conn, backup, [id]);
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, secondaryId, true],
+			[conn, id, true],
+		]);
+	});
+
+	it("rejects a new secondary relationship under the PR lock without acquiring issue locks out of order", async () => {
+		const prepared = structuredClone(item);
+		item.issueLinks = [{ issueId: personId, closeOnMerge: false }];
+		await expect(
+			lockContributionAgentContext(conn, prepared, [id]),
+		).rejects.toThrow("context changed");
+		expect(mocks.item.mock.calls).toEqual([
+			[conn, issueId, true],
+			[conn, id, true],
+		]);
+	});
+
 	it("rejects a missing or moved PR from the locked issue graph", async () => {
 		await expect(
 			lockContributionAgentContext(conn, item, [personId]),
@@ -1098,6 +1147,95 @@ describe("complete contribution agent context", () => {
 			id,
 			issueId,
 		]);
+	});
+
+	it("indexes every linked issue, preserves primary reads and fingerprints secondary discussion edits", async () => {
+		const secondaryId = "00000000-0000-4000-8000-00000000000a";
+		item.issueLinks = [{ issueId: secondaryId, closeOnMerge: false }];
+		issue.events = [event(0)];
+		const secondary = {
+			...issue,
+			id: secondaryId,
+			number: 3,
+			title: "Secondary issue",
+			events: [event(1)],
+		};
+		mocks.item.mockImplementation(async (_conn, requestedId) =>
+			new Map([
+				[id, item],
+				[issueId, issue],
+				[secondaryId, secondary],
+			]).get(requestedId),
+		);
+
+		const initial = await readContributionAgentInitialContext(conn, item);
+		expect(initial.data).toMatchObject({
+			issue: { id: issueId },
+			linkedIssues: [
+				{ id: issueId, eventCount: 1 },
+				{
+					id: secondaryId,
+					title: secondary.title,
+					eventCount: 1,
+					readLocator: {
+						tool: "discussion",
+						arguments: { source: "issue", issueId: secondaryId },
+					},
+				},
+			],
+		});
+		expect(
+			(
+				await readContributionAgentTool(conn, item, "discussion", {
+					source: "issue",
+				})
+			).data,
+		).toMatchObject({ items: issue.events });
+		expect(
+			(
+				await readContributionAgentTool(conn, item, "discussion", {
+					source: "issue",
+					issueId: secondaryId.toUpperCase(),
+				})
+			).data,
+		).toMatchObject({ items: secondary.events });
+		secondary.events.push({ ...event(2), body: "New secondary context" });
+		expect(
+			(await readContributionAgentInitialContext(conn, item)).hash,
+		).not.toBe(initial.hash);
+		const ownIssue = await readContributionAgentTool(
+			conn,
+			secondary,
+			"discussion",
+			{
+				source: "issue",
+				issueId: secondaryId,
+			},
+		);
+		expect(ownIssue.data).toMatchObject({ items: secondary.events });
+	});
+
+	it("limits explicit discussion IDs to the current linked issue set", async () => {
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "issue",
+				issueId: personId,
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		expect(mocks.item).toHaveBeenCalledExactlyOnceWith(conn, id);
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "item",
+				issueId,
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		issue.kind = "pr";
+		await expect(
+			readContributionAgentTool(conn, item, "discussion", {
+				source: "issue",
+				issueId,
+			}),
+		).rejects.toThrow("Linked context item is not an issue");
 	});
 
 	it("pages every historical revision in stable order without a UI history cap", async () => {

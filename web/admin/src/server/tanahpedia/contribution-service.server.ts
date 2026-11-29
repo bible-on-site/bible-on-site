@@ -764,6 +764,37 @@ export async function createContribution(
 		: withContributions(create).then(wakeAgent);
 }
 
+function editedIssueLinks(
+	item: Contribution,
+	value: unknown,
+): Contribution["issueLinks"] {
+	if (value === undefined) return item.issueLinks;
+	if (item.kind !== "pr" || !Array.isArray(value))
+		throw new Error(
+			"Issue closure choices require a PR and an array of linked issues",
+		);
+
+	const updates = new Map<string, boolean>();
+	const linkedIds = new Set(item.issueLinks?.map(({ issueId }) => issueId));
+	for (const input of value) {
+		const link = record(input);
+		rejectUnknown(link, ["issueId", "closeOnMerge"]);
+		const issueId = uuidField(link.issueId, "issueId");
+		if (!linkedIds.has(issueId) || updates.has(issueId))
+			throw new Error(
+				"Issue closure choices must identify distinct linked issues",
+			);
+		if (typeof link.closeOnMerge !== "boolean")
+			throw new Error("closeOnMerge must be boolean");
+		updates.set(issueId, link.closeOnMerge);
+	}
+
+	return item.issueLinks?.map((link) => ({
+		...link,
+		closeOnMerge: updates.get(link.issueId) ?? link.closeOnMerge,
+	}));
+}
+
 export async function editContribution(
 	raw: unknown,
 	actor: Contributor,
@@ -777,6 +808,11 @@ export async function editContribution(
 		const item = await readContribution(conn, id, true);
 		assertVersion(item, input.version);
 		if (item.state !== "open") throw new Error("Reopen before editing");
+		const issueLinks = editedIssueLinks(item, input.issueLinks);
+		const closeIssue =
+			input.closeIssue === undefined
+				? item.closeIssue
+				: input.closeIssue !== false;
 		const scope =
 			input.scope === undefined ? item.scope : validateIssueScope(input.scope);
 		if (item.kind !== "issue" && scope)
@@ -812,6 +848,7 @@ export async function editContribution(
 				evidence: item.evidence,
 				changes: item.changes,
 				closeIssue: item.closeIssue,
+				issueLinks: item.issueLinks,
 				scope: item.scope,
 			},
 			{
@@ -819,7 +856,8 @@ export async function editContribution(
 				description,
 				evidence: freshEvidence,
 				changes,
-				closeIssue: input.closeIssue !== false,
+				closeIssue,
+				issueLinks,
 				scope,
 			},
 		);
@@ -863,7 +901,8 @@ export async function editContribution(
 		item.revisionAuthor = actor;
 		item.apiVersion = CONTRIBUTION_API_VERSION;
 		if (changes.length !== 0) delete item.apiMigration;
-		item.closeIssue = input.closeIssue !== false;
+		item.closeIssue = closeIssue;
+		if (issueLinks) item.issueLinks = issueLinks;
 		item.revision += 1;
 		addEvent(item, actor, "edited", "העדכון מבטל אישורים של גרסאות קודמות");
 		await queueAssignedContributionAgent(conn, item, actor, "edit", [

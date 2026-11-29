@@ -149,6 +149,21 @@ describe("versioned contribution agent declarations", () => {
 			tools.find((tool) => tool.name === "scripture_chapter")?.description,
 		).toContain("Pesukim in a Perek");
 	});
+	it("advertises selection for linked issue discussion and keeps the primary as the default", () => {
+		const tool = buildContributionAgentBundle().tools.find(
+			({ name }) => name === "discussion",
+		);
+		expect(tool?.description).toContain(
+			"Omitting issueId reads the primary issue.",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			required: ["source"],
+			properties: {
+				source: { enum: ["item", "issue"] },
+				issueId: { type: "string" },
+			},
+		});
+	});
 	it("permits only declared tool action shapes and the supplied final decoder schema", () => {
 		const bundle = buildContributionAgentBundle(),
 			resultSchema = { type: "object", title: "current context" };

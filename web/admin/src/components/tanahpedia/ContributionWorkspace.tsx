@@ -1516,6 +1516,9 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									agents={agents.data ?? []}
 									initial={editing ?? undefined}
 									linkedIssue={scopeIssue}
+									relatedIssues={all.filter(
+										(related) => related.kind === "issue",
+									)}
 									catalogue={catalogue.data}
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })

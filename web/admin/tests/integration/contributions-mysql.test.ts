@@ -2154,6 +2154,58 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		);
 		expect(rows.map((row) => row.id)).toEqual([existing.id]);
 	});
+	it("completes registered issue work when its existing proposal belongs through a secondary link", async () => {
+		const { item } = await assignedIssue();
+		const primary = await service.createContribution(
+			{
+				kind: "issue",
+				title: "Original issue",
+				description: "Primary context for the draft",
+				evidence,
+			},
+			alice,
+		);
+		const entityId = await isolatedEntity();
+		const change = {
+			kind: "metadata",
+			targetId: entityId,
+			after: { displayName: "Shared proposed name" },
+		};
+		const original = await createPr([change], bot, primary.id);
+		const shared = await createPr([change], bot, item.id);
+		expect(shared).toMatchObject({
+			id: original.id,
+			issueId: primary.id,
+			issueLinks: [{ issueId: item.id }],
+		});
+
+		const job = await claim(item);
+		const related = await worker.readContributionWorkerContext({
+			...identity(job),
+			name: "related",
+			arguments: { section: "items" },
+		});
+		expect(related.data).toMatchObject({
+			total: 1,
+			items: [{ id: original.id }],
+		});
+		const receipt = {
+			...identity(job),
+			receipts: [related.receipt],
+			content: result("The shared proposal already covers the issue"),
+		};
+		expect(await worker.completeContributionGeneration(receipt)).toEqual({
+			prIds: [],
+		});
+		expect((await fresh(item)).generation).toMatchObject({
+			status: "completed",
+			result: { outcome: "unchanged", changed: false },
+		});
+		expect(await worker.completeContributionGeneration(receipt)).toEqual({
+			prIds: [],
+		});
+	});
+
 	it("atomically queues one concurrent human comment, revokes the old lease and revises that same PR", async () => {
 		const agent = await installedAgent(),
 			entityId = await isolatedEntity();
@@ -2814,7 +2866,6 @@ describe("canonical open contribution queue on MySQL", () => {
 			]);
 		}
 
-
 		const approved = await service.updateContribution(
 			{ id: winner.id, version: winner.version, action: "approve" },
 			owner,
@@ -2923,13 +2974,19 @@ describe("canonical open contribution queue on MySQL", () => {
 		} as const;
 		const input = {
 			kind: "alias_mapping",
-			after: { name: subject.id, targets: [{ entryId: otherEntry, label: "" }] },
+			after: {
+				name: subject.id,
+				targets: [{ entryId: otherEntry, label: "" }],
+			},
 		};
 		const older = await createIndexedLegacyPr([input], owner);
 		const newer = await createIndexedLegacyPr([input], owner);
 		const oldLabel = "Zulu Historical Subject";
 		const newLabel = "Alpha Latest Subject";
-		for (const [proposal, label] of [[older, oldLabel], [newer, newLabel]] as const) {
+		for (const [proposal, label] of [
+			[older, oldLabel],
+			[newer, newLabel],
+		] as const) {
 			await conn.execute(
 				"UPDATE tanahpedia_contribution_subject_index SET label=? WHERE number=? AND subject_kind=? AND subject_id=?",
 				[label, proposal.number, subject.kind, subject.id],
@@ -2939,12 +2996,10 @@ describe("canonical open contribution queue on MySQL", () => {
 		expect(await searchContributionSubjects({ q: newLabel })).toEqual([
 			{ ...subject, label: newLabel },
 		]);
-		expect(await searchContributionSubjects({ q: "", selected: subject })).toEqual([
-			{ ...subject, label: newLabel },
-		]);
+		expect(
+			await searchContributionSubjects({ q: "", selected: subject }),
+		).toEqual([{ ...subject, label: newLabel }]);
 	});
-
-
 
 	it("rejects unrelated subject claims when creating or editing a proposal atomically", async () => {
 		const { openSubjectContributions } = await import(
@@ -4339,7 +4394,9 @@ describe("reviewed transactional PR merging", () => {
 			relatedTo: pr.id,
 		});
 		expect(linkedIssues.items.map(({ id }) => id)).toEqual([
-			openAfterMerge.id, second.id, original.id,
+			openAfterMerge.id,
+			second.id,
+			original.id,
 		]);
 		const { readContributionAgentTool } = await import(
 			"~/server/tanahpedia/contribution-agent-context.server"
@@ -4349,11 +4406,62 @@ describe("reviewed transactional PR merging", () => {
 		);
 		expect(agentView.data).toMatchObject({ total: 1, items: [{ id: pr.id }] });
 
+		const edit = (issueLinks: unknown) =>
+			service.editContribution(
+				{
+					id: pr.id,
+					version: latest.version,
+					title: pr.title,
+					description: pr.description,
+					evidence,
+					changes: [change],
+					issueLinks,
+				},
+				alice,
+			);
+		await expect(edit({})).rejects.toThrow("array of linked issues");
 		await expect(
-			service.mergeContribution({ id: pr.id, version: latest.version }, alice),
-		).resolves.toMatchObject({ state: "merged", revision: pr.revision });
+			edit([{ issueId: original.id, closeOnMerge: true }]),
+		).rejects.toThrow("distinct linked issues");
+		await expect(
+			edit([{ issueId: second.id, closeOnMerge: "yes" }]),
+		).rejects.toThrow("must be boolean");
+		await expect(
+			edit([
+				{ issueId: second.id, closeOnMerge: false },
+				{ issueId: second.id.toUpperCase(), closeOnMerge: true },
+			]),
+		).rejects.toThrow("distinct linked issues");
+		expect(await edit([])).toMatchObject({ version: latest.version });
+
+		const revised = await edit([{ issueId: second.id, closeOnMerge: false }]);
+		expect(revised).toMatchObject({
+			revision: pr.revision + 1,
+			closeIssue: true,
+			issueLinks: [
+				{ issueId: second.id, closeOnMerge: false },
+				{ issueId: openAfterMerge.id, closeOnMerge: false },
+			],
+		});
+		expect(revised.revisionHistory?.at(-1)?.issueLinks).toEqual(
+			latest.issueLinks,
+		);
+		await expect(
+			service.mergeContribution({ id: pr.id, version: revised.version }, alice),
+		).rejects.toThrow("Approval");
+
+		const approved = await service.updateContribution(
+			{ id: pr.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		await expect(
+			service.mergeContribution(
+				{ id: pr.id, version: approved.version },
+				alice,
+			),
+		).resolves.toMatchObject({ state: "merged", revision: revised.revision });
 		expect((await fresh(original)).state).toBe("closed");
-		expect((await fresh(second)).state).toBe("closed");
+		expect((await fresh(second)).state).toBe("open");
 		expect((await fresh(openAfterMerge)).state).toBe("open");
 	});
 	it("invalidates approval when the PR content changes", async () => {
@@ -5623,20 +5731,36 @@ describe("all category contribution operations against canonical MySQL", () => {
 		);
 		const entry = (uniqueName: string, title: string) =>
 			createPr(
-				[{
-					kind: "entry",
-					after: { title, uniqueName, displayName: title, entityType: "PERSON" },
-				}],
+				[
+					{
+						kind: "entry",
+						after: {
+							title,
+							uniqueName,
+							displayName: title,
+							entityType: "PERSON",
+						},
+					},
+				],
 				owner,
 			);
 		const canonical = await entry("canonical-" + randomUUID(), "ערך קיים");
 		const other = await entry("canonical-" + randomUUID(), "ערך נוסף");
 		for (const created of [canonical, other])
-			await service.mergeContribution({ id: created.id, version: created.version }, owner);
+			await service.mergeContribution(
+				{ id: created.id, version: created.version },
+				owner,
+			);
 		const entryId = canonical.changes[0].targetId;
 		const otherEntryId = other.changes[0].targetId;
 		const blocker = await createPr(
-			[{ kind: "entry_title", targetId: entryId, after: { title: "כותרת אחרת" } }],
+			[
+				{
+					kind: "entry_title",
+					targetId: entryId,
+					after: { title: "כותרת אחרת" },
+				},
+			],
 			owner,
 		);
 		const alias = "collision-" + randomUUID();
@@ -5644,8 +5768,17 @@ describe("all category contribution operations against canonical MySQL", () => {
 		const blocked = await entry(alias, "ערך מתנגש");
 		const refreshed = await entry(otherAlias, "ערך ללא התנגשות");
 		const merged = await mergeLegacyChanges([
-			{ kind: "alias_mapping", after: { name: alias, targets: [{ entryId, label: "" }] } },
-			{ kind: "alias_mapping", after: { name: otherAlias, targets: [{ entryId: otherEntryId, label: "" }] } },
+			{
+				kind: "alias_mapping",
+				after: { name: alias, targets: [{ entryId, label: "" }] },
+			},
+			{
+				kind: "alias_mapping",
+				after: {
+					name: otherAlias,
+					targets: [{ entryId: otherEntryId, label: "" }],
+				},
+			},
 		]);
 
 		const slot = { kind: "entry", id: entryId } as const;
@@ -5657,11 +5790,17 @@ describe("all category contribution operations against canonical MySQL", () => {
 			subjectConflict: { subject: slot, contributionNumber: blocker.number },
 		});
 		expect(retained.domainConflict).toContain("#" + blocker.number);
-		expect(retained.events.filter((event) => event.kind === "rebased")).toHaveLength(1);
+		expect(
+			retained.events.filter((event) => event.kind === "rebased"),
+		).toHaveLength(1);
 		expect((await fresh(merged)).rebasePending).toBeUndefined();
-		const openIds = async (subject: Parameters<typeof openSubjectContributions>[1]) =>
+		const openIds = async (
+			subject: Parameters<typeof openSubjectContributions>[1],
+		) =>
 			store.withContributions(async (tx) =>
-				(await openSubjectContributions(tx, subject)).map((proposal) => proposal.id),
+				(await openSubjectContributions(tx, subject)).map(
+					(proposal) => proposal.id,
+				),
 			);
 		expect(await openIds(slot)).toEqual([blocker.id]);
 		expect(await openIds({ kind: "address", id: alias })).toEqual([blocked.id]);
@@ -5673,7 +5812,10 @@ describe("all category contribution operations against canonical MySQL", () => {
 			before: { title: "ערך נוסף" },
 		});
 
-		await service.mergeContribution({ id: blocker.id, version: blocker.version }, owner);
+		await service.mergeContribution(
+			{ id: blocker.id, version: blocker.version },
+			owner,
+		);
 		const recovered = await fresh(blocked);
 		expect(recovered.domainConflict).toBeUndefined();
 		expect(recovered.subjectConflict).toBeUndefined();
@@ -5685,8 +5827,6 @@ describe("all category contribution operations against canonical MySQL", () => {
 		expect(await openIds(slot)).toEqual([blocked.id]);
 		expect(await openIds({ kind: "address", id: alias })).toEqual([]);
 	});
-
-
 
 	it("rolls back a sequence creating an alias and a new entry at the same address", async () => {
 		const name = `Same-PR-address-${randomUUID()}`;
@@ -6687,5 +6827,85 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		expect((await fresh(pending)).changes[0].before).toEqual({
 			displayName: "Trigger retry",
 		});
+	});
+});
+
+describe("merge of a consolidated agent proposal", () => {
+	it("closes its source issue after two compatible drafts become one PR", async () => {
+		const issue = await service.createContribution(
+			{
+				kind: "issue",
+				title: "Consolidated person edits",
+				description: "Review a name change and a birth date",
+				evidence,
+			},
+			alice,
+		);
+		const llm = await import("~/server/tanahpedia/contribution-llm.server");
+		const proposals = await llm.createGeneratedContributionPrs(
+			{
+				provider: "local_llm",
+				issue,
+				modelCatalogue: {
+					entities: [{ id: ids.entity, name: "Person" }],
+					people: [],
+					places: [],
+					targets: [],
+					references: { person: [{ id: ids.person, name: "Person" }] },
+				},
+			},
+			{
+				model: "test-model",
+				content: canonicalJson({
+					pullRequests: [
+						{
+							title: "Name change",
+							description: "Name supported by the source",
+							evidenceIndexes: [0],
+							changes: [metadata("Person after consolidation")],
+						},
+						{
+							title: "Birth date",
+							description: "Birth date supported by the source",
+							evidenceIndexes: [0],
+							changes: [
+								{
+									kind: "person_birth_date",
+									after: {
+										personId: ids.person,
+										birthDate: 57220811,
+										altGroupId: null,
+									},
+								},
+							],
+						},
+					],
+				}),
+			},
+		);
+		expect(proposals).toHaveLength(1);
+		const pr = await fresh(proposals[0]);
+		expect(pr).toMatchObject({
+			issueId: issue.id,
+			closeIssue: true,
+			revision: 2,
+		});
+		expect(pr.changes.map((change) => change.kind)).toEqual([
+			"metadata",
+			"person_birth_date",
+		]);
+		expect((await fresh(issue)).state).toBe("open");
+
+		const approved = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		await expect(
+			service.mergeContribution(
+				{ id: pr.id, version: approved.version },
+				owner,
+			),
+		).resolves.toMatchObject({ state: "merged" });
+		expect((await fresh(issue)).state).toBe("closed");
 	});
 });
