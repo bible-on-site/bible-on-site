@@ -64,12 +64,15 @@
                     </Grid>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
+                <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
                 <Button x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
                         Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontFamily="FluentIcons" FontSize="20"
                         WidthRequest="48" HeightRequest="44" Padding="0" BackgroundColor="Transparent"
                         TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                         VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
                         Clicked="OnReaderMenuButtonClicked"/>
+                </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <ContentView x:Name="SearchTitleHost" IsVisible="False" Margin="0" VerticalOptions="Center"/>

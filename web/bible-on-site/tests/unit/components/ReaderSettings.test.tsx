@@ -4,11 +4,22 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 // The reminder opt-in path navigates to the dedicated bulletin card (#3732).
 jest.mock("next/navigation", () => {
 	const push = jest.fn();
-	return { useRouter: () => ({ push }), __push: push };
+	let pathname = "/";
+	return {
+		useRouter: () => ({ push }),
+		usePathname: () => pathname,
+		__push: push,
+		__setPathname: (next: string) => {
+			pathname = next;
+		},
+	};
 });
 import * as nextNavigation from "next/navigation";
 const routerPush = () =>
 	(nextNavigation as unknown as { __push: jest.Mock }).__push;
+const setPathname = (pathname: string) =>
+	(nextNavigation as unknown as { __setPathname: (next: string) => void })
+		.__setPathname(pathname);
 
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import {
@@ -24,6 +35,7 @@ import {
 	openReaderSettings,
 } from "@/lib/recitation-settings";
 import { getSeferBookmarkSettings } from "@/lib/sefer-bookmark-settings";
+import { setTaamimContext } from "@/lib/taamim";
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -35,7 +47,10 @@ beforeAll(() => {
 });
 beforeEach(() => {
 	localStorage.clear();
+	setPathname("/");
+	setTaamimContext(null);
 	document.documentElement.removeAttribute("style");
+	delete document.documentElement.dataset.taamim;
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -153,9 +168,56 @@ test("one settings button opens display controls and preserves existing preferen
 		lineStep: 2,
 		wordStep: 4,
 		fontId: 0,
+		taamim: "meshulav",
 		v: READER_SETTINGS_VERSION,
 	});
 });
+
+test.each([
+	"/929/70",
+	"/929/158",
+	"/מסורה/150",
+	"/masora/534",
+	"/פרשה/יתרו",
+	"/parasha/ואתחנן",
+])("taamim preference appears inside the applicable reading context %s", async (pathname) => {
+	setPathname(pathname);
+	await openPanel();
+	expect(screen.getByTestId("taamim-setting")).toBeInTheDocument();
+});
+
+test.each([
+	"/",
+	"/929/71",
+	"/929/157",
+	"/מסורה/148",
+	"/masora/544",
+	"/פרשה/שמות",
+	"/parasha/נצבים",
+])("taamim preference stays hidden outside the passage context %s", async (pathname) => {
+	setPathname(pathname);
+	await openPanel();
+	expect(screen.queryByTestId("taamim-setting")).toBeNull();
+});
+
+test("taamim preference persists and the active sefer spread overrides the flat pathname", async () => {
+	setPathname("/929/70");
+	setTaamimContext({ applicable: false, source: "sefer" });
+	await openPanel();
+	expect(screen.queryByTestId("taamim-setting")).toBeNull();
+
+	act(() => setTaamimContext({ applicable: true, source: "sefer" }));
+	const select = await screen.findByRole("combobox", {
+		name: "טעמי עשרת הדברות",
+	});
+	fireEvent.change(select, { target: { value: "tachton" } });
+	expect(
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null")
+			.taamim,
+	).toBe("tachton");
+	expect(document.documentElement.dataset.taamim).toBe("tachton");
+});
+
 test("using the open panel does not close popovers underneath it", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));

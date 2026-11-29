@@ -43,6 +43,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnitId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Heading))]
     [NotifyPropertyChangedFor(nameof(Title))]
     [NotifyPropertyChangedFor(nameof(Source))]
@@ -368,6 +369,9 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     public bool HasDedications => DedicationLines.Count > 0;
 
     public int UnitId => Unit?.UnitId ?? 0;
+
+    /// <summary>Whether the displayed unit overlaps either עשרת הדברות passage.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.RangesOverlapPassage(Unit?.AllRanges() ?? []);
 
     /// <summary>The parasha name, e.g. "בראשית".</summary>
     public string Heading => Unit?.Heading ?? string.Empty;

@@ -44,6 +44,8 @@ export function PerekText({
 									{children}
 								</TanahpediaLink>
 							),
+							undefined,
+							perekObj.perekId,
 						)}{" "}
 					</span>
 				);

@@ -231,3 +231,54 @@ it("preserves linked segment ranges and word coordinates across preference chang
 	expect(container.textContent).toBe("בָּא־יְהוָה שָׁם");
 	expect(subscribe).toHaveBeenCalledTimes(1);
 });
+
+it("pre-renders עשרת הדברות variants with mode-dependent maqaf spaces", () => {
+	const { container } = render(
+		<p>
+			{renderSegmentRange(
+				[qri("לֹֽ֣א"), qri("יִהְיֶֽה־"), qri("לְךָ֛֩")],
+				0,
+				2,
+				2,
+				() => null,
+				() => null,
+				"qri",
+				undefined,
+				70,
+			).content}
+		</p>,
+	);
+	expect(container.querySelector('[data-taamim-variant="meshulav"]')).toHaveTextContent("לֹֽ֣א");
+	expect(container.querySelector('[data-taamim-variant="tachton"]')).toHaveTextContent("לֹֽא־");
+	expect(container.querySelector('[data-taamim-variant="elyon"]')).toHaveTextContent("לֹ֣א");
+	// The first space exists only in the upper/combined forms; the second is
+	// absent in those forms but exists in טעם תחתון.
+	expect(container.textContent).toContain("לְךָ֛֩");
+	expect(container.querySelectorAll('[data-taamim-variant]')).toHaveLength(12);
+});
+
+it("keeps עשרת הדברות coordinates aligned across parasha-marker segments", () => {
+	const { container } = render(
+		<p>
+			{renderSegmentRange(
+				[
+					qri("לֹ֥֖א"),
+					qri("תִּֿרְצָֽ֖ח׃"),
+					{ type: "stuma" },
+					qri("לֹ֣֖א"),
+					qri("תִּֿנְאָֽ֑ף׃"),
+				],
+				0,
+				4,
+				12,
+				() => null,
+				() => null,
+				"qri",
+				undefined,
+				70,
+			).content}
+		</p>,
+	);
+	const words = [...container.querySelectorAll('[data-taamim-variant="elyon"]')].map((el) => el.textContent);
+	expect(words).toEqual(["לֹ֖א", "תִּרְצָֽח׃", "לֹ֖א", "תִּנְאָֽף׃"]);
+});

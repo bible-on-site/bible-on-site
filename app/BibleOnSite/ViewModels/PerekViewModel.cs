@@ -37,6 +37,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PerekId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Additional))]
     [NotifyPropertyChangedFor(nameof(AdditionalHeb))]
     [NotifyPropertyChangedFor(nameof(Header))]
@@ -441,6 +442,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public bool HasDedications => DedicationLines.Count > 0;
 
     public int PerekId => Perek?.PerekId ?? 0;
+
+    /// <summary>Whether the displayed perek contains עשרת הדברות variant text.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.IsPassagePerek(PerekId);
 
     public int? Additional => Perek?.Additional;
 

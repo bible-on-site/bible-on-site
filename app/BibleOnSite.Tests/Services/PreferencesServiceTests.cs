@@ -647,5 +647,19 @@ public class PreferencesServiceTests : IDisposable
         _storage.Get("qriynotEnabled", false).Should().BeFalse("a no-op write never touches storage");
     }
 
+    [Fact]
+    public void TaamimMode_DefaultsToMeshulav_Persists_AndPublishesAmbientMode()
+    {
+        _service.Load();
+        _service.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
+
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Tachton;
+        BibleOnSite.Helpers.TaamimVariants.Mode.Should().Be(BibleOnSite.Helpers.TaamimMode.Tachton);
+
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Tachton);
+    }
+
     #endregion
 }
