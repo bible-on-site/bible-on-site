@@ -173,7 +173,8 @@ def included_snapshot_tables(workflow):
     ]
     expected_schema = [
         "mysqldump", "-h", "$DB_HOST", "-P", "$DB_PORT", "-u", "$DB_USER",
-        "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY", "--no-data",
+        "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY", "--single-transaction",
+        "--no-data",
         "--skip-add-drop-table", "--no-tablespaces", "--loose-skip-masking-policies", "--column-statistics=0",
         "--set-gtid-purged=OFF", "--default-character-set=utf8mb4",
         "$DB_NAME", "tanahpedia_entry_revision",

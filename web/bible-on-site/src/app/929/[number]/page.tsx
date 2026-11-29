@@ -176,7 +176,10 @@ export default async function Perek({
 		[],
 		() => getCachedPerekProgressUnits(perekId),
 	);
-	const entityRefs = (await fetchAllEntityRefs([perekId]))[perekId] ?? [];
+	// Fetch through the same canonical sefer batches the reader uses. Only the
+	// current perek is serialized below; the broader result stays server-side and
+	// lets all perakim in a sefer share the existing warm batch cache entries.
+	const entityRefs = (await fetchAllEntityRefs(perekIds))[perekId] ?? [];
 	const imagesByPerek = await getPerekImagesByChapter();
 	// The flipbook reads chapter text from its lazily loaded sefer payload;
 	// do not serialize another copy into every route's client props.

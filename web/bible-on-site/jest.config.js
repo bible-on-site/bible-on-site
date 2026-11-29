@@ -29,6 +29,17 @@ const swcCoverageConfig = [
 	},
 ];
 
+function jestMaxWorkers() {
+	if (shouldMeasureCov && isCI) {
+		return 2;
+	}
+	// Local Windows runs otherwise oversubscribe strict timer-sensitive tests.
+	if (!isCI) {
+		return "50%";
+	}
+	return undefined;
+}
+
 // TODO: transform into TS
 /** @type {import('jest').Config} */
 const config = {
@@ -42,12 +53,7 @@ const config = {
 	// worker parallelism without write races. CI overlaps this track with the
 	// browser suite on a 4-vCPU runner; two workers leave scheduling headroom for
 	// the dev-server compile and browser critical path while remaining parallel.
-	...(shouldMeasureCov && isCI
-		? { maxWorkers: 2 }
-		: !isCI
-			? // Local Windows runs otherwise oversubscribe strict timer-sensitive tests.
-				{ maxWorkers: "50%" }
-			: {}),
+	maxWorkers: jestMaxWorkers(),
 	setupFiles: ["./jest.setup.js"],
 	// Use setupFilesAfterEnv for jest-dom matchers and to collect coverage after tests complete
 	setupFilesAfterEnv: [

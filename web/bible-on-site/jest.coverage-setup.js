@@ -25,8 +25,13 @@ function coverageFile() {
 	);
 }
 
+function coverageDirectoryExists() {
+	// nosemgrep -- fixed package-owned .coverage/unit directory
+	return fs.existsSync(COVERAGE_DIR);
+}
+
 // Create the coverage directory if it doesn't exist
-if (!fs.existsSync(COVERAGE_DIR)) {
+if (!coverageDirectoryExists()) {
 	fs.mkdirSync(COVERAGE_DIR, { recursive: true });
 }
 
@@ -52,8 +57,7 @@ afterAll(() => {
 		console.log(
 			`[jest.coverage-setup] Writing coverage for ${Object.keys(coverage).length} files`,
 		);
-		// codacy:disable-next-line:javascript:S6314 -- coverage shard path is safely constructed from cwd
-		fs.writeFileSync(coverageFile(), JSON.stringify(coverage));
+		fs.writeFileSync(coverageFile(), JSON.stringify(coverage)); // nosemgrep -- shard names are constrained to the package-owned coverage directory
 	} else {
 		console.log("[jest.coverage-setup] No coverage data found");
 	}

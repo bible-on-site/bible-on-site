@@ -4,12 +4,16 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 
 it("checks a real PDF without any filesystem write permission", () => {
 	const dir = join(tmpdir(), `calendar-pdf-check-${randomUUID()}`);
-	const tsxCacheDir = join(tmpdir(), "tsx-hageg");
+	// tsx namespaces its cache by effective uid where available and by username
+	// otherwise. Grant exactly that cache directory; the artifact directory stays
+	// outside it, so a real PDF write remains permission-denied.
+	const tsxOwner = process.geteuid ? process.geteuid() : userInfo().username;
+	const tsxCacheDir = join(tmpdir(), `tsx-${tsxOwner}`);
 	const result = spawnSync(
 		process.execPath,
 		[

@@ -17,9 +17,13 @@ const { webpack } = require("next/dist/compiled/webpack/webpack") as {
 		};
 	}) & {
 		DefinePlugin: new (defs: Record<string, string>) => unknown;
+		NormalModuleReplacementPlugin: new (
+			resourceRegExp: RegExp,
+			newResource: string,
+		) => unknown;
 	};
 };
-const { DefinePlugin } = webpack;
+const { DefinePlugin, NormalModuleReplacementPlugin } = webpack;
 
 interface WebpackStatsLike {
 	hasErrors: () => boolean;
@@ -36,6 +40,18 @@ const srcDir = path.resolve(__dirname, "../../src");
 const localModules = path.resolve(__dirname, "../../node_modules");
 const tsLoader = path.resolve(__dirname, "../util/webpack-swc-ts-loader.cjs");
 const bundleOutputDirs: string[] = [];
+const corpusFixtureDir = fs.mkdtempSync(
+	path.join(os.tmpdir(), "instr-corpus-fixture-"),
+);
+bundleOutputDirs.push(corpusFixtureDir);
+const corpusFixture = path.join(
+	corpusFixtureDir,
+	"sefaria-dump-5784-sivan-4.tanah_view.json",
+);
+// The corpus bytes are irrelevant to this module-graph contract; using a small
+// file with the canonical name keeps the test focused on resolution and the
+// raw-source rule instead of repeatedly parsing tens of megabytes.
+fs.writeFileSync(corpusFixture, '{"fixture":true}\n');
 
 function makeBundleOutputDir(): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instr-bundle-"));
@@ -73,18 +89,6 @@ function compileBundle(
 			filename: "instrumentation.js",
 		},
 		devtool: false,
-		cache: {
-			type: "filesystem",
-			name: `instrumentation-${runtime}-${nodeEnv}-${entry.replace(/[^a-zA-Z0-9]/g, "-")}`,
-			cacheDirectory: path.resolve(
-				__dirname,
-				"../../.cache/instrumentation-bundling",
-			),
-			buildDependencies: {
-				config: [__filename],
-				loader: [tsLoader],
-			},
-		},
 		resolve: {
 			extensions: [".ts", ".tsx", ".js", ".json"],
 			alias: { "@": srcDir },
@@ -106,6 +110,10 @@ function compileBundle(
 				"process.env.NEXT_RUNTIME": JSON.stringify(runtime),
 				"process.env.NODE_ENV": JSON.stringify(nodeEnv),
 			}),
+			new NormalModuleReplacementPlugin(
+				/sefaria-dump-5784-sivan-4\.tanah_view\.json$/,
+				corpusFixture,
+			),
 		],
 	});
 	// The sealed graph is the assertion target, so do not write its unused chunks.
@@ -122,10 +130,7 @@ function compileBundle(
 }
 
 function moduleNames(stats: WebpackStatsLike): string[] {
-	return (
-		stats.toJson({ all: false, modules: true, cachedModules: true }).modules ??
-		[]
-	)
+	return (stats.toJson({ all: false, modules: true }).modules ?? [])
 		.map((m) => m.name ?? "")
 		.filter(Boolean);
 }
@@ -165,15 +170,18 @@ describe("instrumentation bundling", () => {
 	});
 
 	it("retains the raw-source corpus dependency for development HMR", async () => {
+		expect(
+			fs.existsSync(
+				path.join(srcDir, "data/db/sefaria-dump-5784-sivan-4.tanah_view.json"),
+			),
+		).toBe(true);
 		const stats = await compileBundle(
 			"nodejs",
 			"development",
 			"./data/db/sefarim.ts",
 		);
 		expect(stats.hasErrors()).toBe(false);
-		const modules =
-			stats.toJson({ all: false, modules: true, cachedModules: true })
-				.modules ?? [];
+		const modules = stats.toJson({ all: false, modules: true }).modules ?? [];
 		expect(
 			modules
 				.filter((m) =>

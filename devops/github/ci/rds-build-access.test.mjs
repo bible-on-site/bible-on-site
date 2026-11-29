@@ -627,6 +627,7 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		"ci",
 		`--ssl-ca=${bundle}`,
 		"--ssl-mode=VERIFY_IDENTITY",
+		"--single-transaction",
 		"--no-data",
 		"--skip-add-drop-table",
 		"--no-tablespaces",

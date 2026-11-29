@@ -23,10 +23,9 @@ const globalTeardown = async (config) => {
 	// The configured server URL carries the suite's per-worktree port (#2881).
 	const webServerUrl = config.projects?.[0]?.use?.baseURL;
 	if (!webServerUrl) {
-		console.warn(
-			"[coverage] No baseURL configured; server coverage will not be collected.",
+		throw new Error(
+			"[coverage] No baseURL configured; server coverage cannot be collected.",
 		);
-		return;
 	}
 	try {
 		// Loopback drain of the dev server's coverage counters — the hardcoded
@@ -34,25 +33,18 @@ const globalTeardown = async (config) => {
 		// nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
 		const res = await fetch(`${webServerUrl}/api/dev/coverage`);
 		if (!res.ok) {
-			console.warn(
-				`[coverage] Server coverage drain returned ${res.status}. ` +
-					"Server coverage will not be collected.",
-			);
-			return;
+			throw new Error(`server coverage drain returned ${res.status}`);
 		}
 		coverageData = await res.json();
-	} catch {
-		// The server is already down or was never started by Playwright
-		// (reuseExistingServer may attach to a production server without the
-		// dev-only /api/dev/coverage route).
-		console.warn(
-			`[coverage] Could not reach ${webServerUrl}/api/dev/coverage. ` +
-				"Server coverage will not be collected.",
+	} catch (error) {
+		throw new Error(
+			`[coverage] Could not drain ${webServerUrl}/api/dev/coverage; ` +
+				"server impact evidence would be incomplete.",
+			{ cause: error },
 		);
-		return;
 	}
 	if (!coverageData || typeof coverageData !== "object") {
-		return;
+		throw new Error("[coverage] Server coverage drain returned invalid data.");
 	}
 	sanitizeCoverage(coverageData);
 	dumpSharedImpactCoverage("server", coverageData);
