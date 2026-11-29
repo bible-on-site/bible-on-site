@@ -295,7 +295,11 @@ for (const [name, options, message] of [
 test("a different simulator container cannot provide a proof even with identical bytes", async t => {
   const wrongUdut = "A1B2C3D4-0000-4000-A000-123456789ABC";
   const probe = await fixture(t);
-  const wrongDevice = probe.container.replace(udid, wrongUdut);
+  // Keep the foreign bundle under the SAME Devices root: only the simulator
+  // id differs, so the test cannot pass by rejecting merely an alien root.
+  const wrongDevice = join(probe.root, "Devices", wrongUdut,
+    "data/Containers/Bundle/Application", "A1B2C3D4-0000-4000-A000-123456789ABC",
+    "BibleOnSite.app");
   await mkdir(dirname(wrongDevice), { recursive: true });
   await cp(probe.appPath, wrongDevice, { recursive: true });
   const { config } = await fixture(t, { container: wrongDevice });

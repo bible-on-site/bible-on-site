@@ -44,7 +44,7 @@ internal static class IosAppInstallation
                 at = DateTimeOffset.UtcNow, elapsedMs = started.ElapsedMilliseconds,
                 remainingMs = (budget - started.Elapsed).TotalMilliseconds
             });
-            File.AppendAllText(Path.Combine(configuration.ArtifactDirectory, "ios-preparation-process.jsonl"), json + "\n");
+            File.AppendAllText(Path.Join(configuration.ArtifactDirectory, "ios-preparation-process.jsonl"), json + "\n");
             Console.Out.WriteLine("iOS preparation process: " + json);
         }, Console.Error.WriteLine, "iOS preparation milestone");
         var portValue = environment("MOBILE_IOS_PREPARATION_PORT");
@@ -105,7 +105,7 @@ internal static class IosAppInstallation
             throw new TimeoutException("iOS installation exhausted its original startup deadline.");
         }
         var proof = ParseReceipt(json, configuration, nonce);
-        File.AppendAllText(Path.Combine(configuration.ArtifactDirectory, "ios-installations.jsonl"), json.TrimEnd() + "\n");
+        File.AppendAllText(Path.Join(configuration.ArtifactDirectory, "ios-installations.jsonl"), json.TrimEnd() + "\n");
         return proof;
     }
 
