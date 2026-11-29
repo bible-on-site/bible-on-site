@@ -1,0 +1,289 @@
+import { createHash } from "node:crypto";
+import type { PoolConnection } from "mysql2/promise";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { validateContributionAgentToolArguments } from "~/lib/tanahpedia/contribution-agent-tool-arguments";
+import type { ArticleMentionChangeInput } from "~/lib/tanahpedia/contribution-article-mentions";
+import type { Contribution } from "~/lib/tanahpedia/contributions";
+import {
+	agentArticleMentionVariants,
+	appendAgentArticleMentionEvidence,
+	assertAgentArticleMentionReferences,
+	readAgentArticleMentionCandidates,
+} from "~/server/tanahpedia/contribution-agent-article-mentions.server";
+import type { ModelCatalogue } from "~/server/tanahpedia/contribution-llm.server";
+
+const mocks = vi.hoisted(() => ({ query: vi.fn(), one: vi.fn() }));
+vi.mock("~/server/db", () => ({ txQuery: mocks.query, txQueryOne: mocks.one }));
+
+const conn = {} as PoolConnection;
+const entryId = "00000000-0000-0000-0000-000000000001";
+const alternateId = "00000000-0000-0000-0000-000000000002";
+const contentHash = "a".repeat(64);
+const link = {
+	entryId,
+	spanStart: 9,
+	spanEnd: 14,
+	quote: "מצרים",
+	prefix: "ארץ ",
+	suffix: " מוזכרת.",
+};
+const source = {
+	articleId: "27",
+	contentHash,
+	title: "יציאת מצרים",
+	perekId: 52,
+	authorId: 3,
+	html: "<p>ארץ מצרים מוזכרת. מצרים יצאו בעקבותיהם. <a href='/pedia/מצרים'>מצרים</a></p>",
+	existing: [],
+};
+const change: ArticleMentionChangeInput = {
+	kind: "article_mentions",
+	targetId: "27",
+	after: { contentHash, links: [link] },
+};
+const catalogue: ModelCatalogue = {
+	people: [],
+	places: [],
+	entities: [],
+	targets: [{ kind: "article_mentions", id: "27", current: { contentHash } }],
+	references: { entry: [{ id: entryId, name: "מצרים" }] },
+	articleMentionGroundings: [{ articleId: "27", contentHash, links: [link] }],
+};
+
+beforeEach(() => {
+	mocks.query.mockReset();
+	mocks.one.mockReset();
+});
+
+describe("agent article mention candidates", () => {
+	it("returns exact occurrences and disambiguation data with deterministic pagination", async () => {
+		mocks.query.mockResolvedValue([
+			{
+				entryId,
+				title: "מצרים",
+				uniqueName: "מצרים",
+				matchedName: "מצרים",
+				disambiguation: null,
+				entityTypes: "PLACE",
+			},
+			{
+				entryId: alternateId,
+				title: "מצרים (עם)",
+				uniqueName: "מצרים-עם",
+				matchedName: "מצרים",
+				disambiguation: "העם",
+				entityTypes: "NATION",
+			},
+		]);
+		const first = await readAgentArticleMentionCandidates(
+			conn,
+			source,
+			"מצרים",
+			0,
+			1,
+		);
+		expect(first).toMatchObject({
+			articleId: "27",
+			contentHash,
+			nextCursor: 1,
+			total: 2,
+			entries: [
+				{ entryId, entityTypes: ["PLACE"] },
+				{
+					entryId: alternateId,
+					entityTypes: ["NATION"],
+					matches: [{ disambiguation: "העם" }],
+				},
+			],
+		});
+		expect(first.occurrences).toEqual([
+			expect.objectContaining({
+				spanStart: source.html.indexOf("מצרים"),
+				quote: "מצרים",
+				prefix: expect.stringContaining("ארץ"),
+			}),
+		]);
+		const second = await readAgentArticleMentionCandidates(
+			conn,
+			source,
+			"מצרים",
+			1,
+			1,
+		);
+		expect(second.nextCursor).toBeNull();
+		expect(second.occurrences).toEqual([
+			expect.objectContaining({
+				spanStart: source.html.indexOf("מצרים", first.occurrences[0].spanEnd),
+				suffix: expect.stringContaining("יצאו"),
+			}),
+		]);
+	});
+
+	it("filters published spans and uses normalized lookup forms without changing the exact anchor", async () => {
+		const quote = "ובמִצְרַיִם";
+		const html = `<p>היה שם ${quote} לפני יציאתם.</p>`;
+		const spanStart = html.indexOf(quote);
+		const spanEnd = spanStart + quote.length;
+		mocks.query.mockResolvedValue([]);
+		const matches = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			quote,
+			0,
+			8,
+		);
+		expect(matches.occurrences[0]).toMatchObject({ quote, spanStart, spanEnd });
+		expect(mocks.query).toHaveBeenCalledWith(
+			conn,
+			expect.stringContaining("tanahpedia_entry_synonym_disambiguation"),
+			expect.arrayContaining([quote, "מצרים"]),
+		);
+		mocks.query.mockClear();
+		const published = {
+			...source,
+			html,
+			existing: [{ entryId, spanStart, spanEnd }],
+		};
+		expect(
+			(await readAgentArticleMentionCandidates(conn, published, quote, 0, 8))
+				.total,
+		).toBe(0);
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+
+	it("holds names whose catalogue matches cannot be shown completely", async () => {
+		mocks.query.mockResolvedValue(
+			Array.from({ length: 21 }, (_, index) => ({
+				entryId: String(index),
+				title: "מצרים",
+				uniqueName: "מצרים",
+				matchedName: "מצרים",
+				disambiguation: null,
+				entityTypes: null,
+			})),
+		);
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			source,
+			"מצרים",
+			0,
+			8,
+		);
+		expect(result).toMatchObject({
+			entries: [],
+			tooManyMatches: true,
+			total: 2,
+		});
+	});
+
+	it.each([
+		{ id: entryId, quote: "מצרים" },
+		{ id: "27", quote: "" },
+		{ id: "27", quote: "מצרים", limit: 26 },
+		{ id: "27", quote: "מצרים", entryId },
+	])("rejects invalid read arguments", (args) => {
+		expect(() =>
+			validateContributionAgentToolArguments(
+				"article_mention_candidates",
+				args,
+			),
+		).toThrow();
+	});
+
+	it("accepts the exact name quote and decimal article ID", () => {
+		const args = { id: "27", quote: "מצרים", cursor: 1, limit: 5 };
+		expect(
+			validateContributionAgentToolArguments(
+				"article_mention_candidates",
+				args,
+			),
+		).toEqual(args);
+	});
+});
+
+describe("agent article mention output", () => {
+	it("constrains the schema and validation to the exact article revision and reviewed tuple", () => {
+		expect(agentArticleMentionVariants(catalogue, [])).toEqual([
+			expect.objectContaining({
+				properties: expect.objectContaining({
+					targetId: { type: "string", enum: ["27"] },
+					after: expect.objectContaining({
+						properties: expect.objectContaining({
+							contentHash: { const: contentHash },
+							links: expect.objectContaining({ items: { enum: [link] } }),
+						}),
+					}),
+				}),
+			}),
+		]);
+		expect(() =>
+			assertAgentArticleMentionReferences(change, catalogue, []),
+		).not.toThrow();
+		for (const changed of [
+			{ ...change, targetId: "28" },
+			{ ...change, after: { ...change.after, contentHash: "b".repeat(64) } },
+			{
+				...change,
+				after: { contentHash, links: [{ ...link, entryId: alternateId }] },
+			},
+			{
+				...change,
+				after: { contentHash, links: [{ ...link, prefix: "שונה" }] },
+			},
+		])
+			expect(() =>
+				assertAgentArticleMentionReferences(changed, catalogue, []),
+			).toThrow(/exact occurrence and entry/);
+	});
+
+	it("can retain the previous operation only while its source and entry are current", () => {
+		const preserved = [{ ...change }] as unknown as Contribution["changes"];
+		const current = { ...catalogue, articleMentionGroundings: [] };
+		expect(() =>
+			assertAgentArticleMentionReferences(change, current, preserved),
+		).not.toThrow();
+		expect(
+			agentArticleMentionVariants({ ...current, targets: [] }, preserved),
+		).toEqual([]);
+		expect(
+			agentArticleMentionVariants({ ...current, references: {} }, preserved),
+		).toEqual([]);
+	});
+	it("synthesizes exact cited article evidence without replacing reviewers' manually attached sources", async () => {
+		mocks.one.mockResolvedValue({
+			title: source.title,
+			perekId: source.perekId,
+			authorId: source.authorId,
+			content: source.html,
+		});
+		mocks.query.mockResolvedValue([]);
+		const prepared = {
+			...change,
+			after: {
+				...change.after,
+				contentHash: createHash("sha256").update(source.html).digest("hex"),
+			},
+		};
+		const [evidence] = await appendAgentArticleMentionEvidence(
+			conn,
+			[prepared],
+			[],
+		);
+		expect(evidence).toMatchObject({
+			citation: source.title,
+			quote: "ארץ מצרים מוזכרת.",
+			url: expect.stringMatching(/\/929\/52\/27#article-view$/),
+		});
+		const manual = { ...evidence, note: "הערת עורך", quote: "הערה עצמאית" };
+		expect(
+			await appendAgentArticleMentionEvidence(
+				conn,
+				[prepared],
+				[manual, evidence],
+			),
+		).toEqual([manual, evidence]);
+		await expect(
+			appendAgentArticleMentionEvidence(conn, [change], []),
+		).rejects.toThrow(/changed before/);
+	});
+});

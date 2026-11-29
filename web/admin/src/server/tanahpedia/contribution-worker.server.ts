@@ -24,6 +24,7 @@ import {
 	uuidField,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
+import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
 import { buildContributionAgentBundle } from "./contribution-agent-bundle.server";
 import {
 	type AgentCatalogue,
@@ -568,12 +569,18 @@ export async function completeContributionAgentWork(
 				!preserved.some(({ field }) => field === "evidence")
 			) {
 				const selected = result.draft.evidence ?? item.evidence;
-				const supplemented = await appendAgentArticleEvidence(
+				let supplemented = await appendAgentArticleEvidence(
 					conn,
 					result.draft.changes ?? item.changes,
 					context.catalogue,
 					selected,
 				);
+				if (result.draft.changes)
+					supplemented = await appendAgentArticleMentionEvidence(
+						conn,
+						result.draft.changes,
+						supplemented,
+					);
 				if (supplemented !== selected) result.draft.evidence = supplemented;
 			}
 			const changed = result.draft

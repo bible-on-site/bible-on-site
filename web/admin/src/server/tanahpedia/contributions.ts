@@ -31,6 +31,10 @@ import {
 	readArticleLinkPreview,
 	searchArticleLinkTargets,
 } from "./contribution-article-links.server";
+import {
+	findArticleMentionOccurrences,
+	readArticleMentionSource,
+} from "./contribution-article-mentions.server";
 import { contributionCatalogue } from "./contribution-changes.server";
 import { contributionIdentity } from "./contribution-identity.server";
 import {
@@ -228,6 +232,34 @@ export const getContributionCatalogue = createServerFn({
 	await contributionIdentity();
 	return withContributions(contributionCatalogue);
 });
+export const getContributionArticleMentionOccurrences = createServerFn({
+	method: "GET",
+})
+	.validator((value: unknown) => {
+		const input = record(value, "article reference search");
+		const articleId = contributionArticleId(input.articleId);
+		const quote = input.quote;
+		if (typeof quote !== "string" || quote.length > 255)
+			throw new Error("Enter up to 255 characters from the article");
+		return { articleId, quote };
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const { articleId, title, perekId, contentHash, html } =
+				await readArticleMentionSource(conn, data.articleId);
+			return {
+				articleId,
+				title,
+				perekId,
+				contentHash,
+				occurrences: data.quote.trim()
+					? findArticleMentionOccurrences(html, data.quote).slice(0, 100)
+					: [],
+			};
+		});
+	});
+
 export const getContributionArticleLinkPreview = createServerFn({
 	method: "GET",
 })

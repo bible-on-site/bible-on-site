@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
+import {
+	validateArticleMentionBase,
+	validateArticleMentionChange,
+} from "~/lib/tanahpedia/contribution-article-mentions";
 import { contributionIdentifierKey } from "~/lib/tanahpedia/contribution-identifiers";
 import {
 	type PlaceProfileBase,
@@ -23,6 +27,11 @@ import {
 	prepareArticleLinkChange,
 	readArticleLinkState,
 } from "./contribution-article-links.server";
+import {
+	applyArticleMentionChange,
+	prepareArticleMentionChange,
+	readArticleMentionState,
+} from "./contribution-article-mentions.server";
 import { resolveEntryCreations } from "./contribution-entry-resolution.server";
 import {
 	applyPlaceProfile,
@@ -109,6 +118,14 @@ export async function readChangeState(
 ): Promise<State | null> {
 	if (kind === "article_links")
 		return (await readArticleLinkState(conn, targetId)) as unknown as State;
+	if (kind === "article_mentions") {
+		const input = validateArticleMentionChange({ targetId, after: context });
+		return (await readArticleMentionState(
+			conn,
+			targetId,
+			input.after,
+		)) as unknown as State;
+	}
 	if (kind === "place_profile") {
 		const input = validatePlaceProfile({ targetId, after: context });
 		return (await readPlaceProfileBase(
@@ -308,6 +325,29 @@ export async function prepareChanges(
 			changes.push(await prepareArticleLinkChange(conn, input, options));
 			continue;
 		}
+		if (input.kind === "article_mentions") {
+			const previous = options.previous?.find(
+				(change) =>
+					change.kind === input.kind && change.targetId === input.targetId,
+			);
+			const reviewed = await prepareArticleMentionChange(conn, input, {
+				refresh: options.refresh,
+				...(previous
+					? {
+							previous: validateArticleMentionChange({
+								targetId: previous.targetId,
+								after: previous.after,
+							}).after,
+						}
+					: {}),
+			});
+			changes.push({
+				...reviewed,
+				before: reviewed.before as unknown as State,
+				after: reviewed.after as unknown as State,
+			});
+			continue;
+		}
 		const targetId = input.targetId ?? randomUUID();
 		const before = await readChangeState(
 			conn,
@@ -387,6 +427,18 @@ export async function applyChange(
 	change: ReviewedChange,
 	source: string,
 ): Promise<void> {
+	if (change.kind === "article_mentions") {
+		const input = validateArticleMentionChange({
+			targetId: change.targetId,
+			after: change.after,
+		});
+		await applyArticleMentionChange(conn, {
+			...input,
+			before: validateArticleMentionBase(change.before),
+			labels: change.labels,
+		});
+		return;
+	}
 	if (change.kind === "article_links")
 		throw new Error(
 			"Article-link operations require the guarded API merge executor",

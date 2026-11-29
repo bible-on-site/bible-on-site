@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { StrictMode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 
 const server = vi.hoisted(() => ({
 	navigate: vi.fn(),
@@ -133,11 +134,14 @@ function renderPage() {
 	const { component: Page } = Route as unknown as {
 		component: () => React.ReactElement;
 	};
-	return render(
-		<QueryClientProvider client={client}>
-			<Page />
-		</QueryClientProvider>,
-	);
+	return {
+		...render(
+			<QueryClientProvider client={client}>
+				<Page />
+			</QueryClientProvider>,
+		),
+		client,
+	};
 }
 
 describe("ArticleEditPage", () => {
@@ -356,6 +360,45 @@ describe("ArticleEditPage", () => {
 			{ timeout: 4000 },
 		);
 		expect(server.flushCalls).toBe(1);
+	});
+
+	it("keeps a draft visible and offers the newest version after a body conflict", async () => {
+		const fingerprint = "ab".repeat(32);
+		server.getArticle.mockResolvedValue({
+			...article,
+			contentFingerprint: fingerprint,
+		});
+		server.updateArticle.mockRejectedValue(new Error(ARTICLE_CONTENT_CONFLICT));
+		const { client } = renderPage();
+		await waitFor(() =>
+			expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", article.content),
+		);
+		act(() => {
+			client.setQueryData(["article", article.id], {
+				...article,
+				content: '<p><a href="/pedia/example">תוכן</a></p>',
+				contentFingerprint: "cd".repeat(32),
+			});
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", article.content);
+		act(() => server.editorOnChange?.("<p>טיוטה שלא נשמרה</p>"));
+		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
+
+		await waitFor(() =>
+			expect(server.links).toContainEqual(
+				expect.objectContaining({ to: "/articles/$id", target: "_blank" }),
+			),
+		);
+		expect(server.updateArticle).toHaveBeenCalledWith({
+			data: expect.objectContaining({
+				content: "<p>טיוטה שלא נשמרה</p>",
+				expectedContentFingerprint: fingerprint,
+			}),
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+			"data-value",
+			"<p>טיוטה שלא נשמרה</p>",
+		);
 	});
 
 	it("saves a non-content edit on unmount", async () => {

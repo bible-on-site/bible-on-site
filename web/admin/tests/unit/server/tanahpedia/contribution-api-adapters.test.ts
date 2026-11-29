@@ -159,6 +159,7 @@ it("fills the v6 place-text alternative into legacy birthplace states", async ()
 		{ from: 5, to: 6, id: "person-place-text-alternatives" },
 		{ from: 6, to: 7, id: "place-word-occurrence-profiles" },
 		{ from: 7, to: 8, id: "article-coverage-verification-only" },
+		{ from: 8, to: 9, id: "article-tanahpedia-references" },
 	]);
 	expect(result.payload).toEqual([
 		{

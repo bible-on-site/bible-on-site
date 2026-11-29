@@ -4,6 +4,7 @@ import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import { validateArticleMentionChange } from "~/lib/tanahpedia/contribution-article-mentions";
 import {
 	contributionIdentifierKey,
 	isContributionRecordId,
@@ -18,6 +19,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { query } from "../db";
 import { refreshArticleLinkEvidence } from "./contribution-article-evidence.server";
+import { readArticleMentionComparison } from "./contribution-article-mentions.server";
 import { prepareChanges } from "./contribution-changes.server";
 import {
 	readContribution,
@@ -39,7 +41,8 @@ function identifiers(value: unknown, result = new Set<string>()): Set<string> {
 	else if (value && typeof value === "object") {
 		const candidate = value as Record<string, unknown>;
 		if (
-			candidate.kind === "article_links" &&
+			(candidate.kind === "article_links" ||
+				candidate.kind === "article_mentions") &&
 			typeof candidate.targetId === "string"
 		)
 			result.add(`article:${candidate.targetId}`);
@@ -69,7 +72,7 @@ function affected(
 }
 function changedSequence(
 	item: Contribution,
-	trigger: Pick<Contribution, "number">,
+	trigger: Pick<Contribution, "number"> | null,
 	error?: string,
 ): void {
 	const snapshot = contributionSnapshot(item);
@@ -84,15 +87,19 @@ function changedSequence(
 		revision: item.revision,
 		at: new Date().toISOString(),
 		snapshot,
-		body: error
-			? `לא ניתן לרענן את ההשוואה אחרי PR #${trigger.number}: ${error}`
-			: `בסיס ההשוואה רוענן אחרי PR #${trigger.number}. הערכים המוצעים נשמרו; נדרשת סקירה מחודשת של doradsoft.`,
+		body: trigger
+			? error
+				? `לא ניתן לרענן את ההשוואה אחרי PR #${trigger.number}: ${error}`
+				: `בסיס ההשוואה רוענן אחרי PR #${trigger.number}. הערכים המוצעים נשמרו; נדרשת סקירה מחודשת של doradsoft.`
+			: error
+				? `יש לבחור מחדש את המופע במאמר. ${error}`
+				: "המופעים במאמר אותרו מחדש. נדרשת סקירה מחודשת של doradsoft.",
 	});
 }
 async function refreshContributionBase(
 	conn: PoolConnection,
 	item: Contribution,
-	trigger: Pick<Contribution, "number">,
+	trigger: Pick<Contribution, "number"> | null,
 ): Promise<"refreshed" | "blocked" | "unchanged"> {
 	const deferred = Boolean(item.deferredContentMerge);
 	delete item.deferredContentMerge;
@@ -147,6 +154,36 @@ async function refreshContributionBase(
 	item.apiVersion = CONTRIBUTION_API_VERSION;
 	await saveContribution(conn, item);
 	return "refreshed";
+}
+
+/** An article can be edited outside the proposal system. Look up its hash
+ * and reviewed slots before opening or merging an article reference PR. */
+export async function refreshCurrentArticleMentionBase(
+	conn: PoolConnection,
+	item: Contribution,
+) {
+	const [change] = item.changes;
+	if (change?.kind !== "article_mentions") return;
+	try {
+		const input = validateArticleMentionChange({
+			targetId: change.targetId,
+			after: change.after,
+		});
+		const { before, labels } = await readArticleMentionComparison(
+			conn,
+			input.targetId,
+			input.after,
+		);
+		if (
+			!item.domainConflict &&
+			sameState(before, change.before) &&
+			sameState(labels, change.labels)
+		)
+			return;
+	} catch (error) {
+		if (error && typeof error === "object" && "code" in error) throw error;
+	}
+	await refreshContributionBase(conn, item, null);
 }
 
 /** API conversion itself retains approval. Reconcile a separately recorded

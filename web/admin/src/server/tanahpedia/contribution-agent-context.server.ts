@@ -34,7 +34,12 @@ import {
 	validateIssueScope,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery, txQueryOne } from "../db";
+import {
+	type AgentArticleMentionGrounding,
+	readAgentArticleMentionCandidates,
+} from "./contribution-agent-article-mentions.server";
 import { readArticleLinkContext } from "./contribution-article-links.server";
+import { readArticleMentionSource } from "./contribution-article-mentions.server";
 import {
 	readChangeState,
 	readMetadataNames,
@@ -57,6 +62,7 @@ import { readContribution } from "./contribution-store.server";
 
 export interface AgentCatalogue {
 	articleGroundings?: ArticleLiteralGrounding[];
+	articleMentionGroundings?: AgentArticleMentionGrounding[];
 	scriptureOccurrencePages?: ScriptureOccurrencePage[];
 	people: { id: string; name: string }[];
 	places: { id: string; name: string }[];
@@ -132,6 +138,7 @@ const REFERENCE_ID_COLUMNS: Record<string, string> = {
 };
 const SPECIAL_SEARCHES: Record<string, string> = {
 	article_links: REFERENCES.article,
+	article_mentions: REFERENCES.article,
 	metadata: REFERENCE_SELECTS.entity,
 	entry: REFERENCE_SELECTS.entry,
 	place: REFERENCES.place_identification,
@@ -178,8 +185,13 @@ export function mergeAgentCatalogues(
 		catalogues.flatMap((catalogue) => catalogue.articleGroundings ?? []),
 		canonicalJson,
 	);
+	const articleMentionGroundings = latest(
+		catalogues.flatMap((catalogue) => catalogue.articleMentionGroundings ?? []),
+		canonicalJson,
+	);
 	return {
 		...(articleGroundings.length ? { articleGroundings } : {}),
+		...(articleMentionGroundings.length ? { articleMentionGroundings } : {}),
 		...(scriptureOccurrencePages.length ? { scriptureOccurrencePages } : {}),
 		people: latest(
 			catalogues.flatMap((catalogue) => catalogue.people),
@@ -253,7 +265,7 @@ function targetIdentifier(
 	kind: ReviewedChange["kind"],
 	value: unknown,
 ): string {
-	return kind === "article_links"
+	return kind === "article_links" || kind === "article_mentions"
 		? contributionArticleId(typeof value === "number" ? String(value) : value)
 		: contributionRecordId(value, "id");
 }
@@ -326,6 +338,7 @@ function argumentsFor(name: string, raw: unknown): Record<string, unknown> {
 		record: ["kind", "id"],
 		related: ["cursor", "limit", "id", "section"],
 		article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
+		article_mention_candidates: ["id", "quote", "cursor", "limit"],
 		scripture_occurrences: ["spellings", "book", "cursor", "limit"],
 		scripture_chapter: ["perekId", "cursor", "limit"],
 		place_profile_words: ["id", "cursor", "limit"],
@@ -348,6 +361,10 @@ class ContextReader {
 	private readonly articles = new Map<
 		string,
 		Awaited<ReturnType<typeof readArticleLinkContext>> | null
+	>();
+	private readonly articleMentionSources = new Map<
+		string,
+		Awaited<ReturnType<typeof readArticleMentionSource>> | null
 	>();
 	constructor(
 		private readonly conn: PoolConnection,
@@ -516,6 +533,20 @@ class ContextReader {
 		});
 	}
 
+	async articleMentionSource(id: string) {
+		if (this.articleMentionSources.has(id))
+			return this.articleMentionSources.get(id) ?? null;
+		const source = (await this.reference("article", Number(id)))
+			? await readArticleMentionSource(
+					this.conn,
+					id,
+					this.lockReferences ? "share" : false,
+				)
+			: null;
+		this.articleMentionSources.set(id, source);
+		return source;
+	}
+
 	async target(
 		kind: ReviewedChange["kind"],
 		id: string,
@@ -534,7 +565,17 @@ class ContextReader {
 			kind === "article_links"
 				? (((await this.article(id))?.state as unknown as ChangeState | null) ??
 					null)
-				: await readChangeState(this.conn, kind, id, context);
+				: kind === "article_mentions"
+					? await this.articleMentionSource(id).then((source) =>
+							source
+								? {
+										contentHash: source.contentHash,
+										perekId: source.perekId,
+										existing: source.existing,
+									}
+								: null,
+						)
+					: await readChangeState(this.conn, kind, id, context);
 		this.records.push({ kind: `target:${kind}`, id, current });
 		if (current) {
 			this.catalogue.targets.push({ kind, id, current });
@@ -554,6 +595,18 @@ class ContextReader {
 		kind: ReviewedChange["kind"],
 		state: ChangeState,
 	): Promise<void> {
+		if (kind === "article_mentions") {
+			if (Array.isArray(state.links))
+				for (const link of state.links)
+					if (
+						link &&
+						typeof link === "object" &&
+						"entryId" in link &&
+						typeof link.entryId === "string"
+					)
+						await this.reference("entry", link.entryId);
+			return;
+		}
 		if (kind === "article_links") {
 			if (Array.isArray(state.commands)) {
 				for (const command of (state as unknown as ArticleLinkChange)
@@ -933,6 +986,54 @@ export async function readContributionAgentTool(
 				cursor,
 				limit,
 			),
+			catalogue: reader.catalogue,
+		};
+	}
+	if (name === "article_mention_candidates") {
+		const id = contributionArticleId(args.id);
+		const { quote, cursor = 0, limit = 8 } = args;
+		if (
+			typeof quote !== "string" ||
+			!quote.trim() ||
+			quote.length > 255 ||
+			typeof cursor !== "number" ||
+			!Number.isSafeInteger(cursor) ||
+			cursor < 0 ||
+			typeof limit !== "number" ||
+			!Number.isInteger(limit) ||
+			limit < 1 ||
+			limit > 25
+		)
+			throw new ContributionAgentToolInputError("invalid_arguments");
+		const source = await reader.articleMentionSource(id);
+		if (!source)
+			return { data: { id, record: null }, catalogue: reader.catalogue };
+		await reader.target("article_mentions", id);
+		const candidates = await readAgentArticleMentionCandidates(
+			conn,
+			source,
+			quote,
+			cursor,
+			limit,
+		);
+		const entryIds: string[] = [];
+		for (const entry of candidates.entries)
+			if (await reader.reference("entry", entry.entryId))
+				entryIds.push(entry.entryId);
+		const entries = candidates.entries.filter((entry) =>
+			entryIds.includes(entry.entryId),
+		);
+		reader.catalogue.articleMentionGroundings = [
+			{
+				articleId: id,
+				contentHash: candidates.contentHash,
+				links: candidates.occurrences.flatMap((anchor) =>
+					entries.map(({ entryId }) => ({ entryId, ...anchor })),
+				),
+			},
+		];
+		return {
+			data: { ...candidates, entries },
 			catalogue: reader.catalogue,
 		};
 	}

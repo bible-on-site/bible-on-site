@@ -26,6 +26,8 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
+import { articleContentFingerprint } from "~/server/article-content-write.server";
 import {
 	_resetArticleSearchQueueCache,
 	createArticle,
@@ -251,6 +253,53 @@ describe("article write validation", () => {
 			String(sql).includes("INSERT INTO tanah_article"),
 		);
 		expect(insert?.[2]).toEqual([1, 2, null, "מאמר", 1, false, null]);
+	});
+
+	it("keeps a newly merged link when the editor submits a stale body", async () => {
+		mocks.txQueryOne.mockResolvedValue({
+			id: 7,
+			...article,
+			content:
+				'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>',
+		});
+		await expect(
+			updateArticle({
+				data: {
+					...article,
+					id: 7,
+					expectedContentFingerprint: articleContentFingerprint(
+						article.content,
+					),
+				},
+			}),
+		).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
+		expect(mocks.txQueryOne).toHaveBeenCalledWith(
+			mocks.conn,
+			expect.stringContaining("FOR UPDATE"),
+			[7],
+		);
+		expect(mocks.txExecute).not.toHaveBeenCalled();
+	});
+
+	it("returns a fresh body fingerprint after a matching editor save", async () => {
+		const content = "<p>עריכה חדשה</p>";
+		mocks.txQueryOne
+			.mockResolvedValueOnce({ id: 7, ...article })
+			.mockResolvedValueOnce({ id: 7, ...article, content });
+		const saved = await updateArticle({
+			data: {
+				...article,
+				id: 7,
+				content,
+				expectedContentFingerprint: articleContentFingerprint(article.content),
+			},
+		});
+		expect(saved.contentFingerprint).toBe(articleContentFingerprint(content));
+		expect(mocks.txExecute).toHaveBeenCalledWith(
+			mocks.conn,
+			expect.stringContaining("UPDATE tanah_article"),
+			expect.arrayContaining([content]),
+		);
 	});
 
 	it("persists null/0 fallbacks for empty optional fields on update", async () => {

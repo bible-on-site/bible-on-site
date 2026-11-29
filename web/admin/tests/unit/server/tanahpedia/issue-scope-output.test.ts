@@ -31,6 +31,12 @@ import {
 
 const id = "00000000-0000-4000-8000-000000000001",
 	other = "00000000-0000-4000-8000-000000000002";
+const articleId = "27";
+function targetFor(kind: string) {
+	return kind === "article_links" || kind === "article_mentions"
+		? articleId
+		: id;
+}
 const families = new Set([
 	...Object.keys(SOURCE_TARGETS),
 	"entry",
@@ -57,6 +63,20 @@ for (const spec of Object.values(CONTRIBUTION_RECORDS))
 			if (field.numericReference) numeric.add(field.reference);
 		}
 const catalogue: ModelCatalogue = {
+	articleMentionGroundings: [articleId, "28"].map((articleId) => ({
+		articleId,
+		contentHash: "a".repeat(64),
+		links: [
+			{
+				entryId: id,
+				spanStart: 0,
+				spanEnd: 4,
+				quote: "יעקב",
+				prefix: "",
+				suffix: "",
+			},
+		],
+	})),
 	people: [
 		{ id, name: "A" },
 		{ id: other, name: "B" },
@@ -71,7 +91,7 @@ const catalogue: ModelCatalogue = {
 	),
 	targets: CONTRIBUTION_ISSUE_SCOPE_KINDS.map((kind) => ({
 		kind,
-		id: kind === "article_links" ? "27" : id,
+		id: targetFor(kind),
 	})),
 };
 function issue(): Contribution {
@@ -96,7 +116,7 @@ function issue(): Contribution {
 it.each(
 	CONTRIBUTION_ISSUE_SCOPE_KINDS.filter((kind) => kind !== "place_profile"),
 )("narrows the decoder to %s and its exact existing target", (kind) => {
-	const targetId = kind === "article_links" ? "27" : id;
+	const targetId = targetFor(kind);
 	const schema = contributionOutputSchema(catalogue, 1, {
 		kind,
 		...(kind === "entry" ? {} : { targetId }),

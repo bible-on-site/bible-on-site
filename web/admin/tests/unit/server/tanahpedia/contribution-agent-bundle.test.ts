@@ -18,7 +18,7 @@ describe("versioned contribution agent declarations", () => {
 		expect(buildContributionAgentBundle()).toEqual({ ...bundle, hash });
 		expect(bundle.apiVersion).toBe(CONTRIBUTION_API_VERSION);
 		expect(bundle.protocolVersion).toBe(2);
-		expect(bundle.version).toBe("tanahpedia-agents-v17");
+		expect(bundle.version).toBe("tanahpedia-agents-v18");
 	});
 	it("closes search and record vocabulary without discarding the other parameter constraints", () => {
 		const original = buildContributionAgentBundle();
@@ -59,6 +59,7 @@ describe("versioned contribution agent declarations", () => {
 			"search",
 			"record",
 			"article_text",
+			"article_mention_candidates",
 			"scripture_occurrences",
 			"scripture_chapter",
 			"place_profile_words",
@@ -93,6 +94,24 @@ describe("versioned contribution agent declarations", () => {
 			},
 		});
 		expect(bundle.system).toContain("returned integer perekId/pasuk/pasukTo");
+	});
+	it("requires grounded article anchors and lets the agent omit ambiguous mentions", () => {
+		const bundle = buildContributionAgentBundle();
+		const tool = bundle.tools.find(
+			(entry) => entry.name === "article_mention_candidates",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			required: ["id", "quote"],
+			additionalProperties: false,
+			properties: {
+				quote: { type: "string", maxLength: 255 },
+				limit: { type: "integer", maximum: 25 },
+			},
+		});
+		expect(bundle.operationGuide.join("\n")).toContain(
+			"exactly one returned entryId per occurrence",
+		);
+		expect(bundle.system).toContain("ask for clarification");
 	});
 	it("distinguishes geographic uses of a name from its uses for a people", () => {
 		const system = contributionAgentSystem(buildContributionAgentBundle());

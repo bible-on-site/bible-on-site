@@ -70,6 +70,7 @@ describe("article distribution eligibility", () => {
 			...article,
 			id: 7,
 			moedIds: [],
+			contentFingerprint: created.contentFingerprint,
 		});
 		expect(mocks.queryOne.mock.calls[0][0]).toContain("distributable");
 	});

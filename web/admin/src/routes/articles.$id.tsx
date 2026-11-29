@@ -6,13 +6,6 @@ import {
 	useSearch,
 } from "@tanstack/react-router";
 import {
-	type MouseEvent as ReactMouseEvent,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
-import {
 	ArrowLeft,
 	ArrowRight,
 	BookOpen,
@@ -27,6 +20,13 @@ import {
 	Trash2,
 	UserRound,
 } from "lucide-react";
+import {
+	type MouseEvent as ReactMouseEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ArticleRelationshipsPanel } from "~/components/ArticleRelationshipsPanel";
 import { AutoSaveIndicator } from "~/components/AutoSaveIndicator";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
@@ -34,9 +34,10 @@ import { CoveringSourcesEditor } from "~/components/CoveringSourcesEditor";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import { HebrewDatesEditor } from "~/components/HebrewDatesEditor";
 import {
-	type WysiwygEditorHandle,
 	WysiwygEditor,
+	type WysiwygEditorHandle,
 } from "~/components/WysiwygEditor";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 import {
 	coverageFieldsForSave,
 	perekSourceLabel,
@@ -106,6 +107,8 @@ function ArticleEditPage() {
 	/* The editor debounces onChange, so formData.content can lag the editor by
 	   up to autoSaveDelay; contentRef always holds the newest content. */
 	const contentRef = useRef("");
+	const contentFingerprintRef = useRef<string | undefined>(undefined);
+	const loadedArticleIdRef = useRef<number | null>(null);
 	const latestRef = useRef({ formData, hasChanges });
 	const mountedRef = useRef(true);
 	/* Saves serialize through this promise so a second write never overtakes
@@ -179,11 +182,14 @@ function ArticleEditPage() {
 		(author) => author.id === formData.author_id,
 	);
 
-	// Initialize form with article data. A refetch (e.g. the invalidation a
-	// save fires) must not clobber edits that arrived after that save.
+	// Load each editing snapshot once. Refetches can arrive while a delayed
+	// edit is still inside the editor, before the form has marked itself dirty.
 	useEffect(() => {
-		if (article && editVersionRef.current === savedVersionRef.current) {
+		if (article && loadedArticleIdRef.current !== article.id &&
+			editVersionRef.current === savedVersionRef.current) {
+			loadedArticleIdRef.current = article.id;
 			contentRef.current = article.content ?? "";
+			contentFingerprintRef.current = article.contentFingerprint;
 			setFormData({
 				perek_id: article.perek_id,
 				author_id: article.author_id,
@@ -213,10 +219,17 @@ function ArticleEditPage() {
 			if (targetId === null) {
 				return createArticle({ data: payload });
 			}
-			return updateArticle({ data: { id: targetId, ...payload } });
+			return updateArticle({
+				data: {
+					id: targetId,
+					...payload,
+					expectedContentFingerprint: contentFingerprintRef.current,
+				},
+			});
 		},
 		onSuccess: async (savedArticle: Article) => {
 			savedIdRef.current = savedArticle.id;
+			contentFingerprintRef.current = savedArticle.contentFingerprint;
 			queryClient.invalidateQueries({ queryKey: ["article", savedArticle.id] });
 			queryClient.invalidateQueries({
 				queryKey: ["articles", "perek", savedArticle.perek_id],
@@ -288,9 +301,12 @@ function ArticleEditPage() {
 	const saveLatestRef = useRef(saveLatest);
 	saveLatestRef.current = saveLatest;
 
+	const contentConflict =
+		saveMutation.error?.message === ARTICLE_CONTENT_CONFLICT;
+
 	// Auto-save effect
 	useEffect(() => {
-		if (!hasChanges || saveMutation.isPending) return;
+		if (!hasChanges || saveMutation.isPending || contentConflict) return;
 
 		const timer = setTimeout(() => {
 			editorRef.current?.flush();
@@ -301,7 +317,13 @@ function ArticleEditPage() {
 		}, 2000);
 
 		return () => clearTimeout(timer);
-	}, [formData, hasChanges, saveMutation.isPending, saveMutation]);
+	}, [
+		formData,
+		hasChanges,
+		saveMutation.isPending,
+		saveMutation,
+		contentConflict,
+	]);
 
 	/* Leaving the page inside the editor's debounce window used to drop the
 	   last edit. React detaches the editor's imperative handle before this
@@ -323,7 +345,6 @@ function ArticleEditPage() {
 			}, 0);
 		};
 	}, []);
-
 
 	const handleDelete = (event: ReactMouseEvent<HTMLElement>) => {
 		setDeleteOpener(event.currentTarget);
@@ -612,6 +633,18 @@ function ArticleEditPage() {
 				{saveMutation.isError && (
 					<div className="px-8 py-3 bg-red-50 border-t border-red-100 text-sm text-red-700">
 						שמירה נכשלה: {saveMutation.error.message}
+						{contentConflict && articleId !== null && (
+							<Link
+								to="/articles/$id"
+								params={{ id: String(articleId) }}
+								search={{}}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="block mt-1 underline"
+							>
+								פתח את הגרסה העדכנית בכרטיסייה חדשה
+							</Link>
+						)}
 					</div>
 				)}
 

@@ -39,6 +39,7 @@ import {
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
+	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
 	getContributionSession,
 	getContributions,
@@ -695,6 +696,9 @@ function Detail({
 	const articlePr = visualChanges.some(
 		(change) => change.kind === "article_links",
 	);
+	const articleMentionConflict =
+		Boolean(item.domainConflict) &&
+		visualChanges.some((change) => change.kind === "article_mentions");
 	const articleMergePending =
 		item.state === "open" && Boolean(item.articleLinkMerge);
 	const canDismiss =
@@ -788,8 +792,22 @@ function Detail({
 			{item.domainConflict && (
 				<section className="contribution-error" role="alert">
 					<strong>נדרשת עריכת השינויים</strong>
-					<p>לא ניתן לרענן את ההשוואה. ההצעה נשמרה וניתן לערוך אותה.</p>
+					<p>
+						{articleMentionConflict
+							? "התצוגה בלשונית השינויים מציגה את ההקשר שנשמר בהצעה."
+							: "לא ניתן לרענן את ההשוואה. ההצעה נשמרה וניתן לערוך אותה."}
+					</p>
 					<p>{item.domainConflict}</p>
+					{articleMentionConflict && item.state === "open" && (
+						<button
+							className="contribution-button"
+							type="button"
+							disabled={busy}
+							onClick={edit}
+						>
+							בחירה מחדש של מופעים
+						</button>
+					)}
 				</section>
 			)}
 			{item.rebasePending && (
@@ -1026,7 +1044,9 @@ function Detail({
 												? "מיזוג קישורי המאמר ממתין להשלמה"
 												: agentMergePending
 													? "ממתין לסיום הטיפול של הסוכן"
-													: REVIEW_LABELS[status]}
+													: articleMentionConflict
+														? "נדרש תיקון של המופעים לפני הסקירה"
+														: REVIEW_LABELS[status]}
 							</h3>
 							<p>
 								{item.state === "merged"
@@ -1074,6 +1094,7 @@ function Detail({
 													busy ||
 													articleMergePending ||
 													selectingDismissals ||
+													articleMentionConflict ||
 													incompatible ||
 													Boolean(item.reviewDraft) ||
 													status === "approved"
@@ -1464,6 +1485,11 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									catalogue={catalogue.data}
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })
+									}
+									findArticleMentionOccurrences={(articleId, quote) =>
+										getContributionArticleMentionOccurrences({
+											data: { articleId, quote },
+										})
 									}
 									searchArticles={(query) =>
 										searchContributionArticles({ data: { q: query } })

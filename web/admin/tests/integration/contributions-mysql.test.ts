@@ -40,6 +40,7 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 vi.mock("~/server/website-revalidate", () => ({
+	articleChange: vi.fn((input: unknown) => ({ article: input })),
 	revalidateWebsite: vi.fn().mockResolvedValue(undefined),
 	pediaInvalidation: vi.fn().mockReturnValue([{ type: "pedia" }]),
 }));
@@ -157,6 +158,7 @@ beforeAll(async () => {
 		"tanah_sefer",
 		"tanah_perek",
 		"tanah_additional",
+		"tanah_article",
 		"tanah_perek_date",
 		"parshan",
 		"perush",
@@ -166,7 +168,11 @@ beforeAll(async () => {
 		new URL("../../../../data/mysql/tanahpedia_structure.sql", import.meta.url),
 		"utf8",
 	);
-	const referenceDDL = ["tanah_static_structure.sql", "perushim_structure.sql"]
+	const referenceDDL = [
+		"tanah_static_structure.sql",
+		"perushim_structure.sql",
+		"tanah_dynamic_structure.sql",
+	]
 		.map((file) =>
 			readFileSync(
 				new URL(`../../../../data/mysql/${file}`, import.meta.url),
@@ -2419,6 +2425,141 @@ async function createPr(changes: unknown[], actor = bot, issueId?: string) {
 		actor,
 	);
 }
+
+describe("reviewed article references on MySQL", () => {
+	it("relocates an intact passage, requires review, then repairs an ambiguous passage in the same PR", async () => {
+		const { findArticleMentionOccurrences, readArticleMentionSource } =
+			await import("~/server/tanahpedia/contribution-article-mentions.server");
+		const { readCurrentContribution } = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		const { revalidateWebsite } = await import("~/server/website-revalidate");
+		const articleId = "4041";
+		const entryId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry (id,title,unique_name,content) VALUES (?,'יעד לקישור','יעד-לקישור','<p>fixture</p>')",
+			[entryId],
+		);
+		const passage = "<p>Value repeat from the same paragraph.</p>";
+		const original = passage + "<p>Another valid destination here.</p>";
+		await conn.execute(
+			"INSERT INTO tanah_article (id,perek_id,author_id,name,priority,content) VALUES (?,67,1,'בדיקת קישור במאמר',0,?)",
+			[articleId, original],
+		);
+		async function proposal(html: string, quote: string, index = 0) {
+			const source = await store.withContributions((tx) =>
+				readArticleMentionSource(tx, articleId),
+			);
+			expect(source.html).toBe(html);
+			return {
+				kind: "article_mentions" as const,
+				targetId: articleId,
+				after: {
+					contentHash: source.contentHash,
+					links: [
+						{ entryId, ...findArticleMentionOccurrences(html, quote)[index] },
+					],
+				},
+			};
+		}
+		const initial = await proposal(original, "repeat");
+		let pr = await createPr([initial], alice);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		expect(reviewStatus(pr)).toBe("approved");
+
+		await conn.execute(
+			"UPDATE tanahpedia_entry SET title='יעד לאחר שינוי', unique_name='יעד-לאחר-שינוי' WHERE id=?",
+			[entryId],
+		);
+		pr = await store.withContributions((tx) =>
+			readCurrentContribution(tx, pr.id),
+		);
+		expect(reviewStatus(pr)).toBe("required");
+		expect(pr.changes[0].labels["entryUniqueName:" + entryId]).toBe(
+			"יעד-לאחר-שינוי",
+		);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+
+		const shifted = "<aside>Editor's new intro.</aside>" + original;
+		await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+			shifted,
+			articleId,
+		]);
+		pr = await store.withContributions((tx) =>
+			readCurrentContribution(tx, pr.id),
+		);
+		expect(pr.domainConflict).toBeUndefined();
+		expect(reviewStatus(pr)).toBe("required");
+		expect(pr.changes[0].after).toEqual(
+			(await proposal(shifted, "repeat")).after,
+		);
+
+		const ambiguous = shifted + passage;
+		await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+			ambiguous,
+			articleId,
+		]);
+		await expect(
+			service.mergeContribution({ id: pr.id, version: pr.version }, owner),
+		).rejects.toThrow(/לא ניתן לזהות בוודאות/u);
+		pr = await fresh(pr);
+		expect(pr.domainConflict).toContain("repeat");
+
+		const repaired = await proposal(ambiguous, "repeat", 1);
+		const mergedId = pr.id;
+		pr = await service.editContribution(
+			{
+				id: pr.id,
+				version: pr.version,
+				title: pr.title,
+				description: pr.description,
+				evidence: pr.evidence,
+				changes: [repaired],
+			},
+			alice,
+		);
+		expect(pr.domainConflict).toBeUndefined();
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		pr = await service.mergeContribution(
+			{ id: pr.id, version: pr.version },
+			owner,
+		);
+		expect(pr).toMatchObject({ id: mergedId, state: "merged" });
+		const [saved] = await conn.execute<RowDataPacket[]>(
+			"SELECT content FROM tanah_article WHERE id=?",
+			[articleId],
+		);
+		const href =
+			"https://xn--febl3a.co.il/pedia/" + encodeURIComponent("יעד-לאחר-שינוי");
+		const { spanStart, spanEnd } = repaired.after.links[0];
+		expect(saved[0].content).toBe(
+			ambiguous.slice(0, spanStart) +
+				'<a href="' +
+				href +
+				'">' +
+				ambiguous.slice(spanStart, spanEnd) +
+				"</a>" +
+				ambiguous.slice(spanEnd),
+		);
+		const [queued] = await conn.execute<RowDataPacket[]>(
+			"SELECT article_id FROM article_search_queue WHERE article_id=?",
+			[articleId],
+		);
+		expect(queued).toEqual([{ article_id: Number(articleId) }]);
+		expect(revalidateWebsite).toHaveBeenCalledWith([
+			{ article: { id: Number(articleId), perekIds: [67], authorIds: [1] } },
+		]);
+	});
+});
 
 describe("word-level place profiles on MySQL", () => {
 	it("requires review and applies an empty entry, exact links and sourced coordinates atomically", async () => {

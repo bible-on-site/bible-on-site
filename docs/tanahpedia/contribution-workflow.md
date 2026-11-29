@@ -158,6 +158,33 @@ API v8 also represents article coverage verification without changing links.
 The v7-to-v8 identity adapter preserves existing reviewed operations and
 approvals. The released agent bundle is v17.
 
+## Links from article prose to Tanahpedia
+
+A PR proposes links for one article. The reviewer sees the wording in context
+with links to the published article and each destination, and can dismiss
+individual references or select a different occurrence. On merge, the proposal
+wraps each selected passage in a normal link to the current Tanahpedia entry on
+תנך.co.il. The link is saved in the article HTML, so it is visible in the regular
+editor, website, and app and survives subsequent edits that retain it. The merge
+preserves the rest of the HTML and updates search and reading metrics in the
+same transaction. Automatic article decorations continue to follow their
+existing article revision rules.
+
+When article HTML changes under an open PR, unchanged occurrences can relocate
+automatically if their surrounding text still identifies exactly one match.
+The moved proposal requires fresh review. Deleted, ambiguous, or overlapping
+references pause the merge and keep the existing proposal available for editing
+or dismissal. Scripts and cross-element spans are excluded from the picker.
+The regular article editor detects if a merge changed its loaded article and
+keeps unsaved edits in the open tab while the latest version is opened separately.
+
+A local or AWS agent reads the article, requests exact passage matches and
+matching entry names or aliases, and can propose only verified occurrence and
+destination pairs. The reviewer decides when a name genuinely denotes the
+proposed entry. Unresolved names can be left for manual selection. The additive
+API v9 operation ships with the v18 agent bundle. The v8-to-v9 identity adapter
+preserves existing reviews. The article write uses the current schema.
+
 ## Article links
 
 Article links use the ordinary home PR queue, evidence, visual diff and owner

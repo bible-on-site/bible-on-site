@@ -124,6 +124,16 @@ export async function readCurrentContribution(
 		if (outcome !== "unchanged") await saveContribution(conn, item);
 	}
 	await reconcileDeferredContent(conn, item);
+	if (
+		item.state === "open" &&
+		!migrationBlocked(item) &&
+		item.changes[0]?.kind === "article_mentions"
+	) {
+		const { refreshCurrentArticleMentionBase } = await import(
+			"./contribution-rebases.server"
+		);
+		await refreshCurrentArticleMentionBase(conn, item);
+	}
 	return item;
 }
 

@@ -544,6 +544,7 @@ describe("complete contribution agent context", () => {
 			(kind) =>
 				kind !== "entry" &&
 				kind !== "article_links" &&
+				kind !== "article_mentions" &&
 				kind !== "place_profile",
 		),
 	)(
@@ -2392,6 +2393,75 @@ describe("fresh article source context", () => {
 			record: { id: 27, name: article.title },
 		});
 		expect(mocks.article).not.toHaveBeenCalled();
+	});
+	it("preloads an inline-links scope and grants only exact article candidates", async () => {
+		item.kind = "issue";
+		item.issueId = null;
+		item.scope = { kind: "article_mentions", targetId: "27" };
+		const html = "<p>ארץ מצרים נזכרת כאן.</p>";
+		const before = mocks.one.getMockImplementation();
+		mocks.one.mockImplementation(async (...args) => {
+			const [, sql] = args;
+			if (
+				sql.includes(
+					"name AS title, perek_id AS perekId, author_id AS authorId, content FROM tanah_article",
+				)
+			)
+				return { title: article.title, perekId: 52, authorId: 2, content: html };
+			if (sql.includes("FROM tanahpedia_entry WHERE id=?"))
+				return { id: personId, name: "מצרים" };
+			return before?.(...args);
+		});
+		mocks.query.mockImplementation(async (_conn, sql) =>
+			sql.includes("WITH matches AS")
+				? [
+						{
+							entryId: personId,
+							title: "מצרים",
+							uniqueName: "מצרים",
+							matchedName: "מצרים",
+							disambiguation: null,
+							entityTypes: "PLACE",
+						},
+					]
+				: [],
+		);
+		const context = await readContributionAgentInitialContext(conn, item);
+		expect(context.data).toMatchObject({
+			scopeTarget: { kind: "article_mentions", id: "27" },
+		});
+		expect(context.catalogue.targets[0]).toMatchObject({
+			kind: "article_mentions",
+			id: "27",
+			current: { contentHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
+		});
+		const result = await readContributionAgentTool(
+			conn,
+			item,
+			"article_mention_candidates",
+			{ id: "27", quote: "מצרים" },
+			true,
+		);
+		expect(result.catalogue.articleMentionGroundings).toEqual([
+			{
+				articleId: "27",
+				contentHash: context.catalogue.targets[0].current?.contentHash,
+				links: [
+					expect.objectContaining({
+						entryId: personId,
+						quote: "מצרים",
+						spanStart: html.indexOf("מצרים"),
+					}),
+				],
+			},
+		]);
+		expect(mocks.one).toHaveBeenCalledWith(
+			conn,
+			expect.stringMatching(
+				/content FROM tanah_article WHERE id = \? FOR SHARE$/,
+			),
+			["27"],
+		);
 	});
 	it("reads all proposed article relationship dependencies once alongside their current state", async () => {
 		item.changes = [

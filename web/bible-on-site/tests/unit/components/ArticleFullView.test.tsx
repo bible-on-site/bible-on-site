@@ -57,7 +57,9 @@ describe("ArticleFullView", () => {
 			/>,
 		);
 		expect(container.querySelector("h1")).toBeNull();
-		expect(screen.getByRole("heading", { level: 2, name: "כותרת" })).toBeTruthy();
+		expect(
+			screen.getByRole("heading", { level: 2, name: "כותרת" }),
+		).toBeTruthy();
 	});
 
 	it("renders article content via dangerouslySetInnerHTML", () => {
@@ -66,6 +68,24 @@ describe("ArticleFullView", () => {
 		);
 
 		expect(container.innerHTML).toContain("תוכן המאמר");
+	});
+
+	it("preserves a saved Tanahpedia link in the in-chapter article", () => {
+		const href = "https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F";
+		render(
+			<ArticleFullView
+				article={{
+					...baseArticle,
+					content: `<p>המאמר מזכיר את <a href="${href}">דתן</a>.</p>`,
+				}}
+				onBack={jest.fn()}
+			/>,
+		);
+
+		expect(screen.getByRole("link", { name: "דתן" })).toHaveAttribute(
+			"href",
+			href,
+		);
 	});
 
 	it("does not render content section when article.content is null", () => {
@@ -113,8 +133,7 @@ describe("ArticleFullView", () => {
 		expect(header).not.toBeNull();
 		expect(
 			// biome-ignore lint/style/noNonNullAssertion: header asserted above
-			group.compareDocumentPosition(header!) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
+			group.compareDocumentPosition(header!) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 
 		// All three commands share the same base control class.
@@ -182,18 +201,14 @@ describe("ArticleFullView", () => {
 				onToggleFullscreen={onToggleFullscreen}
 			/>,
 		);
-		expect(
-			screen.getByRole("button", { name: "יציאה ממסך מלא" }),
-		).toBeTruthy();
+		expect(screen.getByRole("button", { name: "יציאה ממסך מלא" })).toBeTruthy();
 	});
 
 	it("omits the fullscreen command when no toggle is provided", () => {
 		render(<ArticleFullView article={baseArticle} onBack={jest.fn()} />);
 
 		expect(screen.queryByRole("button", { name: "מסך מלא" })).toBeNull();
-		expect(
-			screen.getByRole("button", { name: "חזרה למאמרים" }),
-		).toBeTruthy();
+		expect(screen.getByRole("button", { name: "חזרה למאמרים" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: "שתף" })).toBeTruthy();
 	});
 
@@ -222,9 +237,7 @@ describe("ArticleFullView", () => {
 		const { container } = render(
 			<ArticleFullView article={baseArticle} onBack={jest.fn()} />,
 		);
-		expect(container.firstElementChild?.className).toContain(
-			"expandedArticle",
-		);
+		expect(container.firstElementChild?.className).toContain("expandedArticle");
 	});
 
 	it("compacts header metadata in book mode to enlarge the body (#2406)", () => {
