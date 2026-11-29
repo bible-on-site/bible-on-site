@@ -247,13 +247,36 @@
 	height: 100%;
 }
 
+/* Long articles in Masora/Parasha unit books scroll with their containing
+   book leaf (#3875) — the same continuous-flow contract the 929 panel
+   carries through .panelArticleOpen: the leaf scrollport measures the
+   article flow instead of the article scrolling inside a bounded box.
+   Applied only while an article is open; perush full views keep their
+   bounded internal scrolling. */
+.unitArticleOpen {
+	height: auto;
+	min-height: 100%;
+	overflow: visible;
+}
+
+.unitArticleOpen .blankPageArticles,
+.unitArticleOpen .blankPageArticlesFullArticle {
+	overflow: visible;
+	min-height: 0;
+}
+
+.unitArticleOpen .blankPageArticleFullWrapper {
+	flex: 0 0 auto;
+	height: auto;
+	overflow: visible;
+}
+
 /* Article full view in book: fill container, title fixed, body scrolls.
    This is the ONLY in-book root class — the standalone .expandedArticle
    card (margin/border/shadow) must not leak in regardless of stylesheet
    order (#2994). */
 .articleFullViewInBook {
 	flex: 1;
-	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	margin: 0;
@@ -262,6 +285,9 @@
 	box-shadow: none;
 	border-radius: 0;
 	background: transparent;
+	/* Continuous reading flow (#3875): the article always fills at least
+	   its reading surface so short articles keep the command row at the
+	   top of the leaf/fullscreen viewport. */
 	min-height: 100%;
 	overflow: visible;
 	/* The article command row sizes against this box, not the viewport

@@ -195,7 +195,17 @@
 .panelArticleOpen .panel[data-active="false"],
 .panelArticleOpen .articlesScroll {
 	position: absolute;
-	inset: 0;
+	top: 0;
+	left: 0;
+	right: 0;
+	/* Zero-height clipping: hidden panes contribute nothing to the leaf's
+	   scrollable overflow — the open article cannot leave blank scrollable
+	   space below a shorter commentary tab. And because clientHeight is 0
+	   the maximum scroll offset of the inner scrollers only grows, so the
+	   masonry and commentary scroll positions are never re-clamped while
+	   the article is open and survive its close round-trip (#3875). */
+	height: 0;
+	overflow: hidden;
 	visibility: hidden;
 	pointer-events: none;
 }
@@ -764,6 +774,19 @@
 	overscroll-behavior: contain;
 }
 
+/* The fullscreen exit command must stay reachable (#3875): the unified
+   article command row sticks to the top of the fullscreen reading surface
+   instead of scrolling away with the article flow, so readers never have
+   to scroll back up — and thereby lose their place — just to close the
+   dialog. */
+.articleFullscreenBody [data-article-view] > fieldset {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	padding-block: 4px;
+	background: #fffdf5;
+}
+
 @media (prefers-color-scheme: dark) {
 	.panelTab {
 		--tab-fill: #2a241a;
@@ -895,6 +918,10 @@
 	}
 
 	.articleFullscreen {
+		background: #1f1a12;
+	}
+
+	.articleFullscreenBody [data-article-view] > fieldset {
 		background: #1f1a12;
 	}
 }
