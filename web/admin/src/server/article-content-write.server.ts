@@ -3,6 +3,8 @@ import type { PoolConnection } from "mysql2/promise";
 import { execute, txExecute } from "./db";
 import { recomputeArticleMetrics } from "./reading-metrics";
 
+export const ARTICLE_LINK_ORIGIN = "https://xn--febl3a.co.il";
+
 /**
  * Derived article-search index sync. Every article write enqueues the article
  * id into `article_search_queue` (same DDL as the Rust API's ensure_schema) in

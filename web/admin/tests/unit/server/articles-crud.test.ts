@@ -330,6 +330,19 @@ describe("article write validation", () => {
 		},
 	);
 
+	it("protects a merged article reference from an older editor payload without a fingerprint", async () => {
+		mocks.txQueryOne.mockResolvedValue({
+			id: 7,
+			...article,
+			content:
+				'<p><a href="https://xn--febl3a.co.il/pedia/example">תוכן</a></p>',
+		});
+		await expect(
+			updateArticle({ data: { ...article, id: 7 } }),
+		).rejects.toThrow(ARTICLE_CONTENT_CONFLICT);
+		expect(mocks.txExecute).not.toHaveBeenCalled();
+	});
+
 	it("keeps concurrent article coverage changes under the edit guard", async () => {
 		mocks.txQueryOne.mockResolvedValueOnce({ id: 7, ...article });
 		const loaded = await getArticle({ data: 7 });
