@@ -77,11 +77,8 @@ test.describe("Section pages", () => {
 		expect(response?.status()).toBe(404);
 	});
 
-	// The accessibility statement promises reduced-motion is honored: the
-	// global smooth-scroll rule and the ScrollToSection effect must both
-	// flatten to an instant jump under prefers-reduced-motion. The frame
-	// sampler proves it — toBeInViewport alone passes after either an
-	// instant jump or a finished glide.
+	// Viewport arrival alone also succeeds after a smooth scroll. Count the
+	// intermediate positions to verify a glide for the default preference.
 	const installScrollSampler = (page: Page) =>
 		page.addInitScript(() => {
 			const steps: number[] = [];
@@ -89,12 +86,10 @@ test.describe("Section pages", () => {
 			const tick = () => {
 				const y = Math.round(window.scrollY);
 				if (steps.at(-1) !== y) steps.push(y);
-				if (performance.now() - t0 < 15000)
-					requestAnimationFrame(tick);
+				if (performance.now() - t0 < 15000) requestAnimationFrame(tick);
 			};
 			requestAnimationFrame(tick);
-			(window as unknown as { __scrollSteps: number[] }).__scrollSteps =
-				steps;
+			(window as unknown as { __scrollSteps: number[] }).__scrollSteps = steps;
 		});
 
 	// Read the trace only once the sampler has recorded the scroll's final
@@ -111,8 +106,7 @@ test.describe("Section pages", () => {
 			})
 			.toBe(true);
 		return page.evaluate(
-			() =>
-				(window as unknown as { __scrollSteps: number[] }).__scrollSteps,
+			() => (window as unknown as { __scrollSteps: number[] }).__scrollSteps,
 		);
 	};
 
@@ -129,14 +123,44 @@ test.describe("Section pages", () => {
 	test("landing scroll jumps instantly under reduced motion", async ({
 		page,
 	}) => {
-		await installScrollSampler(page);
+		type ContactScroll = {
+			startedBelowViewport: boolean;
+			arrivedImmediately: boolean;
+		};
+		await page.addInitScript(() => {
+			const scrollIntoView = Element.prototype.scrollIntoView;
+			const scrollWindow = window as Window & {
+				__contactScroll?: ContactScroll;
+			};
+			Element.prototype.scrollIntoView = function (options) {
+				if (this.id !== "contact" || scrollWindow.__contactScroll) {
+					scrollIntoView.call(this, options);
+					return;
+				}
+				const startedBelowViewport =
+					this.getBoundingClientRect().top >= window.innerHeight;
+				scrollIntoView.call(this, options);
+				const { top, bottom } = this.getBoundingClientRect();
+				scrollWindow.__contactScroll = {
+					startedBelowViewport,
+					arrivedImmediately: top < window.innerHeight && bottom > 0,
+				};
+			};
+		});
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		await page.goto("/contact");
 		await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
 		await expect(page.locator("#contact")).toBeInViewport();
-		const steps = await settledSteps(page);
-		// One jump: top, then the target — nothing in between.
-		expect(steps.length).toBeLessThanOrEqual(2);
-		expect(steps.at(-1)).toBeGreaterThan(0);
+		// Check the position when the browser returned from the first contact
+		// scroll, before later layout changes can adjust the scroll position.
+		const contactScroll = await page.evaluate(
+			() =>
+				(window as Window & { __contactScroll?: ContactScroll })
+					.__contactScroll,
+		);
+		expect(contactScroll).toEqual({
+			startedBelowViewport: true,
+			arrivedImmediately: true,
+		});
 	});
 });
