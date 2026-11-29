@@ -50,6 +50,7 @@ OPERATIONAL_SNAPSHOT_EXCLUSIONS = frozenset({
     "tanahpedia_contribution",
     "tanahpedia_contribution_agent",
     "tanahpedia_contribution_agent_bundle",
+    "tanahpedia_entry_revision",
 })
 
 QUERIES = {

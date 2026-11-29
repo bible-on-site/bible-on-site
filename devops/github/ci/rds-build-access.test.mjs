@@ -561,11 +561,44 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 	assert.ok(maskCheck.includes("--database=fixture"));
 	// SSG needs the catalogs and existing note chapters together to preserve
 	// production commentary IDs and chapters absent from the incoming pack.
+	// Operational/admin tables are the reviewed exclusions, never content tables.
 	assert.ok(dump.includes("--databases"));
-	assert.equal(dump.at(-1), "fixture");
+	assert.equal(dump[dump.indexOf("--databases") + 1], "fixture");
+	const excludedTables = dump
+		.filter((option) => option.startsWith("--ignore-table=fixture."))
+		.map((option) => option.slice("--ignore-table=fixture.".length))
+		.sort();
+	assert.deepEqual(excludedTables, [
+		"tanah_article_link_checkpoint",
+		"tanah_article_link_proposal",
+		"tanah_daily_bulletin",
+		"tanah_daily_bulletin_delivery",
+		"tanah_daily_bulletin_email_admission",
+		"tanah_daily_bulletin_email_cohort",
+		"tanah_daily_bulletin_email_job",
+		"tanah_daily_bulletin_email_notification",
+		"tanah_daily_bulletin_email_recipient",
+		"tanah_daily_bulletin_email_rollout",
+		"tanah_daily_bulletin_email_settings",
+		"tanah_daily_bulletin_join_link_audit",
+		"tanah_daily_bulletin_signup_intent",
+		"tanah_daily_bulletin_subscriber",
+		"tanah_daily_bulletin_telegram_job",
+		"tanah_daily_bulletin_telegram_settings",
+		"tanah_daily_bulletin_whatsapp_job",
+		"tanah_daily_bulletin_whatsapp_settings",
+		"tanah_daily_bulletin_whatsapp_verification",
+		"tanah_push_device",
+		"tanah_web_push_subscription",
+		"tanahpedia_article_link_import",
+		"tanahpedia_article_link_import_lock",
+		"tanahpedia_contribution",
+		"tanahpedia_contribution_agent",
+		"tanahpedia_contribution_agent_bundle",
+		"tanahpedia_entry_revision",
+	]);
 	assert.ok(
-		!dump.some((option) => option.startsWith("--ignore-table")),
-		"the full snapshot must retain parshan, perush and note",
+		!excludedTables.some((table) => ["parshan", "perush", "note"].includes(table)),
 	);
 	assert.ok(!dump.includes("--no-data"));
 	assert.deepEqual(f.args(f.env.IMPORT_ARGS), [

@@ -73,17 +73,25 @@ async function handlePageCoverage(page: Page) {
 		if (window.__coverage__) {
 			window.collectIstanbulCoverage(window.__coverage__);
 		}
-		// The server realm drains independently of browser coverage: a page
-		// can hold client counters while its SSR route also executed
-		// server-only modules. Server-side counters accumulate on the shared
-		// dev-server process, so this drain is tagged "server" for the
-		// impact collector.
-		const res = await fetch("/api/dev/coverage");
-		const serverCoverage = await res.json();
-		if (serverCoverage && Object.keys(serverCoverage).length > 0) {
-			window.collectIstanbulCoverage(serverCoverage, "server");
-		}
 	});
+	// The server realm drains independently of browser coverage: a page can
+	// hold client counters while its SSR route also executed server-only
+	// modules. Fetch it in the Node worker rather than serializing the whole
+	// instrumentation map into the page and back over CDP on every test.
+	const res = await fetch(new URL("/api/dev/coverage", page.url()));
+	const serverCoverage = await res.json();
+	if (serverCoverage && Object.keys(serverCoverage).length > 0) {
+		collectCoverage(serverCoverage, "server");
+	}
+}
+
+function collectCoverage(coverage: CoverageData, realm: "browser" | "server") {
+	sanitizeCoverage(coverage as never); // TODO: fix types / migrate sanitizeCoverage to TS
+	if (Object.keys(coverage).length === 0) return;
+	// Per-test evidence for the deterministic e2e-impact selector (#2085):
+	// the map lands under .coverage/e2e-impact/coverage/.
+	dumpImpactCoverage(test.info(), realm, coverage);
+	addCoverageReport(coverage, test.info());
 }
 
 async function coverageSetup(context: BrowserContext) {
@@ -95,15 +103,7 @@ async function coverageSetup(context: BrowserContext) {
 	await context.exposeFunction(
 		"collectIstanbulCoverage",
 		(coverage?: CoverageData, realm: "browser" | "server" = "browser") => {
-			if (coverage) {
-				sanitizeCoverage(coverage as never); // TODO: fix types / migrate sanitizeCoverage to TS
-				if (Object.keys(coverage).length > 0) {
-					// Per-test evidence for the deterministic e2e-impact selector
-					// (#2085): the map lands under .coverage/e2e-impact/coverage/.
-					dumpImpactCoverage(test.info(), realm, coverage);
-					addCoverageReport(coverage, test.info());
-				}
-			}
+			if (coverage) collectCoverage(coverage, realm);
 		},
 	);
 }

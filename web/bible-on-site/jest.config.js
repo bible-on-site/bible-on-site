@@ -38,9 +38,8 @@ const config = {
 	// The coverage is collected via the SWC plugin and processed by our custom reporter
 	collectCoverage: false,
 
-	// Run tests sequentially when measuring coverage to avoid race conditions
-	// in jest.coverage-setup.js where multiple workers write to the same file
-	...(shouldMeasureCov ? { maxWorkers: 1 } : {}),
+	// Coverage suites write isolated shard files, so coverage measurement can use
+	// Jest's normal worker parallelism without write races.
 	setupFiles: ["./jest.setup.js"],
 	// Use setupFilesAfterEnv for jest-dom matchers and to collect coverage after tests complete
 	setupFilesAfterEnv: [

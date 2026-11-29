@@ -9,26 +9,25 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const {
-	mergeIstanbulCoverage,
-} = require("./tests/util/coverage/merge-istanbul-coverage");
+const { randomUUID } = require("node:crypto");
 const {
 	CoverageAccumulator,
 } = require("./tests/util/coverage/coverage-accumulator");
 
 const accumulator = new CoverageAccumulator();
 
-const COVERAGE_FILE = path.join(
-	process.cwd(),
-	".coverage",
-	"unit",
-	"istanbul-coverage.json",
-);
+const COVERAGE_DIR = path.join(process.cwd(), ".coverage", "unit");
+
+function coverageFile() {
+	return path.join(
+		COVERAGE_DIR,
+		`istanbul-coverage-${process.env.JEST_WORKER_ID || "main"}-${process.pid}-${randomUUID()}.json`,
+	);
+}
 
 // Create the coverage directory if it doesn't exist
-const coverageDir = path.dirname(COVERAGE_FILE);
-if (!fs.existsSync(coverageDir)) {
-	fs.mkdirSync(coverageDir, { recursive: true });
+if (!fs.existsSync(COVERAGE_DIR)) {
+	fs.mkdirSync(COVERAGE_DIR, { recursive: true });
 }
 
 function collectCoverage() {
@@ -50,25 +49,11 @@ afterAll(() => {
 	const coverage = accumulator.coverage;
 
 	if (coverage && Object.keys(coverage).length > 0) {
-		// Read existing coverage and merge with new coverage
-		let existingCoverage = {};
-		// codacy:disable-next-line:javascript:S6314 -- coverage file path is safely constructed from cwd
-		if (fs.existsSync(COVERAGE_FILE)) {
-			try {
-				// codacy:disable-next-line:javascript:S6314 -- coverage file path is safely constructed from cwd
-				existingCoverage = JSON.parse(fs.readFileSync(COVERAGE_FILE, "utf8"));
-			} catch {
-				// File might be empty or corrupted, start fresh
-			}
-		}
-
-		const mergedCoverage = mergeIstanbulCoverage(existingCoverage, coverage);
-
 		console.log(
-			`[jest.coverage-setup] Writing coverage for ${Object.keys(mergedCoverage).length} files`,
+			`[jest.coverage-setup] Writing coverage for ${Object.keys(coverage).length} files`,
 		);
-		// codacy:disable-next-line:javascript:S6314 -- coverage file path is safely constructed from cwd
-		fs.writeFileSync(COVERAGE_FILE, JSON.stringify(mergedCoverage, null, 2));
+		// codacy:disable-next-line:javascript:S6314 -- coverage shard path is safely constructed from cwd
+		fs.writeFileSync(coverageFile(), JSON.stringify(coverage));
 	} else {
 		console.log("[jest.coverage-setup] No coverage data found");
 	}

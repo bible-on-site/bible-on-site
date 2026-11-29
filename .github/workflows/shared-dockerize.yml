@@ -33,7 +33,7 @@ on:
         value: ${{ jobs.package.outputs.docker_artifact_name }}
 permissions:
   contents: write
-  actions: read # Restores the website deps BuildKit cache (.master baseline artifact)
+  actions: read # Restores trusted master baseline artifacts
   id-token: write # Required for AWS OIDC authentication
 env:
   MODULE_DIRECTORY: ${{ inputs.module_directory }}
@@ -185,10 +185,12 @@ jobs:
           echo "Module directory structure:"
           tree -L 5
 
-      # The docker driver cannot export BuildKit caches. Both builds use one
-      # docker-container builder: the api exports type=gha scopes, the website
-      # publishes its deps stage cache to a .master artifact (#3682).
+      # The API exports type=gha caches, which require a docker-container
+      # builder. The website deliberately uses the daemon's docker driver so
+      # its large image lands directly in the local image store without a
+      # multi-minute export/import round trip.
       - name: Set up Docker Buildx (cache exporter)
+        if: ${{ env.IS_CARGO == 'true' }}
         id: buildx_container
         uses: docker/setup-buildx-action@v4
         with:
@@ -351,6 +353,7 @@ jobs:
             --ignore-table="$DB_NAME.tanahpedia_contribution" \
             --ignore-table="$DB_NAME.tanahpedia_contribution_agent" \
             --ignore-table="$DB_NAME.tanahpedia_contribution_agent_bundle" \
+            --ignore-table="$DB_NAME.tanahpedia_entry_revision" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
           unset MYSQL_PWD
@@ -373,68 +376,10 @@ jobs:
           python data/recitation/publish.py
           python data/recitation/audit.py
 
-      # #3682: the dep-stage layer cache moved off ECR. Trusted master pushes
-      # publish each native architecture's BuildKit cache as the
-      # `website-deps-cache.master.<arch>` baseline artifact; packaging restores
-      # the matching one. A missing, expired or unreadable payload builds cold.
-      # Only artifacts produced by a run on this repository's master branch are
-      # eligible: artifact names are attacker-controlled and a fork pull request
-      # could upload a same-named payload, so provenance is checked through
-      # workflow_run rather than trusting the name.
-      - name: Restore website dependency cache
-        if: ${{ env.IS_NPM == 'true' }}
-        id: deps_cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ARTIFACT_NAME="website-deps-cache.master.${IMAGE_ARCH}"
-          SRC=""
-          ARTIFACT_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=$ARTIFACT_NAME&per_page=100" \
-            --jq '[.artifacts[] | select(.expired == false
-              and .workflow_run.repository_id == ${{ github.repository_id }}
-              and .workflow_run.head_repository_id == ${{ github.repository_id }}
-              and .workflow_run.head_branch == "master")] | first | .id' || echo "")
-          if [ -n "$ARTIFACT_ID" ] && [ "$ARTIFACT_ID" != "null" ] && \
-             gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip" && \
-             mkdir -p "$RUNNER_TEMP/website-deps-cache" && \
-             unzip -o -q "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "$RUNNER_TEMP/website-deps-cache"; then
-            INDEX=$(find "$RUNNER_TEMP/website-deps-cache" -name index.json -print -quit || true)
-            if [ -n "$INDEX" ]; then
-              SRC=$(dirname "$INDEX")
-              echo "Restored dependency cache from $ARTIFACT_NAME"
-            else
-              echo "::warning::$ARTIFACT_NAME held no BuildKit cache index; building cold"
-            fi
-          else
-            echo "No usable $ARTIFACT_NAME artifact; building cold"
-          fi
-          echo "src=$SRC" >> "$GITHUB_OUTPUT"
-
-      # Refresh the baseline before the database-backed build, so a later SSG
-      # failure cannot starve the published cache. The export targets only the
-      # deps stage chain, keeping the large builder output out of the artifact.
-      - name: Export website dependency cache
-        if: ${{ env.IS_NPM == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        env:
-          DEPS_CACHE_SRC: ${{ steps.deps_cache.outputs.src }}
-        run: |
-          CACHE_ARGS=()
-          if [ -n "$DEPS_CACHE_SRC" ]; then CACHE_ARGS+=(--cache-from "type=local,src=$DEPS_CACHE_SRC"); fi
-          docker buildx build --builder "${{ steps.buildx_container.outputs.name }}" --network=host --progress=plain \
-            --target deps --platform "linux/$IMAGE_ARCH" --output type=cacheonly \
-            "${CACHE_ARGS[@]}" --cache-to "type=local,dest=$RUNNER_TEMP/website-deps-cache-export,mode=max" \
-            -f web/bible-on-site/Dockerfile web
-
-      - name: Publish website dependency cache artifact
-        if: ${{ env.IS_NPM == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: website-deps-cache.master.${{ inputs.image_arch }}
-          path: ${{ runner.temp }}/website-deps-cache-export
-          retention-days: 90
-          overwrite: true
-          include-hidden-files: true
-          if-no-files-found: error
+      # Website dependency installation is only a few seconds on the native
+      # runner. A persisted BuildKit deps cache cost much more in artifact
+      # transfer, image export/import, and builder cleanup than it saved, so
+      # the website intentionally builds without a remote layer cache.
 
       - name: Dockerize ${{ env.MODULE_NAME_CAPITALIZED }}
         shell: bash
@@ -451,11 +396,12 @@ jobs:
             --label "org.opencontainers.image.version=${{ steps.get_module_version.outputs.MODULE_VERSION }}")
           ASSETS_ARGS=()
           if [ "$IS_NPM" = true ]; then
-            # The deps image retains bun install --frozen-lockfile; the standalone runner image does not.
+            # The database-backed builder stage must render fresh production
+            # content even when the daemon has layers from an earlier attempt.
             CACHE_ARGS+=(--no-cache-filter builder)
-            DEPS_CACHE_SRC="${{ steps.deps_cache.outputs.src }}"
-            if [ -n "$DEPS_CACHE_SRC" ]; then CACHE_ARGS+=(--cache-from "type=local,src=$DEPS_CACHE_SRC"); fi
-            BUILD_COMMAND=(docker buildx build --builder "${{ steps.buildx_container.outputs.name }}" --load --progress=plain)
+            # The daemon's docker driver loads the image directly instead of
+            # exporting and reimporting a large tarball.
+            BUILD_COMMAND=(docker buildx build --builder default --load --progress=plain)
             # The website Dockerfile bakes this into static HTML and the
             # runner default; only the website consumes it.
             ASSETS_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")

@@ -2,16 +2,30 @@ const { CoverageReport } = require("monocart-coverage-reports");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const {
+	mergeIstanbulCoverage,
+} = require("../../coverage/merge-istanbul-coverage");
 
 // ESM sanitize-coverage module - loaded dynamically since this is CommonJS
 let sanitizeCoverageModule = null;
 
-const COVERAGE_FILE = path.join(
-	process.cwd(),
-	".coverage",
-	"unit",
-	"istanbul-coverage.json",
-);
+const COVERAGE_DIR = path.join(process.cwd(), ".coverage", "unit");
+const LEGACY_COVERAGE_FILE = "istanbul-coverage.json";
+const COVERAGE_SHARD_PATTERN = /^istanbul-coverage-.+\.json$/;
+
+function listCoverageFiles() {
+	if (!fs.existsSync(COVERAGE_DIR)) {
+		return [];
+	}
+	return fs
+		.readdirSync(COVERAGE_DIR)
+		.filter(
+			(file) =>
+				file === LEGACY_COVERAGE_FILE || COVERAGE_SHARD_PATTERN.test(file),
+		)
+		.sort()
+		.map((file) => path.join(COVERAGE_DIR, file));
+}
 
 /**
  * Custom Jest reporter that collects coverage from SWC's coverage instrumentation plugin.
@@ -25,6 +39,14 @@ class MonocartCoverageReporter {
 	constructor(globalConfig, reporterOptions) {
 		this.globalConfig = globalConfig;
 		this.reporterOptions = reporterOptions;
+	}
+
+	onRunStart() {
+		// Unique shard names survive interrupted runs. Remove stale shards before
+		// workers start so only the current run contributes coverage.
+		for (const coverageFile of listCoverageFiles()) {
+			fs.unlinkSync(coverageFile);
+		}
 	}
 
 	// biome-ignore lint/correctness/noUnusedFunctionParameters: framework required function signature
@@ -42,15 +64,20 @@ class MonocartCoverageReporter {
 			sanitizeCoverageModule.default?.sanitizeCoverage ||
 			sanitizeCoverageModule.default;
 
-		// Read coverage from the file written by jest.coverage-setup.js
-		if (!fs.existsSync(COVERAGE_FILE)) {
+		// Read the isolated coverage shards written by jest.coverage-setup.js.
+		const coverageFiles = listCoverageFiles();
+		if (coverageFiles.length === 0) {
 			console.warn(
-				`[MonocartCoverageReporter] Coverage file not found: ${COVERAGE_FILE}`,
+				`[MonocartCoverageReporter] Coverage files not found in: ${COVERAGE_DIR}`,
 			);
 			return;
 		}
 
-		const coverageData = JSON.parse(fs.readFileSync(COVERAGE_FILE, "utf8"));
+		let coverageData = {};
+		for (const coverageFile of coverageFiles) {
+			const suiteCoverage = JSON.parse(fs.readFileSync(coverageFile, "utf8"));
+			coverageData = mergeIstanbulCoverage(coverageData, suiteCoverage);
+		}
 
 		if (!coverageData || Object.keys(coverageData).length === 0) {
 			console.warn("[MonocartCoverageReporter] No coverage data in file");
@@ -77,9 +104,11 @@ class MonocartCoverageReporter {
 			fs.writeFileSync(lcovPath, fixedContent);
 		}
 
-		// Clean up the intermediate coverage file
-		if (fs.existsSync(COVERAGE_FILE)) {
-			fs.unlinkSync(COVERAGE_FILE);
+		// Clean up the intermediate coverage shards.
+		for (const coverageFile of coverageFiles) {
+			if (fs.existsSync(coverageFile)) {
+				fs.unlinkSync(coverageFile);
+			}
 		}
 	}
 }

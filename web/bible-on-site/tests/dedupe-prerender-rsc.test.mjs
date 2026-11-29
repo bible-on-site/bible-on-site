@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { dedupePrerenderRsc } from "../scripts/dedupe-prerender-rsc.mjs";
 
-test("dedupePrerenderRsc links byte-identical full segment payloads", () => {
+test("dedupePrerenderRsc links byte-identical full segment payloads", async () => {
 	const fixture = mkdtempSync(path.join(tmpdir(), "dedupe-rsc-"));
 	try {
 		const routeDir = path.join(fixture, "929", "1");
@@ -20,7 +20,7 @@ test("dedupePrerenderRsc links byte-identical full segment payloads", () => {
 		writeFileSync(sourcePath, payload);
 		writeFileSync(duplicatePath, payload);
 
-		const result = dedupePrerenderRsc(fixture);
+		const result = await dedupePrerenderRsc(fixture);
 
 		assert.equal(result.checked, 1);
 		assert.equal(result.deduped, 1);
@@ -32,7 +32,7 @@ test("dedupePrerenderRsc links byte-identical full segment payloads", () => {
 	}
 });
 
-test("dedupePrerenderRsc keeps differing full segment payloads as files", () => {
+test("dedupePrerenderRsc keeps differing full segment payloads as files", async () => {
 	const fixture = mkdtempSync(path.join(tmpdir(), "dedupe-rsc-"));
 	try {
 		const routeDir = path.join(fixture, "929", "1");
@@ -46,7 +46,7 @@ test("dedupePrerenderRsc keeps differing full segment payloads as files", () => 
 		writeFileSync(sourcePath, "source payload");
 		writeFileSync(differentPath, "different payload");
 
-		const result = dedupePrerenderRsc(fixture);
+		const result = await dedupePrerenderRsc(fixture);
 
 		assert.equal(result.checked, 1);
 		assert.equal(result.deduped, 0);
