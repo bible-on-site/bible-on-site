@@ -62,7 +62,7 @@ test("a queue/ref race in the second fence blocks cancellation",async()=>{
  }
 });
 test("incomplete run pages and queue topology fail closed",async()=>{
- const f=fixture();f.state.pagesComplete=false;await assert.rejects(call(f,{dryRun:false}),/INCOMPLETE_RUN_PAGE/);assert.deepEqual(f.state.cancels,[]);
+ const f=fixture();f.state.pagesComplete=false;await assert.rejects(call(f,{dryRun:false,delay:async()=>{}}),/INCOMPLETE_RUN_PAGE/);assert.deepEqual(f.state.cancels,[]);
  const g=fixture();g.api.getQueue=async()=>({repository:{databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,mergeQueue:{entries:{nodes:[],totalCount:101,pageInfo:{hasNextPage:true}}}}});await assert.rejects(call(g,{dryRun:false}),/INCOMPLETE_QUEUE_PAGE/);assert.deepEqual(g.state.cancels,[]);
 });
 test("ungrouped queue entries carry no commits without failing the reap",async()=>{
@@ -329,23 +329,27 @@ test("reap marks its post-cancellation reconcile read essential", async () => {
  assert.ok(reads.slice(0, -1).every(options => options === undefined));
 });
 
-test("an inconsistent run page is reread once before failing closed", async () => {
- // First listing inconsistent, reread complete: the pass proceeds.
- const f = fixture();
- let reads = 0;
- const listed = f.api.listRuns;
- f.api.listRuns = async status => {
-  const page = await listed(status);
-  return ++reads === 1 ? {...page, hasNextPage: true} : page;
- };
- const delays = [];
- const result = await call(f, {dryRun: false, delay: async ms => { delays.push(ms); }});
- assert.equal(result.actions[0].outcome, "cancelled");
- assert.equal(reads, 3); // queued twice, in_progress once
- assert.deepEqual(delays, [POLICY.pageRereadDelayMs]);
- assert.deepEqual(f.state.cancels, [1]);
+test("an inconsistent run page is reread within a bounded window before failing closed", async () => {
+ for (const inconsistentReads of [1, 2]) {
+  // Listing inconsistent past one reread, consistent within the window: the
+  // pass proceeds and the report counts the rereads it needed.
+  const f = fixture();
+  let reads = 0;
+  const listed = f.api.listRuns;
+  f.api.listRuns = async status => {
+   const page = await listed(status);
+   return ++reads <= inconsistentReads ? {...page, hasNextPage: true} : page;
+  };
+  const delays = [];
+  const result = await call(f, {dryRun: false, delay: async ms => { delays.push(ms); }});
+  assert.equal(result.actions[0].outcome, "cancelled");
+  assert.equal(reads, 2 + inconsistentReads); // reread queued page, then in_progress once
+  assert.equal(result.runPageRereads, inconsistentReads);
+  assert.deepEqual(delays, Array(inconsistentReads).fill(POLICY.pageRereadDelayMs));
+  assert.deepEqual(f.state.cancels, [1]);
+ }
 
- // Persistent inconsistency still fails closed after the second read.
+ // Persistent inconsistency still fails closed after the bounded window.
  const g = fixture();
  let failures = 0;
  const original = g.api.listRuns;
@@ -357,6 +361,26 @@ test("an inconsistent run page is reread once before failing closed", async () =
  await assert.rejects(call(g, {dryRun: false, delay: async () => {}}), /INCOMPLETE_RUN_PAGE/);
  assert.equal(failures, POLICY.maxRunPageReads);
  assert.deepEqual(g.state.cancels, []);
+});
+
+test("a rejected run page reports which invariant failed", async () => {
+ for (const spoil of [page => ({...page, hasNextPage: true}),
+  page => ({...page, total_count: page.total_count + 1}),
+  page => ({...page, total_count: POLICY.maxPage + 1})]) {
+  const f = fixture();
+  const listed = f.api.listRuns;
+  f.api.listRuns = async status => spoil(await listed(status));
+  const page = spoil({workflow_runs: f.state.runs, total_count: f.state.runs.length,
+    hasNextPage: false});
+  await assert.rejects(call(f, {dryRun: false, delay: async () => {}}),
+   error => {
+    assert.equal(error.code, "INCOMPLETE_RUN_PAGE");
+    assert.deepEqual(error.report.detail, {total_count: page.total_count,
+     rows: page.workflow_runs.length, hasNextPage: page.hasNextPage === true});
+    return true;
+   });
+  assert.deepEqual(f.state.cancels, []);
+ }
 });
 
 test("normally completed cancellation races still consume the two-request cap", async () => {

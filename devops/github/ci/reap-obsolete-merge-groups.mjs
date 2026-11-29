@@ -18,9 +18,11 @@ export const POLICY = Object.freeze({
   // the cancel POST is never replayed (its reconcile read covers the race).
   maxAttempts: 3,
   retryDelayMs: 1_000,
-  // An inconsistent run listing gets exactly one second read.
-  maxRunPageReads: 2,
-  pageRereadDelayMs: 500,
+  // An inconsistent run listing gets a bounded reread window: count/row
+  // replicas can stay inconsistent past a single second read during queue
+  // re-formation bursts. A persistent inconsistency still fails closed.
+  maxRunPageReads: 5,
+  pageRereadDelayMs: 3_000,
 });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const active = new Set(["queued", "in_progress"]);
@@ -28,6 +30,11 @@ const completedWithoutCancellation = new Set(["success", "failure", "neutral", "
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
 class ReaperError extends Error {
   constructor(code) { super(code); this.code = code; }
+}
+function invariantError(code, detail) {
+  const error = new ReaperError(code);
+  error.detail = detail;
+  return error;
 }
 function requireValue(value, code) { if (!value) throw new ReaperError(code); }
 function positive(value) { return Number.isSafeInteger(value) && value > 0; }
@@ -61,11 +68,17 @@ function sameRun(a, b) {
     && a.head_branch === b.head_branch;
 }
 function fullRunPage(page) {
-  requireValue(Array.isArray(page?.workflow_runs) && page.hasNextPage === false
-    && Number.isSafeInteger(page.total_count) && page.total_count >= 0
-    && page.total_count <= POLICY.maxPage
-    && page.total_count === page.workflow_runs.length, "INCOMPLETE_RUN_PAGE");
-  return page.workflow_runs;
+  const runs = page?.workflow_runs, total = page?.total_count;
+  if (!(Array.isArray(runs) && page.hasNextPage === false
+    && Number.isSafeInteger(total) && total >= 0
+    && total <= POLICY.maxPage
+    && total === runs.length)) {
+    // Report which invariant failed so the next failure is self-diagnosing.
+    throw invariantError("INCOMPLETE_RUN_PAGE", { total_count: total,
+      rows: Array.isArray(runs) ? runs.length : null,
+      hasNextPage: page?.hasNextPage === true });
+  }
+  return runs;
 }
 export function fullQueue(response) {
   const repo = response?.repository;
@@ -103,11 +116,12 @@ export function fullQueue(response) {
   }
   return { heads, bases };
 }
-// A listing can be served inconsistent mid-replication; reread it once rather
-// than going red on a transient shape. A second inconsistency still fails.
+// A listing can be served inconsistent mid-replication; reread it within a
+// bounded window rather than going red on a transient shape. An inconsistency
+// that outlives the window still fails closed.
 async function fullRunPageRead(api, status, delay) {
   for (let read = 1; ; read++) {
-    try { return fullRunPage(await api.listRuns(status)); }
+    try { return { runs: fullRunPage(await api.listRuns(status)), reads: read }; }
     catch (error) {
       if (!(error instanceof ReaperError && error.code === "INCOMPLETE_RUN_PAGE")
         || read >= POLICY.maxRunPageReads) throw error;
@@ -153,7 +167,7 @@ async function freshProof(api, listed) {
  */
 export async function reap({ eventName, payload, api, dryRun = true, journal, delay = sleep }) {
   const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
-    actions: [], cancelRequests: [], mutationConfirmed: 0 };
+    actions: [], cancelRequests: [], mutationConfirmed: 0, runPageRereads: 0 };
   try {
     requireValue(repository(payload?.repository)
       && payload.repository.default_branch === POLICY.base, "EVENT_REPOSITORY");
@@ -178,7 +192,9 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     const collected = [];
     // No pagination is silently dropped. Overflow retains manual cleanup.
     for (const status of ["queued", "in_progress"]) {
-      collected.push(...await fullRunPageRead(api, status, delay));
+      const page = await fullRunPageRead(api, status, delay);
+      report.runPageRereads += page.reads - 1;
+      collected.push(...page.runs);
     }
     const candidates = new Map();
     for (const run of collected) {
@@ -250,6 +266,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     return report;
   } catch (error) {
     report.error = error instanceof ReaperError ? error.code : "API_READ_FAILED";
+    if (error instanceof ReaperError && error.detail !== undefined) report.detail = error.detail;
     const failure = new ReaperError(report.error);
     failure.report = report;
     throw failure;
