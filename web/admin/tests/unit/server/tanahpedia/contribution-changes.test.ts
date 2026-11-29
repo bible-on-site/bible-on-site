@@ -3,6 +3,7 @@ import type {
 	ChangeInput,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
+import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
 
 const mocks = vi.hoisted(() => ({
 	one: vi.fn(),
@@ -48,7 +49,7 @@ const parent = {
 	birthOrder: 2,
 	altGroupId: null,
 };
-const polygon = {
+const polygon: GeoJsonPolygon = {
 	type: "Polygon",
 	coordinates: [
 		[
@@ -59,7 +60,7 @@ const polygon = {
 			[35.2, 31.7],
 		],
 	],
-} as const;
+};
 function reviewed(
 	kind: ReviewedChange["kind"],
 	after: ReviewedChange["after"],

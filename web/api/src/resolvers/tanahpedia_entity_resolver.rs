@@ -1,6 +1,8 @@
 use async_graphql::{Context, ErrorExtensions, Object, Result};
 
-use crate::dtos::tanahpedia_entity::{TanahpediaPersonFamily, TanahpediaPlaceMarker};
+use crate::dtos::tanahpedia_entity::{
+    TanahpediaPersonFamily, TanahpediaPlaceGeometry, TanahpediaPlaceMarker,
+};
 use crate::providers::Database;
 use crate::services::tanahpedia_entity_service;
 
@@ -26,10 +28,12 @@ impl TanahpediaEntityQuery {
             .map_err(|e| e.extend())
     }
 
-    /// Place identification pins for the places map (OpenStreetMap tiles — no
-    /// API key). Without `entryId` every identified place is returned (the
-    /// PLACE category map); with it, only the `PLACE` entities linked to that
-    /// entry (the entry-page map).
+    /// Legacy pin-only place identifications for released app clients. Without
+    /// `entryId` every pin-identified place is returned (the PLACE category
+    /// map); with it, only the `PLACE` entities linked to that entry. Updated
+    /// clients use `tanahpediaPlaceGeometries` so polygons and polygon-only
+    /// identifications are available without weakening this query's non-null
+    /// coordinate contract.
     async fn tanahpedia_place_markers(
         &self,
         ctx: &Context<'_>,
@@ -38,5 +42,21 @@ impl TanahpediaEntityQuery {
         tanahpedia_entity_service::get_place_markers(ctx.data::<Database>()?, entry_id.as_deref())
             .await
             .map_err(|e| e.extend())
+    }
+
+    /// Place identification pins and polygons for updated map clients, with
+    /// the same category/entry scoping as the legacy pin query. Pin fields are
+    /// null on polygon-only rows.
+    async fn tanahpedia_place_geometries(
+        &self,
+        ctx: &Context<'_>,
+        entry_id: Option<String>,
+    ) -> Result<Vec<TanahpediaPlaceGeometry>> {
+        tanahpedia_entity_service::get_place_geometries(
+            ctx.data::<Database>()?,
+            entry_id.as_deref(),
+        )
+        .await
+        .map_err(|e| e.extend())
     }
 }

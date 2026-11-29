@@ -2,7 +2,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import MapboxPlacesMapClient from "../../../src/app/pedia/components/MapboxPlacesMapClient";
 import type { PlaceMapMarker } from "../../../src/lib/tanahpedia/types";
 
-type MapEvent = { features?: { properties?: { index?: number } }[] };
+type MapEvent = {
+	features?: { properties?: { index?: number; markerIndex?: number } }[];
+	point?: { x: number; y: number };
+	lngLat?: { lng: number; lat: number };
+};
 type MapHandler = (event: MapEvent) => void;
 
 const mockMaps: Array<{
@@ -14,6 +18,7 @@ const mockMaps: Array<{
 	setCenter: jest.Mock;
 	setZoom: jest.Mock;
 	fitBounds: jest.Mock;
+	queryRenderedFeatures: jest.Mock;
 	remove: jest.Mock;
 }> = [];
 const mockPopups: Array<{
@@ -36,6 +41,7 @@ const mockMapConstructor = jest.fn().mockImplementation(() => {
 		setCenter: jest.fn(),
 		setZoom: jest.fn(),
 		fitBounds: jest.fn(),
+		queryRenderedFeatures: jest.fn(() => []),
 		remove: jest.fn(),
 		on: jest.fn(
 			(
@@ -43,9 +49,8 @@ const mockMapConstructor = jest.fn().mockImplementation(() => {
 				layerOrHandler: string | MapHandler,
 				handler?: MapHandler,
 			) => {
-				map.handlers[
-				handler ? `${event}:${layerOrHandler}` : event
-			] = handler ?? (layerOrHandler as MapHandler);
+				map.handlers[handler ? `${event}:${layerOrHandler}` : event] =
+					handler ?? (layerOrHandler as MapHandler);
 			},
 		),
 	};
@@ -144,7 +149,11 @@ it("shows the mapped place with a Hebrew link and cleans up the map", async () =
 	expect(map.getCanvas().style.cursor).toBe("pointer");
 	act(() => map.handlers["mouseleave:tanahpedia-place-points"]({}));
 	expect(map.getCanvas().style.cursor).toBe("");
-	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 0 } }] }));
+	act(() =>
+		map.handlers["click:tanahpedia-place-points"]({
+			features: [{ properties: { index: 0 } }],
+		}),
+	);
 	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
 	expect(content.querySelector("a")?.getAttribute("href")).toBe(
 		`/pedia/${encodeURIComponent("ירושלים")}`,
@@ -180,14 +189,83 @@ it("groups coincident places and fits bounds for distinct locations", async () =
 	);
 	act(() => map.handlers.load({}));
 	expect(map.addSource.mock.calls[1][1].data.features).toHaveLength(2);
-	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 0 } }] }));
+	act(() =>
+		map.handlers["click:tanahpedia-place-points"]({
+			features: [{ properties: { index: 0 } }],
+		}),
+	);
 	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
 	expect(content.querySelectorAll("a")).toHaveLength(1);
 	expect(content.querySelector("strong")?.textContent).toBe("מקום ללא ערך");
-	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 1 } }] }));
+	act(() =>
+		map.handlers["click:tanahpedia-place-points"]({
+			features: [{ properties: { index: 1 } }],
+		}),
+	);
 	expect(mockPopups[0].remove).toHaveBeenCalled();
-	act(() => map.handlers["click:tanahpedia-place-points"]({ features: [{ properties: { index: 99 } }] }));
+	act(() =>
+		map.handlers["click:tanahpedia-place-points"]({
+			features: [{ properties: { index: 99 } }],
+		}),
+	);
 	expect(mockPopups).toHaveLength(2);
+});
+
+it("keeps pin clicks authoritative when the pin lies inside a polygon", async () => {
+	const polygon: NonNullable<PlaceMapMarker["polygon"]> = {
+		type: "Polygon" as const,
+		coordinates: [
+			[
+				[35.2, 31.7],
+				[35.3, 31.7],
+				[35.3, 31.8],
+				[35.2, 31.8],
+				[35.2, 31.7],
+			],
+		],
+	};
+	const boundaryOnly: PlaceMapMarker = {
+		placeId: "boundary-only",
+		placeName: "תחום בלבד",
+		modernName: "Boundary only",
+		polygon,
+		lat: null,
+		lng: null,
+		entryUniqueName: "תחום",
+	};
+	const pin: PlaceMapMarker = {
+		...jerusalem,
+		placeId: "pin",
+		placeName: "סיכה",
+		polygon: null,
+	};
+	render(<MapboxPlacesMapClient markers={[boundaryOnly, pin]} />);
+	await waitFor(() => expect(mockMaps).toHaveLength(1));
+	const map = mockMaps[0];
+	act(() => map.handlers.load({}));
+	expect(map.addSource.mock.calls[0][1].data.features).toHaveLength(1);
+	expect(map.addSource.mock.calls[1][1].data.features).toHaveLength(1);
+
+	const event = {
+		point: { x: 10, y: 10 },
+		lngLat: { lng: 35.24, lat: 31.77 },
+		features: [{ properties: { markerIndex: 0 } }],
+	};
+	map.queryRenderedFeatures.mockReturnValue([{ layer: { id: "point" } }]);
+	act(() => map.handlers["click:tanahpedia-place-polygon-fill"](event));
+	expect(map.queryRenderedFeatures).toHaveBeenCalledWith(event.point, {
+		layers: ["tanahpedia-place-points"],
+	});
+	expect(mockPopups).toHaveLength(0);
+
+	map.queryRenderedFeatures.mockReturnValue([]);
+	act(() => map.handlers["click:tanahpedia-place-polygon-fill"](event));
+	expect(mockPopups).toHaveLength(1);
+	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
+	expect(content.textContent).toContain("תחום בלבד");
+	expect(content.querySelector("a")?.getAttribute("href")).toBe(
+		`/pedia/${encodeURIComponent("תחום")}`,
+	);
 });
 
 it("shows a fallback message when Mapbox cannot render", async () => {

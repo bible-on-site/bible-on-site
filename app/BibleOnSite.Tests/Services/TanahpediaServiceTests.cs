@@ -810,7 +810,7 @@ public class TanahpediaServiceTests
         var transport = new GraphQLTransport("""
             {
               "data": {
-                "tanahpediaPlaceMarkers": [
+                "tanahpediaPlaceGeometries": [
                   { "placeId": "pi-1", "placeName": "ירושלים", "modernName": "Jerusalem",
                     "lat": 31.778, "lng": 35.235, "entryUniqueName": "ירושלים" },
                   { "placeId": "pi-2", "placeName": "שילה", "modernName": null,
@@ -831,7 +831,7 @@ public class TanahpediaServiceTests
         markers[1].EntryUniqueName.Should().BeNull();
         markers[1].Polygon.Should().NotBeNull();
         markers[1].Polygon!.Coordinates[0].Should().HaveCount(5);
-        transport.Requests[0].Should().Contain("tanahpediaPlaceMarkers");
+        transport.Requests[0].Should().Contain("tanahpediaPlaceGeometries");
         transport.Requests[0].Should().Contain("coordinates");
     }
 

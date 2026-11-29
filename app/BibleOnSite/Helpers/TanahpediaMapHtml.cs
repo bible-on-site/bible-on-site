@@ -182,6 +182,7 @@ public static class TanahpediaMapHtml
                         if (group) showPopup(group, [group[0].lng, group[0].lat]);
                     });
                     map.on('click', 'tanahpedia-place-polygon-fill', (event) => {
+                        if (map.queryRenderedFeatures(event.point, { layers: ['tanahpedia-place-points'] }).length) return;
                         const indices = [...new Set((event.features || [])
                             .map((feature) => Number(feature.properties.markerIndex))
                             .filter((index) => Number.isInteger(index)))];

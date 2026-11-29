@@ -21,6 +21,7 @@ import {
 import {
 	assertMergeAllowed,
 	assigneeLabel,
+	type ChangeState,
 	type Contribution,
 	type ContributionEvent,
 	type ContributionGeneration,
@@ -1106,6 +1107,24 @@ export async function updateContribution(
 	}).then(wakeAgent);
 }
 
+function sameStateAfterPlacePolygonUpgrade(
+	kind: string,
+	current: ChangeState | null,
+	reviewed: ChangeState | null,
+): boolean {
+	const comparableCurrent =
+		(kind === "place" || kind === "place_identification") &&
+		current &&
+		current.polygon === null &&
+		reviewed &&
+		!Object.hasOwn(reviewed, "polygon")
+			? Object.fromEntries(
+					Object.entries(current).filter(([key]) => key !== "polygon"),
+				)
+			: current;
+	return sameState(comparableCurrent, reviewed);
+}
+
 async function applyReviewedChanges(
 	conn: PoolConnection,
 	item: Contribution,
@@ -1127,7 +1146,8 @@ async function applyReviewedChanges(
 		await assertMetadataNames(conn, change);
 		if (
 			change.sourceTarget &&
-			!sameState(
+			!sameStateAfterPlacePolygonUpgrade(
+				change.sourceTarget.kind,
 				await readContributionSourceFact(
 					conn,
 					change.sourceTarget.kind,
@@ -1139,7 +1159,7 @@ async function applyReviewedChanges(
 			throw new Error(
 				"Conflict: the cited fact changed. Refresh the source proposal before merging.",
 			);
-		if (!sameState(current, change.before))
+		if (!sameStateAfterPlacePolygonUpgrade(change.kind, current, change.before))
 			throw new Error(
 				`Conflict: ${change.kind} changed since this PR was prepared. Edit the PR to review a fresh diff.`,
 			);

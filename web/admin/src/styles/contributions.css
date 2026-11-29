@@ -429,6 +429,7 @@
 	font-size: 14px;
 }
 .contribution-evidence a,
+.contribution-coordinate-preview a,
 .contribution-link {
 	color: #0969da;
 	text-decoration: none;
@@ -738,9 +739,6 @@
 	display: grid;
 	gap: 8px;
 	font-size: 12px;
-}
-.contribution-coordinate-preview a {
-	color: #0969da;
 }
 .contribution-coordinate-preview figcaption {
 	color: var(--muted);

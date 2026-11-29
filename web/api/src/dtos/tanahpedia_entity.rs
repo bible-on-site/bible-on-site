@@ -120,11 +120,30 @@ pub struct TanahpediaGeoJsonPolygon {
     pub coordinates: Vec<Vec<Vec<f64>>>,
 }
 
-/// A place identification pin for the places map (OpenStreetMap tiles — no
-/// API key), with the place's first linked entry for in-app navigation.
+/// A place identification pin for the legacy places-map query, with the
+/// place's first linked entry for in-app navigation. Released apps deserialize
+/// both coordinates as non-nullable, so this shape intentionally stays pin-only.
 #[derive(SimpleObject, Debug, Clone)]
 pub struct TanahpediaPlaceMarker {
     /// `tanahpedia_place_identification.id` (the pin row).
+    pub place_id: String,
+    /// Entity display name of the place.
+    pub place_name: String,
+    /// Modern identification name, when recorded.
+    pub modern_name: Option<String>,
+    pub lat: f64,
+    pub lng: f64,
+    /// Canonical entry slug of the place's first linked entry; `None` when
+    /// the place has no entry.
+    pub entry_unique_name: Option<String>,
+}
+
+/// A place identification pin and/or polygon for updated map clients. Unlike
+/// the legacy pin query, polygon-only rows are included and their pin
+/// coordinates remain absent.
+#[derive(SimpleObject, Debug, Clone)]
+pub struct TanahpediaPlaceGeometry {
+    /// `tanahpedia_place_identification.id` (the identification row).
     pub place_id: String,
     /// Entity display name of the place.
     pub place_name: String,

@@ -6,7 +6,13 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import styles from "./PlacesMap.module.css";
 
 const JERUSALEM: [number, number] = [35.2351364, 31.7780132];
-const IDENTIFICATION_COLORS = ["#4338ca", "#b45309", "#047857", "#be123c", "#7c3aed"];
+const IDENTIFICATION_COLORS = [
+	"#4338ca",
+	"#b45309",
+	"#047857",
+	"#be123c",
+	"#7c3aed",
+];
 
 function identificationColor(id: string) {
 	let hash = 0;
@@ -22,10 +28,7 @@ function pinCoordinates(marker: PlaceMapMarker): [number, number] | null {
 
 function markerCoordinates(marker: PlaceMapMarker): [number, number][] {
 	const pin = pinCoordinates(marker);
-	return [
-		...(pin ? [pin] : []),
-		...(marker.polygon?.coordinates[0] ?? []),
-	];
+	return [...(pin ? [pin] : []), ...(marker.polygon?.coordinates[0] ?? [])];
 }
 
 export default function MapboxPlacesMapClient({
@@ -209,6 +212,14 @@ export default function MapboxPlacesMapClient({
 					showPopup(group, coordinates);
 				});
 				activeMap.on("click", "tanahpedia-place-polygon-fill", (event) => {
+					// Both layer handlers fire for a pin inside a boundary. The visible pin
+					// is the interactive target; do not replace its popup with the area's.
+					if (
+						activeMap.queryRenderedFeatures(event.point, {
+							layers: ["tanahpedia-place-points"],
+						}).length
+					)
+						return;
 					const indices = [
 						...new Set(
 							(event.features ?? [])

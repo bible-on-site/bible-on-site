@@ -10,7 +10,7 @@ use crate::{
     dtos::tanahpedia_entity::{
         TanahpediaFamilyChildEdge, TanahpediaFamilyParentEdge, TanahpediaFamilyRelatedPerson,
         TanahpediaFamilySibling, TanahpediaFamilySpouseEdge, TanahpediaGeoJsonPolygon,
-        TanahpediaPersonFamily, TanahpediaPlaceMarker,
+        TanahpediaPersonFamily, TanahpediaPlaceGeometry, TanahpediaPlaceMarker,
     },
     providers::Database,
     services::tanahpedia_entries_service::is_missing_mysql_schema,
@@ -503,32 +503,27 @@ fn place_marker_sql(entry_scoped: bool, include_polygon: bool) -> String {
     }
 }
 
-/// Place identification pins and polygons for the places map. `entry_id = None`
-/// returns every identified place (the category map); a value scopes the rows
-/// to the `PLACE` entities linked to that entry (the entry map) — same pairing
-/// as the website's `getPlaceMapMarkers`/`getPlaceMapMarkersForEntry`.
-pub async fn get_place_markers(
+async fn place_marker_rows(
     db: &Database,
     entry_id: Option<&str>,
-) -> Result<Vec<TanahpediaPlaceMarker>, ServiceError> {
-    tracing::info_span!("tanahpedia_entity_service::get_place_markers", ?entry_id);
-
+    include_polygon: bool,
+    fallback_before_polygon_deploy: bool,
+) -> Result<Vec<PlaceMarkerRow>, ServiceError> {
     let values: Vec<Value> = entry_id.map(|id| vec![id.into()]).unwrap_or_default();
-    let modern_sql = place_marker_sql(entry_id.is_some(), true);
     let result = PlaceMarkerRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
-        modern_sql,
+        place_marker_sql(entry_id.is_some(), include_polygon),
         values.clone(),
     ))
     .all(db.get_connection())
     .await;
 
-    let rows = match result {
-        Ok(rows) => rows,
+    match result {
+        Ok(rows) => Ok(rows),
         // The polygon column is additive. If this API deploys moments before
         // Data CD applies it, keep serving pin-only rows instead of failing
         // every public map read.
-        Err(err) if is_missing_mysql_schema(&err) => {
+        Err(err) if fallback_before_polygon_deploy && is_missing_mysql_schema(&err) => {
             tracing::warn!(
                 "tanahpedia place polygon column is not deployed yet; serving pin-only place data"
             );
@@ -539,12 +534,53 @@ pub async fn get_place_markers(
             ))
             .all(db.get_connection())
             .await
-            .map_err(db_error)?
+            .map_err(db_error)
         }
-        Err(err) => return Err(db_error(err)),
-    };
+        Err(err) => Err(db_error(err)),
+    }
+}
 
-    Ok(rows
+/// Legacy pin-only rows for released app clients. `entry_id = None` returns
+/// every pin-identified place (the category map); a value scopes the rows to
+/// the `PLACE` entities linked to that entry. Polygon-only rows deliberately
+/// stay out of this response so its historical non-null coordinate contract
+/// cannot break those clients.
+pub async fn get_place_markers(
+    db: &Database,
+    entry_id: Option<&str>,
+) -> Result<Vec<TanahpediaPlaceMarker>, ServiceError> {
+    tracing::info_span!("tanahpedia_entity_service::get_place_markers", ?entry_id);
+
+    Ok(place_marker_rows(db, entry_id, false, false)
+        .await?
+        .into_iter()
+        .filter_map(|row| {
+            let (lat, lng) = (row.latitude, row.longitude);
+            match (lat, lng) {
+                (Some(lat), Some(lng)) => Some(TanahpediaPlaceMarker {
+                    place_id: row.place_id,
+                    place_name: row.place_name,
+                    modern_name: row.modern_name,
+                    lat,
+                    lng,
+                    entry_unique_name: row.entry_unique_name,
+                }),
+                _ => None,
+            }
+        })
+        .collect())
+}
+
+/// Pin and polygon geometry for updated map clients, using the same category
+/// and entry scoping as the legacy pin query.
+pub async fn get_place_geometries(
+    db: &Database,
+    entry_id: Option<&str>,
+) -> Result<Vec<TanahpediaPlaceGeometry>, ServiceError> {
+    tracing::info_span!("tanahpedia_entity_service::get_place_geometries", ?entry_id);
+
+    Ok(place_marker_rows(db, entry_id, true, true)
+        .await?
         .into_iter()
         .filter_map(|row| {
             let polygon = row
@@ -559,7 +595,7 @@ pub async fn get_place_markers(
             if !has_pin && polygon.is_none() {
                 return None;
             }
-            Some(TanahpediaPlaceMarker {
+            Some(TanahpediaPlaceGeometry {
                 place_id: row.place_id,
                 place_name: row.place_name,
                 modern_name: row.modern_name,
@@ -909,6 +945,18 @@ mod tests {
         assert!(matches!(result, Err(ServiceError::InternalServerError(_))));
     }
 
+    #[test]
+    fn legacy_place_marker_sql_never_reads_or_includes_polygons() {
+        for entry_scoped in [false, true] {
+            let legacy = place_marker_sql(entry_scoped, false);
+            assert!(!legacy.contains("pi.polygon"));
+            assert!(legacy.contains("NULL AS polygon"));
+            let geometry = place_marker_sql(entry_scoped, true);
+            assert!(geometry.contains("pi.polygon AS polygon"));
+            assert!(geometry.contains("OR pi.polygon IS NOT NULL"));
+        }
+    }
+
     #[tokio::test]
     async fn get_place_markers_returns_coordinate_rows() {
         let db = Database::from_connection(
@@ -944,12 +992,13 @@ mod tests {
         assert_eq!(markers.len(), 1);
         assert_eq!(markers[0].place_name, "ירושלים");
         assert_eq!(markers[0].modern_name.as_deref(), Some("Jerusalem"));
-        assert_eq!(markers[0].lat, Some(31.778));
+        assert_eq!(markers[0].lat, 31.778);
+        assert_eq!(markers[0].lng, 35.235);
         assert_eq!(markers[0].entry_unique_name.as_deref(), Some("ירושלים"));
     }
 
     #[tokio::test]
-    async fn get_place_markers_keeps_valid_polygon_rows_and_drops_malformed_geometry() {
+    async fn get_place_geometries_keeps_valid_polygon_rows_and_drops_malformed_geometry() {
         let valid_polygon = serde_json::json!({
             "type": "Polygon",
             "coordinates": [[[35.2, 31.7], [35.3, 31.7], [35.3, 31.8], [35.2, 31.7]]],
@@ -989,7 +1038,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let markers = get_place_markers(&db, None).await.unwrap();
+        let markers = get_place_geometries(&db, None).await.unwrap();
 
         assert_eq!(markers.len(), 1);
         assert_eq!(markers[0].place_id, "pi-polygon");
@@ -1001,7 +1050,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_place_markers_falls_back_to_pins_before_polygon_deploy() {
+    async fn get_place_geometries_falls_back_to_pins_before_polygon_deploy() {
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)
                 .append_query_errors([DbErr::Custom(
@@ -1021,7 +1070,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let markers = get_place_markers(&db, None).await.unwrap();
+        let markers = get_place_geometries(&db, None).await.unwrap();
 
         assert_eq!(markers.len(), 1);
         assert_eq!(markers[0].place_id, "pi-pin");
@@ -1030,11 +1079,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_place_markers_propagates_db_errors() {
-        let db = mock_db_with_error("Connection lost");
+    async fn place_marker_queries_propagate_db_errors() {
+        let legacy_db = mock_db_with_error("Connection lost");
+        let geometry_db = mock_db_with_error("Connection lost");
 
-        let result = get_place_markers(&db, Some("entry-1")).await;
+        let legacy = get_place_markers(&legacy_db, Some("entry-1")).await;
+        let geometry = get_place_geometries(&geometry_db, Some("entry-1")).await;
 
-        assert!(matches!(result, Err(ServiceError::InternalServerError(_))));
+        assert!(matches!(legacy, Err(ServiceError::InternalServerError(_))));
+        assert!(matches!(
+            geometry,
+            Err(ServiceError::InternalServerError(_))
+        ));
     }
 }

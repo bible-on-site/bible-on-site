@@ -1,9 +1,9 @@
 /** GeoJSON positions at the API/editor boundary: longitude first, latitude second. */
 export type GeoJsonPosition = [number, number];
-export interface GeoJsonPolygon {
+export type GeoJsonPolygon = {
 	type: "Polygon";
 	coordinates: GeoJsonPosition[][];
-}
+};
 
 export type GeoJsonPolygonValidation =
 	| { valid: true; polygon: GeoJsonPolygon }

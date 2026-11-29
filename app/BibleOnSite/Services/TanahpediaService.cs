@@ -468,8 +468,8 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
     public async Task<List<TanahpediaPlaceMarker>> GetPlaceMarkersAsync(string? entryId, CancellationToken cancellationToken)
     {
         var data = await QueryAsync<PlaceMarkersResponse>(@"
-            query TanahpediaPlaceMarkers($entryId: String) {
-                tanahpediaPlaceMarkers(entryId: $entryId) {
+            query TanahpediaPlaceGeometries($entryId: String) {
+                tanahpediaPlaceGeometries(entryId: $entryId) {
                     placeId
                     placeName
                     modernName
@@ -482,11 +482,11 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
                     entryUniqueName
                 }
             }",
-            "TanahpediaPlaceMarkers",
+            "TanahpediaPlaceGeometries",
             new Dictionary<string, object?> { ["entryId"] = entryId },
             cancellationToken);
 
-        return (data?.TanahpediaPlaceMarkers ?? []).Select(dto => new TanahpediaPlaceMarker
+        return (data?.TanahpediaPlaceGeometries ?? []).Select(dto => new TanahpediaPlaceMarker
         {
             PlaceId = dto.PlaceId ?? string.Empty,
             PlaceName = dto.PlaceName ?? string.Empty,
@@ -922,8 +922,8 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
 
     internal class PlaceMarkersResponse
     {
-        [JsonPropertyName("tanahpediaPlaceMarkers")]
-        public List<PlaceMarkerDto>? TanahpediaPlaceMarkers { get; set; }
+        [JsonPropertyName("tanahpediaPlaceGeometries")]
+        public List<PlaceMarkerDto>? TanahpediaPlaceGeometries { get; set; }
     }
 
     internal class PlaceMarkerDto

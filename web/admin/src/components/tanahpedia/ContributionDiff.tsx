@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowLeftRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	CONTRIBUTION_RECORDS,
@@ -28,6 +27,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { toHebrewLetters } from "~/utils/hebrew";
+import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import { ContributionArticleLinkDiff } from "./ContributionArticleLinks";
 import { ContributionArticleMentionDiff } from "./ContributionArticleMentions";
 import { ContributionPlaceProfileDiff } from "./ContributionPlaceProfile";
@@ -154,13 +154,22 @@ function Coordinates({ change }: { change: ReviewedChange }) {
 		{ state: change.before, label: "לפני", color: "#cf222e" },
 		{ state: change.after, label: "אחרי", color: "#1a7f37" },
 	].map((entry) => {
-		const parsed = validateGeoJsonPolygon(entry.state?.polygon);
+		const state =
+			entry.label === "אחרי" &&
+			entry.state &&
+			!Object.hasOwn(entry.state, "polygon") &&
+			change.before &&
+			Object.hasOwn(change.before, "polygon")
+				? { ...entry.state, polygon: change.before.polygon }
+				: entry.state;
+		const parsed = validateGeoJsonPolygon(state?.polygon);
 		return {
 			...entry,
+			state,
 			polygon: parsed.valid ? parsed.polygon : null,
 			hasPin:
-				typeof entry.state?.latitude === "number" &&
-				typeof entry.state?.longitude === "number",
+				typeof state?.latitude === "number" &&
+				typeof state?.longitude === "number",
 		};
 	});
 	const positions: [number, number][] = [];

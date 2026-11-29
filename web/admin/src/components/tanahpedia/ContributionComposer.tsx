@@ -168,6 +168,8 @@ type DraftChange = {
 	targetId: string;
 	deleting: boolean;
 	fields: Record<string, string>;
+	/** False only for a legacy place draft whose omitted polygon must stay omitted. */
+	polygonTouched?: boolean;
 	placeProfile?: PlaceProfileDraft;
 	articleMentions?: ArticleMentionChangeInput["after"];
 	articleMentionLabels?: Record<string, string>;
@@ -294,16 +296,25 @@ function draftAfter(change: DraftChange) {
 		change.kind === "alias_mapping" ||
 		change.kind === "source_reference";
 	return Object.fromEntries(
-		Object.entries(change.fields).map(([key, value]) => [
-			key,
-			structuredFields
-				? recordFieldValue(change.kind, key, value)
-				: NUMBERS.has(key)
-					? value === ""
-						? null
-						: Number(value)
-					: value,
-		]),
+		Object.entries(change.fields)
+			.filter(
+				([key]) =>
+					!(
+						change.kind === "place" &&
+						key === "polygon" &&
+						change.polygonTouched === false
+					),
+			)
+			.map(([key, value]) => [
+				key,
+				structuredFields || (change.kind === "place" && key === "polygon")
+					? recordFieldValue(change.kind, key, value)
+					: NUMBERS.has(key)
+						? value === ""
+							? null
+							: Number(value)
+						: value,
+			]),
 	);
 }
 
@@ -353,16 +364,25 @@ function fromReviewed(change: Contribution["changes"][number]): DraftChange {
 			),
 		};
 	}
+	const fields = Object.fromEntries(
+		Object.entries(change.after ?? change.before ?? {}).map(([key, value]) => [
+			key,
+			draftField(value),
+		]),
+	);
+	const legacyOmittedPolygon =
+		change.kind === "place" &&
+		change.after !== null &&
+		change.after !== undefined &&
+		!Object.hasOwn(change.after, "polygon");
+	if (legacyOmittedPolygon) fields.polygon = draftField(change.before?.polygon);
 	return {
 		key: crypto.randomUUID(),
 		kind: change.kind,
 		targetId: change.targetId,
 		deleting: change.after === null,
-		fields: Object.fromEntries(
-			Object.entries(change.after ?? change.before ?? {}).map(
-				([key, value]) => [key, draftField(value)],
-			),
-		),
+		fields,
+		...(legacyOmittedPolygon ? { polygonTouched: false } : {}),
 	};
 }
 
@@ -566,6 +586,7 @@ function ChangeFields({
 										? {
 												...value,
 												targetId: target.id,
+												polygonTouched: undefined,
 												fields: Object.fromEntries(
 													Object.entries(target.after).map(([key, item]) => [
 														key,
@@ -665,6 +686,7 @@ function ChangeFields({
 									onChange({
 										...value,
 										fields: { ...value.fields, [field]: next },
+										...(field === "polygon" ? { polygonTouched: true } : {}),
 									});
 								const polygonControl =
 									field === "polygon" ? (

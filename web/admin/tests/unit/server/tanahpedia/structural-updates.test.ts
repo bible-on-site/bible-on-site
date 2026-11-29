@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
 
 const { executeMock, queryMock, queryOneMock, transactionMock } = vi.hoisted(
 	() => ({
@@ -318,7 +319,7 @@ describe("replacePlaceIdentifications", () => {
 	});
 
 	it("serializes explicit polygons and rejects malformed geometry before writing", async () => {
-		const polygon = {
+		const polygon: GeoJsonPolygon = {
 			type: "Polygon" as const,
 			coordinates: [
 				[

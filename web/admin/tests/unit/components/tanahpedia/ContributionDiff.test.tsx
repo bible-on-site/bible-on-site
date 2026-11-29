@@ -4,6 +4,19 @@ import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { WEBSITE_BASE } from "~/lib/website-base";
 
+const testPolygon = {
+	type: "Polygon",
+	coordinates: [
+		[
+			[35.2, 31.7],
+			[35.3, 31.7],
+			[35.3, 31.8],
+			[35.2, 31.8],
+			[35.2, 31.7],
+		],
+	],
+};
+
 describe("typed contribution diff", () => {
 	it("opens the same cited commentary when only the Pasuk changes", () => {
 		const before = { perekId: 51, pasukNumber: 2, perushId: 12 };
@@ -646,6 +659,40 @@ describe("typed contribution diff", () => {
 		expect(container.querySelectorAll("circle")).toHaveLength(0);
 		expect(container.querySelector('path[stroke="#1a7f37"]')).not.toBeNull();
 		expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
+	});
+	it("projects an omitted boundary as inherited while keeping explicit removal empty", () => {
+		const before = {
+			placeId: "p",
+			modernName: "מקום",
+			latitude: null,
+			longitude: null,
+			polygon: testPolygon,
+		};
+		const omitted: ReviewedChange = {
+			kind: "place",
+			targetId: "place",
+			before,
+			after: { ...before, modernName: "שם חדש" },
+			labels: {},
+		};
+		delete omitted.after?.polygon;
+		const { container, rerender } = render(
+			<ContributionDiff changes={[omitted]} />,
+		);
+		expect(container.querySelector('path[stroke="#1a7f37"]')).not.toBeNull();
+
+		rerender(
+			<ContributionDiff
+				changes={[
+					{
+						...omitted,
+						after: { ...before, modernName: "שם חדש", polygon: null },
+					},
+				]}
+			/>,
+		);
+		expect(container.querySelector('path[stroke="#1a7f37"]')).toBeNull();
+		expect(container.querySelector('path[stroke="#cf222e"]')).not.toBeNull();
 	});
 	it("keeps nearby corrections visibly separated and represents equal/polar coordinates without invalid geometry", () => {
 		const change: ReviewedChange = {

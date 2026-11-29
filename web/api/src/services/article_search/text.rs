@@ -92,8 +92,7 @@ pub fn strip_html(html: &str) -> String {
                 // its tail doesn't survive as literal text. Never inside a
                 // skipped script/style body (handled above), where `-->`
                 // could be absent and the swallow would hide the closing tag.
-                if chars.clone().take(3).collect::<String>() == "!--"
-                {
+                if chars.clone().take(3).collect::<String>() == "!--" {
                     for _ in 0..3 {
                         chars.next();
                     }

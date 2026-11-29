@@ -121,6 +121,7 @@ public class TanahpediaMapHtmlTests
         html.Should().Contain("\"type\":\"Polygon\"");
         html.Should().Contain("markerIndex");
         html.Should().Contain("event.lngLat");
+        html.Should().Contain("queryRenderedFeatures(event.point, { layers: ['tanahpedia-place-points'] })");
     }
 
     [Fact]
