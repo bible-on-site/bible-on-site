@@ -193,6 +193,31 @@ public sealed class FailureDiagnosticsTests : IDisposable
         Assert.Contains(_log, line => line.Contains("handshake failed"));
     }
 
+    [Fact]
+    public void SkippedScenarioCompletesAsPassedWithoutAFailureRequest()
+    {
+        var artifacts = Path.Join(_directory, "artifacts");
+        Environment.SetEnvironmentVariable(FailureDiagnostics.DirectoryVariable, _directory);
+        Environment.SetEnvironmentVariable(FailureDiagnostics.PortVariable, "1");
+        var scenario = new FakeDeviceTest(new ListOutput(_log), new FakeSession(artifacts));
+        // Assert.Throws cannot intercept a skip — it propagates to the
+        // runner — so catch it directly.
+        var skipped = false;
+        try
+        {
+            scenario.Execute(() => Assert.Skip("density cannot overshoot"));
+        }
+        catch (Xunit.Sdk.SkipException)
+        {
+            skipped = true;
+        }
+        Assert.True(skipped);
+        Assert.Empty(Directory.GetFiles(_directory, "*.request.json"));
+        Assert.Single(Directory.GetFiles(Path.Join(artifacts, "coverage-evidence"), "*-passed.json"));
+        Assert.Single(Directory.GetFiles(artifacts, "*-passed-diagnostics-error.txt"));
+        Assert.DoesNotContain(_log, line => line.Contains("handshake"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -352,7 +377,16 @@ public sealed class FailureDiagnosticsTests : IDisposable
     private static void Reply(string id, NetworkStream stream, CancellationToken cancellation, string extra = "")
     {
         cancellation.ThrowIfCancellationRequested();
-        stream.Write(Encoding.ASCII.GetBytes(id + "\n" + extra));
+        try
+        {
+            stream.Write(Encoding.ASCII.GetBytes(id + "\n" + extra));
+        }
+        catch (Exception dropped) when (dropped is IOException or ObjectDisposedException)
+        {
+            // The client's own budget may already have closed the socket; a reply
+            // write that loses that race is a missed request, not a supervisor
+            // fault — the client log decides the test outcome.
+        }
     }
 
     private sealed class Supervisor : IDisposable
@@ -381,7 +415,12 @@ public sealed class FailureDiagnosticsTests : IDisposable
                 using var stop = cancellation.Register(_listener.Stop);
                 _listening.Set();
                 using var client = _listener.AcceptTcpClient();
-                using var close = cancellation.Register(client.Dispose);
+                // The accepted socket is never killed by the watchdog: disposing it
+                // mid-exchange produced a clean EOF that the client read as a false
+                // `EndOfStreamException` handshake fault on loaded hosts. The client's
+                // own budget always closes its side, which releases ReadExactly; the
+                // deadline still frees a never-connecting Accept and the receive
+                // callbacks through their cooperative token.
                 using var stream = client.GetStream();
                 var notification = new byte[33];
                 try

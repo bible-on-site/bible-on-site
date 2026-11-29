@@ -1,7 +1,7 @@
 FROM node:26.13.1-alpine AS base
 # Bun ships as a standalone binary — copy the pinned release matching
-# packageManager (bun@1.4.4) rather than installing a package manager.
-COPY --from=oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a /usr/local/bin/bun /usr/local/bin/bun
+# packageManager rather than installing a package manager.
+COPY --from=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b /usr/local/bin/bun /usr/local/bin/bun
 
 FROM base AS deps
 WORKDIR /app
@@ -14,6 +14,8 @@ COPY --from=deps /app/node_modules ./node_modules
 # Copy the main app and shared dependencies (maintaining ../shared import structure)
 COPY admin/ ./
 COPY shared/ ../shared/
+COPY bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json /tmp/admin-canonical-tanakh.json
+RUN bun scripts/prepare-scripture-occurrences.mts /tmp/admin-canonical-tanakh.json /app/scripture-occurrences.json
 
 ENV NODE_ENV=production
 # Public website origin for browser-facing links — inlined into the bundle.
@@ -46,6 +48,7 @@ RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 adminjs
 
 COPY --from=builder --chown=adminjs:nodejs /app/admin/.output ./.output
+COPY --from=builder --chown=adminjs:nodejs /app/scripture-occurrences.json ./scripture-occurrences.json
 
 USER 1001
 

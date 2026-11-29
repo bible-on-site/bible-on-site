@@ -20,7 +20,7 @@ public sealed class SearchIndexService : IAsyncDisposable
     };
     private readonly ConcurrentDictionary<string, string> _ready = new();
     private readonly Dictionary<string, Task> _buildTasks = new();
-    private readonly Task _initialization;
+    private Task _initialization;
     private bool _disposed;
     private readonly object _buildSync = new();
     private string? _stagedAwaitingNotes;
@@ -197,6 +197,23 @@ public sealed class SearchIndexService : IAsyncDisposable
             }
             return build;
         }
+    }
+
+    /// <summary>Runs the commentary index check a commentary search makes, once, so settings
+    /// can offer a pack refresh for a stale index before any search ran.</summary>
+    public async Task<bool> CheckCommentaryIndexAsync()
+    {
+        Task build;
+        lock (_buildSync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_buildTasks.TryGetValue("notes", out build!) || build.IsFaulted || build.IsCanceled)
+            {
+                _buildTasks["notes"] = build = Task.Run(() => EnsureIndexAsync("notes"));
+            }
+        }
+        await build;
+        return CommentaryAvailable;
     }
 
     public Task<List<SearchHit>> SearchAsync(string query, IReadOnlySet<SearchFilter> filters,
@@ -457,9 +474,32 @@ public sealed class SearchIndexService : IAsyncDisposable
         }
     }
 
+    // A faulted or canceled init must not poison every later call — recreate
+    // the task on the next request, the same retry _buildTasks applies.
+    private Task GetInitializationTask()
+    {
+        lock (_buildSync)
+        {
+            if (_initialization.IsFaulted || _initialization.IsCanceled)
+            {
+                _initialization = Task.Run(ReinitializeAsync);
+            }
+            return _initialization;
+        }
+    }
+
+    // A failed attempt can leave _index bound to the bad file image — reopen
+    // it before probing again, the same close/recreate the file-swap uses.
+    private async Task ReinitializeAsync()
+    {
+        await _index.CloseAsync();
+        _index = new SQLiteAsyncConnection(_indexPath);
+        await InitializeIndexAsync();
+    }
+
     private async Task EnsureIndexAsync(string table)
     {
-        await _initialization;
+        await GetInitializationTask();
         string? stagedIndex = null;
         var notesSettled = true;
         if (table == "verses" && _notes != null)
@@ -527,6 +567,7 @@ public sealed class SearchIndexService : IAsyncDisposable
                     var expected = await FingerprintAsync(connection, "build_timestamp");
                     CommentaryAvailable = await _index.ExecuteScalarAsync<string>(
                         "SELECT fingerprint FROM search_metadata WHERE name = 'notes'") == expected;
+                    _notes.IsSearchIndexStale = !CommentaryAvailable;
                     if (CommentaryAvailable)
                     {
                         _ready["notes"] = expected;
@@ -574,7 +615,7 @@ public sealed class SearchIndexService : IAsyncDisposable
     /// only for sources without metadata — file times are never a validity
     /// signal on their own.
     /// </summary>
-    private static async Task<string> FingerprintAsync(SQLiteAsyncConnection source, string contentKey)
+    internal static async Task<string> FingerprintAsync(SQLiteAsyncConnection source, string contentKey)
     {
         string? id = null;
         try

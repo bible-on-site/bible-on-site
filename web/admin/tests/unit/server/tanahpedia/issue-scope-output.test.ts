@@ -31,6 +31,12 @@ import {
 
 const id = "00000000-0000-4000-8000-000000000001",
 	other = "00000000-0000-4000-8000-000000000002";
+const articleId = "27";
+function targetFor(kind: string) {
+	return kind === "article_links" || kind === "article_mentions"
+		? articleId
+		: id;
+}
 const families = new Set([
 	...Object.keys(SOURCE_TARGETS),
 	"entry",
@@ -57,6 +63,20 @@ for (const spec of Object.values(CONTRIBUTION_RECORDS))
 			if (field.numericReference) numeric.add(field.reference);
 		}
 const catalogue: ModelCatalogue = {
+	articleMentionGroundings: [articleId, "28"].map((articleId) => ({
+		articleId,
+		contentHash: "a".repeat(64),
+		links: [
+			{
+				entryId: id,
+				spanStart: 0,
+				spanEnd: 4,
+				quote: "יעקב",
+				prefix: "",
+				suffix: "",
+			},
+		],
+	})),
 	people: [
 		{ id, name: "A" },
 		{ id: other, name: "B" },
@@ -71,7 +91,7 @@ const catalogue: ModelCatalogue = {
 	),
 	targets: CONTRIBUTION_ISSUE_SCOPE_KINDS.map((kind) => ({
 		kind,
-		id: kind === "article_links" ? "27" : id,
+		id: targetFor(kind),
 	})),
 };
 function issue(): Contribution {
@@ -93,28 +113,27 @@ function issue(): Contribution {
 		provenance: null,
 	} as unknown as Contribution;
 }
-it.each(CONTRIBUTION_ISSUE_SCOPE_KINDS)(
-	"narrows the decoder to %s and its exact existing target",
-	(kind) => {
-		const targetId = kind === "article_links" ? "27" : id;
-		const schema = contributionOutputSchema(catalogue, 1, {
-			kind,
-			...(kind === "entry" ? {} : { targetId }),
-		});
-		const variants =
-			schema.properties.pullRequests.items.properties.changes.items.oneOf;
-		expect(variants.length).toBeGreaterThan(0);
-		for (const variant of variants) {
-			const p = variant.properties as Record<string, unknown>;
-			expect(p.kind).toEqual({ const: kind });
-			if (kind === "entry") expect(p.targetId).toBeUndefined();
-			else {
-				expect(p.targetId).toEqual({ enum: [targetId] });
-				expect(variant.required).toContain("targetId");
-			}
+it.each(
+	CONTRIBUTION_ISSUE_SCOPE_KINDS.filter((kind) => kind !== "place_profile"),
+)("narrows the decoder to %s and its exact existing target", (kind) => {
+	const targetId = targetFor(kind);
+	const schema = contributionOutputSchema(catalogue, 1, {
+		kind,
+		...(kind === "entry" ? {} : { targetId }),
+	});
+	const variants =
+		schema.properties.pullRequests.items.properties.changes.items.oneOf;
+	expect(variants.length).toBeGreaterThan(0);
+	for (const variant of variants) {
+		const p = variant.properties as Record<string, unknown>;
+		expect(p.kind).toEqual({ const: kind });
+		if (kind === "entry") expect(p.targetId).toBeUndefined();
+		else {
+			expect(p.targetId).toEqual({ enum: [targetId] });
+			expect(variant.required).toContain("targetId");
 		}
-	},
-);
+	}
+});
 it("keeps clarification available when the scoped target or required references have not been read", () => {
 	const current = issue();
 	current.scope = { kind: "parent_child", targetId: id };

@@ -4,24 +4,38 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import {
+	Link,
+	useLocation,
+	useNavigate,
+	useSearch,
+} from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import {
 	CONTRIBUTION_API_VERSION,
 	contributionApiVersion,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
+import {
+	type ContributionSubjectKey,
+	parseContributionSubjectKey,
+} from "~/lib/tanahpedia/contribution-subjects";
 import {
 	type Assignee,
 	assigneeLabel,
 	CHANGE_LABELS,
 	CONTRIBUTION_UI,
 	type Contribution,
+	type ContributionDetail,
+	type ContributionIssueLink,
 	type ContributionListRequest,
 	type ContributionRevisionSnapshot,
 	type Contributor,
-	contributionCitation,
+	contributionIssueLinks,
+	reviewedContributionChanges,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
 import { generateLinkProposals } from "~/server/article-link-proposals";
@@ -31,11 +45,13 @@ import {
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
+	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
 	getContributionSession,
 	getContributions,
 	mergeContributionItem,
 	recoverContributionItem,
+	searchContributionArticles,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
 import {
@@ -45,14 +61,18 @@ import {
 	isAgentAssigned,
 	latestAgentResponses,
 } from "./ContributionAgentWork";
-import { ContributionArticleLinkGenerator } from "./ContributionArticleLinkGenerator";
 import {
 	AssigneePicker,
 	type ComposeContribution,
 	ContributionComposer,
 } from "./ContributionComposer";
-import { ContributionDiff } from "./ContributionDiff";
+import {
+	ContributionDiff,
+	type RenderContributionDismissal,
+} from "./ContributionDiff";
 import { ContributionIssueScopeSummary } from "./ContributionIssueScope";
+import { ContributionEvidenceList } from "./ContributionSourceLinks";
+import { ContributionSubjectFilter } from "./ContributionSubjectFilter";
 
 export interface ContributionSearch {
 	id?: string;
@@ -60,17 +80,32 @@ export interface ContributionSearch {
 	q?: string;
 	state?: "open" | "closed" | "all";
 	assignee?: string;
+	subject?: string;
+	view?: "changes";
 }
 export interface ContributionHomeSearch extends ContributionSearch {
 	tab?: "issues" | "prs";
 }
+function parseQueueSubject(value: unknown): ContributionSubjectKey | undefined {
+	if (typeof value !== "string") return undefined;
+	const separator = value.indexOf(":");
+	if (separator < 1) return undefined;
+	return parseContributionSubjectKey({
+		kind: value.slice(0, separator),
+		id: value.slice(separator + 1),
+	});
+}
+
+function subjectSearchValue(subject: ContributionSubjectKey): string {
+	return `${subject.kind}:${subject.id}`;
+}
+
 export function validateContributionHomeSearch(
 	search: Record<string, unknown>,
 ): ContributionHomeSearch {
-	return {
-		...validateContributionSearch(search),
-		tab: search.tab === "prs" ? "prs" : "issues",
-	};
+	const { subject, ...filters } = validateContributionSearch(search);
+	const tab = search.tab === "prs" ? "prs" : "issues";
+	return { ...filters, ...(tab === "prs" && subject ? { subject } : {}), tab };
 }
 export function validateContributionSearch(
 	search: Record<string, unknown>,
@@ -80,9 +115,12 @@ export function validateContributionSearch(
 		(value === "new" || /^[0-9a-f-]{36}$/i.test(value))
 			? value
 			: undefined;
+	const subject = parseQueueSubject(search.subject);
 	return {
 		id: id(search.id),
 		issueId: id(search.issueId),
+		...(subject ? { subject: subjectSearchValue(subject) } : {}),
+		view: search.view === "changes" ? "changes" : undefined,
 		q: typeof search.q === "string" ? search.q.slice(0, 500) : undefined,
 		state:
 			search.state === "closed" || search.state === "all"
@@ -166,6 +204,7 @@ const EVENT_LABELS: Record<string, string> = {
 	assigned: "שינה שיוך",
 	approved: "אישר את השינויים",
 	changes_requested: "ביקש שינויים",
+	changes_dismissed: "הסיר שינויים מההצעה",
 	closed: "סגר את הדיון",
 	reopened: "פתח מחדש",
 	merged: "מיזג את ההצעה",
@@ -191,39 +230,52 @@ function date(value: string): string {
 	});
 }
 
-function EvidenceList({ item }: { item: Pick<Contribution, "evidence"> }) {
+type RelatedIssue = Pick<Contribution, "id" | "number" | "title">;
+
+function LinkedIssueClosures({
+	title,
+	links,
+	relatedIssues,
+}: {
+	title: string;
+	links: readonly ContributionIssueLink[];
+	relatedIssues: readonly RelatedIssue[];
+}) {
+	if (links.length === 0) return null;
 	return (
-		<section className="contribution-evidence" aria-label="ראיות ומקורות">
-			<h3>
-				ראיות ומקורות{" "}
-				<span className="contribution-count">{item.evidence.length}</span>
-			</h3>
-			{item.evidence.length === 0 ? (
-				<p className="contribution-muted">
-					טרם נוספו מקורות. יש לצרף ראיות לפני יצירת PR באמצעות LLM.
-				</p>
-			) : (
-				item.evidence.map((source) => (
-					<article key={`${source.citation}:${source.quote}:${source.url}`}>
-						<strong>{contributionCitation(source.citation)}</strong>
-						{source.quote && <blockquote>{source.quote}</blockquote>}
-						{source.note && <p>{source.note}</p>}
-						{source.url && (
-							<a href={source.url} target="_blank" rel="noreferrer">
-								פתיחת המקור ↗
-							</a>
-						)}
-					</article>
-				))
-			)}
+		<section aria-label={title}>
+			<h3 className="font-semibold">{title}</h3>
+			<ul className="mt-2 grid gap-2">
+				{links.map(({ issueId, closeOnMerge }) => {
+					const issue = relatedIssues.find((item) => item.id === issueId);
+					return (
+						<li className="grid min-w-0 gap-0.5" key={issueId}>
+							<Link
+								className="contribution-link break-words"
+								to="/"
+								search={{ id: issueId, tab: "issues" }}
+							>
+								{issue ? `#${issue.number} ${issue.title}` : `פנייה ${issueId}`}
+							</Link>
+							<span className="contribution-muted">
+								{closeOnMerge ? "סגירה במיזוג" : "מצב הפנייה נשמר במיזוג"}
+							</span>
+						</li>
+					);
+				})}
+			</ul>
 		</section>
 	);
 }
 
 function RevisionSnapshot({
 	snapshot,
+	articlePerekIds,
+	relatedIssues,
 }: {
 	snapshot: ContributionRevisionSnapshot;
+	articlePerekIds?: ContributionDetail["articlePerekIds"];
+	relatedIssues: readonly RelatedIssue[];
 }) {
 	return (
 		<details className="contribution-card contribution-card-body">
@@ -233,12 +285,98 @@ function RevisionSnapshot({
 			<h3>{snapshot.title}</h3>
 			<p className="contribution-description">{snapshot.description}</p>
 			<ContributionIssueScopeSummary scope={snapshot.scope} />
-			<EvidenceList item={snapshot} />
+			<ContributionEvidenceList
+				item={{
+					...snapshot,
+					changes: reviewedContributionChanges(snapshot),
+					articlePerekIds,
+				}}
+			/>
+			<LinkedIssueClosures
+				title="פניות מקושרות בגרסה זו"
+				links={contributionIssueLinks(snapshot)}
+				relatedIssues={relatedIssues}
+			/>
 			<p>רצף הפעולות שנשמר בגרסה זו (API v{snapshot.apiVersion})</p>
 			<pre className="contribution-raw-sequence" dir="ltr">
-				{JSON.stringify(snapshot.changes, null, 2)}
+				{JSON.stringify(snapshot.reviewDraft ?? snapshot.changes, null, 2)}
 			</pre>
 		</details>
+	);
+}
+
+function failedMigration(item: Contribution) {
+	return item.apiMigration?.status === "failed" ? item.apiMigration : undefined;
+}
+
+function requiresApiReload(item: Contribution) {
+	const version = failedMigration(item)?.to ?? contributionApiVersion(item);
+	return item.state === "open" && version > CONTRIBUTION_API_VERSION;
+}
+
+function blockedSequenceLabel(item: Contribution) {
+	const failure = failedMigration(item);
+	if (failure)
+		return failure.from === failure.to
+			? "בדיקת רצף הפעולות נכשלה"
+			: CONTRIBUTION_UI.migrationFailed;
+	if (requiresApiReload(item)) return "נדרש רענון הדף";
+	return item.state === "open"
+		? "רצף הפעולות ממתין לשדרוג"
+		: "רצף הפעולות נשמר בגרסת API שונה";
+}
+
+function BlockedSequenceNotice({
+	item,
+	canEditVisually,
+}: {
+	item: ContributionDetail;
+	canEditVisually: boolean;
+}) {
+	const failure = failedMigration(item);
+	const needsReload = requiresApiReload(item);
+	const reason = failure?.error?.trim();
+	return (
+		<section className="contribution-migration-notice" role="status">
+			<strong lang={failure && failure.from !== failure.to ? "en" : undefined}>
+				{blockedSequenceLabel(item)}
+			</strong>
+			{needsReload && !failure ? (
+				<p>
+					הדף נטען עם גרסת API <bdi>v{CONTRIBUTION_API_VERSION}</bdi>. ההצעה כבר
+					משתמשת בגרסה <bdi>v{contributionApiVersion(item)}</bdi>.
+				</p>
+			) : (
+				<>
+					<p dir="ltr">
+						API v{failure?.from ?? contributionApiVersion(item)}
+						{failure && failure.from !== failure.to && <> → v{failure.to}</>}
+					</p>
+					{failure && (
+						<p dir={reason ? "ltr" : undefined}>
+							{reason || "לא נשמר פירוט על הכשל."}
+						</p>
+					)}
+					<p>
+						{canEditVisually
+							? "אפשר לתקן את ההצעה בעורך החזותי ולשמור אותה לסקירה מחדש."
+							: item.state === "open"
+								? "התצוגה החזותית והמיזוג זמינים לאחר שחזור הרצף."
+								: "אפשר לעיין ברצף השמור בלשונית השינויים."}{" "}
+						האישורים הקיימים נשמרו.
+					</p>
+				</>
+			)}
+			{needsReload && (
+				<button
+					type="button"
+					className="contribution-button"
+					onClick={() => window.location.reload()}
+				>
+					רענון הדף
+				</button>
+			)}
+		</section>
 	);
 }
 
@@ -251,6 +389,10 @@ function SequenceRecovery({
 }) {
 	const [editing, setEditing] = useState(false);
 	const [baseVersion, setBaseVersion] = useState(item.version);
+	const canRepair =
+		item.state === "open" &&
+		!item.reviewDraft &&
+		failedMigration(item)?.to === CONTRIBUTION_API_VERSION;
 	const [sequence, setSequence] = useState(() =>
 		JSON.stringify(item.changes, null, 2),
 	);
@@ -274,7 +416,7 @@ function SequenceRecovery({
 					<pre className="contribution-raw-sequence" dir="ltr">
 						{JSON.stringify(item.changes, null, 2)}
 					</pre>
-					{item.state === "open" && (
+					{canRepair && (
 						<button
 							type="button"
 							className="contribution-button"
@@ -399,9 +541,179 @@ function AssignmentForm({
 	);
 }
 
+function LinkedPullRequests({
+	issue,
+	proposals,
+}: {
+	issue: Contribution;
+	proposals: Contribution[];
+}) {
+	if (!proposals.length) return null;
+	return (
+		<section
+			aria-labelledby="linked-proposals-title"
+			className="contribution-list contribution-linked-list"
+		>
+			<div className="contribution-list-head contribution-linked-heading">
+				<h2 id="linked-proposals-title">הצעות השינוי של הפנייה</h2>
+				<Link
+					className="contribution-link"
+					to="/"
+					search={{ tab: "prs", issueId: issue.id, state: "all" }}
+				>
+					לכל ההצעות
+				</Link>
+			</div>
+			{proposals.slice(0, 8).map((pr) => (
+				<div className="contribution-row" key={pr.id}>
+					<WorkflowIcon
+						kind="pr"
+						state={migrationBlocked(pr) ? "incompatible" : pr.state}
+					/>
+					<div className="contribution-row-content">
+						<Link
+							className="contribution-row-title"
+							to="/"
+							search={{
+								tab: "prs",
+								id: pr.id,
+								issueId: issue.id,
+								state: "all",
+								view: "changes",
+							}}
+						>
+							<bdi className="contribution-muted">#{pr.number}</bdi> {pr.title}
+						</Link>
+						<div className="contribution-row-meta">
+							{migrationBlocked(pr)
+								? blockedSequenceLabel(pr)
+								: pr.state === "merged"
+									? "מוזג"
+									: pr.state === "closed"
+										? "סגור"
+										: REVIEW_LABELS[reviewStatus(pr)]}
+						</div>
+					</div>
+				</div>
+			))}
+		</section>
+	);
+}
+
+function ReviewableContributionDiff({
+	item,
+	canDismiss,
+	busy,
+	selection,
+	onSelectionChange,
+	dismiss,
+}: {
+	item: ContributionDetail;
+	canDismiss: boolean;
+	busy: boolean;
+	selection: ContributionDismissal[] | null;
+	onSelectionChange: (selection: ContributionDismissal[] | null) => void;
+	dismiss: (dismissals: ContributionDismissal[]) => Promise<boolean>;
+}) {
+	const selecting = selection !== null;
+	const selected = selection ?? [];
+	const selectionKey = (item: ContributionDismissal) => JSON.stringify(item);
+	const includes = (
+		parent: ContributionDismissal,
+		child: ContributionDismissal,
+	) =>
+		parent.changeIndex === child.changeIndex &&
+		((parent.kind === "change" && child.kind !== "change") ||
+			(parent.kind === "place_identification" &&
+				child.kind === "property" &&
+				child.property.startsWith("identification.")) ||
+			(parent.kind === "property" &&
+				child.kind === "set_member" &&
+				parent.property === child.property));
+	const selections = new Set(selected.map(selectionKey));
+	const toggle: RenderContributionDismissal = (item, label, visibleLabel) => {
+		const key = selectionKey(item);
+		return (
+			<label className="contribution-dismissal-choice">
+				<input
+					type="checkbox"
+					aria-label={label}
+					checked={selections.has(key)}
+					disabled={busy || selected.some((other) => includes(other, item))}
+					onChange={(event) => {
+						const checked = event.currentTarget.checked;
+						onSelectionChange(
+							checked
+								? [...selected.filter((other) => !includes(item, other)), item]
+								: selected.filter((other) => selectionKey(other) !== key),
+						);
+					}}
+				/>
+				{visibleLabel}
+			</label>
+		);
+	};
+	return (
+		<>
+			{canDismiss && (
+				<div className="contribution-dismissal-toolbar">
+					{selecting ? (
+						<>
+							<p className="contribution-muted">
+								אפשר להסיר כל ערך או קישור בנפרד. ערך חובה שהוסר דורש ערך חלופי
+								לפני אישור.
+							</p>
+							<div className="contribution-form-actions">
+								<span aria-live="polite">{selected.length} נבחרו</span>
+								<button
+									className="contribution-button"
+									disabled={busy}
+									type="button"
+									onClick={() => onSelectionChange(null)}
+								>
+									ביטול הבחירה
+								</button>
+								<button
+									className="contribution-button danger"
+									disabled={busy || selected.length === 0}
+									type="button"
+									onClick={async () => {
+										if (await dismiss(selected)) onSelectionChange(null);
+									}}
+								>
+									הסרת השינויים שנבחרו
+								</button>
+							</div>
+						</>
+					) : (
+						<button
+							className="contribution-button"
+							disabled={busy}
+							type="button"
+							onClick={() => onSelectionChange([])}
+						>
+							בחירת שינויים להסרה
+						</button>
+					)}
+				</div>
+			)}
+			<ContributionDiff
+				changes={reviewedContributionChanges(item)}
+				evidence={item.evidence}
+				commentarySourceNames={item.commentarySourceNames}
+				replacements={item.reviewDraft?.replacements}
+				renderDismissal={canDismiss ? toggle : undefined}
+			/>
+		</>
+	);
+}
+
 function Detail({
 	item,
 	all,
+	view,
+	onView,
+	discussionSearch,
 	actor,
 	busy,
 	act,
@@ -409,8 +721,11 @@ function Detail({
 	refresh,
 	agents,
 }: {
-	item: Contribution;
+	item: ContributionDetail;
 	all: Contribution[];
+	view?: ContributionSearch["view"];
+	onView: (view: ContributionSearch["view"]) => void;
+	discussionSearch: ContributionHomeSearch;
 	agents: ContributionAgentSummary[];
 	actor?: Contributor;
 	busy: boolean;
@@ -418,15 +733,57 @@ function Detail({
 	edit: () => void;
 	refresh: () => void;
 }) {
-	const [tab, setTab] = useState("description"),
-		[comment, setComment] = useState("");
+	const [comment, setComment] = useState("");
+	const [reviewNote, setReviewNote] = useState("");
+	const [dismissalDraft, setDismissalDraft] = useState<{
+		id: string;
+		revision: number;
+		version: number;
+		items: ContributionDismissal[];
+	} | null>(null);
+	const tab =
+		item.kind === "pr" && view === "changes" ? "changes" : "description";
+	const hash = useLocation({ select: (location) => location.hash });
+	useEffect(() => {
+		// A directly opened link can render before the proposal query finishes.
+		if (tab === "description" && hash.startsWith("contribution-event-"))
+			document.getElementById(hash)?.scrollIntoView?.();
+	}, [hash, tab]);
 	const status = reviewStatus(item);
 	const incompatible = migrationBlocked(item);
-	const articlePr = item.changes.some(
+	const failure = failedMigration(item);
+	const needsReload = incompatible && requiresApiReload(item);
+	const canEditVisually =
+		incompatible &&
+		Boolean(item.canEditMigrationSequence) &&
+		failure?.from === CONTRIBUTION_API_VERSION &&
+		failure.to === CONTRIBUTION_API_VERSION;
+	const storedChanges = reviewedContributionChanges(item);
+	const visualChanges = incompatible ? [] : storedChanges;
+	const changeCount = Array.isArray(storedChanges) ? storedChanges.length : 0;
+	const articlePr = visualChanges.some(
 		(change) => change.kind === "article_links",
 	);
+	const articleMentionConflict =
+		Boolean(item.domainConflict) &&
+		visualChanges.some((change) => change.kind === "article_mentions");
 	const articleMergePending =
 		item.state === "open" && Boolean(item.articleLinkMerge);
+	const canDismiss =
+		actor?.kind === "human" &&
+		actor.isDoradsoft &&
+		item.state === "open" &&
+		!incompatible &&
+		!item.rebasePending &&
+		!articleMergePending;
+	const dismissalSelection =
+		canDismiss &&
+		dismissalDraft?.id === item.id &&
+		dismissalDraft.revision === item.revision &&
+		dismissalDraft.version === item.version
+			? dismissalDraft.items
+			: null;
+	const selectingDismissals = dismissalSelection !== null;
 	const agentPending = Boolean(
 		item.generation &&
 			(item.generation.status === "queued" ||
@@ -438,9 +795,14 @@ function Detail({
 		Boolean(
 			item.generation && ["queued", "running"].includes(item.generation.status),
 		);
-	const linked = all.filter((other) => other.issueId === item.id);
-	const linkedIssue = all.find((other) => other.id === item.issueId);
+	const linked = all.filter((other) =>
+		contributionIssueLinks(other).some(({ issueId }) => issueId === item.id),
+	);
+	const relatedIssues = all.filter((other) => other.kind === "issue");
 	const commentResponses = latestAgentResponses(item.events);
+	const submitReview = async (action: "approve" | "request_changes") => {
+		if (await act(action, { body: reviewNote })) setReviewNote("");
+	};
 	return (
 		<>
 			<div className="contribution-heading">
@@ -473,8 +835,8 @@ function Detail({
 						)}
 						<span>גרסה {item.revision}</span>
 						{incompatible && (
-							<span className="contribution-muted" lang="en">
-								{CONTRIBUTION_UI.migrationFailed}
+							<span className="contribution-muted">
+								{blockedSequenceLabel(item)}
 							</span>
 						)}
 					</div>
@@ -484,33 +846,38 @@ function Detail({
 						className="contribution-button"
 						type="button"
 						onClick={edit}
-						disabled={busy || incompatible}
+						disabled={busy || (incompatible && !canEditVisually)}
 					>
-						{articleMergePending ? "עריכה וסקירה מחדש" : "עריכה"}
+						{canEditVisually
+							? "תיקון בעורך חזותי"
+							: articleMergePending
+								? "עריכה וסקירה מחדש"
+								: "עריכה"}
 					</button>
 				)}
 			</div>
 			{incompatible && (
-				<section className="contribution-migration-notice" role="status">
-					<strong lang="en">{CONTRIBUTION_UI.migrationFailed}</strong>
-					<p>
-						ההצעה נשארת פתוחה. התצוגה החזותית והמיזוג אינם זמינים עד לשחזור
-						הרצף. האישורים נשמרו.
-					</p>
-					<p dir="ltr">
-						API v{contributionApiVersion(item)} → v
-						{item.apiMigration?.to ?? CONTRIBUTION_API_VERSION}
-					</p>
-					{item.apiMigration?.error && (
-						<p dir="ltr">{item.apiMigration.error}</p>
-					)}
-				</section>
+				<BlockedSequenceNotice item={item} canEditVisually={canEditVisually} />
 			)}
 			{item.domainConflict && (
 				<section className="contribution-error" role="alert">
 					<strong>נדרשת עריכת השינויים</strong>
-					<p>לא ניתן לרענן את ההשוואה. ההצעה נשמרה וניתן לערוך אותה.</p>
+					<p>
+						{articleMentionConflict
+							? "התצוגה בלשונית השינויים מציגה את ההקשר שנשמר בהצעה."
+							: "לא ניתן לרענן את ההשוואה. ההצעה נשמרה וניתן לערוך אותה."}
+					</p>
 					<p>{item.domainConflict}</p>
+					{articleMentionConflict && item.state === "open" && (
+						<button
+							className="contribution-button"
+							type="button"
+							disabled={busy}
+							onClick={edit}
+						>
+							בחירה מחדש של מופעים
+						</button>
+					)}
 				</section>
 			)}
 			{item.rebasePending && (
@@ -525,7 +892,7 @@ function Detail({
 					aria-controls="contribution-description"
 					id="description-tab"
 					type="button"
-					onClick={() => setTab("description")}
+					onClick={() => onView(undefined)}
 				>
 					תיאור ודיון{" "}
 					<span className="contribution-count">
@@ -539,10 +906,9 @@ function Detail({
 						aria-controls="contribution-changes"
 						id="changes-tab"
 						type="button"
-						onClick={() => setTab("changes")}
+						onClick={() => onView("changes")}
 					>
-						שינויים{" "}
-						<span className="contribution-count">{item.changes.length}</span>
+						שינויים <span className="contribution-count">{changeCount}</span>
 					</button>
 				)}
 			</div>
@@ -555,14 +921,48 @@ function Detail({
 							aria-labelledby="changes-tab"
 						>
 							{incompatible ? (
-								<SequenceRecovery item={item} refresh={refresh} />
-							) : item.changes.length === 0 ? (
+								!needsReload && (
+									<SequenceRecovery item={item} refresh={refresh} />
+								)
+							) : visualChanges.length === 0 ? (
 								<p className="contribution-card contribution-card-body">
 									השדרוג הסיר פעולות שאינן נדרשות עוד. מיזוג יסגור את ההצעה ללא
 									שינוי בתוכן.
 								</p>
 							) : (
-								<ContributionDiff changes={item.changes} />
+								<ReviewableContributionDiff
+									key={`${item.id}:${item.revision}`}
+									item={item}
+									canDismiss={canDismiss}
+									busy={busy}
+									selection={dismissalSelection}
+									onSelectionChange={(items) =>
+										setDismissalDraft(
+											items
+												? {
+														id: item.id,
+														revision: item.revision,
+														version: item.version,
+														items,
+													}
+												: null,
+										)
+									}
+									dismiss={async (dismissals) => {
+										const submitted = reviewNote;
+										const saved = await act("dismiss_changes", {
+											version: item.version,
+											revision: item.revision,
+											dismissals,
+											...(submitted.trim() ? { body: submitted } : {}),
+										});
+										if (saved)
+											setReviewNote((current) =>
+												current === submitted ? "" : current,
+											);
+										return saved;
+									}}
+								/>
 							)}
 						</div>
 					) : (
@@ -583,13 +983,20 @@ function Detail({
 									{item.kind === "issue" && (
 										<ContributionIssueScopeSummary scope={item.scope} />
 									)}
-									<EvidenceList item={item} />
+									<ContributionEvidenceList
+										item={{ ...item, changes: storedChanges }}
+									/>
 								</div>
 							</article>
+							{item.kind === "issue" && (
+								<LinkedPullRequests issue={item} proposals={linked} />
+							)}
 							{item.revisionHistory?.map((snapshot) => (
 								<RevisionSnapshot
 									key={`${snapshot.revision}:${snapshot.version}`}
 									snapshot={snapshot}
+									articlePerekIds={item.articlePerekIds}
+									relatedIssues={relatedIssues}
 								/>
 							))}
 							<section
@@ -617,6 +1024,12 @@ function Detail({
 												)}
 										</div>
 										{event.body && <p>{event.body}</p>}
+										{event.dismissal && (
+											<p className="contribution-muted">
+												{event.dismissal.dismissals.length} נבחרו להסרה מגרסה{" "}
+												{event.dismissal.fromRevision}
+											</p>
+										)}
 										{event.actor.kind === "human" &&
 											["comment", "changes_requested"].includes(event.kind) && (
 												<AgentCommentResponse
@@ -636,7 +1049,11 @@ function Detail({
 											</p>
 										)}
 										{event.snapshot && (
-											<RevisionSnapshot snapshot={event.snapshot} />
+											<RevisionSnapshot
+												snapshot={event.snapshot}
+												articlePerekIds={item.articlePerekIds}
+												relatedIssues={relatedIssues}
+											/>
 										)}
 									</article>
 								))}
@@ -686,16 +1103,22 @@ function Detail({
 					)}
 					{item.kind === "pr" && (
 						<section
-							className={`contribution-merge ${!agentMergePending && !incompatible && !item.domainConflict && ["approved", "exempt"].includes(status) ? "ready" : ""}`}
+							className={`contribution-merge ${!selectingDismissals && !agentMergePending && !incompatible && !item.domainConflict && ["approved", "exempt"].includes(status) ? "ready" : ""}`}
 						>
 							<h3>
 								{item.state === "merged"
 									? "ההצעה מוזגה בהצלחה"
-									: articleMergePending
-										? "מיזוג קישורי המאמר ממתין להשלמה"
-										: agentMergePending
-											? "ממתין לסיום הטיפול של הסוכן"
-											: REVIEW_LABELS[status]}
+									: selectingDismissals
+										? "בחירה להסרה ממתינה בלשונית השינויים"
+										: item.reviewDraft
+											? "נדרשים ערכים חלופיים"
+											: articleMergePending
+												? "מיזוג קישורי המאמר ממתין להשלמה"
+												: agentMergePending
+													? "ממתין לסיום הטיפול של הסוכן"
+													: articleMentionConflict
+														? "נדרש תיקון של המופעים לפני הסקירה"
+														: REVIEW_LABELS[status]}
 							</h3>
 							<p>
 								{item.state === "merged"
@@ -708,27 +1131,48 @@ function Detail({
 												? "במיזוג ייבדק שהקישורים עדיין תואמים להשוואה. ההתקדמות נשמרת, ואם המיזוג נקטע אפשר להמשיך אותו בלי להחיל שוב קישורים שכבר נשמרו."
 												: "במיזוג ייבדק שהנתונים עדיין תואמים להשוואה. כל השינויים יוחלו יחד, או שלא יוחל אף שינוי."}
 							</p>
+							{item.state === "open" &&
+								actor?.isDoradsoft &&
+								status !== "exempt" && (
+									<label className="contribution-review-note">
+										הערת סקירה (אופציונלית)
+										<textarea
+											className="contribution-input"
+											rows={2}
+											value={reviewNote}
+											maxLength={10000}
+											disabled={busy || articleMergePending}
+											onChange={(event) => setReviewNote(event.target.value)}
+										/>
+									</label>
+								)}
 							{item.state === "open" && (
 								<div className="contribution-form-actions">
 									{actor?.isDoradsoft && status !== "exempt" && (
 										<>
 											<button
 												className="contribution-button"
-												disabled={busy || articleMergePending}
-												type="button"
-												onClick={() =>
-													void act("request_changes", { body: comment })
+												disabled={
+													busy || articleMergePending || selectingDismissals
 												}
+												type="button"
+												onClick={() => void submitReview("request_changes")}
 											>
 												בקשת שינויים
 											</button>
 											<button
 												className="contribution-button"
 												disabled={
-													busy || articleMergePending || status === "approved"
+													busy ||
+													articleMergePending ||
+													selectingDismissals ||
+													articleMentionConflict ||
+													incompatible ||
+													Boolean(item.reviewDraft) ||
+													status === "approved"
 												}
 												type="button"
-												onClick={() => void act("approve", { body: comment })}
+												onClick={() => void submitReview("approve")}
 											>
 												אישור השינויים
 											</button>
@@ -739,6 +1183,7 @@ function Detail({
 										type="button"
 										disabled={
 											busy ||
+											selectingDismissals ||
 											agentMergePending ||
 											incompatible ||
 											Boolean(item.domainConflict) ||
@@ -758,12 +1203,13 @@ function Detail({
 					)}
 					{Boolean(item.apiMigrationHistory?.length) && (
 						<details className="contribution-card contribution-card-body">
-							<summary>היסטוריית שדרוגי API</summary>
+							<summary>היסטוריית בדיקות ושדרוגי API</summary>
 							{item.apiMigrationHistory?.map((migration) => (
 								<article key={migration.id}>
 									<p dir="ltr">
-										v{migration.from} → v{migration.to} · {migration.status} ·{" "}
-										{date(migration.at)}
+										v{migration.from}
+										{migration.from !== migration.to && <> → v{migration.to}</>}{" "}
+										· {migration.status} · {date(migration.at)}
 									</p>
 									{migration.error && <p dir="ltr">{migration.error}</p>}
 									<pre className="contribution-raw-sequence" dir="ltr">
@@ -773,7 +1219,12 @@ function Detail({
 							))}
 						</details>
 					)}
-					<AgentWorkStatus item={item} agents={agents} />
+					<AgentWorkStatus
+						item={item}
+						agents={agents}
+						showProposals={linked.length === 0}
+						discussionSearch={tab === "changes" ? discussionSearch : undefined}
+					/>
 				</div>
 				<aside className="contribution-sidebar">
 					<section>
@@ -834,31 +1285,11 @@ function Detail({
 							</Link>
 						</section>
 					)}
-					{(linkedIssue || linked.length > 0) && (
-						<section>
-							<h3>דיונים מקושרים</h3>
-							{linkedIssue && (
-								<Link
-									className="contribution-link"
-									to="/"
-									search={{ id: linkedIssue.id, tab: "issues" }}
-								>
-									#{linkedIssue.number} {linkedIssue.title}
-								</Link>
-							)}
-							{linked.map((pr) => (
-								<p key={pr.id}>
-									<Link
-										className="contribution-link"
-										to="/"
-										search={{ id: pr.id, tab: "prs" }}
-									>
-										#{pr.number} {pr.title}
-									</Link>
-								</p>
-							))}
-						</section>
-					)}
+					<LinkedIssueClosures
+						title="פניות מקושרות"
+						links={contributionIssueLinks(item)}
+						relatedIssues={relatedIssues}
+					/>
 					{item.state !== "merged" && (
 						<section>
 							<button
@@ -887,23 +1318,52 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 	const editing = editingItem?.id === search.id ? editingItem : null;
 	const [actionError, setActionError] = useState("");
 	const path = "/";
+	const scope = kind === "pr" ? search.issueId : undefined;
+	const subject = kind === "pr" ? parseQueueSubject(search.subject) : undefined;
+	const detailId = search.id === "new" ? undefined : search.id;
 	const queueSearch = (
 		next: ContributionSearch = {},
 	): ContributionHomeSearch => ({
+		q: search.q,
+		state: search.state,
+		assignee: search.assignee,
+		issueId: scope,
+		...(subject ? { subject: subjectSearchValue(subject) } : {}),
 		...next,
 		tab: kind === "pr" ? "prs" : "issues",
 	});
-	const filters: ContributionListRequest =
-		search.id && search.id !== "new"
-			? { relatedTo: search.id }
-			: {
-					kind,
-					state: search.state ?? "open",
-					q: search.q,
-					assignee: search.assignee as ContributionListRequest["assignee"],
-				};
+	const detail = useQuery({
+		queryKey: ["contribution", detailId],
+		queryFn: () => getContribution({ data: detailId as string }),
+		enabled: Boolean(detailId),
+		staleTime: 0,
+		refetchInterval: (query) =>
+			query.state.data?.rebasePending ||
+			["queued", "running"].includes(query.state.data?.generation?.status ?? "")
+				? 2000
+				: false,
+	});
+	const item = detail.data;
+	const filters: ContributionListRequest = detailId
+		? { relatedTo: detailId }
+		: {
+				kind,
+				state: search.state ?? "open",
+				q: search.q,
+				assignee: search.assignee as ContributionListRequest["assignee"],
+				...(scope ? { relatedTo: scope } : {}),
+				...(subject ? { subject } : {}),
+			};
 	const list = useInfiniteQuery({
-		queryKey: ["contributions", "list", filters],
+		// The worker may finish on a different computer while the issue is open.
+		// Its new proposal IDs change this key as soon as the detail poll sees them.
+		queryKey: [
+			"contributions",
+			"list",
+			filters,
+			item?.kind === "issue" ? item.generation?.prIds : undefined,
+		],
+		enabled: !detailId || kind === "pr" || Boolean(item),
 		queryFn: ({ pageParam }) =>
 			getContributions({
 				data: { ...filters, ...(pageParam ? { before: pageParam } : {}) },
@@ -917,32 +1377,22 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		queryFn: () => getContributionSession(),
 		staleTime: 0,
 	});
-	const detail = useQuery({
-		queryKey: ["contribution", search.id],
-		queryFn: () => getContribution({ data: search.id as string }),
-		enabled: Boolean(search.id && search.id !== "new"),
-		staleTime: 0,
-		refetchInterval: (query) =>
-			query.state.data?.rebasePending ||
-			["queued", "running"].includes(query.state.data?.generation?.status ?? "")
-				? 2000
-				: false,
-	});
 	const agents = useQuery({
 		queryKey: ["contributions", "agents"],
 		queryFn: () => getContributionAgents(),
 	});
-	const catalogue = useQuery({
-		queryKey: ["contributions", "catalogue"],
-		queryFn: () => getContributionCatalogue(),
-		enabled: search.id === "new" || Boolean(editing),
-	});
-	const needsLinkedIssue =
-		kind === "pr" && search.id === "new" && Boolean(search.issueId);
+	const needsLinkedIssue = Boolean(scope) && !detailId;
 	const issue = useQuery({
 		queryKey: ["contribution", search.issueId],
 		queryFn: () => getContribution({ data: search.issueId as string }),
 		enabled: needsLinkedIssue,
+	});
+	const scopeIssue = issue.data?.kind === "issue" ? issue.data : undefined;
+	const scopeCanCreate = !scope || scopeIssue?.state === "open";
+	const catalogue = useQuery({
+		queryKey: ["contributions", "catalogue"],
+		queryFn: () => getContributionCatalogue(),
+		enabled: search.id === "new" || Boolean(editing),
 	});
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: ["contributions"] });
@@ -996,7 +1446,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 			refresh();
 			await navigate({
 				to: "/",
-				search: { id: item.id, tab: item.kind === "pr" ? "prs" : "issues" },
+				search: queueSearch({ id: item.id, view: search.view }),
 			});
 		},
 	});
@@ -1009,7 +1459,6 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		closed: 0,
 		all: 0,
 	};
-	const item = detail.data;
 	return (
 		<div className="contributions">
 			<div className="contribution-nav">
@@ -1063,7 +1512,11 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 					search={queueSearch()}
 					onClick={() => setEditingItem(null)}
 				>
-					→ חזרה לרשימה
+					<ArrowRight
+						className="inline-block size-4 align-[-0.125em]"
+						aria-hidden="true"
+					/>{" "}
+					חזרה לרשימה
 				</Link>
 			)}
 			{search.id === "new" || editing ? (
@@ -1084,7 +1537,9 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							</p>
 						</div>
 					</div>
-					{catalogue.data && (!needsLinkedIssue || issue.data) ? (
+					{needsLinkedIssue && issue.data && !scopeCanCreate ? (
+						<p role="status">אפשר לפתוח PR מקושר רק לפנייה פתוחה.</p>
+					) : catalogue.data && (editing || scopeCanCreate) ? (
 						<div className="contribution-card">
 							<div className="contribution-card-body">
 								<ContributionComposer
@@ -1094,11 +1549,50 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									kind={kind}
 									agents={agents.data ?? []}
 									initial={editing ?? undefined}
-									linkedIssue={issue.data}
+									linkedIssue={scopeIssue}
+									relatedIssues={all.filter(
+										(related) => related.kind === "issue",
+									)}
 									catalogue={catalogue.data}
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })
 									}
+									findArticleMentionOccurrences={(
+										articleId,
+										quote,
+										continuation,
+									) =>
+										getContributionArticleMentionOccurrences({
+											data: { articleId, quote, ...continuation },
+										})
+									}
+									searchArticles={(query) =>
+										searchContributionArticles({ data: { q: query } })
+									}
+									discoverLinks={async (id) => {
+										const result = await generateLinkProposals({
+											data: {
+												articleIds: [Number(id)],
+												engine: "heuristic",
+												force: false,
+												dryRun: false,
+											},
+										});
+										const failure = result.outcomes.find(
+											(outcome) => outcome.outcome === "error",
+										);
+										if (failure)
+											throw new Error(
+												failure.error === "article not found"
+													? "לא נמצא מאמר במספר הזה."
+													: "איתור הקישורים למאמר נכשל. אפשר לנסות שוב.",
+											);
+										return result.prIds;
+									}}
+									openPr={(id) => {
+										setEditingItem(null);
+										return navigate({ to: "/", search: queueSearch({ id }) });
+									}}
 									busy={save.isPending}
 									onSubmit={async (value) => {
 										await save.mutateAsync(value);
@@ -1121,6 +1615,15 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 						key={item.id}
 						item={item}
 						all={all}
+						view={search.view}
+						discussionSearch={queueSearch({ id: item.id })}
+						onView={(view) => {
+							if (view !== search.view)
+								void navigate({
+									to: path,
+									search: queueSearch({ id: item.id, view }),
+								});
+						}}
 						agents={agents.data ?? []}
 						actor={session.data}
 						busy={mutation.isPending}
@@ -1135,46 +1638,38 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 				<>
 					<div className="contribution-heading">
 						<div>
-							<h1>{kind === "issue" ? "פניות" : "הצעות שינוי"}</h1>
+							<h1>
+								{scope
+									? "הצעות השינוי של הפנייה"
+									: kind === "issue"
+										? "פניות"
+										: "הצעות שינוי"}
+							</h1>
+							{scopeIssue && (
+								<Link
+									className="contribution-link"
+									to={path}
+									search={{ id: scopeIssue.id, tab: "issues" }}
+								>
+									<bdi>#{scopeIssue.number}</bdi> {scopeIssue.title}
+								</Link>
+							)}
 							<p>
 								{kind === "issue"
 									? "מה צריך לחקור, לתקן או להוסיף"
 									: "סקירה, ראיות ומיזוג של שינויים מובנים"}
 							</p>
 						</div>
-						<Link
-							className="contribution-button primary"
-							to={path}
-							search={queueSearch({ id: "new" })}
-						>
-							{kind === "issue" ? "+ פנייה חדשה" : "+ PR חדש"}
-						</Link>
+						{scopeCanCreate && (
+							<Link
+								className="contribution-button primary"
+								to={path}
+								search={queueSearch({ id: "new" })}
+							>
+								{kind === "issue" ? "+ פנייה חדשה" : "+ PR חדש"}
+							</Link>
+						)}
 					</div>
-					{kind === "pr" && (
-						<ContributionArticleLinkGenerator
-							generate={async (id) => {
-								const result = await generateLinkProposals({
-									data: {
-										articleIds: [Number(id)],
-										engine: "heuristic",
-										force: false,
-										dryRun: false,
-									},
-								});
-								const failure = result.outcomes.find(
-									(outcome) => outcome.outcome === "error",
-								);
-								if (failure)
-									throw new Error(
-										failure.error === "article not found"
-											? "לא נמצא מאמר במספר הזה."
-											: "איתור הקישורים למאמר נכשל. אפשר לנסות שוב.",
-									);
-								return result.prIds;
-							}}
-							openPr={(id) => navigate({ to: "/", search: { tab: "prs", id } })}
-						/>
-					)}
 					<div className="contribution-filters">
 						<input
 							className="contribution-input"
@@ -1212,6 +1707,19 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							<option value="aws_llm">{CONTRIBUTION_UI.awsLlm}</option>
 							<option value="local_llm">{CONTRIBUTION_UI.localLlm}</option>
 						</select>
+						{kind === "pr" && (
+							<ContributionSubjectFilter
+								value={subject}
+								onChange={(next) =>
+									void navigate({
+										to: path,
+										search: queueSearch({
+											subject: next && subjectSearchValue(next),
+										}),
+									})
+								}
+							/>
+						)}
 					</div>
 					<div className="contribution-list">
 						<div className="contribution-list-head">
@@ -1246,7 +1754,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							<div className="contribution-empty">
 								<WorkflowIcon kind={kind} />
 								<h2>
-									{search.q || search.assignee
+									{search.q || search.assignee || subject
 										? "לא נמצאו דיונים מתאימים"
 										: kind === "issue"
 											? "מקום לשאלות ולרעיונות הבאים"
@@ -1272,7 +1780,10 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 										<Link
 											className="contribution-row-title"
 											to={path}
-											search={queueSearch({ id: row.id })}
+											search={queueSearch({
+												id: row.id,
+												...(scope ? { view: "changes" } : {}),
+											})}
 										>
 											{row.title}
 										</Link>
@@ -1285,7 +1796,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 												{date(row.createdAt)}
 											</time>
 											{migrationBlocked(row) ? (
-												<span lang="en">{CONTRIBUTION_UI.migrationFailed}</span>
+												<span>{blockedSequenceLabel(row)}</span>
 											) : (
 												[
 													...new Set(row.changes.map((change) => change.kind)),

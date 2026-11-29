@@ -15,6 +15,7 @@ import {
 	getCachedRecentEntrySummaries,
 	getCachedTodayInTanahEntities,
 } from "@/lib/tanahpedia/loaders";
+import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import styles from "./page.module.css";
 
@@ -30,7 +31,7 @@ export const metadata: Metadata = pageMetadata({
 export const dynamic = "force-dynamic";
 
 export default async function TanahpediaLandingPage() {
-	const today = constructTsetAwareHDate(new Date());
+	const today = constructTsetAwareHDate(getCurrentDate());
 	const hebrewMonth = today.getUniformMonth();
 	const hebrewDay = today.day;
 	const hebrewDateStr = today.toTraditionalHebrewString();
@@ -62,7 +63,7 @@ export default async function TanahpediaLandingPage() {
 	const isComingSoon = (key: CategoryKey) => !loadError && counts[key] === 0;
 
 	return (
-		<div className={styles.tanahpediaPage}>
+		<main className={styles.tanahpediaPage}>
 			<JsonLd data={buildLandingGraph()} />
 			<h1 className={styles.pageTitle}>תנכפדיה</h1>
 			<p className={styles.pageSubtitle}>
@@ -198,6 +199,6 @@ export default async function TanahpediaLandingPage() {
 					חזרה לעמוד הראשי
 				</Link>
 			</div>
-		</div>
+		</main>
 	);
 }

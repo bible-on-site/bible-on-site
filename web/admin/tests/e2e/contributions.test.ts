@@ -1,22 +1,34 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { canonicalJson } from "../../src/lib/canonical-json";
+import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "../../src/lib/tanahpedia/contribution-records";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_UNION_TYPES,
 } from "../../src/server/tanahpedia/family-api-spec";
+import { contributionReviewerDatabase } from "../util/contribution-reviewer-fixture";
 import { expect, test } from "../util/test-fixture";
 
-async function capture(page: Page, info: TestInfo, name: string) {
+async function capture(
+	page: Page,
+	info: TestInfo,
+	name: string,
+	focus?: Locator,
+) {
 	const path = info.outputPath(`${name}.png`);
-	await page.evaluate(() => window.scrollTo(0, 0));
-	await page.screenshot({ path, fullPage: true });
+	const style = ".TanStackRouterDevtools { display: none !important; }";
+	if (focus) {
+		await focus.screenshot({ path, style });
+	} else {
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await page.screenshot({ path, fullPage: true, style });
+	}
 	await info.attach(name, { path, contentType: "image/png" });
 }
 
@@ -66,17 +78,15 @@ test.describe("Issues and typed pull requests", () => {
 			),
 		).toBe(true);
 	});
-	test("reviews a cross-category proposal with dates, names, sources and alias routing", async ({
-		page,
-	}, testInfo) => {
-		const problems: string[] = [];
-		page.on("pageerror", (error) => problems.push(error.message));
-		page.on("requestfailed", (request) =>
-			problems.push(
-				`${request.method()} ${request.url()} ${request.failure()?.errorText}`,
-			),
-		);
-		const title = `קטגוריות מובנות - ${randomUUID().slice(0, 8)}`;
+	const categoryKind = (page: Page) =>
+		page.getByRole("combobox", { name: "סוג שינוי", exact: true });
+
+	async function startCategoryDraft(
+		page: Page,
+		category: string,
+		citation: string,
+	) {
+		const title = `${category} - ${randomUUID().slice(0, 8)}`;
 		await page.goto("/pull-requests?id=new");
 		await page.getByLabel("כותרת", { exact: true }).fill(title);
 		await page
@@ -85,124 +95,436 @@ test.describe("Issues and typed pull requests", () => {
 		await page
 			.getByRole("button", { name: "+ הוספת מקור", exact: true })
 			.click();
-		await page.getByLabel("הפניה למקור", { exact: true }).fill("בראשית יא כו");
-		const kind = () =>
-			page.getByRole("combobox", { name: "סוג שינוי", exact: true });
+		await page.getByLabel("הפניה למקור", { exact: true }).fill(citation);
+		return title;
+	}
+
+	async function selectFirstCategoryOption(page: Page, label: string) {
+		const select = page.getByRole("combobox", { name: label, exact: true });
+		const id = await select
+			.locator('option[value]:not([value=""])')
+			.first()
+			.getAttribute("value");
+		if (!id) throw new Error(`Missing fixture for ${label}`);
+		await select.selectOption(id);
+		return id;
+	}
+
+	async function fillCategoryAlias(page: Page, alias: string) {
+		await page.getByLabel("כינוי", { exact: true }).fill(alias);
+		await page
+			.getByRole("button", { name: "הוספת יעד לכינוי", exact: true })
+			.click();
+		await selectFirstCategoryOption(page, "ערך יעד 1");
+	}
+
+	async function reviewCategoryDraft(page: Page, title: string, count: number) {
+		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+		await page
+			.getByRole("tab", { name: `שינויים ${count}`, exact: true })
+			.click();
+		await expect(page.locator(".contribution-diff")).toHaveCount(count);
+		await expect(
+			page.getByRole("button", { name: "מיזוג PR", exact: true }),
+		).toBeDisabled();
+	}
+
+	test("reviews typed dates and names for one person and rejects unrelated objects", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(page, "תאריך ושם", "בראשית יא כו");
 		for (const key of Object.keys(CONTRIBUTION_RECORDS))
 			await expect(
-				kind().first().locator(`option[value="${key}"]`),
+				categoryKind(page).first().locator(`option[value="${key}"]`),
 			).toHaveCount(1);
-		async function first(label: string, index = 0) {
-			const select = page
-				.getByRole("combobox", { name: label, exact: true })
-				.nth(index);
-			const id = await select
-				.locator('option[value]:not([value=""])')
-				.first()
-				.getAttribute("value");
-			if (!id) throw new Error(`Missing fixture for ${label}`);
-			await select.selectOption(id);
-			return id;
-		}
-		await kind().first().selectOption("person_birth_date");
-		const person = await first("איש");
+		await categoryKind(page).first().selectOption("person_birth_date");
+		const person = await selectFirstCategoryOption(page, "איש");
 		await page.getByLabel("שנה - תאריך לידה", { exact: true }).fill("1948");
 		await page
 			.getByLabel("חודש - תאריך לידה", { exact: true })
 			.selectOption("1");
 		await page.getByLabel("יום - תאריך לידה", { exact: true }).fill("2");
-		const formPath = testInfo.outputPath("category-hebrew-date-form.png");
-		await page
-			.locator(".contribution-change-fields")
-			.first()
-			.screenshot({ path: formPath });
-		await testInfo.attach("category-hebrew-date-form", {
-			path: formPath,
-			contentType: "image/png",
+		await capture(
+			page,
+			testInfo,
+			"category-hebrew-date-form",
+			page.locator(".contribution-change-fields").first(),
+		);
+		const addChange = page.getByRole("button", {
+			name: "+ הוספת שינוי",
+			exact: true,
 		});
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(1).selectOption("person_name");
+		await addChange.click();
+		await categoryKind(page).nth(1).selectOption("person_name");
 		await page
 			.getByRole("combobox", { name: "איש", exact: true })
 			.nth(1)
 			.selectOption(person);
 		await page.getByLabel("שם", { exact: true }).fill("כינוי בדיקה");
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(2).selectOption("source_reference");
-		await first("הטענה או היישות");
-		await page
-			.getByRole("combobox", { name: "פרק", exact: true })
-			.selectOption("1");
-		await page.getByLabel("פסוק", { exact: true }).fill("1");
-		await page
-			.getByRole("button", { name: "+ הוספת שינוי", exact: true })
-			.click();
-		await kind().nth(3).selectOption("alias_mapping");
-		await page
-			.getByLabel("כינוי", { exact: true })
-			.fill(`כינוי-בדיקה-${randomUUID().slice(0, 8)}`);
-		await page
-			.getByRole("button", { name: "הוספת יעד לכינוי", exact: true })
-			.click();
-		await first("ערך יעד 1");
-		expect(
-			await page.locator("form").evaluate((form) =>
-				Array.from((form as HTMLFormElement).elements)
-					.filter(
-						(e) =>
-							e instanceof HTMLInputElement ||
-							e instanceof HTMLSelectElement ||
-							e instanceof HTMLTextAreaElement,
-					)
-					.filter((e) => !(e as HTMLInputElement).checkValidity())
-					.map((e) => ({
-						label: e.getAttribute("aria-label"),
-						value: (e as HTMLInputElement).value,
-					})),
-			),
-		).toEqual([]);
+
+		await addChange.click();
+		await categoryKind(page).nth(2).selectOption("alias_mapping");
+		await fillCategoryAlias(page, `כינוי-בדיקה-${randomUUID().slice(0, 8)}`);
 		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
-		try {
-			await expect(page.getByRole("heading", { level: 1 })).toContainText(
-				title,
-			);
-		} catch (error) {
-			const path = testInfo.outputPath("cross-category-failure.json");
-			await writeFile(
-				path,
-				JSON.stringify({
-					problems,
-					url: page.url(),
-					html: await page.content(),
-				}),
-			);
-			await testInfo.attach("cross-category-failure", {
-				path,
-				contentType: "application/json",
-			});
-			throw error;
-		}
-		await page.getByRole("tab", { name: "שינויים 4", exact: true }).click();
-		await expect(page.locator(".contribution-diff")).toHaveCount(4);
+		await expect(page.getByRole("alert")).toHaveText(
+			"כל PR חדש יכול לשנות מושא אחד בלבד",
+		);
+		await page
+			.getByRole("button", { name: "הסרת שינוי", exact: true })
+			.last()
+			.click();
+
+		await reviewCategoryDraft(page, title, 2);
 		await expect(page.locator(".contribution-diffs")).toContainText(
 			"2 תשרי 1948",
 		);
-		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");
 		await expect(page.locator(".contribution-diffs")).toContainText(
 			"כינוי בדיקה",
 		);
-		await expect(
-			page.getByRole("button", { name: "מיזוג PR", exact: true }),
-		).toBeDisabled();
-		await capture(page, testInfo, "cross-category-domain-diff");
+		await capture(page, testInfo, "category-person-diff");
 		await page
 			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 			.click();
 	});
+
+	test("reviews a typed source reference in its own proposal", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(page, "מקור מובנה", "בראשית א א");
+		await categoryKind(page).selectOption("source_reference");
+		await selectFirstCategoryOption(page, "הטענה או היישות");
+		await page
+			.getByRole("combobox", { name: "פרק", exact: true })
+			.selectOption("1");
+		await page.getByLabel("פסוק", { exact: true }).fill("1");
+		await reviewCategoryDraft(page, title, 1);
+		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");
+		await capture(page, testInfo, "category-source-diff");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
+	test("reviews typed alias routing in its own proposal", async ({
+		page,
+	}, testInfo) => {
+		const title = await startCategoryDraft(
+			page,
+			"הפניית כינוי",
+			"בראשית יא כו",
+		);
+		const alias = `כינוי-בדיקה-${randomUUID().slice(0, 8)}`;
+		await categoryKind(page).selectOption("alias_mapping");
+		await fillCategoryAlias(page, alias);
+		await reviewCategoryDraft(page, title, 1);
+		await expect(page.locator(".contribution-diffs")).toContainText(alias);
+		await capture(page, testInfo, "category-alias-diff");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
+	async function setPlaceReviewFixtureAuthor(
+		reviewerDatabase: URL,
+		page: Page,
+		title: string,
+	) {
+		const id = new URL(page.url()).searchParams.get("id");
+		if (!id) throw new Error("Created PR ID missing");
+		const agent = JSON.stringify({
+			id: "e2e-place-agent",
+			name: "Local LLM",
+			kind: "local_llm",
+			isDoradsoft: false,
+		});
+		reviewerDatabase.searchParams.delete("ssl-mode");
+		const connection = await mysql.createConnection(
+			reviewerDatabase.toString(),
+		);
+		try {
+			// Treat the fixture as a proposal from an agent so reviewer approval is required.
+			const [result] = await connection.execute<mysql.ResultSetHeader>(
+				"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.author',CAST(? AS JSON),'$.revisionAuthor',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
+				[agent, agent, id, title],
+			);
+			expect(result.affectedRows).toBe(1);
+		} finally {
+			await connection.end();
+		}
+		await page.reload();
+	}
+
+	async function createRamesesProposal(
+		page: Page,
+		title: string,
+		includeSecondOccurrence = false,
+	) {
+		await page.goto("/?tab=prs&id=new");
+		await page.getByLabel("כותרת", { exact: true }).fill(title);
+		await page
+			.getByLabel("תיאור", { exact: true })
+			.fill("ערך בדיקה עם קישורי מילים במקרא.");
+		await page
+			.getByRole("button", { name: "+ הוספת מקור", exact: true })
+			.click();
+		await page.getByLabel("הפניה למקור", { exact: true }).fill("שמות א יא");
+		await page
+			.getByRole("combobox", { name: "סוג שינוי", exact: true })
+			.selectOption("place_profile");
+		await page.getByLabel("כותרת הערך", { exact: true }).fill("רעמסס");
+		await page
+			.getByLabel("כתובת הערך", { exact: true })
+			.fill(`test-rameses-${randomUUID()}`);
+		await page.getByLabel("שם המקום", { exact: true }).fill("רעמסס");
+		const occurrences = [["51", "11", "14", "רַעַמְסֵֽס׃"]];
+		if (includeSecondOccurrence) occurrences.push(["62", "37", "3", "מֵרַעְמְסֵ֖ס"]);
+		for (const [chapter, verse, index, word] of occurrences) {
+			await page
+				.getByRole("button", { name: "+ הוספת מופע", exact: true })
+				.click();
+			const span = page
+				.getByRole("group", { name: /^מופעים במקרא/ })
+				.locator("details")
+				.last();
+			for (const [label, value] of [
+				["מזהה פרק", chapter],
+				["מספר פסוק", verse],
+				["קטע ראשון", index],
+				["קטע אחרון", index],
+				["מילה או צירוף מהמקרא", word],
+			]) {
+				await span.getByLabel(label, { exact: true }).fill(value);
+			}
+		}
+		await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+	}
+
+	test("reviews canonical word contexts and dismisses only a selected place occurrence", async ({
+		page,
+	}, testInfo) => {
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		const reviewerDatabase = reviewer ? contributionReviewerDatabase() : null;
+		const title = `רעמסס - בדיקת הקשר ${randomUUID().slice(0, 8)}`;
+		await createRamesesProposal(page, title, true);
+		if (reviewerDatabase)
+			await setPlaceReviewFixtureAuthor(reviewerDatabase, page, title);
+		await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
+		const first = page.getByRole("row", { name: /שמות א יא/ });
+		const second = page.getByRole("row", { name: /שמות יב לז/ });
+		const secondContext = "בְנֵֽי־יִשְׂרָאֵ֛ל מֵרַעְמְסֵ֖ס סֻכֹּ֑תָה";
+		await expect(first).toContainText("לְפַרְעֹ֔ה אֶת־פִּתֹ֖ם וְאֶת־רַעַמְסֵֽס׃");
+		await expect(first.locator("mark")).toHaveText("רַעַמְסֵֽס׃");
+		await expect(second).toContainText(secondContext);
+		await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+		const place = page.getByRole("region", { name: "ערך חדש", exact: true });
+		await expect(
+			place.getByRole("heading", { name: "ערך מקום חדש" }),
+		).toBeVisible();
+		await expect(
+			place.locator("ins").filter({ hasText: /^מקום$/ }),
+		).toBeVisible();
+		await expect(
+			first.getByRole("link", { name: "שמות א יא" }),
+		).toHaveAttribute("href", /\/929\/51#pasuk-11$/);
+		await expect(
+			second.getByRole("link", { name: "שמות יב לז" }),
+		).toHaveAttribute("href", /\/929\/62#pasuk-37$/);
+		await capture(page, testInfo, "place-word-in-context");
+		await page.setViewportSize({ width: 390, height: 844 });
+		await capture(page, testInfo, "place-word-in-context-mobile");
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+		).toBe(true);
+		const choose = page.getByRole("button", {
+			name: "בחירת שינויים להסרה",
+			exact: true,
+		});
+		const merge = page.getByRole("button", { name: "מיזוג PR", exact: true });
+		if (reviewerDatabase) {
+			const approve = page.getByRole("button", {
+				name: "אישור השינויים",
+				exact: true,
+			});
+			await expect(approve).toBeEnabled();
+			await choose.click();
+			await expect(approve).toBeDisabled();
+			await page
+				.getByRole("button", { name: "ביטול הבחירה", exact: true })
+				.click();
+			await expect(approve).toBeEnabled();
+			await approve.click();
+			await expect(merge).toBeEnabled();
+			await choose.click();
+			await expect(merge).toBeDisabled();
+			await first.getByRole("checkbox").check();
+			await expect(second.getByRole("checkbox")).not.toBeChecked();
+			await capture(page, testInfo, "place-word-dismissal-selection");
+			await page.getByRole("button", { name: /הסרת השינויים שנבחרו/ }).click();
+			await expect(first).toHaveCount(0);
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(second).toContainText(secondContext);
+			await page.reload();
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(second).toContainText(secondContext);
+			await expect(first).toHaveCount(0);
+			await capture(page, testInfo, "place-word-dismissal-saved");
+			await choose.click();
+			const titleProperty = place.getByRole("checkbox", {
+				name: "הסרת כותרת הערך",
+				exact: true,
+			});
+			await titleProperty.check();
+			await capture(page, testInfo, "place-property-dismissal-selection");
+			await page.getByRole("button", { name: /הסרת השינויים שנבחרו/ }).click();
+			await expect(place.getByText("נדרש ערך חלופי")).toBeVisible();
+			await expect(merge).toBeDisabled();
+			await page.reload();
+			await expect(place.getByText("נדרש ערך חלופי")).toBeVisible();
+			await expect(second).toContainText(secondContext);
+			await expect(second.locator("mark")).toHaveText("מֵרַעְמְסֵ֖ס");
+			await expect(merge).toBeDisabled();
+			await capture(page, testInfo, "place-property-dismissal-saved");
+
+			await page.getByRole("button", { name: "עריכה", exact: true }).click();
+			const replacementTitle = "רעמסס חלופי";
+			const replacementTitleField = page.getByLabel("כותרת הערך", {
+				exact: true,
+			});
+			await expect(
+				page.getByText("השדות הבאים דורשים ערך חלופי"),
+			).toBeVisible();
+			await expect(replacementTitleField).toHaveClass(
+				/contribution-replacement-input/,
+			);
+			await capture(page, testInfo, "place-required-field-editor");
+			await replacementTitleField.fill(replacementTitle);
+			await page
+				.getByRole("button", { name: "שמירת עדכון", exact: true })
+				.click();
+			await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
+			await expect(
+				place.getByText(replacementTitle, { exact: true }),
+			).toBeVisible();
+			await expect(place.getByText("נדרש ערך חלופי")).toHaveCount(0);
+			await expect(first).toHaveCount(0);
+			await expect(second).toContainText(secondContext);
+			await expect(merge).toBeEnabled();
+
+			// The normal reviewer-authored edit is exempt. Exercise approval
+			// on the same repaired fixture under its original agent authorship.
+			await setPlaceReviewFixtureAuthor(reviewerDatabase, page, title);
+			await expect(approve).toBeEnabled();
+			await expect(merge).toBeDisabled();
+			await approve.click();
+			await expect(merge).toBeEnabled();
+			await capture(page, testInfo, "place-property-replacement-approved");
+		} else {
+			await expect(choose).toHaveCount(0);
+			await expect(merge).toBeDisabled();
+		}
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+	test("repairs a current API place proposal in the visual editor", async ({
+		page,
+	}, testInfo) => {
+		const database = contributionReviewerDatabase();
+		const title = `רעמסס - בדיקת שחזור ${randomUUID().slice(0, 8)}`;
+		await createRamesesProposal(page, title);
+		const id = new URL(page.url()).searchParams.get("id");
+		if (!id) throw new Error("Created PR ID missing");
+		database.searchParams.delete("ssl-mode");
+		const connection = await mysql.createConnection(database.toString());
+		try {
+			// Exercise a real validator error from a malformed stored before snapshot.
+			// Only the owned, loopback proposal changes. The proposed fields stay valid.
+			const [result] = await connection.execute<mysql.ResultSetHeader>(
+				"UPDATE tanahpedia_contribution SET data=JSON_SET(data,'$.changes[0].before',JSON_OBJECT('invalid',true),'$.apiMigration',CAST(? AS JSON)),version=version+1 WHERE id=? AND title=? AND kind='pr' AND state='open'",
+				[
+					canonicalJson({
+						id: randomUUID(),
+						status: "failed",
+						from: CONTRIBUTION_API_VERSION,
+						to: CONTRIBUTION_API_VERSION,
+						at: new Date().toISOString(),
+						steps: [],
+						error: null,
+						sequence: "",
+					}),
+					id,
+					title,
+				],
+			);
+			expect(result.affectedRows).toBe(1);
+		} finally {
+			await connection.end();
+		}
+
+		await page.reload();
+		const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
+		await changes.click();
+		const notice = page.locator(".contribution-migration-notice");
+		await expect(notice).toContainText("בדיקת רצף הפעולות נכשלה");
+		await expect(
+			notice.getByText(`API v${CONTRIBUTION_API_VERSION}`, { exact: true }),
+		).toBeVisible();
+		await expect(notice).toContainText(
+			"A new place entry must have a null base",
+		);
+		await expect(
+			page.locator(".contribution-raw-sequence").first(),
+		).toContainText('"kind": "place_profile"');
+		await expect(
+			page.getByRole("button", { name: "מיזוג PR", exact: true }),
+		).toBeDisabled();
+		await capture(page, testInfo, "place-migration-recovery-notice");
+
+		await page
+			.getByRole("button", { name: "תיקון בעורך חזותי", exact: true })
+			.click();
+		const entryTitle = page.getByLabel("כותרת הערך", { exact: true });
+		await expect(entryTitle).toHaveValue("רעמסס");
+		await expect(page.getByLabel("כתובת הערך", { exact: true })).toHaveValue(
+			/^test-rameses-/,
+		);
+		await expect(page.getByLabel("שם המקום", { exact: true })).toHaveValue(
+			"רעמסס",
+		);
+		await expect(page.getByText(/רַעַמְסֵֽס׃ - שמות א יא/)).toBeVisible();
+		await capture(page, testInfo, "place-migration-recovery-editor");
+
+		const updatedTitle = "רעמסס מתוקנת";
+		await entryTitle.fill(updatedTitle);
+		await page
+			.getByRole("button", { name: "שמירת עדכון", exact: true })
+			.click();
+		await expect(
+			page.getByText("גרסה 2", { exact: true }).first(),
+		).toBeVisible();
+		await expect(notice).toHaveCount(0);
+		await changes.click();
+		await expect(
+			page.getByRole("heading", { name: "ערך מקום חדש" }),
+		).toBeVisible();
+		await expect(
+			page.locator("ins").getByText(updatedTitle, { exact: true }),
+		).toBeVisible();
+		await expect(
+			page
+				.getByRole("row", { name: /שמות א יא/ })
+				.getByRole("link", { name: "שמות א יא", exact: true }),
+		).toHaveAttribute("href", /\/929\/51#pasuk-11$/);
+		await capture(page, testInfo, "place-migration-recovery-restored");
+		await page
+			.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+			.click();
+	});
+
 	test("offers the exact family-tree relationship types under one family category", async ({
 		page,
 	}, testInfo) => {
@@ -481,17 +803,21 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(
 				page.getByText("הסוכן סיים את העבודה", { exact: true }),
 			).toBeVisible();
+			const generatedProposal = page
+				.getByRole("region", { name: "הצעות השינוי של הפנייה" })
+				.getByRole("link", { name: /ערך לאברם לפי המקור/ });
+			await expect(generatedProposal).toBeVisible();
 			await capture(page, testInfo, "workstation-generation-completed");
-			await page
-				.getByRole("link", { name: "פתיחת הצעה 1 לסקירה", exact: true })
-				.click();
+			await generatedProposal.click();
 			await expect(
 				page.getByText("Local LLM", { exact: true }).first(),
 			).toBeVisible();
 			await expect(
 				page.getByRole("button", { name: "מיזוג PR", exact: true }),
 			).toBeDisabled();
-			await page.getByRole("tab", { name: "שינויים 1", exact: true }).click();
+			await expect(
+				page.getByRole("tab", { name: "שינויים 1", exact: true }),
+			).toHaveAttribute("aria-selected", "true");
 			await expect(page.getByRole("table")).toContainText("אברם");
 			await capture(page, testInfo, "workstation-model-pr-review-gate");
 			const prId = new URL(page.url()).searchParams.get("id");
@@ -500,7 +826,53 @@ test.describe("Issues and typed pull requests", () => {
 			await page
 				.getByRole("button", { name: "שמירת שיוך והפעלת סוכן", exact: true })
 				.click();
-			await page.getByRole("tab", { name: /^תיאור ודיון/ }).click();
+			await page
+				.getByRole("region", { name: "פעילות הסוכן" })
+				.getByRole("link", { name: "אירוע 1", exact: true })
+				.click();
+			const eventId = new URL(page.url()).hash.slice(1);
+			expect(eventId).toMatch(/^contribution-event-/);
+			await expect(page.locator(`[id="${eventId}"]`)).toContainText(
+				"שינה שיוך",
+			);
+			const coldDiscussion = await page.context().newPage();
+			try {
+				await coldDiscussion.setViewportSize({ width: 390, height: 620 });
+				await coldDiscussion.goto(page.url());
+				const event = coldDiscussion.locator(`[id="${eventId}"]`);
+				await expect(event).toBeInViewport();
+				const anchorScroll = await coldDiscussion.evaluate(
+					() => window.scrollY,
+				);
+				const savedScroll = await coldDiscussion.evaluate(async () => {
+					const bottom =
+						document.documentElement.scrollHeight - window.innerHeight;
+					if (bottom > window.scrollY) {
+						await new Promise<void>((resolve) => {
+							window.addEventListener("scroll", () => resolve(), {
+								once: true,
+							});
+							window.scrollTo(0, bottom);
+						});
+					}
+					return window.scrollY;
+				});
+				expect(savedScroll).toBeGreaterThan(anchorScroll);
+				// Keep the saved scroll while activating the offscreen Changes tab.
+				await coldDiscussion
+					.getByRole("tab", { name: /^שינויים/ })
+					.evaluate((tab) => (tab as HTMLButtonElement).click());
+				await expect(
+					coldDiscussion.getByRole("tabpanel", { name: /^שינויים/ }),
+				).toBeVisible();
+				await coldDiscussion.goBack();
+				await expect(event).toBeVisible();
+				await expect
+					.poll(() => coldDiscussion.evaluate(() => window.scrollY))
+					.toBe(savedScroll);
+			} finally {
+				await coldDiscussion.close();
+			}
 			await page
 				.getByLabel("הוספת תגובה", { exact: true })
 				.fill("יש להסביר שההצעה עוסקת במטא-נתונים בלבד");
@@ -724,15 +1096,35 @@ test.describe("Issues and typed pull requests", () => {
 				.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
 				.click();
 
-			// Discovery and a repeated checkpoint request open the very same PR.
+			// Discovery runs inside the same ordinary composer: pick the article
+			// by title, then generate. A repeated checkpoint request opens the
+			// very same PR — no duplicate suggestions.
 			const discover = async () => {
-				await page.goto("/?tab=prs");
-				await page.getByText("איתור קישורים למאמר", { exact: true }).click();
+				await page.goto("/?tab=prs&id=new");
 				await page
-					.getByLabel("מספר מאמר לאיתור", { exact: true })
-					.fill(String(articleId));
+					.getByRole("combobox", { name: "סוג שינוי", exact: true })
+					.selectOption("article_links");
 				await page
-					.getByRole("button", { name: "איתור ופתיחת PR", exact: true })
+					.getByLabel("חיפוש מאמר לפי שם", { exact: true })
+					.fill(articleName);
+				const results = page.getByRole("list", {
+					name: "תוצאות חיפוש המאמרים",
+				});
+				await results
+					.getByRole("button", { name: articleName })
+					.first()
+					.waitFor();
+				await capture(page, testInfo, "article-link-title-search-picker");
+				await results.getByRole("button", { name: articleName }).click();
+				await expect(page.getByLabel("מספר מאמר", { exact: true })).toHaveValue(
+					String(articleId),
+				);
+				await expect(
+					page.getByRole("region", { name: "המאמר שנבחר" }),
+				).toContainText(articleName);
+				await capture(page, testInfo, "article-link-composer-with-discovery");
+				await page
+					.getByRole("button", { name: "איתור קישורים ופתיחת PR", exact: true })
 					.click();
 				await expect(page).toHaveURL(
 					(url) =>
@@ -784,6 +1176,324 @@ test.describe("Issues and typed pull requests", () => {
 			await connection.end();
 		}
 	});
+
+	test("reviews and repairs a Tanahpedia link in an edited article", async ({
+		page,
+	}, testInfo) => {
+		const address = contributionReviewerDatabase();
+		address.searchParams.delete("ssl-mode");
+		const conn = await mysql.createConnection(address.toString());
+		const entryId = randomUUID();
+		const nonce = entryId.slice(0, 8);
+		const entrySlug = `article-reference-${nonce}`;
+		const entryTitle = `משה רבנו - ערך בדיקה ${nonce}`;
+		const articleTitle = `אזכור בתנכפדיה - מאמר בדיקה ${nonce}`;
+		const original =
+			'<p data-fixture="original"><em>לפי המסורת</em>, משה הוביל את העם.</p>';
+		const revised =
+			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, בן עמרם הוביל את העם.</p>';
+		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
+		let articleId: number | undefined, authorId: number | undefined;
+		try {
+			const [chapters] = await conn.execute<RowDataPacket[]>(
+				"SELECT id FROM tanah_perek WHERE pasuk_count>0 ORDER BY id LIMIT 1",
+			);
+			if (!chapters.length) throw new Error("Canonical test chapter missing");
+			await conn.execute(
+				"INSERT INTO tanahpedia_entry(id,unique_name,title,content) VALUES (?,?,?,?)",
+				[entryId, entrySlug, entryTitle, ""],
+			);
+			const [author] = await conn.execute<mysql.ResultSetHeader>(
+				"INSERT INTO tanah_author(name,details) VALUES (?,?)",
+				[articleTitle, "מחבר לבדיקת קישור בגוף המאמר"],
+			);
+			authorId = author.insertId;
+			const [article] = await conn.execute<mysql.ResultSetHeader>(
+				"INSERT INTO tanah_article (perek_id,author_id,name,abstract,content,priority) VALUES (?,?,?,?,?,0)",
+				[chapters[0].id, authorId, articleTitle, "תקציר בדיקה", original],
+			);
+			const createdArticleId = article.insertId;
+			articleId = createdArticleId;
+			const title = `קישור מתוך ${articleTitle}`;
+			await page.goto("/?tab=prs&id=new");
+			await page.getByLabel("כותרת", { exact: true }).fill(title);
+			await page
+				.getByLabel("תיאור", { exact: true })
+				.fill("קישור של שם מתוך גוף המאמר לערך הקיים.");
+			await page
+				.getByRole("button", { name: "+ הוספת מקור", exact: true })
+				.click();
+			await page.getByLabel("הפניה למקור", { exact: true }).fill(articleTitle);
+			await page
+				.getByRole("combobox", { name: "סוג שינוי", exact: true })
+				.selectOption("article_mentions");
+			await page
+				.getByLabel("מספר מאמר", { exact: true })
+				.fill(String(articleId));
+			await page.getByLabel("ביטוי מדויק מגוף המאמר").fill("משה");
+			await page
+				.getByRole("button", { name: "חיפוש מופעים", exact: true })
+				.click();
+			await page.getByRole("radio", { name: "מופע 1 של משה" }).check();
+			await page.getByLabel("חפש ערך בתנכפדיה").fill(entryTitle);
+			await page
+				.getByRole("button")
+				.filter({ has: page.getByText(entryTitle, { exact: true }) })
+				.click();
+			await page.getByRole("button", { name: "הוספת קישור להצעה" }).click();
+			await page.getByRole("button", { name: "פתיחת PR", exact: true }).click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				title,
+			);
+			const prId = new URL(page.url()).searchParams.get("id");
+			expect(prId).toBeTruthy();
+
+			const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
+			const review = page.getByRole("region", {
+				name: "השוואת קישורים בגוף המאמר",
+			});
+			await changes.click();
+			await expect(review.locator("mark")).toHaveText("משה");
+			const destinationHref = await review
+				.getByRole("link", { name: entryTitle })
+				.getAttribute("href");
+			expect(new URL(destinationHref ?? "about:blank").pathname).toBe(
+				`/pedia/${entrySlug}`,
+			);
+			const sourceHref = await review
+				.getByRole("link", { name: articleTitle })
+				.getAttribute("href");
+			const articleSource = new URL(sourceHref ?? "about:blank");
+			expect(articleSource.pathname).toBe(
+				`/929/${chapters[0].id}/${articleId}`,
+			);
+			expect(articleSource.hash).toBe("#article-view");
+			await capture(page, testInfo, "article-reference-in-context");
+			const readContent = async () => {
+				const [rows] = await conn.execute<RowDataPacket[]>(
+					"SELECT content FROM tanah_article WHERE id=?",
+					[createdArticleId],
+				);
+				return rows[0].content;
+			};
+			expect(await readContent()).toBe(original);
+
+			await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+				revised,
+				articleId,
+			]);
+			await page.reload();
+			await expect(
+				page.getByRole("button", { name: "מיזוג PR", exact: true }),
+			).toBeDisabled();
+			const repair = page.getByRole("button", { name: "בחירה מחדש של מופעים" });
+			await expect(repair).toBeVisible();
+			await capture(page, testInfo, "article-reference-conflict");
+			await repair.click();
+			await page
+				.getByRole("button", { name: "בחירה מחדש של משה (קישור 1)" })
+				.click();
+			await expect(page.getByText(/לא נמצא מופע זמין לקישור/)).toBeVisible();
+			await page.getByLabel("ביטוי לבחירה מחדש").fill("בן עמרם");
+			await page
+				.getByRole("button", { name: "חיפוש מופעים", exact: true })
+				.click();
+			await page.getByRole("radio", { name: "מופע 1 של בן עמרם" }).check();
+			await capture(page, testInfo, "article-reference-select-current-text");
+			await page.getByRole("button", { name: "עדכון המופע בהצעה" }).click();
+			await page
+				.getByRole("button", { name: "שמירת עדכון", exact: true })
+				.click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				title,
+			);
+			expect(new URL(page.url()).searchParams.get("id")).toBe(prId);
+			await changes.click();
+			await expect(review.locator("mark")).toHaveText("בן עמרם");
+			await expect(repair).toHaveCount(0);
+			await capture(page, testInfo, "article-reference-repaired");
+			expect(await readContent()).toBe(revised);
+			if (reviewer) {
+				const href = `https://xn--febl3a.co.il/pedia/${entrySlug}`;
+				const editorPage = await page.context().newPage();
+				await editorPage.goto(`/articles/${articleId}`);
+				const editor = editorPage.locator(".tiptap");
+				const editableBody = editorPage
+					.getByText("תוכן המאמר", { exact: true })
+					.locator("..");
+				await expect(editor).toContainText("בן עמרם");
+				await expect(editor.getByRole("link", { name: "בן עמרם" })).toHaveCount(
+					0,
+				);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-editor-before",
+					editableBody,
+				);
+				await page
+					.getByRole("button", { name: "מיזוג PR", exact: true })
+					.click();
+				await expect(
+					page.getByRole("heading", { name: "ההצעה מוזגה בהצלחה" }),
+				).toBeVisible();
+				const merged = revised.replace(
+					"בן עמרם",
+					['<a href="', href, '">בן עמרם</a>'].join(""),
+				);
+				expect(await readContent()).toBe(merged);
+
+				const staleDraft = "טיוטה משלי בעורך שנפתח לפני המיזוג";
+				await editor.fill(staleDraft);
+				await editorPage
+					.getByRole("button", { name: "שמור עכשיו", exact: true })
+					.click();
+				await expect(
+					editorPage.getByRole("link", {
+						name: "פתח את הגרסה העדכנית בכרטיסייה חדשה",
+					}),
+				).toBeVisible();
+				await expect(editor).toHaveText(staleDraft);
+				expect(await readContent()).toBe(merged);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-stale-editor-protected",
+				);
+
+				await editorPage.reload();
+				await expect(
+					editor.getByRole("link", { name: "בן עמרם" }),
+				).toHaveAttribute("href", href);
+				await capture(
+					editorPage,
+					testInfo,
+					"article-reference-editor-after",
+					editableBody,
+				);
+				await editorPage.close();
+			} else {
+				await page
+					.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+					.click();
+			}
+		} finally {
+			if (articleId !== undefined)
+				await conn.execute("DELETE FROM tanah_article WHERE id=?", [articleId]);
+			if (authorId !== undefined)
+				await conn.execute("DELETE FROM tanah_author WHERE id=?", [authorId]);
+			await conn.execute("DELETE FROM tanahpedia_entry WHERE id=?", [entryId]);
+			await conn.end();
+		}
+	});
+
+	test("filters the PR queue by an unmerged entry address and keeps the filter on return", async ({
+		page,
+	}, testInfo) => {
+		const suffix = randomUUID().slice(0, 8);
+		const prefix = `בדיקת סינון ${suffix}`;
+		const fixtures = [
+			{
+				title: `${prefix} הראשון`,
+				name: "יעד ראשון",
+				address: `pr-filter-${suffix}-one`,
+			},
+			{
+				title: `${prefix} השני`,
+				name: "יעד שני",
+				address: `pr-filter-${suffix}-two`,
+			},
+		];
+		const proposedIds: string[] = [];
+		try {
+			for (const { title, name, address } of fixtures) {
+				await page.goto("/?tab=prs&id=new");
+				await page.getByLabel("כותרת", { exact: true }).fill(title);
+				await page
+					.getByLabel("תיאור", { exact: true })
+					.fill("הצעה עם יעד ייחודי לבדיקת סינון התור.");
+				await page
+					.getByRole("button", { name: "+ הוספת מקור", exact: true })
+					.click();
+				await page
+					.getByLabel("הפניה למקור", { exact: true })
+					.fill("בראשית יא כו");
+				await page
+					.getByLabel("ציטוט רלוונטי", { exact: true })
+					.fill("ויולד את אברם");
+				await page
+					.getByRole("combobox", { name: "סוג שינוי", exact: true })
+					.selectOption("entry");
+				await page.getByLabel("כותרת", { exact: true }).nth(1).fill(name);
+				await page.getByLabel("שם ייחודי", { exact: true }).fill(address);
+				await page.getByLabel("שם תצוגה", { exact: true }).fill(name);
+				await page
+					.getByRole("button", { name: "פתיחת PR", exact: true })
+					.click();
+				await expect(page.getByRole("heading", { level: 1 })).toContainText(
+					title,
+				);
+				const id = new URL(page.url()).searchParams.get("id");
+				if (!id) throw new Error("Created PR ID missing");
+				proposedIds.push(id);
+			}
+
+			const queue = new URLSearchParams({ tab: "prs", q: prefix });
+			await page.goto(`/?${queue}`);
+			const first = page.getByRole("link", { name: fixtures[0].title });
+			const second = page.getByRole("link", { name: fixtures[1].title });
+			await expect(first).toBeVisible();
+			await expect(second).toBeVisible();
+			await capture(page, testInfo, "subject-filter-queue-before");
+
+			await page.getByRole("button", { name: "סינון לפי יעד השינוי" }).click();
+			const picker = page.getByRole("region", { name: "בחירת יעד השינוי" });
+			await picker
+				.getByRole("combobox", { name: "סוג יעד השינוי" })
+				.selectOption("address");
+			await picker
+				.getByRole("searchbox", { name: "חיפוש יעד שינוי" })
+				.fill(fixtures[0].address);
+			const results = picker.getByRole("list", { name: "יעדי שינוי שנמצאו" });
+			await expect(results.getByRole("button")).toHaveCount(1);
+			await results.getByRole("button").click();
+			const key = `address:${fixtures[0].address}`;
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await capture(page, testInfo, "subject-filter-queue-after");
+
+			await first.click();
+			await expect(page.getByRole("heading", { level: 1 })).toContainText(
+				fixtures[0].title,
+			);
+			await page.getByRole("link", { name: "חזרה לרשימה" }).click();
+			await expect(page).toHaveURL(
+				(url) => url.searchParams.get("subject") === key,
+			);
+			await page.reload();
+			await expect(first).toBeVisible();
+			await expect(second).toHaveCount(0);
+			await page
+				.getByRole("button", { name: "ניקוי סינון לפי יעד השינוי" })
+				.click();
+			await expect(page).toHaveURL((url) => !url.searchParams.has("subject"));
+			await expect(second).toBeVisible();
+		} finally {
+			for (const id of proposedIds) {
+				await page.goto(`/?tab=prs&id=${id}`);
+				await page
+					.getByRole("button", { name: "סגירה ללא מיזוג", exact: true })
+					.click();
+				await expect(
+					page.getByRole("button", { name: "פתיחה מחדש", exact: true }),
+				).toBeVisible();
+			}
+		}
+	});
+
 	test("creates an evidence-backed metadata-only entry PR with a domain diff", async ({
 		page,
 	}, testInfo) => {

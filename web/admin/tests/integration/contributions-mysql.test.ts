@@ -5,10 +5,19 @@ import mysql, {
 	type PoolConnection,
 	type RowDataPacket,
 } from "mysql2/promise";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import { canonicalJson } from "~/lib/canonical-json";
 import { DEFAULT_LOCAL_AGENT_ID } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
+import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordKind,
@@ -29,6 +38,10 @@ import {
 	FAMILY_UNION_END_REASONS,
 	FAMILY_UNION_TYPES,
 } from "~/server/tanahpedia/family-api-spec";
+import {
+	backfillContributionSubjects,
+	insertLegacyOpenContribution,
+} from "../util/legacy-contribution-fixture";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 vi.mock("@tanstack/react-start", () => ({
@@ -39,6 +52,7 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 vi.mock("~/server/website-revalidate", () => ({
+	articleChange: vi.fn((input: unknown) => ({ article: input })),
 	revalidateWebsite: vi.fn().mockResolvedValue(undefined),
 	pediaInvalidation: vi.fn().mockReturnValue([{ type: "pedia" }]),
 }));
@@ -156,6 +170,7 @@ beforeAll(async () => {
 		"tanah_sefer",
 		"tanah_perek",
 		"tanah_additional",
+		"tanah_article",
 		"tanah_perek_date",
 		"parshan",
 		"perush",
@@ -165,7 +180,11 @@ beforeAll(async () => {
 		new URL("../../../../data/mysql/tanahpedia_structure.sql", import.meta.url),
 		"utf8",
 	);
-	const referenceDDL = ["tanah_static_structure.sql", "perushim_structure.sql"]
+	const referenceDDL = [
+		"tanah_static_structure.sql",
+		"perushim_structure.sql",
+		"tanah_dynamic_structure.sql",
+	]
 		.map((file) =>
 			readFileSync(
 				new URL(`../../../../data/mysql/${file}`, import.meta.url),
@@ -1815,7 +1834,10 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 			]);
 			gate.release();
 			for (const entry of await completed) {
-				expect(entry.status).toBe("fulfilled");
+				expect(
+					entry.status,
+					entry.status === "rejected" ? String(entry.reason) : undefined,
+				).toBe("fulfilled");
 				if (entry.status === "fulfilled")
 					expect(entry.value.prIds).toHaveLength(1);
 			}
@@ -2132,6 +2154,58 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		);
 		expect(rows.map((row) => row.id)).toEqual([existing.id]);
 	});
+	it("completes registered issue work when its existing proposal belongs through a secondary link", async () => {
+		const { item } = await assignedIssue();
+		const primary = await service.createContribution(
+			{
+				kind: "issue",
+				title: "Original issue",
+				description: "Primary context for the draft",
+				evidence,
+			},
+			alice,
+		);
+		const entityId = await isolatedEntity();
+		const change = {
+			kind: "metadata",
+			targetId: entityId,
+			after: { displayName: "Shared proposed name" },
+		};
+		const original = await createPr([change], bot, primary.id);
+		const shared = await createPr([change], bot, item.id);
+		expect(shared).toMatchObject({
+			id: original.id,
+			issueId: primary.id,
+			issueLinks: [{ issueId: item.id }],
+		});
+
+		const job = await claim(item);
+		const related = await worker.readContributionWorkerContext({
+			...identity(job),
+			name: "related",
+			arguments: { section: "items" },
+		});
+		expect(related.data).toMatchObject({
+			total: 1,
+			items: [{ id: original.id }],
+		});
+		const receipt = {
+			...identity(job),
+			receipts: [related.receipt],
+			content: result("The shared proposal already covers the issue"),
+		};
+		expect(await worker.completeContributionGeneration(receipt)).toEqual({
+			prIds: [],
+		});
+		expect((await fresh(item)).generation).toMatchObject({
+			status: "completed",
+			result: { outcome: "unchanged", changed: false },
+		});
+		expect(await worker.completeContributionGeneration(receipt)).toEqual({
+			prIds: [],
+		});
+	});
+
 	it("atomically queues one concurrent human comment, revokes the old lease and revises that same PR", async () => {
 		const agent = await installedAgent(),
 			entityId = await isolatedEntity();
@@ -2218,6 +2292,72 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		);
 		expect(rows[0].name).toBe(`Current ${entityId}`);
 	});
+	it.each(["identical", "clobbered"])(
+		"enforces a status request's exact fields on an owner-authored PR (%s draft)",
+		async (mode) => {
+			const agent = await installedAgent(),
+				entityId = await isolatedEntity();
+			let pr = await service.createContribution(
+				{
+					kind: "pr",
+					title: "שאלת מצב",
+					description: "תיאור מקורי.  \nנשאר בדיוק.",
+					evidence,
+					changes: [
+						{
+							kind: "metadata",
+							targetId: entityId,
+							after: { displayName: "Proposed" },
+						},
+					],
+					assignee: { kind: "local_llm", agentId: agent.id },
+				},
+				owner,
+			);
+			const original = structuredClone(pr);
+			pr = await service.updateContribution(
+				{
+					id: pr.id,
+					version: pr.version,
+					action: "comment",
+					body: "מה חסר? יש לשמר בדיוק את התיאור, הראיות ורצף השינויים.",
+				},
+				alice,
+			);
+			const comment = pr.events.find((event) => event.kind === "comment");
+			if (!comment) throw new Error("Missing status feedback");
+			const job = await claim(pr);
+			const completion = worker.completeContributionGeneration({
+				...identity(job),
+				content: result("נבדק", comment.id, {
+					description:
+						mode === "identical"
+							? original.description
+							: "Copied issue background",
+					evidenceIndexes: [0],
+					changes: original.changes.map(({ kind, targetId, after }) => ({
+						kind,
+						targetId,
+						after,
+					})),
+				}),
+			});
+			if (mode === "clobbered")
+				await expect(completion).rejects.toThrow(
+					"preserving the current description",
+				);
+			else await completion;
+			const saved = await fresh(pr);
+			expect(saved.description).toBe(original.description);
+			expect(saved.evidence).toEqual(original.evidence);
+			expect(saved.changes).toEqual(original.changes);
+			expect(saved.revision).toBe(original.revision);
+			expect(reviewStatus(saved)).toBe("exempt");
+			expect(saved.generation?.status).toBe(
+				mode === "identical" ? "completed" : "failed",
+			);
+		},
+	);
 	it("retains an approved revision after a no-op pass and never queues model-authored comments", async () => {
 		const agent = await installedAgent(),
 			entityId = await isolatedEntity();
@@ -2327,6 +2467,28 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 	});
 });
 
+afterEach(async () => {
+	if (!store) return;
+	// Cases share canonical data but model independent editorial sessions.
+	// Retain each case's PR history while releasing its open subject claims.
+	await store.withContributions(async (tx) => {
+		const projected = await db.txQuery<{ id: string }>(
+			tx,
+			"SELECT c.id FROM tanahpedia_contribution c WHERE c.kind = 'pr' AND c.state = 'open' AND EXISTS (SELECT 1 FROM tanahpedia_contribution_subject_index s WHERE s.number = c.number AND s.is_open = TRUE) ORDER BY c.number",
+		);
+		for (const { id } of projected) {
+			const item = await store.readContribution(tx, id, true);
+			item.state = "closed";
+			await store.saveContribution(tx, item);
+		}
+		// The pagination fixtures insert unprojected history directly.
+		await db.txExecute(
+			tx,
+			"UPDATE tanahpedia_contribution SET state = 'closed', data = JSON_SET(data, '$.state', 'closed') WHERE kind = 'pr' AND state = 'open'",
+		);
+	});
+});
+
 afterAll(async () => {
 	await db?.pool.end();
 	if (created) await conn.query(`DROP DATABASE \`${schema}\``);
@@ -2352,6 +2514,1236 @@ async function createPr(changes: unknown[], actor = bot, issueId?: string) {
 		actor,
 	);
 }
+
+async function createLegacyPr(changes: unknown[], actor = bot) {
+	return insertLegacyOpenContribution(changes, actor, evidence);
+}
+
+async function createIndexedLegacyPr(changes: unknown[], actor = bot) {
+	return insertLegacyOpenContribution(changes, actor, evidence, {
+		index: true,
+	});
+}
+
+function seedLegacyPr(
+	input: Pick<Contribution, "kind" | "title" | "description" | "evidence"> & {
+		changes: unknown[];
+	},
+	actor: Contributor,
+) {
+	return insertLegacyOpenContribution(input.changes, actor, input.evidence, {
+		index: true,
+		title: input.title,
+		description: input.description,
+	});
+}
+
+describe("reviewed article references on MySQL", () => {
+	it("relocates an intact passage, requires review, then repairs an ambiguous passage in the same PR", async () => {
+		const { findArticleMentionOccurrences, readArticleMentionSource } =
+			await import("~/server/tanahpedia/contribution-article-mentions.server");
+		const { readCurrentContribution } = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		const { revalidateWebsite } = await import("~/server/website-revalidate");
+		const articleId = "4041";
+		const entryId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry (id,title,unique_name,content) VALUES (?,'יעד לקישור','יעד-לקישור','<p>fixture</p>')",
+			[entryId],
+		);
+		const passage = "<p>Value repeat from the same paragraph.</p>";
+		const original = passage + "<p>Another valid destination here.</p>";
+		await conn.execute(
+			"INSERT INTO tanah_article (id,perek_id,author_id,name,priority,content) VALUES (?,67,1,'בדיקת קישור במאמר',0,?)",
+			[articleId, original],
+		);
+		async function proposal(html: string, quote: string, index = 0) {
+			const source = await store.withContributions((tx) =>
+				readArticleMentionSource(tx, articleId),
+			);
+			expect(source.html).toBe(html);
+			return {
+				kind: "article_mentions" as const,
+				targetId: articleId,
+				after: {
+					contentHash: source.contentHash,
+					links: [
+						{ entryId, ...findArticleMentionOccurrences(html, quote)[index] },
+					],
+				},
+			};
+		}
+		const initial = await proposal(original, "repeat");
+		let pr = await createPr([initial], alice);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		expect(reviewStatus(pr)).toBe("approved");
+
+		await conn.execute(
+			"UPDATE tanahpedia_entry SET title='יעד לאחר שינוי', unique_name='יעד-לאחר-שינוי' WHERE id=?",
+			[entryId],
+		);
+		pr = await store.withContributions((tx) =>
+			readCurrentContribution(tx, pr.id),
+		);
+		expect(reviewStatus(pr)).toBe("required");
+		expect(pr.changes[0].labels["entryUniqueName:" + entryId]).toBe(
+			"יעד-לאחר-שינוי",
+		);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+
+		const shifted = "<aside>Editor's new intro.</aside>" + original;
+		await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+			shifted,
+			articleId,
+		]);
+		pr = await store.withContributions((tx) =>
+			readCurrentContribution(tx, pr.id),
+		);
+		expect(pr.domainConflict).toBeUndefined();
+		expect(reviewStatus(pr)).toBe("required");
+		expect(pr.changes[0].after).toEqual(
+			(await proposal(shifted, "repeat")).after,
+		);
+
+		const ambiguous = shifted + passage;
+		await conn.execute("UPDATE tanah_article SET content=? WHERE id=?", [
+			ambiguous,
+			articleId,
+		]);
+		await expect(
+			service.mergeContribution({ id: pr.id, version: pr.version }, owner),
+		).rejects.toThrow(/לא ניתן לזהות בוודאות/u);
+		pr = await fresh(pr);
+		expect(pr.domainConflict).toContain("repeat");
+
+		const repaired = await proposal(ambiguous, "repeat", 1);
+		const mergedId = pr.id;
+		pr = await service.editContribution(
+			{
+				id: pr.id,
+				version: pr.version,
+				title: pr.title,
+				description: pr.description,
+				evidence: pr.evidence,
+				changes: [repaired],
+			},
+			alice,
+		);
+		expect(pr.domainConflict).toBeUndefined();
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		pr = await service.mergeContribution(
+			{ id: pr.id, version: pr.version },
+			owner,
+		);
+		expect(pr).toMatchObject({ id: mergedId, state: "merged" });
+		const [saved] = await conn.execute<RowDataPacket[]>(
+			"SELECT content FROM tanah_article WHERE id=?",
+			[articleId],
+		);
+		const href =
+			"https://xn--febl3a.co.il/pedia/" + encodeURIComponent("יעד-לאחר-שינוי");
+		const { spanStart, spanEnd } = repaired.after.links[0];
+		expect(saved[0].content).toBe(
+			ambiguous.slice(0, spanStart) +
+				'<a href="' +
+				href +
+				'">' +
+				ambiguous.slice(spanStart, spanEnd) +
+				"</a>" +
+				ambiguous.slice(spanEnd),
+		);
+		const [queued] = await conn.execute<RowDataPacket[]>(
+			"SELECT article_id FROM article_search_queue WHERE article_id=?",
+			[articleId],
+		);
+		expect(queued).toEqual([{ article_id: Number(articleId) }]);
+		expect(revalidateWebsite).toHaveBeenCalledWith([
+			{ article: { id: Number(articleId), perekIds: [67], authorIds: [1] } },
+		]);
+	});
+
+	it("backs up legacy duplicate article work and still rebases separate reviewed references", async () => {
+		const { findArticleMentionOccurrences, readArticleMentionSource } =
+			await import("~/server/tanahpedia/contribution-article-mentions.server");
+		const { openSubjectContributions } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const articleId = "4042";
+		const html = "<p>First settlement and second settlement in the story.</p>";
+		await conn.execute(
+			"INSERT INTO tanah_article (id,perek_id,author_id,name,priority,content) VALUES (?,67,1,'שתי הצעות על מאמר אחד',0,?)",
+			[articleId, html],
+		);
+		const source = await store.withContributions((tx) =>
+			readArticleMentionSource(tx, articleId),
+		);
+		const change = (quote: string, entryId: string) => ({
+			kind: "article_mentions",
+			targetId: articleId,
+			after: {
+				contentHash: source.contentHash,
+				links: [{ entryId, ...findArticleMentionOccurrences(html, quote)[0] }],
+			},
+		});
+		const firstLink = change("First settlement", String(recordRefs.entry));
+		await expect(
+			createPr([firstLink, metadata("Separate change")], alice),
+		).rejects.toThrow();
+		const first = await createLegacyPr([firstLink], alice);
+		const second = await createLegacyPr(
+			[change("second settlement", otherEntry)],
+			alice,
+		);
+		const competing = await createLegacyPr(
+			[change("First settlement", otherEntry)],
+			alice,
+		);
+		const subject = { kind: "article", id: articleId } as const;
+		const inspect = () =>
+			store.withContributions((tx) => openSubjectContributions(tx, subject));
+		expect(await inspect()).toEqual([]);
+		await backfillContributionSubjects();
+		const indexed = await inspect();
+		expect(indexed.map(({ id }) => id)).toEqual([first.id, second.id]);
+		await backfillContributionSubjects();
+		expect(await inspect()).toEqual(indexed);
+		expect(await fresh(competing)).toEqual(competing);
+		const scoped = await store.listContributions({ kind: "pr", subject });
+		expect(scoped.items.map(({ id }) => id)).toEqual([
+			competing.id,
+			second.id,
+			first.id,
+		]);
+		await expect(
+			service.appendOpenContributionWork(
+				{ subject, changes: [firstLink], evidence },
+				alice,
+			),
+		).resolves.toMatchObject({ status: "conflict", number: first.number });
+		const approve = (pr: Contribution) =>
+			service.updateContribution(
+				{ id: pr.id, version: pr.version, action: "approve" },
+				owner,
+			);
+		const merge = (pr: Contribution) =>
+			service.mergeContribution({ id: pr.id, version: pr.version }, owner);
+		const reviewedSecond = await approve(second);
+		const reviewedCompeting = await approve(competing);
+
+		await merge(await approve(first));
+		const moved = await fresh(reviewedSecond);
+		const blocked = await fresh(reviewedCompeting);
+		expect(moved.revision).toBeGreaterThan(reviewedSecond.revision);
+		expect(moved.domainConflict).toBeUndefined();
+		expect(reviewStatus(moved)).toBe("required");
+		expect(blocked.domainConflict).toContain("First settlement");
+		await expect(merge(blocked)).rejects.toThrow();
+
+		await merge(await approve(moved));
+		const [rows] = await conn.execute<RowDataPacket[]>(
+			"SELECT content FROM tanah_article WHERE id=?",
+			[articleId],
+		);
+		const savedHtml = String(rows[0].content);
+		expect(savedHtml.match(/<a href=/gu)).toHaveLength(2);
+		expect(savedHtml).toContain(
+			encodeURIComponent("ערך-בדיקה") + '">First settlement</a>',
+		);
+		expect(savedHtml).toContain(
+			encodeURIComponent("ערך-אחר") + '">second settlement</a>',
+		);
+	});
+});
+
+describe("canonical open contribution queue on MySQL", () => {
+	it("serializes new claims, appends compatible reviews, rejects overlaps, and releases the subject when closed", async () => {
+		const { findArticleMentionOccurrences } = await import(
+			"~/server/tanahpedia/contribution-article-mentions.server"
+		);
+		const { openSubjectContributions, searchContributionSubjects } =
+			await import("~/server/tanahpedia/contribution-subjects-store.server");
+		const articleId = "4043";
+		const otherArticleId = "4044";
+		const articleTitle = "מושא מקראי לתור בדיקה";
+		const html =
+			"<p>First settlement, second settlement, and third settlement in the story.</p>";
+		await conn.execute(
+			"INSERT INTO tanah_article (id,perek_id,author_id,name,priority,content) VALUES (?,67,1,?,0,?), (?,67,1,?,0,?)",
+			[articleId, articleTitle, html, otherArticleId, articleTitle, html],
+		);
+		const subject = { kind: "article", id: articleId } as const;
+		const change = (quote: string, entryId: string, targetId = articleId) => ({
+			kind: "article_mentions",
+			targetId,
+			after: {
+				contentHash: createHash("sha256").update(html).digest("hex"),
+				links: [{ entryId, ...findArticleMentionOccurrences(html, quote)[0] }],
+			},
+		});
+		const first = change("First settlement", String(recordRefs.entry));
+		const second = change("second settlement", otherEntry);
+		const third = change("third settlement", String(recordRefs.entry));
+		const attempts = await Promise.allSettled([
+			createPr([first], alice),
+			createPr([first], alice),
+		]);
+		const successes = attempts.filter(
+			(attempt) => attempt.status === "fulfilled",
+		);
+		const rejected = attempts.find((attempt) => attempt.status === "rejected");
+		expect(successes).toHaveLength(1);
+		const winner = successes[0].value;
+		expect(rejected).toMatchObject({
+			reason: {
+				name: "ContributionSubjectConflict",
+				subject,
+				contributionNumber: winner.number,
+			},
+		});
+		const inspect = () =>
+			store.withContributions((tx) => openSubjectContributions(tx, subject));
+		expect(await inspect()).toEqual([
+			{
+				id: winner.id,
+				number: winner.number,
+				title: winner.title,
+				version: winner.version,
+			},
+		]);
+		const unrelated = await createPr(
+			[change("First settlement", String(recordRefs.entry), otherArticleId)],
+			alice,
+		);
+		const lookup = await searchContributionSubjects({
+			q: "",
+			selected: subject,
+		});
+		expect(lookup).toEqual([{ ...subject, label: articleTitle }]);
+		expect(await searchContributionSubjects({ q: articleId })).toEqual([
+			{ ...subject, label: articleTitle },
+		]);
+		expect(
+			await searchContributionSubjects({ q: articleTitle, kind: "article" }),
+		).toEqual([
+			{ kind: "article", id: otherArticleId, label: articleTitle },
+			{ ...subject, label: articleTitle },
+		]);
+		expect(
+			await searchContributionSubjects({ q: articleTitle, kind: "entry" }),
+		).toEqual([]);
+		expect(await searchContributionSubjects({ q: "%_" })).toEqual([]);
+		expect(await searchContributionSubjects({ q: "מ" })).toEqual([]);
+
+		const renamed = "כותרת עדכנית של יעד החיפוש";
+		await conn.execute("UPDATE tanah_article SET name=? WHERE id=?", [
+			renamed,
+			articleId,
+		]);
+		try {
+			expect(await searchContributionSubjects({ q: renamed })).toEqual([
+				{ ...subject, label: renamed },
+			]);
+			expect(
+				await searchContributionSubjects({ q: "", selected: subject }),
+			).toEqual([{ ...subject, label: renamed }]);
+			expect(
+				await searchContributionSubjects({ q: articleTitle, kind: "article" }),
+			).toEqual([{ kind: "article", id: otherArticleId, label: articleTitle }]);
+		} finally {
+			await conn.execute("UPDATE tanah_article SET name=? WHERE id=?", [
+				articleTitle,
+				articleId,
+			]);
+		}
+
+		const approved = await service.updateContribution(
+			{ id: winner.id, version: winner.version, action: "approve" },
+			owner,
+		);
+		expect(reviewStatus(approved)).toBe("approved");
+		const newEvidence = { ...evidence[0], quote: "אסמכתה נוספת" };
+		const thirdEvidence = { ...evidence[0], quote: "אסמכתה שלישית" };
+		const appended = await Promise.all([
+			service.appendOpenContributionWork(
+				{ subject, changes: [second], evidence: [evidence[0], newEvidence] },
+				alice,
+			),
+			service.appendOpenContributionWork(
+				{ subject, changes: [third], evidence: [thirdEvidence] },
+				alice,
+			),
+		]);
+		const versions = appended.map((result) => {
+			expect(result.status).toBe("appended");
+			if (result.status !== "appended")
+				throw new Error("Expected compatible work to append");
+			expect(result.contribution.id).toBe(winner.id);
+			return result.contribution.version;
+		});
+		expect(versions.sort((a, b) => a - b)).toEqual([
+			approved.version + 1,
+			approved.version + 2,
+		]);
+		const current = await fresh(winner);
+		expect(current).toMatchObject({
+			id: winner.id,
+			number: winner.number,
+			title: winner.title,
+			revision: approved.revision + 2,
+			version: approved.version + 2,
+		});
+		expect(current.evidence).toEqual(
+			expect.arrayContaining([evidence[0], newEvidence, thirdEvidence]),
+		);
+		expect(
+			current.evidence.filter(({ url }) =>
+				url?.endsWith("/67/4043#article-view"),
+			),
+		).toHaveLength(1);
+		expect(current.changes[0].after?.links).toEqual([
+			...first.after.links,
+			...second.after.links,
+			...third.after.links,
+		]);
+		expect(reviewStatus(current)).toBe("required");
+		await expect(
+			service.appendOpenContributionWork(
+				{ subject, changes: [second], evidence },
+				alice,
+			),
+		).resolves.toEqual({ status: "unchanged", contribution: current });
+		await expect(
+			service.appendOpenContributionWork(
+				{
+					subject,
+					changes: [change("First settlement", otherEntry)],
+					evidence,
+				},
+				alice,
+			),
+		).resolves.toMatchObject({ status: "conflict", number: winner.number });
+		expect(await fresh(winner)).toEqual(current);
+
+		await service.updateContribution(
+			{ id: current.id, version: current.version, action: "close" },
+			alice,
+		);
+		expect(await inspect()).toEqual([]);
+		const replacement = await createPr([first], alice);
+		const page = await store.listContributions({ kind: "pr", subject });
+		expect(page.items.map(({ id }) => id)).toEqual([replacement.id, winner.id]);
+		expect(page.counts).toMatchObject({ open: 1, closed: 1, all: 2 });
+		const openPage = await store.listContributions({
+			kind: "pr",
+			state: "open",
+			subject,
+		});
+		expect(openPage.items.map(({ id }) => id)).toEqual([replacement.id]);
+		const closedPage = await store.listContributions({
+			kind: "pr",
+			state: "closed",
+			subject,
+		});
+		expect(closedPage.items.map(({ id }) => id)).toEqual([winner.id]);
+		const previous = await store.listContributions({
+			kind: "pr",
+			subject,
+			before: replacement.number,
+		});
+		expect(previous.items.map(({ id }) => id)).toEqual([winner.id]);
+		expect((await fresh(unrelated)).state).toBe("open");
+	});
+
+	it("uses only the newest historical label when an indexed address has no canonical name", async () => {
+		const { searchContributionSubjects } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const subject = {
+			kind: "address",
+			id: "address-" + randomUUID(),
+		} as const;
+		const input = {
+			kind: "alias_mapping",
+			after: {
+				name: subject.id,
+				targets: [{ entryId: otherEntry, label: "" }],
+			},
+		};
+		const older = await createIndexedLegacyPr([input], owner);
+		const newer = await createIndexedLegacyPr([input], owner);
+		const oldLabel = "Zulu Historical Subject";
+		const newLabel = "Alpha Latest Subject";
+		for (const [proposal, label] of [
+			[older, oldLabel],
+			[newer, newLabel],
+		] as const) {
+			await conn.execute(
+				"UPDATE tanahpedia_contribution_subject_index SET label=? WHERE number=? AND subject_kind=? AND subject_id=?",
+				[label, proposal.number, subject.kind, subject.id],
+			);
+		}
+		expect(await searchContributionSubjects({ q: oldLabel })).toEqual([]);
+		expect(await searchContributionSubjects({ q: newLabel })).toEqual([
+			{ ...subject, label: newLabel },
+		]);
+		expect(
+			await searchContributionSubjects({ q: "", selected: subject }),
+		).toEqual([{ ...subject, label: newLabel }]);
+	});
+
+	it("rejects unrelated subject claims when creating or editing a proposal atomically", async () => {
+		const { openSubjectContributions } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const original = {
+			kind: "metadata",
+			targetId: ids.entity,
+			after: { displayName: "תור לערך הראשון" },
+		};
+		const unrelated = {
+			kind: "metadata",
+			targetId: ids.parentEntity,
+			after: { displayName: "תור לערך השני" },
+		};
+		const open = (id: string) =>
+			store.withContributions((tx) =>
+				openSubjectContributions(tx, { kind: "entity", id }),
+			);
+		const incompatible = "כל PR חדש יכול לשנות מושא אחד בלבד";
+		await expect(createPr([original, unrelated], alice)).rejects.toThrow(
+			incompatible,
+		);
+		expect(await open(original.targetId)).toEqual([]);
+		expect(await open(unrelated.targetId)).toEqual([]);
+
+		const pr = await createPr([original], alice);
+		await expect(
+			service.editContribution(
+				{
+					id: pr.id,
+					version: pr.version,
+					title: pr.title,
+					description: pr.description,
+					evidence: pr.evidence,
+					changes: [original, unrelated],
+				},
+				alice,
+			),
+		).rejects.toThrow(incompatible);
+		expect(await open(unrelated.targetId)).toEqual([]);
+		expect(await open(original.targetId)).toEqual([
+			{ id: pr.id, number: pr.number, title: pr.title, version: pr.version },
+		]);
+		expect(await fresh(pr)).toEqual(pr);
+	});
+
+	it("appends after a concurrent edit adds an associated subject to the same proposal", async () => {
+		const subjects = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const entryId = randomUUID();
+		const entityId = randomUUID();
+		const personId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry (id,title,unique_name,content) VALUES (?,'ערך ישן',?,NULL)",
+			[entryId, entryId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entity (id,entity_type,name) VALUES (?,'PERSON','שם ישן')",
+			[entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person (id,entity_id) VALUES (?,?)",
+			[personId, entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_entity (id,entry_id,entity_id) VALUES (?,?,?)",
+			[randomUUID(), entryId, entityId],
+		);
+
+		const subject = { kind: "entry", id: entryId } as const;
+		const title = {
+			kind: "entry_title",
+			targetId: entryId,
+			after: { title: "ערך מוצע" },
+		};
+		const rename = {
+			kind: "metadata",
+			targetId: entityId,
+			after: { displayName: "שם מוצע" },
+		};
+		const name = {
+			kind: "person_name",
+			after: {
+				personId,
+				name: "שם נוסף",
+				nameType: "ADDITIONAL",
+				altGroupId: null,
+			},
+		};
+		const pr = await createPr([title], alice);
+
+		let markLookup = () => {};
+		let permitAppend = () => {};
+		const reached = new Promise<void>((resolve) => {
+			markLookup = resolve;
+		});
+		const proceed = new Promise<void>((resolve) => {
+			permitAppend = resolve;
+		});
+		const lookup = subjects.openSubjectContributions;
+		const paused = vi
+			.spyOn(subjects, "openSubjectContributions")
+			.mockImplementationOnce(async (...args) => {
+				const result = await lookup(...args);
+				markLookup();
+				await proceed;
+				return result;
+			});
+		const append = service.appendOpenContributionWork(
+			{ subject, changes: [name], evidence },
+			alice,
+		);
+		try {
+			await Promise.race([
+				reached,
+				append.then(() => {
+					throw new Error("Append skipped its snapshot barrier");
+				}),
+			]);
+			const edited = await service.editContribution(
+				{
+					id: pr.id,
+					version: pr.version,
+					title: pr.title,
+					description: pr.description,
+					evidence,
+					changes: [title, rename],
+				},
+				alice,
+			);
+			permitAppend();
+			const result = await append;
+			expect(result.status).toBe("appended");
+			if (result.status !== "appended")
+				throw new Error("Missing appended proposal");
+			expect(result.contribution).toMatchObject({
+				id: pr.id,
+				version: edited.version + 1,
+			});
+			expect(result.contribution.changes.map(({ kind }) => kind)).toEqual([
+				"entry_title",
+				"metadata",
+				"person_name",
+			]);
+			expect(
+				await store.withContributions((tx) =>
+					lookup(tx, { kind: "entity", id: entityId }),
+				),
+			).toMatchObject([{ id: pr.id, version: edited.version + 1 }]);
+		} finally {
+			permitAppend();
+			await Promise.allSettled([append]);
+			paused.mockRestore();
+		}
+	});
+
+	it("reconciles late pre-index inserts, closes, and reopens after the old writer drains", async () => {
+		const { openSubjectContributions, reconcileContributionSubjectIndex } =
+			await import("~/server/tanahpedia/contribution-subjects-store.server");
+		const subject = { kind: "entity", id: ids.entity } as const;
+		const change = {
+			kind: "metadata",
+			targetId: subject.id,
+			after: { displayName: "שם מעודכן מהגרסה הקודמת" },
+		};
+		const lookup = () =>
+			store.withContributions((tx) => openSubjectContributions(tx, subject));
+		const reconcile = () =>
+			reconcileContributionSubjectIndex(({ data, ...row }) => ({
+				...(typeof data === "string"
+					? (JSON.parse(data) as Contribution)
+					: data),
+				...row,
+				number: Number(row.number),
+			}));
+		const legacySave = async (
+			pr: Contribution,
+			state: Contribution["state"],
+		) => {
+			const next = { ...pr, state, version: pr.version + 1 };
+			await conn.execute(
+				"UPDATE tanahpedia_contribution SET state = ?, version = ?, data = ? WHERE id = ?",
+				[state, next.version, canonicalJson(next), pr.id],
+			);
+			return next;
+		};
+		const claimNumbers = async () => {
+			const [[row]] = await conn.execute<
+				(RowDataPacket & { numbers: string })[]
+			>(
+				"SELECT CAST(open_numbers AS CHAR) AS numbers FROM tanahpedia_contribution_subject_lock WHERE subject_kind = ? AND subject_id = ?",
+				[subject.kind, subject.id],
+			);
+			return JSON.parse(row.numbers);
+		};
+
+		const initiallyIndexed = await createPr([change], alice);
+		const legacyClosed = await legacySave(initiallyIndexed, "closed");
+		const legacyInserted = await createLegacyPr([change], alice);
+		expect(await lookup()).toEqual([]);
+		expect(await claimNumbers()).toEqual([initiallyIndexed.number]);
+		await reconcile();
+		expect(await lookup()).toMatchObject([{ id: legacyInserted.id }]);
+		expect(await claimNumbers()).toEqual([legacyInserted.number]);
+
+		await legacySave(legacyInserted, "closed");
+		const legacyReopened = await legacySave(legacyClosed, "open");
+		await reconcile();
+		expect(await lookup()).toMatchObject([{ id: legacyReopened.id }]);
+		expect(await claimNumbers()).toEqual([legacyReopened.number]);
+		const indexed = await lookup();
+		await reconcile();
+		expect(await lookup()).toEqual(indexed);
+		expect(await fresh(legacyReopened)).toEqual(legacyReopened);
+	});
+});
+
+describe("word-level place profiles on MySQL", () => {
+	it("requires review and applies an empty entry, exact links and sourced coordinates atomically", async () => {
+		const { searchScriptureOccurrences } = await import(
+			"~/server/tanahpedia/contribution-scripture-occurrences.server"
+		);
+		const words = (
+			await searchScriptureOccurrences({
+				spellings: ["מסה", "מריבה"],
+				book: "שמות",
+			})
+		).items.filter((word) => word.perekId === 67 && word.pasukNumber === 7);
+		expect(words).toHaveLength(2);
+		const occurrences = words.map(
+			({ perekId, pasukNumber, segmentStart, segmentEnd, text }) => ({
+				perekId,
+				pasukNumber,
+				segmentStart,
+				segmentEnd,
+				text,
+			}),
+		);
+		await conn.execute(
+			"INSERT IGNORE INTO tanah_perek(id,perek,pasuk_count) VALUES(67,17,16)",
+		);
+		const uniqueName = `test-place-${randomUUID()}`;
+		const after = {
+			entry: { title: "מקום לבדיקה", uniqueName, displayName: "מקום לבדיקה" },
+			occurrences,
+			identification: {
+				modernName: "אתר בדיקה",
+				latitude: 31.125,
+				longitude: 35.75,
+				basis: "commentary",
+				citation: "מקור בדיקה",
+				coordinateCitation: "מפת בדיקה",
+			},
+		};
+		const draft = await service.createContribution(
+			{
+				kind: "pr",
+				title: "מקום עם שני אזכורים באותו פסוק",
+				description: "בדיקה על בסיס נתוני דמה",
+				evidence: [
+					...evidence,
+					{
+						citation: "מפת בדיקה",
+						quote: "נקודה לבדיקה בלבד",
+						url: null,
+						note: "",
+					},
+				],
+				changes: [{ kind: "place_profile", after }],
+			},
+			bot,
+		);
+		expect(draft.changes[0].before).toBeNull();
+		await expect(
+			service.mergeContribution(
+				{ id: draft.id, version: draft.version },
+				owner,
+			),
+		).rejects.toThrow(/Approval from doradsoft/);
+		const [before] = await conn.execute<RowDataPacket[]>(
+			"SELECT id FROM tanahpedia_entry WHERE unique_name=?",
+			[uniqueName],
+		);
+		expect(before).toEqual([]);
+
+		const approved = await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "approve" },
+			owner,
+		);
+		const merged = await service.mergeContribution(
+			{ id: approved.id, version: approved.version },
+			owner,
+		);
+		expect(merged.state).toBe("merged");
+		const [rows] = await conn.execute<RowDataPacket[]>(
+			`SELECT e.content, p.id AS placeId, s.segment_start AS start, s.segment_end AS end
+			FROM tanahpedia_entry e
+			JOIN tanahpedia_entry_entity ee ON ee.entry_id=e.id
+			JOIN tanahpedia_place p ON p.entity_id=ee.entity_id
+			JOIN tanahpedia_entity_tanah_source s ON s.entity_id=p.entity_id
+			WHERE e.unique_name=? AND s.perek_id=67 AND s.pasuk_number=7 ORDER BY s.segment_start`,
+			[uniqueName],
+		);
+		expect(
+			rows.map(({ content, start, end }) => ({ content, start, end })),
+		).toEqual([
+			{ content: "<p></p>", start: 3, end: 3 },
+			{ content: "<p></p>", start: 4, end: 4 },
+		]);
+		const [sources] = await conn.execute<RowDataPacket[]>(
+			`SELECT CAST(i.latitude AS DOUBLE) AS latitude, CAST(i.longitude AS DOUBLE) AS longitude, s.source_text AS citation
+			FROM tanahpedia_place_identification i
+			JOIN tanahpedia_source_group g ON g.target_table='tanahpedia_place_identification' AND g.target_id=i.id
+			JOIN tanahpedia_non_tanah_source s ON s.source_group_id=g.id WHERE i.place_id=?`,
+			[rows[0].placeId],
+		);
+		expect(sources).toEqual(
+			expect.arrayContaining([
+				{ latitude: 31.125, longitude: 35.75, citation: "מקור בדיקה" },
+				{ latitude: 31.125, longitude: 35.75, citation: "מפת בדיקה" },
+			]),
+		);
+		await expect(
+			createPr([
+				{
+					kind: "place_profile",
+					targetId: rows[0].placeId,
+					after: { entry: null, occurrences, identification: null },
+				},
+			]),
+		).rejects.toThrow(/already present/);
+
+		const extraSource = { ...evidence[0], citation: "מדידה נוספת" };
+		const existing = await service.createContribution(
+			{
+				kind: "pr",
+				title: "מקור נוסף לזיהוי קיים",
+				description: "הנקודה כבר קיימת באותן קואורדינטות",
+				evidence: [...evidence, extraSource],
+				changes: [
+					{
+						kind: "place_profile",
+						targetId: rows[0].placeId,
+						after: {
+							entry: null,
+							occurrences: [],
+							identification: {
+								...after.identification,
+								coordinateCitation: extraSource.citation,
+							},
+						},
+					},
+				],
+			},
+			owner,
+		);
+		expect(existing.changes[0].before?.identification).toEqual({
+			id: expect.any(String),
+			citations: ["מקור בדיקה"],
+		});
+		await service.mergeContribution(
+			{ id: existing.id, version: existing.version },
+			owner,
+		);
+		const [revisedSources] = await conn.execute<RowDataPacket[]>(
+			`SELECT i.id,s.source_text AS citation FROM tanahpedia_place_identification i
+			JOIN tanahpedia_source_group g ON g.target_table='tanahpedia_place_identification' AND g.target_id=i.id
+			JOIN tanahpedia_non_tanah_source s ON s.source_group_id=g.id WHERE i.place_id=?`,
+			[rows[0].placeId],
+		);
+		expect(new Set(revisedSources.map(({ id }) => id)).size).toBe(1);
+		expect(revisedSources.map(({ citation }) => citation).sort()).toEqual(
+			["מקור בדיקה", "מפת בדיקה", extraSource.citation].sort(),
+		);
+	});
+
+	it("dismisses a word link without changing canonical data and merges only the freshly approved remainder", async () => {
+		const { searchScriptureOccurrences } = await import(
+			"~/server/tanahpedia/contribution-scripture-occurrences.server"
+		);
+		const words = await searchScriptureOccurrences({
+			spellings: ["מצרים"],
+			book: "שמות",
+		});
+		const occurrences = words.items
+			.filter((word) => word.perekId === 51)
+			.slice(0, 3)
+			.map(({ perekId, pasukNumber, segmentStart, segmentEnd, text }) => ({
+				perekId,
+				pasukNumber,
+				segmentStart,
+				segmentEnd,
+				text,
+			}));
+		expect(occurrences).toHaveLength(3);
+		const [existing, retained, removed] = occurrences;
+		await conn.execute(
+			"INSERT IGNORE INTO tanah_perek(id,perek,pasuk_count) VALUES(51,1,22)",
+		);
+		const address = `place-dismissal-${randomUUID()}`;
+		const seed = await createPr(
+			[
+				{
+					kind: "place_profile",
+					after: {
+						entry: {
+							title: "מקום לבדיקה",
+							displayName: "מקום לבדיקה",
+							uniqueName: address,
+						},
+						occurrences: [existing],
+						identification: null,
+					},
+				},
+			],
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: seed.id, version: seed.version },
+			owner,
+		);
+		const [places] = await conn.execute<RowDataPacket[]>(
+			"SELECT p.id,p.entity_id AS entityId FROM tanahpedia_place p JOIN tanahpedia_entry_entity ee ON ee.entity_id=p.entity_id WHERE ee.entry_id=?",
+			[seed.changes[0].targetId],
+		);
+		async function canonicalLinks() {
+			const [rows] = await conn.execute<RowDataPacket[]>(
+				`SELECT id,perek_id AS perekId,pasuk_number AS pasukNumber,segment_start AS segmentStart,segment_end AS segmentEnd
+			FROM tanahpedia_entity_tanah_source WHERE entity_id=? ORDER BY perek_id,pasuk_number,segment_start,segment_end`,
+				[places[0].entityId],
+			);
+			return rows.map(
+				({ id, perekId, pasukNumber, segmentStart, segmentEnd }) => ({
+					id,
+					key: placeOccurrenceKey({
+						perekId,
+						pasukNumber,
+						segmentStart,
+						segmentEnd,
+					}),
+				}),
+			);
+		}
+		const baseline = await canonicalLinks();
+		expect(baseline).toEqual([
+			{ id: expect.any(String), key: placeOccurrenceKey(existing) },
+		]);
+		const after = { entry: null, occurrences, identification: null };
+		const draft = await createPr([
+			{ kind: "place_profile", targetId: places[0].id, after },
+		]);
+		expect(draft.changes[0].before).toEqual({
+			entryAddresses: [address],
+			occurrences: [existing],
+			identification: null,
+		});
+		const approved = await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "approve" },
+			owner,
+		);
+		expect(reviewStatus(approved)).toBe("approved");
+		const occurrenceKey = placeOccurrenceKey(removed);
+		const dismissals = [
+			{ kind: "place_occurrence", changeIndex: 0, occurrenceKey },
+		];
+		await service.updateContribution(
+			{
+				id: approved.id,
+				version: approved.version,
+				revision: approved.revision,
+				action: "dismiss_changes",
+				dismissals,
+			},
+			owner,
+		);
+
+		const revised = await fresh(approved);
+		expect(revised.revision).toBe(approved.revision + 1);
+		expect(revised.revisionHistory?.at(-1)?.changes).toEqual(approved.changes);
+		expect(revised.events.at(-1)).toMatchObject({
+			kind: "changes_dismissed",
+			dismissal: { fromRevision: approved.revision, dismissals },
+		});
+		expect(revised.changes).toEqual([
+			expect.objectContaining({
+				kind: "place_profile",
+				targetId: places[0].id,
+				before: draft.changes[0].before,
+				after: { ...after, occurrences: [existing, retained] },
+			}),
+		]);
+		expect(revised.changes[0].labels).not.toHaveProperty(occurrenceKey);
+		expect(revised.evidence).toEqual(draft.evidence);
+		expect(await canonicalLinks()).toEqual(baseline);
+		expect(reviewStatus(revised)).toBe("required");
+		await expect(
+			service.mergeContribution(
+				{ id: revised.id, version: revised.version },
+				owner,
+			),
+		).rejects.toThrow(/Approval from doradsoft/);
+
+		const reviewed = await service.updateContribution(
+			{ id: revised.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		const merged = await service.mergeContribution(
+			{ id: reviewed.id, version: reviewed.version },
+			owner,
+		);
+		expect(merged.state).toBe("merged");
+		expect(await canonicalLinks()).toEqual([
+			...baseline,
+			{ id: expect.any(String), key: placeOccurrenceKey(retained) },
+		]);
+	});
+
+	it("requires an entry destination at proposal creation and when applying a reviewed word link", async () => {
+		const after = {
+			entry: null,
+			occurrences: [
+				{
+					perekId: 67,
+					pasukNumber: 7,
+					segmentStart: 3,
+					segmentEnd: 3,
+					text: "מַסָּ֖ה",
+				},
+			],
+			identification: null,
+		};
+		const change = { kind: "place_profile", targetId: ids.place, after };
+		await expect(createPr([change], owner)).rejects.toThrow(
+			/entry destination/,
+		);
+		const linkId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_entity (id, entry_id, entity_id) VALUES (?, ?, ?)",
+			[linkId, otherEntry, ids.placeEntity],
+		);
+		const draft = await createPr([change]);
+		expect(draft.changes[0].before?.entryAddresses).toEqual([
+			expect.any(String),
+		]);
+		const approval = await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "approve" },
+			owner,
+		);
+		await conn.execute("DELETE FROM tanahpedia_entry_entity WHERE id=?", [
+			linkId,
+		]);
+		await expect(
+			service.mergeContribution(
+				{ id: approval.id, version: approval.version },
+				owner,
+			),
+		).rejects.toThrow(/entry destination/);
+		const [links] = await conn.execute<RowDataPacket[]>(
+			"SELECT id FROM tanahpedia_entity_tanah_source WHERE entity_id=? AND perek_id=67 AND pasuk_number=7",
+			[ids.placeEntity],
+		);
+		expect(links).toEqual([]);
+	});
+
+	it("rebases an approved entry creation to exact links on the alias destination and requires fresh review", async () => {
+		const canonical = `place-canonical-${randomUUID()}`;
+		const alias = `place-alias-${randomUUID()}`;
+		const entry = await createPr(
+			[
+				{
+					kind: "entry",
+					after: {
+						title: "מקום קיים",
+						displayName: "מקום קיים",
+						uniqueName: canonical,
+						entityType: "PLACE",
+					},
+				},
+			],
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: entry.id, version: entry.version },
+			owner,
+		);
+		const entryId = entry.changes[0].targetId;
+		const [places] = await conn.execute<RowDataPacket[]>(
+			"SELECT p.id FROM tanahpedia_entry_entity ee JOIN tanahpedia_place p ON p.entity_id=ee.entity_id WHERE ee.entry_id=?",
+			[entryId],
+		);
+		const word = {
+			perekId: 67,
+			pasukNumber: 7,
+			segmentStart: 3,
+			segmentEnd: 3,
+			text: "מַסָּ֖ה",
+		};
+		const after = {
+			entry: {
+				title: "מקום מוצע",
+				displayName: "מקום מוצע",
+				uniqueName: alias,
+			},
+			occurrences: [word],
+			identification: null,
+		};
+		const draft = await createPr([{ kind: "place_profile", after }]);
+		const { prepareChanges } = await import(
+			"~/server/tanahpedia/contribution-changes.server"
+		);
+		expect(
+			await store.withContributions((tx) =>
+				prepareChanges(
+					tx,
+					[
+						{
+							kind: "place_profile",
+							targetId: draft.changes[0].targetId,
+							after,
+						},
+					],
+					{ refresh: true },
+				),
+			),
+		).toEqual(draft.changes);
+		const approved = await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "approve" },
+			owner,
+		);
+		const mapping = await createIndexedLegacyPr(
+			[
+				{
+					kind: "alias_mapping",
+					after: { name: alias, targets: [{ entryId, label: "" }] },
+				},
+			],
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: mapping.id, version: mapping.version },
+			owner,
+		);
+		const rebased = await fresh(approved);
+		expect(rebased.changes[0]).toMatchObject({
+			kind: "place_profile",
+			targetId: places[0].id,
+			before: {
+				entryAddresses: [canonical],
+				occurrences: [],
+				identification: null,
+			},
+			after: { entry: null, occurrences: [word] },
+		});
+		expect(reviewStatus(rebased)).toBe("required");
+		await expect(
+			service.mergeContribution(
+				{ id: rebased.id, version: rebased.version },
+				owner,
+			),
+		).rejects.toThrow(/Approval from doradsoft/);
+		const reviewed = await service.updateContribution(
+			{ id: rebased.id, version: rebased.version, action: "approve" },
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: reviewed.id, version: reviewed.version },
+			owner,
+		);
+		const [destinations] = await conn.execute<RowDataPacket[]>(
+			`SELECT e.unique_name AS address,e.title,s.segment_start AS start FROM tanahpedia_entry e
+			JOIN tanahpedia_entry_entity ee ON e.id=ee.entry_id
+			JOIN tanahpedia_entity_tanah_source s ON s.entity_id=ee.entity_id
+			WHERE e.id=? AND s.perek_id=67 AND s.pasuk_number=7`,
+			[entryId],
+		);
+		expect(destinations).toEqual([
+			{ address: canonical, title: "מקום קיים", start: 3 },
+		]);
+		await expect(
+			createPr(
+				[
+					{
+						kind: "place_profile",
+						targetId: entryId,
+						after: {
+							...after,
+							entry: {
+								...after.entry,
+								uniqueName: `unused-place-${randomUUID()}`,
+							},
+						},
+					},
+				],
+				owner,
+			),
+		).rejects.toThrow(/proposed entry already exists/);
+
+		await expect(
+			store.withContributions(async (tx) => {
+				await tx.execute("DELETE FROM tanahpedia_place WHERE id=?", [
+					places[0].id,
+				]);
+				return prepareChanges(tx, [{ kind: "place_profile", after }], {
+					refresh: true,
+				});
+			}),
+		).rejects.toThrow(/existing entry must identify one place/);
+	});
+
+	it("does not apply point citations absent from the reviewed evidence or mix places in one proposal", async () => {
+		const after = {
+			entry: null,
+			occurrences: [],
+			identification: {
+				modernName: "אתר בדיקה",
+				latitude: 30.7,
+				longitude: 32.3,
+				basis: "commentary",
+				citation: evidence[0].citation,
+				coordinateCitation: "מקור חסר",
+			},
+		};
+		const change = { kind: "place_profile", targetId: ids.place, after };
+		await expect(createPr([change, metadata("Mixed")], owner)).rejects.toThrow(
+			/one place/,
+		);
+		const draft = await createPr([change], owner);
+		await expect(
+			service.mergeContribution(
+				{ id: draft.id, version: draft.version },
+				owner,
+			),
+		).rejects.toThrow(/reviewed evidence/);
+		await service.updateContribution(
+			{ id: draft.id, version: draft.version, action: "close" },
+			owner,
+		);
+		await expect(
+			createPr([{ ...change, targetId: randomUUID() }], owner),
+		).rejects.toThrow(/existing place no longer exists/);
+	});
+});
 function metadata(name: string) {
 	return {
 		kind: "metadata",
@@ -2572,6 +3964,79 @@ describe("durable issue assignment", () => {
 			before = page.nextCursor ?? undefined;
 		} while (before);
 		expect(seen.size).toBe(501);
+	});
+	it("lists related PRs with large histories across the exact page boundary", async () => {
+		const issue = await service.createContribution(
+			{ kind: "issue", title: "Large related history", description: "Fixture" },
+			alice,
+		);
+		const linkedIds = Array.from({ length: 105 }, () => randomUUID());
+		const comment = "x".repeat(10_000);
+		const history = Array.from({ length: 41 }, () => ({
+			id: randomUUID(),
+			kind: "comment" as const,
+			actor: alice,
+			at: issue.updatedAt,
+			body: comment,
+		}));
+		const rows = linkedIds.map((id, index) => {
+			const item = {
+				...issue,
+				id,
+				kind: "pr",
+				issueId: issue.id,
+				title: `Linked history ${index}`,
+				assignee: { kind: "local_llm" },
+				events: index === 0 || index === 104 ? history : [],
+			};
+			return [
+				id,
+				item.kind,
+				item.state,
+				item.title,
+				issue.id,
+				1,
+				JSON.stringify(item),
+			];
+		});
+		await conn.query(
+			"INSERT INTO tanahpedia_contribution (id,kind,state,title,issue_id,version,data) VALUES ?",
+			[rows],
+		);
+		const connection = await db.pool.getConnection();
+		const execute = vi
+			.spyOn(db.pool, "execute")
+			.mockImplementation(connection.execute.bind(connection));
+		try {
+			// Pin reads to one disposable session so server defaults cannot mask this regression.
+			await connection.query("SET SESSION sort_buffer_size = 32768");
+			const latest = linkedIds.at(-1);
+			const related = await store.listContributions({ relatedTo: latest });
+			expect(related.items.map(({ id }) => id)).toEqual([latest, issue.id]);
+			expect(related.items[0].events).toEqual(history);
+			const filters = {
+				kind: "pr",
+				state: "open",
+				relatedTo: issue.id,
+				assignee: "local_llm",
+				q: "linked history",
+			} as const;
+			const descending = [...linkedIds].reverse();
+			const first = await store.listContributions(filters);
+			expect(first.items.map(({ id }) => id)).toEqual(descending.slice(0, 100));
+			expect(first.nextCursor).toBe(first.items.at(-1)?.number);
+			const second = await store.listContributions({
+				...filters,
+				before: first.nextCursor ?? undefined,
+			});
+			expect(second.items.map(({ id }) => id)).toEqual(descending.slice(100));
+			expect(second.items.at(-1)?.events).toEqual(history);
+			expect(second.nextCursor).toBeNull();
+			expect(second.counts).toMatchObject({ open: 105, closed: 0, all: 105 });
+		} finally {
+			execute.mockRestore();
+			connection.destroy();
+		}
 	});
 	it("synchronizes person readers on rename and rejects independently changed MAIN names", async () => {
 		const nameId = randomUUID();
@@ -2865,6 +4330,140 @@ describe("reviewed transactional PR merging", () => {
 			),
 		).rejects.toThrow("open PR");
 	});
+	it("keeps every source issue when different drafts reuse a proposal", async () => {
+		const issue = (title: string) =>
+			service.createContribution(
+				{ kind: "issue", title, description: "תיאור", evidence },
+				alice,
+			);
+		const original = await issue("פנייה ראשונה");
+		const second = await issue("פנייה נוספת");
+		const openAfterMerge = await issue("פנייה שנשארת פתוחה");
+		const change = metadata("שם משותף");
+		let pr = await createPr([change], bot, original.id);
+		pr = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		const appendFrom = (issueId: string, closeIssue: boolean) =>
+			service.createContribution(
+				{
+					kind: "pr",
+					title: "אותה הצעה",
+					description: "טיפול בפנייה נוספת",
+					evidence,
+					changes: [change],
+					issueId,
+					closeIssue,
+				},
+				bot,
+			);
+		expect(await appendFrom(original.id, false)).toMatchObject({
+			id: pr.id,
+			version: pr.version,
+		});
+		const linked = await appendFrom(second.id, false);
+		expect(linked).toMatchObject({
+			id: pr.id,
+			revision: pr.revision,
+			issueId: original.id,
+			issueLinks: [{ issueId: second.id, closeOnMerge: false }],
+		});
+		expect(await appendFrom(second.id, false)).toMatchObject({
+			id: pr.id,
+			version: linked.version,
+		});
+		expect(await appendFrom(second.id, true)).toMatchObject({
+			id: pr.id,
+			issueLinks: [{ issueId: second.id, closeOnMerge: true }],
+		});
+		const latest = await appendFrom(openAfterMerge.id, false);
+		expect(latest.issueLinks).toEqual([
+			{ issueId: second.id, closeOnMerge: true },
+			{ issueId: openAfterMerge.id, closeOnMerge: false },
+		]);
+		for (const origin of [original, second, openAfterMerge]) {
+			const page = await store.listContributions({
+				kind: "pr",
+				relatedTo: origin.id,
+			});
+			expect(page.items.map(({ id }) => id)).toEqual([pr.id]);
+		}
+		const linkedIssues = await store.listContributions({
+			kind: "issue",
+			relatedTo: pr.id,
+		});
+		expect(linkedIssues.items.map(({ id }) => id)).toEqual([
+			openAfterMerge.id,
+			second.id,
+			original.id,
+		]);
+		const { readContributionAgentTool } = await import(
+			"~/server/tanahpedia/contribution-agent-context.server"
+		);
+		const agentView = await store.withContributions((tx) =>
+			readContributionAgentTool(tx, second, "related", { section: "items" }),
+		);
+		expect(agentView.data).toMatchObject({ total: 1, items: [{ id: pr.id }] });
+
+		const edit = (issueLinks: unknown) =>
+			service.editContribution(
+				{
+					id: pr.id,
+					version: latest.version,
+					title: pr.title,
+					description: pr.description,
+					evidence,
+					changes: [change],
+					issueLinks,
+				},
+				alice,
+			);
+		await expect(edit({})).rejects.toThrow("array of linked issues");
+		await expect(
+			edit([{ issueId: original.id, closeOnMerge: true }]),
+		).rejects.toThrow("distinct linked issues");
+		await expect(
+			edit([{ issueId: second.id, closeOnMerge: "yes" }]),
+		).rejects.toThrow("must be boolean");
+		await expect(
+			edit([
+				{ issueId: second.id, closeOnMerge: false },
+				{ issueId: second.id.toUpperCase(), closeOnMerge: true },
+			]),
+		).rejects.toThrow("distinct linked issues");
+		expect(await edit([])).toMatchObject({ version: latest.version });
+
+		const revised = await edit([{ issueId: second.id, closeOnMerge: false }]);
+		expect(revised).toMatchObject({
+			revision: pr.revision + 1,
+			closeIssue: true,
+			issueLinks: [
+				{ issueId: second.id, closeOnMerge: false },
+				{ issueId: openAfterMerge.id, closeOnMerge: false },
+			],
+		});
+		expect(revised.revisionHistory?.at(-1)?.issueLinks).toEqual(
+			latest.issueLinks,
+		);
+		await expect(
+			service.mergeContribution({ id: pr.id, version: revised.version }, alice),
+		).rejects.toThrow("Approval");
+
+		const approved = await service.updateContribution(
+			{ id: pr.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		await expect(
+			service.mergeContribution(
+				{ id: pr.id, version: approved.version },
+				alice,
+			),
+		).resolves.toMatchObject({ state: "merged", revision: revised.revision });
+		expect((await fresh(original)).state).toBe("closed");
+		expect((await fresh(second)).state).toBe("open");
+		expect((await fresh(openAfterMerge)).state).toBe("open");
+	});
 	it("invalidates approval when the PR content changes", async () => {
 		let pr = await createPr([metadata("שם מוצע")]);
 		pr = await service.updateContribution(
@@ -2926,7 +4525,7 @@ describe("reviewed transactional PR merging", () => {
 	it("rolls back earlier operations when a later operation fails", async () => {
 		const taken = `duplicate-${randomUUID()}`;
 		const valid = `new-${randomUUID()}`;
-		const pr = await createPr(
+		const pr = await createIndexedLegacyPr(
 			[
 				{
 					kind: "entry",
@@ -3088,7 +4687,7 @@ describe("reviewed transactional PR merging", () => {
 	it("preserves union citations and place decimals through update and deletion", async () => {
 		const unionId = randomUUID(),
 			placeId = randomUUID();
-		let pr = await createPr(
+		let pr = await createIndexedLegacyPr(
 			[
 				{
 					kind: "union",
@@ -3147,7 +4746,7 @@ describe("reviewed transactional PR merging", () => {
 		);
 		expect(pr.changes[0].before?.latitude).toBe(31.77812346);
 		await service.mergeContribution({ id: pr.id, version: pr.version }, owner);
-		pr = await createPr(
+		pr = await createIndexedLegacyPr(
 			[
 				{ kind: "union", targetId: unionId, after: null },
 				{ kind: "place", targetId: placeId, after: null },
@@ -3238,6 +4837,12 @@ describe("reviewed transactional PR merging", () => {
 });
 
 describe("all category contribution operations against canonical MySQL", () => {
+	async function mergeLegacyChanges(changes: unknown[]) {
+		const pr = await createIndexedLegacyPr(changes, owner);
+		await service.mergeContribution({ id: pr.id, version: pr.version }, owner);
+		return pr;
+	}
+
 	async function mergeChanges(changes: unknown[]) {
 		const pr = await service.createContribution(
 			{
@@ -3344,6 +4949,194 @@ describe("all category contribution operations against canonical MySQL", () => {
 			}
 		},
 	);
+	it("preserves dismissed fields and alias members after a competing merge", async () => {
+		const place = {
+			placeId: ids.place,
+			modernName: "Original",
+			latitude: 30,
+			longitude: 35,
+			altGroupId: null,
+		};
+		const name = `review-alias-${randomUUID()}`;
+		const first = { entryId: String(recordRefs.entry), label: "First" };
+		const second = { entryId: otherEntry, label: "Second" };
+		const alias = { name, targets: [first, second] };
+		const created = await mergeLegacyChanges([
+			{ kind: "place", after: place },
+			{ kind: "alias_mapping", after: alias },
+		]);
+		const [placeChange, aliasChange] = created.changes;
+		const makeChange = (
+			kind: "place" | "alias_mapping",
+			after: ChangeState,
+		) => ({
+			kind,
+			targetId: kind === "place" ? placeChange.targetId : aliasChange.targetId,
+			after,
+		});
+		const draft = await seedLegacyPr(
+			{
+				kind: "pr",
+				title: "Selective dismissal before a competing merge",
+				description: "Review fixture",
+				evidence,
+				changes: [
+					makeChange("place", {
+						...place,
+						modernName: "Dismiss me",
+						latitude: 31,
+						longitude: 36,
+					}),
+					makeChange("alias_mapping", {
+						name,
+						targets: [
+							{ ...first, label: "Dismiss me" },
+							{ ...second, label: "Retained" },
+						],
+					}),
+				],
+			},
+			alice,
+		);
+		const revised = await service.updateContribution(
+			{
+				id: draft.id,
+				version: draft.version,
+				revision: draft.revision,
+				action: "dismiss_changes",
+				dismissals: [
+					{ kind: "property", changeIndex: 0, property: "modernName" },
+					{
+						kind: "set_member",
+						changeIndex: 1,
+						property: "targets",
+						memberKey: first.entryId,
+					},
+				],
+			},
+			owner,
+		);
+		await service.updateContribution(
+			{ id: revised.id, version: revised.version, action: "approve" },
+			owner,
+		);
+		const livePlace = { ...place, modernName: "Other merge" };
+		const liveTarget = { ...first, label: "Other merge" };
+		await mergeLegacyChanges([
+			makeChange("place", livePlace),
+			makeChange("alias_mapping", { name, targets: [liveTarget, second] }),
+		]);
+		const refreshed = await fresh(revised);
+		expect(reviewStatus(refreshed)).toBe("required");
+		expect(refreshed.changes[0].after).toEqual({
+			...livePlace,
+			latitude: 31,
+			longitude: 36,
+		});
+		expect(refreshed.changes[1].after?.targets).toEqual(
+			expect.arrayContaining([liveTarget, { ...second, label: "Retained" }]),
+		);
+		const approved = await service.updateContribution(
+			{ id: refreshed.id, version: refreshed.version, action: "approve" },
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: approved.id, version: approved.version },
+			owner,
+		);
+		expect(await current("place", placeChange.targetId)).toEqual({
+			...livePlace,
+			latitude: 31,
+			longitude: 36,
+		});
+		expect(
+			(await current("alias_mapping", aliasChange.targetId))?.targets,
+		).toEqual(
+			expect.arrayContaining([liveTarget, { ...second, label: "Retained" }]),
+		);
+	});
+
+	it("holds an incompatible partial citation and refreshes it when the remaining dismissal clears the hold", async () => {
+		await conn.execute(
+			"INSERT INTO tanah_sefer (id,name,perek_id_from,perek_id_to) VALUES (8100,'שמות',810001,810001)",
+		);
+		await conn.execute(
+			"INSERT INTO tanah_perek (id,perek,pasuk_count) VALUES (810001,1,45)",
+		);
+		const source = {
+			targetKind: "entity",
+			targetId: ids.entity,
+			sourceType: "tanah",
+			perekId: 1,
+			pasukNumber: 2,
+			perushId: null,
+			sourceText: null,
+		};
+		const original = await mergeChanges([
+			{ kind: "source_reference", after: source },
+		]);
+		const targetId = original.changes[0].targetId;
+		const change = (after: ChangeState) => ({
+			kind: "source_reference",
+			targetId,
+			after,
+		});
+		const pending = await service.createContribution(
+			{
+				kind: "pr",
+				title: "Review a scripture reference",
+				description: "Review fixture",
+				evidence,
+				changes: [
+					change({ ...source, perekId: 810001, pasukNumber: 35, perushId: 1 }),
+				],
+			},
+			alice,
+		);
+		const dismiss = (item: Contribution, property: string) =>
+			service.updateContribution(
+				{
+					id: item.id,
+					version: item.version,
+					revision: item.revision,
+					action: "dismiss_changes",
+					dismissals: [{ kind: "property", changeIndex: 0, property }],
+				},
+				owner,
+			);
+		const held = await dismiss(pending, "perekId");
+		expect(held.changes).toEqual([]);
+		expect(held.reviewDraft?.replacements).toEqual([
+			{ kind: "source_reference", targetId, property: "perekId" },
+		]);
+
+		const live = { ...source, pasukNumber: 3 };
+		const intervening = await mergeLegacyChanges([change(live)]);
+		const deferred = await fresh(held);
+		expect(deferred.deferredContentMerge?.id).toBe(intervening.id);
+		expect(deferred.reviewDraft).toEqual(held.reviewDraft);
+		const refreshed = await dismiss(deferred, "pasukNumber");
+		expect(refreshed.reviewDraft).toBeUndefined();
+		expect(refreshed.deferredContentMerge).toBeUndefined();
+		expect(refreshed.changes[0]).toMatchObject({
+			before: live,
+			after: { ...live, perushId: 1 },
+		});
+		expect(reviewStatus(refreshed)).toBe("required");
+		const approved = await service.updateContribution(
+			{ id: refreshed.id, version: refreshed.version, action: "approve" },
+			owner,
+		);
+		await service.mergeContribution(
+			{ id: approved.id, version: approved.version },
+			owner,
+		);
+		expect(await current("source_reference", targetId)).toEqual({
+			...live,
+			perushId: 1,
+		});
+	});
+
 	async function titleFixture(content: string | null) {
 		const id = randomUUID(),
 			uniqueName = `Cafe\u0301-${randomUUID()}`;
@@ -3448,7 +5241,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 		await mergeChanges([
 			{ kind: "prophet_role", after: { personId: ids.parent } },
 		]);
-		const pending = await service.createContribution(
+		const pending = await seedLegacyPr(
 			{
 				kind: "pr",
 				title: "Atomic title revision",
@@ -3541,6 +5334,11 @@ describe("all category contribution operations against canonical MySQL", () => {
 		expect(
 			await current("king_reign", reign.changes[0].targetId),
 		).not.toBeNull();
+		const currentDeletion = await fresh(deletion);
+		await service.updateContribution(
+			{ id: deletion.id, version: currentDeletion.version, action: "close" },
+			owner,
+		);
 		await mergeChanges([
 			{ kind: "king_role", targetId: role, after: null },
 			{ kind: "king_reign", targetId: reign.changes[0].targetId, after: null },
@@ -3606,6 +5404,11 @@ describe("all category contribution operations against canonical MySQL", () => {
 			expect(
 				await current("source_reference", source.changes[0].targetId),
 			).not.toBeNull();
+			const currentDeletion = await fresh(deletion);
+			await service.updateContribution(
+				{ id: deletion.id, version: currentDeletion.version, action: "close" },
+				owner,
+			);
 			await mergeChanges([
 				{ kind, targetId, after: null },
 				{
@@ -3657,7 +5460,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 	);
 	it("rejects repeated aliases saved before validation was introduced without writing destinations", async () => {
 		const name = `Legacy-${randomUUID()}`;
-		const proposal = await service.createContribution(
+		const proposal = await seedLegacyPr(
 			{
 				kind: "pr",
 				title: "Legacy alias sequence",
@@ -3754,7 +5557,9 @@ describe("all category contribution operations against canonical MySQL", () => {
 				owner,
 			),
 		).rejects.toThrow("Conflict");
-		await mergeChanges([{ kind: "alias_mapping", targetId: id, after: null }]);
+		await mergeLegacyChanges([
+			{ kind: "alias_mapping", targetId: id, after: null },
+		]);
 		expect(await current("alias_mapping", id)).toBeNull();
 		await expect(
 			service.createContribution(
@@ -3838,7 +5643,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			},
 			owner,
 		);
-		const alias = await mergeChanges([
+		const alias = await mergeLegacyChanges([
 			{
 				kind: "alias_mapping",
 				after: {
@@ -3848,6 +5653,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			},
 		]);
 		const pending = await fresh(proposal);
+		expect(pending.domainConflict).toBeFalsy();
 		expect(pending.changes.map((c) => c.kind)).toEqual([
 			"entry_title",
 			"metadata",
@@ -3858,6 +5664,33 @@ describe("all category contribution operations against canonical MySQL", () => {
 			after: { title: "ערך בדיקה" },
 		});
 		expect(pending.changes[1].targetId).toBe(ids.entity);
+		const subjects = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		await store.withContributions(async (tx) => {
+			const byEntry = await subjects.openSubjectContributions(tx, {
+				kind: "entry",
+				id: String(recordRefs.entry),
+			});
+			const byEntity = await subjects.openSubjectContributions(tx, {
+				kind: "entity",
+				id: ids.entity,
+			});
+			expect(byEntry.map((item) => item.id)).toEqual([pending.id]);
+			expect(byEntity.map((item) => item.id)).toEqual([pending.id]);
+		});
+		await expect(
+			createPr(
+				[
+					{
+						kind: "metadata",
+						targetId: ids.entity,
+						after: { displayName: "Another open change" },
+					},
+				],
+				alice,
+			),
+		).rejects.toBeInstanceOf(subjects.ContributionSubjectConflict);
 		expect(pending.evidence).toEqual(proposal.evidence);
 		expect(
 			pending.events.find((e) => e.kind === "rebased")?.snapshot?.changes,
@@ -3892,6 +5725,109 @@ describe("all category contribution operations against canonical MySQL", () => {
 		});
 		expect((await fresh(proposal)).state).toBe("merged");
 	});
+	it("isolates an alias rebase collision and refreshes the remaining proposal in the same pass", async () => {
+		const { openSubjectContributions } = await import(
+			"~/server/tanahpedia/contribution-subjects-store.server"
+		);
+		const entry = (uniqueName: string, title: string) =>
+			createPr(
+				[
+					{
+						kind: "entry",
+						after: {
+							title,
+							uniqueName,
+							displayName: title,
+							entityType: "PERSON",
+						},
+					},
+				],
+				owner,
+			);
+		const canonical = await entry("canonical-" + randomUUID(), "ערך קיים");
+		const other = await entry("canonical-" + randomUUID(), "ערך נוסף");
+		for (const created of [canonical, other])
+			await service.mergeContribution(
+				{ id: created.id, version: created.version },
+				owner,
+			);
+		const entryId = canonical.changes[0].targetId;
+		const otherEntryId = other.changes[0].targetId;
+		const blocker = await createPr(
+			[
+				{
+					kind: "entry_title",
+					targetId: entryId,
+					after: { title: "כותרת אחרת" },
+				},
+			],
+			owner,
+		);
+		const alias = "collision-" + randomUUID();
+		const otherAlias = "free-" + randomUUID();
+		const blocked = await entry(alias, "ערך מתנגש");
+		const refreshed = await entry(otherAlias, "ערך ללא התנגשות");
+		const merged = await mergeLegacyChanges([
+			{
+				kind: "alias_mapping",
+				after: { name: alias, targets: [{ entryId, label: "" }] },
+			},
+			{
+				kind: "alias_mapping",
+				after: {
+					name: otherAlias,
+					targets: [{ entryId: otherEntryId, label: "" }],
+				},
+			},
+		]);
+
+		const slot = { kind: "entry", id: entryId } as const;
+		const retained = await fresh(blocked);
+		expect(retained).toMatchObject({
+			revision: blocked.revision + 1,
+			version: blocked.version + 1,
+			changes: blocked.changes,
+			subjectConflict: { subject: slot, contributionNumber: blocker.number },
+		});
+		expect(retained.domainConflict).toContain("#" + blocker.number);
+		expect(
+			retained.events.filter((event) => event.kind === "rebased"),
+		).toHaveLength(1);
+		expect((await fresh(merged)).rebasePending).toBeUndefined();
+		const openIds = async (
+			subject: Parameters<typeof openSubjectContributions>[1],
+		) =>
+			store.withContributions(async (tx) =>
+				(await openSubjectContributions(tx, subject)).map(
+					(proposal) => proposal.id,
+				),
+			);
+		expect(await openIds(slot)).toEqual([blocker.id]);
+		expect(await openIds({ kind: "address", id: alias })).toEqual([blocked.id]);
+		const unblocked = await fresh(refreshed);
+		expect(unblocked.domainConflict).toBeUndefined();
+		expect(unblocked.changes[0]).toMatchObject({
+			kind: "entry_title",
+			targetId: otherEntryId,
+			before: { title: "ערך נוסף" },
+		});
+
+		await service.mergeContribution(
+			{ id: blocker.id, version: blocker.version },
+			owner,
+		);
+		const recovered = await fresh(blocked);
+		expect(recovered.domainConflict).toBeUndefined();
+		expect(recovered.subjectConflict).toBeUndefined();
+		expect(recovered.changes[0]).toMatchObject({
+			kind: "entry_title",
+			targetId: entryId,
+			before: { title: "כותרת אחרת" },
+		});
+		expect(await openIds(slot)).toEqual([blocked.id]);
+		expect(await openIds({ kind: "address", id: alias })).toEqual([]);
+	});
+
 	it("rolls back a sequence creating an alias and a new entry at the same address", async () => {
 		const name = `Same-PR-address-${randomUUID()}`;
 		const proposal = await service.createContribution(
@@ -3958,7 +5894,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 	it("rebases creation when another PR creates the same canonical address", async () => {
 		const name = `Created-in-parallel-${randomUUID()}`;
 		const pending = await pendingCreation(name);
-		const actual = await mergeChanges([
+		const actual = await mergeLegacyChanges([
 			{
 				kind: "entry",
 				after: {
@@ -3970,6 +5906,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			},
 		]);
 		const refreshed = await fresh(pending);
+		expect(refreshed.domainConflict).toBeFalsy();
 		expect(refreshed.changes[0]).toMatchObject({
 			kind: "entry_title",
 			targetId: actual.changes[0].targetId,
@@ -4062,7 +5999,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 	it("retains a pending creation for manual recovery when its new alias is ambiguous", async () => {
 		const name = `Ambiguous-creation-${randomUUID()}`;
 		const pending = await pendingCreation(name);
-		await mergeChanges([
+		await mergeLegacyChanges([
 			{
 				kind: "alias_mapping",
 				after: {
@@ -4087,7 +6024,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 	it("blocks conversion when the resolved entry has no compatible entity", async () => {
 		const name = `Incompatible-creation-${randomUUID()}`;
 		const pending = await pendingCreation(name, "PLACE");
-		await mergeChanges([
+		await mergeLegacyChanges([
 			{
 				kind: "alias_mapping",
 				after: {
@@ -4207,7 +6144,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			perushId: 1,
 			sourceText: null,
 		};
-		await mergeChanges([
+		await mergeLegacyChanges([
 			{ kind: "source_reference", targetId: id, after: moved },
 		]);
 		expect(await current("source_reference", id)).toEqual(moved);
@@ -4258,7 +6195,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			},
 		]);
 		const nameId = randomUUID();
-		const pr = await service.createContribution(
+		const pr = await seedLegacyPr(
 			{
 				kind: "pr",
 				description: "נתוני בדיקה בלבד",
@@ -4324,18 +6261,21 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 				after: null,
 			},
 		];
-		const pending = await proposed([
-			...shared,
-			{
-				kind: "person_name",
-				after: {
-					personId: ids.person,
-					nameType: "ADDITIONAL",
-					name: "כינוי לפני עריכה",
+		const pending = await createIndexedLegacyPr(
+			[
+				...shared,
+				{
+					kind: "person_name",
+					after: {
+						personId: ids.person,
+						nameType: "ADDITIONAL",
+						name: "כינוי לפני עריכה",
+					},
 				},
-			},
-		]);
-		await merge(await proposed(shared, owner));
+			],
+			alice,
+		);
+		await merge(await createIndexedLegacyPr(shared, owner));
 		const refreshed = await fresh(pending);
 		expect(refreshed.changes.filter(contributionHasEffect)).toHaveLength(1);
 		const edited = await service.editContribution(
@@ -4407,7 +6347,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		);
 		const original = structuredClone(pending.changes);
 		const trigger = await merge(
-			await proposed(
+			await createIndexedLegacyPr(
 				[
 					{
 						kind: "metadata",
@@ -4447,7 +6387,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 			owner,
 		);
 		await merge(
-			await proposed(
+			await createIndexedLegacyPr(
 				[
 					{
 						kind: "metadata",
@@ -4502,7 +6442,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		);
 		expect(citation.changes[0].sourceTarget?.state.birthDate).toBe(57840101);
 		await merge(
-			await proposed(
+			await createIndexedLegacyPr(
 				[
 					{
 						kind: "person_birth_date",
@@ -4611,7 +6551,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 			},
 		]);
 		await merge(
-			await proposed(
+			await createIndexedLegacyPr(
 				[
 					{
 						kind: "person_death_cause",
@@ -4667,7 +6607,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 			await migrations.migrateOpenContributionPrs();
 			const gray = await fresh(pending);
 			const trigger = await merge(
-				await proposed(
+				await createIndexedLegacyPr(
 					changed
 						? [metadata(`Deferred current ${randomUUID()}`)]
 						: [
@@ -4776,7 +6716,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 				await store.saveContribution(tx, old);
 			});
 			await merge(
-				await proposed(
+				await createIndexedLegacyPr(
 					[metadata(`Late deferred current ${randomUUID()}`)],
 					owner,
 				),
@@ -4815,7 +6755,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 			await store.saveContribution(tx, old);
 		});
 		const currentName = `Current after removal ${randomUUID()}`;
-		await merge(await proposed([metadata(currentName)], owner));
+		await merge(await createIndexedLegacyPr([metadata(currentName)], owner));
 		const waiting = await fresh(pending);
 		expect(waiting.deferredContentMerge).toBeDefined();
 		const { migrateOpenContributionPrs } = await import(
@@ -4853,7 +6793,7 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 				after: { displayName: "After retry" },
 			},
 		]);
-		const queued = await proposed(
+		const queued = await createIndexedLegacyPr(
 			[
 				{
 					kind: "metadata",
@@ -4887,5 +6827,85 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		expect((await fresh(pending)).changes[0].before).toEqual({
 			displayName: "Trigger retry",
 		});
+	});
+});
+
+describe("merge of a consolidated agent proposal", () => {
+	it("closes its source issue after two compatible drafts become one PR", async () => {
+		const issue = await service.createContribution(
+			{
+				kind: "issue",
+				title: "Consolidated person edits",
+				description: "Review a name change and a birth date",
+				evidence,
+			},
+			alice,
+		);
+		const llm = await import("~/server/tanahpedia/contribution-llm.server");
+		const proposals = await llm.createGeneratedContributionPrs(
+			{
+				provider: "local_llm",
+				issue,
+				modelCatalogue: {
+					entities: [{ id: ids.entity, name: "Person" }],
+					people: [],
+					places: [],
+					targets: [],
+					references: { person: [{ id: ids.person, name: "Person" }] },
+				},
+			},
+			{
+				model: "test-model",
+				content: canonicalJson({
+					pullRequests: [
+						{
+							title: "Name change",
+							description: "Name supported by the source",
+							evidenceIndexes: [0],
+							changes: [metadata("Person after consolidation")],
+						},
+						{
+							title: "Birth date",
+							description: "Birth date supported by the source",
+							evidenceIndexes: [0],
+							changes: [
+								{
+									kind: "person_birth_date",
+									after: {
+										personId: ids.person,
+										birthDate: 57220811,
+										altGroupId: null,
+									},
+								},
+							],
+						},
+					],
+				}),
+			},
+		);
+		expect(proposals).toHaveLength(1);
+		const pr = await fresh(proposals[0]);
+		expect(pr).toMatchObject({
+			issueId: issue.id,
+			closeIssue: true,
+			revision: 2,
+		});
+		expect(pr.changes.map((change) => change.kind)).toEqual([
+			"metadata",
+			"person_birth_date",
+		]);
+		expect((await fresh(issue)).state).toBe("open");
+
+		const approved = await service.updateContribution(
+			{ id: pr.id, version: pr.version, action: "approve" },
+			owner,
+		);
+		await expect(
+			service.mergeContribution(
+				{ id: pr.id, version: approved.version },
+				owner,
+			),
+		).resolves.toMatchObject({ state: "merged" });
+		expect((await fresh(issue)).state).toBe("closed");
 	});
 });

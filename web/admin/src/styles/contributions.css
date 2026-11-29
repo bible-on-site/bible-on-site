@@ -161,12 +161,79 @@
 	padding: 8px 12px;
 	color: #1f2328;
 }
+.contribution-input.contribution-replacement-input {
+	border-color: #bf8700;
+	background: #fff8c5;
+}
 .contribution-input::placeholder {
 	color: #6e7781;
 }
 .contribution-filters select {
 	width: auto;
 	max-width: 220px;
+}
+.contribution-subject-filter {
+	display: contents;
+}
+.contribution-subject-control {
+	display: flex;
+	gap: 4px;
+	max-width: 100%;
+}
+.contribution-subject-control .contribution-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: #24292f;
+	max-width: min(56vw, 20rem);
+}
+.contribution-subject-control svg {
+	flex-shrink: 0;
+}
+.contribution-subject-caption {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.contribution-subject-panel {
+	display: grid;
+	gap: 8px;
+	flex: 1 0 100%;
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: white;
+}
+.contribution-subject-search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.contribution-subject-search input {
+	min-width: min(180px, 100%);
+}
+.contribution-subject-results {
+	display: grid;
+	gap: 4px;
+	max-height: 240px;
+	overflow: auto;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+}
+.contribution-subject-results .contribution-button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	text-align: start;
+}
+.contribution-subject-result-title,
+.contribution-subject-result-context {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .contribution-list {
 	background: white;
@@ -190,6 +257,19 @@
 .contribution-list-head button[aria-pressed="true"] {
 	font-weight: 650;
 	color: #1f2328;
+}
+.contribution-linked-list {
+	margin-block: 20px;
+}
+.contribution-linked-heading {
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+.contribution-linked-heading h2 {
+	font-size: 16px;
+	font-weight: 650;
 }
 .contribution-row {
 	display: flex;
@@ -364,6 +444,7 @@
 }
 .contribution-event {
 	position: relative;
+	scroll-margin-top: 5rem;
 	margin-bottom: 22px;
 	font-size: 14px;
 }
@@ -406,6 +487,17 @@
 	font-size: 14px;
 	margin-bottom: 14px;
 }
+.contribution-review-note {
+	display: grid;
+	gap: 6px;
+	margin-block-end: 12px;
+	font-size: 14px;
+	font-weight: 550;
+}
+.contribution-review-note textarea {
+	resize: vertical;
+	font-weight: normal;
+}
 .contribution-form {
 	display: grid;
 	gap: 18px;
@@ -425,6 +517,19 @@
 	gap: 10px;
 	justify-content: flex-end;
 	flex-wrap: wrap;
+}
+.contribution-article-results {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 6px;
+}
+.contribution-article-results .contribution-button {
+	width: 100%;
+	justify-content: flex-start;
+	text-align: start;
+	white-space: normal;
 }
 .contribution-form-grid {
 	display: grid;
@@ -446,6 +551,24 @@
 	display: grid;
 	gap: 12px;
 }
+
+.contribution-dismissal-toolbar {
+	display: grid;
+	justify-items: end;
+	gap: 8px;
+	margin-block-end: 12px;
+}
+.contribution-dismissal-toolbar p {
+	margin: 0;
+}
+.contribution-dismissal-toolbar .contribution-form-actions,
+.contribution-dismissal-choice,
+.contribution-occurrence-source {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+}
+
 .contribution-diffs {
 	display: grid;
 	gap: 20px;
@@ -485,6 +608,18 @@
 .contribution-diff th:first-child {
 	width: 25%;
 }
+.contribution-diff .contribution-place-occurrences th:first-child {
+	width: 19%;
+}
+.contribution-diff .contribution-verse-context {
+	color: #1f2328;
+	font-size: 15px;
+	line-height: 1.85;
+}
+.contribution-verse-context mark {
+	color: inherit;
+	font-weight: 700;
+}
 .contribution-diff thead {
 	color: var(--muted);
 }
@@ -500,6 +635,76 @@
 	font-size: 13px;
 	padding: 12px 16px;
 	color: var(--muted);
+}
+.contribution-article-mentions {
+	display: grid;
+	gap: 8px;
+	margin-block: 8px 0;
+	padding: 0;
+	list-style: none;
+}
+.contribution-article-mentions > li {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+}
+.contribution-article-mention-context {
+	color: #1f2328;
+	line-height: 1.8;
+	overflow-wrap: anywhere;
+}
+.contribution-article-mention-context mark {
+	color: inherit;
+	font-weight: 700;
+	background: transparent;
+}
+.contribution-article-mention-option {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+.contribution-article-mention-option
+	.contribution-article-mention-context
+	mark {
+	background: #fff8c5;
+}
+.contribution-place-details h4 {
+	color: #1f2328;
+	font-weight: 650;
+	margin-block-end: 10px;
+}
+.contribution-place-properties {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: 12px 20px;
+	margin: 0;
+}
+.contribution-place-properties > div {
+	min-width: 0;
+}
+.contribution-place-properties dt {
+	color: var(--muted);
+	font-weight: 650;
+	margin-block-end: 3px;
+}
+.contribution-place-properties dd {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+	margin: 0;
+	color: #1f2328;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.contribution-place-properties ins {
+	border-radius: 4px;
+	padding-inline: 5px;
+	color: #116329;
+	text-decoration: none;
 }
 .contribution-relationship-comparison {
 	display: grid;
@@ -557,6 +762,10 @@
 	}
 	.contribution-row {
 		padding: 14px 12px;
+	}
+	.contribution-occurrence-source {
+		flex-direction: column;
+		align-items: flex-start;
 	}
 	.contribution-form-grid,
 	.contribution-relationship-comparison {

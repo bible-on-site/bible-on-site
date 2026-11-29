@@ -46,6 +46,7 @@ export const CONTRIBUTION_AGENT_TARGET_KINDS = Object.freeze([
 	"alias_mapping",
 	"source_reference",
 	"article_links",
+	"article_mentions",
 	...(Object.keys(CONTRIBUTION_RECORDS) as ContributionRecordKind[]),
 ] as const);
 export const CONTRIBUTION_AGENT_READ_KINDS = Object.freeze([

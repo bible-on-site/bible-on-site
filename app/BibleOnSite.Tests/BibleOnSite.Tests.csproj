@@ -21,8 +21,8 @@
     <PackageReference Include="xunit.v3" Version="4.0.3" />
     <PackageReference Include="FluentAssertions" Version="8.11.0" />
     <PackageReference Include="Moq" Version="4.21.0" />
-    <PackageReference Include="HarfBuzzSharp" Version="14.4.0.101" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.4.0.101" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
     <PackageReference Include="GraphQL.Client" Version="6.1.0" />
@@ -92,6 +92,7 @@
     <Compile Include="..\BibleOnSite\Services\PreferencesSyncService.cs" Link="Services\PreferencesSyncService.cs" />
     <Compile Include="..\BibleOnSite\Services\SyncStampingPreferencesStorage.cs" Link="Services\SyncStampingPreferencesStorage.cs" />
     <Compile Include="..\BibleOnSite\Services\PushNotificationService.cs" Link="Services\PushNotificationService.cs" />
+    <Compile Include="..\BibleOnSite\Services\PushWarmUpGate.cs" Link="Services\PushWarmUpGate.cs" />
     <Compile Include="..\BibleOnSite\Services\PushNotificationPlatform.cs" Link="Services\PushNotificationPlatform.cs" />
     <Compile Include="..\BibleOnSite\Services\PlaybackAudioOwnership.cs" Link="Services\PlaybackAudioOwnership.cs" />
     <Compile Include="..\BibleOnSite\Services\IPadDeliveryService.cs" Link="Services\IPadDeliveryService.cs" />
@@ -139,8 +140,8 @@
 
   <ItemGroup>
     <None Include="Fixtures\sedra-schedule.json" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="../BibleOnSite/Resources/Fonts/TaameyD-Regular.ttf" LogicalName="TikkunFont.ttf" />
-    <EmbeddedResource Include="../BibleOnSite/Resources/Fonts/TaameyD-outlines.json" LogicalName="TikkunFont.outlines.json" />
+    <EmbeddedResource Include="../../web/shared/branding/fonts/AlHeperekUI-*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../BibleOnSite/Resources/Fonts/AlHeperekUI-outlines.json" LogicalName="AlHeperekUI-outlines.json" />
   </ItemGroup>
 
 </Project>

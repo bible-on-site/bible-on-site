@@ -133,7 +133,7 @@ async function fixture(t, options = {}) {
     else if (key === "simctl boot") { device.state = "Booting"; if (options.expireOnBoot) clock = 301000; }
     else if (key === "simctl bootstatus") device.state = options.postBootState ?? "Booted";
     else if (key === "simctl spawn") stdout = "PID Status Label\n1 0 launchd_sim\n";
-    else if (key === "simctl listapps") stdout = JSON.stringify(installed ? { [bundleId]: {} } : {});
+    else if (key === "simctl listapps") stdout = JSON.stringify(installed ? { [bundleId]: options.missingPath ? {} : { Path: options.container ?? container } } : {});
     else if (key === "simctl uninstall") { if (!options.stuckReset) installed = false; }
     else if (key === "simctl terminate") { if (options.terminationError) throw options.terminationError; }
     else if (key === "simctl install") {
@@ -142,8 +142,7 @@ async function fixture(t, options = {}) {
       if (options.changedInstalled) await writeFile(join(container, options.changedInstalled), "different bytes");
       if (options.changedSource) await writeFile(join(appPath, "BibleOnSite.dll"), "source changed during install");
       if (options.expireOnInstall) clock = 301000;
-    } else if (key === "simctl get_app_container") stdout = options.container ?? container;
-    else assert.fail(`Unexpected command: ${command} ${args.join(" ")}`);
+    } else assert.fail(`Unexpected command: ${command} ${args.join(" ")}`);
     clock += options.commandMs ?? 0;
     return { stdout };
   };
@@ -224,7 +223,7 @@ test("normal preparation proves reset, exact installed payload and session ident
   assert.equal(result.installMs, 10);
   assert.ok(result.preparationMs >= result.installMs);
   const operations = calls.filter(call => call.command === "xcrun").map(call => call.args[1]);
-  assert.deepEqual(operations, ["list", "listapps", "uninstall", "listapps", "install", "listapps", "get_app_container", "spawn"]);
+  assert.deepEqual(operations, ["list", "listapps", "uninstall", "listapps", "install", "listapps", "spawn"]);
   for (const { command, args } of calls) {
     assert.ok(!["lipo", "uname", "codesign", "dotnet"].includes(command));
     if (command === "xcrun" && args[1] !== "list") assert.equal(args[2], udid);
@@ -280,6 +279,7 @@ for (const [name, options, message] of [
   ["reset without absence", { stuckReset: true }, /reset left/],
   ["failed install", { fail: "simctl install" }, /failed simctl install/],
   ["unregistered install", { unregistered: true }, /did not register/],
+  ["missing container path", { missingPath: true }, /container path/],
   ["different native payload", { changedInstalled: "BibleOnSite" }, /bytes differ/],
   ["different woven IL", { changedInstalled: "BibleOnSite.dll" }, /bytes differ/],
   ["different recorder", { changedInstalled: "AltCover.Recorder.g.dll" }, /bytes differ/],
@@ -293,13 +293,13 @@ for (const [name, options, message] of [
 });
 
 test("a different simulator container cannot provide a proof even with identical bytes", async t => {
-  const { config, container } = await fixture(t);
-  const wrongDevice = container.replace(udid, "A1B2C3D4-0000-4000-A000-123456789ABC");
+  const wrongUdut = "A1B2C3D4-0000-4000-A000-123456789ABC";
+  const probe = await fixture(t);
+  const wrongDevice = probe.container.replace(udid, wrongUdut);
   await mkdir(dirname(wrongDevice), { recursive: true });
-  await cp(config.appPath, wrongDevice, { recursive: true });
-  const execute = async (command, args, execution) => args[1] === "get_app_container"
-    ? { stdout: wrongDevice } : config.execute(command, args, execution);
-  await assert.rejects(prepareIosApp({ ...config, execute }), /this simulator's exact AUT/);
+  await cp(probe.appPath, wrongDevice, { recursive: true });
+  const { config } = await fixture(t, { container: wrongDevice });
+  await assert.rejects(prepareIosApp(config), /this simulator's exact AUT/);
 });
 
 test("review mode fails rather than accepting an ambiguous termination error", async t => {

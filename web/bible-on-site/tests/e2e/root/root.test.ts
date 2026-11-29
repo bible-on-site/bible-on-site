@@ -35,13 +35,13 @@ test.describe("Root page", () => {
 		await expect(
 			section.getByRole("heading", { name: "מספרים על הפרק" }),
 		).toBeVisible();
-		// Scroll trigger starts the shared count-up; fixture data (4 public
+		// Scroll trigger starts the shared count-up; fixture data (5 public
 		// articles) must settle at the exact totals. רבנים is the fixed word
 		// עשרות by design, never a number (#2397).
 		await section.scrollIntoViewIfNeeded();
 		const expected: [string, RegExp][] = [
 			["רבנים כותבים על הפרק", /^עשרות$/],
-			["מאמרים על הפרק", /^4$/],
+			["מאמרים על הפרק", /^5$/],
 			["ערכים על הפרק בתנכפדיה", /^\d[\d,]*$/],
 			["איורים על הפרק", /^\d[\d,]*$/],
 			["פרקים מוקלטים", /^\d[\d,]*$/],
@@ -106,6 +106,11 @@ test.describe("Root page", () => {
 		await page.goto(ROOT_URL);
 		const bulletin = page.locator("#bulletin");
 		const shelf = page.locator("#tanah-sefarim");
+		// The browser-reminder card (#3732) mounts only once the client resolves
+		// the push subscription state — the e2e deployment always has VAPID
+		// keys, so the card always arrives. Wait for the grid to settle before
+		// measuring the shaped edge against the shelf seam.
+		await expect(bulletin.locator("#bulletin-push")).toBeVisible();
 		const bulletinBg = await bulletin.evaluate(
 			(el) => getComputedStyle(el).backgroundColor,
 		);

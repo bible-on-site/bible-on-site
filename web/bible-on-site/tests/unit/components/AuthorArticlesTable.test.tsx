@@ -16,6 +16,7 @@ const ROWS: AuthorArticleRow[] = [
 		perekId: 5,
 		sefer: "בראשית",
 		source: "בראשית א",
+		perekHeb: "א",
 		abstract: "תקציר ראשון",
 	},
 	{
@@ -24,6 +25,7 @@ const ROWS: AuthorArticleRow[] = [
 		perekId: 6,
 		sefer: "שמות",
 		source: "שמות ב",
+		perekHeb: "ב",
 		abstract: "תקציר שני",
 	},
 ];

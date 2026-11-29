@@ -1,9 +1,17 @@
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
+import type {
+	ArticleMentionChange,
+	ArticleMentionChangeInput,
+} from "~/lib/tanahpedia/contribution-article-mentions";
+import type { PlaceProfileChange } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import { matchesReplacement } from "~/lib/tanahpedia/contribution-review-properties";
 import type { ChangeState } from "~/lib/tanahpedia/contributions";
 import {
 	type Assignee,
@@ -11,9 +19,12 @@ import {
 	type ChangeInput,
 	CONTRIBUTION_UI,
 	type Contribution,
+	type ContributionDetail,
+	type ContributionIssueLink,
 	type Evidence,
 	FIELD_LABELS,
 	type IssueScope,
+	validateChange,
 	validateChanges,
 	validateIssueScope,
 } from "~/lib/tanahpedia/contributions";
@@ -27,9 +38,23 @@ import {
 } from "~/server/tanahpedia/family-api-spec";
 import {
 	ContributionArticleLinkFields,
+	type DiscoverContributionArticleLinks,
 	type PreviewContributionArticle,
+	type SearchContributionArticles,
 } from "./ContributionArticleLinks";
+import {
+	ContributionArticleMentionFields,
+	type FindArticleMentionOccurrences,
+} from "./ContributionArticleMentions";
+import { contributionReviewFieldLabel } from "./ContributionDiff";
 import { ContributionIssueScopeFields } from "./ContributionIssueScope";
+import {
+	ContributionPlaceProfileFields,
+	type PlaceProfileDraft,
+	placeProfileDraft,
+	placeProfileDraftValue,
+	placeProfilePropertyLabel,
+} from "./ContributionPlaceProfile";
 import {
 	ContributionRecordFields,
 	draftField,
@@ -40,7 +65,7 @@ import {
 export interface ContributionCatalogue {
 	references?: Record<string, { id: string | number; name: string }[]>;
 	people: { id: string; name: string }[];
-	places: { id: string; name: string }[];
+	places: { id: string; name: string; hasEntry?: number }[];
 	entities: { id: string; name: string; entityType: string }[];
 	targets: {
 		kind: string;
@@ -143,6 +168,9 @@ type DraftChange = {
 	targetId: string;
 	deleting: boolean;
 	fields: Record<string, string>;
+	placeProfile?: PlaceProfileDraft;
+	articleMentions?: ArticleMentionChangeInput["after"];
+	articleMentionLabels?: Record<string, string>;
 };
 const NUMBERS = new Set([
 	"latitude",
@@ -154,6 +182,8 @@ const NUMBERS = new Set([
 ]);
 const DEFAULTS: Record<ChangeInput["kind"], Record<string, string>> = {
 	article_links: { commands: "[]" },
+	article_mentions: {},
+	place_profile: {},
 	...(Object.fromEntries(
 		Object.entries(CONTRIBUTION_RECORDS).map(([kind, spec]) => [
 			kind,
@@ -239,10 +269,89 @@ function newChange(kind: ChangeInput["kind"] = "parent_child"): DraftChange {
 		targetId: "",
 		deleting: false,
 		fields: { ...DEFAULTS[kind] },
+		...(kind === "place_profile" ? { placeProfile: placeProfileDraft() } : {}),
+		...(kind === "article_mentions"
+			? { articleMentions: { contentHash: "", links: [] } }
+			: {}),
+	};
+}
+
+const singleOperationKinds = new Set([
+	"article_links",
+	"article_mentions",
+	"place_profile",
+]);
+
+function draftAfter(change: DraftChange) {
+	if (change.deleting) return null;
+	if (change.articleMentions) return change.articleMentions;
+	if (change.kind === "article_links")
+		return { commands: JSON.parse(change.fields.commands) };
+	if (change.placeProfile) return placeProfileDraftValue(change.placeProfile);
+	const structuredFields =
+		isContributionRecordKind(change.kind) ||
+		change.kind === "alias_mapping" ||
+		change.kind === "source_reference";
+	return Object.fromEntries(
+		Object.entries(change.fields).map(([key, value]) => [
+			key,
+			structuredFields
+				? recordFieldValue(change.kind, key, value)
+				: NUMBERS.has(key)
+					? value === ""
+						? null
+						: Number(value)
+					: value,
+		]),
+	);
+}
+
+function prepareVisualRepair(change: Contribution["changes"][number]) {
+	const input = validateChange({
+		kind: change.kind,
+		targetId: change.targetId,
+		after: change.after,
+	});
+	const labels =
+		change.labels &&
+		typeof change.labels === "object" &&
+		!Array.isArray(change.labels)
+			? Object.fromEntries(
+					Object.entries(change.labels).filter(
+						([, value]) => typeof value === "string",
+					),
+				)
+			: {};
+	return {
+		...change,
+		before: null,
+		after: input.after as unknown as ChangeState,
+		labels,
 	};
 }
 
 function fromReviewed(change: Contribution["changes"][number]): DraftChange {
+	if (change.kind === "article_mentions") {
+		return {
+			...newChange(change.kind),
+			targetId: change.targetId,
+			articleMentions: change.after as unknown as ArticleMentionChange,
+			articleMentionLabels: change.labels,
+		};
+	}
+	if (change.kind === "place_profile") {
+		return {
+			key: crypto.randomUUID(),
+			kind: change.kind,
+			targetId: change.targetId,
+			deleting: false,
+			fields: {},
+			placeProfile: placeProfileDraft(
+				change.after as unknown as PlaceProfileChange,
+				change.labels,
+			),
+		};
+	}
 	return {
 		key: crypto.randomUUID(),
 		kind: change.kind,
@@ -261,13 +370,27 @@ function ChangeFields({
 	onChange,
 	catalogue,
 	previewArticle,
-	allowArticleLinks,
+	findArticleMentionOccurrences,
+	searchArticles,
+	discoverLinks,
+	openPr,
+	allowSingleChange,
+	domainConflict,
+	replacementProperties,
+	replacementNoticeId,
 }: {
 	value: DraftChange;
 	onChange: (value: DraftChange) => void;
 	catalogue: ContributionCatalogue;
 	previewArticle?: PreviewContributionArticle;
-	allowArticleLinks: boolean;
+	findArticleMentionOccurrences?: FindArticleMentionOccurrences;
+	searchArticles?: SearchContributionArticles;
+	discoverLinks?: DiscoverContributionArticleLinks;
+	openPr?: (id: string) => unknown;
+	allowSingleChange: boolean;
+	domainConflict?: string;
+	replacementProperties: ReadonlySet<string>;
+	replacementNoticeId?: string;
 }) {
 	const targets = catalogue.targets.filter(
 		(target) => target.kind === value.kind,
@@ -309,7 +432,7 @@ function ChangeFields({
 							<option
 								key={key}
 								value={key}
-								disabled={key === "article_links" && !allowArticleLinks}
+								disabled={singleOperationKinds.has(key) && !allowSingleChange}
 							>
 								{label}
 							</option>
@@ -377,13 +500,56 @@ function ChangeFields({
 					commands={value.fields.commands}
 					references={catalogue.references}
 					previewArticle={previewArticle}
+					searchArticles={searchArticles}
+					discoverLinks={discoverLinks}
+					openPr={openPr}
 					onTargetChange={(targetId) => onChange({ ...value, targetId })}
 					onCommandsChange={(commands) =>
 						onChange({ ...value, fields: { commands } })
 					}
 				/>
 			)}
-			{!["metadata", "entry", "article_links"].includes(value.kind) && (
+			{value.kind === "article_mentions" && value.articleMentions && (
+				<ContributionArticleMentionFields
+					articleId={value.targetId}
+					draft={value.articleMentions}
+					labels={value.articleMentionLabels}
+					conflict={domainConflict}
+					findOccurrences={findArticleMentionOccurrences}
+					searchArticles={searchArticles}
+					searchEntries={searchEntriesForLink}
+					onChange={(articleMentions, targetId) =>
+						onChange({
+							...value,
+							articleMentions,
+							targetId,
+							articleMentionLabels:
+								targetId === value.targetId
+									? value.articleMentionLabels
+									: undefined,
+						})
+					}
+				/>
+			)}
+			{value.kind === "place_profile" && value.placeProfile && (
+				<ContributionPlaceProfileFields
+					value={value.placeProfile}
+					targetId={value.targetId}
+					places={catalogue.places}
+					replacementProperties={replacementProperties}
+					replacementNoticeId={replacementNoticeId}
+					onChange={(placeProfile, targetId) =>
+						onChange({ ...value, placeProfile, targetId })
+					}
+				/>
+			)}
+			{![
+				"metadata",
+				"entry",
+				"article_links",
+				"article_mentions",
+				"place_profile",
+			].includes(value.kind) && (
 				<>
 					<label>
 						{structured ? "רשומה קיימת" : "קשר או זיהוי קיים"}
@@ -472,95 +638,103 @@ function ChangeFields({
 					catalogue={catalogue}
 				/>
 			)}
-			{!value.deleting && !structured && value.kind !== "article_links" && (
-				<div className="contribution-form-grid">
-					{Object.entries(value.fields)
-						.filter(
-							([field]) =>
-								field !== "relationshipType" && field !== "unionType",
-						)
-						.map(([field, current]) => {
-							const choices = [
-								"parentId",
-								"childId",
-								"person1Id",
-								"person2Id",
-							].includes(field)
-								? catalogue.people
-								: field === "placeId"
-									? catalogue.places
-									: null;
-							const update = (next: string) =>
-								onChange({
-									...value,
-									fields: { ...value.fields, [field]: next },
-								});
-							if (field === "startDate" || field === "endDate")
-								return (
-									<HebrewDateField
-										key={field}
-										label={FIELD_LABELS[field]}
-										value={current}
-										onChange={update}
-									/>
-								);
-							return (
-								<label key={field} htmlFor={`${value.key}-${field}`}>
-									{FIELD_LABELS[field] ?? field}
-									{choices ? (
-										<select
-											id={`${value.key}-${field}`}
-											className="contribution-input"
-											required
+			{!value.deleting &&
+				!structured &&
+				value.kind !== "article_links" &&
+				value.kind !== "article_mentions" &&
+				value.kind !== "place_profile" && (
+					<div className="contribution-form-grid">
+						{Object.entries(value.fields)
+							.filter(
+								([field]) =>
+									field !== "relationshipType" && field !== "unionType",
+							)
+							.map(([field, current]) => {
+								const choices = [
+									"parentId",
+									"childId",
+									"person1Id",
+									"person2Id",
+								].includes(field)
+									? catalogue.people
+									: field === "placeId"
+										? catalogue.places
+										: null;
+								const update = (next: string) =>
+									onChange({
+										...value,
+										fields: { ...value.fields, [field]: next },
+									});
+								if (field === "startDate" || field === "endDate")
+									return (
+										<HebrewDateField
+											key={field}
+											label={FIELD_LABELS[field]}
 											value={current}
-											onChange={(event) => update(event.target.value)}
-										>
-											<option value="">בחירה</option>
-											{choices.map((choice) => (
-												<option key={choice.id} value={choice.id}>
-													{choice.name}
-												</option>
-											))}
-										</select>
-									) : OPTIONS[field] ? (
-										<select
-											id={`${value.key}-${field}`}
-											className="contribution-input"
-											value={current}
-											onChange={(event) => update(event.target.value)}
-										>
-											{OPTIONS[field].map((option) => (
-												<option key={option} value={option}>
-													{OPTION_LABELS[option] ?? (option || "ללא")}
-												</option>
-											))}
-										</select>
-									) : (
-										<input
-											id={`${value.key}-${field}`}
-											className="contribution-input"
-											value={current}
-											type={NUMBERS.has(field) ? "number" : "text"}
-											step={
-												["latitude", "longitude"].includes(field) ? "any" : "1"
-											}
-											maxLength={
-												field === "sourceCitation" ||
-												field === "personSourceCitation"
-													? 400
-													: 255
-											}
-											required={["displayName", "title", "uniqueName"].includes(
-												field,
-											)}
-											onChange={(event) => update(event.target.value)}
+											onChange={update}
 										/>
-									)}
-								</label>
-							);
-						})}
-				</div>
-			)}
+									);
+								return (
+									<label key={field} htmlFor={`${value.key}-${field}`}>
+										{FIELD_LABELS[field] ?? field}
+										{choices ? (
+											<select
+												id={`${value.key}-${field}`}
+												className="contribution-input"
+												required
+												value={current}
+												onChange={(event) => update(event.target.value)}
+											>
+												<option value="">בחירה</option>
+												{choices.map((choice) => (
+													<option key={choice.id} value={choice.id}>
+														{choice.name}
+													</option>
+												))}
+											</select>
+										) : OPTIONS[field] ? (
+											<select
+												id={`${value.key}-${field}`}
+												className="contribution-input"
+												value={current}
+												onChange={(event) => update(event.target.value)}
+											>
+												{OPTIONS[field].map((option) => (
+													<option key={option} value={option}>
+														{OPTION_LABELS[option] ?? (option || "ללא")}
+													</option>
+												))}
+											</select>
+										) : (
+											<input
+												id={`${value.key}-${field}`}
+												className="contribution-input"
+												value={current}
+												type={NUMBERS.has(field) ? "number" : "text"}
+												step={
+													["latitude", "longitude"].includes(field)
+														? "any"
+														: "1"
+												}
+												maxLength={
+													field === "sourceCitation" ||
+													field === "personSourceCitation"
+														? 400
+														: 255
+												}
+												required={[
+													"displayName",
+													"title",
+													"uniqueName",
+												].includes(field)}
+												onChange={(event) => update(event.target.value)}
+											/>
+										)}
+									</label>
+								);
+							})}
+					</div>
+				)}
 			{value.kind === "entry" && (
 				<p className="contribution-muted">
 					הערך ייווצר ללא טקסט חופשי, עם יישות מקושרת לפי הסוג שנבחר.
@@ -579,6 +753,7 @@ export interface ComposeContribution {
 	changes: ChangeInput[];
 	issueId: string | null;
 	closeIssue: boolean;
+	issueLinks?: ContributionIssueLink[];
 	scope?: IssueScope | null;
 }
 
@@ -586,22 +761,32 @@ export function ContributionComposer({
 	kind,
 	initial,
 	linkedIssue,
+	relatedIssues,
 	catalogue,
 	busy,
 	onSubmit,
 	onCancel,
 	agents,
 	previewArticle,
+	findArticleMentionOccurrences,
+	searchArticles,
+	discoverLinks,
+	openPr,
 }: {
 	kind: "issue" | "pr";
-	initial?: Contribution;
+	initial?: ContributionDetail;
 	linkedIssue?: Contribution;
+	relatedIssues?: readonly Pick<Contribution, "id" | "number" | "title">[];
 	catalogue: ContributionCatalogue;
 	busy: boolean;
 	onSubmit: (value: ComposeContribution) => Promise<void>;
 	onCancel: () => void;
 	agents?: ContributionAgentSummary[];
 	previewArticle?: PreviewContributionArticle;
+	findArticleMentionOccurrences?: FindArticleMentionOccurrences;
+	searchArticles?: SearchContributionArticles;
+	discoverLinks?: DiscoverContributionArticleLinks;
+	openPr?: (id: string) => unknown;
 }) {
 	const formId = useId();
 	const [title, setTitle] = useState(
@@ -621,9 +806,34 @@ export function ContributionComposer({
 		})),
 	);
 	const [changes, setChanges] = useState<DraftChange[]>(
-		() => initial?.changes.map(fromReviewed) ?? [newChange()],
+		() =>
+			(initial?.reviewDraft?.changes ?? initial?.changes)?.map((change) =>
+				fromReviewed(
+					initial?.canEditMigrationSequence
+						? prepareVisualRepair(change)
+						: change,
+				),
+			) ?? [
+				linkedIssue?.scope?.kind === "article_mentions"
+					? {
+							...newChange("article_mentions"),
+							targetId: linkedIssue.scope.targetId ?? "",
+						}
+					: newChange(
+							linkedIssue?.scope?.kind === "place_profile"
+								? "place_profile"
+								: undefined,
+						),
+			],
 	);
-	const [closeIssue, setCloseIssue] = useState(initial?.closeIssue ?? true);
+	const [closeIssueChoice, setCloseIssueChoice] = useState(initial?.closeIssue);
+	const [issueLinks, setIssueLinks] = useState(
+		() => (kind === "pr" ? initial?.issueLinks : undefined) ?? [],
+	);
+	const closeIssue =
+		closeIssueChoice ??
+		(linkedIssue?.scope?.kind !== "place_profile" &&
+			!changes.some((change) => change.kind === "place_profile"));
 	const [error, setError] = useState("");
 	return (
 		<form
@@ -644,26 +854,7 @@ export function ContributionComposer({
 									changes.map((change) => ({
 										kind: change.kind,
 										targetId: change.targetId || undefined,
-										after: change.deleting
-											? null
-											: change.kind === "article_links"
-												? { commands: JSON.parse(change.fields.commands) }
-												: Object.fromEntries(
-														Object.entries(change.fields).map(
-															([key, value]) => [
-																key,
-																isContributionRecordKind(change.kind) ||
-																change.kind === "alias_mapping" ||
-																change.kind === "source_reference"
-																	? recordFieldValue(change.kind, key, value)
-																	: NUMBERS.has(key)
-																		? value === ""
-																			? null
-																			: Number(value)
-																		: value,
-															],
-														),
-													),
+										after: draftAfter(change),
 									})),
 								)
 							: [];
@@ -676,6 +867,7 @@ export function ContributionComposer({
 						changes: inputs,
 						issueId: initial?.issueId ?? linkedIssue?.id ?? null,
 						closeIssue,
+						...(issueLinks.length ? { issueLinks } : {}),
 						...(kind === "issue"
 							? scope
 								? { scope: validateIssueScope(scope) }
@@ -846,44 +1038,89 @@ export function ContributionComposer({
 				<fieldset className="contribution-fieldset">
 					<legend>שינויים מוצעים</legend>
 					<div className="contribution-change-fields">
-						{changes.map((change, index) => (
-							<fieldset className="contribution-fieldset" key={change.key}>
-								<legend>שינוי {index + 1}</legend>
-								<ChangeFields
-									value={change}
-									catalogue={catalogue}
-									previewArticle={previewArticle}
-									allowArticleLinks={changes.length === 1}
-									onChange={(next) =>
-										setChanges(
-											changes.map((item) =>
-												item.key === change.key
-													? { ...next, key: change.key }
-													: item,
-											),
-										)
-									}
-								/>
-								<button
-									type="button"
-									className="contribution-button danger"
-									disabled={changes.length === 1}
-									onClick={() =>
-										setChanges(
-											changes.filter((item) => item.key !== change.key),
-										)
-									}
+						{changes.map((change, index) => {
+							const replacementProperties = new Set(
+								initial?.reviewDraft?.replacements
+									.filter((replacement) =>
+										matchesReplacement(change, replacement),
+									)
+									.map((replacement) => replacement.property),
+							);
+							const replacementNoticeId = replacementProperties.size
+								? `${change.key}-replacement-fields`
+								: undefined;
+							return (
+								<fieldset
+									className="contribution-fieldset"
+									key={change.key}
+									aria-describedby={replacementNoticeId}
 								>
-									הסרת שינוי
-								</button>
-							</fieldset>
-						))}
+									<legend>שינוי {index + 1}</legend>
+									{replacementNoticeId && (
+										<div
+											className="contribution-error"
+											id={replacementNoticeId}
+										>
+											<strong>השדות הבאים דורשים ערך חלופי</strong>
+											<ul>
+												{[...replacementProperties].map((property) => (
+													<li key={property}>
+														{change.kind === "place_profile"
+															? placeProfilePropertyLabel(property)
+															: contributionReviewFieldLabel(
+																	change.kind,
+																	property,
+																)}
+													</li>
+												))}
+											</ul>
+										</div>
+									)}
+									<ChangeFields
+										value={change}
+										catalogue={catalogue}
+										previewArticle={previewArticle}
+										findArticleMentionOccurrences={
+											findArticleMentionOccurrences
+										}
+										searchArticles={searchArticles}
+										discoverLinks={discoverLinks}
+										openPr={openPr}
+										allowSingleChange={changes.length === 1}
+										domainConflict={initial?.domainConflict}
+										replacementProperties={replacementProperties}
+										replacementNoticeId={replacementNoticeId}
+										onChange={(next) =>
+											setChanges(
+												changes.map((item) =>
+													item.key === change.key
+														? { ...next, key: change.key }
+														: item,
+												),
+											)
+										}
+									/>
+									<button
+										type="button"
+										className="contribution-button danger"
+										disabled={changes.length === 1}
+										onClick={() =>
+											setChanges(
+												changes.filter((item) => item.key !== change.key),
+											)
+										}
+									>
+										הסרת שינוי
+									</button>
+								</fieldset>
+							);
+						})}
 						<button
 							className="contribution-button"
 							type="button"
 							disabled={
 								changes.length >= 40 ||
-								changes.some((change) => change.kind === "article_links")
+								changes.some((change) => singleOperationKinds.has(change.kind))
 							}
 							onClick={() => setChanges([...changes, newChange()])}
 						>
@@ -898,11 +1135,61 @@ export function ContributionComposer({
 						<input
 							type="checkbox"
 							checked={closeIssue}
-							onChange={(event) => setCloseIssue(event.target.checked)}
+							onChange={(event) => setCloseIssueChoice(event.target.checked)}
 						/>{" "}
 						סגירת הפנייה המקושרת לאחר מיזוג
 					</span>
 				</label>
+			)}
+			{issueLinks.length > 0 && (
+				<fieldset className="contribution-fieldset">
+					<legend>פניות מקושרות נוספות</legend>
+					<div className="grid gap-2">
+						{issueLinks.map(({ issueId, closeOnMerge }) => {
+							const issue = relatedIssues?.find((item) => item.id === issueId);
+							const label = issue
+								? `#${issue.number} ${issue.title}`
+								: `פנייה ${issueId}`;
+							return (
+								<div
+									className="flex flex-wrap items-center gap-x-3 gap-y-1"
+									key={issueId}
+								>
+									<Link
+										className="contribution-link break-words"
+										to="/"
+										search={{ id: issueId, tab: "issues" }}
+										target="_blank"
+										rel="noopener"
+										title="פתיחה בלשונית חדשה"
+									>
+										{label}
+									</Link>
+									<label>
+										<span>
+											<input
+												type="checkbox"
+												aria-label={`סגירה לאחר מיזוג ${label}`}
+												checked={closeOnMerge}
+												onChange={(event) => {
+													const closeOnMerge = event.target.checked;
+													setIssueLinks((links) =>
+														links.map((link) =>
+															link.issueId === issueId
+																? { ...link, closeOnMerge }
+																: link,
+														),
+													);
+												}}
+											/>{" "}
+											סגירה לאחר מיזוג
+										</span>
+									</label>
+								</div>
+							);
+						})}
+					</div>
+				</fieldset>
 			)}
 			<div className="contribution-form-actions">
 				<button

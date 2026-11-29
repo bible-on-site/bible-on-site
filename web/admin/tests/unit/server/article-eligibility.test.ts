@@ -27,12 +27,8 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
-import {
-	_resetArticleSearchQueueCache,
-	createArticle,
-	getArticle,
-	updateArticle,
-} from "~/server/articles";
+import { _resetArticleSearchQueueCache } from "~/server/article-content-write.server";
+import { createArticle, getArticle, updateArticle } from "~/server/articles";
 
 const article = {
 	perek_id: 1,
@@ -70,8 +66,13 @@ describe("article distribution eligibility", () => {
 			...article,
 			id: 7,
 			moedIds: [],
+			editFingerprint: created.editFingerprint,
 		});
-		expect(mocks.queryOne.mock.calls[0][0]).toContain("distributable");
+		expect(mocks.txQueryOne).toHaveBeenLastCalledWith(
+			mocks.conn,
+			expect.stringContaining("distributable"),
+			[7],
+		);
 	});
 	it("persists revocation and requires a boolean approval for old clients", async () => {
 		await updateArticle({ data: { ...article, id: 7, distributable: false } });

@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using BibleOnSite.Tests.MobileE2E.Pages;
 using OpenQA.Selenium;
@@ -10,7 +11,8 @@ namespace BibleOnSite.Tests.MobileE2E.Configuration;
 [Trait("Category", "Unit")]
 public sealed class NativeSnapshotTests
 {
-    private static Dictionary<string, object> Entry(string id, bool displayed = true, double x = 0, double y = 0) => new()
+    private static Dictionary<string, object> Entry(string id, bool displayed = true, double x = 0, double y = 0,
+        double width = 20, double height = 20) => new()
     {
         ["element-6066-11e4-a52e-4f735466cecf"] = id,
         ["displayed"] = displayed,
@@ -20,8 +22,8 @@ public sealed class NativeSnapshotTests
         {
             ["x"] = x,
             ["y"] = y,
-            ["width"] = 20,
-            ["height"] = 20d
+            ["width"] = width,
+            ["height"] = height
         }
     };
 
@@ -220,9 +222,26 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void FirstVisibleElementFiltersHittabilityFromTheSameSnapshot()
+    {
+        var blocked = Entry("blocked");
+        blocked["hittable"] = false;
+        var tappable = Entry("tappable");
+        tappable["hittable"] = true;
+        var executor = new SnapshotExecutor([]) { Respond = _ => new object[] { blocked, tappable } };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var adapter = new IosPlatformAdapter();
+        var row = new PerekPage(driver, adapter).FirstVisibleElement("PerushCheckBox", adapter.CanTap);
+        Assert.Equal("tappable", row?.Element.Id);
+        Assert.DoesNotContain(DriverCommand.IsElementEnabled, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.GetElementAttribute, executor.Commands);
+    }
+
+    [Fact]
     public void ScrollReturnRetriesAHeadingLookupStraggler()
     {
-        var executor = new SnapshotExecutor([Entry("collection"), Entry("collection"), Entry("heading", y: 40)])
+        var executor = new SnapshotExecutor(
+            [Entry("collection", width: 100), Entry("collection", width: 100), Entry("heading", y: 40)])
         {
             TimeoutOnLookup = 2,
             FrameWidth = 100
@@ -281,6 +300,58 @@ public sealed class NativeSnapshotTests
         var executor = new SnapshotExecutor([]) { Stale = true };
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         Assert.Throws<StaleElementReferenceException>(() => driver.FindSnapshots(By.XPath("//*")));
+    }
+
+    [Theory]
+    [InlineData(-205, 20, false, false, false, null)]
+    [InlineData(-630, 34, false, false, false, -169)]
+    [InlineData(120, 20, false, true, false, null)]
+    [InlineData(-205, 20, true, true, true, null)]
+    [InlineData(-205, 0, false, true, true, null)]
+    [InlineData(-10, 20, false, true, true, null)]
+    public void PageSeekUsesAnUnambiguousOffscreenTargetSnapshot(
+        int targetY, int targetHeight, bool ambiguous, bool down, bool readsPageSource, int? nextOffscreenY)
+    {
+        const string automationId = "FontFactorSlider";
+        var first = Entry("target", displayed: false, y: targetY, height: targetHeight);
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="DisplaySettings" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return new object[] { Entry("scrollview", width: 100, height: 100) };
+                }
+                if (++targetLookups == 1)
+                {
+                    return ambiguous ? new object[] { first, Entry("other", displayed: false, y: 120) }
+                        : new object[] { first };
+                }
+                if (targetLookups == 2 && nextOffscreenY is int y)
+                {
+                    return new object[] { Entry("target", displayed: false, y: y, height: targetHeight) };
+                }
+                return new object[] { Entry("target", y: 40) };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        Assert.Equal("target", page.ScrollToVisible(automationId).Id);
+        var gestures = nextOffscreenY.HasValue ? 2 : 1;
+        Assert.Equal(gestures + 1, targetLookups);
+        Assert.Equal(gestures, executor.Actions.Count);
+        Assert.Equal(readsPageSource, executor.Commands.Contains(DriverCommand.GetPageSource));
+        Assert.All(executor.Actions, action =>
+        {
+            var moves = JsonSerializer.SerializeToElement(action)
+                .GetProperty("actions")[0].GetProperty("actions");
+            var startY = moves[0].GetProperty("y").GetInt32();
+            var endY = moves[2].GetProperty("y").GetInt32();
+            Assert.True(down ? startY > endY : startY < endY);
+        });
     }
 
     [Fact]
@@ -346,6 +417,199 @@ public sealed class NativeSnapshotTests
         Assert.True(snapshot.IsVisibleIn(new(100, 100)));
     }
 
+    [Fact]
+    public void StableFramesComeFromThePollSnapshotWithoutARectRequest()
+    {
+        var executor = new SnapshotExecutor([Entry("collection", x: 10, y: 20, width: 80, height: 40)]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        var (location, size) = page.WaitForStableFrame("PasukimCollection");
+        Assert.Equal(new Point(10, 20), location);
+        Assert.Equal(new Size(80, 40), size);
+        // Two consecutive identical snapshots prove the frame settled.
+        Assert.Equal(2, executor.Lookups);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Fact]
+    public void PollConditionsReadSnapshotGeometryWithoutARectRequest()
+    {
+        var executor = new SnapshotExecutor([Entry("collection", width: 80)]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.NotNull(page.WaitFor("PasukimCollection", element => element.Size.Width >= 50));
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Fact]
+    public void ObservationCapturesTheAttributeInsideThePoll()
+    {
+        var executor = new SnapshotExecutor([Entry("switch")]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.True(page.WaitForObservation("DivineNameMaskingSwitch",
+            element => new IosPlatformAdapter().IsChecked(element)));
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementAttribute);
+        Assert.Equal(1, executor.Lookups);
+    }
+
+    [Fact]
+    public void TapReresolvesATargetRecycledBeforeTheGesture()
+    {
+        var executor = new SnapshotExecutor([Entry("button")]) { StaleOnRect = 1 };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).Tap("CircularMenuButton");
+        Assert.Equal(2, executor.Lookups);
+        Assert.Equal(2, executor.Commands.Count(command => command == DriverCommand.GetElementRect));
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
+    public void DismissPerushimSheetDoesNotTapWhenTheSheetIsAlreadyHidden()
+    {
+        var executor = new SnapshotExecutor([]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet();
+        Assert.DoesNotContain("actions", executor.Commands);
+        Assert.Equal(3, executor.Lookups);
+        Assert.Equal("PerushimEmptyState", executor.LastParameters!["value"]);
+    }
+
+    [Fact]
+    public void DismissPerushimSheetLetsAnInProgressCloseFinish()
+    {
+        System.Diagnostics.Stopwatch? animation = null;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = criteria =>
+            {
+                animation ??= System.Diagnostics.Stopwatch.StartNew();
+                return criteria is "PerushimContentViewport" && animation.ElapsedMilliseconds < 250
+                    ? new object[] { Entry("closing sheet") }
+                    : Array.Empty<object>();
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet();
+        Assert.DoesNotContain("actions", executor.Commands);
+    }
+
+    [Fact]
+    public void DismissPerushimSheetRetriesAnInitialStaleObservationAfterSettling()
+    {
+        var firstObservation = true;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ =>
+            {
+                if (firstObservation)
+                {
+                    firstObservation = false;
+                    Thread.Sleep(400);
+                    throw new StaleElementReferenceException("The sheet changed during the lookup.");
+                }
+                return Array.Empty<object>();
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet();
+        Assert.Equal(4, executor.Lookups);
+        Assert.DoesNotContain("actions", executor.Commands);
+    }
+
+    [Fact]
+    public void DismissPerushimSheetRetapsAfterTheFirstTapMisses()
+    {
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "PerushimEmptyState" => executor!.Commands.Count(command => command == "actions") < 2
+                    ? new object[] { Entry("empty state", displayed: false, x: 200) }
+                    : Array.Empty<object>(),
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet(TimeSpan.FromMilliseconds(300));
+        Assert.Equal(2, executor.Commands.Count(command => command == "actions"));
+    }
+
+    [Fact]
+    public void DismissPerushimSheetStopsAfterThreeMissedTaps()
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "PerushimContentViewport" => new object[] { Entry("sheet") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var failure = Assert.Throws<WebDriverTimeoutException>(() =>
+            new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet(TimeSpan.FromMilliseconds(200)));
+        Assert.Contains("remained attached", failure.Message);
+        Assert.Equal(3, executor.Commands.Count(command => command == "actions"));
+    }
+
+    [Fact]
+    public void DismissPerushimSheetDoesNotRetapWhenTheObservationFails()
+    {
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "PerushimContentViewport" when !executor!.Commands.Contains("actions") =>
+                    new object[] { Entry("sheet") },
+                _ => throw new WebDriverTimeoutException("The element observation timed out.")
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            new PerekPage(driver, new IosPlatformAdapter()).DismissPerushimSheet(TimeSpan.FromMilliseconds(300)));
+        Assert.IsType<WebDriverTimeoutException>(failure.InnerException);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
+    public void PresentWaitAcceptsAClippedAccessibilitySection()
+    {
+        // A clipped accessibility section is mounted but reports displayed=false
+        // with a center below the window — the gate every WaitFor applies (#3737).
+        var executor = new SnapshotExecutor([Entry("section", displayed: false, x: 200)]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).WaitForPresent("CommentaryTextSection");
+        Assert.Equal(1, executor.Lookups);
+        Assert.Equal("accessibility id", executor.LastParameters!["using"]);
+        Assert.Equal("CommentaryTextSection", executor.LastParameters!["value"]);
+    }
+
+    [Fact]
+    public void BottomNavigationAssertionsReadEveryFrameFromThePollSnapshots()
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "CircularMenuButton" => new object[] { Entry("menu", x: 25, y: 10, width: 50, height: 50) },
+                "TextButton" => new object[] { Entry("text", x: 0, y: 10, width: 50, height: 50) },
+                "FullScreenButton" => new object[] { Entry("full", x: 0, y: 10, width: 50, height: 50) },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).AssertBottomNavigationLayout();
+        Assert.Equal(6, executor.Lookups);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.IsElementEnabled, executor.Commands);
+    }
+
     [Theory]
     [InlineData("PORTRAIT", 0)]
     [InlineData("LANDSCAPE", 1)]
@@ -363,10 +627,14 @@ public sealed class NativeSnapshotTests
         public List<string> Commands { get; } = [];
         public int Lookups { get; private set; }
         public Dictionary<string, object?>? LastParameters { get; private set; }
+        public List<Dictionary<string, object?>> Actions { get; } = [];
+        public string? PageSource { get; init; }
         public bool Stale { get; init; }
         public bool StaleOnText { get; init; }
+        public int StaleOnRect { get; set; }
         public int TimeoutOnLookup { get; init; }
         public string TimeoutMessage { get; init; } = "The element observation timed out.";
+        public Func<object?, object?>? Respond { get; init; }
         public string Orientation { get; set; } = "PORTRAIT";
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
@@ -401,14 +669,38 @@ public sealed class NativeSnapshotTests
                 }
                 else
                 {
-                    value = results.Length == 0
-                        ? Array.Empty<object>()
-                        : new object[] { results[(Lookups - 1) % results.Length] };
+                    value = Respond?.Invoke(command.Parameters["value"])
+                        ?? (results.Length == 0
+                            ? Array.Empty<object>()
+                            : new object[] { results[(Lookups - 1) % results.Length] });
                 }
+            }
+            else if (command.Name == DriverCommand.GetPageSource)
+            {
+                value = PageSource;
+            }
+            else if (command.Name == "actions")
+            {
+                Actions.Add(command.Parameters);
             }
             else if (command.Name == DriverCommand.GetElementRect)
             {
-                value = new Dictionary<string, object> { ["x"] = FrameX, ["y"] = 20, ["width"] = FrameWidth, ["height"] = 40 };
+                if (StaleOnRect-- > 0)
+                {
+                    status = WebDriverResult.ObsoleteElement;
+                    value = new Dictionary<string, object>
+                    {
+                        ["message"] = "The element was recycled before the gesture."
+                    };
+                }
+                else
+                {
+                    value = new Dictionary<string, object> { ["x"] = FrameX, ["y"] = 20, ["width"] = FrameWidth, ["height"] = 40 };
+                }
+            }
+            else if (command.Name == DriverCommand.GetElementAttribute)
+            {
+                value = command.Parameters["name"] as string == "value" ? "1" : "true";
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {

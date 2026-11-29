@@ -15,17 +15,15 @@ import type {
 	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
+import {
+	type ArticleReviewSource,
+	articleReviewToken,
+} from "../article-review-token.server";
 import { txQuery, txQueryOne } from "../db";
 
-interface ArticleRow {
+interface ArticleRow extends ArticleReviewSource {
 	id: number;
-	name: string;
-	abstract: string | null;
-	content: string | null;
-	perekId: number;
-	authorId: number;
 	coverageVerified: number;
-	contentHash: string;
 }
 
 async function readArticle(
@@ -38,7 +36,7 @@ async function readArticle(
 	// it here while awaiting that API would deadlock our own merge request.
 	const row = await txQueryOne<ArticleRow>(
 		conn,
-		`SELECT id,name,abstract,content,perek_id AS perekId,author_id AS authorId,coverage_verified AS coverageVerified,LOWER(HEX(content_hash)) AS contentHash FROM tanah_article WHERE id=?${current ? " FOR SHARE" : ""}`,
+		`SELECT id,name,abstract,content,perek_id AS perekId,author_id AS authorId,coverage_verified AS coverageVerified FROM tanah_article WHERE id=?${current ? " FOR SHARE" : ""}`,
 		[id],
 	);
 	if (!row) throw new Error("Article not found");
@@ -95,7 +93,7 @@ async function articleState(
 		),
 	]);
 	return validateArticleLinkState({
-		contentHash: row.contentHash,
+		contentHash: articleReviewToken(row),
 		sourceHash: articleSourceHash(row),
 		perekId: Number(row.perekId),
 		authorId: Number(row.authorId),
@@ -269,6 +267,68 @@ export async function prepareArticleLinkChange(
 		after: input.after as unknown as ChangeState,
 		labels,
 	};
+}
+
+export interface ArticleLinkTarget {
+	id: string;
+	title: string;
+	perekLabel: string;
+	authorName: string | null;
+}
+
+const ARTICLE_SEARCH_LIMIT = 25;
+
+/** Title search for the shared composer picker. A bounded LIKE scan — never
+ * prose, hashes or a whole catalogue — with enough context to tell results
+ * apart (canonical perek label and author). */
+export async function searchArticleLinkTargets(
+	conn: PoolConnection,
+	search: string,
+): Promise<ArticleLinkTarget[]> {
+	const like = `%${search.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`;
+	const rows = await txQuery<{
+		id: number;
+		name: string;
+		perekId: number;
+		authorName: string | null;
+	}>(
+		conn,
+		`SELECT a.id, a.name, a.perek_id AS perekId, au.name AS authorName
+		 FROM tanah_article a LEFT JOIN tanah_author au ON au.id = a.author_id
+		 WHERE a.name LIKE ? ESCAPE '\\\\' ORDER BY a.name, a.id LIMIT ${ARTICLE_SEARCH_LIMIT}`,
+		[like],
+	);
+	const perekIds = [...new Set(rows.map((row) => Number(row.perekId)))];
+	const perakim = perekIds.length
+		? await txQuery<{
+				id: number;
+				seferName: string;
+				additionalLetter: string | null;
+				perekInContext: number;
+				pasukCount: number | null;
+			}>(
+				conn,
+				`SELECT id,sefer_name AS seferName,additional_letter AS additionalLetter,perek_in_context AS perekInContext,pasuk_count AS pasukCount FROM tanah_perek_view WHERE id ${ID_SET}`,
+				[JSON.stringify(perekIds)],
+			)
+		: [];
+	const labels = new Map(
+		perakim.map((perek) => [
+			Number(perek.id),
+			cataloguePerekLabel({
+				...perek,
+				id: Number(perek.id),
+				perekInContext: Number(perek.perekInContext),
+				pasukCount: perek.pasukCount === null ? null : Number(perek.pasukCount),
+			}),
+		]),
+	);
+	return rows.map((row) => ({
+		id: String(row.id),
+		title: row.name,
+		perekLabel: labels.get(Number(row.perekId)) ?? `פרק ${row.perekId}`,
+		authorName: row.authorName,
+	}));
 }
 
 /** Browser preview is one bounded article lookup, never a whole prose catalogue. */

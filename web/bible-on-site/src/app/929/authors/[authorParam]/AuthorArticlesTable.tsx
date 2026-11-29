@@ -154,7 +154,7 @@ export function AuthorArticlesTable({ rows }: { rows: AuthorArticleRow[] }) {
 									</Link>
 								</td>
 								<td>{row.sefer}</td>
-								<td>{row.source}</td>
+								<td>{row.perekHeb}</td>
 								<td className={styles.abstractCell}>
 									{row.abstract && <AbstractHtml abstract={row.abstract} />}
 									<ReadingTime

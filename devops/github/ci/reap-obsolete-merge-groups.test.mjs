@@ -62,7 +62,7 @@ test("a queue/ref race in the second fence blocks cancellation",async()=>{
  }
 });
 test("incomplete run pages and queue topology fail closed",async()=>{
- const f=fixture();f.state.pagesComplete=false;await assert.rejects(call(f,{dryRun:false}),/INCOMPLETE_RUN_PAGE/);assert.deepEqual(f.state.cancels,[]);
+ const f=fixture();f.state.pagesComplete=false;await assert.rejects(call(f,{dryRun:false,delay:async()=>{}}),/INCOMPLETE_RUN_PAGE/);assert.deepEqual(f.state.cancels,[]);
  const g=fixture();g.api.getQueue=async()=>({repository:{databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,mergeQueue:{entries:{nodes:[],totalCount:101,pageInfo:{hasNextPage:true}}}}});await assert.rejects(call(g,{dryRun:false}),/INCOMPLETE_QUEUE_PAGE/);assert.deepEqual(g.state.cancels,[]);
 });
 test("ungrouped queue entries carry no commits without failing the reap",async()=>{
@@ -168,6 +168,15 @@ test("apply is scoped to trusted metadata events and never checks out candidate 
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");assert.match(text,/inspect:[\s\S]*permissions:[\s\S]*contents: read\s+actions: write/);assert.doesNotMatch(text,/BOT_PAT|force-cancel|workflow_run\.head_sha/);assert.match(text,/ref: \$\{\{ github.sha \}\}/);assert.match(text,/--apply/);assert.match(text,/workflow_run\.event == 'merge_group'/);assert.match(text,/cancel-in-progress: false/);
 });
 
+test("workflow_run passes stay bounded: only CI starts and re-runs trigger",async()=>{
+ // Every pass reconciles the whole queue, so one trigger per upstream start
+ // suffices; completed adds a third redundant run per upstream run.
+ const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");
+ assert.match(text,/workflow_run:\s*([\s\S]*?)workflows: \[Continuous Integration\]/);
+ assert.match(text,/workflow_run:[\s\S]*?types: \[requested, in_progress\]/);
+ assert.doesNotMatch(text,/workflow_run:[\s\S]*?completed/);
+});
+
 test("repository identity uses GitHub's canonical endpoint without a trailing slash",async()=>{
  const paths=[];const api=new GitHubApi("test-token",async url=>{paths.push(url.pathname);return Response.json(repo());});
  assert.equal((await api.getRepository()).id,POLICY.repositoryId);assert.deepEqual(paths,["/repos/"+POLICY.repository]);
@@ -224,6 +233,157 @@ test("unrecognized completed outcomes remain unconfirmed and never retry the POS
   };
   await assert.rejects(call(f, {dryRun: false}), /CANCEL_OUTCOME_UNCONFIRMED/);
   assert.deepEqual(f.state.cancels, [1]);
+ }
+});
+
+test("a transient 5xx is retried within the request budget, never suppressed", async () => {
+ const delays = [];
+ let calls = 0;
+ const api = new GitHubApi("test-token", async () => {
+  calls++;
+  return calls === 1 ? new Response("upstream", {status: 502}) : Response.json(repo());
+ }, async ms => { delays.push(ms); });
+ const result = await api.getRepository();
+ assert.equal(result.id, POLICY.repositoryId);
+ assert.equal(calls, 2);
+ assert.deepEqual(delays, [POLICY.retryDelayMs]);
+});
+
+test("a persistent 5xx still fails after the bounded attempts", async () => {
+ for (const status of [500, 502, 503]) {
+  let calls = 0;
+  const api = new GitHubApi("test-token", async () => {
+   calls++;
+   return new Response("down", {status});
+  }, async () => {});
+  await assert.rejects(api.getRun(1), error => error.message === "HTTP_" + status);
+  assert.equal(calls, POLICY.maxAttempts);
+ }
+});
+
+test("the cancellation POST is never replayed on a 5xx", async () => {
+ let calls = 0;
+ const api = new GitHubApi("test-token", async () => {
+  calls++;
+  return new Response("upstream", {status: 502});
+ }, async () => { throw new Error("delay must not run for a mutation"); });
+ await assert.rejects(api.cancelRun(1), /HTTP_502/);
+ assert.equal(calls, 1);
+});
+
+test("a POST retries a 5xx only when it opts in as idempotent", async () => {
+ // The queue snapshot query opts in; a new mutation would not retry by default.
+ const post = options => new GitHubApi("test-token", async () => {
+  post.calls++;
+  return post.calls === 1 ? new Response("upstream", {status: 502})
+   : Response.json({data: {repository: {}}});
+ }, async () => {});
+
+ post.calls = 0;
+ const opted = post({idempotent: true});
+ const result = await opted.request("/graphql", {method: "POST", data: {query: "x"}, idempotent: true});
+ assert.equal(result.data.data.repository !== undefined, true);
+ assert.equal(post.calls, 2);
+
+ // Omitted and explicit false both refuse to replay a mutation.
+ for (const idempotent of [undefined, false]) {
+  post.calls = 0;
+  const mutation = post({});
+  await assert.rejects(
+   mutation.request("/graphql", {method: "POST", data: {query: "x"}, idempotent}),
+   /HTTP_502/);
+  assert.equal(post.calls, 1);
+ }
+});
+
+test("the post-cancellation reconcile read outlasts an exhausted budget", async () => {
+ // Retries may spend the last slot before the cancel POST; the reconcile read
+ // must still reach GitHub or the cancellation outcome goes unobserved.
+ let calls = 0;
+ const api = new GitHubApi("test-token", async () => {
+  calls++;
+  return Response.json(run());
+ }, async () => {});
+ for (let i = 0; i < POLICY.maxRequests; i++) await api.getRun(1);
+ await assert.rejects(api.getRun(1), /REQUEST_BUDGET_EXHAUSTED/);
+ const reconciled = await api.getRun(1, {essential: true});
+ assert.equal(reconciled.id, 1);
+ assert.equal(calls, POLICY.maxRequests + 1);
+ // The reserve is bounded by the cancellation cap, retries included:
+ // the rejected non-essential read already spent one slot of it.
+ await assert.rejects(api.getRun(1, {essential: true}), /REQUEST_BUDGET_EXHAUSTED/);
+ assert.equal(calls, POLICY.maxRequests + 1);
+});
+
+test("reap marks its post-cancellation reconcile read essential", async () => {
+ const f = fixture();
+ const reads = [];
+ const original = f.api.getRun;
+ f.api.getRun = async (id, options) => {
+  reads.push(options);
+  return original(id, options);
+ };
+ const result = await call(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "cancelled");
+ assert.deepEqual(reads.at(-1), {essential: true});
+ assert.ok(reads.slice(0, -1).every(options => options === undefined));
+});
+
+test("an inconsistent run page is reread within a bounded window before failing closed", async () => {
+ for (const inconsistentReads of [1, 2]) {
+  // Listing inconsistent past one reread, consistent within the window: the
+  // pass proceeds and the report counts the rereads it needed.
+  const f = fixture();
+  let reads = 0;
+  const listed = f.api.listRuns;
+  f.api.listRuns = async status => {
+   const page = await listed(status);
+   return ++reads <= inconsistentReads ? {...page, hasNextPage: true} : page;
+  };
+  const delays = [];
+  const result = await call(f, {dryRun: false, delay: async ms => { delays.push(ms); }});
+  assert.equal(result.actions[0].outcome, "cancelled");
+  assert.equal(reads, 2 + inconsistentReads); // reread queued page, then in_progress once
+  assert.equal(result.runPageRereads, inconsistentReads);
+  assert.deepEqual(delays, Array(inconsistentReads).fill(POLICY.pageRereadDelayMs));
+  assert.deepEqual(f.state.cancels, [1]);
+ }
+
+ // Persistent inconsistency still fails closed after the bounded window.
+ const g = fixture();
+ let failures = 0;
+ const original = g.api.listRuns;
+ g.api.listRuns = async status => {
+  const page = await original(status);
+  failures++;
+  return {...page, hasNextPage: true};
+ };
+ await assert.rejects(call(g, {dryRun: false, delay: async () => {}}), error => {
+  assert.equal(error.code, "INCOMPLETE_RUN_PAGE");
+  assert.equal(error.report.runPageRereads, POLICY.maxRunPageReads - 1);
+  return true;
+ });
+ assert.equal(failures, POLICY.maxRunPageReads);
+ assert.deepEqual(g.state.cancels, []);
+});
+
+test("a rejected run page reports which invariant failed", async () => {
+ for (const spoil of [page => ({...page, hasNextPage: true}),
+  page => ({...page, total_count: page.total_count + 1}),
+  page => ({...page, total_count: POLICY.maxPage + 1})]) {
+  const f = fixture();
+  const listed = f.api.listRuns;
+  f.api.listRuns = async status => spoil(await listed(status));
+  const page = spoil({workflow_runs: f.state.runs, total_count: f.state.runs.length,
+    hasNextPage: false});
+  await assert.rejects(call(f, {dryRun: false, delay: async () => {}}),
+   error => {
+    assert.equal(error.code, "INCOMPLETE_RUN_PAGE");
+    assert.deepEqual(error.report.detail, {total_count: page.total_count,
+     rows: page.workflow_runs.length, hasNextPage: page.hasNextPage === true});
+    return true;
+   });
+  assert.deepEqual(f.state.cancels, []);
  }
 });
 

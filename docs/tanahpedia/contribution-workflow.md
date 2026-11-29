@@ -68,12 +68,12 @@ Local structured generation follows [Ollama structured outputs](https://docs.oll
 ## Supported changes
 
 All additional category types reviewed by the user are included. The current
-contract has 46 operation kinds; family choices use the nine existing API types.
+contract has 48 operation kinds; family choices use the nine existing API types.
 
 | Category | Structured changes |
 | --- | --- |
 | Family | Biological, adoptive, step and foster parenthood; marriage, pilegesh, forbidden-with-gentile, banned-incest and betrothal unions; their roles, order, dates and source citations |
-| Person | Display/MAIN name, additional names and nicknames, human/divine name giver, sex, birth/death dates, death cause, birthplace |
+| Person | Display/MAIN name, additional names and nicknames, human/divine name giver, sex, birth/death dates, death cause, birth/death/activity places — each fact either a linked place entity or a free-text alternative, with several activity places allowed |
 | Roles | Prophet and king roles, reign dates and nation |
 | Places | Modern identification, paired coordinates, alternative identifications |
 | Events | Locations and date ranges |
@@ -89,6 +89,7 @@ contract has 46 operation kinds; family choices use the nine existing API types.
 | Article links | Primary chapter, verse coverage, dedication assignments with UTC expiry, and existing moed links |
 | Assets | Existing 3D asset key, format and label; no upload or access-policy change |
 | New entries | Empty entry and linked subtype for all 13 creatable entity types |
+| Place profiles | One new empty place entry or an existing place, exact scripture word occurrences, and an optional sourced identification |
 
 No operation edits article or saying prose. Hebrew dates use the existing
 uniform month numbering, with zero for unknown components and the death-date
@@ -104,6 +105,136 @@ removal operations, applied before their parent. Roles and war sides retain thei
 owner when edited. Competing facts can share an alternative-group identifier and
 carry separate evidence. Moving one source preserves other citations sharing its
 old source group.
+
+## Place profiles and Tanah word links
+
+A place profile is one reviewable operation for one place. The Changes tab
+highlights the exact pointed word or phrase in the full canonical Pasuk.
+The merge writes the same curated occurrence rows used by the existing Moses
+and Jerusalem entries. Separate occurrences in the same Pasuk keep separate
+rows. An existing profile adds missing facts, and a new profile creates the
+empty entry, its place entity, and its links in one transaction after approval.
+
+In Changes, doradsoft can select whole changes or individual proposed place
+links and individual property values to dismiss. Existing values revert to the
+reviewed base. Reviewers can select individual alias targets and article links,
+including a single exact Pasuk reference. The draft editor marks required or
+incompatible values that need a replacement. The proposal stays open until an
+editor supplies those replacements or the reviewer dismisses the remaining change.
+The held sequence cannot be approved, merged or applied by an agent. Saving a
+dismissal records the selected parts and the previous revision. An open remainder
+follows the ordinary review policy for its new revision. When no changes remain,
+the proposal closes.
+Explicitly reopening restores the last active sequence for a fresh review.
+
+Scripture links open the cited Perek and Pasuk. A citation opens the
+commentary when the cited passage has a published note. If the note is
+unavailable, reviewers can still open the scripture location.
+
+The agent can page through canonical Perakim to discover names, then search
+spellings throughout the Tanah. Bundle v16 tells the agent to check what each
+matched span names in its Pasuk and read nearby Pesukim when needed. When
+proposing or reviewing spans, include geographic uses of the same place and
+skip uses referring to a people, tribe, inhabitants, a polity acting as a
+group, or a person. For example, מצרים names the land in שמות יב מא and the
+Egyptians in שמות יד ל. Agents note unresolved or excluded matches in the PR.
+They can use ordinal ranges to reference Tanah-wide search pages that the
+server can replay. They can work through a large discovery issue in batches and
+keep one PR per place. Place PR merges leave the linked issue open by default.
+
+Coordinate claims carry separate identification and coordinate citations.
+Choose the consensus basis for an agreed identification, or the commentary
+basis when a named ancient source identifies the place with a reliably mapped
+site. Leave coordinates empty when either step is unresolved. Both citations
+must be part of the reviewed PR evidence before merge.
+
+API v7 adds the place profile operation with an identity adapter for v6
+sequences, so the upgrade preserves prior reviews. A content merge that
+changes an overlapping word link or resolves a proposed new address refreshes
+the comparison and requires fresh review. Bundle v15 exposes the scripture
+reads and place profile vocabulary over the existing worker protocol.
+
+API v8 also represents article coverage verification without changing links.
+The v7-to-v8 identity adapter preserves existing reviewed operations and
+approvals. The released agent bundle is v17.
+
+## Queue by changed object
+
+Use the changed-object filter on the PR list to find one article, entry,
+entity, or proposed address. The selected object stays in the URL. The list
+uses the existing numbered cursor and counts together with an indexed object
+lookup. Article link destinations are references, so a proposal that links to an
+entry from article prose is grouped under the article. A new entry uses its
+proposed address until it exists.
+
+New proposals have one main object. An object can have one open PR. Existing
+open PRs remain readable after the queue index is built. If multiple older PRs
+target the same object, the queue shows them and asks the editor to resolve
+them before new work can be appended.
+
+The authenticated server function **getOpenContributionForSubject** accepts
+an object key such as { kind: "article", id: "42" }. It returns the open PR's
+ID, number, title, and version, with an indicator if additional older PRs
+exist. It returns null when the object is free.
+
+**appendContributionForSubject** accepts subject, changes, optional evidence,
+and an optional note. It adds compatible work to the existing PR in one
+transaction, records the contributor in the timeline, and asks for review of
+the new revision. A repeated change can return unchanged. Conflicts identify
+the open PR and leave it intact. Registered and legacy agents use this path
+when they generate another proposal for the same object. Work that needs an
+incompatible merge executor can wait until the open PR is closed or merged.
+A reused PR appears under each contributing issue. Reviewers can see each
+close-on-merge choice on the PR and in its revision history. Links in the
+editor open in a new tab to preserve drafts. Linking an issue to work already
+in the PR retains the current review. Changing a closure choice creates a new
+review revision. If a domain rebase moves a proposal onto an occupied object,
+the proposal records a repairable conflict while other PR comparisons refresh.
+
+The first production release briefly holds the contribution workspace and
+agent jobs while the previous admin task drains. Verify the running admin
+image matches the release digest and the preceding tasks have stopped. Then
+call the authenticated **activateContributionSubjectIndex** server function
+with `{ confirm: "old-admin-drained" }` under the existing general admin
+service identity. It backfills missing and outdated projections and activates
+the queue only after that succeeds. The public site, API, and other admin
+sections remain available. Subsequent index-aware admin versions can roll
+normally. If reverting to a pre-index writer, clear only the reserved
+activation row (empty subject kind, subject ID `queue-v1`) while that writer
+is the sole active admin before deploying forward. Repeat the drain and
+activation so work from the older version is included.
+
+## Links from article prose to Tanahpedia
+
+A PR proposes one or more links for one article. A place creation PR remains
+separate. Once that entry exists, an article PR can link to it. Separate
+suggestions for the same article can add compatible passages to its open PR.
+Existing older duplicates still rebase against the latest HTML and require
+fresh review for changes. A competing destination at an already linked
+occurrence requires repair. The reviewer sees the wording in context
+with links to the published article and each destination, and can dismiss
+individual references or select a different occurrence. On merge, the proposal
+wraps each selected passage in a normal link to the current Tanahpedia entry on
+תנך.co.il. The link is saved in the article HTML, so it is visible in the regular
+editor, website, and app and survives subsequent edits that retain it. The merge
+preserves the rest of the HTML and updates search and reading metrics in the
+same transaction. Automatic article decorations continue to follow their
+existing article revision rules.
+
+When article HTML changes under an open PR, unchanged occurrences can relocate
+automatically if their surrounding text still identifies exactly one match.
+The moved proposal requires fresh review. Deleted, ambiguous, or overlapping
+references pause the merge and keep the existing proposal available for editing
+or dismissal. Scripts and cross-element spans are excluded from the picker.
+The regular article editor detects if a merge changed its loaded article and
+keeps unsaved edits in the open tab while the latest version is opened separately.
+
+A local or AWS agent reads the article, requests exact passage matches and
+matching entry names or aliases, and can propose only verified occurrence and
+destination pairs. The reviewer decides when a name genuinely denotes the
+proposed entry. Unresolved names can be left for manual selection. The additive
+API v9 operation ships with the v18 agent bundle. The v8-to-v9 identity adapter
+preserves existing reviews. The article write uses the current schema.
 
 ## Article links
 
@@ -121,8 +252,10 @@ owner review; historical applied/rejected proposals remain historical. Invalid
 or unsupported sequences become gray PRs with raw recovery in the same record.
 Technical origin metadata stays out of the generated description and quote.
 Structured article evidence binds exact UTF-16 spans and source hashes; a content
-refresh relocates only an unambiguous surviving quote. Editing its quote manually
-clears the previous structured anchor while retaining the original audit.
+refresh relocates only an unambiguous surviving quote. Structured evidence links
+to the published article at its current chapter. The saved passage remains
+visible in the admin. Editing its quote manually clears the previous structured
+anchor while retaining the original audit.
 
 The legacy write fence uses an in-place rename of physical `status` to
 `legacy_status`, followed by a virtual compatibility `status` that masks approved
@@ -200,7 +333,7 @@ discussion, assignment, agent configuration, API contract or read catalogue
 rejects stale output. PR creation or revision, per-comment responses and the
 completion receipt commit together; an identical replay returns that receipt.
 Runtime v5 introduced Ollama's native read functions and assistant/tool messages;
-the current runtime v6 retains that transport. Once research ends, one separate request receives the
+the current runtime v8 retains that transport. Once research ends, one separate request receives the
 complete constrained result schema. This avoids losing schema constraints in
 Ollama's native function-parameter representation. Both phases share the existing
 120-second execution deadline, 16K context and 4,096-token output limit; reads
@@ -220,6 +353,38 @@ and schema moves directly to the single final generation. Before another researc
 request, 45 seconds or less remaining also selects that final phase. This is a
 soft reserve within the original deadline; it neither cancels nor extends an
 in-flight request. Changed data or schema remains new information.
+Runtime v7 also budgets the next research turn using Ollama's full
+`prompt_eval_count`, including cached tokens, plus a conservative UTF-8 byte
+estimate of newly appended messages and chat framing. It reserves the existing
+4,096-token output allowance and selects the final phase before another research
+request would consume that reserve. This estimate is not a tokenizer; Ollama's
+strict context/output checks still apply. Final generation keeps all source
+pages, human feedback and read results, and omits the native tool declarations.
+Cumulative `records` arrays omit exact repeats of their latest previously
+supplied value, including initial `currentRecords`; changed values are supplied
+again. The original server receipts, schema validation and freshness checks
+remain unchanged. Missing evidence still requires clarification.
+The native system prompt includes only operation guides permitted by the
+server's finite result-kind constraints. Other declared operation guides are
+omitted; general instructions and the complete read-tool declarations remain.
+Human text and model hints cannot select this scope. A trusted read that changes
+the result contract refreshes the guide before the next inference, and changed
+system text also consumes the context reserve. Open, referenced or unknown
+contracts retain the full guide. Final JSON requests omit optional indentation
+and keep generated prose concise while preserving exact human quotations.
+Source totals guide read planning: a short article can use one complete page
+within the declared tool limits; unread text cannot be claimed as reviewed.
+The local grammar cannot enforce JSON Schema `uniqueItems`; the server still
+validates the complete result. For API v5 article-link proposals only, the worker
+compacts exact repetitions of idempotent commands on independent relationship
+fields and same-action set additions/removals. API v5 primary-perek, coverage,
+moed and dedication commands write separate fields. Exact repeated coordinates
+or moed IDs inside a command are removed, keeping the first value and its
+position. These sets compare independently of item order. A different action/value on the same
+field retains its order, including add/remove/add and replace A/B/A. Unknown
+commands reset this optimization. Other operation kinds and
+other API versions retain their sequence. It never compacts human
+text or evidence; invalid output remains subject to the server's normal checks.
 A disconnected worker can be replaced after lease expiry, with three automatic
 claim attempts per request. An editor can explicitly retry or cancel by closing,
 editing or reassigning the issue. Background job refreshes preserve unsaved drafts.
@@ -294,15 +459,16 @@ closed; instruction or tool changes require a new bundle version.
 
 Dynamic context is refreshed for each run rather than baked into that bundle.
 The initial context includes the current issue/PR, evidence, operation sequence,
-review and API/comparison state, linked issue and related proposal index. Read
-tools provide explicit pages of complete discussion and immutable history,
-related PRs, catalogue searches and exact current records. Pages expose totals
-and continuation cursors instead of silently dropping older comments. The model
-can retrieve all relevant dynamic context within the existing inference deadline
-and context window; the complete database is not inserted into every prompt.
+review and API/comparison state, linked issues and the related proposal index.
+An agent can read a connected issue's opening report, evidence and discussion
+by selecting its issue ID. Read tools provide explicit pages of complete
+discussion, immutable history, related PRs and catalogue searches, plus exact
+current records. Pages expose totals and continuation cursors. The model can
+retrieve relevant dynamic context within the existing inference deadline and
+context window.
 Completion rechecks context fingerprints and tool-read records so concurrent
 changes cannot silently apply a stale result. The final transaction locks the
-linked issue and its related proposals before validating that context, retaining
+relevant issues and related proposals before validating that context, retaining
 those locks through completion. Merging a linked PR uses the same issue-first
 order. Compatibility filtering runs before candidate pagination, so older
 incompatible work cannot hide a supported assignment later in the queue.
@@ -404,6 +570,12 @@ manual proposals remain independent. Retained discovery advances to linking-v3
 and retained issue generation to tanahpedia-issues-v4; historical proposals and
 heuristic-v1 checkpoints are preserved.
 
+Agent bundle v19 and the retained issue prompt tanahpedia-issues-v5 group
+compatible operations by the object they change. A proposed article link changes
+the article, for example, and the entry it links to remains a reference. Separate
+drafts for the same object can join one proposal during a single generation batch
+when all selected changes are compatible.
+
 For clear human requests to append/replace an exact quotation in a named title or
 description, v10 derives an exact field constraint from pending human comments.
 Both the decoder and final transaction enforce the original bytes, and a false
@@ -417,12 +589,40 @@ Unclear, conflicting, negative or critical quotations stay outside this narrow
 mechanism; evidence and model-authored text cannot grant edit authority. Manual
 human editing is unchanged. The v10 release retained API v5, protocol v2 and runtime v5.
 
-The current bundle v11 and worker runtime v6 retain API v5, protocol v2, literal
-article-link grounding and exact-copy enforcement. They add fixed, typed feedback
+The current bundle v13 and worker runtime v8 retain API v5, protocol v2, literal
+article-link grounding and exact-copy enforcement. They supply fixed, typed feedback
 for invalid arguments in the current read call, after the normal identity, lease
 and context checks. A rejected read supplies no receipt, records or result schema.
 Local and AWS agents can correct those arguments within the original execution
 deadline; authentication, stale-context, replay and storage failures remain fatal.
+
+Status questions use an unchanged response rather than a replacement draft.
+Current `item.reviewStatus` distinguishes required doradsoft approval, requested
+changes, approval and the owner's review exemption; satisfying review alone does
+not prove every merge gate. The local transport retains real tool calls, source
+results and human feedback, but excludes unverified intermediate model prose and
+thinking from subsequent research and final generation. `READS_COMPLETE` ends
+research and grants no merge authority.
+
+Clear, unconditional preservation commands in pending human feedback constrain
+the named title, description, evidence or operation sequence in both the decoder
+and final locked transaction. Text remains byte-exact, and locked evidence does
+not receive automatic source additions. The finite Hebrew/English parser leaves
+quoted examples, competing edits and unclear conditions for clarification rather
+than guessing intent. Omitted draft fields retain current values; identical drafts
+create no revision or review invalidation. Canonical before-value and structured
+source refreshes still follow the normal content-rebase rules.
+
+For generated article-link PRs and agent revisions, resolved citations from the
+job's actual source reads also become structured PR evidence. The server checks
+the current source hash, exact UTF-16 span and chapter identity/bounds, includes only citations supporting
+proposed verse links, and preserves existing evidence and editor notes. Existing
+spans refresh before deduplication and source-limit checks, so repeated pages or
+revisions do not duplicate a citation. No model-written quotation is
+accepted through this path. Supplementing evidence requires a revised draft;
+an unchanged response cannot claim that a requested edit was applied. Older
+receipts without citation spans remain readable. The normal 30-source limit
+fails explicitly rather than silently removing existing sources.
 
 Every successful public API CD calls `/api/contributions/migrate`. A separate
 production admin boot pass handles the other deployment order, because these
@@ -457,9 +657,16 @@ hides the visual diff, and displays the plain original sequence. Other PRs still
 migrate. Infrastructure failures fail the CD hook so it can be rerun.
 
 A later adapter can recover a gray PR automatically with its approval intact.
-Editors can also repair its raw sequence in the same PR. Manual repair refreshes
-base values and labels from the database and creates an authored revision under
-the usual review rules; the previous failed sequence remains in history.
+The status distinguishes a browser tab with an older contract, an unsuccessful
+version conversion, and a sequence that fails validation within the current
+contract. Conversion and validation failures show the saved reason. A stale tab
+offers a reload so it can use the current application.
+
+Editors can repair the raw sequence in the same PR. Current-version validation
+failures also offer the visual editor when all proposed operations load in that
+editor. Manual repair refreshes base values and labels from the database and
+creates an authored revision under the usual review rules. The previous failed
+sequence remains in history.
 If all obsolete operations are removed by a successful migration, merging is an
 explicit no-op that retains the audit record.
 
@@ -474,8 +681,9 @@ and a recoverable raw sequence, as requested.
 
 Every content merge durably queues a scan of pending PR sequences in the same
 transaction. The scan visits all open PRs, refreshing affected before-states,
-reference labels, MAIN-name preconditions and structured cited facts. Proposed
-metadata values and free-text evidence remain unchanged. Equal operations become
+reference labels, MAIN-name preconditions and structured cited facts. The refresh
+retains the proposed edits and picks up current values for unedited or dismissed
+fields and alias members. Free-text evidence remains unchanged. Equal operations become
 explicit no-ops and are not written again. Editing an existing proposal retains
 these satisfied updates and deletions while rechecking current targets and
 references, so evidence or remaining changes can still be edited. New proposals

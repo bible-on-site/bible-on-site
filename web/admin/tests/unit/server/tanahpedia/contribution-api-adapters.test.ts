@@ -68,6 +68,68 @@ it("rejects mixed article aggregates, extra base fields and a non-null new-entry
 		]),
 	).toThrow("null base");
 });
+it("requires a canonical stored base for article references", () => {
+	const contentHash = "ab".repeat(32);
+	const early = { entryId: id, spanStart: 1, spanEnd: 5 };
+	const later = { entryId: id, spanStart: 21, spanEnd: 25 };
+	const before = { contentHash, perekId: 10, authorId: 2, existing: [early, later] };
+	const operation = {
+		kind: "article_mentions",
+		targetId: "42",
+		before,
+		after: {
+			contentHash,
+			links: [{ ...early, quote: "test", prefix: "", suffix: "" }],
+		},
+		labels: {},
+	};
+	expect(validateApiSequence([operation])).toEqual([operation]);
+	expect(() =>
+		validateApiSequence([{ ...operation, before: { ...before, existing: [later, early] } }]),
+	).toThrow("Article reference base contains unsupported fields");
+});
+
+it("validates place snapshot shape and separate place sequences before applying API v7 operations", () => {
+	const occurrence = {
+		perekId: 67,
+		pasukNumber: 7,
+		segmentStart: 3,
+		segmentEnd: 3,
+		text: "מַסָּ֖ה",
+	};
+	const before = {
+		entryAddresses: ["מסה"],
+		occurrences: [],
+		identification: { id: nameId, citations: ["שמות יז ז"] },
+	};
+	const profile = {
+		kind: "place_profile",
+		targetId: id,
+		labels: {},
+		before,
+		after: { entry: null, occurrences: [occurrence], identification: null },
+	};
+	expect(validateApiSequence([profile])).toEqual([profile]);
+	expect(() => validateApiSequence([profile, profile])).toThrow("one place");
+	expect(() =>
+		validateApiSequence([
+			{ ...profile, before: { ...before, unexpectedField: true } },
+		]),
+	).toThrow("Noncanonical place profile base");
+	const created = {
+		...profile,
+		before: null,
+		after: {
+			...profile.after,
+			entry: { title: "מסה", uniqueName: "מסה", displayName: "מסה" },
+		},
+	};
+	expect(validateApiSequence([created])).toEqual([created]);
+	expect(() => validateApiSequence([{ ...created, before }])).toThrow(
+		"null base",
+	);
+});
+
 it("adds API5 through an explicit identity4→5 adapter without content reads", async () => {
 	const contract = currentContributionApiContract({} as never);
 	const operation = {
@@ -90,6 +152,114 @@ it("adds API5 through an explicit identity4→5 adapter without content reads", 
 	]);
 	expect(mocks.read).not.toHaveBeenCalled();
 });
+it("fills the v6 place-text alternative into legacy birthplace states", async () => {
+	const contract = currentContributionApiContract({} as never);
+	const operation = {
+		kind: "person_birth_place",
+		targetId: id,
+		before: { personId: id, placeId: nameId, altGroupId: null },
+		after: {
+			personId: id,
+			placeId: null,
+			placeText: "דבינסק",
+			altGroupId: null,
+		},
+		labels: {},
+	};
+	const legacyOperation = {
+		...operation,
+		after: { personId: id, placeId: nameId, altGroupId: null },
+	};
+	const result = await convertApiVersionAsync(
+		[structuredClone(legacyOperation)] as unknown,
+		5,
+		contract.version,
+		contract.adapters,
+	);
+	expect(result.steps).toEqual([
+		{ from: 5, to: 6, id: "person-place-text-alternatives" },
+		{ from: 6, to: 7, id: "place-word-occurrence-profiles" },
+		{ from: 7, to: 8, id: "article-coverage-verification-only" },
+		{ from: 8, to: 9, id: "article-tanahpedia-references" },
+	]);
+	expect(result.payload).toEqual([
+		{
+			...legacyOperation,
+			before: { ...legacyOperation.before, placeText: null },
+			after: { ...legacyOperation.after, placeText: null },
+		},
+	]);
+	expect(() => validateApiSequence(result.payload)).not.toThrow();
+	// Already-v6 states keep their explicit placeText and stay untouched.
+	const current = await convertApiVersionAsync(
+		[structuredClone(operation)] as unknown,
+		5,
+		contract.version,
+		contract.adapters,
+	);
+	expect(current.payload).toEqual([
+		{
+			...operation,
+			before: { ...operation.before, placeText: null },
+		},
+	]);
+	expect(mocks.read).not.toHaveBeenCalled();
+});
+it("fills the v6 place-text alternative into a legacy birthplace sourceTarget", async () => {
+	const contract = currentContributionApiContract({} as never);
+	const operation = {
+		kind: "source_reference",
+		targetId: id,
+		before: null,
+		after: {
+			targetKind: "person_birth_place",
+			targetId: nameId,
+			sourceType: "other",
+			sourceText: "Source",
+			perekId: null,
+			pasukNumber: null,
+			perushId: null,
+		},
+		sourceTarget: {
+			kind: "person_birth_place",
+			id: nameId,
+			state: { personId: id, placeId: nameId, altGroupId: null },
+		},
+		labels: {},
+	};
+	const result = await convertApiVersionAsync(
+		[structuredClone(operation)] as unknown,
+		5,
+		contract.version,
+		contract.adapters,
+	);
+	expect(result.payload).toEqual([
+		{
+			...operation,
+			sourceTarget: {
+				kind: "person_birth_place",
+				id: nameId,
+				state: {
+					personId: id,
+					placeId: nameId,
+					altGroupId: null,
+					placeText: null,
+				},
+			},
+		},
+	]);
+	expect(() => validateApiSequence(result.payload)).not.toThrow();
+	expect(mocks.read).not.toHaveBeenCalled();
+});
+it.each([null, Array(41).fill({ kind: "person_birth_place" })])(
+	"rejects invalid v5 sequence bounds before the place-text fill",
+	async (payload) => {
+		const contract = currentContributionApiContract({} as never);
+		await expect(
+			convertApiVersionAsync(payload, 5, contract.version, contract.adapters),
+		).rejects.toThrow("Unsupported API v5 sequence");
+	},
+);
 const legacy = {
 	kind: "metadata",
 	targetId: id,

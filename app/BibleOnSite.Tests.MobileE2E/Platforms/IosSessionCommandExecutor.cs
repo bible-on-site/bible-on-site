@@ -73,7 +73,19 @@ internal sealed class IosSessionCommandExecutor : ICommandExecutor
         {
             response = await _startup.ExecuteAsync(command).ConfigureAwait(false);
         }
-        catch (Exception exception) //NOSONAR - Retain startup uncertainty if transport disposal also fails.
+        catch (WebDriverException exception)
+        {
+            startupFailure = exception;
+        }
+        catch (HttpRequestException exception)
+        {
+            startupFailure = exception;
+        }
+        catch (IOException exception)
+        {
+            startupFailure = exception;
+        }
+        catch (OperationCanceledException exception)
         {
             startupFailure = exception;
         }
@@ -82,19 +94,36 @@ internal sealed class IosSessionCommandExecutor : ICommandExecutor
         {
             _startup.Dispose();
         }
-        catch (Exception disposalFailure) //NOSONAR - A transport disposal error cannot prove session death.
+        catch (WebDriverException disposalFailure)
         {
-            if (startupFailure != null)
-            {
-                throw new AggregateException("Session startup and its transport disposal both failed.", startupFailure, disposalFailure);
-            }
-            throw new InvalidOperationException("The iOS startup transport could not be released.", disposalFailure);
+            ThrowDisposalFailure(startupFailure, disposalFailure);
+        }
+        catch (InvalidOperationException disposalFailure)
+        {
+            ThrowDisposalFailure(startupFailure, disposalFailure);
+        }
+        catch (IOException disposalFailure)
+        {
+            ThrowDisposalFailure(startupFailure, disposalFailure);
+        }
+        catch (HttpRequestException disposalFailure)
+        {
+            ThrowDisposalFailure(startupFailure, disposalFailure);
         }
         if (startupFailure != null)
         {
             ExceptionDispatchInfo.Capture(startupFailure).Throw();
         }
         return response!;
+    }
+
+    private static void ThrowDisposalFailure(Exception? startupFailure, Exception disposalFailure)
+    {
+        if (startupFailure != null)
+        {
+            throw new AggregateException("Session startup and its transport disposal both failed.", startupFailure, disposalFailure);
+        }
+        throw new InvalidOperationException("The iOS startup transport could not be released.", disposalFailure);
     }
 
     public void Dispose()

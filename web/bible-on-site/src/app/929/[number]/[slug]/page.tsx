@@ -15,8 +15,10 @@ import {
 	getAllArticlePerekIdPairs,
 	getArticleById,
 	getArticleSummariesByPerekId,
+	getFurtherReadingSummariesByPerekId,
 } from "../../../../lib/articles";
 import { authorNameToSlug } from "../../../../lib/authors";
+import { authorPortraitCacheKey } from "../../../../lib/authors/portrait-snapshot";
 import {
 	getArticleDedications,
 	getSeferDedications,
@@ -65,6 +67,7 @@ import {
 } from "../../../components/dedications/DedicationLines";
 import { JsonLd } from "../../../components/JsonLd";
 import { ArticleActions } from "../components/ArticleActions";
+import { ArticlesSection } from "../components/ArticlesSection";
 import Breadcrumb from "../components/Breadcrumb";
 import { DailyArticlesSection } from "../components/DailyArticlesSection";
 import { PerekHeading } from "../components/PerekHeading";
@@ -130,17 +133,31 @@ export async function generateStaticParams({
  * invalidates exactly the data and routes that consume it.
  */
 const getCachedArticle = cachedPerKey(
-	"article",
+	authorPortraitCacheKey("article"),
 	(id: number) => String(id),
 	(key) => [COLLECTION_TAGS.articles, articleTag(Number(key))],
 	(id: number) => getArticleById(id),
 );
 
 const getCachedArticles = cachedPerKey(
-	"article-summaries",
+	authorPortraitCacheKey("article-summaries"),
 	(perekId: number) => String(perekId),
 	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
 	(perekId: number) => getArticleSummariesByPerekId(perekId),
+);
+
+/**
+ * The perek's לקריאה נוספת list (#3752): verified secondary coverage —
+ * articles primarily attached elsewhere that discuss a source in this
+ * perek. Shares the `perek:{id}:articles` tag: a covering-row change is an
+ * article change, and the dependency resolver expires the covered perek's
+ * tag on either side of it (old ∪ live covering rows).
+ */
+const getCachedFurtherReading = cachedPerKey(
+	authorPortraitCacheKey("further-reading-summaries"),
+	(perekId: number) => String(perekId),
+	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
+	(perekId: number) => getFurtherReadingSummariesByPerekId(perekId),
 );
 
 const getCachedPerushim = cachedPerKey(
@@ -265,7 +282,6 @@ export async function generateMetadata({
 						// rather than guessed.
 						url: article.authorImageUrl,
 						alt: article.authorName,
-						type: "image/jpeg",
 					},
 		});
 	}
@@ -336,6 +352,7 @@ export default async function ArticlePage({
 
 	const perekObj = getPerekByPerekId(perekId);
 	const articles = await getCachedArticles(perekId);
+	const furtherArticles = await getCachedFurtherReading(perekId);
 	const perushim = await getCachedPerushim(perekId);
 
 	const sefer = getSeferByName(perekObj.sefer);
@@ -401,7 +418,10 @@ export default async function ArticlePage({
 				<Suspense fallback={null}>
 					<ScrollToArticleMatch />
 				</Suspense>
-				<section id="article-view" className={styles.expandedArticle}>
+				<main
+					id="article-view"
+					className={`${styles.expandedArticle} seo-content`}
+				>
 					<ReadingProgress
 						units={articleProgressUnits}
 						scope={`.${styles.expandedArticle}`}
@@ -452,11 +472,12 @@ export default async function ArticlePage({
 							shareTitle={`${article.name} - ${article.authorName}`}
 						/>
 					</div>
-				</section>
+				</main>
 				<Suspense>
 					<SeferComposite
 						perekObj={perekObj}
 						articles={articles}
+						furtherArticles={furtherArticles}
 						perushim={perushim}
 						perekIds={perekIds}
 						entityRefsByPerek={entityRefsByPerek}
@@ -490,6 +511,15 @@ export default async function ArticlePage({
 						articles={articles}
 						scrollStorageKey={`articles-perek-${perekId}`}
 					/>
+
+					{/* לקריאה נוספת (#3752) — see the flat perek route. */}
+					{furtherArticles.length > 0 && (
+						<ArticlesSection
+							articles={furtherArticles}
+							title="לקריאה נוספת"
+							scrollStorageKey={`further-reading-perek-${perekId}`}
+						/>
+					)}
 				</div>
 			</>
 		);
@@ -528,7 +558,10 @@ export default async function ArticlePage({
 			<Suspense fallback={null}>
 				<ScrollToPerushPasukNote />
 			</Suspense>
-			<section id="perush-view" className={styles.expandedPerush}>
+			<main
+				id="perush-view"
+				className={`${styles.expandedPerush} seo-content`}
+			>
 				<ReadingProgress
 					units={perushProgressUnits}
 					scope={`.${styles.expandedPerush}`}
@@ -588,11 +621,12 @@ export default async function ArticlePage({
 						חזרה לפרק →
 					</Link>
 				</div>
-			</section>
+			</main>
 			<Suspense>
 				<SeferComposite
 					perekObj={perekObj}
 					articles={articles}
+					furtherArticles={furtherArticles}
 					perushim={perushim}
 					perekIds={perekIds}
 					entityRefsByPerek={entityRefsByPerek}
@@ -626,6 +660,15 @@ export default async function ArticlePage({
 					articles={articles}
 					scrollStorageKey={`articles-perek-${perekId}`}
 				/>
+
+				{/* לקריאה נוספת (#3752) — see the flat perek route. */}
+				{furtherArticles.length > 0 && (
+					<ArticlesSection
+						articles={furtherArticles}
+						title="לקריאה נוספת"
+						scrollStorageKey={`further-reading-perek-${perekId}`}
+					/>
+				)}
 			</div>
 		</>
 	);

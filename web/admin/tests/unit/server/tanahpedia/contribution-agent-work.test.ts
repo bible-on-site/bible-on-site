@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalJson } from "~/lib/canonical-json";
+import * as toolArguments from "~/lib/tanahpedia/contribution-agent-tool-arguments";
 import {
 	CONTRIBUTION_AGENT_TOOL_ERRORS,
 	ContributionAgentToolInputError,
 } from "~/lib/tanahpedia/contribution-agent-tool-errors";
-import * as toolArguments from "~/lib/tanahpedia/contribution-agent-tool-arguments";
 import type { RegisteredContributionAgent } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import type { Contribution } from "~/lib/tanahpedia/contributions";
@@ -23,6 +25,20 @@ const mocks = vi.hoisted(() => ({
 	assigned: vi.fn(),
 	lockContext: vi.fn(),
 	touch: vi.fn(),
+	article: vi.fn(),
+	perek: vi.fn(),
+}));
+vi.mock(
+	"~/server/tanahpedia/contribution-perek-reads.server",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("~/server/tanahpedia/contribution-perek-reads.server")
+		>()),
+		readAgentPerek: mocks.perek,
+	}),
+);
+vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
+	readArticleLinkContext: mocks.article,
 }));
 vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
@@ -40,32 +56,17 @@ vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	readContributionAgentBundle: async () => structuredClone(mocks.agent?.bundle),
 	touchContributionAgent: mocks.touch,
 }));
-vi.mock("~/server/tanahpedia/contribution-agent-context.server", () => ({
-	readContributionAgentInitialContext: mocks.initial,
-	readContributionAgentTool: mocks.tool,
-	lockContributionAgentContext: mocks.lockContext,
-	mergeAgentCatalogues: (
-		...catalogues: {
-			entities: unknown[];
-			targets: unknown[];
-			references: Record<string, unknown[]>;
-		}[]
-	) => ({
-		...catalogues[0],
-		entities: catalogues.flatMap((catalogue) => catalogue.entities),
-		targets: catalogues.flatMap((catalogue) => catalogue.targets),
-		references: Object.fromEntries(
-			[
-				...new Set(
-					catalogues.flatMap((catalogue) => Object.keys(catalogue.references)),
-				),
-			].map((family) => [
-				family,
-				catalogues.flatMap((catalogue) => catalogue.references[family] ?? []),
-			]),
-		),
+vi.mock(
+	"~/server/tanahpedia/contribution-agent-context.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-agent-context.server")
+		>()),
+		readContributionAgentInitialContext: mocks.initial,
+		readContributionAgentTool: mocks.tool,
+		lockContributionAgentContext: mocks.lockContext,
 	}),
-}));
+);
 vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	addEvent: (
 		item: Contribution,
@@ -281,6 +282,191 @@ async function claim() {
 }
 
 describe("assignment-driven leased contribution work", () => {
+	it("offers attachment-free article proposals in the worker action schema only after a grounded read", async () => {
+		current().kind = "issue";
+		current().changes = [];
+		current().events = [];
+		current().evidence = [];
+		job().task = "issue_implementation";
+		const input = await claim();
+		const ungrounded = await readContributionWorkerContext({
+			...input,
+			name: "record",
+			arguments: { kind: "entity", id },
+		});
+		if ("error" in ungrounded) throw new Error("Expected a source receipt");
+		const completion = (schema: typeof ungrounded.schema) => {
+			const properties = schema.oneOf.find(
+				(action) => action.properties.action.const === "complete",
+			)?.properties;
+			return properties && "result" in properties
+				? properties.result
+				: undefined;
+		};
+		expect(completion(ungrounded.schema)).toMatchObject({
+			oneOf: [
+				{ properties: { outcome: { const: "unchanged" } } },
+				{ properties: { outcome: { const: "clarification" } } },
+			],
+		});
+
+		const contentHash = "a".repeat(64);
+		const anchor = {
+			entryId: id,
+			spanStart: 3,
+			spanEnd: 6,
+			quote: "משה",
+			prefix: "",
+			suffix: "",
+		};
+		mocks.tool.mockResolvedValue({
+			data: { articleId: "27", occurrences: [anchor] },
+			catalogue: {
+				...empty,
+				articleMentionGroundings: [
+					{ articleId: "27", contentHash, links: [anchor] },
+				],
+			},
+		});
+		const grounded = await readContributionWorkerContext({
+			...input,
+			name: "article_mention_candidates",
+			arguments: { id: "27", quote: "משה" },
+		});
+		if ("error" in grounded) throw new Error("Expected a source receipt");
+		expect(completion(grounded.schema)).toMatchObject({
+			oneOf: [
+				{
+					properties: {
+						outcome: { const: "implemented" },
+						pullRequests: {
+							items: {
+								properties: {
+									evidenceIndexes: { minItems: 0, maxItems: 0 },
+									changes: {
+										maxItems: 1,
+										items: {
+											oneOf: [
+												{ properties: { kind: { const: "article_mentions" } } },
+											],
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+				{ properties: { outcome: { const: "unchanged" } } },
+				{ properties: { outcome: { const: "clarification" } } },
+			],
+		});
+	});
+
+	it("adds receipt-backed article evidence while revising the same PR and retaining its other fields", async () => {
+		const input = await claim();
+		const quote = "בראשית א כו";
+		const chapter = {
+			seferName: "בראשית",
+			additionalLetter: null,
+			perekInContext: 1,
+			pasukCount: 31,
+		};
+		mocks.perek.mockResolvedValue({ id: 1, coordinates: chapter });
+		const change = {
+			kind: "article_links" as const,
+			targetId: "27",
+			before: null,
+			after: {
+				commands: [
+					{
+						relationshipKey: "coveringSources" as const,
+						action: "add" as const,
+						target: { pasukCoordinates: [{ perekId: 1, pasuk: 26 }] },
+					},
+				],
+			},
+			labels: {},
+		};
+		current().changes = [change];
+		const original = structuredClone(current());
+		mocks.article.mockResolvedValue({
+			plainText: quote,
+			state: { contentHash: "a".repeat(32), sourceHash: "b".repeat(64) },
+		});
+		mocks.tool.mockResolvedValue({
+			data: {
+				id: "27",
+				cursor: 0,
+				total: quote.length,
+				text: quote,
+				nextCursor: null,
+			},
+			catalogue: {
+				...empty,
+				articleGroundings: [
+					{
+						articleId: "27",
+						sourceHash: "b".repeat(64),
+						coordinates: [{ perekId: 1, pasuk: 26 }],
+						chapters: [
+							{
+								id: 1,
+								fingerprint: createHash("sha256")
+									.update(canonicalJson(chapter))
+									.digest("hex"),
+							},
+						],
+						citations: [
+							{
+								perekId: 1,
+								pasuk: 26,
+								pasukTo: 26,
+								label: quote,
+								quote,
+								spanStart: 0,
+								spanEnd: quote.length,
+							},
+						],
+					},
+				],
+			},
+		});
+		const read = await readContributionWorkerContext({
+			...input,
+			name: "article_text",
+			arguments: { id: "27" },
+		});
+		if ("error" in read) throw new Error("Expected a source receipt");
+		mocks.revise.mockImplementationOnce(async (_conn, item, draft) => {
+			item.evidence = draft.evidence;
+			item.revision++;
+			return true;
+		});
+		await completeContributionAgentWork({
+			...input,
+			receipts: [read.receipt],
+			content: output("revised", { draft: { evidenceIndexes: [0] } }),
+		});
+		expect(current()).toMatchObject({
+			id: original.id,
+			title: original.title,
+			description: original.description,
+			changes: original.changes,
+			revision: original.revision + 1,
+		});
+		expect(current().evidence).toHaveLength(2);
+		expect(current().evidence[0]).toEqual(original.evidence[0]);
+		expect(current().evidence[1]).toMatchObject({
+			citation: quote,
+			quote,
+			articleSource: { articleId: "27", spanStart: 0, spanEnd: quote.length },
+		});
+		expect(mocks.create).not.toHaveBeenCalled();
+		expect(job().result).toMatchObject({
+			changed: true,
+			pendingCommentIds: [],
+		});
+	});
 	it("keeps unexpected argument-validator faults fatal without returning model feedback", async () => {
 		const input = await claim();
 		const failure = new TypeError("Internal validation failure");
@@ -871,6 +1057,240 @@ describe("assignment-driven leased contribution work", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(mocks.revise).not.toHaveBeenCalled();
 	});
+	it.each([
+		[
+			"scripture_occurrences",
+			{ spellings: ["מצרים"], book: "שמות", limit: 100 },
+		],
+		["scripture_chapter", { perekId: 51, cursor: 2, limit: 25 }],
+		["place_profile_words", { id, cursor: 1, limit: 50 }],
+	])(
+		"dispatches declared %s reads and emits an exact replay receipt",
+		async (name, args) => {
+			const input = await claim();
+			const result = {
+				data: { items: [{ text: "מִצְרָיְמָה" }], total: 1, nextCursor: null },
+				catalogue: empty,
+			};
+			mocks.tool.mockResolvedValueOnce(result);
+			const read = await readContributionWorkerContext({
+				...input,
+				name,
+				arguments: args,
+			});
+			expect(mocks.tool).toHaveBeenCalledWith(
+				expect.anything(),
+				current(),
+				name,
+				args,
+			);
+			expect(read).toMatchObject({
+				data: result.data,
+				receipt: {
+					name,
+					arguments: args,
+					hash: createHash("sha256")
+						.update(canonicalJson(result))
+						.digest("hex"),
+				},
+			});
+		},
+	);
+	it.each(["שמואל", "מלכים", "דברי הימים"])(
+		"reads both volumes of %s and accepts an exact volume through the worker",
+		async (book) => {
+			const context = await vi.importActual<
+				typeof import("~/server/tanahpedia/contribution-agent-context.server")
+			>("~/server/tanahpedia/contribution-agent-context.server");
+			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			const input = await claim(),
+				name = "scripture_occurrences",
+				args = { spellings: ["מצרים"], book, limit: 100 };
+			const firstVolume = expect.objectContaining({
+				citation: expect.stringMatching(`^${book} א `),
+			});
+			const secondVolume = expect.objectContaining({
+				citation: expect.stringMatching(`^${book} ב `),
+			});
+			const both = await readContributionWorkerContext({
+				...input,
+				name,
+				arguments: args,
+			});
+			expect(both).toMatchObject({
+				data: { items: expect.arrayContaining([firstVolume, secondVolume]) },
+				receipt: { arguments: args },
+			});
+			if (!both.receipt) throw new Error("Expected a scripture read receipt");
+			const volume = await readContributionWorkerContext({
+				...input,
+				receipts: [both.receipt],
+				name,
+				arguments: { ...args, book: `${book} ב` },
+			});
+			expect(volume).toMatchObject({
+				data: { items: expect.arrayContaining([secondVolume]) },
+				receipt: { arguments: { book: `${book} ב` } },
+			});
+			expect(volume.data).not.toMatchObject({
+				items: expect.arrayContaining([firstVolume]),
+			});
+		},
+	);
+
+	it.each([
+		{ perekId: 842, expected: "עזרא", other: "נחמיה" },
+		{ perekId: 852, expected: "נחמיה", other: "עזרא" },
+	])(
+		"reads the exact $expected filter from the Perek and excludes $other",
+		async ({ perekId, expected, other }) => {
+			const context = await vi.importActual<
+				typeof import("~/server/tanahpedia/contribution-agent-context.server")
+			>("~/server/tanahpedia/contribution-agent-context.server");
+			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			const input = await claim();
+			const perek = await readContributionWorkerContext({
+				...input,
+				name: "scripture_chapter",
+				arguments: { perekId, limit: 1 },
+			});
+			expect(perek.data).toMatchObject({
+				book: expected,
+				citation: `${expected} א`,
+			});
+			if (!perek.receipt) throw new Error("Expected a Perek read receipt");
+			const book = (perek.data as { book: string }).book;
+			const occurrences = await readContributionWorkerContext({
+				...input,
+				receipts: [perek.receipt],
+				name: "scripture_occurrences",
+				arguments: { book, spellings: ["ירושלם", "ירושלים"], limit: 100 },
+			});
+			expect(occurrences).toMatchObject({
+				data: {
+					items: expect.arrayContaining([
+						expect.objectContaining({ citation: `${expected} א ב` }),
+					]),
+					nextCursor: null,
+				},
+				receipt: { arguments: { book: expected } },
+			});
+			expect(occurrences.data).not.toMatchObject({
+				items: expect.arrayContaining([
+					expect.objectContaining({
+						citation: expect.stringMatching(`^${other} `),
+					}),
+				]),
+			});
+		},
+	);
+
+	it("returns compatible current-call feedback for an unknown Sefer and preserves replay and corpus failures", async () => {
+		const context = await vi.importActual<
+			typeof import("~/server/tanahpedia/contribution-agent-context.server")
+		>("~/server/tanahpedia/contribution-agent-context.server");
+		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		const input = await claim(),
+			name = "scripture_occurrences",
+			args = { spellings: ["מצרים"], book: "שמואל ג" };
+		expect(
+			await readContributionWorkerContext({ ...input, name, arguments: args }),
+		).toEqual({
+			error: {
+				type: "invalid_tool_arguments",
+				code: "invalid_arguments",
+				message: CONTRIBUTION_AGENT_TOOL_ERRORS.invalid_arguments,
+			},
+		});
+		await expect(
+			readContributionWorkerContext({
+				...input,
+				name,
+				arguments: { ...args, book: "שמואל" },
+				receipts: [{ name, arguments: args, hash: "a".repeat(64) }],
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		const brokenCorpus = new SyntaxError("Cannot load canonical scripture");
+		mocks.tool.mockRejectedValueOnce(brokenCorpus);
+		await expect(
+			readContributionWorkerContext({
+				...input,
+				name,
+				arguments: { ...args, book: "שמואל" },
+			}),
+		).rejects.toBe(brokenCorpus);
+		expect(current().generation?.status).toBe("running");
+	});
+
+	it("can retry a word-list read with a linked PR ID on the same issue lease", async () => {
+		current().kind = "issue";
+		current().scope = { kind: "place_profile" };
+		current().changes = [];
+		job().task = "issue_implementation";
+		const word = {
+			perekId: 51,
+			pasukNumber: 1,
+			segmentStart: 5,
+			segmentEnd: 5,
+			text: "מִצְרָ֑יְמָה",
+		};
+		const linked: Contribution = {
+			...structuredClone(current()),
+			id: commentId,
+			kind: "pr",
+			issueId: id,
+			changes: [
+				{
+					kind: "place_profile",
+					targetId: id,
+					before: null,
+					after: { entry: null, identification: null, occurrences: [word] },
+					labels: {},
+				},
+			],
+		};
+		mocks.read.mockImplementation(async (_conn, requestedId) =>
+			structuredClone(requestedId === linked.id ? linked : current()),
+		);
+		const context = await vi.importActual<
+			typeof import("~/server/tanahpedia/contribution-agent-context.server")
+		>("~/server/tanahpedia/contribution-agent-context.server");
+		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		const input = await claim();
+		const before = structuredClone(current());
+		const name = "place_profile_words";
+		expect(
+			await readContributionWorkerContext({ ...input, name, arguments: {} }),
+		).toEqual({
+			error: {
+				type: "invalid_tool_arguments",
+				code: "invalid_arguments",
+				message: CONTRIBUTION_AGENT_TOOL_ERRORS.invalid_arguments,
+			},
+		});
+		const args = { id: linked.id };
+		expect(
+			await readContributionWorkerContext({ ...input, name, arguments: args }),
+		).toMatchObject({
+			data: {
+				proposalId: linked.id,
+				items: [word],
+				total: 1,
+				nextCursor: null,
+			},
+			receipt: { name, arguments: args, hash: expect.any(String) },
+		});
+		await expect(
+			readContributionWorkerContext({
+				...input,
+				name,
+				arguments: args,
+				receipts: [{ name, arguments: {}, hash: "a".repeat(64) }],
+			}),
+		).rejects.toBeInstanceOf(ContributionAgentToolInputError);
+		expect(current()).toEqual(before);
+	});
+
 	it("does not turn lease, stale context or prior-receipt rejection into recoverable input feedback", async () => {
 		const input = await claim(),
 			request = {
@@ -1022,10 +1442,10 @@ describe("assignment-driven leased contribution work", () => {
 			mocks.tool.mock.invocationCallOrder[lockedReads[0].index],
 		);
 	});
-	it("uses API five article read receipts to resolve the same PR with known nested identities", async () => {
+	it("uses current API article read receipts to resolve the same PR with known nested identities", async () => {
 		const input = await claim();
-		expect(input.apiVersion).toBe(5);
-		expect(agent().installedVersion).toBe("tanahpedia-agents-v11");
+		expect(input.apiVersion).toBe(CONTRIBUTION_API_VERSION);
+		expect(agent().installedVersion).toBe("tanahpedia-agents-v19");
 		mocks.tool.mockResolvedValue({
 			data: {
 				kind: "target:article_links",

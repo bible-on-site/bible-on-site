@@ -57,6 +57,25 @@ function reviewed(
 }
 
 describe("typed contribution domain API", () => {
+	it("reads family relations and existing aliases without locks during deletion planning", async () => {
+		mocks.one
+			.mockResolvedValueOnce(parent)
+			.mockResolvedValueOnce({ name: "Alias" });
+		mocks.query
+			.mockResolvedValueOnce([{ entryId: ID }])
+			.mockResolvedValueOnce([]);
+		await expect(
+			readChangeState(conn, "parent_child", ID, null, false),
+		).resolves.toEqual(parent);
+		await expect(
+			readChangeState(conn, "alias_mapping", ID, null, false),
+		).resolves.toEqual({
+			name: "Alias",
+			targets: [{ entryId: ID, label: "" }],
+		});
+		for (const [, sql] of [...mocks.one.mock.calls, ...mocks.query.mock.calls])
+			expect(sql).not.toContain("FOR UPDATE");
+	});
 	it("reads article bases through the guarded article adapter and rejects the generic SQL executor", async () => {
 		const state = {
 			contentHash: "a".repeat(32),
@@ -227,6 +246,132 @@ describe("typed contribution domain API", () => {
 			after: { birthOrder: 2 },
 			labels: { [ID]: "Resolved", [OTHER]: "Resolved" },
 		});
+	});
+	it("preserves an explicit replacement that happens to equal the old canonical value", async () => {
+		const base = {
+			placeId: ID,
+			modernName: "old name",
+			latitude: null,
+			longitude: null,
+			altGroupId: null,
+		};
+		const proposed = {
+			...base,
+			modernName: "draft name",
+			latitude: 33,
+			longitude: 35,
+		};
+		const submitted = {
+			...proposed,
+			modernName: base.modernName,
+			latitude: 34,
+		};
+		const live = { ...base, modernName: "concurrent name" };
+		mocks.one.mockResolvedValueOnce(live);
+		const [change] = await prepareChanges(
+			conn,
+			[{ kind: "place", targetId: ID, after: submitted }],
+			{ refresh: true, previous: [reviewed("place", proposed, base)] },
+		);
+		expect(change.before).toEqual(live);
+		expect(change.after).toEqual(submitted);
+		expect(mocks.execute).not.toHaveBeenCalled();
+	});
+	it.each([
+		{
+			title: "the kind changed",
+			targetKind: "entry",
+			targetId: ID,
+			inherits: false,
+		},
+		{
+			title: "the ID changed",
+			targetKind: "entity",
+			targetId: OTHER,
+			inherits: false,
+		},
+		{
+			title: "both stayed unchanged",
+			targetKind: "entity",
+			targetId: ID,
+			inherits: true,
+		},
+	])(
+		"treats a source attachment kind and ID as one reference when $title",
+		async ({ targetKind, targetId, inherits }) => {
+			const base = {
+				targetKind: "entity",
+				targetId: ID,
+				sourceType: "other" as const,
+				perekId: null,
+				pasukNumber: null,
+				perushId: null,
+				sourceText: "Old citation",
+			};
+			const proposed = {
+				...base,
+				targetKind,
+				targetId,
+				sourceText: "New citation",
+			};
+			const concurrentId = "00000000-0000-4000-8000-000000000003";
+			const live = { ...base, targetKind: "person", targetId: concurrentId };
+			mocks.one.mockResolvedValueOnce(null).mockResolvedValueOnce({
+				targetTable: "tanahpedia_person",
+				targetId: concurrentId,
+				sourceText: live.sourceText,
+			});
+			const [change] = await prepareChanges(
+				conn,
+				[{ kind: "source_reference", targetId: ID, after: proposed }],
+				{
+					refresh: true,
+					previous: [reviewed("source_reference", proposed, base)],
+				},
+			);
+			expect(change.before).toEqual(live);
+			expect(change.after).toEqual(
+				inherits ? { ...live, sourceText: proposed.sourceText } : proposed,
+			);
+			expect(mocks.execute).not.toHaveBeenCalled();
+		},
+	);
+	it("restores an alias label and removes an existing destination while keeping new canonical links", async () => {
+		const original = { entryId: ID, label: "Old label" };
+		const second = { entryId: OTHER, label: "Other entry" };
+		const added = {
+			entryId: "00000000-0000-4000-8000-000000000003",
+			label: "Additional entry",
+		};
+		const name = "Review fixture alias";
+		const base = { name, targets: [original, second] };
+		const proposed = {
+			name,
+			targets: [{ ...original, label: "Proposed label" }, second],
+		};
+		const canonical = [
+			{ ...original, label: "Concurrent label" },
+			second,
+			added,
+		];
+		mocks.one.mockResolvedValueOnce({ name }).mockResolvedValueOnce(null);
+		mocks.query
+			.mockResolvedValueOnce(canonical.map(({ entryId }) => ({ entryId })))
+			.mockResolvedValueOnce(canonical);
+		const [change] = await prepareChanges(
+			conn,
+			[
+				{
+					kind: "alias_mapping",
+					targetId: ID,
+					after: { name, targets: [original] },
+				},
+			],
+			{ refresh: true, previous: [reviewed("alias_mapping", proposed, base)] },
+		);
+		expect(change.before).toEqual({ name, targets: canonical });
+		expect(change.after).toEqual({ name, targets: [original, added] });
+		expect(mocks.execute).not.toHaveBeenCalled();
 	});
 	it("allocates a stable ID for a new row", async () => {
 		mocks.one.mockResolvedValueOnce(null).mockResolvedValue({ name: "Person" });

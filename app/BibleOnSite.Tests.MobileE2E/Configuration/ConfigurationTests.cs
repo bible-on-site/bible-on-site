@@ -53,7 +53,7 @@ public sealed class ConfigurationTests
             // Idle checks are disabled (0): a churning reader never reaches
             // XCTest's idle threshold, so every proxied WDA command stalled.
             Assert.Equal(0, options["appium:waitForIdleTimeout"]);
-            Assert.False(options.ContainsKey("appium:waitForQuiescence"));
+            Assert.Equal(false, options["appium:waitForQuiescence"]);
             Assert.False(options.ContainsKey("appium:animationCoolOffTimeout"));
             Assert.Equal(true, options["appium:skipLogCapture"]);
             Assert.Equal(false, options["appium:shouldTerminateApp"]);
@@ -70,7 +70,11 @@ public sealed class ConfigurationTests
             Assert.False(options.ContainsKey("appium:skipLogCapture"));
             Assert.False(options.ContainsKey("appium:shouldTerminateApp"));
             Assert.False(options.ContainsKey("appium:commandTimeouts"));
-            Assert.False(options.ContainsKey("appium:settings"));
+            // UiAutomator2 pays a ~500ms accessibility quiet window before
+            // every lookup by default; the suite's explicit polling replaces
+            // that implicit synchronization, so the idle wait is disabled.
+            var settings = Assert.IsType<Dictionary<string, object>>(options["appium:settings"]);
+            Assert.Equal(0, settings["waitForIdleTimeout"]);
         }
         Assert.False(options.ContainsKey($"appium:{otherPlatformKey}"));
     }

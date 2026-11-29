@@ -170,7 +170,7 @@ export async function prepareIosApp({
     // process environment, observer token or arbitrary subprocess output.
     const allowed = command === "plutil" && args[0] === "-convert" ||
       command === "xcrun" && args[0] === "simctl" &&
-      ["list", "boot", "bootstatus", "listapps", "terminate", "uninstall", "install", "get_app_container", "spawn"].includes(args[1]);
+      ["list", "boot", "bootstatus", "listapps", "terminate", "uninstall", "install", "spawn"].includes(args[1]);
     if (!allowed || args.some(argument => typeof argument !== "string")) throw new Error("Unrecognized iOS preparation command.");
     const commandStarted = now();
     const commandIdentity = { command, argv: [...args] };
@@ -256,8 +256,16 @@ export async function prepareIosApp({
     const installStarted = now();
     await run("xcrun", ["simctl", "install", udid, appPath]);
     const installMs = now() - installStarted;
-    if (!Object.hasOwn(await installedApps(), bundleId)) throw new Error("iOS install did not register the AUT.");
-    const installedPath = (await run("xcrun", ["simctl", "get_app_container", udid, bundleId, "app"])).trim();
+    const postInstallApps = await installedApps();
+    const installedRecord = postInstallApps[bundleId];
+    if (!installedRecord || typeof installedRecord !== "object" || Array.isArray(installedRecord)) {
+      throw new Error("iOS install did not register the AUT.");
+    }
+    // listapps already reports the installed bundle's exact Path. Reusing that
+    // record avoids the extra get_app_container round trip that timed out on
+    // the hosted runner while preserving the same container proof.
+    const installedPath = installedRecord.Path;
+    if (typeof installedPath !== "string") throw new Error("iOS install did not report the AUT container path.");
     const containerRoot = join(await realpath(devicesRoot), udid, "data/Containers/Bundle/Application");
     const installedRealPath = await realpath(installedPath);
     const parts = relative(containerRoot, installedRealPath).split(sep);

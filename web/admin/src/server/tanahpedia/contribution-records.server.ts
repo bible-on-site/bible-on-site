@@ -1,6 +1,7 @@
 import type { PoolConnection } from "mysql2/promise";
 import { cataloguePerekLabel } from "~/lib/article-linking/catalogue";
 import { CONTRIBUTION_AGENT_ROOT_REFERENCE_KINDS } from "~/lib/tanahpedia/contribution-agent-read-kinds";
+import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordKind,
@@ -13,6 +14,7 @@ import type {
 } from "~/lib/tanahpedia/contributions";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import { saveEntryTitleRevisioned } from "./revisions";
+import { isMissingMysqlSchemaOrColumn } from "./sql-helpers";
 
 export interface ContributionReference {
 	id: string | number;
@@ -89,11 +91,12 @@ export async function readContributionRecord(
 	kind: ContributionRecordKind,
 	id: string,
 	forSource = false,
+	current = true,
 ): Promise<ChangeState | null> {
 	const spec = CONTRIBUTION_RECORDS[kind];
 	const row = await txQueryOne<ChangeState>(
 		conn,
-		`SELECT ${columns(spec)} FROM ${spec.table} r WHERE r.id=?${spec.where && !forSource ? ` AND ${spec.where}` : ""} FOR UPDATE`,
+		`SELECT ${columns(spec)} FROM ${spec.table} r WHERE r.id=?${spec.where && !forSource ? ` AND ${spec.where}` : ""}${current ? " FOR UPDATE" : ""}`,
 		[id],
 	);
 	return row ? normalize(kind, row) : null;
@@ -144,6 +147,35 @@ export async function validateScriptureVerse(
 		pasukNumber > row.count
 	)
 		throw new Error("The cited scripture verse does not exist");
+}
+/** Read chapter bounds only for review operations that can recombine a cited verse. */
+export async function loadDismissalVerseCounts(
+	conn: PoolConnection,
+	changes: readonly ReviewedChange[],
+	selected: readonly ContributionDismissal[],
+): Promise<ReadonlyMap<number, number | null>> {
+	const ids = new Set<number>();
+	for (const selection of selected) {
+		if (selection.kind !== "property") continue;
+		const change = changes[selection.changeIndex];
+		if (
+			(change?.kind !== "source_reference" &&
+				change?.kind !== "entity_source") ||
+			change.before?.perekId === change.after?.perekId ||
+			change.before?.pasukNumber === change.after?.pasukNumber
+		)
+			continue;
+		for (const state of [change.before, change.after]) {
+			if (typeof state?.perekId === "number") ids.add(state.perekId);
+		}
+	}
+	if (!ids.size) return new Map();
+	const rows = await txQuery<{ id: number; count: number | null }>(
+		conn,
+		"SELECT id,pasuk_count AS count FROM tanah_perek WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id INT PATH '$')) ids)",
+		[JSON.stringify([...ids])],
+	);
+	return new Map(rows.map(({ id, count }) => [id, count]));
 }
 /** Refuse implicit cascades: dependent facts must be removed in explicit
  * reviewed operations first. Locking reads see the current committed state. */
@@ -278,10 +310,18 @@ export async function structuredContributionCatalogue(conn: PoolConnection) {
 		after: ChangeState;
 	}[] = [];
 	for (const [kind, spec] of Object.entries(CONTRIBUTION_RECORDS)) {
-		const rows = await txQuery<ChangeState & { id: string }>(
-			conn,
-			`SELECT r.id,${columns(spec)} FROM ${spec.table} r${spec.where ? ` WHERE ${spec.where}` : ""} ORDER BY r.id`,
-		);
+		let rows: (ChangeState & { id: string })[];
+		try {
+			rows = await txQuery<ChangeState & { id: string }>(
+				conn,
+				`SELECT r.id,${columns(spec)} FROM ${spec.table} r${spec.where ? ` WHERE ${spec.where}` : ""} ORDER BY r.id`,
+			);
+		} catch (error) {
+			// A not-yet-deployed structured table/column reads as an empty
+			// catalogue section until its approved migration lands.
+			if (isMissingMysqlSchemaOrColumn(error)) continue;
+			throw error;
+		}
 		for (const { id, ...state } of rows) {
 			const after = normalize(kind as ContributionRecordKind, state);
 			const subject = spec.updateOnly

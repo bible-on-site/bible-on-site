@@ -2,14 +2,16 @@ import { expect, test } from "../util/playwright/test-fixture";
 
 // Hebrew roots arrive percent-encoded in the URL; the navigation wait below
 // decodes the pathname before comparing it to each item's semantic href.
+// Item names are the full accessible names — label plus the visible subtitle
+// added in #3731. The קבוצת ווטסאפ row left the drawer in that issue; its
+// join action keeps living on the bulletin card.
 const MENU_ITEMS = [
-	["מסורה על הפרק", "/מסורה"],
-	["לוח לימוד יומי", "/לוח"],
-	["הרבנים", "/929/authors"],
-	["תנכפדיה", "/pedia"],
-	["עלון יומי", "/dailyBulletin"],
-	["קבוצת ווטסאפ", "/whatsappGroup"],
-	["תנאי שימוש", "/tos"],
+	["מסורה על הפרק חלוקת המסורה היהודית הקדומה", "/מסורה"],
+	["לוח לימוד יומי לוח עזר פרקים לפי תאריך", "/לוח"],
+	["הרבנים איתור מאמרים לפי המחברים", "/929/authors"],
+	['תנכפדיה אנציקלופדיה תנ"כית', "/pedia"],
+	["עלון יומי הפרק היומי והמאמרים ישירות אליכם", "/dailyBulletin"],
+	["תנאי שימוש והצהרות פרטיות ונגישות", "/tos"],
 	["יישומון", "/app"],
 	["צור קשר", "/contact"],
 	["תרומות", "/donation"],
@@ -36,6 +38,38 @@ test.describe("NavBar hamburger menu", () => {
 		await expect(firstLink).toBeInViewport();
 
 		await page.keyboard.press("Escape");
+		await expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await expect(trigger).toBeFocused();
+	});
+
+	test("exposes the labeled close button and keyboard-focusable store links", async ({
+		page,
+	}) => {
+		await page.goto("/929/authors");
+		const trigger = page.getByRole("button", { name: "תפריט ראשי" });
+		const menu = page.locator("#main-menu");
+		await trigger.click();
+		await expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+		await expect(menu.getByRole("button", { name: "סגור" })).toBeVisible();
+		await expect(menu.getByRole("link", { name: "App Store" })).toBeVisible();
+		await expect(menu.getByRole("link", { name: "Google Play" })).toBeVisible();
+		await expect(
+			menu.getByRole("link", { name: "Microsoft Store" }),
+		).toBeVisible();
+
+		await menu.getByRole("button", { name: "סגור" }).focus();
+		await expect(menu.getByRole("button", { name: "סגור" })).toBeFocused();
+		for (let step = 0; step < 12; step += 1) {
+			const activeText = await page.evaluate(
+				() => document.activeElement?.textContent,
+			);
+			if (activeText === "App Store") break;
+			await page.keyboard.press("Tab");
+		}
+		await expect(menu.getByRole("link", { name: "App Store" })).toBeFocused();
+
+		await menu.getByRole("button", { name: "סגור" }).click();
 		await expect(trigger).toHaveAttribute("aria-expanded", "false");
 		await expect(trigger).toBeFocused();
 	});

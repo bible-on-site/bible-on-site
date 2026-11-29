@@ -2,16 +2,43 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Link,
+	useBlocker,
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+	ArrowLeft,
+	ArrowRight,
+	BookOpen,
+	CalendarDays,
+	FileText,
+	LoaderCircle,
+	NotebookText,
+	Pencil,
+	Plus,
+	Save,
+	Star,
+	Trash2,
+	UserRound,
+} from "lucide-react";
+import {
+	type MouseEvent as ReactMouseEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ArticleRelationshipsPanel } from "~/components/ArticleRelationshipsPanel";
 import { AutoSaveIndicator } from "~/components/AutoSaveIndicator";
+import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { CoveringSourcesEditor } from "~/components/CoveringSourcesEditor";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import { HebrewDatesEditor } from "~/components/HebrewDatesEditor";
-import { WysiwygEditor } from "~/components/WysiwygEditor";
+import {
+	WysiwygEditor,
+	type WysiwygEditorHandle,
+} from "~/components/WysiwygEditor";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 import {
 	coverageFieldsForSave,
 	perekSourceLabel,
@@ -24,7 +51,7 @@ import {
 	getArticle,
 	updateArticle,
 } from "~/server/articles";
-import { type Author, getAuthors } from "~/server/authors";
+import { type AuthorOption, getAuthorOptions } from "~/server/authors";
 import { listMoadim } from "~/server/moadim";
 import { getPerakim } from "~/server/perakim";
 
@@ -39,6 +66,7 @@ export const Route = createFileRoute("/articles/$id")({
 		};
 	},
 	component: ArticleEditPage,
+	remountDeps: ({ params }) => params.id,
 });
 
 function ArticleEditPage() {
@@ -75,6 +103,44 @@ function ArticleEditPage() {
 
 	const [hasChanges, setHasChanges] = useState(false);
 	const [lastSaved, setLastSaved] = useState<Date | null>(null);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	const [deleteOpener, setDeleteOpener] = useState<HTMLElement | null>(null);
+	const editorRef = useRef<WysiwygEditorHandle>(null);
+	/* The editor debounces onChange, so formData.content can lag the editor by
+	   up to autoSaveDelay; contentRef always holds the newest content. */
+	const contentRef = useRef("");
+	const editFingerprintRef = useRef<string | undefined>(undefined);
+	const loadedArticleIdRef = useRef<number | null>(null);
+	const latestRef = useRef(formData);
+	const leavingRef = useRef(false);
+	const discardDraftRef = useRef(false);
+	const mountedRef = useRef(true);
+	/* Saves serialize through this promise so a second write never overtakes
+	   an in-flight one (an older save landing last would overwrite newer
+	   edits, and a second create would duplicate a new article). */
+	const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
+	/* Once an article exists, later saves update it — even ones queued while
+	   the create was still in flight. */
+	const savedIdRef = useRef<number | null>(null);
+	/* Every user edit bumps editVersionRef; a save records the version it
+	   carried. Unsaved edits exist while the two differ — a query refetch
+	   must not reset form state over them, and a save that lands behind
+	   newer edits must not mark the form clean. */
+	const editVersionRef = useRef(0);
+	const savedVersionRef = useRef(0);
+
+	useEffect(() => {
+		latestRef.current = formData;
+	});
+	/* StrictMode replays mount/unmount in dev; the setup must restore
+	   mountedRef or the deferred unmount save and the isNew navigation are
+	   permanently disabled after the replayed cleanup. */
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 
 	const { data: article, isLoading: articleLoading } = useQuery({
 		queryKey: ["article", articleId],
@@ -86,8 +152,8 @@ function ArticleEditPage() {
 	});
 
 	const { data: authors } = useQuery({
-		queryKey: ["authors"],
-		queryFn: () => getAuthors(),
+		queryKey: ["authors", "options"],
+		queryFn: () => getAuthorOptions(),
 	});
 
 	const { data: perakim } = useQuery({
@@ -120,9 +186,18 @@ function ArticleEditPage() {
 		(author) => author.id === formData.author_id,
 	);
 
-	// Initialize form with article data
+	// A clean form can pick up metadata updates. A different saved body stays
+	// guarded until the editor is reopened, including source-mode drafts.
 	useEffect(() => {
-		if (article) {
+		if (!article) return;
+		if (loadedArticleIdRef.current === article.id) {
+			if (contentRef.current !== (article.content ?? "")) return;
+			editorRef.current?.flush();
+		}
+		if (editVersionRef.current === savedVersionRef.current) {
+			loadedArticleIdRef.current = article.id;
+			contentRef.current = article.content ?? "";
+			editFingerprintRef.current = article.editFingerprint;
 			setFormData({
 				perek_id: article.perek_id,
 				author_id: article.author_id,
@@ -148,27 +223,29 @@ function ArticleEditPage() {
 					data.coverageVerified === true,
 				),
 			};
-			if (isNew || articleId === null) {
+			const targetId = articleId ?? savedIdRef.current;
+			if (targetId === null) {
 				return createArticle({ data: payload });
 			}
-			return updateArticle({ data: { id: articleId, ...payload } });
+			return updateArticle({
+				data: {
+					id: targetId,
+					...payload,
+					expectedEditFingerprint: editFingerprintRef.current,
+				},
+			});
 		},
 		onSuccess: async (savedArticle: Article) => {
-			queryClient.invalidateQueries({ queryKey: ["article", savedArticle.id] });
+			savedIdRef.current = savedArticle.id;
+			editFingerprintRef.current = savedArticle.editFingerprint;
+			const savedQueryKey = ["article", savedArticle.id];
+			await queryClient.cancelQueries({ queryKey: savedQueryKey });
+			queryClient.setQueryData(savedQueryKey, savedArticle);
+			void queryClient.invalidateQueries({ queryKey: savedQueryKey });
 			queryClient.invalidateQueries({
 				queryKey: ["articles", "perek", savedArticle.perek_id],
 			});
 			setLastSaved(new Date());
-			setHasChanges(false);
-
-			if (isNew) {
-				navigate({
-					to: "/articles/$id",
-					params: { id: String(savedArticle.id) },
-					search: {},
-					replace: true,
-				});
-			}
 		},
 	});
 
@@ -178,15 +255,18 @@ function ArticleEditPage() {
 			return deleteArticle({ data: articleId });
 		},
 		onSuccess: async () => {
+			discardDraftRef.current = true;
 			navigate({
 				to: "/articles/perek/$perekId",
 				params: { perekId: String(article?.perek_id ?? 1) },
+				ignoreBlocker: true,
 			});
 		},
 	});
 
 	const handleFieldChange = useCallback(
 		<K extends keyof ArticleFormData>(field: K, value: ArticleFormData[K]) => {
+			editVersionRef.current += 1;
 			setFormData((prev) => ({ ...prev, [field]: value }));
 			setHasChanges(true);
 		},
@@ -194,27 +274,122 @@ function ArticleEditPage() {
 	);
 
 	const handleContentChange = useCallback((content: string) => {
+		editVersionRef.current += 1;
+		contentRef.current = content;
 		setFormData((prev) => ({ ...prev, content }));
 		setHasChanges(true);
 	}, []);
 
+	/* FIFO queue on the tail promise: saves run strictly one at a time, so
+	   several queued writes can't overtake or interleave. */
+	const saveLatest = (data: ArticleFormData) => {
+		const version = editVersionRef.current;
+		const tail = inFlightSaveRef.current ?? Promise.resolve();
+		inFlightSaveRef.current = tail.then(() =>
+			saveMutation.mutateAsync(data).then(
+				(savedArticle) => {
+					const followSavedArticle =
+						isNew && mountedRef.current && !leavingRef.current;
+					if (followSavedArticle) editorRef.current?.flush();
+					savedVersionRef.current = version;
+					// Only the newest edit's save clears the dirty flag — edits
+					// typed while it was in flight still need their own save.
+					if (editVersionRef.current === version) {
+						setHasChanges(false);
+						if (followSavedArticle) {
+							void navigate({
+								to: "/articles/$id",
+								params: { id: String(savedArticle.id) },
+								search: {},
+								replace: true,
+								ignoreBlocker: true,
+							});
+						}
+					}
+					return true;
+				},
+				() => false,
+			),
+		);
+		return inFlightSaveRef.current;
+	};
+	const saveLatestRef = useRef(saveLatest);
+	saveLatestRef.current = saveLatest;
+
+	const contentConflict =
+		saveMutation.error?.message === ARTICLE_CONTENT_CONFLICT;
+	const recoveryArticleId = articleId ?? savedIdRef.current;
+
+	function pendingDraft(): ArticleFormData | null {
+		editorRef.current?.flush();
+		if (editVersionRef.current === savedVersionRef.current) return null;
+		return { ...latestRef.current, content: contentRef.current };
+	}
+
+	useBlocker({
+		shouldBlockFn: async () => {
+			const draft = pendingDraft();
+			if (!draft) return false;
+			if (saveMutation.isError || !draft.name.trim()) {
+				discardDraftRef.current = window.confirm(
+					"יש שינויים שלא נשמרו. לצאת מהעריכה?",
+				);
+				return !discardDraftRef.current;
+			}
+			leavingRef.current = true;
+			try {
+				const saved = await saveLatestRef.current(draft);
+				return !saved || pendingDraft() !== null;
+			} finally {
+				leavingRef.current = false;
+			}
+		},
+		enableBeforeUnload: () => pendingDraft() !== null,
+	});
+
 	// Auto-save effect
 	useEffect(() => {
-		if (!hasChanges || saveMutation.isPending) return;
+		if (!hasChanges || saveMutation.isPending || contentConflict) return;
 
 		const timer = setTimeout(() => {
-			if (formData.name.trim()) {
-				saveMutation.mutate(formData);
+			editorRef.current?.flush();
+			const data = { ...formData, content: contentRef.current };
+			if (data.name.trim()) {
+				saveLatestRef.current(data);
 			}
 		}, 2000);
 
 		return () => clearTimeout(timer);
-	}, [formData, hasChanges, saveMutation.isPending, saveMutation]);
+	}, [
+		formData,
+		hasChanges,
+		saveMutation.isPending,
+		saveMutation,
+		contentConflict,
+	]);
 
-	const handleDelete = () => {
-		if (window.confirm("האם אתה בטוח שברצונך למחוק את המאמר?")) {
-			deleteMutation.mutate();
-		}
+	/* Leaving the page inside the editor's debounce window used to drop the
+	   last edit. React detaches the editor's imperative handle before this
+	   cleanup and runs it before the editor's own unmount flush, so the
+	   final-save decision is deferred until teardown delivers any pending
+	   content to contentRef. mountedRef skips the deferred save on
+	   StrictMode's dev remount. */
+	useEffect(() => {
+		return () => {
+			setTimeout(() => {
+				if (mountedRef.current || discardDraftRef.current) return;
+				const fd = latestRef.current;
+				const dirty = editVersionRef.current !== savedVersionRef.current;
+				if ((dirty || contentRef.current !== fd.content) && fd.name.trim()) {
+					saveLatestRef.current({ ...fd, content: contentRef.current });
+				}
+			}, 0);
+		};
+	}, []);
+
+	const handleDelete = (event: ReactMouseEvent<HTMLElement>) => {
+		setDeleteOpener(event.currentTarget);
+		setConfirmDelete(true);
 	};
 
 	if (articleLoading) {
@@ -235,11 +410,16 @@ function ArticleEditPage() {
 						params={{ perekId: String(formData.perek_id) }}
 						className="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-700 text-sm font-medium transition-colors"
 					>
-						<span>→</span>
+						<ArrowRight size={16} aria-hidden="true" />
 						<span>חזרה לפרק {formData.perek_id}</span>
 					</Link>
-					<h1 className="text-3xl font-bold text-gray-900 mt-2">
-						{isNew ? "➕ מאמר חדש" : "✏️ עריכת מאמר"}
+					<h1 className="text-3xl font-bold text-gray-900 mt-2 flex items-center gap-2">
+						{isNew ? (
+							<Plus className="size-7" aria-hidden="true" />
+						) : (
+							<Pencil className="size-7" aria-hidden="true" />
+						)}
+						{isNew ? "מאמר חדש" : "עריכת מאמר"}
 					</h1>
 				</div>
 				<div className="flex items-center gap-4">
@@ -254,7 +434,7 @@ function ArticleEditPage() {
 							onClick={handleDelete}
 							className="inline-flex items-center gap-1.5 text-red-600 hover:text-red-700 px-4 py-2 border border-red-200 rounded-lg hover:bg-red-50 transition-all font-medium text-sm"
 						>
-							<span>🗑️</span>
+							<Trash2 size={16} aria-hidden="true" />
 							<span>מחק מאמר</span>
 						</button>
 					)}
@@ -287,7 +467,11 @@ function ArticleEditPage() {
 								htmlFor="author"
 								className="block text-sm font-semibold text-gray-700 mb-2"
 							>
-								👤 מחבר
+								<UserRound
+									className="inline-block size-4 align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								מחבר
 							</label>
 							<select
 								id="author"
@@ -300,7 +484,7 @@ function ArticleEditPage() {
 								}
 								className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all bg-white"
 							>
-								{authors?.map((author: Author) => (
+								{authors?.map((author: AuthorOption) => (
 									<option key={author.id} value={author.id}>
 										{author.name}
 									</option>
@@ -313,7 +497,11 @@ function ArticleEditPage() {
 								htmlFor="perek"
 								className="block text-sm font-semibold text-gray-700 mb-2"
 							>
-								📖 פרק (1-929)
+								<BookOpen
+									className="inline-block size-4 align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								פרק (1-929)
 							</label>
 							<input
 								id="perek"
@@ -341,7 +529,11 @@ function ArticleEditPage() {
 								htmlFor="priority"
 								className="block text-sm font-semibold text-gray-700 mb-2"
 							>
-								⭐ עדיפות (1-10)
+								<Star
+									className="inline-block size-4 align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								עדיפות (1-10)
 							</label>
 							<input
 								id="priority"
@@ -375,7 +567,11 @@ function ArticleEditPage() {
 							htmlFor="abstract"
 							className="block text-sm font-semibold text-gray-700 mb-2"
 						>
-							📝 תקציר
+							<NotebookText
+								className="inline-block size-4 align-[-0.125em]"
+								aria-hidden="true"
+							/>{" "}
+							תקציר
 						</label>
 						<textarea
 							id="abstract"
@@ -390,7 +586,11 @@ function ArticleEditPage() {
 					{formData.moedIds !== undefined && moadim && moadim.length > 0 && (
 						<div className="border-t border-gray-100 pt-6">
 							<div className="block text-sm font-semibold text-gray-700 mb-2">
-								🗓️ מועדים על הפרק
+								<CalendarDays
+									className="inline-block size-4 align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								מועדים על הפרק
 							</div>
 							<div className="flex flex-wrap gap-3">
 								{moadim.map((moed) => (
@@ -455,9 +655,14 @@ function ArticleEditPage() {
 					<div>
 						{/* biome-ignore lint/a11y/noLabelWithoutControl: WysiwygEditor is a custom component */}
 						<label className="block text-sm font-semibold text-gray-700 mb-2">
-							📄 תוכן המאמר
+							<FileText
+								className="inline-block size-4 align-[-0.125em]"
+								aria-hidden="true"
+							/>{" "}
+							תוכן המאמר
 						</label>
 						<WysiwygEditor
+							ref={editorRef}
 							content={formData.content}
 							onChange={handleContentChange}
 							placeholder="הכנס את תוכן המאמר..."
@@ -469,6 +674,18 @@ function ArticleEditPage() {
 				{saveMutation.isError && (
 					<div className="px-8 py-3 bg-red-50 border-t border-red-100 text-sm text-red-700">
 						שמירה נכשלה: {saveMutation.error.message}
+						{contentConflict && recoveryArticleId !== null && (
+							<Link
+								to="/articles/$id"
+								params={{ id: String(recoveryArticleId) }}
+								search={{}}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="block mt-1 underline"
+							>
+								פתח את הגרסה העדכנית בכרטיסייה חדשה
+							</Link>
+						)}
 					</div>
 				)}
 
@@ -483,11 +700,33 @@ function ArticleEditPage() {
 					</Link>
 					<button
 						type="button"
-						onClick={() => saveMutation.mutate(formData)}
+						onClick={() => {
+							editorRef.current?.flush();
+							saveLatest({
+								...formData,
+								content: contentRef.current,
+							});
+						}}
 						disabled={saveMutation.isPending || !formData.name.trim()}
 						className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-medium shadow-sm hover:shadow-md"
 					>
-						{saveMutation.isPending ? "⏳ שומר..." : "💾 שמור עכשיו"}
+						{saveMutation.isPending ? (
+							<>
+								<LoaderCircle
+									className="inline-block size-4 animate-spin align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								שומר...
+							</>
+						) : (
+							<>
+								<Save
+									className="inline-block size-4 align-[-0.125em]"
+									aria-hidden="true"
+								/>{" "}
+								שמור עכשיו
+							</>
+						)}
 					</button>
 				</div>
 			</form>
@@ -501,7 +740,11 @@ function ArticleEditPage() {
 						search={{ articleId }}
 						className="text-sm text-blue-600 hover:text-blue-700 hover:underline"
 					>
-						PRs לקישורי מאמר זה ←
+						PRs לקישורי מאמר זה{" "}
+						<ArrowLeft
+							className="inline-block size-3.5 align-[-0.125em]"
+							aria-hidden="true"
+						/>
 					</Link>
 				</div>
 			)}
@@ -515,6 +758,19 @@ function ArticleEditPage() {
 					coverageVerified={formData.coverageVerified === true}
 				/>
 			)}
+
+			<ConfirmDialog
+				open={confirmDelete}
+				opener={deleteOpener}
+				title="מחיקת מאמר"
+				message="האם אתה בטוח שברצונך למחוק את המאמר?"
+				confirmLabel="מחק"
+				onConfirm={() => {
+					setConfirmDelete(false);
+					deleteMutation.mutate();
+				}}
+				onCancel={() => setConfirmDelete(false)}
+			/>
 		</div>
 	);
 }

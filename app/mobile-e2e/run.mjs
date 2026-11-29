@@ -68,6 +68,7 @@ await new Promise((resolvePort, reject) => {
   probe.on("error", reject);
   probe.listen(Number(appiumPort), "127.0.0.1", () => probe.close(resolvePort));
 });
+let appPreinstalled = false;
 if (platform === "android") {
   // `adb install` picks an IncFS incremental install whenever the binary and
   // device support it; Xamarin mmaps assemblies.blob out of the staged APK and
@@ -79,6 +80,7 @@ if (platform === "android") {
   const installation = await installAppUnderTest({ adb: androidAdb, udid: process.env.MOBILE_UDID,
     appPath, packageId: "com.tanah.daily929", keepData: process.env.MOBILE_KEEP_APP === "1", execute });
   console.log(installation.output);
+  appPreinstalled = true;
 }
 let serverLogOpen = true;
 const serverLog = openSync(resolve(artifacts, "appium.log"), "w");
@@ -238,8 +240,7 @@ try {
       MOBILE_E2E_FAILURE_DIAGNOSTICS: failureMonitor ? failureDirectory : "",
       MOBILE_E2E_FAILURE_DIAGNOSTICS_PORT: failureMonitor ? String(failureMonitor.port) : "",
       ...(wdaPath ? { MOBILE_WDA_PATH: wdaPath } : {}),
-      ...(platform === "android" ? { MOBILE_APP_PREINSTALLED: "1" } : {}),
-      ...(platform === "ios" ? { MOBILE_APP_PREINSTALLED: "" } : {}),
+      MOBILE_APP_PREINSTALLED: appPreinstalled ? "1" : "",
       APPIUM_SERVER: `http://127.0.0.1:${appiumPort}` },
   });
   for (const [name, stream, output] of [["stdout", test.stdout, process.stdout], ["stderr", test.stderr, process.stderr]]) {

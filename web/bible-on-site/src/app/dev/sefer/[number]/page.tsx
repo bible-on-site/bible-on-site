@@ -11,7 +11,11 @@
 import { Suspense } from "react";
 import { getPerekByPerekId } from "@/data/perek-dto";
 import { getSeferByName, getPerekIdsForSefer } from "@/data/sefer-dto";
-import { getArticleSummariesByPerekId } from "@/lib/articles";
+import {
+	getArticleSummariesByPerekId,
+	getFurtherReadingSummariesByPerekId,
+} from "@/lib/articles";
+import { authorPortraitCacheKey } from "@/lib/authors/portrait-snapshot";
 import { getPerushimByPerekId } from "@/lib/perushim";
 import {
 	cachedPerKey,
@@ -25,7 +29,7 @@ import SeferDirect from "./SeferDirect";
 export const dynamic = "force-dynamic";
 
 const getCachedArticleSummaries = cachedPerKey(
-	"article-summaries",
+	authorPortraitCacheKey("article-summaries"),
 	(perekId: number) => String(perekId),
 	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
 	(perekId: number) => getArticleSummariesByPerekId(perekId),
@@ -38,6 +42,13 @@ const getCachedPerushim = cachedPerKey(
 	(perekId: number) => getPerushimByPerekId(perekId),
 );
 
+const getCachedFurtherReading = cachedPerKey(
+	authorPortraitCacheKey("further-reading-summaries"),
+	(perekId: number) => String(perekId),
+	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
+	(perekId: number) => getFurtherReadingSummariesByPerekId(perekId),
+);
+
 export default async function DevSeferPage({
 	params,
 }: {
@@ -48,8 +59,9 @@ export default async function DevSeferPage({
 	const perekObj = getPerekByPerekId(perekId);
 	const sefer = getSeferByName(perekObj.sefer);
 	const perekIds = getPerekIdsForSefer(sefer);
-	const [articles, perushim] = await Promise.all([
+	const [articles, furtherArticles, perushim] = await Promise.all([
 		getCachedArticleSummaries(perekId),
+		getCachedFurtherReading(perekId),
 		getCachedPerushim(perekId),
 	]);
 
@@ -58,6 +70,7 @@ export default async function DevSeferPage({
 			<SeferDirect
 				perekObj={perekObj}
 				articles={articles}
+				furtherArticles={furtherArticles}
 				perushim={perushim}
 				perekIds={perekIds}
 			/>

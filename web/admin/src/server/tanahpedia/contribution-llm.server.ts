@@ -6,6 +6,7 @@ import type { PoolConnection } from "mysql2/promise";
 import { canonicalJson } from "~/lib/canonical-json";
 import type { ArticleLiteralGrounding } from "~/lib/tanahpedia/contribution-article-grounding";
 import { contributionIdentifierKey } from "~/lib/tanahpedia/contribution-identifiers";
+import type { ScriptureOccurrencePage } from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionField,
@@ -22,6 +23,7 @@ import type {
 } from "~/lib/tanahpedia/contributions";
 import {
 	assertIssueScopeChanges,
+	contributionIssueLinks,
 	record,
 	textField,
 	uuidField,
@@ -34,6 +36,19 @@ import {
 	agentArticleLinkVariant,
 	assertAgentArticleLinkReferences,
 } from "./contribution-agent-article-links.server";
+import {
+	type AgentArticleMentionGrounding,
+	agentArticleMentionVariants,
+	appendAgentArticleMentionEvidence,
+	assertAgentArticleMentionReferences,
+} from "./contribution-agent-article-mentions.server";
+import {
+	agentPlaceProfileVariants,
+	assertAgentPlaceEvidence,
+	assertAgentPlaceReferences,
+	materializeAgentPlaceChanges,
+} from "./contribution-agent-place-profiles.server";
+import { appendAgentArticleEvidence } from "./contribution-article-evidence.server";
 import { assertCurrentAgentArticleGrounding } from "./contribution-article-grounding.server";
 import { contributionCatalogue } from "./contribution-changes.server";
 import {
@@ -46,6 +61,8 @@ import {
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import { ContributionSubjectConflict } from "./contribution-subjects-store.server";
+import { orderContributionWorkBatch } from "./contribution-work-order.server";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_PARENT_ROLES,
@@ -53,10 +70,12 @@ import {
 	FAMILY_UNION_TYPES,
 } from "./family-api-spec";
 
-const PROMPT_VERSION = "tanahpedia-issues-v4";
+const PROMPT_VERSION = "tanahpedia-issues-v5";
 
 export interface ModelCatalogue {
 	articleGroundings?: ArticleLiteralGrounding[];
+	articleMentionGroundings?: AgentArticleMentionGrounding[];
+	scriptureOccurrencePages?: ScriptureOccurrencePage[];
 	references?: Record<
 		string,
 		{ id: string | number; name: string; ownerId?: string }[]
@@ -81,8 +100,16 @@ export function assertGeneratedReferences(
 	const places = new Set(catalogue.places.map((place) => place.id));
 	const entities = new Set(catalogue.entities.map((entity) => entity.id));
 	for (const change of changes) {
+		if (change.kind === "place_profile") {
+			assertAgentPlaceReferences(change, catalogue, preservedChanges);
+			continue;
+		}
 		if (change.kind === "article_links") {
 			assertAgentArticleLinkReferences(change, catalogue, preservedChanges);
+			continue;
+		}
+		if (change.kind === "article_mentions") {
+			assertAgentArticleMentionReferences(change, catalogue, preservedChanges);
 			continue;
 		}
 		if (
@@ -207,6 +234,11 @@ export function contributionOutputSchema(
 	const variants: Record<string, unknown>[] = [];
 	const articleLinks = agentArticleLinkVariant(catalogue, preservedChanges);
 	if (articleLinks) variants.push(articleLinks);
+	const articleMentions = agentArticleMentionVariants(
+		catalogue,
+		preservedChanges,
+	);
+	variants.push(...articleMentions);
 	const variant = (
 		kind: string,
 		fields: Record<string, unknown>,
@@ -454,36 +486,51 @@ export function contributionOutputSchema(
 		}
 	}
 	const scope = validateIssueScope(issueScope);
-	const scopedVariants = scope
-		? variants.flatMap((variant) => {
-				const properties = variant.properties as Record<
-					string,
-					{ const?: string; enum?: string[] }
-				>;
-				if (properties.kind.const !== scope.kind) return [];
-				if (scope.kind === "entry") {
-					const { targetId: _targetId, ...creation } = properties;
-					return [{ ...variant, properties: creation }];
-				}
-				const desiredTarget = scope.targetId;
-				if (desiredTarget === undefined) return [variant];
-				const target = properties.targetId?.enum?.find(
-					(id) =>
-						contributionIdentifierKey(id) ===
-						contributionIdentifierKey(desiredTarget),
+	const placeVariants = agentPlaceProfileVariants(
+		catalogue,
+		scope,
+		preservedChanges,
+	);
+	const scopedVariants =
+		placeVariants ??
+		(scope
+			? variants.flatMap((variant) => {
+					const properties = variant.properties as Record<
+						string,
+						{ const?: string; enum?: string[] }
+					>;
+					if (properties.kind.const !== scope.kind) return [];
+					if (scope.kind === "entry") {
+						const { targetId: _targetId, ...creation } = properties;
+						return [{ ...variant, properties: creation }];
+					}
+					const desiredTarget = scope.targetId;
+					if (desiredTarget === undefined) return [variant];
+					const target = properties.targetId?.enum?.find(
+						(id) =>
+							contributionIdentifierKey(id) ===
+							contributionIdentifierKey(desiredTarget),
+					);
+					if (!target) return [];
+					return [
+						{
+							...variant,
+							required: [
+								...new Set([...(variant.required as string[]), "targetId"]),
+							],
+							properties: { ...properties, targetId: { enum: [target] } },
+						},
+					];
+				})
+			: variants);
+	const availableVariants =
+		evidenceCount > 0
+			? scopedVariants
+			: scopedVariants.filter(
+					(candidate) =>
+						(candidate.properties as { kind?: { const?: string } } | undefined)
+							?.kind?.const === "article_mentions",
 				);
-				if (!target) return [];
-				return [
-					{
-						...variant,
-						required: [
-							...new Set([...(variant.required as string[]), "targetId"]),
-						],
-						properties: { ...properties, targetId: { enum: [target] } },
-					},
-				];
-			})
-		: variants;
 	return {
 		type: "object",
 		additionalProperties: false,
@@ -499,22 +546,34 @@ export function contributionOutputSchema(
 					properties: {
 						title: { type: "string", minLength: 1, maxLength: 255 },
 						description: { type: "string", minLength: 1, maxLength: 20000 },
-						evidenceIndexes: {
-							type: "array",
-							minItems: 1,
-							uniqueItems: true,
-							items: {
-								type: "integer",
-								minimum: 0,
-								maximum: evidenceCount - 1,
-							},
-						},
+						// Protocol 1 hashes its serialized schema. Keep the original
+						// property order for jobs using attached evidence.
+						evidenceIndexes:
+							evidenceCount > 0
+								? {
+										type: "array",
+										minItems: 1,
+										uniqueItems: true,
+										items: {
+											type: "integer",
+											minimum: 0,
+											maximum: evidenceCount - 1,
+										},
+									}
+								: {
+										type: "array",
+										minItems: 0,
+										maxItems: 0,
+										uniqueItems: true,
+									},
 						changes: {
 							type: "array",
 							minItems: 1,
-							maxItems: 40,
+							maxItems: placeVariants || evidenceCount === 0 ? 1 : 40,
 							items: {
-								oneOf: scopedVariants.length ? scopedVariants : [{ not: {} }],
+								oneOf: availableVariants.length
+									? availableVariants
+									: [{ not: {} }],
 							},
 						},
 					},
@@ -547,7 +606,7 @@ export function contributionSystemPrompt(): string {
 		"Catalogue targets[].current contains existing values, not proposed changes. In changes[].after put the new values requested by the issue. Preserve unrequested fields, and never copy an unchanged current value in place of an explicitly requested replacement.",
 		'Example: if an existing entry has current:{"title":"שם ישן"} and the issue requests the title "שם חדש", emit kind:"entry_title", its supplied targetId, and after:{"title":"שם חדש"}. The description alone does not apply the requested replacement; after must contain it.',
 		"Use evidenceIndexes to cite zero-based indexes from the issue evidence. Never fabricate evidence or add prose to entry content.",
-		"Group independent change types into separate PRs. If the supplied evidence is insufficient, return an empty pullRequests array.",
+		"Group compatible changes to the same article, entry, entity, or new address in one PR, even when their change types differ. Use separate PRs for unrelated objects, even if their change type is the same. Linked entries, citations, and other reference destinations do not count as objects being changed. If the supplied evidence is insufficient, return an empty pullRequests array.",
 		"For new rows omit targetId. Updating/deleting a relationship requires its exact known targetId. Never invent an existing row ID.",
 		"Supported changes (after fields only; never include before or labels):",
 		`parent_child: {parentId,childId,relationshipType:${FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES.join("|")},parentRole:${FAMILY_PARENT_ROLES.join("|")},sourceCitation?,altGroupId?,birthOrder?}`,
@@ -663,6 +722,10 @@ export async function prepareContributionGeneration(
 			throw new Error("Generation requires an open issue");
 		if (!["local_llm", "aws_llm"].includes(issue.assignee.kind))
 			throw new Error("Assign the issue to Local LLM or AWS LLM first");
+		if (issue.scope?.kind === "article_mentions")
+			throw new Error(
+				"יש להקצות את הפנייה לסוכן מקומי או לסוכן AWS מותקן כדי להציע קישורים מתוך המאמר.",
+			);
 		if (issue.evidence.length === 0)
 			throw new Error("Add evidence to the issue before generating PRs");
 		const scopeContext = issue.scope
@@ -892,6 +955,19 @@ export async function generateContributionPrs(
 	return createGeneratedContributionPrs(context, result);
 }
 
+function enableGeneratedIssueClosure(proposal: Contribution, issueId: string) {
+	if (proposal.issueId === issueId) {
+		proposal.closeIssue = true;
+		return true;
+	}
+	const link = proposal.issueLinks?.find(
+		(origin) => origin.issueId === issueId,
+	);
+	if (!link) return false;
+	link.closeOnMerge = true;
+	return true;
+}
+
 export async function createGeneratedContributionPrs(
 	context: {
 		issue: Contribution;
@@ -900,6 +976,7 @@ export async function createGeneratedContributionPrs(
 	},
 	result: { content: string; model: string },
 	hooks: {
+		relatedIds?: readonly string[];
 		beforeCreate?: (
 			conn: PoolConnection,
 			issue: Contribution,
@@ -932,9 +1009,14 @@ export async function createGeneratedContributionPrs(
 		);
 	const drafts = output.pullRequests.map((rawDraft) => {
 		const draft = record(rawDraft);
+		const hasArticleAnchorEvidence =
+			context.issue.evidence.length === 0 &&
+			Array.isArray(draft.changes) &&
+			draft.changes.length === 1 &&
+			draft.changes[0]?.kind === "article_mentions";
 		if (
 			!Array.isArray(draft.evidenceIndexes) ||
-			draft.evidenceIndexes.length === 0 ||
+			(draft.evidenceIndexes.length === 0 && !hasArticleAnchorEvidence) ||
 			draft.evidenceIndexes.some(
 				(index) =>
 					!Number.isInteger(index) ||
@@ -943,7 +1025,13 @@ export async function createGeneratedContributionPrs(
 			)
 		)
 			throw new Error("The model cited evidence that is not in the issue");
-		const changes = validateChanges(draft.changes);
+		const changes = validateChanges(
+			materializeAgentPlaceChanges(
+				draft.changes,
+				context.issue,
+				modelCatalogue,
+			),
+		);
 		assertIssueScopeChanges(changes, context.issue.scope);
 		assertGeneratedReferences(changes, modelCatalogue);
 		const allowedCitations = new Set(
@@ -966,6 +1054,10 @@ export async function createGeneratedContributionPrs(
 			}
 		}
 		const evidenceIndexes = draft.evidenceIndexes as number[];
+		const evidence = context.issue.evidence.filter((_source, index) =>
+			evidenceIndexes.includes(index),
+		);
+		assertAgentPlaceEvidence(changes, evidence);
 		return {
 			kind: "pr",
 			issueId: id,
@@ -973,30 +1065,77 @@ export async function createGeneratedContributionPrs(
 			description: textField(draft.description, "description", 20000),
 			changes,
 			// Keep selected sources in the issue's order and include each once.
-			evidence: context.issue.evidence.filter((_source, index) =>
-				evidenceIndexes.includes(index),
-			),
+			evidence,
 			assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
-			closeIssue:
-				output.pullRequests && (output.pullRequests as unknown[]).length === 1,
+			// Merging closes the issue only if its final batch has one proposal.
+			closeIssue: false,
 		};
 	});
-	return withContributions(async (conn) => {
-		const issue = await readContribution(conn, id, true);
-		assertVersion(issue, context.issue.version);
-		for (const draft of drafts)
-			assertIssueScopeChanges(draft.changes, issue.scope);
-		await hooks.beforeCreate?.(conn, issue);
-		await assertCurrentAgentArticleGrounding(
-			conn,
-			drafts.flatMap((draft) => draft.changes),
-			modelCatalogue,
+	const placeProfiles = drafts
+		.flatMap((draft) => draft.changes)
+		.flatMap((change) =>
+			change.kind === "place_profile"
+				? [
+						change.targetId ??
+							contributionIdentifierKey(change.after.entry?.uniqueName ?? ""),
+					]
+				: [],
 		);
-		const prs: Contribution[] = [];
-		for (const draft of drafts)
-			prs.push(
-				await createContribution(
-					draft,
+	if (new Set(placeProfiles).size !== placeProfiles.length)
+		throw new Error("Generate at most one PR for each place");
+	const articles = drafts.flatMap((draft) =>
+		draft.changes
+			.filter((change) => change.kind === "article_mentions")
+			.map((change) => change.targetId),
+	);
+	if (new Set(articles).size !== articles.length)
+		throw new Error("Generate at most one inline-links PR for each article");
+	const persistDrafts = async () => {
+		const { orderedIndexes, proposalIds } = await withContributions((conn) =>
+			orderContributionWorkBatch(conn, drafts, hooks.relatedIds),
+		);
+		return withContributions(async (conn) => {
+			const issue = await readContribution(conn, id, true);
+			assertVersion(issue, context.issue.version);
+			for (const draft of drafts)
+				assertIssueScopeChanges(draft.changes, issue.scope);
+			// Lock every dependency before the first consistent read. A snapshot
+			// from before a waited-for PR edit could otherwise validate stale context.
+			const existingIssueLinks = new Set<string>();
+			for (const proposalId of proposalIds) {
+				const proposal = await readContribution(conn, proposalId, true);
+				if (
+					contributionIssueLinks(proposal).some((link) => link.issueId === id)
+				) {
+					existingIssueLinks.add(proposalId);
+				}
+			}
+			const prelockedPrIds = new Set(proposalIds);
+			await hooks.beforeCreate?.(conn, issue);
+			await assertCurrentAgentArticleGrounding(
+				conn,
+				orderedIndexes.flatMap((index) => drafts[index].changes),
+				modelCatalogue,
+			);
+			const persisted = new Map<
+				string,
+				{ pr: Contribution; firstIndex: number }
+			>();
+			for (const index of orderedIndexes) {
+				const draft = drafts[index];
+				const articleEvidence = await appendAgentArticleEvidence(
+					conn,
+					draft.changes,
+					modelCatalogue,
+					draft.evidence,
+				);
+				const evidence = await appendAgentArticleMentionEvidence(
+					conn,
+					draft.changes,
+					articleEvidence,
+				);
+				const pr = await createContribution(
+					{ ...draft, evidence },
 					hooks.actor ?? {
 						id: `${provider}:${result.model}`,
 						name: result.model,
@@ -1009,21 +1148,50 @@ export async function createGeneratedContributionPrs(
 						promptVersion: hooks.promptVersion ?? PROMPT_VERSION,
 					},
 					conn,
-				),
+					prelockedPrIds,
+				);
+				// The transaction already owns any proposal that it just wrote.
+				const prId = pr.id.toLowerCase();
+				prelockedPrIds.add(prId);
+				const prior = persisted.get(prId);
+				persisted.set(prId, {
+					pr,
+					firstIndex: Math.min(index, prior?.firstIndex ?? index),
+				});
+			}
+			const proposals = [...persisted.values()]
+				.sort((a, b) => a.firstIndex - b.firstIndex)
+				.map(({ pr }) => pr);
+			if (
+				proposals.length === 1 &&
+				issue.scope?.kind !== "place_profile" &&
+				!existingIssueLinks.has(proposals[0].id.toLowerCase()) &&
+				enableGeneratedIssueClosure(proposals[0], id)
+			)
+				proposals[0] = await saveContribution(conn, proposals[0]);
+
+			addEvent(
+				issue,
+				hooks.actor ?? {
+					id: `${provider}:${result.model}`,
+					name: result.model,
+					kind: provider === "local_llm" ? "local_llm" : "aws_llm",
+					isDoradsoft: false,
+				},
+				"generated",
+				proposals.map((pr) => `PR #${pr.number}`).join(", "),
 			);
-		addEvent(
-			issue,
-			hooks.actor ?? {
-				id: `${provider}:${result.model}`,
-				name: result.model,
-				kind: provider === "local_llm" ? "local_llm" : "aws_llm",
-				isDoradsoft: false,
-			},
-			"generated",
-			prs.map((pr) => `PR #${pr.number}`).join(", "),
-		);
-		await hooks.afterCreate?.(conn, issue, prs);
-		await saveContribution(conn, issue);
-		return prs;
-	});
+			await hooks.afterCreate?.(conn, issue, proposals);
+			await saveContribution(conn, issue);
+			return proposals;
+		});
+	};
+	try {
+		return await persistDrafts();
+	} catch (error) {
+		if (!(error instanceof ContributionSubjectConflict)) throw error;
+		// A concurrent writer opened a PR after discovery. Replan once from
+		// the committed queue so the draft can join it if compatible.
+		return persistDrafts();
+	}
 }

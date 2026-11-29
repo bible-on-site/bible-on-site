@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalJson } from "~/lib/canonical-json";
+import {
+	CONTRIBUTION_API_VERSION,
+	validateApiSequence,
+} from "~/lib/tanahpedia/contribution-api";
 
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
+	header: vi.fn(),
+	verifyService: vi.fn(),
+	activate: vi.fn(),
 	list: vi.fn(),
+	ensure: vi.fn(),
+	findSubjects: vi.fn(),
+	openSubject: vi.fn(),
+	append: vi.fn(),
 	read: vi.fn(),
+	contexts: vi.fn(),
 	catalogue: vi.fn(),
 	create: vi.fn(),
 	edit: vi.fn(),
@@ -18,6 +31,19 @@ const mocks = vi.hoisted(() => ({
 	reconcileAgents: vi.fn(),
 	notifyAgents: vi.fn(),
 	preview: vi.fn(),
+	search: vi.fn(),
+	query: vi.fn(),
+	queryOne: vi.fn(),
+}));
+vi.mock("@tanstack/react-start/server", () => ({
+	getRequestHeader: mocks.header,
+}));
+vi.mock("~/server/auth", () => ({
+	verifyServiceAccessToken: mocks.verifyService,
+}));
+vi.mock("~/server/db", () => ({
+	txQuery: mocks.query,
+	txQueryOne: mocks.queryOne,
 }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	listContributionAgents: mocks.agents,
@@ -29,6 +55,7 @@ vi.mock("~/server/tanahpedia/contribution-agent-runtime.server", () => ({
 	notifyContributionAgentWork: mocks.notifyAgents,
 }));
 vi.mock("@tanstack/react-start", () => ({
+	createServerOnlyFn: (fn: unknown) => fn,
 	createServerFn: () => ({
 		handler: (fn: unknown) => fn,
 		validator: (validator: (input: unknown) => unknown) => ({
@@ -44,18 +71,32 @@ vi.mock("~/server/tanahpedia/contribution-identity.server", () => ({
 }));
 vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	readArticleLinkPreview: mocks.preview,
+	searchArticleLinkTargets: mocks.search,
 }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
+	activateContributionQueue: mocks.activate,
+	ensureContributionSchema: mocks.ensure,
 	listContributions: mocks.list,
 	withContributions: (fn: (conn: object) => unknown) => fn({}),
+}));
+vi.mock("~/server/tanahpedia/contribution-subjects-store.server", () => ({
+	searchContributionSubjects: mocks.findSubjects,
+	openSubjectContributions: mocks.openSubject,
 }));
 vi.mock("~/server/tanahpedia/contribution-migrations.server", () => ({
 	readCurrentContribution: mocks.read,
 }));
+vi.mock(
+	"~/server/tanahpedia/contribution-scripture-occurrences.server",
+	() => ({
+		readScriptureOccurrenceContexts: mocks.contexts,
+	}),
+);
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	contributionCatalogue: mocks.catalogue,
 }));
 vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
+	appendOpenContributionWork: mocks.append,
 	createContribution: mocks.create,
 	editContribution: mocks.edit,
 	updateContribution: mocks.update,
@@ -68,22 +109,165 @@ vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
 }));
 
 import {
+	activateContributionSubjectIndex,
+	appendContributionForSubject,
 	createContributionItem,
 	editContributionItem,
+	findContributionSubjects,
 	generateIssuePrs,
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
+	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
 	getContributionLlmStatus,
 	getContributionSession,
 	getContributions,
+	getOpenContributionForSubject,
 	installContributionAgent,
 	mergeContributionItem,
 	recoverContributionItem,
+	searchContributionArticles,
 	updateContributionAgent,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
+
+describe("one-time contribution queue activation", () => {
+	const confirmed = { data: { confirm: "old-admin-drained" } };
+	beforeEach(() => {
+		mocks.header.mockReset();
+		mocks.verifyService.mockReset();
+		mocks.activate.mockReset();
+	});
+
+	it("activates only after valid general service authorization and returns its receipt", async () => {
+		mocks.header.mockReturnValue("Bearer general-service");
+		mocks.verifyService.mockResolvedValue(true);
+		mocks.activate.mockResolvedValue({ active: true });
+		await expect(activateContributionSubjectIndex(confirmed)).resolves.toEqual({
+			active: true,
+		});
+		expect(mocks.header).toHaveBeenCalledExactlyOnceWith("authorization");
+		expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+			"general-service",
+		);
+		expect(mocks.activate).toHaveBeenCalledExactlyOnceWith();
+	});
+	it.each([
+		{},
+		{ confirm: "wrong-confirmation" },
+		{ confirm: "old-admin-drained", reset: true },
+	])(
+		"requires explicit and exact confirmation that the old admin drained",
+		(data) => {
+			expect(() => activateContributionSubjectIndex({ data })).toThrow(
+				/previous admin tasks/,
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each(["Bearer worker-only", "Bearer invalid-token"])(
+		"rejects a token without verified general admin service authorization",
+		async (authorization) => {
+			mocks.header.mockReturnValue(authorization);
+			mocks.verifyService.mockResolvedValue(false);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).toHaveBeenCalledExactlyOnceWith(
+				authorization.slice(7),
+			);
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+	it.each([undefined, "Basic abc", "Bearer first, Bearer second"])(
+		"rejects cookie-only sessions and missing or ambiguous bearer headers",
+		async (authorization) => {
+			mocks.header.mockImplementation((name) =>
+				name === "cookie" ? "admin_session=browser-session" : authorization,
+			);
+			await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+				"Admin service authorization required",
+			);
+			expect(mocks.verifyService).not.toHaveBeenCalled();
+			expect(mocks.activate).not.toHaveBeenCalled();
+		},
+	);
+});
+
+describe("changed-object RPCs", () => {
+	const article = { kind: "article", id: "42" } as const;
+	const actor = { id: "reviewer", kind: "human" };
+	beforeEach(() => {
+		mocks.identity.mockReset().mockResolvedValue(actor);
+		mocks.ensure.mockReset().mockResolvedValue(undefined);
+		mocks.findSubjects.mockReset();
+		mocks.openSubject.mockReset();
+		mocks.append.mockReset();
+	});
+	it("authenticates named and exact object lookups before reading the index", async () => {
+		mocks.findSubjects.mockResolvedValue([{ ...article, label: "מאמר" }]);
+		expect(
+			await findContributionSubjects({
+				data: { q: " שם ", kind: "article", selected: article },
+			}),
+		).toMatchObject([{ ...article, label: "מאמר" }]);
+		expect(mocks.ensure).toHaveBeenCalled();
+		expect(mocks.findSubjects).toHaveBeenCalledWith({
+			q: "שם",
+			kind: "article",
+			selected: article,
+		});
+		expect(() => findContributionSubjects({ data: { q: 1 } })).toThrow("query");
+		expect(() =>
+			findContributionSubjects({ data: { q: "x".repeat(256) } }),
+		).toThrow("query");
+		expect(await findContributionSubjects({ data: { q: "שם" } })).toEqual([
+			{ ...article, label: "מאמר" },
+		]);
+		expect(mocks.findSubjects).toHaveBeenLastCalledWith({
+			q: "שם",
+			kind: undefined,
+			selected: undefined,
+		});
+		expect(() =>
+			findContributionSubjects({ data: { q: "", kind: "person" } }),
+		).toThrow("kind");
+	});
+	it("returns the open PR summary or signals that the object is free", async () => {
+		const summary = { id: "pr", number: 124, title: "links", version: 9 };
+		mocks.openSubject
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([summary, summary]);
+		expect(await getOpenContributionForSubject({ data: article })).toBeNull();
+		expect(await getOpenContributionForSubject({ data: article })).toEqual({
+			...summary,
+			additionalOpen: true,
+		});
+		expect(mocks.openSubject).toHaveBeenCalledWith({}, article);
+		expect(() =>
+			getOpenContributionForSubject({ data: { kind: "article", id: "0042" } }),
+		).toThrow("subject");
+	});
+	it("passes the authenticated actor into append and keeps conflict results", async () => {
+		const request = { subject: article, changes: [] };
+		mocks.identity.mockRejectedValueOnce(new Error("authentication required"));
+		await expect(
+			appendContributionForSubject({ data: request }),
+		).rejects.toThrow("authentication");
+		expect(mocks.append).not.toHaveBeenCalled();
+		mocks.append.mockResolvedValue({
+			status: "conflict",
+			number: 124,
+			reason: "overlapping",
+		});
+		expect(await appendContributionForSubject({ data: request })).toMatchObject(
+			{ status: "conflict", number: 124 },
+		);
+		expect(mocks.append).toHaveBeenCalledWith(request, actor);
+	});
+});
 
 describe("contribution RPC boundary", () => {
 	it("requires verified identity and a canonical numeric ID before article preview", async () => {
@@ -103,9 +287,115 @@ describe("contribution RPC boundary", () => {
 		).rejects.toThrow("Sign in");
 		expect(mocks.preview).not.toHaveBeenCalled();
 	});
+	it("serves exact occurrences beyond the first page and resets a stale continuation", async () => {
+		const html = Array.from({ length: 101 }, (_, index) =>
+			["<p>", index, " משה</p>"].join(""),
+		).join("");
+		const fixture = { title: "מאמר", perekId: 9, authorId: 4, content: html };
+		mocks.queryOne.mockResolvedValue(fixture);
+		const articleId = "123";
+		const quote = "משה";
+		const first = await getContributionArticleMentionOccurrences({
+			data: { articleId, quote },
+		});
+		expect(first).toMatchObject({
+			articleId,
+			page: 0,
+			pageSize: 100,
+			total: 101,
+		});
+		expect(first.occurrences).toHaveLength(100);
+		const second = await getContributionArticleMentionOccurrences({
+			data: { articleId, quote, page: 1, contentHash: first.contentHash },
+		});
+		expect(second).toMatchObject({
+			page: 1,
+			total: 101,
+			occurrences: [{ prefix: "100 ", quote }],
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: {
+					articleId,
+					quote,
+					page: Number.MAX_SAFE_INTEGER,
+					contentHash: first.contentHash,
+				},
+			}),
+		).toEqual(second);
+		mocks.queryOne.mockResolvedValue({
+			...fixture,
+			content: "<p>במהדורה זו משה מופיע פעם אחת.</p>",
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: { articleId, quote, page: 1, contentHash: first.contentHash },
+			}),
+		).toMatchObject({
+			page: 0,
+			total: 1,
+			occurrences: [{ quote, prefix: "במהדורה זו " }],
+		});
+		expect(
+			await getContributionArticleMentionOccurrences({
+				data: { articleId, quote: "" },
+			}),
+		).toMatchObject({ page: 0, total: 0, occurrences: [] });
+		expect(() =>
+			getContributionArticleMentionOccurrences({
+				data: { articleId, quote, page: -1 },
+			}),
+		).toThrow("Invalid article occurrence page");
+		expect(() =>
+			getContributionArticleMentionOccurrences({
+				data: { articleId, quote, contentHash: "invalid" },
+			}),
+		).toThrow("Invalid article occurrence search revision");
+	});
+
+	it.each([false, "ש".repeat(256)])("rejects invalid occurrence quotes before touching article data", (quote) => {
+		mocks.queryOne.mockClear();
+		expect(() =>
+			getContributionArticleMentionOccurrences({ data: { articleId: "123", quote } }),
+		).toThrow("Enter up to 255 characters");
+		expect(mocks.queryOne).not.toHaveBeenCalled();
+	});
+
+	it("bounds and authenticates article title search without querying empty input", async () => {
+		mocks.search.mockResolvedValue([{ id: "17", title: "מאמר" }]);
+		expect(
+			await searchContributionArticles({ data: { q: "  לדוגמה  " } }),
+		).toEqual([{ id: "17", title: "מאמר" }]);
+		expect(mocks.search).toHaveBeenCalledWith({}, "לדוגמה");
+		expect(
+			await searchContributionArticles({ data: { q: `${"x".repeat(130)}` } }),
+		).toEqual([{ id: "17", title: "מאמר" }]);
+		expect(mocks.search).toHaveBeenLastCalledWith({}, "x".repeat(120));
+		expect(await searchContributionArticles({ data: { q: "   " } })).toEqual(
+			[],
+		);
+		expect(await searchContributionArticles({ data: {} })).toEqual([]);
+		expect(await searchContributionArticles({ data: [] })).toEqual([]);
+		expect(await searchContributionArticles({ data: "  מחרוזת  " })).toEqual([
+			{ id: "17", title: "מאמר" },
+		]);
+		expect(mocks.search).toHaveBeenLastCalledWith({}, "מחרוזת");
+		expect(mocks.search).toHaveBeenCalledTimes(3);
+		mocks.identity.mockRejectedValue(new Error("Sign in"));
+		await expect(
+			searchContributionArticles({ data: { q: "מאמר" } }),
+		).rejects.toThrow("Sign in");
+		expect(mocks.search).toHaveBeenCalledTimes(3);
+	});
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.identity.mockResolvedValue({ id: "verified" });
+		mocks.read.mockResolvedValue({
+			kind: "issue",
+			evidence: [],
+			changes: [],
+			events: [],
+		});
 		mocks.updateAgent.mockResolvedValue({ id: "agent", version: 2 });
 		mocks.reconcileAgents.mockResolvedValue({ queued: 1 });
 	});
@@ -171,6 +461,301 @@ describe("contribution RPC boundary", () => {
 		);
 		expect(mocks.catalogue).toHaveBeenCalled();
 		expect(mocks.status).toHaveBeenCalled();
+		expect(mocks.contexts).not.toHaveBeenCalled();
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+	it("resolves current public Perakim for live and historical article sources without editing the snapshots", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [{ articleSource: { articleId: "42" } }],
+			revisionHistory: [
+				{ changes: [], evidence: [{ articleSource: { articleId: "53" } }, {}] },
+			],
+			events: [
+				{},
+				{
+					snapshot: {
+						changes: [],
+						evidence: [
+							{ articleSource: { articleId: "42" } },
+							{ articleSource: { articleId: "67" } },
+						],
+					},
+				},
+			],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ id: 42, perekId: 17 },
+			{ id: 53, perekId: 31 },
+		]);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			articlePerekIds: { "42": 17, "53": 31 },
+		});
+		expect(mocks.query).toHaveBeenCalledOnce();
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("SELECT id,perek_id AS perekId"),
+			['["42","53","67"]'],
+		);
+		expect(stored).not.toHaveProperty("articlePerekIds");
+	});
+	it("checks published commentary anchors once for the displayed draft and skips historical references", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const source = {
+			kind: "source_reference",
+			before: { perekId: 51, perushId: 12, pasukNumber: 2 },
+			after: { perekId: 52, perushId: 12, pasukNumber: 2 },
+		};
+		const perekSource = (
+			perekId: number,
+			pasukNumber: number | null = null,
+		) => ({
+			...source,
+			before: null,
+			after: { perekId, perushId: 12, pasukNumber },
+		});
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [],
+			apiVersion: CONTRIBUTION_API_VERSION,
+			reviewDraft: {
+				changes: [
+					source,
+					perekSource(51),
+					perekSource(51, 177),
+					{ kind: "entry", before: null, after: { perekId: 99, perushId: 12 } },
+				],
+				replacements: [],
+			},
+			revisionHistory: [{ changes: [perekSource(29)], evidence: [] }],
+			events: [
+				{
+					snapshot: {
+						changes: [perekSource(27)],
+						evidence: [],
+					},
+				},
+			],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ key: "51:12:2", name: 'רש"י' },
+			{ key: "51:12:0", name: 'רש"י' },
+		]);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			commentarySourceNames: { "51:12:2": 'רש"י', "51:12:0": 'רש"י' },
+		});
+		expect(mocks.query).toHaveBeenCalledOnce();
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("requested.pasuk IS NULL OR n.pasuk"),
+			[
+				JSON.stringify([
+					{ key: "51:12:2", perekId: 51, perushId: 12, pasuk: 2 },
+					{ key: "52:12:2", perekId: 52, perushId: 12, pasuk: 2 },
+					{ key: "51:12:0", perekId: 51, perushId: 12, pasuk: null },
+				]),
+			],
+		);
+		expect(stored).not.toHaveProperty("commentarySourceNames");
+
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const error = new Error("Notes unavailable");
+			mocks.query.mockRejectedValue(error);
+			await expect(getContribution({ data })).resolves.toBe(stored);
+			expect(log).toHaveBeenCalledWith(
+				"Could not check published commentary sources",
+				error,
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+	it("exposes visual repair when a failed current-version place has valid proposal inputs", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const version = CONTRIBUTION_API_VERSION;
+		const change = {
+			kind: "place_profile",
+			targetId: data,
+			before: { invalid: true },
+			after: {
+				entry: { title: "מצרים", uniqueName: "מצרים", displayName: "מצרים" },
+				occurrences: [
+					{
+						perekId: 51,
+						pasukNumber: 11,
+						segmentStart: 12,
+						segmentEnd: 12,
+						text: "מִצְרַיִם",
+					},
+				],
+				identification: null,
+			},
+			labels: {},
+		};
+		const receipt = {
+			from: version,
+			to: version,
+			status: "failed",
+			error: "A new place entry must have a null base",
+			sequence: canonicalJson([change]),
+		};
+		const stored = {
+			kind: "pr",
+			state: "open",
+			apiVersion: version,
+			apiMigration: receipt,
+			evidence: [],
+			events: [],
+			changes: [change],
+		};
+		expect(() => validateApiSequence(stored.changes)).toThrow(receipt.error);
+		mocks.read.mockResolvedValue(stored);
+		await expect(getContribution({ data })).resolves.toEqual({
+			...stored,
+			canEditMigrationSequence: true,
+		});
+		expect(stored).not.toHaveProperty("canEditMigrationSequence");
+		expect(mocks.contexts).not.toHaveBeenCalled();
+
+		for (const unrecoverable of [
+			{ ...stored, changes: [{ ...change, kind: "unknown_operation" }] },
+			{ ...stored, state: "closed" },
+			{ ...stored, changes: [null] },
+			{ ...stored, changes: [{ ...change, targetId: "" }] },
+			{ ...stored, changes: [{ ...change, targetId: ` ${data}` }] },
+			{ ...stored, reviewDraft: { replacements: [], changes: [change] } },
+			{
+				...stored,
+				apiVersion: version - 1,
+				apiMigration: { ...receipt, from: version - 1 },
+			},
+			{ ...stored, apiMigration: { ...receipt, status: "succeeded" } },
+		]) {
+			mocks.read.mockResolvedValue(unrecoverable);
+			await expect(getContribution({ data })).resolves.toEqual(unrecoverable);
+		}
+	});
+
+	it("adds canonical Pasuk context to current place PR details without changing the stored diff", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const occurrence = {
+			perekId: 51,
+			pasukNumber: 11,
+			segmentStart: 12,
+			segmentEnd: 12,
+			text: "פִּתֹ֖ם",
+		};
+		const entry = { title: "פתם", uniqueName: "פתם", displayName: "פתם" };
+		const change = {
+			kind: "place_profile",
+			targetId: data,
+			before: null,
+			after: { entry, occurrences: [occurrence], identification: null },
+			labels: { "51:11:12:12": "שמות א יא" },
+		};
+		const stored = {
+			kind: "pr",
+			evidence: [],
+			events: [],
+			apiVersion: CONTRIBUTION_API_VERSION,
+			changes: validateApiSequence([change]),
+		};
+		const occurrenceContexts = {
+			"51:11:12:12": { before: "אֶת־", after: " וְאֶת־רַעַמְסֵֽס׃" },
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.contexts.mockResolvedValue(occurrenceContexts);
+		await expect(getContribution({ data })).resolves.toStrictEqual({
+			...stored,
+			changes: [{ ...change, occurrenceContexts }],
+		});
+		expect(mocks.contexts).toHaveBeenCalledWith([occurrence]);
+		expect(stored.changes[0]).not.toHaveProperty("occurrenceContexts");
+
+		const legacy = { ...stored, apiVersion: CONTRIBUTION_API_VERSION - 1 };
+		mocks.read.mockResolvedValue(legacy);
+		await expect(getContribution({ data })).resolves.toBe(legacy);
+
+		const empty = { ...stored, changes: [] };
+		mocks.read.mockResolvedValue(empty);
+		await expect(getContribution({ data })).resolves.toBe(empty);
+		const ordinary = {
+			...stored,
+			changes: validateApiSequence([
+				{ ...change, kind: "entry", after: { ...entry, entityType: "PLACE" } },
+			]),
+		};
+		mocks.read.mockResolvedValue(ordinary);
+		await expect(getContribution({ data })).resolves.toBe(ordinary);
+
+		const coordinatesOnly = {
+			...stored,
+			changes: validateApiSequence([
+				{
+					...change,
+					after: {
+						entry,
+						occurrences: [],
+						identification: {
+							modernName: "טאניס",
+							latitude: 30.975,
+							longitude: 31.88337,
+							basis: "consensus",
+							citation: "אטלס",
+							coordinateCitation: "אטלס",
+						},
+					},
+				},
+			]),
+		};
+		mocks.read.mockResolvedValue(coordinatesOnly);
+		await expect(getContribution({ data })).resolves.toBe(coordinatesOnly);
+		expect(mocks.contexts).toHaveBeenCalledOnce();
+
+		const draft = {
+			...stored,
+			changes: [],
+			reviewDraft: {
+				changes: stored.changes,
+				replacements: [
+					{
+						kind: "place_profile",
+						targetId: change.targetId,
+						property: "entry.title",
+					},
+				],
+			},
+		};
+		mocks.read.mockResolvedValue(draft);
+		await expect(getContribution({ data })).resolves.toMatchObject({
+			changes: [],
+			reviewDraft: { changes: [{ occurrenceContexts }] },
+		});
+		expect(draft.reviewDraft.changes[0]).not.toHaveProperty(
+			"occurrenceContexts",
+		);
+
+		const error = new Error("Corpus unavailable");
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			mocks.read.mockResolvedValue(stored);
+			mocks.contexts.mockRejectedValue(error);
+			await expect(getContribution({ data })).resolves.toBe(stored);
+			expect(log).toHaveBeenCalledWith(
+				"Could not read canonical verse context",
+				error,
+			);
+		} finally {
+			log.mockRestore();
+		}
 	});
 	it.each([
 		[createContributionItem, "create"],

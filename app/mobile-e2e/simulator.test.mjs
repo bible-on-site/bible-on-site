@@ -79,6 +79,13 @@ function fixture(t, extra = {}) {
     ],
   };
   let nativeDevices = [{ udid: UDID, runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0", state: 2 }];
+  let simState = "Booted";
+  const simQueue = [];
+  const simulator = {
+    stat: async () => { calls.push(["sim-stat"]); return { state: simQueue.length ? simQueue.shift() : simState }; },
+    boot: async () => { calls.push(["sim-boot"]); },
+    waitForBoot: async () => { calls.push(["sim-wait"]); },
+  };
   const options = {
     env,
     run: (...args) => {
@@ -90,7 +97,7 @@ function fixture(t, extra = {}) {
     },
     downloadPlatform: () => { calls.push(["download"]); },
     execute: async (...args) => { calls.push(["async", ...args]); return { stdout: "" }; },
-    loadDriver: async () => ({ getSimulator: async (udid, lookup) => { calls.push(["driver", udid, ...(lookup ? [lookup] : [])]); } }),
+    loadDriver: async () => ({ getSimulator: async (udid, lookup) => { calls.push(["driver", udid, ...(lookup ? [lookup] : [])]); return simulator; } }),
     loadNativeDriver: async () => ({ NativeSimctl: class {
       constructor(options) { calls.push(["native", options]); }
       async getDevices() { calls.push(["native-devices"]); return nativeDevices; }
@@ -98,7 +105,8 @@ function fixture(t, extra = {}) {
     log: () => {},
     ...extra,
   };
-  return { options, calls, env, setDevices: (value) => { devices = value; },
+  return { options, calls, env, simQueue, setSimState: (value) => { simState = value; },
+    setDevices: (value) => { devices = value; },
     setNativeDevices: (value) => { nativeDevices = value; } };
 }
 
@@ -307,6 +315,133 @@ for (const sdk of ["not-a-version", "27.0\nEXTRA=value"]) {
   });
 }
 
+test("heal leaves a still-booted handed-off device alone", async (t) => {
+  const { options, calls, env } = fixture(t);
+  await bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } });
+  assert.deepEqual(calls.filter(([kind]) => kind === "driver"), [["driver", UDID]]);
+  assert.ok(!calls.some(([kind]) => kind === "sim-boot" || kind === "sim-wait"
+    || kind === "async" || kind === "native" || kind === "download"));
+  assert.ok(!calls.some(([kind, , command]) => kind === "sync" && command === "boot"));
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+});
+
+test("heal boots a handed-off device the runner powered off and waits for it", async (t) => {
+  const { options, calls, env, setSimState } = fixture(t);
+  setSimState("Shutdown");
+  await bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } });
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-boot"), [["sim-boot"]]);
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-wait"), [["sim-wait"]]);
+  assert.ok(!calls.some(([kind, , command]) => kind === "sync" && command === "boot"));
+});
+
+test("heal waits out a still-booting handed-off device without rebooting", async (t) => {
+  const { options, calls, env, setSimState } = fixture(t);
+  setSimState("Booting");
+  await bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } });
+  assert.equal(calls.filter(([kind]) => kind === "sim-boot").length, 0);
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-wait"), [["sim-wait"]]);
+});
+
+test("heal waits out a mid-flight shutdown, then re-boots the device", async (t) => {
+  // Cleanup can still be powering the device off at session entry — a state
+  // the native waitForBoot rejects outright. The check waits for the power-off
+  // to land, then recovers through the driver's own boot path.
+  const { options, calls, env, simQueue, setSimState } = fixture(t);
+  setSimState("Shutdown");
+  simQueue.push("Shutting Down", "Shutdown");
+  await bootIos({ ...options, mode: "heal", sleep: async () => {},
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } });
+  assert.equal(calls.filter(([kind]) => kind === "sim-stat").length, 2);
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-boot"), [["sim-boot"]]);
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-wait"), [["sim-wait"]]);
+  assert.ok(!calls.some(([kind, , command]) => kind === "sync" && command === "boot"));
+});
+
+test("heal deducts the power-off wait from the recovery boot deadline", async (t) => {
+  // Shutdown polling and boot readiness share one absolute 300-second budget:
+  // the recovery boot may only use the time the power-off did not consume.
+  const { options, calls, env, simQueue } = fixture(t);
+  simQueue.push("Shutting Down", "Shutdown");
+  let tick = 0;
+  let waitBudget;
+  const loadDriver = options.loadDriver;
+  await bootIos({ ...options, mode: "heal", sleep: async () => {},
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    now: () => (tick += 100000),
+    loadDriver: async () => ({ getSimulator: async (...args) => {
+      const simulator = await (await loadDriver()).getSimulator(...args);
+      const waitForBoot = simulator.waitForBoot.bind(simulator);
+      simulator.waitForBoot = async (timeout) => { waitBudget = timeout; return waitForBoot(timeout); };
+      return simulator;
+    } }) });
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-wait"), [["sim-wait"]]);
+  assert.equal(waitBudget, 100000);
+});
+
+test("heal fails without a recovery boot once the shared deadline is spent", async (t) => {
+  const { options, calls, env, simQueue, setSimState } = fixture(t);
+  setSimState("Shutdown");
+  simQueue.push("Shutting Down");
+  let tick = 0;
+  await assert.rejects(bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    sleep: async () => {}, now: () => (tick += 200000) }),
+    /spent its boot deadline/);
+  assert.deepEqual(calls.filter(([kind]) => kind === "sim-boot"), [["sim-boot"]]);
+  assert.equal(calls.filter(([kind]) => kind === "sim-wait").length, 0);
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+});
+
+test("heal fails when the power-off outlives the boot deadline", async (t) => {
+  const { options, calls, env, setSimState } = fixture(t);
+  setSimState("Shutting Down");
+  let tick = 0;
+  await assert.rejects(bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    sleep: async () => {}, now: () => (tick += 200000) }),
+    /past the boot deadline/);
+  assert.equal(calls.filter(([kind]) => kind === "sim-boot").length, 0);
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+});
+
+test("heal propagates a failed recovery boot without exporting readiness", async (t) => {
+  const { options, env, setSimState } = fixture(t);
+  setSimState("Shutdown");
+  await assert.rejects(bootIos({ ...options, mode: "heal",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    loadDriver: async () => ({ getSimulator: async () => ({
+      stat: async () => ({ state: "Shutdown" }),
+      boot: async () => { throw new Error("native boot failed"); },
+      waitForBoot: async () => {},
+    }) }) }), /native boot failed/);
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+});
+
+test("start validates the resolved cache identity before booting", async (t) => {
+  const { options, calls, env, setDevices } = fixture(t);
+  const handoff = { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0", MOBILE_E2E_ARTIFACTS: "/controlled-artifacts" };
+  await bootIos({ ...options, mode: "start", env: handoff });
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, "utf8"), `udid=${UDID}\nversion=27.0\n`);
+  setDevices({ "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+    { udid: OTHER_UDID, name: "iPhone 17", isAvailable: true, state: "Shutdown" },
+  ] });
+  await assert.rejects(bootIos({ ...options, mode: "start", env: handoff }), /identity changed/);
+  assert.equal(calls.filter(([kind, , command]) => kind === "sync" && command === "boot").length, 1);
+  assert.ok(!calls.some(([kind]) => kind === "download"));
+});
+
+test("start fails closed when the resolved cache identity disappears", async (t) => {
+  const { options, calls, env, setDevices } = fixture(t);
+  setDevices({});
+  await assert.rejects(bootIos({ ...options, mode: "start",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } }), /identity disappeared/);
+  assert.ok(!calls.some(([kind, , command]) => kind === "download" || command === "boot"));
+  assert.equal(existsSync(env.GITHUB_OUTPUT), false);
+});
+
 test("bootstrap evidence captures pre-restore and pre-boot state without extra device commands", async t => {
   const stages = [];
   const { options, calls, env } = fixture(t);
@@ -347,50 +482,11 @@ test("successful boot joins diagnostic readers before exporting readiness", asyn
   assert(existsSync(env.GITHUB_ENV));
 });
 
-test("CI identity selection exports only ownership and never starts a normal boot or reader", async t => {
-  const { options, env, calls } = fixture(t);
-  await bootIos({ ...options, mode: "identify", env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } });
-  assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0\n`);
-  assert.equal(readFileSync(env.GITHUB_OUTPUT, "utf8"), `udid=${UDID}\nversion=27.0\n`);
-  assert(!calls.some(([kind, , command]) => kind === "async" || kind === "driver" || kind === "native" || command === "boot"));
-});
-
-test("identity cannot silently switch to another device after optional cache restore", async t => {
-  const { options, env, calls, setDevices } = fixture(t);
-  setDevices({ "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
-    { udid: OTHER_UDID, name: "iPhone 17", isAvailable: true, state: "Shutdown" },
-  ] });
-  await assert.rejects(bootIos({ ...options, mode: "identify", env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } }), /identity changed/);
-  assert(!existsSync(env.GITHUB_ENV));
-  assert(!calls.some(([kind, , command]) => kind === "download" || command === "boot"));
-});
-
-test("missing handed-off identity fails without downloading or booting a substitute", async t => {
-  const { options, env, calls, setDevices } = fixture(t);
-  setDevices({});
-  await assert.rejects(bootIos({ ...options, mode: "identify", env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } }), /identity disappeared/);
-  assert(!calls.some(([kind, , command]) => kind === "download" || command === "boot"));
-  assert(!existsSync(env.GITHUB_ENV));
-});
-
-test("identity retains missing-runtime installation without claiming a booted device", async t => {
-  const { options, env, calls, setDevices } = fixture(t);
-  setDevices({});
-  await bootIos({ ...options, mode: "identify", downloadPlatform: () => {
-    calls.push(["download"]);
-    setDevices({ "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
-      { udid: UDID, name: "iPhone 17", isAvailable: true, state: "Shutdown" },
-    ] });
-  } });
-  assert.equal(calls.filter(([kind]) => kind === "download").length, 1);
-  assert(!calls.some(([kind, , command]) => kind === "async" || command === "boot"));
-  assert(existsSync(env.GITHUB_ENV));
-});
-
-test("CI gives the installer sole normal boot ownership and never captures a failed pilot", () => {
+test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
-  assert(!/ios:boot:(?:start|wait)\b/.test(workflow));
-  assert.match(workflow, /ios:boot:identify/);
-  assert.match(workflow, /Quiesce iOS simulator[\s\S]*?steps\.pilot-ios\.outcome == 'success'/);
-  assert.match(workflow, /Wait for iOS automation artifacts\s+wait-all:/);
+  assert.match(workflow, /Start iPhone simulator boot[\s\S]*?ios:boot:start/);
+  assert.match(workflow, /Finish iPhone simulator setup[\s\S]*?background: true[\s\S]*?ios:boot:wait/);
+  assert.match(workflow, /Download shared iOS build[\s\S]*?Wait for iPhone simulator\s+wait-all:/);
+  assert.match(workflow, /Verify iPhone simulator survived boot[\s\S]*?ios:boot:heal[\s\S]*?Run iOS runner shard/);
+  assert(!/ios:boot:identify/.test(workflow));
 });
