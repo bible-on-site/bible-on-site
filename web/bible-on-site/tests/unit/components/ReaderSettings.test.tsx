@@ -1,12 +1,21 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 
 // The reminder opt-in path navigates to the dedicated bulletin card (#3732).
 jest.mock("next/navigation", () => {
 	const push = jest.fn();
 	return { useRouter: () => ({ push }), __push: push };
 });
+
 import * as nextNavigation from "next/navigation";
+
 const routerPush = () =>
 	(nextNavigation as unknown as { __push: jest.Mock }).__push;
 
@@ -36,6 +45,7 @@ beforeAll(() => {
 beforeEach(() => {
 	localStorage.clear();
 	document.documentElement.removeAttribute("style");
+	document.documentElement.removeAttribute("data-book-view");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -436,7 +446,8 @@ test("הסתר שם השם is one group whose sub-options are disabled while it 
 		}),
 	);
 });
-test("סימניות keeps only the visibility toggle and the קיבוע choice (#2974)", () => {
+test("סימניות keeps only the visibility toggle and the קיבוע choice in Sefer view (#2974)", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
 	const group = screen.getByRole("group", { name: "סימניות פרקים" });
@@ -480,7 +491,42 @@ test("סימניות keeps only the visibility toggle and the קיבוע choice 
 	fireEvent.click(toggle);
 	expect(attachment).toBeEnabled();
 });
+
+test("chapter bookmark settings follow the active reader mode", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	expect(
+		await screen.findByRole("checkbox", { name: "סימניות פרקים" }),
+	).toBeChecked();
+	fireEvent.change(screen.getByRole("combobox", { name: "קיבוע סימניות" }), {
+		target: { value: "pinned" },
+	});
+	fireEvent.click(screen.getByRole("checkbox", { name: "סימניות פרקים" }));
+
+	act(() => {
+		document.documentElement.removeAttribute("data-book-view");
+	});
+	await waitFor(() => {
+		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+	});
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	const toggle = await screen.findByRole("checkbox", { name: "סימניות פרקים" });
+	expect(toggle).not.toBeChecked();
+	expect(screen.getByRole("combobox", { name: "קיבוע סימניות" })).toHaveValue(
+		"pinned",
+	);
+});
+
 test("secondary display settings stay collapsed behind groups that keep their state across reopening", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
 	fireEvent.click(opener);
