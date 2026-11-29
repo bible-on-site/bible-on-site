@@ -428,6 +428,52 @@ test.describe("page header contract", () => {
 		}
 	});
 
+	test("shared bar persists and stays operable after scrolling on representative routes", async ({
+		page,
+	}, testInfo) => {
+		for (const name of ["homepage hero", "pedia entry", "perek reader"]) {
+			const f = family(name);
+			await page.goto(f.url);
+			await expectReadableHeader(page, f, page.viewportSize()?.width ?? 1280);
+			await page.mouse.wheel(0, 1400);
+			await expect
+				.poll(() => page.evaluate(() => window.scrollY))
+				.toBeGreaterThan(0);
+			const nav = page.locator("nav.top-nav");
+			const navBox = await boxOrFail(nav, "scrolled top nav");
+			expect(navBox.y).toBe(0);
+			// Once the homepage hero is behind the bar, ordinary content gets the
+			// readable brand fill instead of transparency.
+			if (f.policy === "overlay") {
+				await expect(nav).toHaveCSS("background-color", NAV_BG);
+			}
+			const hamburger = page.getByRole("button", { name: "תפריט ראשי" });
+			await hamburger.click();
+			await expect(hamburger).toHaveAttribute("aria-expanded", "true");
+			await page.keyboard.press("Escape");
+			await expect(hamburger).toHaveAttribute("aria-expanded", "false");
+			await testInfo.attach(`sticky-header-${name}`, {
+				body: await page.screenshot({ fullPage: false }),
+				contentType: "image/png",
+			});
+		}
+	});
+
+	test("mobile-width bar persists after scrolling", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto("/pedia");
+		await page.mouse.wheel(0, 900);
+		await expect
+			.poll(() => page.evaluate(() => window.scrollY))
+			.toBeGreaterThan(0);
+		const navBox = await boxOrFail(page.locator("nav.top-nav"), "mobile nav");
+		expect(navBox.y).toBe(0);
+		await page.getByRole("button", { name: "תפריט ראשי" }).click();
+		await expect(
+			page.getByRole("button", { name: "תפריט ראשי" }),
+		).toHaveAttribute("aria-expanded", "true");
+	});
+
 	test("dark color scheme keeps the solid bar readable", async ({ page }) => {
 		await page.emulateMedia({ colorScheme: "dark" });
 		await page.goto(`/${encodeURIComponent("מועדים")}`);

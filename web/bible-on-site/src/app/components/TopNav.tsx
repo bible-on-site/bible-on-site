@@ -1,5 +1,8 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { TopNavAccessibility } from "./TopNavAccessibility";
 import { TopNavSearch } from "./TopNavSearch";
 
@@ -14,8 +17,34 @@ import { TopNavSearch } from "./TopNavSearch";
  * a reader-section route mounts neither control — issue #2396.
  */
 export function TopNav() {
+	const navRef = useRef<HTMLElement>(null);
+
+	// Overlay routes (the homepage hero) keep the bar transparent only while
+	// their own dark backdrop is behind it. Once scrolling puts ordinary page
+	// content under the fixed bar, mark it so CSS restores the brand fill.
+	useEffect(() => {
+		const nav = navRef.current;
+		if (!nav) return;
+		const update = () => {
+			const hero = document.querySelector(
+				'body > [data-page-header="overlay"]',
+			)?.firstElementChild;
+			const overContent = hero
+				? hero.getBoundingClientRect().bottom <= nav.offsetHeight
+				: window.scrollY > 0;
+			nav.dataset.overContent = overContent ? "true" : "false";
+		};
+		update();
+		window.addEventListener("scroll", update, { passive: true });
+		window.addEventListener("resize", update);
+		return () => {
+			window.removeEventListener("scroll", update);
+			window.removeEventListener("resize", update);
+		};
+	}, []);
+
 	return (
-		<nav className="top-nav" aria-label="ניווט עליון">
+		<nav ref={navRef} className="top-nav" aria-label="ניווט עליון">
 			<Link href="/">
 				<Image
 					src="/images/logos/header-logo-reversed.svg"

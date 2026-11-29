@@ -113,6 +113,8 @@ body {
 
 html {
 	scroll-behavior: smooth;
+	/* Fixed shared header: root anchor/focus scrolling keeps content clear. */
+	scroll-padding-top: 72px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -243,7 +245,9 @@ html[data-a11y-contrast="high"] ::selection {
 	justify-content: center;
 	gap: 1.25rem;
 	width: 100%;
-	position: absolute;
+	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: 3;
 }
 
@@ -260,6 +264,10 @@ html[data-a11y-contrast="high"] ::selection {
    homepage alHaperekSection) — keep it transparent there. */
 body:has(> [data-page-header="overlay"]) > .top-nav {
 	background-color: transparent;
+}
+
+body:has(> [data-page-header="overlay"]) > .top-nav[data-over-content="true"] {
+	background-color: var(--accent-600);
 }
 
 /* "none" families are intentional header-less/fullscreen routes (the dev
@@ -281,7 +289,6 @@ body:has(> .perek-layout) > .top-nav {
 /* While the book (Sefer) view is active, lift the bar above the fixed
    overlay (z-index: 9999) so site navigation stays reachable. */
 html[data-book-view] .top-nav {
-	position: fixed;
 	z-index: 10000;
 }
 
