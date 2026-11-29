@@ -49,7 +49,7 @@ import {
 	getArticle,
 	updateArticle,
 } from "~/server/articles";
-import { type Author, getAuthors } from "~/server/authors";
+import { type AuthorOption, getAuthorOptions } from "~/server/authors";
 import { listMoadim } from "~/server/moadim";
 import { getPerakim } from "~/server/perakim";
 
@@ -145,8 +145,8 @@ function ArticleEditPage() {
 	});
 
 	const { data: authors } = useQuery({
-		queryKey: ["authors"],
-		queryFn: () => getAuthors(),
+		queryKey: ["authors", "options"],
+		queryFn: () => getAuthorOptions(),
 	});
 
 	const { data: perakim } = useQuery({
@@ -422,7 +422,7 @@ function ArticleEditPage() {
 								}
 								className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all bg-white"
 							>
-								{authors?.map((author: Author) => (
+								{authors?.map((author: AuthorOption) => (
 									<option key={author.id} value={author.id}>
 										{author.name}
 									</option>

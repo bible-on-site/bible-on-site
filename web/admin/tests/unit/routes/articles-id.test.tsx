@@ -16,7 +16,7 @@ const server = vi.hoisted(() => ({
 	createArticle: vi.fn(),
 	updateArticle: vi.fn(),
 	deleteArticle: vi.fn(),
-	getAuthors: vi.fn(),
+	getAuthorOptions: vi.fn(),
 	getPerakim: vi.fn(),
 	listMoadim: vi.fn(),
 	hebrewDatesEditor: vi.fn((_props: { dates: unknown; onChange: unknown }) => (
@@ -38,7 +38,7 @@ vi.mock("~/server/articles", () => ({
 	updateArticle: server.updateArticle,
 	deleteArticle: server.deleteArticle,
 }));
-vi.mock("~/server/authors", () => ({ getAuthors: server.getAuthors }));
+vi.mock("~/server/authors", () => ({ getAuthorOptions: server.getAuthorOptions }));
 vi.mock("~/server/moadim", () => ({ listMoadim: server.listMoadim }));
 vi.mock("~/server/perakim", () => ({ getPerakim: server.getPerakim }));
 vi.mock("~/components/WysiwygEditor", () => ({
@@ -153,9 +153,7 @@ describe("ArticleEditPage", () => {
 			if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
 		}
 		server.getArticle.mockResolvedValue(article);
-		server.getAuthors.mockResolvedValue([
-			{ id: 2, name: "הרב קוק", details: "", imageUrl: "" },
-		]);
+		server.getAuthorOptions.mockResolvedValue([{ id: 2, name: "הרב קוק" }]);
 		server.getPerakim.mockResolvedValue([
 			{
 				id: 1,
@@ -580,7 +578,7 @@ describe("Article edit Hebrew dates (#3098)", () => {
 		for (const mock of [
 			server.navigate,
 			server.getArticle,
-			server.getAuthors,
+			server.getAuthorOptions,
 			server.getPerakim,
 			server.createArticle,
 			server.updateArticle,
@@ -593,7 +591,7 @@ describe("Article edit Hebrew dates (#3098)", () => {
 		));
 		server.listMoadim.mockResolvedValue([]);
 		server.getArticle.mockResolvedValue(article);
-		server.getAuthors.mockResolvedValue([]);
+		server.getAuthorOptions.mockResolvedValue([]);
 		server.getPerakim.mockResolvedValue([]);
 	});
 
