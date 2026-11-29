@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace BibleOnSite.Helpers;
 
@@ -56,39 +55,7 @@ public static class ReadableBlockCounter
         {
             return 0;
         }
-        return ReadableSegments(StripArticleFootnoteContent(html)).Count(HasWordChar);
-    }
-
-
-    /// <summary>Article metric rows stop at the main-prose boundary (#3876):
-    /// canonical/legacy footnote apparatus is reference material, not counted
-    /// reading content.</summary>
-    private static string StripArticleFootnoteContent(string html)
-    {
-        const string containerPattern =
-            "<(?:ol|ul|section|aside|div)(?=[\\s>/])" +
-            "(?=[^>]*(?:class\\s*=\\s*[\"'][^\"']*(?:footnotes|endnotes)" +
-            "|role\\s*=\\s*[\"']doc-endnotes[\"']" +
-            "|aria-label\\s*=\\s*[\"'](?:הערות|הערות שוליים|footnotes|endnotes)[\"']))" +
-            "[^>]*>";
-        var container = Regex.Matches(
-            html,
-            containerPattern,
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-            .Cast<System.Text.RegularExpressions.Match>()
-            .OrderBy(match => match.Index)
-            .FirstOrDefault();
-        var main = container is null ? html : html[..container.Index];
-        return Regex.Replace(
-            main,
-            "<sup(?=[\\s>])[^>]*>[\\s\\S]*?</sup>",
-            match => Regex.IsMatch(
-                match.Value,
-                "doc-noteref|footnote-ref|href\\s*=\\s*[\"']#[^\"']*(?:fn:|note-)",
-                RegexOptions.IgnoreCase)
-                ? string.Empty
-                : match.Value,
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return ReadableSegments(ArticleFootnoteContent.StripForCounting(html)).Count(HasWordChar);
     }
 
     /// <summary>
@@ -119,6 +86,16 @@ public static class ReadableBlockCounter
             {
                 current.Append(c);
                 i += 1;
+                continue;
+            }
+            if (i + 3 < cleaned.Length && cleaned[i + 1] == '!' && cleaned[i + 2] == '-' && cleaned[i + 3] == '-')
+            {
+                var commentEnd = cleaned.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                if (commentEnd < 0)
+                {
+                    break;
+                }
+                i = commentEnd + 3;
                 continue;
             }
             if (ParseTagAt(cleaned, i) is not { } tag)

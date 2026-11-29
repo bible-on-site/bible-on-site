@@ -379,6 +379,13 @@ pub fn html_to_readable_segments(html: &str) -> Vec<String> {
             i += ch_len;
             continue;
         }
+        if cleaned[i..].starts_with("<!--") {
+            let Some(relative_end) = cleaned[i + 4..].find("-->") else {
+                break;
+            };
+            i += 4 + relative_end + 3;
+            continue;
+        }
         match parse_tag_at(&cleaned, i) {
             None => {
                 current.push('<');
@@ -528,6 +535,14 @@ mod tests {
         assert_eq!(html_to_plain_text("x<script>alert(1)</script>y"), "xy");
         assert_eq!(html_to_plain_text("a<style>x{}</style>b"), "ab");
         assert_eq!(html_to_plain_text("a<scriptx>y</scriptx>b"), "ayb");
+    }
+
+    #[test]
+    fn html_to_plain_text_ignores_html_comments() {
+        assert_eq!(
+            html_to_plain_text("one<!-- <b>draft</b> -->two"),
+            "onetwo"
+        );
     }
 
     #[test]

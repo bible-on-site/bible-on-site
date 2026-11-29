@@ -1,0 +1,181 @@
+using BibleOnSite.Helpers;
+using BibleOnSite.Models;
+
+namespace BibleOnSite.Tests.Helpers;
+
+/// <summary>
+/// Article prose/apparatus splitting (#3876): the rendered footnotes stay
+/// visible, but their native height never joins the counted reading axis.
+/// </summary>
+public sealed class ArticleFootnoteContentTests
+{
+    [Fact]
+    public void Split_NoFootnotes_KeepsOneCountedFragment()
+    {
+        const string html = "<p>גוף</p><p>עוד גוף</p>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be(html);
+        split.ReferenceHtml.Should().BeNull();
+    }
+
+    [Fact]
+    public void Split_CanonicalFootnotes_RendersThemOutsideTheCountedFragment()
+    {
+        const string html = "<p>גוף</p><ol class=\"footnotes\"><li id=\"fn:1\">הערה ארוכה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().Be("<ol class=\"footnotes\"><li id=\"fn:1\">הערה ארוכה</li></ol>");
+        ReadableBlockCounter.Count(split.CountedHtml).Should().Be(1);
+        ReadableBlockCounter.Count(split.ReferenceHtml).Should().Be(0,
+            "the visible reference view still owns no stored metric blocks");
+    }
+
+    [Fact]
+    public void Split_NestedFootnotes_RebalancesTheOpenWrapperOnBothSides()
+    {
+        const string html = "<div class=\"article\"><p>גוף</p><section class=\"footnotes\"><p>הערה</p></section></div>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<div class=\"article\"><p>גוף</p></div>");
+        split.ReferenceHtml.Should().Be("<div class=\"article\"><section class=\"footnotes\"><p>הערה</p></section></div>");
+    }
+
+    [Fact]
+    public void Split_RoleOnlyList_IsReferenceApparatus()
+    {
+        const string html = "<p>גוף</p><ol role=\"doc-endnotes\"><li>הערה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().Be("<ol role=\"doc-endnotes\"><li>הערה</li></ol>");
+    }
+
+    [Fact]
+    public void Split_EnglishLabelledSection_IsReferenceApparatus()
+    {
+        const string html = "<p>גוף</p><section aria-label=\"Endnotes\"><h3>Endnotes</h3><p>הערה</p></section>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().Contain("aria-label=\"Endnotes\"");
+    }
+
+    [Fact]
+    public void Split_TrailingReferenceOnlyParagraph_MovesWithTheFootnotes()
+    {
+        const string html = "<p>גוף</p><p><sup id=\"fnref:1\"><a class=\"footnote-ref\" href=\"#fn:1\">1</a></sup></p><ol class=\"footnotes\"><li id=\"fn:1\">הערה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().StartWith("<p><sup id=\"fnref:1\">");
+        split.ReferenceHtml.Should().Contain("<ol class=\"footnotes\">");
+    }
+
+    [Fact]
+    public void Split_OrdinarySuperscriptParagraph_StaysCountedProse()
+    {
+        const string html = "<p>גוף</p><p>נוסח<sup>2</sup></p><ol class=\"footnotes\"><li>הערה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p><p>נוסח<sup>2</sup></p>");
+    }
+
+
+    [Fact]
+    public void Split_CommentedOutEndnotes_DoNotBecomeVisibleReferenceHtml()
+    {
+        const string html = "<p>גוף</p><!-- <h2>Old notes</h2><ol role=\"doc-endnotes\"><li>Draft note</li></ol> --><ol role=\"doc-endnotes\"><li>הערה חיה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p><!-- <h2>Old notes</h2><ol role=\"doc-endnotes\"><li>Draft note</li></ol> -->");
+        split.ReferenceHtml.Should().Be("<ol role=\"doc-endnotes\"><li>הערה חיה</li></ol>");
+    }
+
+    [Fact]
+    public void Split_MediaFreeLongFootnotes_CompletionStaysAtTheProseBottom()
+    {
+        var longNotes = string.Join(' ', Enumerable.Repeat("הערה", 500));
+        var html = $"<p>גוף קצר</p><section aria-label=\"Endnotes\"><h3>Endnotes</h3><p>{longNotes}</p></section>";
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+        var storedUnits = new List<ReadingProgressUnit>
+        {
+            new() { Key = "0", WordCount = 2, CumulativeWords = 2 },
+        };
+        var regions = CountedContentUnits.Attribute(
+            [ReadableBlockCounter.Count(split.CountedHtml)],
+            storedUnits);
+
+        regions.Should().ContainSingle();
+        // One media-free prose view measures 1000px; the separate 1000px
+        // footnote view is not in childExtents at all. At scrollY 500 the
+        // prose bottom reaches the 500px viewport bottom, so the article is
+        // complete even though the ScrollView can continue through the notes.
+        ReadingProgressEngine.Fraction(
+            regions,
+            totalWords: 2,
+            scrollY: 500,
+            viewportHeight: 500,
+            scrollContentHeight: 2000,
+            [(0, 1000)],
+            pinCompletionToCountedEnd: true)
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public void Split_DataAttributesAndComments_DoNotStartReferenceApparatus()
+    {
+        const string html = "<p>גוף</p><!-- <ol role=doc-endnotes><li>טיוטה</li></ol> --><section data-role=\"doc-endnotes\" data-aria-label=\"Endnotes\"><p>עוד גוף</p></section>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.ReferenceHtml.Should().BeNull();
+        ReadableBlockCounter.Count(split.CountedHtml).Should().Be(2,
+            "HTML comments do not render and data-* attributes are not endnote markers");
+    }
+
+    [Fact]
+    public void SplitMixedSegments_EndnoteMedia_KeepsBothNoteHalvesUncounted()
+    {
+        const string html = "<p>גוף</p><section aria-label=\"Endnotes\"><p>הערה לפני</p><audio src=\"https://example.test/note.mp3\"></audio><p>הערה אחרי</p></section>";
+
+        var mixed = ArticleFootnoteContent.SplitMixedSegments(html);
+        var mediaIndex = mixed.ToList().FindIndex(item => item.Segment.Kind == SegmentKind.Media);
+
+        mediaIndex.Should().BeGreaterThan(0);
+        mixed[mediaIndex].Segment.Type.Should().Be(MediaType.Audio);
+        mixed[mediaIndex].Counted.Should().BeFalse();
+        mixed[mediaIndex - 1].Segment.Html.Should().Contain("הערה לפני");
+        mixed[mediaIndex - 1].Counted.Should().BeFalse();
+        mixed[mediaIndex + 1].Segment.Html.Should().Contain("הערה אחרי");
+        mixed[mediaIndex + 1].Counted.Should().BeFalse();
+
+        var countedBlocks = mixed
+            .Where(item => item.Counted && item.Segment.Kind == SegmentKind.Html)
+            .Select(item => ReadableBlockCounter.Count(item.Segment.Html!))
+            .ToList();
+        countedBlocks.Should().Equal([1]);
+        var regions = CountedContentUnits.Attribute(
+            countedBlocks,
+            [new ReadingProgressUnit { Key = "0", WordCount = 1, CumulativeWords = 1 }]);
+        ReadingProgressEngine.Fraction(
+            regions,
+            totalWords: 1,
+            scrollY: 500,
+            viewportHeight: 500,
+            scrollContentHeight: 2000,
+            [(0, 1000)],
+            pinCompletionToCountedEnd: true)
+            .Should().Be(1, "the endnote player and text after it never delay completion");
+    }
+
+}

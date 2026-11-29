@@ -161,47 +161,48 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
         var html = article.ArticleContent;
         if (!string.IsNullOrEmpty(html))
         {
-            if (!HtmlMediaExtractor.ContainsMedia(html))
-            {
-                ArticleContentContainer.Children.Add(CreateHtmlView(html));
-            }
-            else
-            {
-                var segments = HtmlMediaExtractor.ExtractSegments(html);
-                foreach (var segment in segments)
-                {
-                    switch (segment.Kind)
-                    {
-                        case SegmentKind.Html:
-                            ArticleContentContainer.Children.Add(CreateHtmlView(segment.Html!));
-                            break;
-
-                        case SegmentKind.Media when segment.Type == MediaType.Video:
-                            ArticleContentContainer.Children.Add(CreateVideoPlayer(segment.MediaUrl!));
-                            break;
-
-                        case SegmentKind.Media when segment.Type == MediaType.Audio:
-                            ArticleContentContainer.Children.Add(CreateAudioPlayer(segment.MediaUrl!));
-                            break;
-
-                        default:
-                            // Media kinds beyond audio/video have no inline renderer.
-                            break;
-                    }
-                }
-            }
+            AddArticleContent(html);
         }
 
-        // Attribute the stored block units to the rendered text children —
-        // media elements between them stay outside the counted axis so a
-        // mid-article video never reads as reading progress (issue #2607).
-        _countedViews.AddRange(ArticleContentContainer.Children.OfType<HtmlView>());
+        // Attribute the stored block units to the counted text children only.
+        // Media elements and the still-visible footnote/endnote apparatus stay
+        // outside the measured axis, so neither delays completion (#2607/#3876).
         var blockCounts = _countedViews
             .Select(view => ReadableBlockCounter.Count(view.HtmlContent))
             .ToList();
         _viewModel.SetReadingContent(
             CountedContentUnits.Attribute(blockCounts, article.ProgressUnits),
             article.ReadingMetric?.WordCount);
+    }
+
+    private void AddArticleContent(string html)
+    {
+        foreach (var mixed in ArticleFootnoteContent.SplitMixedSegments(html))
+        {
+            var segment = mixed.Segment;
+            if (segment.Kind == SegmentKind.Html)
+            {
+                AddHtmlView(segment.Html!, mixed.Counted);
+            }
+            else if (segment.Kind == SegmentKind.Media && segment.Type == MediaType.Video)
+            {
+                ArticleContentContainer.Children.Add(CreateVideoPlayer(segment.MediaUrl!));
+            }
+            else if (segment.Kind == SegmentKind.Media && segment.Type == MediaType.Audio)
+            {
+                ArticleContentContainer.Children.Add(CreateAudioPlayer(segment.MediaUrl!));
+            }
+        }
+    }
+
+    private void AddHtmlView(string html, bool counted)
+    {
+        var view = CreateHtmlView(html);
+        ArticleContentContainer.Children.Add(view);
+        if (counted)
+        {
+            _countedViews.Add(view);
+        }
     }
 
     private HtmlView CreateHtmlView(string html)

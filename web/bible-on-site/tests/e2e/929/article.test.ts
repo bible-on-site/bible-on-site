@@ -205,6 +205,10 @@ test.describe("Article page", () => {
 			name: "התקדמות קריאה",
 		});
 		await expect(progress).toBeVisible();
+		// Stale metric rows that still include footnotes change the block count
+		// and force the whole-content fallback; asserting exact positional blocks
+		// keeps the completion assertion meaningful instead of masking staleness.
+		await expect(progress).toHaveAttribute("data-positioning", "blocks");
 
 		const scroll = await articleView.evaluate((article) => {
 			const body = article.querySelector('[class*="articleBody"]');

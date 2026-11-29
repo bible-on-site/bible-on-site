@@ -186,6 +186,15 @@ describe("countArticleHtmlBlocks", () => {
 		);
 	});
 
+	it("excludes an unquoted English endnotes label exactly like the DOM parser", () => {
+		const html =
+			'<p>גוף</p><section aria-label=Endnotes><p>הערה ארוכה</p></section>';
+		expect(countArticleHtmlBlocks(html)).toMatchObject({
+			wordCount: 1,
+			blocks: [1],
+		});
+	});
+
 	it("excludes the legacy labelled footnote section and backlinks", () => {
 		const html =
 			'<p>גוף<sup id="ps90-ref-1"><a href="#ps90-note-1" role="doc-noteref">1</a></sup></p><section aria-label="הערות שוליים"><h3>הערות שוליים</h3><ol><li id="ps90-note-1" role="doc-footnote">הערה <a role="doc-backlink" href="#ps90-ref-1">↩</a></li></ol></section>';
@@ -193,6 +202,41 @@ describe("countArticleHtmlBlocks", () => {
 			wordCount: 1,
 			blocks: [1],
 		});
+	});
+
+	it("excludes role-only endnote lists", () => {
+		const html =
+			'<p>גוף</p><ol role="doc-endnotes"><li>הערה ארוכה</li></ol>';
+		expect(countArticleHtmlBlocks(html)).toMatchObject({
+			wordCount: 1,
+			blocks: [1],
+		});
+		expect(countArticleHtmlBlocks(html).countedText).not.toContain(
+			"הערה ארוכה",
+		);
+	});
+
+	it("excludes an unquoted doc-endnotes role exactly like the DOM parser", () => {
+		const html =
+			'<p>גוף</p><ol role=doc-endnotes><li>הערה ארוכה</li></ol>';
+		expect(countArticleHtmlBlocks(html)).toMatchObject({
+			wordCount: 1,
+			blocks: [1],
+		});
+	});
+
+	it("ignores commented-out endnotes and data attributes", () => {
+		for (const apparatus of [
+			"<!-- <ol role=doc-endnotes><li>הערה ארוכה</li></ol> -->",
+			'<section data-aria-label=Endnotes data-role=doc-endnotes class="notendnotes">',
+		]) {
+			const closing = apparatus.startsWith("<section") ? "</section>" : "";
+			const html = "<p>גוף</p>" + apparatus + "<p>עוד גוף</p>" + closing;
+			expect(countArticleHtmlBlocks(html)).toMatchObject({
+				wordCount: 3,
+				blocks: [1, 2],
+			});
+		}
 	});
 });
 

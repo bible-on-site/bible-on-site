@@ -464,10 +464,10 @@ describe("ReadingProgress", () => {
 		await remeasure();
 		// Anchor 50 → half of the first (10-word) block → 25%.
 		await scroll(scroller, 200);
-		const fill = container.querySelector(
-			'[role="progressbar"] > div',
-		) as HTMLElement;
+		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
+		const fill = bar.firstElementChild as HTMLElement;
 		expect(fill.style.width).toBe("25%");
+		expect(bar.dataset.positioning).toBe("blocks");
 	});
 
 	it("falls back to whole-content geometry when DOM segments diverge", async () => {
@@ -496,10 +496,10 @@ describe("ReadingProgress", () => {
 		setScroller(scroller);
 		await remeasure();
 		await scroll(scroller, 200);
-		const fill = container.querySelector(
-			'[role="progressbar"] > div',
-		) as HTMLElement;
+		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
+		const fill = bar.firstElementChild as HTMLElement;
 		expect(fill.style.width).toBe("25%");
+		expect(bar.dataset.positioning).toBe("fallback");
 	});
 
 	it("scopes content lookup through the scope selector", async () => {

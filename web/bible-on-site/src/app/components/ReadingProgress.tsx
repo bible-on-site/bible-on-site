@@ -182,6 +182,7 @@ export function ReadingProgress({
 				wordCount: number;
 			}[] = [];
 			if (unitSelector) {
+				bar.dataset.positioning = "keyed";
 				for (const unit of units) {
 					const [k1, k2] = (unit.key ?? "").split(":");
 					const selector = unitSelector
@@ -210,6 +211,8 @@ export function ReadingProgress({
 				}
 			} else {
 				const segments = readableDomSegments(contentEl, excludeFootnotes);
+				bar.dataset.positioning =
+					segments.length === units.length ? "blocks" : "fallback";
 				if (segments.length === units.length) {
 					for (let i = 0; i < segments.length; i += 1) {
 						const segment = segments[i];

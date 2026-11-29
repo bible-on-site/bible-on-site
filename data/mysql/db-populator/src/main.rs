@@ -297,6 +297,16 @@ async fn run(cli: Cli) -> Result<()> {
         execute_script(&mut conn, &static_structure_path, "static-structure").await?;
 
         // Execute dynamic structure (articles, dedications, authors)
+        // The destructive local bootstrap recreates fixed-ID article fixtures.
+        // Drop their derived metric tables as part of that rebuild; otherwise
+        // a repeatable bootstrap keeps rows keyed to the recreated article IDs
+        // and the fixture insert collides with them. Data-only runs must not
+        // take this path: there the additive upgrade preserves production rows.
+        raw_sql("DROP TABLE IF EXISTS tanah_article_metric_block; DROP TABLE IF EXISTS tanah_article_metric")
+            .execute(&mut conn)
+            .await
+            .context("Failed to clear derived article metrics for local bootstrap")?;
+
         let dynamic_structure_path = base_path.join(&cli.dynamic_structure_script);
         execute_script(&mut conn, &dynamic_structure_path, "dynamic-structure").await?;
 
@@ -362,6 +372,12 @@ async fn run(cli: Cli) -> Result<()> {
         // structure predates the table, before any fixture references it.
         apply_article_hebrew_date_upgrade(&mut conn, base_path).await?;
 
+        // Re-applied here so `mysql-populate-data-only` creates the
+        // reading-metrics tables on databases populated before this schema.
+        // This must precede tanah_test_data.sql: its article fixtures insert
+        // metric and metric-block rows (#3876).
+        apply_reading_metrics_upgrade(&mut conn, base_path).await?;
+
         if !cli.skip_tanah_test_data {
             let data_path = base_path.join(&cli.data_script);
             // The article fixtures use multi-line string literals; execute the
@@ -378,10 +394,6 @@ async fn run(cli: Cli) -> Result<()> {
         apply_tanahpedia_full_seed(&mut conn, &tanahpedia_scripts).await?;
 
         apply_mention_test_data(&mut conn, base_path, &cli).await?;
-
-        // Re-applied here so `mysql-populate-data-only` still creates the
-        // reading-metrics tables on databases populated before this schema.
-        apply_reading_metrics_upgrade(&mut conn, base_path).await?;
 
         // Same for the dedication scope/expiry upgrade (#2731).
         apply_dedication_upgrade(&mut conn, base_path).await?;
@@ -1239,34 +1251,82 @@ async fn execute_script_chunked(
 }
 
 fn split_sql_script_statements(script: &str) -> Vec<String> {
-    let mut statements = Vec::new();
-    let mut buf = String::new();
-
-    for line in script.lines() {
-        let trimmed = line.trim();
-        if trimmed == ");" {
-            buf.push_str(line);
-            buf.push('\n');
-            if !buf.trim().is_empty() {
-                statements.push(buf.trim().to_string());
-            }
-            buf.clear();
-            continue;
-        }
-        if trimmed.ends_with(';') && trimmed != ");" {
-            buf.push_str(line);
-            buf.push('\n');
-            if !buf.trim().is_empty() {
-                statements.push(buf.trim().to_string());
-            }
-            buf.clear();
-            continue;
-        }
-        buf.push_str(line);
-        buf.push('\n');
+    enum ScanState {
+        Normal,
+        Quote(char),
+        LineComment,
+        BlockComment,
     }
 
-    if !buf.trim().is_empty() {
+    let chars: Vec<char> = script.chars().collect();
+    let mut statements = Vec::new();
+    let mut buf = String::new();
+    let mut state = ScanState::Normal;
+    let mut escaped = false;
+    let mut has_sql_code = false;
+    let mut i = 0;
+
+    while i < chars.len() {
+        let c = chars[i];
+        buf.push(c);
+        match state {
+            ScanState::LineComment => {
+                if c == '\n' {
+                    state = ScanState::Normal;
+                }
+            }
+            ScanState::BlockComment => {
+                if c == '*' && chars.get(i + 1) == Some(&'/') {
+                    i += 1;
+                    buf.push(chars[i]);
+                    state = ScanState::Normal;
+                }
+            }
+            ScanState::Quote(active_quote) => {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' && active_quote != '`' {
+                    escaped = true;
+                } else if c == active_quote {
+                    // Doubled quote characters are the SQL escape form, not the
+                    // end of the string/backtick identifier.
+                    if chars.get(i + 1) == Some(&active_quote) {
+                        i += 1;
+                        buf.push(chars[i]);
+                    } else {
+                        state = ScanState::Normal;
+                    }
+                }
+            }
+            ScanState::Normal => {
+                if c == '-' && chars.get(i + 1) == Some(&'-') {
+                    i += 1;
+                    buf.push(chars[i]);
+                    state = ScanState::LineComment;
+                } else if c == '#' {
+                    state = ScanState::LineComment;
+                } else if c == '/' && chars.get(i + 1) == Some(&'*') {
+                    i += 1;
+                    buf.push(chars[i]);
+                    state = ScanState::BlockComment;
+                } else if c == '\'' || c == '"' || c == '`' {
+                    has_sql_code = true;
+                    state = ScanState::Quote(c);
+                } else if c == ';' {
+                    if has_sql_code {
+                        statements.push(buf.trim().to_string());
+                    }
+                    buf.clear();
+                    has_sql_code = false;
+                } else if !c.is_whitespace() {
+                    has_sql_code = true;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if has_sql_code && !buf.trim().is_empty() {
         statements.push(buf.trim().to_string());
     }
 
@@ -1362,8 +1422,10 @@ CREATE TABLE `tanahpedia_person` (
         let sql = "\
 USE `tanah`;
 SET FOREIGN_KEY_CHECKS = 0;
+-- fixture cards overlap each other; the card text continues in this comment
 INSERT INTO note (id, body) VALUES
-  (1, 'first'),
+  (1, 'first;
+still inside the value'),
   (2, 'second')
 );
 INSERT INTO parshan VALUES (1, 'Rashi');
@@ -1375,7 +1437,8 @@ SELECT 1";
             statements,
             vec![
                 "SET FOREIGN_KEY_CHECKS = 0;",
-                "INSERT INTO note (id, body) VALUES\n  (1, 'first'),\n  (2, 'second')\n);",
+                "-- fixture cards overlap each other; the card text continues in this comment
+INSERT INTO note (id, body) VALUES\n  (1, 'first;\nstill inside the value'),\n  (2, 'second')\n);",
                 "INSERT INTO parshan VALUES (1, 'Rashi');",
                 "SELECT 1",
             ]
@@ -1509,6 +1572,8 @@ SELECT 1";
             tempfile::NamedTempFile::new().context("Failed to create reference fixture")?;
         let mut commentary_data_file =
             tempfile::NamedTempFile::new().context("Failed to create commentary fixture")?;
+        let mut article_metrics_data_file =
+            tempfile::NamedTempFile::new().context("Failed to create article-metrics fixture")?;
         let database_name = format!(
             "tanah_db_populator_test_{}_{}",
             std::process::id(),
@@ -2054,11 +2119,26 @@ SELECT 1";
                 "INSERT INTO note (perush_id, perek_id, pasuk, note_idx, note_content)
                  SELECT id, 1, 1, 31001, 'data-only imported note' FROM perush
                  WHERE id = 1 AND BINARY name = BINARY 'אברבנאל';\n".as_bytes())?;
+            article_metrics_data_file.write_all(
+                "INSERT INTO tanah_article_metric
+                    (article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+                    VALUES (1, 1, 1, 220, 2, REPEAT('b', 64));
+                 INSERT INTO tanah_article_metric_block
+                    (article_id, block_idx, word_count, cumulative_words, calc_version)
+                    VALUES (1, 0, 1, 1, 2);\n".as_bytes())?;
+            // Model a pre-metrics database. Data-only population must recreate
+            // these tables before it executes fixture inserts into them (#3876).
+            raw_sql("DROP TABLE tanah_article_metric_block; DROP TABLE tanah_article_metric")
+                .execute(&mut conn)
+                .await?;
             run(Cli::parse_from([
-                "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
+                "db-populator", "--db-url", &populate_url, "--skip-structure",
                 "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
+                "--data-script", article_metrics_data_file.path().to_str().context("Non-UTF-8 article-metrics fixture path")?,
                 "--perushim-data-script", commentary_data_file.path().to_str().context("Non-UTF-8 commentary fixture path")?,
             ])).await?;
+            anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_article_metric WHERE article_id = 1").fetch_one(&mut conn).await? == 1, "Data-only fixture metrics did not load after the metric-table upgrade");
+            anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_article_metric_block WHERE article_id = 1").fetch_one(&mut conn).await? == 1, "Data-only fixture metric blocks did not load after the metric-table upgrade");
             anyhow::ensure!(query_scalar::<MySql, String>("SELECT name FROM perush WHERE id = 1").fetch_one(&mut conn).await? == "אברבנאל", "Data-only import changed the published work identity");
             anyhow::ensure!(query_scalar::<MySql, String>("SELECT name FROM parshan WHERE id = 1").fetch_one(&mut conn).await? == "אברבנאל", "Data-only import changed the published author identity");
             anyhow::ensure!(query_scalar::<MySql, String>("SELECT note_content FROM note WHERE perush_id = 1 AND perek_id = 1 AND pasuk = 1 AND note_idx = 31000").fetch_one(&mut conn).await? == "published note retained", "Data-only import removed a published note");

@@ -231,6 +231,12 @@ export function htmlToReadableSegments(html: string): string[] {
 			i += 1;
 			continue;
 		}
+		if (cleaned.startsWith("<!--", i)) {
+			const commentEnd = cleaned.indexOf("-->", i + 4);
+			if (commentEnd === -1) break;
+			i = commentEnd + 3;
+			continue;
+		}
 		const tag = parseTagAt(cleaned, i);
 		if (!tag) {
 			current += c;
@@ -254,6 +260,131 @@ export function htmlToReadableSegments(html: string): string[] {
 	return segments.map(decodeEntities);
 }
 
+/** Parsed open tag used for footnote-boundary recognition. */
+interface FootnoteTag {
+	end: number;
+	name: string;
+	attributes: Map<string, string>;
+}
+
+/**
+ * Quote-aware open-tag scan used only for the footnote boundary. It is small,
+ * but unlike a regex it knows real attribute boundaries and skips comments,
+ * so `data-role` or commented-out markup cannot masquerade as endnotes.
+ */
+function parseFootnoteTagAt(
+	html: string,
+	start: number,
+): FootnoteTag | null {
+	const next = html[start + 1];
+	if (!next || !isAsciiLetter(next)) return null;
+	let i = start + 1;
+	let name = "";
+	while (i < html.length && isTagNameChar(html[i])) {
+		name += html[i].toLowerCase();
+		i += 1;
+	}
+	let quote = "";
+	while (i < html.length) {
+		const c = html[i];
+		if (quote) {
+			if (c === quote) quote = "";
+		} else if (c === '"' || c === "'") {
+			quote = c;
+		} else if (c === ">") {
+			i += 1;
+			break;
+		}
+		i += 1;
+	}
+	const raw = html.slice(start, i);
+	return { end: i, name, attributes: parseTagAttributes(raw, name) };
+}
+
+function htmlWhitespace(c: string | undefined): boolean {
+	return c !== undefined && String.fromCharCode(32, 9, 10, 13, 12).includes(c);
+}
+
+/** Parse attributes structurally so quoted values cannot invent markers. */
+function parseTagAttributes(raw: string, name: string): Map<string, string> {
+	const attributes = new Map<string, string>();
+	let i = 1 + name.length;
+	while (i < raw.length) {
+		while (i < raw.length && htmlWhitespace(raw[i])) i += 1;
+		if (raw[i] === ">" || raw[i] === "/") {
+			i += 1;
+			continue;
+		}
+		const nameStart = i;
+		while (i < raw.length && !(htmlWhitespace(raw[i]) || raw[i] === "=" || raw[i] === "/" || raw[i] === ">")) i += 1;
+		const attributeName = raw.slice(nameStart, i).toLowerCase();
+		while (i < raw.length && htmlWhitespace(raw[i])) i += 1;
+		let value = "";
+		if (raw[i] === "=") {
+			i += 1;
+			while (i < raw.length && htmlWhitespace(raw[i])) i += 1;
+			if (raw[i] === '"' || raw[i] === "'") {
+				const quote = raw[i++];
+				const valueStart = i;
+				while (i < raw.length && raw[i] !== quote) i += 1;
+				value = raw.slice(valueStart, i);
+				if (raw[i] === quote) i += 1;
+			} else {
+				const valueStart = i;
+				while (i < raw.length && !(htmlWhitespace(raw[i]) || raw[i] === ">")) i += 1;
+				value = raw.slice(valueStart, i);
+			}
+		}
+		if (attributeName) attributes.set(attributeName, value);
+	}
+	return attributes;
+}
+
+function isFootnoteTag(tag: FootnoteTag): boolean {
+	if (!["ol", "ul", "section", "aside", "div"].includes(tag.name)) {
+		return false;
+	}
+	const classes = (tag.attributes.get("class") ?? "")
+		.split(/\s+/)
+		.map((value) => value.toLowerCase());
+	if (classes.includes("footnotes") || classes.includes("endnotes")) {
+		return true;
+	}
+	if (tag.attributes.get("role")?.toLowerCase() === "doc-endnotes") {
+		return true;
+	}
+	const label = tag.attributes.get("aria-label")?.toLowerCase();
+	return (
+		tag.name === "section" &&
+		label !== undefined &&
+		["הערות", "הערות שוליים", "footnotes", "endnotes"].includes(label)
+	);
+}
+
+function footnoteContainerStart(html: string): number {
+	let i = 0;
+	while (i < html.length) {
+		if (html[i] !== "<") {
+			i += 1;
+			continue;
+		}
+		if (html.startsWith("<!--", i)) {
+			const commentEnd = html.indexOf("-->", i + 4);
+			if (commentEnd === -1) return -1;
+			i = commentEnd + 3;
+			continue;
+		}
+		const tag = parseFootnoteTagAt(html, i);
+		if (!tag) {
+			i += 1;
+			continue;
+		}
+		if (isFootnoteTag(tag)) return i;
+		i = Math.max(tag.end, i + 1);
+	}
+	return -1;
+}
+
 /**
  * Remove recognized footnote/endnote apparatus from an article before
  * counting (#3876). Canonical editor output ends at `ol.footnotes`; the
@@ -263,17 +394,7 @@ export function htmlToReadableSegments(html: string): string[] {
  * stays counted with the prose.
  */
 export function stripArticleFootnoteContent(html: string): string {
-	const containerPatterns = [
-		/<(?:ol|ul)\b(?=[^>]*\bclass\s*=\s*["'][^"']*(?:footnotes|endnotes))[^>]*>/gi,
-		/<(?:section|aside|div)\b(?=[^>]*\bclass\s*=\s*["'][^"']*(?:footnotes|endnotes))[^>]*>/gi,
-		/<(?:section|aside|div)\b(?=[^>]*\brole\s*=\s*["']doc-endnotes["'])[^>]*>/gi,
-		/<section\b(?=[^>]*\baria-label\s*=\s*["'](?:הערות|הערות שוליים|footnotes|endnotes)["'])[^>]*>/gi,
-	];
-	let start = -1;
-	for (const pattern of containerPatterns) {
-		const match = pattern.exec(html);
-		if (match && (start === -1 || match.index < start)) start = match.index;
-	}
+	const start = footnoteContainerStart(html);
 	const main = start === -1 ? html : html.slice(0, start);
 	return main.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, (sup) =>
 		/doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(sup)

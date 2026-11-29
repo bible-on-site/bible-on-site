@@ -174,15 +174,54 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
  * reports CONTAINED_BY, not PRECEDING), so nested blocks split exactly
  * where the scanner's close tags did.
  */
-const FOOTNOTE_CONTAINER_SELECTOR = [
-	"ol.footnotes",
-	"ul.footnotes",
-	".footnotes",
-	".endnotes",
-	'[role="doc-endnotes"]',
-	'section[aria-label="הערות"]',
-	'section[aria-label="הערות שוליים"]',
-].join(",");
+const FOOTNOTE_CONTAINER_TAGS = new Set(["ol", "ul", "section", "aside", "div"]);
+const FOOTNOTE_ARIA_LABELS = new Set([
+	"הערות",
+	"הערות שוליים",
+	"footnotes",
+	"endnotes",
+]);
+
+/**
+ * DOM form of `stripArticleFootnoteContent`'s container recognition. Keep the
+ * two twins aligned: class/role mark all five container tags, while the
+ * legacy aria-label form is section-only.
+ */
+function isFootnoteContainer(element: Element): boolean {
+	const tag = element.tagName.toLowerCase();
+	if (!FOOTNOTE_CONTAINER_TAGS.has(tag)) return false;
+	const classes = (element.getAttribute("class") ?? "")
+		.split(/\s+/)
+		.map((value) => value.toLowerCase());
+	if (classes.includes("footnotes") || classes.includes("endnotes")) return true;
+	if ((element.getAttribute("role") ?? "").toLowerCase() === "doc-endnotes") {
+		return true;
+	}
+	const label = element.getAttribute("aria-label");
+	return (
+		tag === "section" &&
+		label !== null &&
+		FOOTNOTE_ARIA_LABELS.has(label.toLowerCase())
+	);
+}
+
+function closestFootnoteContainer(root: Element, element: Element | null): Element | null {
+	for (let current = element; current; current = current.parentElement) {
+		if (current !== root && isFootnoteContainer(current)) return current;
+		if (current === root) break;
+	}
+	return null;
+}
+
+/** Whether a sup is a footnote reference rather than ordinary superscript. */
+function isFootnoteReferenceSup(sup: Element): boolean {
+	// The writer applies this recognition to the serialized sup. Serializing
+	// the DOM node back keeps the DOM twin on the same rule, including refs
+	// nested inside the sup.
+	return /doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(
+		sup.outerHTML,
+	);
+}
 
 export function readableDomSegments(
 	root: Element,
@@ -201,10 +240,15 @@ export function readableDomSegments(
 		// script/style bodies are stripped by sanitization already, but a
 		// stray one must not grow a readable segment the counter never saw.
 		const inert = text.parentElement?.closest("script,style,noscript");
-		const footnote =
-			excludeFootnotes &&
-			text.parentElement?.closest(FOOTNOTE_CONTAINER_SELECTOR);
-		if (!inert && !footnote) {
+		if (excludeFootnotes && closestFootnoteContainer(root, text.parentElement)) {
+			// The stored counter cuts the source at the first recognized
+			// container, so nothing at or after that point has a metric row.
+			break;
+		}
+		const sup = text.parentElement?.closest("sup");
+		const footnoteReference =
+			excludeFootnotes && sup !== null && sup !== undefined && isFootnoteReferenceSup(sup);
+		if (!inert && !footnoteReference) {
 			while (
 				boundaryIdx < boundaries.length &&
 				(text.compareDocumentPosition(boundaries[boundaryIdx]) &

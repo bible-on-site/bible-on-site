@@ -171,6 +171,58 @@ describe("readableDomSegments", () => {
 		).toEqual(["גוף"]);
 	});
 
+	it("stops at English-labelled and role-only endnote containers", () => {
+		for (const apparatus of [
+			'<section aria-label="Endnotes"><p>הערה</p></section>',
+			'<section aria-label=Endnotes><p>הערה</p></section>',
+			'<ol role="doc-endnotes"><li>הערה</li></ol>',
+		]) {
+			const doc = new DOMParser().parseFromString(
+				"<p>גוף</p>" + apparatus,
+				"text/html",
+			);
+			expect(
+				readableDomSegments(doc.body, true).map((segment) =>
+					segment.map((t) => t.data).join(""),
+				),
+			).toEqual(["גוף"]);
+		}
+	});
+
+	it("keeps prose sections whose classes only resemble endnotes", () => {
+		const doc = new DOMParser().parseFromString(
+			'<p>גוף</p><section class="notendnotes"><p>עוד גוף</p></section><ol role="doc-endnotes"><li>הערה</li></ol>',
+			"text/html",
+		);
+		expect(
+			readableDomSegments(doc.body, true).map((segment) =>
+				segment.map((t) => t.data).join(""),
+			),
+		).toEqual(["גוף", "עוד גוף"]);
+	});
+
+	it("excludes footnote-reference sups without dropping ordinary superscript", () => {
+		const html =
+			'<p>גוף<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p><p>נוסח<sup>2</sup></p>';
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		expect(
+			readableDomSegments(doc.body, true).map((segment) =>
+				segment.map((t) => t.data).join(""),
+			),
+		).toEqual(["גוף", "נוסח2"]);
+	});
+
+	it("does not retain a final reference-only paragraph as a segment", () => {
+		const html =
+			'<p>גוף</p><p><sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p><section aria-label="Endnotes"><p>הערה</p></section>';
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		expect(
+			readableDomSegments(doc.body, true).map((segment) =>
+				segment.map((t) => t.data).join(""),
+			),
+		).toEqual(["גוף"]);
+	});
+
 	it("keeps ordinary headings and numbered lists in counted content", () => {
 		const segments = build("<h2>כותרת</h2><ol><li>א</li><li>ב</li></ol>");
 		expect(segments.map(text)).toEqual(["כותרת", "א", "ב"]);
