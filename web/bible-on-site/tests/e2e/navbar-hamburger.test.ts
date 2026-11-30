@@ -104,11 +104,15 @@ test.describe("NavBar hamburger menu", () => {
 					type DonationGlideState = {
 						clicked: boolean;
 						clickScrollY: number | null;
+						clickWasMoving: boolean;
+						movingNow: boolean;
 						movingPast50: boolean;
 					};
 					const state: DonationGlideState = {
 						clicked: false,
 						clickScrollY: null,
+						clickWasMoving: false,
+						movingNow: false,
 						movingPast50: false,
 					};
 					(
@@ -117,7 +121,8 @@ test.describe("NavBar hamburger menu", () => {
 					let previousY = window.scrollY;
 					const sample = () => {
 						const currentY = window.scrollY;
-						if (currentY !== previousY && currentY > 50) {
+						state.movingNow = currentY !== previousY;
+						if (state.movingNow && currentY > 50) {
 							state.movingPast50 = true;
 						}
 						previousY = currentY;
@@ -132,6 +137,7 @@ test.describe("NavBar hamburger menu", () => {
 							) {
 								state.clicked = true;
 								state.clickScrollY = window.scrollY;
+								state.clickWasMoving = state.movingNow;
 							}
 						},
 						{ capture: true },
@@ -149,30 +155,6 @@ test.describe("NavBar hamburger menu", () => {
 			await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
 			if (href === "/donation") {
-				const targetScrollY = await page.evaluate(() => {
-					const target = document.getElementById("contact");
-					if (!target) return null;
-					const scrollMarginTop =
-						Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
-					const scrollingElement =
-						document.scrollingElement ?? document.documentElement;
-					const maxScrollY = Math.max(
-						0,
-						scrollingElement.scrollHeight - window.innerHeight,
-					);
-					return Math.min(
-						Math.max(
-							target.getBoundingClientRect().top +
-								window.scrollY -
-								scrollMarginTop,
-							0,
-						),
-						maxScrollY,
-					);
-				});
-				if (targetScrollY == null) {
-					throw new Error("Missing donation scroll target");
-				}
 				await page.waitForFunction(
 					() =>
 						(
@@ -186,19 +168,22 @@ test.describe("NavBar hamburger menu", () => {
 				// This is the real pointer path: Playwright's hit-target check fails
 				// if the fixed header logo is covered or outside the viewport.
 				await page.locator("nav.top-nav a[href='/']").click();
-				const clickScrollY = await page.evaluate(
+				const click = await page.evaluate(
 					() =>
 						(
 							window as unknown as {
-								donationGlide?: { clickScrollY?: number | null };
+								donationGlide?: {
+									clickScrollY?: number | null;
+									clickWasMoving?: boolean;
+								};
 							}
-						).donationGlide?.clickScrollY,
+						).donationGlide,
 				);
-				if (clickScrollY == null) {
+				if (click?.clickScrollY == null) {
 					throw new Error("Missing donation logo click scroll position");
 				}
-				expect(clickScrollY).toBeGreaterThan(50);
-				expect(clickScrollY).toBeLessThan(targetScrollY - 1);
+				expect(click.clickScrollY).toBeGreaterThan(50);
+				expect(click.clickWasMoving).toBe(true);
 			} else {
 				await page.locator("nav.top-nav a[href='/']").click();
 			}

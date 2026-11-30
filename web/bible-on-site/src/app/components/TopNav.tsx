@@ -42,6 +42,9 @@ export function TopNav() {
 		window.scrollTo({ top: window.scrollY, behavior: "instant" });
 		if (pathname === "/") {
 			window.scrollTo({ top: 0, behavior: "instant" });
+			if (window.location.search || window.location.hash) {
+				router.push("/", { scroll: false });
+			}
 			return;
 		}
 		resetHomeScroll.current = true;
