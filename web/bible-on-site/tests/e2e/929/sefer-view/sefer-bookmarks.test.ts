@@ -290,10 +290,10 @@ test.describe("Sefer chapter tabs", () => {
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
 
 		// Toolbar -> preference: hiding from the toolbar is reflected in the
-		// הגדרות קריאה dialog on the flat page.
+		// הגדרות קריאה dialog. The control is intentionally available only
+		// while the bookmark-capable Sefer view is open (#3873).
 		await page.getByRole("button", { name: "הסתרת סימניות" }).click();
 		await expect(tabs).toHaveCount(0);
-		await seferPage.closeSeferView();
 		await page
 			.getByRole("button", { name: "הגדרות קריאה", exact: true })
 			.click();
@@ -306,7 +306,6 @@ test.describe("Sefer chapter tabs", () => {
 		// and flips the toolbar control back to the hide action.
 		await bookmarkToggle.check();
 		await page.getByRole("button", { name: "סגירת הגדרות" }).click();
-		await seferPage.openSeferView();
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
 		await expect(
 			page.getByRole("button", { name: "הסתרת סימניות" }),
