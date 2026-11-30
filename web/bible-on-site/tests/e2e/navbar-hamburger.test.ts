@@ -94,6 +94,51 @@ test.describe("NavBar hamburger menu", () => {
 			await page.goto("/");
 			const trigger = page.getByRole("button", { name: "תפריט ראשי" });
 			await trigger.click();
+			if (href === "/donation") {
+				// Start observing before the soft navigation begins: the donation
+				// glide can otherwise finish while the test is still waiting for
+				// the route and closed-menu assertions. The real pointer click below
+				// still proves the fixed logo remains hittable; this listener only
+				// records the scroll position at that click.
+				await page.evaluate(() => {
+					type DonationGlideState = {
+						clicked: boolean;
+						clickScrollY: number | null;
+						movingPast50: boolean;
+					};
+					const state: DonationGlideState = {
+						clicked: false,
+						clickScrollY: null,
+						movingPast50: false,
+					};
+					(
+						window as unknown as { donationGlide: DonationGlideState }
+					).donationGlide = state;
+					let previousY = window.scrollY;
+					const sample = () => {
+						const currentY = window.scrollY;
+						if (currentY !== previousY && currentY > 50) {
+							state.movingPast50 = true;
+						}
+						previousY = currentY;
+						if (!state.clicked) requestAnimationFrame(sample);
+					};
+					document.addEventListener(
+						"click",
+						(event) => {
+							if (
+								event.target instanceof Element &&
+								event.target.closest("nav.top-nav a[href='/']")
+							) {
+								state.clicked = true;
+								state.clickScrollY = window.scrollY;
+							}
+						},
+						{ capture: true },
+					);
+					requestAnimationFrame(sample);
+				});
+			}
 			await page
 				.locator("#main-menu")
 				.getByRole("link", { name, exact: true })
@@ -104,41 +149,56 @@ test.describe("NavBar hamburger menu", () => {
 			await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
 			if (href === "/donation") {
-				// Donation is a deep section of the homepage layout. Click inside the
-				// same frame that observes the glide still moving; a static scrollY
-				// check would also pass after the animation had already finished.
+				const targetScrollY = await page.evaluate(() => {
+					const target = document.getElementById("contact");
+					if (!target) return null;
+					const scrollMarginTop =
+						Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+					const scrollingElement =
+						document.scrollingElement ?? document.documentElement;
+					const maxScrollY = Math.max(
+						0,
+						scrollingElement.scrollHeight - window.innerHeight,
+					);
+					return Math.min(
+						Math.max(
+							target.getBoundingClientRect().top +
+								window.scrollY -
+								scrollMarginTop,
+							0,
+						),
+						maxScrollY,
+					);
+				});
+				if (targetScrollY == null) {
+					throw new Error("Missing donation scroll target");
+				}
+				await page.waitForFunction(
+					() =>
+						(
+							window as unknown as {
+								donationGlide?: { movingPast50?: boolean };
+							}
+						).donationGlide?.movingPast50 === true,
+					undefined,
+					{ timeout: 10_000 },
+				);
+				// This is the real pointer path: Playwright's hit-target check fails
+				// if the fixed header logo is covered or outside the viewport.
+				await page.locator("nav.top-nav a[href='/']").click();
 				const clickScrollY = await page.evaluate(
 					() =>
-						new Promise<number>((resolve, reject) => {
-							const logo = document.querySelector<HTMLElement>(
-								"nav.top-nav a[href='/']",
-							);
-							if (!logo) {
-								reject(new Error("Missing logo home link"));
-								return;
+						(
+							window as unknown as {
+								donationGlide?: { clickScrollY?: number | null };
 							}
-							const clickWhileMoving = () => {
-								const start = window.scrollY;
-								requestAnimationFrame(() => {
-									const current = window.scrollY;
-									if (start > 50 && current !== start) {
-										logo.click();
-										resolve(current);
-										return;
-									}
-									if (start > 50) {
-										reject(
-											new Error("Donation glide stopped before the logo click"),
-										);
-										return;
-									}
-									clickWhileMoving();
-								});
-							};
-							clickWhileMoving();
-						}),
+						).donationGlide?.clickScrollY,
 				);
+				if (clickScrollY == null) {
+					throw new Error("Missing donation logo click scroll position");
+				}
 				expect(clickScrollY).toBeGreaterThan(50);
+				expect(clickScrollY).toBeLessThan(targetScrollY - 1);
 			} else {
 				await page.locator("nav.top-nav a[href='/']").click();
 			}

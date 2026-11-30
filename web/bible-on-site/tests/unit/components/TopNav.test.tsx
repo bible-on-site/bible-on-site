@@ -7,8 +7,10 @@ import Image from "next/image";
 import sharp from "sharp";
 
 let mockPathname = "/";
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
 	usePathname: () => mockPathname,
+	useRouter: () => ({ push: mockPush }),
 }));
 
 // next/jest injects development's unoptimized setting; exercise the real
@@ -33,6 +35,7 @@ const searchLink = () => screen.queryByRole("link", { name: "חיפוש" });
 describe("TopNav", () => {
 	beforeEach(() => {
 		mockPathname = "/";
+		mockPush.mockClear();
 	});
 
 	it("links the logo home and exposes an icon-only labelled search button", () => {
@@ -85,6 +88,7 @@ describe("TopNav", () => {
 			top: 0,
 			behavior: "instant",
 		});
+		expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
 		mockPathname = "/";
 		rerender(<TopNav />);
 		expect(scrollTo).toHaveBeenLastCalledWith({

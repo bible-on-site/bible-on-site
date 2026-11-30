@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type MouseEvent, useEffect, useRef } from "react";
 import { TopNavAccessibility } from "./TopNavAccessibility";
 import { TopNavSearch } from "./TopNavSearch";
@@ -20,6 +20,7 @@ import { TopNavSearch } from "./TopNavSearch";
 export function TopNav() {
 	const navRef = useRef<HTMLElement>(null);
 	const pathname = usePathname();
+	const router = useRouter();
 	const resetHomeScroll = useRef(false);
 
 	// A section landing page smooth-scrolls deep into the shared homepage
@@ -35,12 +36,16 @@ export function TopNav() {
 			event.shiftKey
 		)
 			return;
+		// A real pointer press cancels a native smooth scroll without performing
+		// the anchor's activation behavior, so primary navigation must be explicit.
+		event.preventDefault();
 		window.scrollTo({ top: window.scrollY, behavior: "instant" });
 		if (pathname === "/") {
 			window.scrollTo({ top: 0, behavior: "instant" });
 			return;
 		}
 		resetHomeScroll.current = true;
+		router.push("/", { scroll: false });
 	};
 
 	useEffect(() => {
