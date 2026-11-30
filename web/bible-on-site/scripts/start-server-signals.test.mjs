@@ -70,10 +70,8 @@ test(
 		});
 		await server.waitFor("READY ");
 		const port = Number(server.output().match(/READY \d+ (\d+)/)[1]);
-		// Queue the duplicate before the drain can reach its deadline. Node
-		// dispatches the first handler synchronously, so the second observes an
-		// active drain regardless of test-runner scheduling.
 		server.wrapper.kill("SIGTERM");
+		await server.waitFor("Website draining", eventLoopMarkerMs);
 		server.wrapper.kill("SIGTERM");
 		const response = await fetch(`http://127.0.0.1:${port}`, {
 			signal: AbortSignal.timeout(1_000),
