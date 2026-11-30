@@ -26,8 +26,11 @@ function githubLockFixture() {
 	const sha = () => (++nextObject).toString(16).padStart(40, "0");
 	const github = async (endpoint, { method = "GET", body } = {}) => {
 		calls.push({ endpoint, method, body });
-		if (endpoint.endsWith("/git/trees") && method === "POST")
+		if (endpoint.endsWith("/git/trees") && method === "POST") {
+			if (!Array.isArray(body.tree) || body.tree.length === 0)
+				throw new Error("Invalid tree info (HTTP 422)");
 			return { sha: sha() };
+		}
 		if (endpoint.endsWith("/git/commits") && method === "POST") {
 			for (const parent of body.parents ?? []) assert.ok(commits.has(parent));
 			const commit = {
@@ -285,7 +288,17 @@ test("bootstraps the lock branch with an empty authoritative holder registry", a
 	assert.deepEqual(emptyTree, {
 		endpoint: "repos/example/project/git/trees",
 		method: "POST",
-		body: { tree: [] },
+		body: {
+			tree: [
+				{
+					path: "README.md",
+					mode: "100644",
+					type: "blob",
+					content:
+						"RDS build access lock state is encoded in commit messages.\n",
+				},
+			],
+		},
 	});
 	assert.equal(rootCommit.method, "POST");
 	assert.deepEqual(rootCommit.body.parents, []);

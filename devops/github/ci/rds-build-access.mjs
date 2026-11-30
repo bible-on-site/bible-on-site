@@ -628,7 +628,17 @@ function gitEndpoint(repository, suffix) {
 async function initializeBuildLock(github, repository) {
 	const tree = await github(gitEndpoint(repository, "trees"), {
 		method: "POST",
-		body: { tree: [] },
+		body: {
+			tree: [
+				{
+					path: "README.md",
+					mode: "100644",
+					type: "blob",
+					content:
+						"RDS build access lock state is encoded in commit messages.\n",
+				},
+			],
+		},
 	});
 	if (!validCommitSha(tree?.sha)) throw new Error("Invalid lock tree receipt");
 	const commit = await github(gitEndpoint(repository, "commits"), {
