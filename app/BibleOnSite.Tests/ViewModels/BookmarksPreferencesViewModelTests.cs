@@ -252,8 +252,6 @@ public class BookmarksPreferencesViewModelTests : IDisposable
         _preferences.AddBookmark(4);
         _viewModel.Bookmarks.Select(row => row.PerekId).Should().Equal(2, 4);
 
-        // Rows can only diverge from canonical order through external mutation;
-        // a refresh must re-align them with the sorted preference state.
         _viewModel.Bookmarks.Move(0, 1);
         _viewModel.Bookmarks.Select(row => row.PerekId).Should().Equal(4, 2);
 
