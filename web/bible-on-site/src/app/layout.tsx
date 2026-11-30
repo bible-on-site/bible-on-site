@@ -75,7 +75,7 @@ export default function RootLayout({
 				<noscript>
 					<style>
 						{
-							'body:has(> [data-page-header="overlay"]) > .top-nav { background-color: var(--accent-600); }'
+							'html body:has(> [data-page-header="overlay"]) > .top-nav { background-color: var(--accent-600); }'
 						}
 					</style>
 				</noscript>

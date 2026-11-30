@@ -476,6 +476,22 @@ test.describe("page header contract", () => {
 		}
 	});
 
+	test("scriptless overlay pages keep the readable brand fill", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({ javaScriptEnabled: false });
+		try {
+			const page = await context.newPage();
+			await page.goto("/");
+			await expect(page.locator("nav.top-nav")).toHaveCSS(
+				"background-color",
+				NAV_BG,
+			);
+		} finally {
+			await context.close();
+		}
+	});
+
 	test("mobile-width bar persists after scrolling", async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto("/pedia");
