@@ -862,6 +862,35 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoteBookmarkNames_LocalWriteFailure_AbortsWithoutHealingAwayTheValidRemoteWinner()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "{\"2\":\"ההתחלה\"}", 21_000)));
+        Directory.CreateDirectory(_bookmarkNamesPath);
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeFalse(
+            "the failed local write aborts before the remote bookmark commits in memory");
+        DecodeBookmarkNames(_store.Document!.Entries["bookmarkedPerekNames"].Value)
+            .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" },
+                "a local I/O failure must not be healed into an empty cloud value");
+        _store.Document!.Entries["bookmarkedPerekNames"].UpdatedAtMs.Should().Be(21_000);
+        _store.SaveCount.Should().Be(1, "only the seed write — the aborted merge must not publish a repair");
+
+        Directory.Delete(_bookmarkNamesPath);
+        await _sync.SyncNowAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
+            "leaving the remote winner intact lets the next sync retry and apply it");
+        DecodeBookmarkNames(File.ReadAllText(_bookmarkNamesPath))
+            .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
+    }
+
+    [Fact]
     public async Task LocalBookmarkRename_PushesNamesInTheSeparateAuxiliaryKey()
     {
         _preferences.Load();

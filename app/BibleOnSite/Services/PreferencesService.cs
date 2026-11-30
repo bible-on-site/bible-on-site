@@ -741,8 +741,10 @@ public class PreferencesService
             try
             {
                 // Move the legacy single setting into app data once, then leave
-                // only the small valid-empty marker in LocalSettings.
-                SaveBookmarkNames(_bookmarkedPerekNames);
+                // only the small valid-empty marker in LocalSettings. The move
+                // itself is not a rename, so it must not refresh an existing
+                // sync stamp or create one before first-sync migration.
+                SaveBookmarkNames(_bookmarkedPerekNames, recordSyncWrite: false);
             }
             catch (IOException ex)
             {
@@ -940,7 +942,7 @@ public class PreferencesService
         _storage.Set(BookmarkedPerakimKey, idsJson);
     }
 
-    private void SaveBookmarkNames(IReadOnlyDictionary<int, string> names)
+    private void SaveBookmarkNames(IReadOnlyDictionary<int, string> names, bool recordSyncWrite = true)
     {
         var ordered = names
             .OrderBy(pair => pair.Key)
@@ -960,6 +962,11 @@ public class PreferencesService
         // cloud value itself comes from PreferencesService.BookmarkedPerekNames,
         // while the stamp decorator still observes every local rename. "{}"
         // is deliberately valid legacy JSON so old readers degrade to no names.
+        if (!recordSyncWrite && _storage is SyncStampingPreferencesStorage stampedStorage)
+        {
+            stampedStorage.SetWithoutSyncStamp(BookmarkedPerekNamesKey, "{}");
+            return;
+        }
         _storage.Set(BookmarkedPerekNamesKey, "{}");
     }
 

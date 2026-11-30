@@ -39,9 +39,8 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         // cannot pass merely because startup already showed the target.
         await ClickAsync("CircularMenuButton");
         await ClickAsync("NextPerekButton");
-        var nextSource = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
-        nextSource.Should().NotBeNull();
-        nextSource!.Name.Should().Be("בראשית יא");
+        (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
+            "Next finishes navigating before the flow bookmarks the target");
 
         var bookmark = await WaitByAutomationIdAsync("ReaderBookmarkButton", TimeSpan.FromSeconds(20));
         bookmark.Should().NotBeNull("the reader exposes the one-tap bookmark action");
@@ -57,9 +56,8 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
 
         await ClickAsync("CircularMenuButton");
         await ClickAsync("PrevPerekButton");
-        var returnedSource = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
-        returnedSource.Should().NotBeNull();
-        returnedSource!.Name.Should().Be("בראשית י");
+        (await WaitForPerekSourceAsync("בראשית י")).Should().NotBeNull(
+            "Previous finishes returning to the startup perek before the open assertion can prove navigation");
 
         await OpenPreferencesAsync();
         var rowEntry = await WaitByAutomationIdAsync("SettingsBookmarksRow");
@@ -86,9 +84,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         CaptureScreenshot("3884-manager-phone-renamed.png");
 
         await ClickAsync("BookmarkOpen_11");
-        var source = await WaitByAutomationIdAsync("PerekSource", TimeSpan.FromSeconds(20));
-        source.Should().NotBeNull("the row opens the normal perek reader");
-        source!.Name.Should().Be("בראשית יא",
+        (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
             "opening must navigate away from the startup perek to the bookmark target");
         CaptureScreenshot("3884-opened-bookmark-phone.png");
 
@@ -125,28 +121,37 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
 
     private async Task OpenPreferencesAsync()
     {
-        var preferences = await fixture.WaitForElementAsync(window =>
-        {
-            var element = window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutPreferences"));
-            return element is { IsOffscreen: false } ? element : null;
-        }, TimeSpan.FromSeconds(3));
+        var preferences = await WaitForFlyoutPreferencesAsync(TimeSpan.FromSeconds(3));
         if (preferences == null)
         {
             var hamburger = await WaitByAutomationIdAsync("ReaderNavigationButton");
             hamburger.Should().NotBeNull("the reader hamburger must be available");
             fixture.ActivateWindow();
             fixture.Click(hamburger!);
-            preferences = await fixture.WaitForElementAsync(window =>
-            {
-                var element = window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutPreferences"));
-                return element is { IsOffscreen: false } ? element : null;
-            }, TimeSpan.FromSeconds(10));
+            preferences = await WaitForFlyoutPreferencesAsync(TimeSpan.FromSeconds(10));
         }
         preferences.Should().NotBeNull("the flyout exposes העדפות");
         Invoke(preferences!);
         (await WaitByAutomationIdAsync("SettingsBookmarksRow", TimeSpan.FromSeconds(15)))
             .Should().NotBeNull("העדפות finishes opening");
     }
+
+    private async Task<AutomationElement?> WaitForFlyoutPreferencesAsync(TimeSpan timeout) =>
+        await fixture.WaitForElementAsync(window =>
+        {
+            var element = window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutPreferences"));
+            if (element?.Patterns.ScrollItem.TryGetPattern(out var scrollItem) == true)
+            {
+                scrollItem.ScrollIntoView();
+            }
+            return element is { IsOffscreen: false } ? element : null;
+        }, timeout);
+
+    private async Task<AutomationElement?> WaitForPerekSourceAsync(string expectedName) =>
+        await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
+                .FirstOrDefault(element => !element.IsOffscreen && element.Name == expectedName),
+            TimeSpan.FromSeconds(20));
 
     private async Task<AutomationElement?> WaitByAutomationIdAsync(
         string automationId, TimeSpan? timeout = null) =>

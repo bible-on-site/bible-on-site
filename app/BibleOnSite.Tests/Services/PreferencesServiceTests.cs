@@ -775,6 +775,27 @@ public class PreferencesServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BookmarkNames_FileMigration_PreservesTheExistingSyncStamp()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var now = 10_000L;
+        var storage = new SyncStampingPreferencesStorage(new InMemoryPreferencesStorage(), () => now);
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var originalStamp = storage.GetStampsSnapshot()["bookmarkedPerekNames"].UpdatedAtMs;
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        now = 20_000;
+        service.Load();
+
+        storage.GetStampsSnapshot()["bookmarkedPerekNames"].UpdatedAtMs.Should().Be(originalStamp,
+            "moving the legacy value into app data is a storage migration, not a fresh rename");
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+        service.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
     public async Task BookmarkName_FailedFileWrite_DoesNotCommitInMemoryRename()
     {
         await using var files = new TestStorage();

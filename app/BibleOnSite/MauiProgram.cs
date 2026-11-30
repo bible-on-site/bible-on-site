@@ -247,7 +247,9 @@ public static class MauiProgram
         var preferencesStorage = new SyncStampingPreferencesStorage(backingStorage);
         PreferencesService.Initialize(
             preferencesStorage,
-            Path.Join(FileSystem.AppDataDirectory, "bookmarked-perek-names.json"));
+            backingStorage is InMemoryPreferencesStorage
+                ? null
+                : Path.Join(FileSystem.AppDataDirectory, "bookmarked-perek-names.json"));
         PreferencesSyncService.Initialize(
             preferencesStorage,
             PreferencesService.Instance,

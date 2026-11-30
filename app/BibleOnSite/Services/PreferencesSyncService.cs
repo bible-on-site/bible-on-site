@@ -390,6 +390,15 @@ public sealed class PreferencesSyncService : IDisposable
                 {
                     _synced[key].Apply(entry.Tombstone ? null : entry.Value);
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Local persistence failure is not malformed remote data.
+                    // Abort before winner stamps, invariant repair or upload can
+                    // replace the still-valid cloud value with the stale local one.
+                    Console.Error.WriteLine(
+                        $"[PreferencesSync] local persistence for '{key}' failed — sync aborted for retry ({ex.Message})");
+                    throw;
+                }
 #pragma warning disable S2221 // Deliberate failure boundary: one bad remote value must not block the rest of the merge.
                 catch (Exception ex) //NOSONAR — one bad remote value must not block the rest of the merge.
                 {
