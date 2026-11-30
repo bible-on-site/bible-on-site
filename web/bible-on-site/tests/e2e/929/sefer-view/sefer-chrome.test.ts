@@ -167,7 +167,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		await blank.getByRole("button", { name: "מסך מלא" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toBeVisible();
-		const fs = await dialog.evaluate((el) => {
+		const measureSurface = () => dialog.evaluate((el) => {
 			const box = el.getBoundingClientRect();
 			const viewport = {
 				w: document.documentElement.clientWidth,
@@ -207,6 +207,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 					: 0,
 			};
 		});
+		const fs = await measureSurface();
 		expect(Math.round(fs.box.left)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.top)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.width)).toBeGreaterThanOrEqual(fs.viewport.w - 2);
@@ -232,6 +233,11 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
 			4.5,
 		);
+		const darkFs = await measureSurface();
+		expect(darkFs.coverColor.toLowerCase()).toBe("#8b0000");
+		expect(darkFs.coverAffectsBackground).toBe(true);
+		expect(darkFs.dialogBackgroundAlpha).toBe(1);
+		expect(darkFs.controlsBackgroundAlpha).toBe(1);
 
 		// Scrolling inside the dialog never reaches the outer document.
 		await dialog.locator("[data-article-scroll-owner]").hover();
