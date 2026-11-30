@@ -924,6 +924,90 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoteBookmarkNamesTombstone_ClearsLocalNames()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+        _preferences.SetBookmarkName(2, "ישן"); // stamped at 10000
+        var doc = RemoteDoc(("bookmarkedPerakim", "[2]", 20_000));
+        doc.Entries["bookmarkedPerekNames"] = new CloudPreferenceEntry { Tombstone = true, UpdatedAtMs = 20_000 };
+        await SeedRemoteAsync(doc);
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue(
+            "the names tombstone is metadata-only — the bookmark itself survives");
+        _preferences.GetBookmarkName(2).Should().BeEmpty();
+        _preferences.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_NullJsonLiteral_DoesNotApply_AndHealsToCanonicalLocalNames()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+        _preferences.SetBookmarkName(2, "ישן"); // stamped at 10000
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "null", 21_000)));
+
+        await StartSignedInAsync();
+
+        // The "null" literal deserializes to no map at all — nothing applies,
+        // and the merged entry is rewritten to the coherent local state.
+        _preferences.GetBookmarkName(2).Should().Be("ישן");
+        DecodeBookmarkNames(_store.Document!.Entries["bookmarkedPerekNames"].Value)
+            .Should().Equal(new Dictionary<int, string> { [2] = "ישן" });
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_NonStringValue_IsIgnored_AndHealed()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", 42L, 21_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{}",
+            "a non-string names payload can never have applied, so the entry converges to local truth");
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_BlankString_IsIgnored_AndHealed()
+    {
+        _preferences.Load();
+        _preferences.AddBookmark(2);
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "   ", 21_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.IsBookmarked(2).Should().BeTrue();
+        _preferences.BookmarkedPerekNames.Should().BeEmpty();
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{}");
+    }
+
+    [Theory]
+    [InlineData("{\"2\":\"a\"}", "{ \"2\" : \"a\" }", true)]
+    [InlineData("{\"2\":\"a\"}", "{\"2\":\"b\"}", false)]
+    [InlineData("{\"2\":\"a\"}", "{\"2\":\"a\",\"3\":\"b\"}", false)]
+    [InlineData("null", "{}", false)]
+    [InlineData("null", "null", true)]
+    [InlineData("{}", "null", false)]
+    [InlineData("not-json", "also-not", false)]
+    [InlineData("not-json", "not-json", true)]
+    [InlineData("not-json", "{}", false)]
+    public void BookmarkNamesJsonEqual_ComparesSemanticallyNotTextually(string left, string right, bool expected)
+    {
+        PreferencesSyncService.BookmarkNamesJsonEqual(left, right).Should().Be(expected);
+    }
+
+    [Fact]
     public async Task RemoteBookmarkNames_LocalWriteFailure_AbortsWithoutHealingAwayTheValidRemoteWinner()
     {
         _preferences.Load();

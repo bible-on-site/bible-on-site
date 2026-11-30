@@ -510,7 +510,7 @@ public sealed class PreferencesSyncService : IDisposable
     }
 
     /// <summary>JSON spelling (Unicode escaping/key order/whitespace) is not a bookmark-name edit.</summary>
-    private static bool BookmarkNamesJsonEqual(string left, string right)
+    internal static bool BookmarkNamesJsonEqual(string left, string right)
     {
         try
         {

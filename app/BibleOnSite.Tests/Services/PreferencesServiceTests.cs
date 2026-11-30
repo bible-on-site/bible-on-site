@@ -814,6 +814,148 @@ public class PreferencesServiceTests : IDisposable
         service.GetBookmarkName(2).Should().Be("ישן");
     }
 
+    [Fact]
+    public void BookmarkName_SameValueRewrite_IsANoOp()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+        var events = 0;
+        _service.PreferencesChanged += (_, _) => events++;
+
+        _service.SetBookmarkName(2, "שם");
+        _service.SetBookmarkName(2, "  שם  ");
+
+        events.Should().Be(0, "rewriting the same normalized name is not an edit");
+        _service.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
+    public void BookmarkName_NullClearsTheName()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+
+        _service.SetBookmarkName(2, null);
+
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StoredNames_NullLiteralJson_LoadsAsEmpty()
+    {
+        _storage.Set("bookmarkedPerakim", "[2]");
+        _storage.Set("bookmarkedPerekNames", "null");
+
+        _service.Load();
+
+        _service.IsBookmarked(2).Should().BeTrue();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StoredNames_NullOrWhitespaceValues_ArePrunedOnLoad()
+    {
+        _storage.Set("bookmarkedPerakim", "[2,3]");
+        _storage.Set("bookmarkedPerekNames", """{"2":null,"3":"  "}""");
+
+        _service.Load();
+
+        _service.BookmarkedPerekNames.Should().BeEmpty(
+            "entries without meaningful text cannot surface as custom names");
+    }
+
+    [Fact]
+    public void ReplaceBookmarkNames_WhenNull_ClearsAll()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+
+        _service.ReplaceBookmarkNames(null);
+
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BookmarkNames_BareFilenamePath_WritesWithoutDirectoryCreation()
+    {
+        // A bare filename has no directory component — the writer must skip
+        // creation rather than fail on an empty path.
+        var bare = $"{Guid.NewGuid():N}.json";
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, bare);
+        try
+        {
+            service.Load();
+            service.AddBookmark(2);
+            service.SetBookmarkName(2, "שם");
+
+            File.Exists(bare).Should().BeTrue();
+            service.GetBookmarkName(2).Should().Be("שם");
+        }
+        finally
+        {
+            if (File.Exists(bare))
+            {
+                File.Delete(bare);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task BookmarkNames_MigrationWriteFailure_DefersWithoutLosingLegacyNames()
+    {
+        await using var files = new TestStorage();
+        // The file's parent path exists as a plain file, so creating the
+        // directory for the migrated aggregate must fail.
+        var blocker = Path.Join(files.Root, "blocked");
+        await File.WriteAllTextAsync(blocker, "not a directory", TestContext.Current.CancellationToken);
+        var path = Path.Join(blocker, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        var act = () => service.Load();
+
+        act.Should().NotThrow("a failed migration only retries next launch — it must not cancel startup");
+        service.GetBookmarkName(2).Should().Be("שם",
+            "the in-memory copy came from the still-readable legacy value");
+        File.Exists(path).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BookmarkNames_UnreadableFile_LoadsEmptyAndKeepsStartupUsable()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        await File.WriteAllTextAsync(path, """{"2":"שם"}""", TestContext.Current.CancellationToken);
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        // Windows denies reads with an exclusive handle. On Unix, mode 000
+        // makes the read throw for non-root runners.
+        await using var readLock = OperatingSystem.IsWindows()
+            ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)
+            : null;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        }
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        var act = () => service.Load();
+
+        act.Should().NotThrow("auxiliary metadata must never make startup unusable");
+        service.GetBookmarkName(2).Should().BeEmpty();
+        service.IsBookmarked(2).Should().BeTrue(
+            "the primary ID bookmarks are independent of the names file");
+    }
+
     #endregion
 
     #region InMemoryPreferencesStorage Tests

@@ -191,5 +191,116 @@ public class BookmarksPreferencesViewModelTests : IDisposable
         row.RenameAutomationId.Should().Be("BookmarkRename_999");
         row.DeleteAutomationId.Should().Be("BookmarkDelete_999");
         row.EditorAutomationId.Should().Be("BookmarkNameEditor_999");
+        row.SaveAutomationId.Should().Be("BookmarkNameSave_999");
+        row.CancelAutomationId.Should().Be("BookmarkNameCancel_999");
+    }
+
+    [Fact]
+    public void AccessibilityDescriptions_FollowTheCustomNameState()
+    {
+        _preferences.AddBookmark(2);
+        var row = _viewModel.Bookmarks.Single();
+
+        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימנייה מקור 2");
+        row.RenameAccessibilityDescription.Should().Be("שינוי השם של הסימנייה מקור 2");
+        row.DeleteAccessibilityDescription.Should().Be("מחיקת הסימנייה מקור 2");
+        row.EditorAccessibilityDescription.Should().Be("שם מותאם לסימנייה מקור 2");
+
+        _preferences.SetBookmarkName(2, "שם");
+
+        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימנייה שם, מקור 2",
+            "a named bookmark announces both the custom name and the canonical source");
+    }
+
+    [Fact]
+    public void EmptyStringSource_AlsoFallsBackToPerekId()
+    {
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences.Load();
+        var viewModel = new BookmarksPreferencesViewModel(
+            preferences, _ => string.Empty, _navigator.Object);
+
+        preferences.AddBookmark(3);
+
+        viewModel.Bookmarks.Single().Source.Should().Be("פרק 3",
+            "an empty resolved source is as unusable as a missing one");
+    }
+
+    [Fact]
+    public void Commands_WithNullRow_AreNoOps()
+    {
+        _preferences.AddBookmark(2);
+        var row = _viewModel.Bookmarks.Single();
+
+        _viewModel.BeginRenameCommand.Execute(null);
+        row.IsRenaming.Should().BeFalse();
+        _viewModel.CancelRenameCommand.Execute(null);
+        _viewModel.SaveRenameCommand.Execute(null);
+        _preferences.GetBookmarkName(2).Should().BeEmpty();
+
+        _viewModel.DeleteBookmarkCommand.Execute(null);
+        _viewModel.OpenBookmarkCommand.Execute(null);
+        _navigator.Verify(nav => nav.GoToAsync(It.IsAny<string>()), Times.Never);
+        _navigator.Verify(nav => nav.DisplayDestructiveChoiceAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void Refresh_RestoresCanonicalRowOrder_WhenRowsAreOutOfOrder()
+    {
+        _preferences.AddBookmark(2);
+        _preferences.AddBookmark(4);
+        _viewModel.Bookmarks.Select(row => row.PerekId).Should().Equal(2, 4);
+
+        // Rows can only diverge from canonical order through external mutation;
+        // a refresh must re-align them with the sorted preference state.
+        _viewModel.Bookmarks.Move(0, 1);
+        _viewModel.Bookmarks.Select(row => row.PerekId).Should().Equal(4, 2);
+
+        _viewModel.RefreshBookmarks();
+
+        _viewModel.Bookmarks.Select(row => row.PerekId).Should().Equal(2, 4);
+    }
+
+    [Fact]
+    public void RowCompleteRename_WithAChangedName_NotifiesDisplayProperties()
+    {
+        var row = new BookmarkRowViewModel(2, "מקור 2", "ישן");
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        row.CompleteRename("חדש");
+
+        row.DisplayTitle.Should().Be("חדש");
+        changed.Should().Contain(nameof(BookmarkRowViewModel.HasCustomName));
+        changed.Should().Contain(nameof(BookmarkRowViewModel.DisplayTitle));
+        changed.Should().Contain(nameof(BookmarkRowViewModel.OpenAccessibilityDescription));
+
+        changed.Clear();
+        row.CompleteRename("חדש");
+        changed.Should().NotContain(nameof(BookmarkRowViewModel.DisplayTitle),
+            "an unchanged rename skips the display notifications");
+    }
+
+    [Fact]
+    public void RowEditingName_WhenSetToNull_BecomesEmpty()
+    {
+        var row = new BookmarkRowViewModel(2, "מקור 2", "שם");
+
+        row.EditingName = null!;
+
+        row.EditingName.Should().BeEmpty("the editor binding can post null for a cleared field");
+    }
+
+    [Fact]
+    public void PreferencesOnlyConstructor_UsesProductionDefaults_AndStartsEmpty()
+    {
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences.Load();
+
+        var viewModel = new BookmarksPreferencesViewModel(preferences);
+
+        viewModel.IsEmpty.Should().BeTrue();
+        viewModel.Bookmarks.Should().BeEmpty();
     }
 }

@@ -900,6 +900,21 @@ public class PreferencesViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenBookmarks_WhenNavigationFails_DoesNotCrash()
+    {
+        var navigator = new Mock<IAppNavigator>();
+        navigator.Setup(n => n.GoToAsync("BookmarksPage"))
+            .ThrowsAsync(new InvalidOperationException("navigation failed"));
+        var viewModel = new PreferencesViewModel(_service,
+            PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), Path.Join(Path.GetTempPath(), Path.GetRandomFileName())),
+            new RecitationService(new Mock<IFileSystem>().Object, new Mock<IPadDeliveryService>().Object), navigator.Object);
+
+        var act = () => viewModel.OpenBookmarksCommand.ExecuteAsync(null);
+
+        await act.Should().NotThrowAsync("a navigation failure is logged, never surfaced as a crash");
+    }
+
+    [Fact]
     public async Task SoundChannels_RecitationVolumeSharesTheRecitationPreference()
     {
         var navigator = new Mock<IAppNavigator>();

@@ -746,14 +746,12 @@ public class PreferencesService
                 // sync stamp or create one before first-sync migration.
                 SaveBookmarkNames(_bookmarkedPerekNames, recordSyncWrite: false);
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // The legacy value remains readable, so a failed migration only
-                // retries next launch; it must not cancel app startup.
-                Console.Error.WriteLine($"Bookmark-name file migration deferred ({ex.Message})");
-            }
-            catch (UnauthorizedAccessException ex)
-            {
+                // retries next launch; it must not cancel app startup. The same
+                // failure surfaces as either exception type depending on the
+                // platform and its cause.
                 Console.Error.WriteLine($"Bookmark-name file migration deferred ({ex.Message})");
             }
         }
@@ -993,16 +991,12 @@ public class PreferencesService
             }
             return (File.ReadAllText(path), false);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Auxiliary metadata must never make startup unusable. The next
             // successful launch reads the file again; edits still require a
-            // successful write before they commit in memory.
-            Console.Error.WriteLine($"Stored perek bookmark names unreadable ({ex.Message})");
-            return (string.Empty, false);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
+            // successful write before they commit in memory. The same failure
+            // surfaces as either exception type depending on the platform.
             Console.Error.WriteLine($"Stored perek bookmark names unreadable ({ex.Message})");
             return (string.Empty, false);
         }
