@@ -1090,7 +1090,9 @@ async function recoveryFixture(t) {
 		if (endpoint.includes("/git/")) return f.deps.github(endpoint, options);
 		githubCalls.push(endpoint);
 		assert.ok(
-			endpoint.startsWith("repos/example/project/actions/runs/1234/attempts/2"),
+			endpoint.startsWith(
+				`repos/example/project/actions/runs/${f.env.RDS_BUILD_TARGET_RUN_ID}/attempts/${f.env.RDS_BUILD_TARGET_RUN_ATTEMPT}`,
+			),
 		);
 		return structuredClone(endpoint.includes("/jobs?") ? inventory : metadata);
 	};
@@ -1813,6 +1815,112 @@ test("sweep keeps cleaning other builds when a lease's run was deleted", async (
 	assert.strictEqual(rules[0].SecurityGroupRuleId, "sgr-00000000000000000");
 });
 
+
+test("stale EC2 inventory cannot strand the registry's current replacement", async (t) => {
+	const f = await recoveryFixture(t);
+	const replacementId = "sgr-11111111111111111";
+	const stale = f.rule(f.sharedTags());
+	const replacement = f.rule(f.sharedTags());
+	replacement.SecurityGroupRuleId = replacementId;
+	f.setRules([replacement]);
+	const key = `${f.env.RDS_SECURITY_GROUP}|198.51.100.7/32`;
+	f.lock.publish(
+		`rds-build-access-lock ${JSON.stringify({
+			version: 2,
+			owner: null,
+			expiresAt: 0,
+			rules: {
+				[key]: {
+					account: "123456789012",
+					group: f.env.RDS_SECURITY_GROUP,
+					cidr: "198.51.100.7/32",
+					ruleId: replacementId,
+					holders: {
+						[nonce]: { run: "1234", attempt: "2", job: "package" },
+					},
+				},
+			},
+		})}`,
+	);
+	let listed = false;
+	const aws = async (args) => {
+		if (
+			args[1] === "describe-security-group-rules" &&
+			!listed &&
+			!args.some((arg) => arg.startsWith("Name=security-group-rule-id,"))
+		) {
+			listed = true;
+			return { SecurityGroupRules: structuredClone([stale]) };
+		}
+		return f.deps.aws(args);
+	};
+
+	const result = await cleanupCompletedBuild(f.env, { ...f.deps, aws });
+	assert.equal(listed, true);
+	assert.deepEqual(result.removed, [replacementId]);
+	assert.equal(f.rules().length, 0);
+	assert.deepEqual(f.lock.state().rules, {});
+});
+
+test("recovery adopts the interrupted grant job whose receipt is EC2-only", async (t) => {
+	const f = await recoveryFixture(t);
+	const replacementNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
+	const replacementId = "sgr-11111111111111111";
+	const replacement = f.rule([
+		{ Key: "Source", Value: "github-actions-build" },
+		{ Key: "LeaseScheme", Value: "v2" },
+		{ Key: `BuildLease-${nonce}`, Value: "1234/2/package" },
+		{ Key: `BuildLease-${replacementNonce}`, Value: "5678/1/package" },
+	]);
+	replacement.SecurityGroupRuleId = replacementId;
+	f.setRules([replacement]);
+	const key = `${f.env.RDS_SECURITY_GROUP}|198.51.100.7/32`;
+	f.lock.publish(
+		`rds-build-access-lock ${JSON.stringify({
+			version: 2,
+			owner: null,
+			expiresAt: 0,
+			rules: {
+				[key]: {
+					account: "123456789012",
+					group: f.env.RDS_SECURITY_GROUP,
+					cidr: "198.51.100.7/32",
+					ruleId,
+					holders: {
+						[nonce]: { run: "1234", attempt: "2", job: "package" },
+					},
+				},
+			},
+		})}`,
+	);
+	f.env.RDS_BUILD_TARGET_RUN_ID = "5678";
+	f.env.RDS_BUILD_TARGET_RUN_ATTEMPT = "1";
+	Object.assign(f.metadata, {
+		id: 5678,
+		run_attempt: 1,
+		status: "completed",
+		conclusion: "failure",
+	});
+	Object.assign(f.job, {
+		run_id: 5678,
+		run_attempt: 1,
+		status: "completed",
+		conclusion: "failure",
+	});
+
+	assert.deepEqual((await cleanupCompletedBuild(f.env, f.deps)).removed, []);
+	const entry = Object.values(f.lock.state().rules)[0];
+	assert.equal(entry.ruleId, replacementId);
+	assert.deepEqual(Object.keys(entry.holders), [nonce]);
+	assert.deepEqual(
+		replacement.Tags.find(({ Key }) => Key === `BuildLease-${replacementNonce}`),
+		{ Key: `BuildLease-${replacementNonce}`, Value: "released" },
+	);
+	assert.deepEqual(
+		replacement.Tags.find(({ Key }) => Key === `BuildLease-${nonce}`),
+		{ Key: `BuildLease-${nonce}`, Value: "1234/2/package" },
+	);
+});
 
 test("targeted recovery reconciles an interrupted replacement without dropping live holders", async (t) => {
 	const f = await recoveryFixture(t);

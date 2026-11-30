@@ -1448,15 +1448,18 @@ function mergeRecoveryLeases(...leaseLists) {
 			if (recordValue(existing, field) !== recordValue(lease, field))
 				throw new Error("Ambiguous website build access ownership");
 		if (recordValue(existing, "ruleId") !== recordValue(lease, "ruleId")) {
-			// AWS permits only one rule for the CIDR, so the live backup-tag rule
-			// is the replacement candidate when an interrupted replacement leaves
-			// the registry pointing at its deleted predecessor. Keep the registry
-			// marker so cleanup reconciles it under the lock instead of revoking
-			// the live rule as an untracked exclusive rule.
+			// AWS permits only one live rule for the CIDR. Keep the authoritative
+			// registry ID primary and the EC2 observation as a replacement
+			// candidate; their relative freshness is resolved under the lock.
 			if (Boolean(existing.registry) === Boolean(lease.registry))
 				throw new Error("Ambiguous website build access ownership");
 			const backupLease = existing.registry ? lease : existing;
-			byNonce.set(lease.nonce, { ...backupLease, registry: true });
+			const registryLease = existing.registry ? existing : lease;
+			byNonce.set(lease.nonce, {
+				...registryLease,
+				backupRuleId: backupLease.ruleId,
+				registry: true,
+			});
 			continue;
 		}
 		existing.registry ||= lease.registry;
@@ -1532,8 +1535,26 @@ async function revokeOwnedLeases(
 			await revokeRule(aws, lease, probe);
 			revoked = true;
 		} else {
+			let releaseRuleId = lease.ruleId;
 			const release = async (transaction) => {
-				const rule = await describeRuleById(aws, lease.group, lease.ruleId);
+				// The merged lease can be minutes old. Probe the holder rule that is
+				// current in this locked registry first, then fall back to the EC2
+				// backup candidate only when that authoritative ID is absent.
+				const registered = findRegistryHolder(
+					transaction.read(),
+					lease.nonce,
+				)?.rule;
+				const currentRuleId = registered?.ruleId ?? lease.ruleId;
+				let rule = currentRuleId
+					? await describeRuleById(aws, lease.group, currentRuleId)
+					: undefined;
+				if (!rule && lease.backupRuleId && lease.backupRuleId !== currentRuleId)
+					rule = await describeRuleById(
+						aws,
+						lease.group,
+						lease.backupRuleId,
+					);
+				releaseRuleId = rule?.SecurityGroupRuleId ?? currentRuleId;
 				return (
 					(await releaseSharedHolder(aws, lease, rule, transaction)) ===
 					"revoked"
@@ -1544,6 +1565,8 @@ async function revokeOwnedLeases(
 				now,
 				sleep,
 			});
+			if (revoked) removed.push(releaseRuleId);
+			continue;
 		}
 		if (revoked) removed.push(lease.ruleId);
 	}
