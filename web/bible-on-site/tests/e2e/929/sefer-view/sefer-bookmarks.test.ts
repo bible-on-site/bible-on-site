@@ -307,8 +307,16 @@ test.describe("Sefer chapter tabs", () => {
 		await bookmarkToggle.check();
 		await page.getByRole("button", { name: "סגירת הגדרות" }).click();
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
-		await expect(
-			page.getByRole("button", { name: "הסתרת סימניות" }),
-		).toHaveAttribute("aria-pressed", "true");
+		const hideToggle = page.getByRole("button", { name: "הסתרת סימניות" });
+		await expect(hideToggle).toHaveAttribute("aria-pressed", "true");
+
+		// The dialog writes the same persisted preference as the toolbar: after
+		// a reload the re-enabled state still mounts the tabs and the hide action.
+		await page.reload();
+		await expect(page.locator(".he-book.flipbook")).toBeVisible({
+			timeout: bookMountTimeoutMs,
+		});
+		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
+		await expect(hideToggle).toHaveAttribute("aria-pressed", "true");
 	});
 });
