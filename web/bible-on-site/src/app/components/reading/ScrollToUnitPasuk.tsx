@@ -39,8 +39,8 @@ export function ScrollToUnitPasuk({ scope = "" }: { scope?: string }) {
 			const requestedScope = match[3];
 			const resolveIn = (article: HTMLElement) => {
 				// The [data-unit-text] selector guarantees the attribute, so
-			// dataset.unitText is always a string here — only its value varies.
-			const articleScope = article.dataset.unitText;
+				// dataset.unitText is always a string here — only its value varies.
+				const articleScope = article.dataset.unitText;
 				if (requestedScope) {
 					// An explicitly scoped share target selects that reading
 					// occurrence rather than the first canonical occurrence (#3885).
