@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import {
 	isCI,
 	shouldMeasureCov,
@@ -7,6 +7,32 @@ import { SeferPage } from "../../../util/playwright/page-objects/sefer-page";
 import { test } from "../../../util/playwright/test-fixture";
 
 const bookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
+
+/** WCAG contrast ratio of a control's computed foreground on its own fill. */
+async function measuredControlContrast(control: Locator): Promise<number> {
+	return control.evaluate((el) => {
+		const parseRgb = (color: string) => {
+			const scale = color.startsWith("color(") ? 1 : 255;
+			return (color.match(/[\d.]+/g) ?? ["0", "0", "0"])
+				.slice(0, 3)
+				.map((channel) => Number(channel) / scale);
+		};
+		const luminance = (rgb: number[]) => {
+			const linear = rgb.map((channel) =>
+				channel <= 0.04045
+					? channel / 12.92
+					: ((channel + 0.055) / 1.055) ** 2.4,
+			);
+			return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+		};
+		const styles = getComputedStyle(el);
+		const first = luminance(parseRgb(styles.color));
+		const second = luminance(parseRgb(styles.backgroundColor));
+		const lighter = Math.max(first, second);
+		const darker = Math.min(first, second);
+		return (lighter + 0.05) / (darker + 0.05);
+	});
+}
 
 /**
  * In-leaf chrome contract (issues #2994 + #2974): every bounded reading
@@ -168,6 +194,18 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		// both the dialog and its sticky controls must remain opaque surfaces.
 		expect(fs.dialogBackgroundAlpha).toBe(1);
 		expect(fs.controlsBackgroundAlpha).toBe(1);
+
+		// Hovered commands keep normal-text contrast in both color schemes,
+		// including when a saturated cover tints the palette.
+		const hoveredAction = dialog.locator('[data-article-action="back"]');
+		await hoveredAction.hover();
+		await expect
+			.poll(() => measuredControlContrast(hoveredAction))
+			.toBeGreaterThanOrEqual(4.5);
+		await page.emulateMedia({ colorScheme: "dark" });
+		await expect
+			.poll(() => measuredControlContrast(hoveredAction))
+			.toBeGreaterThanOrEqual(4.5);
 
 		// Scrolling inside the dialog never reaches the outer document.
 		await dialog.locator("[data-article-scroll-owner]").hover();

@@ -39,7 +39,7 @@
 	border: 1px solid var(--sefer-panel-border, #d4c9a8);
 	border-radius: 6px;
 	background: var(--sefer-panel-muted-fill, #f0ead8);
-	color: var(--sefer-panel-ink, #5a4a2e);
+	color: var(--sefer-panel-ink-strong, #5a4a2e);
 	font-size: 0.85rem;
 	font-weight: 500;
 	line-height: 1.2;
@@ -112,7 +112,7 @@
 	.action {
 		border-color: var(--sefer-panel-border, #4a4030);
 		background: var(--sefer-panel-muted-fill, #2a241a);
-		color: var(--hc-muted, var(--sefer-panel-ink, #cbb98c));
+		color: var(--hc-muted, var(--sefer-panel-ink-strong, #cbb98c));
 	}
 
 	@media (hover: hover) {
