@@ -226,7 +226,11 @@ public class StarterOfflineTests
         using var http = new GraphQLTransport(Response);
         var service = new StarterService(http.Client, storage.FileSystem.Object);
         var raised = 0;
-        void Handler(object? sender, EventArgs args) => raised++;
+        void Handler(object? sender, EventArgs args)
+        {
+            raised++;
+        }
+
         service.StarterDataChanged += Handler;
 
         await service.LoadAsync();
