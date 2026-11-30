@@ -278,6 +278,8 @@ public class PreferencesSyncServiceTests : IDisposable
         _inner.Set(PreferencesService.BookmarkedPerakimKey, "[2]");
         _inner.Set(PreferencesService.BookmarkedPerekNamesKey, "{\"2\":\"ישן\"}");
         _preferences.Load();
+        _storage.GetStampsSnapshot().Should().NotContainKey(PreferencesService.BookmarkedPerekNamesKey,
+            "the storage-format migration must not turn the legacy name into a fresh edit before sync");
         await SeedRemoteAsync(RemoteDoc(
             ("bookmarkedPerakim", "[2]", 5_000),
             ("bookmarkedPerekNames", "{\"2\":\"חדש\"}", 5_000)));
