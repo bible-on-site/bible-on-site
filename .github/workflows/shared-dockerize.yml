@@ -236,6 +236,7 @@ jobs:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json
           RDS_SECURITY_GROUP: ${{ steps.rds_creds.outputs.rds_sg }}
+          GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/rds-build-access.mjs grant
 
       - name: Test RDS connectivity
@@ -513,6 +514,7 @@ jobs:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json
           RDS_SECURITY_GROUP: ${{ steps.rds_creds.outputs.rds_sg }}
+          GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/rds-build-access.mjs cleanup
       # --- End RDS Cleanup ---
       - name: GZip Docker Image

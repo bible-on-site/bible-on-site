@@ -16,6 +16,66 @@ import {
 
 const nonce = "5c2c5bcd-0247-45de-a281-1296f2111fa1";
 const ruleId = "sgr-0123456789abcdef0";
+const lockBranch = "heads/ci-rds-build-access-lock";
+
+function githubLockFixture() {
+	let nextObject = 0;
+	let reference;
+	const commits = new Map();
+	const calls = [];
+	const sha = () => (++nextObject).toString(16).padStart(40, "0");
+	const github = async (endpoint, { method = "GET", body } = {}) => {
+		calls.push({ endpoint, method, body });
+		if (endpoint.endsWith("/git/trees") && method === "POST")
+			return { sha: sha() };
+		if (endpoint.endsWith("/git/commits") && method === "POST") {
+			for (const parent of body.parents ?? []) assert.ok(commits.has(parent));
+			const commit = {
+				sha: sha(),
+				tree: { sha: body.tree },
+				parents: body.parents ?? [],
+				message: body.message,
+			};
+			commits.set(commit.sha, commit);
+			return { sha: commit.sha };
+		}
+		if (endpoint.endsWith(`/git/ref/${lockBranch}`) && method === "GET") {
+			if (!reference) throw new Error("Not Found (HTTP 404)");
+			return { object: { type: "commit", sha: reference } };
+		}
+		const commitRead = endpoint.match(/\/git\/commits\/([0-9a-f]{40})$/);
+		if (commitRead && method === "GET") {
+			const commit = commits.get(commitRead[1]);
+			if (!commit) throw new Error("Not Found (HTTP 404)");
+			return structuredClone(commit);
+		}
+		if (endpoint.endsWith("/git/refs") && method === "POST") {
+			if (reference) throw new Error("Validation Failed: Reference already exists");
+			assert.equal(body.ref, `refs/${lockBranch}`);
+			assert.ok(commits.has(body.sha));
+			reference = body.sha;
+			return { object: { type: "commit", sha: body.sha } };
+		}
+		if (endpoint.endsWith(`/git/refs/${lockBranch}`) && method === "PATCH") {
+			const commit = commits.get(body.sha);
+			assert.ok(commit);
+			assert.equal(body.force, false);
+			if (reference !== commit.parents[0])
+				throw new Error("Update is not a fast forward");
+			reference = body.sha;
+			return { object: { type: "commit", sha: body.sha } };
+		}
+		throw new Error(`Unexpected GitHub lock endpoint ${method} ${endpoint}`);
+	};
+	return {
+		github,
+		calls,
+		state() {
+			const message = commits.get(reference)?.message;
+			return message ? JSON.parse(message.split(" ", 2)[1]) : undefined;
+		},
+	};
+}
 
 async function fixture(t) {
 	const dir = mkdtempSync(join(tmpdir(), "rds-build-access-"));
@@ -24,6 +84,7 @@ async function fixture(t) {
 		AWS_REGION: "il-central-1",
 		RDS_BUILD_ACCESS_ROLE: "arn:aws:iam::123456789012:role/ci",
 		RDS_SECURITY_GROUP: "sg-0123456789abcdef0",
+		GITHUB_REPOSITORY: "example/project",
 		GITHUB_RUN_ID: "1234",
 		GITHUB_RUN_ATTEMPT: "2",
 		GITHUB_JOB: "package",
@@ -31,7 +92,25 @@ async function fixture(t) {
 	};
 	const calls = [];
 	let rules = [];
-	const rule = () => ({
+	const sharedTags = (holder = nonce, run = "1234", attempt = "2") => [
+		{ Key: "Source", Value: "github-actions-build" },
+		{ Key: "LeaseScheme", Value: "v2" },
+		{ Key: `BuildLease-${holder}`, Value: `${run}/${attempt}/package` },
+	];
+	const legacyTags = (
+		holder = nonce,
+		run = "1234",
+		attempt = "2",
+		job = "package",
+	) =>
+		Object.entries({
+			Source: "github-actions-build",
+			RunId: run,
+			RunAttempt: attempt,
+			Job: job,
+			BuildLease: holder,
+		}).map(([Key, Value]) => ({ Key, Value }));
+	const rule = (Tags = sharedTags()) => ({
 		GroupOwnerId: "123456789012",
 		GroupId: env.RDS_SECURITY_GROUP,
 		SecurityGroupRuleId: ruleId,
@@ -40,13 +119,7 @@ async function fixture(t) {
 		FromPort: 3306,
 		ToPort: 3306,
 		CidrIpv4: "198.51.100.7/32",
-		Tags: Object.entries({
-			Source: "github-actions-build",
-			RunId: "1234",
-			RunAttempt: "2",
-			Job: "package",
-			BuildLease: nonce,
-		}).map(([Key, Value]) => ({ Key, Value })),
+		Tags: structuredClone(Tags),
 	});
 	const aws = async (args) => {
 		calls.push(args);
@@ -59,20 +132,30 @@ async function fixture(t) {
 					JSON.parse(readFileSync(env.RDS_BUILD_ACCESS_LEASE, "utf8")).nonce,
 					nonce,
 				);
-				rules = [rule()];
-				return { Return: true, SecurityGroupRules: structuredClone(rules) };
+				if (rules.some((candidate) => candidate.CidrIpv4 === "198.51.100.7/32"))
+					throw new Error("InvalidPermission.Duplicate");
+				const specification = JSON.parse(
+					args[args.indexOf("--tag-specifications") + 1],
+				);
+				const created = rule(specification[0].Tags);
+				rules.push(created);
+				return { Return: true, SecurityGroupRules: structuredClone([created]) };
 			}
-			case "describe-security-group-rules":
-				return { SecurityGroupRules: structuredClone(rules) };
-			case "delete-tags": {
-				const resource = args[args.indexOf("--resources") + 1];
-				const keys = args
-					.slice(args.indexOf("--tags") + 1)
-					.map((tag) => tag.split("=")[1]);
-				for (const rule of rules)
-					if (rule.SecurityGroupRuleId === resource)
-						rule.Tags = rule.Tags.filter(({ Key }) => !keys.includes(Key));
-				return {};
+			case "describe-security-group-rules": {
+				const idFilter = args.find((arg) =>
+					arg.startsWith("Name=security-group-rule-id,Values="),
+				);
+				return {
+					SecurityGroupRules: structuredClone(
+						idFilter
+							? rules.filter(
+									(candidate) =>
+										candidate.SecurityGroupRuleId ===
+										idFilter.split("Values=")[1],
+								)
+							: rules,
+					),
+				};
 			}
 			case "create-tags": {
 				const resource = args[args.indexOf("--resources") + 1];
@@ -92,19 +175,40 @@ async function fixture(t) {
 					}
 				return {};
 			}
-			case "revoke-security-group-ingress":
-				rules = [];
+			case "revoke-security-group-ingress": {
+				const resource = args.at(-1);
+				const before = rules.length;
+				rules = rules.filter(
+					(candidate) => candidate.SecurityGroupRuleId !== resource,
+				);
+				assert.equal(rules.length, before - 1);
 				return { Return: true };
+			}
 			default:
 				throw new Error(`Unexpected AWS command ${args[1]}`);
 		}
 	};
+	const lock = githubLockFixture();
+	let current = 1_000_000;
 	return {
 		env,
 		calls,
 		aws,
 		rule,
-		deps: { aws, publicIp: async () => "198.51.100.7\n", nonce: () => nonce },
+		sharedTags,
+		legacyTags,
+		lock,
+		deps: {
+			aws,
+			publicIp: async () => "198.51.100.7\n",
+			nonce: () => nonce,
+			github: lock.github,
+			now: () => current,
+			sleep: async (ms) => {
+				current += ms;
+			},
+		},
+		rules: () => rules,
 		setRules(value) {
 			rules = value;
 		},
@@ -125,6 +229,14 @@ test("creates one /32 TCP3306 rule and revokes only its captured ID after fresh 
 	assert.equal(grant[grant.indexOf("--cidr") + 1], "198.51.100.7/32");
 	assert.equal(grant[grant.indexOf("--port") + 1], "3306");
 	assert.equal(grant[grant.indexOf("--protocol") + 1], "tcp");
+	const specification = JSON.parse(
+		grant[grant.indexOf("--tag-specifications") + 1],
+	);
+	assert.deepEqual(
+		specification[0].Tags.map(({ Key }) => Key).sort(),
+		["BuildLease-" + nonce, "LeaseScheme", "Source"].sort(),
+	);
+	assert.ok(f.lock.calls.some(({ method }) => method === "PATCH"));
 	await cleanupAccess(f.env, f.deps);
 	assert.deepEqual(
 		f.calls.filter((args) => args[1] === "revoke-security-group-ingress"),
@@ -150,13 +262,7 @@ test("a duplicate CIDR becomes a shared lease and cleanup never revokes another 
 	const f = await fixture(t);
 	const foreignNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
 	const foreign = f.rule();
-	foreign.Tags = [
-		{ Key: "Source", Value: "github-actions-build" },
-		{ Key: "RunId", Value: "5678" },
-		{ Key: "RunAttempt", Value: "1" },
-		{ Key: "Job", Value: "package" },
-		{ Key: "BuildLease", Value: foreignNonce },
-	];
+	foreign.Tags = f.sharedTags(foreignNonce, "5678", "1");
 	f.setRules([foreign]);
 	const lease = await grantAccess(f.env, f.deps);
 	assert.equal(lease.ruleId, ruleId);
@@ -168,6 +274,52 @@ test("a duplicate CIDR becomes a shared lease and cleanup never revokes another 
 	assert.ok(
 		!f.calls.some((args) => args[1] === "revoke-security-group-ingress"),
 	);
+});
+
+
+test("a legacy exclusive rule is never adopted during rollout", async (t) => {
+	const f = await fixture(t);
+	const foreign = f.rule(
+		f.legacyTags("aaaaaaaa-0247-45de-a281-1296f2111fa1", "5678", "1"),
+	);
+	f.setRules([foreign]);
+	let waits = 0;
+	const sleep = async (ms) => {
+		if (++waits === 1) f.setRules([]);
+		await f.deps.sleep(ms);
+	};
+	await grantAccess(f.env, { ...f.deps, sleep });
+	assert.equal(waits, 1);
+	assert.ok(
+		f.calls.some((args) => args[1] === "authorize-security-group-ingress"),
+	);
+	assert.ok(!f.calls.some((args) => args[1] === "create-tags"));
+});
+
+test("the backup job stays exclusive rather than joining a shared lease", async (t) => {
+	const f = await fixture(t);
+	f.env.GITHUB_JOB = "backup";
+	const foreign = f.rule(
+		f.sharedTags("aaaaaaaa-0247-45de-a281-1296f2111fa1", "5678", "1"),
+	);
+	f.setRules([foreign]);
+	let waits = 0;
+	const sleep = async (ms) => {
+		if (++waits === 1) f.setRules([]);
+		await f.deps.sleep(ms);
+	};
+	await grantAccess(f.env, { ...f.deps, sleep });
+	const grant = f.calls.find(
+		(args) => args[1] === "authorize-security-group-ingress",
+	);
+	const specification = JSON.parse(
+		grant[grant.indexOf("--tag-specifications") + 1],
+	);
+	assert.deepEqual(
+		specification[0].Tags.map(({ Key }) => Key).sort(),
+		["BuildLease", "Job", "RunAttempt", "RunId", "Source"].sort(),
+	);
+	assert.ok(!f.lock.calls.some(({ method }) => method === "PATCH"));
 });
 
 test("recovers an owned rule when the grant response is lost, retaining the original failure", async (t) => {
@@ -183,7 +335,7 @@ test("recovers an owned rule when the grant response is lost, retaining the orig
 		JSON.parse(readFileSync(f.env.RDS_BUILD_ACCESS_LEASE, "utf8")).ruleId,
 		undefined,
 	);
-	await cleanupAccess(f.env, { aws });
+	await cleanupAccess(f.env, { ...f.deps, aws });
 	assert.equal(
 		f.calls.filter((args) => args[1] === "revoke-security-group-ingress")
 			.length,
@@ -289,7 +441,7 @@ test("wrong account or region cannot grant or revoke access", async (t) => {
 	);
 	await grantAccess(f.env, f.deps);
 	await assert.rejects(
-		cleanupAccess(f.env, { aws: async () => ({ Account: "111111111111" }) }),
+		cleanupAccess(f.env, { ...f.deps, aws: async () => ({ Account: "111111111111" }) }),
 		/account/,
 	);
 	assert.ok(
@@ -361,6 +513,7 @@ test("refuses to report cleanup success without AWS acknowledgement and empty re
 	await grantAccess(f.env, f.deps);
 	await assert.rejects(
 		cleanupAccess(f.env, {
+			...f.deps,
 			aws: async (args) =>
 				args[1] === "revoke-security-group-ingress"
 					? { Return: false }
@@ -372,6 +525,7 @@ test("refuses to report cleanup success without AWS acknowledgement and empty re
 	await grantAccess(f2.env, f2.deps);
 	await assert.rejects(
 		cleanupAccess(f2.env, {
+			...f2.deps,
 			aws: async (args) =>
 				args[1] === "revoke-security-group-ingress"
 					? { Return: true }
@@ -688,7 +842,7 @@ async function recoveryFixture(t) {
 		);
 		return structuredClone(endpoint.includes("/jobs?") ? inventory : metadata);
 	};
-	f.setRules([f.rule()]);
+	f.setRules([f.rule(f.legacyTags())]);
 	const aws = async (args) => {
 		if (args[0] === "rds") {
 			f.calls.push(args);
@@ -712,7 +866,7 @@ const revokes = (f) =>
 
 test("both native build leases are cleaned while a newer attempt stays untouched", async (t) => {
 	const f = await recoveryFixture(t);
-	const second = f.rule();
+	const second = f.rule(f.legacyTags());
 	second.SecurityGroupRuleId = "sgr-11111111111111111";
 	second.CidrIpv4 = "198.51.100.8/32";
 	second.Tags.find((tag) => tag.Key === "BuildLease").Value =
@@ -720,7 +874,7 @@ test("both native build leases are cleaned while a newer attempt stays untouched
 	const newer = structuredClone(second);
 	newer.SecurityGroupRuleId = "sgr-22222222222222222";
 	newer.Tags.find((tag) => tag.Key === "RunAttempt").Value = "3";
-	let rules = [f.rule(), second, newer];
+	let rules = [f.rule(f.legacyTags()), second, newer];
 	const aws = async (args) => {
 		if (args[1] === "describe-security-group-rules") {
 			const idFilter = args.find((arg) =>
@@ -757,7 +911,7 @@ test("recovery rejects excessive rules and incomplete bounded job pages", async 
 	const f = await recoveryFixture(t);
 	f.setRules(
 		[0, 1, 2].map((index) => {
-			const rule = f.rule();
+			const rule = f.rule(f.legacyTags());
 			rule.Tags.find((tag) => tag.Key === "BuildLease").Value =
 				`${index}1111111-1111-4111-a111-111111111111`;
 			return rule;
@@ -1016,7 +1170,7 @@ for (const [key, value] of Object.entries({
 })) {
 	test(`recovery never revokes a foreign ${key} tag`, async (t) => {
 		const f = await recoveryFixture(t);
-		const rule = f.rule();
+		const rule = f.rule(f.legacyTags());
 		rule.Tags.find((tag) => tag.Key === key).Value = value;
 		f.setRules([rule]);
 		if (key === "Job" || key === "Source") await assert.rejects(cleanupCompletedBuild(f.env, f.deps));
@@ -1027,10 +1181,17 @@ for (const [key, value] of Object.entries({
 
 test("the entire rule set is validated before deleting even one valid lease", async (t) => {
 	const f = await recoveryFixture(t);
-	f.setRules([f.rule(), { ...f.rule(), IpProtocol: "-1" }]);
+	const invalid = {
+			...f.rule(
+				f.legacyTags("11111111-1111-4111-a111-111111111111"),
+			),
+			SecurityGroupRuleId: "sgr-11111111111111111",
+			IpProtocol: "-1",
+		};
+		f.setRules([f.rule(f.legacyTags()), invalid]);
 	await assert.rejects(cleanupCompletedBuild(f.env, f.deps), /does not match/);
 	assert.equal(revokes(f).length, 0);
-	f.setRules([f.rule(), f.rule()]);
+	f.setRules([f.rule(f.legacyTags()), f.rule(f.legacyTags())]);
 	await assert.rejects(cleanupCompletedBuild(f.env, f.deps), /Ambiguous/);
 	assert.equal(revokes(f).length, 0);
 });
@@ -1153,7 +1314,7 @@ async function sweepFixture(t, builds = {}) {
 	for (const [key, build] of Object.entries(builds)) {
 		const [run, attempt] = key.split("/");
 		for (let i = 0; i < (build.ruleCount ?? 1); i++) {
-			const rule = f.rule();
+			const rule = f.rule(f.legacyTags());
 			rule.GroupId = "sg-12345678";
 			rule.SecurityGroupRuleId = `sgr-${String(rules.length).padStart(17, "0")}`;
 			rule.Tags = [
@@ -1227,7 +1388,8 @@ async function sweepFixture(t, builds = {}) {
 				throw new Error(`Unexpected AWS command ${args[1]}`);
 		}
 	};
-	const github = async (path) => {
+	const github = async (path, options) => {
+		if (path.includes("/git/")) return f.deps.github(path, options);
 		githubCalls.push(path);
 		const match = path.match(/actions\/runs\/(\d+)\/attempts\/(\d+)/);
 		assert.ok(match);
@@ -1368,6 +1530,31 @@ test("sweep keeps cleaning other builds when a lease's run was deleted", async (
 	assert.match(result.skipped[0], /^9999\/1:/);
 	assert.strictEqual(rules.length, 1);
 	assert.strictEqual(rules[0].SecurityGroupRuleId, "sgr-00000000000000000");
+});
+
+
+test("sweep revokes a shared rule whose final holder release was interrupted", async (t) => {
+	const { env, rules, deps } = await sweepFixture(t);
+	const interrupted = {
+		SecurityGroupRuleId: "sgr-11111111111111111",
+		GroupOwnerId: "123456789012",
+		GroupId: "sg-12345678",
+		IsEgress: false,
+		IpProtocol: "tcp",
+		FromPort: 3306,
+		ToPort: 3306,
+		CidrIpv4: "198.51.100.7/32",
+		Tags: [
+			{ Key: "Source", Value: "github-actions-build" },
+			{ Key: "LeaseScheme", Value: "v2" },
+			{ Key: `BuildLease-${nonce}`, Value: "released" },
+		],
+	};
+	rules.push(interrupted);
+	const result = await cleanupCompletedBuilds(env, deps);
+	assert.deepStrictEqual(result.removed, [interrupted.SecurityGroupRuleId]);
+	assert.deepStrictEqual(result.orphaned, []);
+	assert.ok(!rules.includes(interrupted));
 });
 
 test("sweep paginates the tagged rule inventory", async (t) => {
