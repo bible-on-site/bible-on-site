@@ -478,8 +478,8 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
     public string? GetAnchorScope(MoedDisplayRow row) =>
         row.SectionId > 0 && Unit != null ? $"moed-{Unit.Id}-s{row.SectionId}" : null;
 
-    /// <summary>Website anchor scope of the first selected pesuk in reader order.</summary>
-    public string? GetFirstSelectedAnchorScope()
+    /// <summary>First pressed reading occurrence in display order, with its canonical coordinates.</summary>
+    public (int PerekId, int PasukNum, string? AnchorScope)? GetFirstSelectedReadingOccurrence()
     {
         if (Unit == null || SelectedPasukim.Count == 0)
         {
@@ -489,15 +489,26 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
         foreach (var row in Rows)
         {
             var key = (row.PerekId, row.PasukNum);
-            if (row.Pasuk != null && selected.Contains(key))
+            if (row.Pasuk == null || !selected.Contains(key))
             {
-                return _selectedAnchorScopes.TryGetValue(key, out var anchorScope)
-                    ? anchorScope
-                    : GetAnchorScope(row);
+                continue;
+            }
+            var rowScope = GetAnchorScope(row);
+            if (!_selectedAnchorScopes.TryGetValue(key, out var anchorScope))
+            {
+                return (key.PerekId, key.PasukNum, rowScope);
+            }
+            if (anchorScope == rowScope)
+            {
+                return (key.PerekId, key.PasukNum, anchorScope);
             }
         }
         return null;
     }
+
+    /// <summary>Website anchor scope of the first pressed reading occurrence in display order.</summary>
+    public string? GetFirstSelectedAnchorScope() =>
+        GetFirstSelectedReadingOccurrence()?.AnchorScope;
 
     #endregion
 

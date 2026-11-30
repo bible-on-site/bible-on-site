@@ -312,8 +312,12 @@ public partial class ParashaPage
             var selected = _viewModel.GetSelectedPesukim()
                 .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
                 .ToList();
+            var occurrence = _viewModel.GetFirstSelectedReadingOccurrence();
+            var linkSelection = occurrence is { } first
+                ? new List<(int PerekId, int PasukNumber)> { (first.PerekId, first.PasukNum) }
+                : selected;
             var url = ScriptureShareLinkBuilder.ForReadingSelection(
-                "פרשה", _viewModel.Unit?.Slug, selected, _viewModel.GetFirstSelectedAnchorScope());
+                "פרשה", _viewModel.Unit?.Slug, linkSelection, occurrence?.AnchorScope);
             await Share.RequestAsync(new ShareTextRequest
             {
                 Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),

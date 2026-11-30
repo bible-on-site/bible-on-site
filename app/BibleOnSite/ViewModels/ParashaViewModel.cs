@@ -550,8 +550,8 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         return result;
     }
 
-    /// <summary>Website anchor scope of the first selected pesuk in reader order.</summary>
-    public string? GetFirstSelectedAnchorScope()
+    /// <summary>First pressed reading occurrence in display order, with its canonical coordinates.</summary>
+    public (int PerekId, int PasukNum, string? AnchorScope)? GetFirstSelectedReadingOccurrence()
     {
         if (Unit == null || SelectedPasukim.Count == 0)
         {
@@ -561,15 +561,25 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         foreach (var row in Unit.Rows)
         {
             var key = (row.PerekId, row.PasukNum);
-            if (row.Display != null && selected.Contains(key))
+            if (row.Display == null || !selected.Contains(key))
             {
-                return _selectedAnchorScopes.TryGetValue(key, out var anchorScope)
-                    ? anchorScope
-                    : row.ReadingScope;
+                continue;
+            }
+            if (!_selectedAnchorScopes.TryGetValue(key, out var anchorScope))
+            {
+                return (key.PerekId, key.PasukNum, row.ReadingScope);
+            }
+            if (anchorScope == row.ReadingScope)
+            {
+                return (key.PerekId, key.PasukNum, anchorScope);
             }
         }
         return null;
     }
+
+    /// <summary>Website anchor scope of the first pressed reading occurrence in display order.</summary>
+    public string? GetFirstSelectedAnchorScope() =>
+        GetFirstSelectedReadingOccurrence()?.AnchorScope;
 
     #endregion
 

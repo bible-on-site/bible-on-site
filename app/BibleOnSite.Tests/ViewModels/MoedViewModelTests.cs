@@ -308,6 +308,49 @@ public class MoedViewModelTests
     }
 
     [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_MultiSelection_KeepsCoordinateAndScopeTogether()
+    {
+        const string overlappingCatalogue = """
+            {"data":{"moadim":[
+                {"id":5,"slug":"overlap","name":"מועד חופף","summary":null,"hebrewMonth":"אב",
+                 "dateLabel":null,"annualOrder":1,"published":true,
+                 "sections":[
+                    {"id":41,"label":"ראשון","position":1,"ranges":[
+                        {"id":51,"position":1,"perekIdStart":1,"pasukStart":2,"perekIdEnd":1,"pasukEnd":2}
+                    ]},
+                    {"id":42,"label":"שני","position":2,"ranges":[
+                        {"id":52,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]}
+                 ],
+                 "explicitArticleIds":[],"articles":[]}
+            ]}}
+            """;
+
+        await using var fixture = new Fixture(catalogue: overlappingCatalogue);
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("overlap");
+        var laterSectionRows = fixture.Model.Rows
+            .Where(row => row.Pasuk != null && row.SectionId == 42 && row.PerekId == 1)
+            .OrderBy(row => row.PasukNum)
+            .ToList();
+        laterSectionRows.Select(row => row.PasukNum).Should().Equal(1, 2);
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(laterSectionRows[0]));
+        fixture.Model.ToggleSelectedPasuk(1, 2, fixture.Model.GetAnchorScope(laterSectionRows[1]));
+
+        fixture.Model.GetSelectedPesukim()
+            .Select(item => (item.PerekId, item.Pasuk.PasukNum))
+            .Should().Equal(new[] { (1, 2), (1, 1) },
+                "the regression setup ranks the overlapping pasuk by its earlier section copy");
+        var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
+        occurrence.Should().NotBeNull();
+        occurrence!.Value.PerekId.Should().Be(1);
+        occurrence.Value.PasukNum.Should().Be(1,
+            "the first selected occurrence inside the pressed section precedes the overlap");
+        occurrence.Value.AnchorScope.Should().Be("moed-5-s42");
+    }
+
+    [Fact]
     public async Task PlanSegments_PartitionedPerSection_AndWholeMoed()
     {
         // perek 1 and 2 carry audio through unaligned tracks — the moed's

@@ -281,6 +281,61 @@ public class ParashaViewModelTests
     }
 
     [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_MultiSelection_KeepsCoordinateAndScopeTogether()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+
+        // Re-shape the seeded Haftarot so the later תימנים reading starts
+        // with a pasuk the earlier אשכנזים reading lacks, then continues into
+        // an overlapping pasuk. Reader-order selection alone would rank the
+        // overlapping pasuk first because its earlier copy renders first.
+        var dbPath = Path.Join(fixture.Storage.Root, "sefaria-dump-5784-sivan-4.tanah_view.sqlite");
+        var db = new SQLite.SQLiteAsyncConnection(dbPath);
+        try
+        {
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_pasuk = 2 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-ashkenazi' AND range_index = 0");
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_perek_id = 4, start_pasuk = 1, end_perek_id = 4, end_pasuk = 3 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-temani'");
+        }
+        finally
+        {
+            await db.CloseAsync();
+        }
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var temaniRows = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.ReadingScope == "haftara-temani"
+                && row.PerekId == 4 && row.PasukNum is 1 or 2)
+            .OrderBy(row => row.PasukNum)
+            .ToList();
+        temaniRows.Select(row => row.PasukNum).Should().Equal(1, 2);
+        fixture.Model.ToggleSelectedPasuk(4, 1, temaniRows[0].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2, temaniRows[1].ReadingScope);
+
+        fixture.Model.GetSelectedPesukim()
+            .Select(item => (item.PerekId, item.Pasuk.PasukNum))
+            .Should().Equal(new[] { (4, 2), (4, 1) },
+                "the regression setup ranks the overlapping pasuk by its earlier אשכנזים copy");
+        var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
+        occurrence.Should().NotBeNull();
+        occurrence!.Value.PerekId.Should().Be(4);
+        occurrence.Value.PasukNum.Should().Be(1,
+            "the first selected occurrence inside the pressed תימנים reading precedes the overlap");
+        occurrence.Value.AnchorScope.Should().Be("haftara-temani");
+
+        var url = ScriptureShareLinkBuilder.ForReadingSelection(
+            "פרשה", fixture.Model.Unit.Slug,
+            [(occurrence.Value.PerekId, occurrence.Value.PasukNum)], occurrence.Value.AnchorScope);
+        url.Should().Be(
+            $"https://תנך.co.il/פרשה/{Uri.EscapeDataString("בראשית")}#pasuk-4-1-haftara-temani",
+            "the shared coordinate and scope must come from the same pressed occurrence");
+    }
+
+    [Fact]
     public async Task Selection_WithoutUnit_StaysEmpty()
     {
         await using var fixture = new Fixture();
