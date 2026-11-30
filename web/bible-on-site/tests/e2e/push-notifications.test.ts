@@ -364,9 +364,10 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectCardsStacked(offGeometry, viewportWidth);
 			expectBottomActionInsetsAligned(offGeometry);
 		}
-		const offPush = offGeometry.find((card) => card.id === "bulletin-push");
-		expect(offPush?.statusText).toBe("");
-		expect(offPush?.statusHeight).toBe(0);
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const offPush = offGeometry.find((card) => card.id === "bulletin-push")!;
+		expect(offPush.statusText).toBe("");
+		expect(offPush.statusHeight).toBe(0);
 
 		await enable.click();
 		await expect(disable).toBeEnabled();
@@ -378,14 +379,14 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectCardsStacked(onGeometry, viewportWidth);
 			expectBottomActionInsetsAligned(onGeometry);
 		}
-		const onPush = onGeometry.find((card) => card.id === "bulletin-push");
-		expect(onPush?.statusText).toContain("פעילה");
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const onPush = onGeometry.find((card) => card.id === "bulletin-push")!;
+		expect(onPush.statusText).toContain("פעילה");
+		expect(onPush.statusHeight).toBeGreaterThan(0);
 		// Real feedback consumes space above the action instead of pushing the
 		// action away from the shared bottom slot (#3897).
-		expect(onPush?.statusBottom).not.toBeNull();
-		expect(onPush?.statusBottom ?? 0).toBeLessThanOrEqual(
-			(onPush?.actionTop ?? 0) + 1,
-		);
+		expect(onPush.statusBottom).not.toBeNull();
+		expect(onPush.statusBottom ?? 0).toBeLessThanOrEqual(onPush.actionTop + 1);
 
 		await disable.click();
 		await expect(enable).toBeEnabled();
@@ -397,9 +398,12 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectCardsStacked(restoredGeometry, viewportWidth);
 			expectBottomActionInsetsAligned(restoredGeometry);
 		}
-		const restoredPush = restoredGeometry.find((card) => card.id === "bulletin-push");
-		expect(restoredPush?.statusText).toBe("");
-		expect(restoredPush?.statusHeight).toBe(0);
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const restoredPush = restoredGeometry.find(
+			(card) => card.id === "bulletin-push",
+		)!;
+		expect(restoredPush.statusText).toBe("");
+		expect(restoredPush.statusHeight).toBe(0);
 	});
 
 	test("opt-in registers the worker, stores the subscription, renders pushes and routes clicks to the daily perek", async ({
