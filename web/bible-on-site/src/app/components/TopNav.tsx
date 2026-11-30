@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import { TopNavAccessibility } from "./TopNavAccessibility";
 import { TopNavSearch } from "./TopNavSearch";
 
@@ -18,6 +18,21 @@ import { TopNavSearch } from "./TopNavSearch";
  */
 export function TopNav() {
 	const navRef = useRef<HTMLElement>(null);
+
+	// A section landing page smooth-scrolls deep into the shared homepage
+	// layout. Cancel that in-flight scroll before the client navigation so the
+	// fixed logo cannot leave the homepage stranded where the animation stopped.
+	const scrollHome = (event: MouseEvent<HTMLAnchorElement>) => {
+		if (
+			event.button !== 0 ||
+			event.metaKey ||
+			event.altKey ||
+			event.ctrlKey ||
+			event.shiftKey
+		)
+			return;
+		window.scrollTo({ top: 0, behavior: "instant" });
+	};
 
 	// Overlay routes (the homepage hero) keep the bar transparent only while
 	// their own dark backdrop is behind it. Once scrolling puts ordinary page
@@ -45,7 +60,7 @@ export function TopNav() {
 
 	return (
 		<nav ref={navRef} className="top-nav" aria-label="ניווט עליון">
-			<Link href="/">
+			<Link href="/" onClick={scrollHome}>
 				<Image
 					src="/images/logos/header-logo-reversed.svg"
 					alt='תנ"ך על הפרק'

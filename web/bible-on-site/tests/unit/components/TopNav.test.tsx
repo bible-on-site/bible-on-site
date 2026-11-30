@@ -53,6 +53,28 @@ describe("TopNav", () => {
 		expect(search).not.toHaveTextContent(/\S/);
 	});
 
+	it("cancels in-flight section scrolling before following the logo home", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+		scrollTo.mockRestore();
+	});
+
+	it("leaves modified logo clicks to the browser without touching scroll", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }), {
+			ctrlKey: true,
+		});
+		expect(scrollTo).not.toHaveBeenCalled();
+		scrollTo.mockRestore();
+	});
+
 	it("serves the responsive vector wordmark directly while other images remain optimized", async () => {
 		const vector = await sharp(
 			resolve(
