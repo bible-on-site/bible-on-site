@@ -5048,6 +5048,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			...livePlace,
 			latitude: 31,
 			longitude: 36,
+			polygon: null,
 		});
 		expect(
 			(await current("alias_mapping", aliasChange.targetId))?.targets,
