@@ -69,7 +69,18 @@ afterEach(() => {
 	Reflect.deleteProperty(navigator, "serviceWorker");
 	Reflect.deleteProperty(window, "PushManager");
 	Reflect.deleteProperty(window, "Notification");
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: null,
+	});
 });
+
+const setFullscreenElement = (element: Element | null) => {
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: element,
+	});
+};
 
 // Minimal push environment mirroring PushNotificationsToggle's suite.
 function setupPush(
@@ -189,6 +200,44 @@ test("using the open panel does not close popovers underneath it", () => {
 	expect(outside).toHaveBeenCalledTimes(1);
 	document.removeEventListener("mousedown", outside);
 });
+test("keydown inside the dialog stays out of document hotkeys without preventing native activation", () => {
+	render(<ReaderSettings />);
+	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
+	fireEvent.click(opener);
+	const hotkeys = jest.fn();
+	document.addEventListener("keydown", hotkeys);
+	try {
+		const disclosure = screen.getByRole("button", { name: "ריווח" });
+		expect(fireEvent.keyDown(disclosure, { key: " " })).toBe(true);
+		fireEvent.keyDown(disclosure, { key: "ArrowRight" });
+		expect(hotkeys).not.toHaveBeenCalled();
+
+		fireEvent.keyDown(disclosure, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(hotkeys).not.toHaveBeenCalled();
+		expect(opener).toHaveFocus();
+	} finally {
+		document.removeEventListener("keydown", hotkeys);
+	}
+});
+
+test("expanding a disclosure re-measures the panel height instead of keeping the opening cap", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const dialog = screen.getByRole("dialog");
+	let contentHeight = 400;
+	Object.defineProperty(dialog, "scrollHeight", {
+		configurable: true,
+		get: () => contentHeight,
+	});
+	fireEvent(window, new Event("resize"));
+	expect(dialog).toHaveStyle({ maxHeight: "400px" });
+
+	contentHeight = 520;
+	fireEvent.click(screen.getByRole("button", { name: "ריווח" }));
+	expect(dialog).toHaveStyle({ maxHeight: "520px" });
+});
+
 test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches level 5", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
@@ -316,6 +365,50 @@ test("Escape closes the modal and cross-tab preferences update its controls", ()
 	);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(button).toHaveFocus();
+});
+
+test("fullscreen opener gets an upward in-surface popover, focus return, and exit cleanup", () => {
+	const surface = document.createElement("div");
+	const opener = document.createElement("button");
+	surface.append(opener);
+	document.body.append(surface);
+	setFullscreenElement(surface);
+	jest.spyOn(opener, "getBoundingClientRect").mockReturnValue({
+		left: 24,
+		top: 700,
+		bottom: 740,
+		right: 64,
+		width: 40,
+		height: 40,
+		x: 24,
+		y: 700,
+		toJSON: () => ({}),
+	});
+	const widthSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetWidth", "get")
+		.mockReturnValue(340);
+	const heightSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetHeight", "get")
+		.mockReturnValue(400);
+	render(<ReaderSettings />);
+
+	act(() => openReaderSettings("display", opener));
+	const dialog = screen.getByRole("dialog", { name: "הגדרות קריאה" });
+	expect(dialog.parentElement).toBe(surface);
+	expect(dialog).toHaveStyle({ left: "24px", top: "292px" });
+
+	fireEvent.click(screen.getByRole("button", { name: "סגירת הגדרות" }));
+	expect(opener).toHaveFocus();
+
+	act(() => openReaderSettings("display", opener));
+	expect(screen.getByRole("dialog", { name: "הגדרות קריאה" })).toBeVisible();
+	setFullscreenElement(null);
+	fireEvent(document, new Event("fullscreenchange"));
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	widthSpy.mockRestore();
+	heightSpy.mockRestore();
+	surface.remove();
 });
 
 test("display section exposes הסתר שם השם toggle and per-name choices", () => {

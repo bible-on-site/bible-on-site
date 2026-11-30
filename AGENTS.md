@@ -28,6 +28,8 @@ Use plain Hebrew letters in source references, separated by spaces, with no comm
 
 Use the regular ASCII double quote `"` in Hebrew UI text and abbreviations, such as `תנ"ך`, rather than typographic quotes or Hebrew gershayim `״`. Use the regular ASCII apostrophe `'` when an apostrophe is needed. Use the regular ASCII hyphen `-` rather than Hebrew maqaf `־` or typographic dashes in authored text. Preserve the biblical maqaf `־` in canonical scripture with taamim, and preserve database content at rest; accept legacy punctuation when parsing existing references and normalize their display.
 
+Use Hebrew calendar dates and years in user-facing Bible On Site content, including portrait captions, attribution, previews, and exports. In the study calendar (`לוח לימוד`), a Gregorian date or year may appear as a secondary date alongside the primary Hebrew date. Preserve original source records and machine-readable dates.
+
 # Dependency Upgrade Rule
 
 For a dependency upgrade task, refresh every dependency kind within the user's requested scope: direct packages, transitive packages and lockfiles, toolchains, build images, CI actions, and related configuration. Make the code and test changes needed to work with current releases. Defer an upgrade only when a concrete, substantial incompatibility in the current open-source ecosystem makes alignment impractical. For each deferral, create a follow-up issue and link it beside the pin and in the corresponding Renovate rule. Do not defer merely because the upgrade requires repository code changes.
