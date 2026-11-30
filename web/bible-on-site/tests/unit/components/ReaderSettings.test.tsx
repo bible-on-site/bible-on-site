@@ -1,16 +1,34 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 
 // The reminder opt-in path navigates to the dedicated bulletin card (#3732).
 jest.mock("next/navigation", () => {
 	const push = jest.fn();
-	return { useRouter: () => ({ push }), __push: push };
+	const state = { pathname: "/929/1" };
+	return {
+		useRouter: () => ({ push }),
+		usePathname: () => state.pathname,
+		__push: push,
+		__state: state,
+	};
 });
 
 import * as nextNavigation from "next/navigation";
 
 const routerPush = () =>
 	(nextNavigation as unknown as { __push: jest.Mock }).__push;
+const mockPathname = (path: string) => {
+	(
+		nextNavigation as unknown as { __state: { pathname: string } }
+	).__state.pathname = path;
+};
 
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import {
@@ -41,9 +59,11 @@ beforeAll(() => {
 });
 beforeEach(() => {
 	localStorage.clear();
+	mockPathname("/929/1");
 	document.documentElement.removeAttribute("style");
 	document.documentElement.removeAttribute("data-sefer-view");
 	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
+	document.documentElement.removeAttribute("data-book-view");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -377,7 +397,7 @@ test("recitation entry point shows only קריינות without tabs and never le
 	expect(screen.getByRole("slider", { name: "מהירות" })).toHaveValue("1.25");
 	opener.remove();
 });
-test("chapter shortcut opens the same modal focused on narration and returns focus on close", () => {
+test("perek shortcut opens the same modal focused on narration and returns focus on close", () => {
 	render(<ReaderSettings />);
 	const opener = document.createElement("button");
 	document.body.append(opener);
@@ -629,7 +649,8 @@ test("הסתר שם השם is one group whose sub-options are disabled while it 
 		}),
 	);
 });
-test("סימניות keeps only the visibility toggle and the קיבוע choice (#2974)", () => {
+test("סימניות keeps only the visibility toggle and the קיבוע choice in Sefer view (#2974)", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
 	const group = screen.getByRole("group", { name: "סימניות פרקים" });
@@ -673,7 +694,62 @@ test("סימניות keeps only the visibility toggle and the קיבוע choice 
 	fireEvent.click(toggle);
 	expect(attachment).toBeEnabled();
 });
+
+test("perek bookmark settings follow the active reader mode", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	expect(
+		await screen.findByRole("checkbox", { name: "סימניות פרקים" }),
+	).toBeChecked();
+	fireEvent.change(screen.getByRole("combobox", { name: "קיבוע סימניות" }), {
+		target: { value: "pinned" },
+	});
+	fireEvent.click(screen.getByRole("checkbox", { name: "סימניות פרקים" }));
+
+	act(() => {
+		document.documentElement.removeAttribute("data-book-view");
+	});
+	await waitFor(() => {
+		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+	});
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	const toggle = await screen.findByRole("checkbox", { name: "סימניות פרקים" });
+	expect(toggle).not.toBeChecked();
+	expect(screen.getByRole("combobox", { name: "קיבוע סימניות" })).toHaveValue(
+		"pinned",
+	);
+});
+
+for (const path of ["/parasha/1", "/masora/1"]) {
+	test(`perek bookmark settings stay hidden in the ${path} book`, async () => {
+		mockPathname(path);
+		render(<ReaderSettings />);
+		fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+		act(() => {
+			document.documentElement.setAttribute("data-book-view", "");
+		});
+		// Flush the MutationObserver before asserting: a missing pathname
+		// guard reveals the group only in that asynchronous delivery.
+		await act(async () => {});
+		// The shared book flag is up, but only the 929 Sefer view renders
+		// Perek tabs — other divisions never show the group (#3873).
+		expect(document.documentElement.hasAttribute("data-book-view")).toBe(
+			true,
+		);
+		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+	});
+}
+
 test("secondary display settings stay collapsed behind groups that keep their state across reopening", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
 	fireEvent.click(opener);

@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
 	type ReactNode,
 	useCallback,
@@ -16,16 +16,16 @@ import {
 	type DivineNameMaskingSettings,
 } from "@/lib/divine-name-masking";
 import {
-	FULLSCREEN_STATE_EVENTS,
-	getFullscreenElement,
-} from "@/lib/fullscreen";
-import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
-import {
 	DIVINE_NAME_MASKING_EVENT,
 	DIVINE_NAME_MASKING_KEY,
 	getDivineNameMaskingSettings,
 	saveDivineNameMaskingSettings,
 } from "@/lib/divine-name-settings";
+import {
+	FULLSCREEN_STATE_EVENTS,
+	getFullscreenElement,
+} from "@/lib/fullscreen";
+import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	ALIYAH_MINHAG_OPTIONS,
 	ALL_MINHAGIM,
@@ -168,6 +168,12 @@ export default function ReaderSettings() {
 		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
 	);
 	const [scrollSyncCapable, setScrollSyncCapable] = useState(false);
+	// SeferComposite exposes the active bookmark-capable view through the
+	// document's data-book-view flag; plain-text readers never mount those
+	// Perek tabs, so their settings stay out of the panel (#3873). Parasha
+	// and Masora books share the same flag without rendering Perek tabs
+	// either, so the group is scoped to the 929 reader path as well.
+	const [seferMode, setSeferMode] = useState(false);
 	const [section, setSection] = useState<SettingsSection>("display");
 	const [scoped, setScoped] = useState(false);
 	// Lives on the always-mounted root so reopening keeps the reader's groups.
@@ -234,6 +240,22 @@ export default function ReaderSettings() {
 			router.push(PUSH_SECTION_HREF);
 		}
 	};
+	const pathname = usePathname();
+	useEffect(() => {
+		const root = document.documentElement;
+		const syncMode = () =>
+			setSeferMode(
+				pathname.startsWith("/929") && root.hasAttribute("data-book-view"),
+			);
+		syncMode();
+		const observer = new MutationObserver(syncMode);
+		observer.observe(root, {
+			attributes: true,
+			attributeFilter: ["data-book-view"],
+		});
+		return () => observer.disconnect();
+	}, [pathname]);
+
 	useEffect(() => {
 		setDisplay(getStoredReaderSettings());
 		setRecitation(getRecitationSettings());
@@ -688,47 +710,49 @@ export default function ReaderSettings() {
 										</fieldset>
 									</Disclosure>
 								</fieldset>
-								<fieldset className={styles.maskingGroup}>
-									<legend>
-										<label>
-											סימניות פרקים
-											<input
-												className={styles.maskingToggle}
-												type="checkbox"
-												checked={bookmarks.enabled}
-												onChange={(e) =>
-													updateBookmarks({ enabled: e.target.checked })
-												}
-											/>
-										</label>
-									</legend>
-									<small>לשוניות פרקים בשולי הספר לניווט מהיר</small>
-									{/* קיבוע is the only remaining chapter-tab choice
+								{seferMode && (
+									<fieldset className={styles.maskingGroup}>
+										<legend>
+											<label>
+												סימניות פרקים
+												<input
+													className={styles.maskingToggle}
+													type="checkbox"
+													checked={bookmarks.enabled}
+													onChange={(e) =>
+														updateBookmarks({ enabled: e.target.checked })
+													}
+												/>
+											</label>
+										</legend>
+										<small>לשוניות פרקים בשולי הספר לניווט מהיר</small>
+										{/* קיבוע is the only remaining perek-tab choice
 									   (#2974): placement, orientation, order and the
 									   upcoming-only filter are fixed reader constants, so
 									   the option group no longer needs its own disclosure. */}
-									<fieldset
-										className={styles.choices}
-										disabled={!bookmarks.enabled}
-									>
-										<label>
-											קיבוע
-											<select
-												aria-label="קיבוע סימניות"
-												value={bookmarks.attachment}
-												onChange={(e) =>
-													updateBookmarksChoice({
-														attachment: e.target
-															.value as SeferBookmarkSettings["attachment"],
-													})
-												}
-											>
-												<option value="leaf">מסתובב עם הדף</option>
-												<option value="pinned">קבוע לספר</option>
-											</select>
-										</label>
+										<fieldset
+											className={styles.choices}
+											disabled={!bookmarks.enabled}
+										>
+											<label>
+												קיבוע
+												<select
+													aria-label="קיבוע סימניות"
+													value={bookmarks.attachment}
+													onChange={(e) =>
+														updateBookmarksChoice({
+															attachment: e.target
+																.value as SeferBookmarkSettings["attachment"],
+														})
+													}
+												>
+													<option value="leaf">מסתובב עם הדף</option>
+													<option value="pinned">קבוע לספר</option>
+												</select>
+											</label>
+										</fieldset>
 									</fieldset>
-								</fieldset>
+								)}
 								{/* Daily browser reminder (#3732): same shared
 								    subscription state and operations as the
 								    dedicated bulletin card. Hidden entirely when
