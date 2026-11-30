@@ -4,7 +4,14 @@ import { toLetters } from "gematry";
 import DOMPurify from "isomorphic-dompurify";
 import Image from "next/image";
 import Link from "next/link";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	memo,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
@@ -76,6 +83,9 @@ interface SeferPanelProps {
 	 *  When omitted, the panel subscribes to the book's pasuk-selection
 	 *  store (sefer-pasuk-selection). */
 	selectedPesukim?: ReadonlySet<number> | null;
+	/** Active cover color, repeated onto the body-level fullscreen portal
+	 * because that portal cannot inherit --cover-color from the book leaf. */
+	coverColor?: string;
 }
 
 const NO_ARTICLES: ArticleSummary[] = [];
@@ -192,6 +202,7 @@ export const SeferPanel = memo(function SeferPanel({
 	perekTitleParts,
 	onContentTitle,
 	selectedPesukim,
+	coverColor,
 }: SeferPanelProps) {
 	// Eligible perushim: commentary on at least one pasuk of this perek.
 	const eligible = perushim.filter((perush) => perush.noteCount >= 1);
@@ -1068,6 +1079,7 @@ export const SeferPanel = memo(function SeferPanel({
 				createPortal(
 					<div
 						className={styles.articleFullscreen}
+						style={{ "--cover-color": coverColor } as CSSProperties}
 						role="dialog"
 						aria-modal="true"
 						aria-label={selectedArticle.name}

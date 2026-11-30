@@ -6,7 +6,8 @@
    column filling the book page. The panel stretches to the leaf's usable
    borders (#2994) — no .pageBlank inset around the tabbed view; text and
    controls keep their own deliberate padding. */
-.panelRoot {
+.panelRoot,
+.articleFullscreen {
 	--sefer-panel-cover: var(--cover-color, #6b5835);
 	--sefer-panel-paper: color-mix(in srgb, var(--sefer-panel-cover) 8%, #fffdf5);
 	--sefer-panel-muted-fill: color-mix(in srgb, var(--sefer-panel-cover) 14%, #f0ead8);
@@ -14,10 +15,15 @@
 	--sefer-panel-border: color-mix(in srgb, var(--sefer-panel-cover) 34%, #d4c9a8);
 	--sefer-panel-border-soft: color-mix(in srgb, var(--sefer-panel-cover) 24%, #e0d8c0);
 	--sefer-panel-ink: color-mix(in srgb, var(--sefer-panel-cover) 30%, #463923);
-	--sefer-panel-ink-strong: color-mix(in srgb, var(--sefer-panel-cover) 42%, #302818);
-	--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 34%, #62513a);
+	--sefer-panel-ink-strong: color-mix(in srgb, var(--sefer-panel-cover) 35%, #302818);
+	/* The lightest covers still tint the text colors; their share stays low
+	   enough for a 4.5:1 normal-text contrast floor on the paper wash. */
+	--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 20%, #62513a);
 	--sefer-panel-selected: color-mix(in srgb, var(--sefer-panel-cover) 34%, #39301f);
 	--sefer-panel-selected-ink: #fffdf5;
+}
+
+.panelRoot {
 	background-color: var(--sefer-panel-paper);
 	box-sizing: border-box;
 	position: relative;
@@ -795,7 +801,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	.panelRoot {
+	.panelRoot,
+	.articleFullscreen {
 		--sefer-panel-paper: color-mix(in srgb, var(--sefer-panel-cover) 13%, #1f1a12);
 		--sefer-panel-muted-fill: color-mix(in srgb, var(--sefer-panel-cover) 20%, #2a241a);
 		--sefer-panel-hover-fill: color-mix(in srgb, var(--sefer-panel-cover) 27%, #342c1e);
@@ -803,8 +810,10 @@
 		--sefer-panel-border-soft: color-mix(in srgb, var(--sefer-panel-cover) 28%, #3a3226);
 		--sefer-panel-ink: color-mix(in srgb, var(--sefer-panel-cover) 30%, #d0bd92);
 		--sefer-panel-ink-strong: color-mix(in srgb, var(--sefer-panel-cover) 24%, #e5d7b2);
-		--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 28%, #baa980);
-		--sefer-panel-selected: color-mix(in srgb, var(--sefer-panel-cover) 42%, #d5c49b);
+		--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 20%, #baa980);
+		/* Deep blue covers darken quickly in a selected-chip mix; keep enough
+		   parchment in the fill for the dark chip text to clear 4.5:1. */
+		--sefer-panel-selected: color-mix(in srgb, var(--sefer-panel-cover) 30%, #d5c49b);
 		--sefer-panel-selected-ink: #211a10;
 	}
 

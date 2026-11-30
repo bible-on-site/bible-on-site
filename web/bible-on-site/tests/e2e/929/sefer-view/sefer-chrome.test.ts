@@ -138,13 +138,36 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 					node.scrollHeight > node.clientHeight + 4 &&
 					["auto", "scroll"].includes(getComputedStyle(node).overflowY),
 			);
-			return { box, viewport, scrollerCount: scrolling.length };
+			const colorAlpha = (color: string) => {
+				const rgba = color.match(/^rgba\(.*,\s*([\d.]+)\)$/);
+				if (rgba) return Number(rgba[1]);
+				const colorSlash = color.match(/\/\s*([\d.]+)\s*\)$/);
+				return colorSlash ? Number(colorSlash[1]) : 1;
+			};
+			const controls = el.querySelector("[data-article-view] > fieldset");
+			const dialogBackground = getComputedStyle(el).backgroundColor;
+			const controlsBackground = controls
+				? getComputedStyle(controls).backgroundColor
+				: null;
+			return {
+				box,
+				viewport,
+				scrollerCount: scrolling.length,
+				dialogBackgroundAlpha: colorAlpha(dialogBackground),
+				controlsBackgroundAlpha: controlsBackground
+					? colorAlpha(controlsBackground)
+					: 0,
+			};
 		});
 		expect(Math.round(fs.box.left)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.top)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.width)).toBeGreaterThanOrEqual(fs.viewport.w - 2);
 		expect(Math.round(fs.box.height)).toBeGreaterThanOrEqual(fs.viewport.h - 2);
 		expect(fs.scrollerCount).toBe(1);
+		// The body-level portal cannot inherit the panel's tokens implicitly;
+		// both the dialog and its sticky controls must remain opaque surfaces.
+		expect(fs.dialogBackgroundAlpha).toBe(1);
+		expect(fs.controlsBackgroundAlpha).toBe(1);
 
 		// Scrolling inside the dialog never reaches the outer document.
 		await dialog.locator("[data-article-scroll-owner]").hover();

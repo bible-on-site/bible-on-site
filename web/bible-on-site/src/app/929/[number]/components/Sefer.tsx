@@ -713,6 +713,7 @@ const Sefer = (props: {
 							}
 							perekId={perekIds?.[perekIdx] ?? 0}
 							seferName={perekObj.sefer}
+							coverColor={seferColor}
 							hebrewDateStr={panelDateLabels[perekIdx]}
 							initialSlug={
 								contentNavigation.content &&
@@ -736,6 +737,7 @@ const Sefer = (props: {
 			perakim,
 			perekIds,
 			perekObj.sefer,
+			seferColor,
 			currentPerekIdx,
 			activePerekId,
 			isVisible,

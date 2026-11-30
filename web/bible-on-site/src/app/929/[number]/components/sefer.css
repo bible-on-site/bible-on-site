@@ -35,6 +35,16 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 	position: relative;
 }
 
+/* One deliberately plain scrollbar contract for every Sefer reading
+   surface (#3904): browser-width, browser controls and system colors.
+   Keeping color/width at auto also defers the whole control to forced-
+   colors mode instead of painting an inaccessible custom thumb. */
+.sefer-leaf-scroller,
+.he-book .flipbook-page-scrollport {
+	scrollbar-width: auto;
+	scrollbar-color: auto;
+}
+
 /* Prepare the covered back face before the next turn starts. Keep the hint
    off the current spread and hover folds to preserve their text antialiasing.
    Leaf owns the inline hint throughout an active drag or animation. */
@@ -84,16 +94,6 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 
 .page[data-scrollbar-side="left"] {
 	--sefer-spine-row: row;
-}
-
-/* One deliberately plain scrollbar contract for every Sefer reading
-   surface (#3904): browser-width, browser controls and system colors.
-   Keeping color/width at auto also defers the whole control to forced-
-   colors mode instead of painting an inaccessible custom thumb. */
-.sefer-leaf-scroller,
-.he-book .flipbook-page-scrollport {
-	scrollbar-width: auto;
-	scrollbar-color: auto;
 }
 
 /* Toolbar: base styles now come from html-flip-book-react/styles.css.
