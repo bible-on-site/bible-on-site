@@ -426,6 +426,19 @@ test.describe("פרשה reading root", () => {
 					.first(),
 			).toBeVisible({ timeout: 15_000 });
 		} else {
+			// Hydration is what evaluates the mobile width and unmounts the
+			// composite. Use an independent client control as that signal before
+			// requiring the overlay to stay absent (#3883).
+			const settingsButton = page.getByRole("button", {
+				name: "הגדרות קריאה",
+				exact: true,
+			});
+			await settingsButton.click();
+			await expect(settingsButton).toHaveAttribute("aria-expanded", "true");
+			await page
+				.getByRole("button", { name: "סגירת הגדרות", exact: true })
+				.click();
+			await expect(settingsButton).toHaveAttribute("aria-expanded", "false");
 			// The parasha flipbook intentionally mounts only at tablet width and up.
 			await expect(overlay).toHaveCount(0);
 		}
