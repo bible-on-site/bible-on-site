@@ -344,10 +344,11 @@ public class MoedViewModelTests
                 "the regression setup ranks the overlapping pasuk by its earlier section copy");
         var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
         occurrence.Should().NotBeNull();
-        occurrence!.Value.PerekId.Should().Be(1);
-        occurrence.Value.PasukNum.Should().Be(1,
+        var selected = occurrence!.Value;
+        selected.PerekId.Should().Be(1);
+        selected.PasukNum.Should().Be(1,
             "the first selected occurrence inside the pressed section precedes the overlap");
-        occurrence.Value.AnchorScope.Should().Be("moed-5-s42");
+        selected.AnchorScope.Should().Be("moed-5-s42");
     }
 
     [Fact]

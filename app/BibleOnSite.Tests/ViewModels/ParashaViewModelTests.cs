@@ -322,14 +322,15 @@ public class ParashaViewModelTests
                 "the regression setup ranks the overlapping pasuk by its earlier אשכנזים copy");
         var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
         occurrence.Should().NotBeNull();
-        occurrence!.Value.PerekId.Should().Be(4);
-        occurrence.Value.PasukNum.Should().Be(1,
+        var selected = occurrence!.Value;
+        selected.PerekId.Should().Be(4);
+        selected.PasukNum.Should().Be(1,
             "the first selected occurrence inside the pressed תימנים reading precedes the overlap");
-        occurrence.Value.AnchorScope.Should().Be("haftara-temani");
+        selected.AnchorScope.Should().Be("haftara-temani");
 
         var url = ScriptureShareLinkBuilder.ForReadingSelection(
             "פרשה", fixture.Model.Unit.Slug,
-            [(occurrence.Value.PerekId, occurrence.Value.PasukNum)], occurrence.Value.AnchorScope);
+            [(selected.PerekId, selected.PasukNum)], selected.AnchorScope);
         url.Should().Be(
             $"https://תנך.co.il/פרשה/{Uri.EscapeDataString("בראשית")}#pasuk-4-1-haftara-temani",
             "the shared coordinate and scope must come from the same pressed occurrence");
