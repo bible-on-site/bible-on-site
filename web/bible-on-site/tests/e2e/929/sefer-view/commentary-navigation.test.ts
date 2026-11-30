@@ -680,40 +680,79 @@ test.describe("Sefer commentary navigation", () => {
 			expect(lastScripturePasuk).toBeGreaterThan(2);
 			await settleSync();
 
-			// Reverse direction: at the commentary bottom, pasuk 2 is visible but
-			// its top is trapped below the reading line. It must still become the
-			// sync source instead of leaving scripture on pasuk 1.
+			// Reverse direction: put a compact canonical pasuk-2 group at the
+			// commentary bottom. The real fixture data can carry later notes in some
+			// environments, so the bottom-clamp probe must control the trailing
+			// geometry instead of assuming pasuk 2 is the final natural group.
+			expect(
+				await page.evaluate(() => {
+					const scroller = document.querySelector<HTMLElement>(
+						'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+					);
+					const source = scroller?.querySelector<HTMLElement>(
+						'[data-perush-pasuk="2"]',
+					);
+					if (!scroller || !source) return false;
+					const probe = document.createElement("div");
+					probe.className = source.className;
+					probe.setAttribute("data-perush-pasuk", "2");
+					probe.textContent = "bottom clamp probe";
+					scroller.appendChild(probe);
+					return true;
+				}),
+			).toBe(true);
+			await settleSync();
+			// At the commentary bottom, pasuk 2 is visible but its top is trapped
+			// below the reading line. It must still become the sync source instead of
+			// leaving scripture on pasuk 1.
 			const reverseProbe = await page.evaluate(() => {
 				const scroller = document.querySelector<HTMLElement>(
 					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
 				);
-				const target = scroller?.querySelector<HTMLElement>(
-					'[data-perush-pasuk="2"]',
-				);
-				if (!scroller || !target) return null;
+				const targets = [
+					...(scroller?.querySelectorAll<HTMLElement>(
+						'[data-perush-pasuk="2"]',
+					) ?? []),
+				];
+				if (!scroller || targets.length === 0) return null;
 				scroller.scrollTop = Math.max(
 					0,
 					scroller.scrollHeight - scroller.clientHeight,
 				);
 				const scrollerRect = scroller.getBoundingClientRect();
-				const targetRect = target.getBoundingClientRect();
+				const geometries = targets.map((target) => {
+					const targetRect = target.getBoundingClientRect();
+					return {
+						topDelta: targetRect.top - scrollerRect.top - 16,
+						visible:
+							targetRect.bottom > scrollerRect.top &&
+							targetRect.top < scrollerRect.bottom,
+					};
+				});
+				// The natural pasuk-2 group and the injected bottom probe share one
+				// canonical pasuk. Measure the visible copy rather than whichever copy
+				// happens to be first in DOM order.
+				const clampedVisible =
+					geometries.find(
+						(geometry) => geometry.visible && geometry.topDelta > 4,
+					) ?? geometries.findLast((geometry) => geometry.visible);
 				return {
 					maxScrollTop: scroller.scrollTop,
-					topDelta: targetRect.top - scrollerRect.top - 16,
-					visible:
-						targetRect.bottom > scrollerRect.top &&
-						targetRect.top < scrollerRect.bottom,
+					targetCount: targets.length,
+					topDelta: clampedVisible?.topDelta ?? Number.NEGATIVE_INFINITY,
+					visible: clampedVisible != null,
 				};
 			});
 			expect(reverseProbe?.maxScrollTop).toBeGreaterThan(100);
+			expect(reverseProbe?.targetCount).toBeGreaterThan(1);
 			expect(reverseProbe?.visible).toBe(true);
 			expect(reverseProbe?.topDelta).toBeGreaterThan(4);
 			await expect.poll(() => anchorDistance(2)).toBeLessThan(4);
 
-			// Forward direction: the fixture commentary ends at pasuk 2, so copy
-			// that group as a geometry-only target for the real final scripture
-			// pasuk. Movement of the commentary scroller — not mere visibility —
-			// proves the bottommost scripture pasuk became the sync source.
+			// Forward direction: copy the canonical pasuk-2 group as a
+			// geometry-only target for the real final scripture pasuk. Movement of
+			// the commentary scroller — not mere visibility — proves the bottommost
+			// scripture pasuk became the sync source.
 			const injected = await page.evaluate((lastPasuk) => {
 				const scroller = document.querySelector<HTMLElement>(
 					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
