@@ -418,12 +418,17 @@ test.describe("פרשה reading root", () => {
 			`${unitPath("ויגש")}?book&variant=${encodeURIComponent('חב"ד')}`,
 		);
 		const overlay = page.locator('[class*="seferOverlay"]');
-		await expect(overlay).toBeVisible({ timeout: 15_000 });
-		await expect(
-			overlay
-				.locator(`[data-aliyah-exempt-key='Vayigash:shabbat:חב"ד']`)
-				.first(),
-		).toBeVisible({ timeout: 15_000 });
+		if ((page.viewportSize()?.width ?? 0) >= 768) {
+			await expect(overlay).toBeVisible({ timeout: 15_000 });
+			await expect(
+				overlay
+					.locator(`[data-aliyah-exempt-key='Vayigash:shabbat:חב"ד']`)
+					.first(),
+			).toBeVisible({ timeout: 15_000 });
+		} else {
+			// The parasha flipbook intentionally mounts only at tablet width and up.
+			await expect(overlay).toHaveCount(0);
+		}
 
 		await page.goto(unitPath("נח"));
 		await expect(
