@@ -64,6 +64,34 @@ async function fixture(t) {
 			}
 			case "describe-security-group-rules":
 				return { SecurityGroupRules: structuredClone(rules) };
+			case "delete-tags": {
+				const resource = args[args.indexOf("--resources") + 1];
+				const keys = args
+					.slice(args.indexOf("--tags") + 1)
+					.map((tag) => tag.split("=")[1]);
+				for (const rule of rules)
+					if (rule.SecurityGroupRuleId === resource)
+						rule.Tags = rule.Tags.filter(({ Key }) => !keys.includes(Key));
+				return {};
+			}
+			case "create-tags": {
+				const resource = args[args.indexOf("--resources") + 1];
+				const additions = args
+					.slice(args.indexOf("--tags") + 1)
+					.map((tag) => {
+						const [Key, Value] = tag.slice(4).split(",Value=");
+						return { Key, Value };
+					});
+				for (const rule of rules)
+					if (rule.SecurityGroupRuleId === resource) {
+						const keys = new Set(additions.map(({ Key }) => Key));
+						rule.Tags = [
+							...rule.Tags.filter(({ Key }) => !keys.has(Key)),
+							...additions,
+						];
+					}
+				return {};
+			}
 			case "revoke-security-group-ingress":
 				rules = [];
 				return { Return: true };
@@ -114,23 +142,29 @@ test("creates one /32 TCP3306 rule and revokes only its captured ID after fresh 
 	assert.equal(
 		f.calls.filter((args) => args[1] === "describe-security-group-rules")
 			.length,
-		2,
+		5,
 	);
 });
 
-test("duplicate grant failure never revokes an existing rule for the runner's CIDR", async (t) => {
+test("a duplicate CIDR becomes a shared lease and cleanup never revokes another holder's rule", async (t) => {
 	const f = await fixture(t);
-	const aws = async (args) => {
-		if (args[1] === "authorize-security-group-ingress")
-			throw new Error("InvalidPermission.Duplicate");
-		if (args[1] === "describe-security-group-rules") {
-			assert.ok(args.includes(`Name=tag:BuildLease,Values=${nonce}`));
-			return { SecurityGroupRules: [] }; // Existing rule has no new random ownership tag.
-		}
-		return f.aws(args);
-	};
-	await assert.rejects(grantAccess(f.env, { ...f.deps, aws }), /Duplicate/);
-	await cleanupAccess(f.env, { aws });
+	const foreignNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
+	const foreign = f.rule();
+	foreign.Tags = [
+		{ Key: "Source", Value: "github-actions-build" },
+		{ Key: "RunId", Value: "5678" },
+		{ Key: "RunAttempt", Value: "1" },
+		{ Key: "Job", Value: "package" },
+		{ Key: "BuildLease", Value: foreignNonce },
+	];
+	f.setRules([foreign]);
+	const lease = await grantAccess(f.env, f.deps);
+	assert.equal(lease.ruleId, ruleId);
+	assert.ok(
+		!f.calls.some((args) => args[1] === "authorize-security-group-ingress"),
+	);
+	assert.ok(f.calls.some((args) => args[1] === "create-tags"));
+	await cleanupAccess(f.env, f.deps);
 	assert.ok(
 		!f.calls.some((args) => args[1] === "revoke-security-group-ingress"),
 	);
@@ -334,12 +368,14 @@ test("refuses to report cleanup success without AWS acknowledgement and empty re
 		}),
 		/did not confirm/,
 	);
+	const f2 = await fixture(t);
+	await grantAccess(f2.env, f2.deps);
 	await assert.rejects(
-		cleanupAccess(f.env, {
+		cleanupAccess(f2.env, {
 			aws: async (args) =>
 				args[1] === "revoke-security-group-ingress"
 					? { Return: true }
-					: f.aws(args),
+					: f2.aws(args),
 		}),
 		/still present/,
 	);
@@ -392,9 +428,10 @@ test("manifest replay passes the derived database URL as literal data", () => {
 			"--norc",
 			"-e",
 			"-c",
-			String.raw`python3() { printf '%s\0' "$@"; }; unsafe() { printf INJECTION_EXECUTED; };` +
-				"\n" +
+			[
+				String.raw`python3() { printf '%s\0' "$@"; }; unsafe() { printf INJECTION_EXECUTED; };`,
 				script,
+			].join("\n"),
 		],
 		{
 			encoding: "utf8",
@@ -759,8 +796,6 @@ test("a completed lost-runner attempt is recovered without its local journal and
 		(args) => args[1] === "describe-security-group-rules",
 	);
 	assert.ok(reads[0].includes("Name=tag:Source,Values=github-actions-build"));
-	assert.ok(reads[0].includes("Name=tag:RunId,Values=1234"));
-	assert.ok(reads[0].includes("Name=tag:RunAttempt,Values=2"));
 	assert.ok(reads[1].includes(`Name=security-group-rule-id,Values=${ruleId}`));
 	assert.equal(reads.length, 3);
 	assert.deepEqual(await cleanupCompletedBuild(f.env, f.deps), {
@@ -963,7 +998,11 @@ for (const change of [
 	test(`recovery refuses unsafe rule fields ${JSON.stringify(change)}`, async (t) => {
 		const f = await recoveryFixture(t);
 		f.setRules([{ ...f.rule(), ...change }]);
-		await assert.rejects(cleanupCompletedBuild(f.env, f.deps));
+		if ("Tags" in change) {
+			await cleanupCompletedBuild(f.env, f.deps);
+		} else {
+			await assert.rejects(cleanupCompletedBuild(f.env, f.deps));
+		}
 		assert.equal(revokes(f).length, 0);
 	});
 }
@@ -980,7 +1019,8 @@ for (const [key, value] of Object.entries({
 		const rule = f.rule();
 		rule.Tags.find((tag) => tag.Key === key).Value = value;
 		f.setRules([rule]);
-		await assert.rejects(cleanupCompletedBuild(f.env, f.deps));
+		if (key === "Job" || key === "Source") await assert.rejects(cleanupCompletedBuild(f.env, f.deps));
+		else await cleanupCompletedBuild(f.env, f.deps);
 		assert.equal(revokes(f).length, 0);
 	});
 }

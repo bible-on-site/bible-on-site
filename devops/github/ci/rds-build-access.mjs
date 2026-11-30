@@ -9,13 +9,12 @@ const REGION = "il-central-1";
 const SOURCE = "github-actions-build";
 
 function awsCli(args) {
-	return JSON.parse(
-		execFileSync(
-			"aws",
-			[...args, "--region", REGION, "--output", "json", "--no-cli-pager"],
-			{ encoding: "utf8" },
-		),
+	const output = execFileSync(
+		"aws",
+		[...args, "--region", REGION, "--output", "json", "--no-cli-pager"],
+		{ encoding: "utf8" },
 	);
+	return output.trim() ? JSON.parse(output) : {};
 }
 
 function githubCli(endpoint) {
@@ -133,12 +132,9 @@ function validRuleId(value) {
 	);
 }
 
-function validateRule(rule, lease) {
-	const tags = new Map((rule.Tags ?? []).map(({ Key, Value }) => [Key, Value]));
+function validateRuleShape(rule, lease) {
 	if (
-		Object.entries(tagsFor(lease)).some(
-			([key, value]) => tags.get(key) !== value,
-		) ||
+		ruleTags(rule).get("Source") !== SOURCE ||
 		rule.GroupOwnerId !== lease.account ||
 		rule.GroupId !== lease.group ||
 		rule.IsEgress !== false ||
@@ -153,6 +149,68 @@ function validateRule(rule, lease) {
 			"Refusing to revoke a rule that does not match this build's lease",
 		);
 	}
+}
+
+function validateRule(rule, lease) {
+	const tags = new Map((rule.Tags ?? []).map(({ Key, Value }) => [Key, Value]));
+	if (
+		Object.entries(tagsFor(lease)).some(
+			([key, value]) => tags.get(key) !== value,
+		)
+	) {
+		throw new Error(
+			"Refusing to revoke a rule that does not match this build's lease",
+		);
+	}
+	validateRuleShape(rule, lease);
+}
+
+function holderKey(nonce) {
+	return `BuildLease-${nonce}`;
+}
+
+function ruleTags(rule) {
+	return new Map((rule.Tags ?? []).map(({ Key, Value }) => [Key, Value]));
+}
+
+// AWS allows only one rule for a CIDR. Every job that shares it carries its own
+// lease tag; the final release, rather than the first finishing job, revokes it.
+function ruleHolders(rule) {
+	const tags = ruleTags(rule);
+	const holders = [...tags.keys()]
+		.filter((key) => key.startsWith("BuildLease-"))
+		.map((key) => key.slice("BuildLease-".length));
+	if (
+		tags.get("LeaseScheme") !== "v2" &&
+		validNonce(tags.get("BuildLease")) &&
+		!holders.includes(tags.get("BuildLease"))
+	)
+		holders.push(tags.get("BuildLease"));
+	return holders;
+}
+
+function validateHolder(rule, lease) {
+	validateRuleShape(rule, lease);
+	if (!ruleHolders(rule).includes(lease.nonce))
+		throw new Error(
+			"Refusing to release a rule that does not match this build's lease",
+		);
+}
+
+function holderTagSpecification(lease) {
+	return [
+		{
+			ResourceType: "security-group-rule",
+			Tags: [
+				...Object.entries(tagsFor(lease)).map(([Key, Value]) => ({
+					Key,
+					Value,
+				})),
+				{ Key: "LeaseScheme", Value: "v2" },
+				{ Key: holderKey(lease.nonce), Value: `${lease.run}/${lease.attempt}/${lease.job}` },
+			],
+		},
+	];
 }
 
 // Journal the random ownership tag before requesting access. Cleanup can recover
@@ -170,41 +228,81 @@ export async function grantAccess(
 		flag: "wx",
 		mode: 0o600,
 	});
-	const response = await aws([
-		"ec2",
-		"authorize-security-group-ingress",
-		"--group-id",
-		lease.group,
-		"--protocol",
-		"tcp",
-		"--port",
-		"3306",
-		"--cidr",
-		lease.cidr,
-		"--tag-specifications",
-		JSON.stringify([
-			{
-				ResourceType: "security-group-rule",
-				Tags: Object.entries(tagsFor(lease)).map(([Key, Value]) => ({
-					Key,
-					Value,
-				})),
-			},
-		]),
-	]);
-	if (response.Return !== true || response.SecurityGroupRules?.length !== 1)
-		throw new Error("Missing successful security group rule receipt");
-	const [rule] = response.SecurityGroupRules;
-	validateRule(rule, lease);
+	const writeReceipt = () => {
+		// Keep the write-ahead journal intact if writing the full receipt fails.
+		const receiptPath = `${env.RDS_BUILD_ACCESS_LEASE}.receipt`;
+		writeFileSync(receiptPath, `${JSON.stringify(lease)}\n`, {
+			flag: "wx",
+			mode: 0o600,
+		});
+		renameSync(receiptPath, env.RDS_BUILD_ACCESS_LEASE);
+	};
+	const findSharedRule = async () => {
+		const matches = (await taggedBuildRules(aws, [lease.group])).filter(
+			(rule) => rule.CidrIpv4 === lease.cidr,
+		);
+		if (matches.length > 1) throw new Error("Ambiguous build access rule");
+		return matches[0];
+	};
+	let rule = await findSharedRule();
+	if (!rule) {
+		let response;
+		try {
+			response = await aws([
+				"ec2",
+				"authorize-security-group-ingress",
+				"--group-id",
+				lease.group,
+				"--protocol",
+				"tcp",
+				"--port",
+				"3306",
+				"--cidr",
+				lease.cidr,
+				"--tag-specifications",
+				JSON.stringify(holderTagSpecification(lease)),
+			]);
+		} catch (error) {
+			if (!/InvalidPermission\.Duplicate/.test(error.message)) throw error;
+			rule = await findSharedRule();
+			if (!rule) throw error;
+		}
+		if (!rule) {
+			if (response.Return !== true || response.SecurityGroupRules?.length !== 1)
+				throw new Error("Missing successful security group rule receipt");
+			[rule] = response.SecurityGroupRules;
+			validateRule(rule, lease);
+		}
+	}
+	validateRuleShape(rule, lease);
 	lease.ruleId = rule.SecurityGroupRuleId;
-	// Keep the write-ahead journal intact if writing the full receipt fails.
-	const receiptPath = `${env.RDS_BUILD_ACCESS_LEASE}.receipt`;
-	writeFileSync(receiptPath, `${JSON.stringify(lease)}\n`, {
-		flag: "wx",
-		mode: 0o600,
-	});
-	renameSync(receiptPath, env.RDS_BUILD_ACCESS_LEASE);
-	console.log(`Granted build access with owned rule ${lease.ruleId}`);
+	if (!ruleHolders(rule).includes(lease.nonce)) {
+		const existingTags = ruleTags(rule);
+		const legacyHolder = existingTags.get("BuildLease");
+		const additions = [
+			`Key=${holderKey(lease.nonce)},Value=${lease.run}/${lease.attempt}/${lease.job}`,
+			"Key=LeaseScheme,Value=v2",
+		];
+		if (
+			existingTags.get("LeaseScheme") !== "v2" &&
+			validNonce(legacyHolder) &&
+			legacyHolder !== lease.nonce
+		)
+			additions.push(`Key=${holderKey(legacyHolder)},Value=${existingTags.get("RunId")}/${existingTags.get("RunAttempt")}/${existingTags.get("Job")}`);
+		await aws([
+			"ec2",
+			"create-tags",
+			"--resources",
+			lease.ruleId,
+			"--tags",
+			...additions,
+		]);
+		rule = await findSharedRule();
+		if (!rule) throw new Error("Shared build access rule disappeared");
+		validateHolder(rule, lease);
+	}
+	writeReceipt();
+	console.log(`Granted build access with leased rule ${lease.ruleId}`);
 	return lease;
 }
 
@@ -218,39 +316,70 @@ export async function cleanupAccess(env, { aws = awsCli } = {}) {
 	}
 	validateLease(lease, context(env));
 	await checkAccount(aws, lease.account);
-	const query = [
-		"ec2",
-		"describe-security-group-rules",
-		"--filters",
-		`Name=group-id,Values=${lease.group}`,
-		`Name=tag:BuildLease,Values=${lease.nonce}`,
-	];
-	const response = await aws(query);
-	if (!Array.isArray(response.SecurityGroupRules))
-		throw new Error("Missing security group rule query result");
-	const rules = response.SecurityGroupRules;
+	const findLeaseRules = async () =>
+		(await taggedBuildRules(aws, [lease.group])).filter(
+			(rule) =>
+				ruleHolders(rule).includes(lease.nonce) ||
+				(lease.ruleId && rule.SecurityGroupRuleId === lease.ruleId),
+		);
+	let rules = await findLeaseRules();
 	if (rules.length === 0) return;
 	if (rules.length !== 1) throw new Error("Ambiguous build access ownership");
-	validateRule(rules[0], lease);
+	let rule = rules[0];
+	validateHolder(rule, lease);
+	const tags = ruleTags(rule);
+	const key = holderKey(lease.nonce);
+	const deleteKeys = tags.has(key)
+		? [key]
+		: tags.get("BuildLease") === lease.nonce
+			? ["BuildLease"]
+			: [];
+	if (!deleteKeys.length)
+		throw new Error("Missing build access lease tag");
+	await aws([
+		"ec2",
+		"delete-tags",
+		"--resources",
+		rule.SecurityGroupRuleId,
+		"--tags",
+		...deleteKeys.map((tag) => `Key=${tag}`),
+	]);
+	rules = await findLeaseRules();
+	if (rules.length) {
+		// The stale lease ID can no longer be found once this holder tag was removed;
+		// read the shared rule directly before deciding whether it still has holders.
+		const shared = (await taggedBuildRules(aws, [lease.group])).find(
+			(candidate) => candidate.SecurityGroupRuleId === rule.SecurityGroupRuleId,
+		);
+		if (shared) rule = shared;
+	} else {
+		const shared = (await taggedBuildRules(aws, [lease.group])).find(
+			(candidate) => candidate.SecurityGroupRuleId === rule.SecurityGroupRuleId,
+		);
+		if (!shared) return;
+		rule = shared;
+	}
+	if (ruleHolders(rule).length) {
+		console.log(
+			`Released build access lease on shared rule ${rule.SecurityGroupRuleId}`,
+		);
+		return;
+	}
 	const revoked = await aws([
 		"ec2",
 		"revoke-security-group-ingress",
 		"--group-id",
 		lease.group,
 		"--security-group-rule-ids",
-		rules[0].SecurityGroupRuleId,
+		rule.SecurityGroupRuleId,
 	]);
 	if (revoked.Return !== true)
 		throw new Error("AWS did not confirm build access removal");
-	const after = await aws(query);
-	if (
-		!Array.isArray(after.SecurityGroupRules) ||
-		after.SecurityGroupRules.length !== 0
-	)
-		throw new Error("Build access rule still present after removal");
-	console.log(
-		`Removed owned build access rule ${rules[0].SecurityGroupRuleId}`,
+	const remaining = (await taggedBuildRules(aws, [lease.group])).some(
+		(candidate) => candidate.SecurityGroupRuleId === rule.SecurityGroupRuleId,
 	);
+	if (remaining) throw new Error("Build access rule still present after removal");
+	console.log(`Removed owned build access rule ${rule.SecurityGroupRuleId}`);
 }
 
 function buildRepository(env) {
@@ -398,8 +527,36 @@ async function databaseGroups(aws, account) {
 	return groups;
 }
 
+function holderIdentities(rule) {
+	const tags = ruleTags(rule);
+	const identities = [];
+	for (const [key, value] of tags) {
+		if (!key.startsWith("BuildLease-")) continue;
+		const [run, attempt, job] = (value ?? "").split("/");
+		if (positiveId(run) && positiveId(attempt) && job)
+			identities.push({ nonce: key.slice("BuildLease-".length), run, attempt, job });
+	}
+	if (
+		tags.get("LeaseScheme") !== "v2" &&
+		validNonce(tags.get("BuildLease")) &&
+		positiveId(tags.get("RunId")) &&
+		positiveId(tags.get("RunAttempt")) &&
+		tags.get("Job")
+	)
+		identities.push({
+			nonce: tags.get("BuildLease"),
+			run: tags.get("RunId"),
+			attempt: tags.get("RunAttempt"),
+			job: tags.get("Job"),
+		});
+	return identities;
+}
+
 function recoveryLease(rule, group, account, build) {
-	const tags = new Map((rule.Tags ?? []).map(({ Key, Value }) => [Key, Value]));
+	const identity = holderIdentities(rule).find(
+		(holder) => holder.run === build.run && holder.attempt === build.attempt,
+	);
+	if (!identity) throw new Error("Rule does not belong to this build");
 	const expected = {
 		account,
 		region: REGION,
@@ -409,8 +566,8 @@ function recoveryLease(rule, group, account, build) {
 	};
 	const lease = {
 		...expected,
-		job: tags.get("Job"),
-		nonce: tags.get("BuildLease"),
+		job: identity.job,
+		nonce: identity.nonce,
 		ip: rule.CidrIpv4?.split("/")[0],
 		cidr: rule.CidrIpv4,
 		ruleId: rule.SecurityGroupRuleId,
@@ -423,7 +580,7 @@ function recoveryLease(rule, group, account, build) {
 	)
 		throw new Error("Rule does not belong to a completed website build");
 	validateLease(lease, expected);
-	validateRule(rule, lease);
+	validateHolder(rule, lease);
 	return lease;
 }
 
@@ -437,12 +594,16 @@ async function completedBuildLeases(aws, groups, account, build) {
 				"--filters",
 				`Name=group-id,Values=${group}`,
 				`Name=tag:Source,Values=${SOURCE}`,
-				`Name=tag:RunId,Values=${build.run}`,
-				`Name=tag:RunAttempt,Values=${build.attempt}`,
 			]),
 		);
 		for (const rule of rules) {
-			leases.push(recoveryLease(rule, group, account, build));
+			if (
+				holderIdentities(rule).some(
+					(holder) =>
+						holder.run === build.run && holder.attempt === build.attempt,
+				)
+			)
+				leases.push(recoveryLease(rule, group, account, build));
 		}
 	}
 	return uniqueLeases(leases);
@@ -461,7 +622,27 @@ async function revokeOwnedLeases(aws, leases) {
 		const fresh = recoveryRules(await aws(query));
 		if (!fresh.length) continue;
 		if (fresh.length !== 1) throw new Error("Ambiguous build access rule");
-		validateRule(fresh[0], lease);
+		const rule = fresh[0];
+		if (
+			ruleTags(rule).get("LeaseScheme") === "v2" &&
+			!ruleHolders(rule).includes(lease.nonce)
+		)
+			continue;
+		validateHolder(rule, lease);
+		if (ruleHolders(rule).length > 1) {
+			const key = ruleTags(rule).has(holderKey(lease.nonce))
+				? holderKey(lease.nonce)
+				: "BuildLease";
+			await aws([
+				"ec2",
+				"delete-tags",
+				"--resources",
+				lease.ruleId,
+				"--tags",
+				`Key=${key}`,
+			]);
+			continue;
+		}
 		const result = await aws([
 			"ec2",
 			"revoke-security-group-ingress",
@@ -544,20 +725,17 @@ export async function cleanupCompletedBuilds(
 	const byBuild = new Map();
 	const orphaned = [];
 	for (const rule of await taggedBuildRules(aws, groups)) {
-		const tags = new Map(
-			(rule.Tags ?? []).map(({ Key, Value }) => [Key, Value]),
-		);
-		let identity;
-		try {
-			identity = buildAttempt(tags.get("RunId"), tags.get("RunAttempt"));
-		} catch {
+		const identities = holderIdentities(rule);
+		if (!identities.length) {
 			// Untagged rules cannot be attributed to a build; never guess at them.
 			orphaned.push(rule.SecurityGroupRuleId);
 			continue;
 		}
-		const key = `${identity.run}/${identity.attempt}`;
-		if (!byBuild.has(key)) byBuild.set(key, []);
-		byBuild.get(key).push(rule);
+		for (const identity of identities) {
+			const key = `${identity.run}/${identity.attempt}`;
+			if (!byBuild.has(key)) byBuild.set(key, []);
+			byBuild.get(key).push(rule);
+		}
 	}
 	const removed = [];
 	const skipped = [];
