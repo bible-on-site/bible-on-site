@@ -241,6 +241,34 @@ describe("SeferComposite (wide screen)", () => {
 		expect(props.perekDedications[5]).toEqual(["perek dedication"]);
 	});
 
+	it("ignores a rejection after the book closes", async () => {
+		let rejectLoad!: (error: Error) => void;
+		mockGetSeferPresentationData.mockImplementation(
+			() =>
+				new Promise((_, reject) => {
+					rejectLoad = reject;
+				}),
+		);
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		render(
+			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
+		);
+		const toggle = screen.getByRole("checkbox");
+
+		await act(async () => fireEvent.click(toggle));
+		await act(async () => fireEvent.click(toggle));
+		await act(async () => {
+			rejectLoad(new Error("down"));
+			await Promise.resolve();
+		});
+
+		expect(error).not.toHaveBeenCalledWith(
+			"Failed to load book presentation data",
+			expect.any(Error),
+		);
+		error.mockRestore();
+	});
+
 	it("keeps the initial chapter data when loading book data fails", async () => {
 		mockGetSeferPresentationData.mockRejectedValue(new Error("down"));
 		const error = jest.spyOn(console, "error").mockImplementation(() => {});

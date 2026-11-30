@@ -56,6 +56,15 @@ jest.mock("../../../src/lib/seo/perek-illustrations", () => ({
 jest.mock("../../../src/lib/tanahpedia/perek-entity-refs", () => ({
 	fetchAllEntityRefs: jest.fn(async () => ({ 1: [{ entityId: "e1" }] })),
 }));
+jest.mock("../../../src/lib/dedications/service", () => {
+	const actual = jest.requireActual<
+		typeof import("../../../src/lib/dedications/service")
+	>("../../../src/lib/dedications/service");
+	return {
+		...actual,
+		seferIdByName: jest.fn(actual.seferIdByName),
+	};
+});
 
 import {
 	downloadPageRanges,
@@ -81,6 +90,7 @@ import {
 	getSeferDedications,
 	getSeferPerekDedicationLines,
 } from "../../../src/lib/dedications/loaders";
+import { seferIdByName } from "../../../src/lib/dedications/service";
 import {
 	getPageRangesDownloadHandler,
 	getSeferDownloadHandler,
@@ -107,6 +117,9 @@ const mockGetArticleById = getArticleById as jest.MockedFunction<
 >;
 const mockGetArticleDedications = getArticleDedications as jest.MockedFunction<
 	typeof getArticleDedications
+>;
+const mockSeferIdByName = seferIdByName as jest.MockedFunction<
+	typeof seferIdByName
 >;
 const mockGetPerushNotes = getPerushNotes as jest.MockedFunction<
 	typeof getPerushNotes
@@ -183,6 +196,17 @@ describe("getSeferPresentationData", () => {
 			"Invalid perek id 930",
 		);
 		expect(fetchAllEntityRefs).not.toHaveBeenCalled();
+	});
+
+	it("uses empty dedications when the sefer has no dedication identity", async () => {
+		mockSeferIdByName.mockReturnValueOnce(undefined);
+
+		const result = await getSeferPresentationData(1);
+
+		expect(getSeferDedications).not.toHaveBeenCalled();
+		expect(getSeferPerekDedicationLines).not.toHaveBeenCalled();
+		expect(result.seferDedications).toEqual([]);
+		expect(result.perekDedications).toEqual({});
 	});
 });
 
