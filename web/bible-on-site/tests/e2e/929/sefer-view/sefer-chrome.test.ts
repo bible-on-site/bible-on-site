@@ -73,7 +73,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(articlesStyles.contentDirection).toBe("rtl");
 	});
 
-	test("embedded article drops the card frame and fullscreen owns one scroller", async ({
+	test("embedded article uses the leaf as its scroll owner and fullscreen owns one scroller", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -103,17 +103,24 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(fit.leafBox.right - fit.articleBox.right).toBeLessThan(24);
 		expect(fit.leafBox.left - fit.articleBox.left).toBeLessThan(24);
 
-		// Exactly one active article scroller inside the leaf — elements
-		// clipped with overflow:hidden do not take wheel gestures, so only
-		// auto/scroll boxes count as scroll owners.
-		const scrollers = await article.evaluate((el) => {
-			return Array.from(el.querySelectorAll("*")).filter(
+		// No vertical scroll owner remains inside the article. The leaf-level
+		// scrollport supplied by the flip book is the single embedded scroller.
+		const embeddedScroll = await article.evaluate((el) => {
+			const inner = Array.from(el.querySelectorAll("*")).filter(
 				(node) =>
 					node.scrollHeight > node.clientHeight + 4 &&
 					["auto", "scroll"].includes(getComputedStyle(node).overflowY),
 			).length;
+			const leaf = el.closest(".flipbook-page-scrollport") as HTMLElement;
+			return {
+				inner,
+				leafCanScroll: leaf.scrollHeight > leaf.clientHeight + 4,
+				leafOverflow: getComputedStyle(leaf).overflowY,
+			};
 		});
-		expect(scrollers).toBe(1);
+		expect(embeddedScroll.inner).toBe(0);
+		expect(embeddedScroll.leafCanScroll).toBe(true);
+		expect(["auto", "scroll"]).toContain(embeddedScroll.leafOverflow);
 
 		// Article-only fullscreen covers the viewport and keeps a single
 		// scrolling surface.
@@ -140,7 +147,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(fs.scrollerCount).toBe(1);
 
 		// Scrolling inside the dialog never reaches the outer document.
-		await dialog.locator('[class*="articleBodyWrapper"]').hover();
+		await dialog.locator("[data-article-scroll-owner]").hover();
 		await page.mouse.wheel(0, 4000);
 		expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(
 			0,

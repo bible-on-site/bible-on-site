@@ -176,6 +176,48 @@
 	min-height: 0;
 }
 
+
+/* Opened long articles scroll with their containing book leaf (#3875):
+   remove the bounded-page contract and let the leaf scrollport measure the
+   article flow. Hidden grid/commentary panes stay mounted for state without
+   contributing height; the article itself is back in normal flow. */
+.panelArticleOpen {
+	height: auto;
+	min-height: 100%;
+	overflow: visible;
+}
+
+.panelArticleOpen .panelStage,
+.panelArticleOpen .panel {
+	overflow: visible;
+}
+
+.panelArticleOpen .panel[data-active="false"],
+.panelArticleOpen .articlesScroll {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	/* Zero-height clipping: hidden panes contribute nothing to the leaf's
+	   scrollable overflow — the open article cannot leave blank scrollable
+	   space below a shorter commentary tab. And because clientHeight is 0
+	   the maximum scroll offset of the inner scrollers only grows, so the
+	   masonry and commentary scroll positions are never re-clamped while
+	   the article is open and survive its close round-trip (#3875). */
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.panelArticleOpen .panelArticleOverlay {
+	position: static;
+	inset: auto;
+	z-index: 1;
+	flex: 0 0 auto;
+	min-height: 0;
+}
+
 .panel[data-active="true"] {
 	/* Covered book panes retain layout while hiding their content. Respect that
 	   ancestor mask instead of making an active panel visible through it. */
@@ -719,16 +761,32 @@
 	overflow: hidden;
 }
 
-/* One active vertical scroller in article fullscreen (#2994): this box
-   only lays out the ArticleFullView — its own .articleBodyWrapper is
-   the single scrolling surface, so no scrolling wrapper wraps another
-   scroller here. */
+/* Article fullscreen owns exactly one vertical reading scroller (#3875):
+   this surface scrolls the whole continuous article flow, never the
+   article body inside it. */
 .articleFullscreenBody {
 	flex: 1;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	padding: 16px max(16px, 10vw);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* The fullscreen exit command must stay reachable (#3875): the unified
+   article command row sticks to the top of the fullscreen reading surface
+   instead of scrolling away with the article flow, so readers never have
+   to scroll back up — and thereby lose their place — just to close the
+   dialog. */
+.articleFullscreenBody [data-article-view] > fieldset {
+	position: sticky;
+	top: 0;
+	/* ReadingProgress uses z-index 5 as a click-transparent overlay; keep
+	   the real command row visually above it. */
+	z-index: 6;
+	padding-block: 4px;
+	background: #fffdf5;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -862,6 +920,10 @@
 	}
 
 	.articleFullscreen {
+		background: #1f1a12;
+	}
+
+	.articleFullscreenBody [data-article-view] > fieldset {
 		background: #1f1a12;
 	}
 }
