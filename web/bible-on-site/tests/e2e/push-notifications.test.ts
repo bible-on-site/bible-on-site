@@ -239,6 +239,87 @@ function fakeSubscription() {
 // only place a click may reach Notification.requestPermission().
 const pushSection = (page: Page) => page.locator("#bulletin-push");
 
+interface BulletinCardGeometry {
+	id: string;
+	top: number;
+	bottom: number;
+	width: number;
+	actionTop: number;
+	actionBottom: number;
+	actionInset: number;
+	statusBottom: number | null;
+	statusHeight: number | null;
+	statusText: string;
+}
+
+/**
+ * Geometry of every bulletin card action. The provider cards use anchors or
+ * a submit button while the browser card uses a plain button; each card has
+ * exactly one of those actions, so the shape comparison stays independent of
+ * CSS-module class names.
+ */
+async function bulletinCardGeometry(page: Page): Promise<BulletinCardGeometry[]> {
+	await page.locator("#bulletin").scrollIntoViewIfNeeded();
+	await page.waitForFunction(() =>
+		Array.from(document.querySelectorAll("#bulletin img")).every(
+			(image) => (image as HTMLImageElement).complete,
+		),
+	);
+	return page.evaluate(() =>
+		Array.from(document.querySelectorAll<HTMLElement>("#bulletin article")).map(
+			(card) => {
+				// The provider actions are direct children, while the browser card
+				// groups feedback and its action in one bottom-aligned slot. Every
+				// card still has exactly one interactive action.
+				const action = card.querySelector<HTMLElement>("a, button");
+				if (!action) throw new Error(`bulletin card ${card.id} has no action`);
+				const cardRect = card.getBoundingClientRect();
+				const actionRect = action.getBoundingClientRect();
+				const status = card.querySelector<HTMLElement>("[role='status']");
+				return {
+					id: card.id,
+					top: cardRect.top,
+					bottom: cardRect.bottom,
+					width: cardRect.width,
+					actionTop: actionRect.top,
+					actionBottom: actionRect.bottom,
+					actionInset: cardRect.bottom - actionRect.bottom,
+					statusBottom: status?.getBoundingClientRect().bottom ?? null,
+					statusHeight: status?.getBoundingClientRect().height ?? null,
+					statusText: status?.textContent ?? "",
+				};
+			},
+		),
+	);
+}
+
+/** The grid stretches cards in a row, so every bottom action must share both
+ * its vertical position and the card's bottom padding inset. Sub-pixel font
+ * layout can differ by a fraction of a pixel between channels. */
+function expectBottomActionInsetsAligned(geometry: BulletinCardGeometry[]) {
+	const reference = geometry[0];
+	for (const card of geometry) {
+		expect(Math.abs(card.actionInset - reference.actionInset)).toBeLessThanOrEqual(1);
+	}
+}
+
+function expectBottomActionsAligned(geometry: BulletinCardGeometry[]) {
+	const reference = geometry[0];
+	for (const card of geometry) {
+		expect(Math.abs(card.actionBottom - reference.actionBottom)).toBeLessThanOrEqual(1);
+	}
+	expectBottomActionInsetsAligned(geometry);
+}
+
+function expectCardsStacked(geometry: BulletinCardGeometry[], viewportWidth: number) {
+	for (const [index, card] of geometry.entries()) {
+		expect(card.width).toBeLessThanOrEqual(viewportWidth);
+		if (index > 0) {
+			expect(card.top).toBeGreaterThanOrEqual(geometry[index - 1].bottom);
+		}
+	}
+}
+
 test.describe("daily perek push notifications (#1096)", () => {
 	test.beforeEach(async ({ request }) => {
 		// `reuseExistingServer` lets an ordinary dev server already listening on
@@ -254,6 +335,75 @@ test.describe("daily perek push notifications (#1096)", () => {
 			publicKey,
 			"push is unconfigured on the reused server — stop the server already on the e2e port so the launcher injects the test VAPID keys",
 		).toBeTruthy();
+	});
+
+	test("keeps the browser action bottom-aligned with the other bulletin actions in empty and visible status states", async ({
+		page,
+		context,
+		isWideEnough,
+	}) => {
+		const sub = fakeSubscription();
+		await context.addInitScript(installPushStub(), {
+			permission: "granted" as const,
+			...sub,
+		});
+		await page.goto("/");
+
+		const section = pushSection(page);
+		const enable = section.getByRole("button", { name: "הפעלת התראות" });
+		const disable = section.getByRole("button", { name: "ביטול התראות" });
+		await expect(enable).toBeVisible();
+		await expect(section.getByRole("status")).toHaveText("");
+
+		const viewportWidth = page.viewportSize()?.width ?? 0;
+		const offGeometry = await bulletinCardGeometry(page);
+		expect(offGeometry).toHaveLength(4);
+		if (isWideEnough) {
+			expectBottomActionsAligned(offGeometry);
+		} else {
+			expectCardsStacked(offGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(offGeometry);
+		}
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const offPush = offGeometry.find((card) => card.id === "bulletin-push")!;
+		expect(offPush.statusText).toBe("");
+		expect(offPush.statusHeight).toBe(0);
+
+		await enable.click();
+		await expect(disable).toBeEnabled();
+		await expect(section.getByRole("status")).toContainText("פעילה");
+		const onGeometry = await bulletinCardGeometry(page);
+		if (isWideEnough) {
+			expectBottomActionsAligned(onGeometry);
+		} else {
+			expectCardsStacked(onGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(onGeometry);
+		}
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const onPush = onGeometry.find((card) => card.id === "bulletin-push")!;
+		expect(onPush.statusText).toContain("פעילה");
+		expect(onPush.statusHeight).toBeGreaterThan(0);
+		// Real feedback consumes space above the action instead of pushing the
+		// action away from the shared bottom slot (#3897).
+		expect(onPush.statusBottom).not.toBeNull();
+		expect(onPush.statusBottom ?? 0).toBeLessThanOrEqual(onPush.actionTop + 1);
+
+		await disable.click();
+		await expect(enable).toBeEnabled();
+		await expect(section.getByRole("status")).toHaveText("");
+		const restoredGeometry = await bulletinCardGeometry(page);
+		if (isWideEnough) {
+			expectBottomActionsAligned(restoredGeometry);
+		} else {
+			expectCardsStacked(restoredGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(restoredGeometry);
+		}
+		// biome-ignore lint/style/noNonNullAssertion: the bulletin section always renders its push card; absence must fail this regression test
+		const restoredPush = restoredGeometry.find(
+			(card) => card.id === "bulletin-push",
+		)!;
+		expect(restoredPush.statusText).toBe("");
+		expect(restoredPush.statusHeight).toBe(0);
 	});
 
 	test("opt-in registers the worker, stores the subscription, renders pushes and routes clicks to the daily perek", async ({

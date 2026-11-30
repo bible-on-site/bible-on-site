@@ -10,7 +10,7 @@
 		"test": "node --test prepare.test.mjs"
 	},
 	"dependencies": {
-		"sharp": "0.35.5"
+		"sharp": "0.35.6"
 	},
 	"packageManager": "bun@1.4.5"
 }

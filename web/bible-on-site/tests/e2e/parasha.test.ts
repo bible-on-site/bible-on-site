@@ -351,6 +351,142 @@ test.describe("פרשה reading root", () => {
 		).toBeAttached();
 	});
 
+	test("filters divergent published variants for saved aliyah and Haftarah customs", async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			// Seeds a returning reader's saved preferences — without
+			// clobbering later edits: the init script reruns on every
+			// navigation, and the mid-test settings change must survive
+			// the reload exactly like a real reader's choice does.
+			if (!localStorage.getItem("perekReaderSettings")) {
+				localStorage.setItem(
+					"perekReaderSettings",
+					JSON.stringify({
+						aliyahCustom: "אשכנז",
+						haftaraCustom: "ashkenazi",
+					}),
+				);
+			}
+		});
+
+		await page.goto(unitPath("ויגש"));
+		const torahText = page.locator('[data-unit-text="torah"]');
+		// Merged shared boundaries represent both the common division and
+		// חב"ד — they stay visible for the saved ashkenaz custom.
+		await expect(
+			torahText
+				.locator("[data-aliyah-custom-chabad][data-aliyah-custom-ashkenaz]")
+				.first(),
+		).toBeVisible();
+		// Ashkenaz publishes no alternative division in ויגש, so the
+		// divergent common-division markers represent it as the documented
+		// fallback and stay visible.
+		await expect(
+			torahText.locator('[data-aliyah-key="Vayigash:shabbat"]').first(),
+		).toBeVisible();
+		// A merged marker carries the חב"ד key too, so visibility is
+		// asserted on the semantic layer attributes: markers representing
+		// חב"ד but not ashkenaz — its divergent-only division — hide.
+		await expect(
+			torahText
+				.locator("[data-aliyah-custom-chabad]:not([data-aliyah-custom-ashkenaz])")
+				.first(),
+		).toBeHidden();
+		await expect(
+			page.getByRole("group", { name: "חלוקות העליות בטקסט" }).getByRole("button", {
+				name: 'חב"ד',
+				exact: true,
+			}),
+		).toHaveCount(0);
+
+		// An explicit deep link exempts the variant layer: the same
+		// divergent חב"ד markers render despite the saved ashkenaz custom.
+		await page.goto(
+			`${unitPath("ויגש")}?variant=${encodeURIComponent('חב"ד')}`,
+		);
+		await expect(
+			torahText
+				.locator("[data-aliyah-custom-chabad]:not([data-aliyah-custom-ashkenaz])")
+				.first(),
+		).toBeVisible();
+
+		// The lazy flipbook mounts after the legend's first scan. A book
+		// deep link must re-apply that explicit exemption when the markers
+		// mount rather than leaving the picked layer filtered out (#3883).
+		await page.goto(
+			`${unitPath("ויגש")}?book&variant=${encodeURIComponent('חב"ד')}`,
+		);
+		const overlay = page.locator('[class*="seferOverlay"]');
+		if ((page.viewportSize()?.width ?? 0) >= 768) {
+			await expect(overlay).toBeVisible({ timeout: 15_000 });
+			await expect(
+				overlay
+					.locator(`[data-aliyah-exempt-key='Vayigash:shabbat:חב"ד']`)
+					.first(),
+			).toBeVisible({ timeout: 15_000 });
+		} else {
+			// Mobile's final state has no persistent flipbook DOM, so wait for the
+			// composite's own viewport measurement before requiring the overlay to
+			// stay absent. Without this boundary-specific signal the count can pass
+			// while the Suspense boundary is still pending (#3883).
+			await expect(page.locator("html")).toHaveAttribute(
+				"data-parasha-sefer-boundary-ready",
+				"",
+				{ timeout: 15_000 },
+			);
+			// The parasha flipbook intentionally mounts only at tablet width and up.
+			await expect(overlay).toHaveCount(0);
+		}
+
+		await page.goto(unitPath("נח"));
+		await expect(
+			page.getByRole("heading", { name: "הפטרה - ספרדים" }),
+		).toBeHidden();
+		await expect(
+			page.getByRole("heading", { name: "הפטרה - אשכנזים ותימנים" }),
+		).toBeVisible();
+
+		// The controls remain independent: selecting the חב"ד aliyah custom
+		// reveals its division without widening the saved ashkenazi Haftarah.
+		await page
+			.getByRole("button", { name: "הגדרות קריאה", exact: true })
+			.click();
+		await page
+			.getByRole("combobox", { name: "מנהג חלוקת העליות" })
+			.selectOption('חב"ד');
+		await expect(page.locator("html")).toHaveAttribute(
+			"data-aliyah-custom",
+			'חב"ד',
+		);
+		await expect(page.locator("html")).toHaveAttribute(
+			"data-haftara-custom",
+			"ashkenazi",
+		);
+		await expect(
+			page.getByRole("heading", { name: "הפטרה - ספרדים" }),
+		).toBeHidden();
+		await page.keyboard.press("Escape");
+
+		await page.goto(unitPath("ויגש"));
+		// With חב"ד saved, its divergent division renders…
+		await expect(
+			torahText
+				.locator("[data-aliyah-custom-chabad]:not([data-aliyah-custom-ashkenaz])")
+				.first(),
+		).toBeVisible();
+		// …the divergent common-division markers it replaces hide…
+		await expect(
+			torahText.locator('[data-aliyah-key="Vayigash:shabbat"]').first(),
+		).toBeHidden();
+		// …and the shared boundaries keep representing it.
+		await expect(
+			torahText
+				.locator("[data-aliyah-custom-chabad][data-aliyah-custom-ashkenaz]")
+				.first(),
+		).toBeVisible();
+	});
+
 	test("marker detail reveals on hover and keyboard focus", async ({
 		page,
 	}) => {

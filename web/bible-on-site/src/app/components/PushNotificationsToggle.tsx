@@ -166,23 +166,29 @@ export function PushNotificationsToggle() {
 			<p className={cardStyles.cardText}>
 				התראה יומית בדפדפן - הפרק היומי ישירות אליכם.
 			</p>
-			{interactive && (
-				// One toggle at the same slot as the other cards' actions
-				// (review on #3732): its label carries the state. A failed
-				// opt-out keeps status "on" — the subscription is still live —
-				// so the same control simply retries.
-				<button
-					type="button"
-					className={`${cardStyles.cardAction} ${styles.action}`}
-					disabled={push.busy}
-					onClick={push.status === "on" ? push.disable : push.requestEnable}
-				>
-					{push.status === "on" ? "ביטול התראות" : "הפעלת התראות"}
-				</button>
-			)}
-			<p className={styles.status} role="status">
-				{push.failed ? PUSH_MESSAGES.error : (PUSH_MESSAGES[push.status] ?? "")}
-			</p>
+			<div className={styles.actionSlot}>
+				{/* Feedback stays in a persistent live region so updates are announced.
+				    It only takes vertical space when it has text, and it sits above
+				    the bottom-aligned action rather than pushing that action upward
+				    from the card edge (#3897). */}
+				<p className={styles.status} role="status">
+					{push.failed ? PUSH_MESSAGES.error : (PUSH_MESSAGES[push.status] ?? "")}
+				</p>
+				{interactive && (
+					// One toggle at the same slot as the other cards' actions
+					// (review on #3732): its label carries the state. A failed
+					// opt-out keeps status "on" — the subscription is still live —
+					// so the same control simply retries.
+					<button
+						type="button"
+						className={`${cardStyles.cardAction} ${styles.action}`}
+						disabled={push.busy}
+						onClick={push.status === "on" ? push.disable : push.requestEnable}
+					>
+						{push.status === "on" ? "ביטול התראות" : "הפעלת התראות"}
+					</button>
+				)}
+			</div>
 		</article>
 	);
 }

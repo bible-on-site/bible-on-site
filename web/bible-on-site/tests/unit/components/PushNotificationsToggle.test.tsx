@@ -201,6 +201,17 @@ describe("PushNotificationsToggle", () => {
 			noDisableButton();
 		});
 
+		it("keeps the empty feedback live region before the bottom action", async () => {
+			setup();
+			await renderToggle();
+			const status = screen.getByRole("status");
+			expect(status).toBeEmptyDOMElement();
+			expect(
+				status.compareDocumentPosition(enableButton()) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		});
+
 		it("requests permission once from the enable click and subscribes", async () => {
 			const { fetchMock, serviceWorker, pushManager, requestPermissionMock } =
 				setup();
@@ -219,7 +230,12 @@ describe("PushNotificationsToggle", () => {
 				"/api/push/subscription",
 				expect.objectContaining({ method: "POST" }),
 			);
-			expect(screen.getByRole("status")).toHaveTextContent("פעילה");
+			const status = screen.getByRole("status");
+			expect(status).toHaveTextContent("פעילה");
+			expect(
+				status.compareDocumentPosition(disableButton()) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
 			expect(disableButton()).toBeEnabled();
 			noEnableButton();
 		});
