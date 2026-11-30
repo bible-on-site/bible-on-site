@@ -1814,6 +1814,79 @@ test("sweep keeps cleaning other builds when a lease's run was deleted", async (
 });
 
 
+test("targeted recovery reconciles an interrupted replacement without dropping live holders", async (t) => {
+	const f = await recoveryFixture(t);
+	f.setRules([]);
+	const secondNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
+	const secondEnv = {
+		...f.env,
+		GITHUB_RUN_ID: "5678",
+		GITHUB_RUN_ATTEMPT: "1",
+		RDS_BUILD_ACCESS_LEASE: f.env.RDS_BUILD_ACCESS_LEASE.replace(
+			"lease.json",
+			"lease-second.json",
+		),
+	};
+	await grantAccess(f.env, f.grantDeps);
+	await grantAccess(secondEnv, { ...f.grantDeps, nonce: () => secondNonce });
+	const replacementId = "sgr-11111111111111111";
+	const replacement = f.rule([
+		{ Key: "Source", Value: "github-actions-build" },
+		{ Key: "LeaseScheme", Value: "v2" },
+		{ Key: `BuildLease-${nonce}`, Value: "1234/2/package" },
+		{ Key: `BuildLease-${secondNonce}`, Value: "5678/1/package" },
+	]);
+	replacement.SecurityGroupRuleId = replacementId;
+	f.setRules([replacement]);
+
+	assert.deepEqual((await cleanupCompletedBuild(f.env, f.deps)).removed, []);
+	assert.equal(f.rules().length, 1);
+	const entry = Object.values(f.lock.state().rules)[0];
+	assert.equal(entry.ruleId, replacementId);
+	assert.deepEqual(Object.keys(entry.holders), [secondNonce]);
+	assert.deepEqual(
+		replacement.Tags.find(({ Key }) => Key === `BuildLease-${nonce}`),
+		{ Key: `BuildLease-${nonce}`, Value: "released" },
+	);
+	assert.deepEqual(
+		replacement.Tags.find(({ Key }) => Key === `BuildLease-${secondNonce}`),
+		{ Key: `BuildLease-${secondNonce}`, Value: "5678/1/package" },
+	);
+});
+
+test("replacement reconciliation rejects a missing live-holder receipt", async (t) => {
+	const f = await recoveryFixture(t);
+	f.setRules([]);
+	const secondNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
+	const secondEnv = {
+		...f.env,
+		GITHUB_RUN_ID: "5678",
+		GITHUB_RUN_ATTEMPT: "1",
+		RDS_BUILD_ACCESS_LEASE: f.env.RDS_BUILD_ACCESS_LEASE.replace(
+			"lease.json",
+			"lease-second.json",
+		),
+	};
+	await grantAccess(f.env, f.grantDeps);
+	await grantAccess(secondEnv, { ...f.grantDeps, nonce: () => secondNonce });
+	const replacement = f.rule([
+		{ Key: "Source", Value: "github-actions-build" },
+		{ Key: "LeaseScheme", Value: "v2" },
+		{ Key: `BuildLease-${nonce}`, Value: "1234/2/package" },
+	]);
+	replacement.SecurityGroupRuleId = "sgr-11111111111111111";
+	f.setRules([replacement]);
+	const before = structuredClone(f.lock.state());
+
+	await assert.rejects(
+		cleanupCompletedBuild(f.env, f.deps),
+		/replacement holder receipt/,
+	);
+	assert.deepEqual(f.lock.state(), before);
+	assert.equal(f.rules().length, 1);
+	assert.equal(revokes(f).length, 0);
+});
+
 test("targeted and sweep recovery use the authoritative registry without backup holder tags", async (t) => {
 	const targeted = await recoveryFixture(t);
 	targeted.setRules([]);

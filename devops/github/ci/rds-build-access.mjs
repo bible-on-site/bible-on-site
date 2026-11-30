@@ -881,10 +881,12 @@ async function releaseSharedHolder(aws, lease, rule, transaction) {
 	const registered = rule
 		? recordValue(state.rules, ruleKey(lease.group, lease.cidr))
 		: findRegistryHolder(state, lease.nonce)?.rule;
+	if (registered) validateRegistryRuleUse(registered, lease);
+	let replacement = false;
 	if (rule) {
 		const shapeLease = {
 			...lease,
-			ruleId: registered?.ruleId ?? lease.ruleId ?? rule.SecurityGroupRuleId,
+			ruleId: rule.SecurityGroupRuleId,
 		};
 		validateSecurityGroupRuleShape(rule, shapeLease);
 		if (!registered) {
@@ -894,6 +896,28 @@ async function releaseSharedHolder(aws, lease, rule, transaction) {
 			validateRuleShape(rule, shapeLease);
 			if (!isSharedRule(rule))
 				throw new Error("Exclusive build access must not use shared release");
+		} else if (registered.ruleId !== rule.SecurityGroupRuleId) {
+			// A replacement grant can be interrupted after AWS creates the rule but
+			// before the registry write. Adopt the live replacement only when the
+			// registered rule is independently absent and every registered holder
+			// has an exact backup receipt on the replacement.
+			validateRuleShape(rule, shapeLease);
+			if (!isSharedRule(rule))
+				throw new Error("Exclusive build access must not replace a shared lease");
+			if (await describeRuleById(aws, registered.group, registered.ruleId))
+				throw new Error("Build access holder registry rule still present");
+			const receipts = new Map(
+				holderIdentities(rule).map((holder) => [holder.nonce, holder]),
+			);
+			for (const [nonce, holder] of Object.entries(registered.holders)) {
+				const receipt = receipts.get(nonce);
+				if (!receipt || !sameRegistryHolder(receipt, holder))
+					throw new Error("Missing build access replacement holder receipt");
+			}
+			const leaseReceipt = receipts.get(lease.nonce);
+			if (!leaseReceipt || !sameRegistryHolder(leaseReceipt, lease))
+				throw new Error("Missing build access replacement holder receipt");
+			replacement = true;
 		}
 	}
 	if (rule) {
@@ -902,10 +926,12 @@ async function releaseSharedHolder(aws, lease, rule, transaction) {
 			lease,
 			rule,
 			holderIdentities(rule),
+			{ replaceRuleId: replacement },
 		);
-		if (!registered) {
-			// Backup adoption is committed before any membership decision, so the
-			// revoke path below always reads a lock-state holder set.
+		if (!registered || replacement) {
+			// Backup adoption and replacement reconciliation are committed before
+			// any membership decision, so the revoke path below always reads a
+			// lock-state holder set for the live rule.
 			await transaction.write(state);
 		}
 	} else if (!findRegistryHolder(state, lease.nonce)) {
@@ -1418,10 +1444,21 @@ function mergeRecoveryLeases(...leaseLists) {
 			"attempt",
 			"job",
 			"cidr",
-			"ruleId",
 		])
 			if (recordValue(existing, field) !== recordValue(lease, field))
 				throw new Error("Ambiguous website build access ownership");
+		if (recordValue(existing, "ruleId") !== recordValue(lease, "ruleId")) {
+			// AWS permits only one rule for the CIDR, so the live backup-tag rule
+			// is the replacement candidate when an interrupted replacement leaves
+			// the registry pointing at its deleted predecessor. Keep the registry
+			// marker so cleanup reconciles it under the lock instead of revoking
+			// the live rule as an untracked exclusive rule.
+			if (Boolean(existing.registry) === Boolean(lease.registry))
+				throw new Error("Ambiguous website build access ownership");
+			const backupLease = existing.registry ? lease : existing;
+			byNonce.set(lease.nonce, { ...backupLease, registry: true });
+			continue;
+		}
 		existing.registry ||= lease.registry;
 	}
 	return uniqueLeases([...byNonce.values()]);
