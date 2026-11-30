@@ -250,23 +250,26 @@ describe("SeferComposite (wide screen)", () => {
 				}),
 		);
 		const error = jest.spyOn(console, "error").mockImplementation(() => {});
-		render(
-			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
-		);
-		const toggle = screen.getByRole("checkbox");
+		try {
+			render(
+				<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
+			);
+			const toggle = screen.getByRole("checkbox");
 
-		await act(async () => fireEvent.click(toggle));
-		await act(async () => fireEvent.click(toggle));
-		await act(async () => {
-			rejectLoad(new Error("down"));
-			await Promise.resolve();
-		});
+			await act(async () => fireEvent.click(toggle));
+			await act(async () => fireEvent.click(toggle));
+			await act(async () => {
+				rejectLoad(new Error("down"));
+				await Promise.resolve();
+			});
 
-		expect(error).not.toHaveBeenCalledWith(
-			"Failed to load book presentation data",
-			expect.any(Error),
-		);
-		error.mockRestore();
+			expect(error).not.toHaveBeenCalledWith(
+				"Failed to load book presentation data",
+				expect.any(Error),
+			);
+		} finally {
+			error.mockRestore();
+		}
 	});
 
 	it("keeps the initial chapter data when loading book data fails", async () => {
