@@ -87,9 +87,6 @@
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: var(--scrollbarBG) var(--scrollbarBG);
-	--scrollbarBG: #cfd8dc;
 }
 
 .perekTextScrollWrapper > * {
@@ -101,20 +98,6 @@
    original full width and long chapters keep the same visible scrollbar. */
 :global(.flipbook-layout-dormant) .perekTextScrollWrapper {
 	overflow-y: scroll;
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar {
-	width: 11px;
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar-track {
-	background: var(--scrollbarBG);
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar-thumb {
-	background-color: #90a4ae;
-	border-radius: var(--radius-sm);
-	border: 3px solid var(--scrollbarBG);
 }
 
 .pageHeaderRow {
@@ -364,8 +347,6 @@
 	max-height: none;
 	/* Spine-side scrollbar (#2994) on the hosting leaf's inner edge. */
 	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: #c4b896 transparent;
 	/* Justified like .perekText even if the notes' own module style has not
 	   applied yet (inherited by .noteContent descendants). */
 	text-align: justify;
@@ -633,10 +614,6 @@
 	.pageContentPage,
 	.pageBlank {
 		background-color: var(--surface-elevated, #1a1f2e);
-	}
-
-	.perekTextScrollWrapper {
-		--scrollbarBG: var(--border-subtle, #2d3548);
 	}
 
 	.pageHeaderRow,

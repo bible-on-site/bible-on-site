@@ -821,7 +821,10 @@ export const SeferPanel = memo(function SeferPanel({
 						</div>
 					) : (
 						<div className={styles.tagArea} data-flipbook-no-flip>
-							<ul className={styles.tagList} aria-label="בחירת פרשנים">
+							<ul
+								className={`${styles.tagList} sefer-leaf-scroller`}
+								aria-label="בחירת פרשנים"
+							>
 								{eligible.map((perush) => (
 									<li
 										key={perush.id}
@@ -884,7 +887,10 @@ export const SeferPanel = memo(function SeferPanel({
 						</div>
 					)}
 
-					<div className={styles.commentaryScroll} data-flipbook-no-flip>
+					<div
+						className={`${styles.commentaryScroll} sefer-leaf-scroller`}
+						data-flipbook-no-flip
+					>
 						<ReadingProgress
 							units={commentaryProgressUnits}
 							scroller={`.${styles.commentaryScroll}`}
@@ -1008,7 +1014,7 @@ export const SeferPanel = memo(function SeferPanel({
 					inert={activeTab !== "articles"}
 				>
 					<div
-						className={styles.articlesScroll}
+						className={`${styles.articlesScroll} sefer-leaf-scroller`}
 						aria-busy={articleLoading}
 						data-flipbook-no-flip
 					>
@@ -1070,7 +1076,7 @@ export const SeferPanel = memo(function SeferPanel({
 						onKeyDown={onArticleDialogKeyDown}
 					>
 						<div
-							className={styles.articleFullscreenBody}
+							className={`${styles.articleFullscreenBody} sefer-leaf-scroller`}
 							data-article-scroll-owner
 						>
 							<ArticleFullView

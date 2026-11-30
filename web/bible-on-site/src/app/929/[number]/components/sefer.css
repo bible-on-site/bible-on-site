@@ -86,6 +86,16 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 	--sefer-spine-row: row;
 }
 
+/* One deliberately plain scrollbar contract for every Sefer reading
+   surface (#3904): browser-width, browser controls and system colors.
+   Keeping color/width at auto also defers the whole control to forced-
+   colors mode instead of painting an inaccessible custom thumb. */
+.sefer-leaf-scroller,
+.he-book .flipbook-page-scrollport {
+	scrollbar-width: auto;
+	scrollbar-color: auto;
+}
+
 /* Toolbar: base styles now come from html-flip-book-react/styles.css.
    Only site-specific overrides below. */
 

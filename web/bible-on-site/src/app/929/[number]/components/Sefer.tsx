@@ -600,7 +600,7 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={styles.perekTextScrollWrapper}>
+								<div className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
