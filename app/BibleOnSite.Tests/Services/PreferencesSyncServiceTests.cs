@@ -258,6 +258,21 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Migration_DoesNotStampAnEmptyBookmarkNamesMarker()
+    {
+        _preferences.Load();
+        _inner.Set(PreferencesService.BookmarkedPerekNamesKey, "{}");
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 5_000),
+            ("bookmarkedPerekNames", "{\"2\":\"ההתחלה\"}", 5_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
+            "an empty names map carries no local customization that should win migration");
+    }
+
+    [Fact]
     public async Task RemoteTombstone_RemovesLocalValue_AndKeepsDelete()
     {
         _preferences.Load();
@@ -930,6 +945,8 @@ public class PreferencesSyncServiceTests : IDisposable
 
         _preferences.GetBookmarkName(2).Should().BeEmpty(
             "the second write fails before the names apply commits in memory");
+        _storage.GetStampsSnapshot().Should().NotContainKey(PreferencesService.BookmarkedPerekNamesKey,
+            "the intermediate empty map is not a local names edit");
         _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{\"2\":\"ההתחלה\"}");
         _store.SaveCount.Should().Be(1, "the aborted merge must not publish a repair");
 

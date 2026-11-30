@@ -950,7 +950,7 @@ public class PreferencesService
         var namesJson = System.Text.Json.JsonSerializer.Serialize(ordered, AppJsonContext.Default.IntStringDictionary);
         if (_bookmarkNamesPath is not { } path)
         {
-            // Unit-test/backstop mode keeps the legacy single-value behavior;
+            // Unit-test/backstop mode keeps the legacy single-value behavior.
             // production passes an app-data path because packaged Windows
             // LocalSettings caps one value far below a realistic rename set.
             SetPreferenceStorage(BookmarkedPerekNamesKey, namesJson, recordSyncWrite);

@@ -288,6 +288,13 @@ public sealed class PreferencesSyncService : IDisposable
         var stamps = _stampedStorage.GetStampsSnapshot();
         foreach (var key in _synced.Keys.Where(key => !stamps.ContainsKey(key) && _stampedStorage.ContainsKey(key)))
         {
+            // An empty names map carries no user customization; production also
+            // uses "{}" as the file-backed storage marker rather than as data.
+            if (key == PreferencesService.BookmarkedPerekNamesKey
+                && _preferences.BookmarkedPerekNames.Count == 0)
+            {
+                continue;
+            }
             _stampedStorage.StampAsNow(key);
         }
     }
