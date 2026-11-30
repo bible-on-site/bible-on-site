@@ -600,7 +600,7 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={styles.perekTextScrollWrapper}>
+								<div className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
@@ -713,6 +713,7 @@ const Sefer = (props: {
 							}
 							perekId={perekIds?.[perekIdx] ?? 0}
 							seferName={perekObj.sefer}
+							coverColor={seferColor}
 							hebrewDateStr={panelDateLabels[perekIdx]}
 							initialSlug={
 								contentNavigation.content &&
@@ -736,6 +737,7 @@ const Sefer = (props: {
 			perakim,
 			perekIds,
 			perekObj.sefer,
+			seferColor,
 			currentPerekIdx,
 			activePerekId,
 			isVisible,
