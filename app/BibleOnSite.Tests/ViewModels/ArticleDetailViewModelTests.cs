@@ -627,5 +627,28 @@ public class ArticleDetailViewModelTests
         article.Author.Should().Be(author);
     }
 
+    [Fact]
+    public void ResolveAuthor_WithoutArticleOrAuthor_IsANoOp()
+    {
+        var viewModel = new ArticleDetailViewModel();
+
+        // The refresh can resolve before the article itself rendered —
+        // neither a missing article nor a missing author payload may throw.
+        viewModel.ResolveAuthor(new Author { Id = 7, Name = "Author", Details = "" });
+
+        var article = new Article
+        {
+            Id = 1,
+            Name = "Test",
+            Abstract = "<H1>Test</H1>",
+            AuthorId = 7,
+            PerekId = 1
+        };
+        viewModel.SetArticle(article);
+        viewModel.ResolveAuthor(null);
+
+        article.Author.Should().BeNull();
+    }
+
     #endregion
 }

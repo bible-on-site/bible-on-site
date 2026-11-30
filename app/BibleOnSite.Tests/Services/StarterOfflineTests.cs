@@ -247,4 +247,33 @@ public class StarterOfflineTests
         firstFromCache.Should().BeTrue("offline readers must see the complete cache snapshot in the first event");
     }
 
+    [Fact]
+    public async Task LoadAsync_ForceReload_WhenRefreshFails_Rethrows()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        http.Respond = _ => throw new HttpRequestException("offline");
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+
+        // Unlike the background TryRefresh path, the interactive load contract
+        // surfaces the failure to its awaiting caller.
+        var act = () => service.LoadAsync(true);
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+        service.IsLoaded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadCached_WhenAlreadyLoaded_ReturnsTrueWithoutTouchingDisk()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+        await service.LoadAsync();
+        File.Delete(Path.Join(storage.Root, "starter_cache.json"));
+
+        (await service.LoadCachedAsync()).Should().BeTrue(
+            "an in-memory snapshot already satisfies the local-first startup step");
+    }
+
 }

@@ -139,6 +139,19 @@ public class MoedServiceTests
     }
 
     [Fact]
+    public async Task LoadCached_WhenAlreadyLoaded_ReturnsTrueWithoutTouchingDisk()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var service = ServiceWith(http, storage);
+        await service.LoadWithRetryAsync();
+        File.Delete(Path.Join(storage.Root, "moadim_cache.json"));
+
+        (await service.LoadCachedAsync()).Should().BeTrue(
+            "an in-memory catalogue already satisfies the local-first startup step");
+    }
+
+    [Fact]
     public async Task GetMoedBySlug_FetchesAMiss_AndMergesItIntoTheCatalogue()
     {
         await using var storage = new TestStorage();
