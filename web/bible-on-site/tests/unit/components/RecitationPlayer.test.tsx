@@ -6,10 +6,12 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { useContext } from "react";
 import RecitationPlayer, {
 	RecitationHeader,
 	RecitationLink,
 	RecitationPasukControl,
+	RecitationTextContext,
 	RecitationVerse,
 	RecitationWordControl,
 	stopRecitation,
@@ -152,6 +154,12 @@ function ModeAwareScripture({ onRender }: { onRender: () => void }) {
 	);
 }
 
+function TextStateRenderProbe({ onRender }: { onRender: () => void }) {
+	useContext(RecitationTextContext);
+	onRender();
+	return null;
+}
+
 async function openPlayer() {
 	const view = render(
 		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
@@ -226,6 +234,31 @@ test("scripture mode consumers stay stable through progress and playback frames"
 	expect(
 		screen.queryByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" }),
 	).toBeNull();
+});
+
+test("resume loading keeps scripture text consumers stable", async () => {
+	let textRenders = 0;
+	render(
+		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
+			<RecitationHeader title="בריאת העולם" />
+			<TextStateRenderProbe onRender={() => textRenders++} />
+			<RecitationWordControl pasuk={1} segment={1}>
+				בְּרֵאשִׁית
+			</RecitationWordControl>
+		</RecitationPlayer>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "מצב הקראה" }));
+	fireEvent.click(await screen.findByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	fireEvent.click(screen.getByRole("button", { name: "השהיית ההקראה" }));
+	await screen.findByText("מושהה");
+
+	const pausedRenders = textRenders;
+	fireEvent.click(screen.getByRole("button", { name: "המשך ההקראה" }));
+	await screen.findByText("משמיע…");
+	// Paused and resume-loading both mean "not advancing"; only the final
+	// transition back to playing may invalidate scripture text consumers.
+	expect(textRenders - pausedRenders).toBe(1);
 });
 
 test("plain reader words regain playback controls only when listening is ready", async () => {

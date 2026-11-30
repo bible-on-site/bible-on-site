@@ -643,6 +643,7 @@ export default function RecitationPlayer({
 	// Loading/progress/header updates must not invalidate every scripture word.
 	// Keep the original word elements and highlight state while sharing only
 	// changes that text controls actually consume.
+	const textPlaying = state === "playing";
 	const textState = useMemo<RecitationTextState>(
 		() => ({
 			enabled: textEnabled,
@@ -650,10 +651,18 @@ export default function RecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
-			playing: state === "playing",
+			playing: textPlaying,
 			play: (start, end) => void play(start, end),
 		}),
-		[textEnabled, wordByKey, rangesByPasuk, subscribeActive, isActive, state, play],
+		[
+			textEnabled,
+			wordByKey,
+			rangesByPasuk,
+			subscribeActive,
+			isActive,
+			textPlaying,
+			play,
+		],
 	);
 	useEffect(() => {
 		if (state !== "playing" || alignedWords.length === 0) return;
