@@ -70,8 +70,10 @@ async function handlePageCoverage(page: Page) {
 	}
 
 	await page.evaluate(async () => {
-		if (window.__coverage__) {
-			window.collectIstanbulCoverage(window.__coverage__);
+		const coverage = window.__coverage__;
+		window.__coverage__ = {};
+		if (coverage && Object.keys(coverage).length > 0) {
+			window.collectIstanbulCoverage(coverage);
 		}
 	});
 	// Server counters belong to the shared dev-server process rather than this
@@ -92,7 +94,14 @@ function collectCoverage(coverage: CoverageData, realm: "browser" | "server") {
 async function coverageSetup(context: BrowserContext) {
 	await context.addInitScript(() =>
 		window.addEventListener("beforeunload", () => {
-			window.collectIstanbulCoverage(window.__coverage__);
+			// Context close also fires beforeunload after the fixture's explicit
+			// drain. Move the map out so that close does not serialize the same
+			// large instrumentation object a second time.
+			const coverage = window.__coverage__;
+			window.__coverage__ = {};
+			if (coverage && Object.keys(coverage).length > 0) {
+				window.collectIstanbulCoverage(coverage);
+			}
 		}),
 	);
 	await context.exposeFunction(
