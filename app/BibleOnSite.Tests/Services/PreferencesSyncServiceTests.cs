@@ -273,6 +273,24 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Migration_PreservesPreSyncBookmarkNamesBehindTheStorageMarker()
+    {
+        _inner.Set(PreferencesService.BookmarkedPerakimKey, "[2]");
+        _inner.Set(PreferencesService.BookmarkedPerekNamesKey, "{\"2\":\"ישן\"}");
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 5_000),
+            ("bookmarkedPerekNames", "{\"2\":\"חדש\"}", 5_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.GetBookmarkName(2).Should().Be("ישן",
+            "the file-backed marker still represents a nonempty pre-sync local customization");
+        DecodeBookmarkNames(_store.Document!.Entries["bookmarkedPerekNames"].Value)
+            .Should().Equal(new Dictionary<int, string> { [2] = "ישן" });
+    }
+
+    [Fact]
     public async Task RemoteTombstone_RemovesLocalValue_AndKeepsDelete()
     {
         _preferences.Load();
