@@ -226,17 +226,24 @@ public class StarterOfflineTests
         using var http = new GraphQLTransport(Response);
         var service = new StarterService(http.Client, storage.FileSystem.Object);
         var raised = 0;
+        var controlRaised = 0;
         void Handler(object? sender, EventArgs args)
         {
             raised++;
         }
+        void ControlHandler(object? sender, EventArgs args)
+        {
+            controlRaised++;
+        }
 
         service.StarterDataChanged += Handler;
+        service.StarterDataChanged += ControlHandler;
 
         await service.LoadAsync();
         service.StarterDataChanged -= Handler;
         await service.LoadAsync(forceReload: true);
 
+        controlRaised.Should().Be(2, "the forced reload itself must publish a second snapshot event");
         raised.Should().Be(1, "a disposed view must not keep receiving snapshot events");
     }
 
@@ -292,9 +299,12 @@ public class StarterOfflineTests
         var service = new StarterService(http.Client, storage.FileSystem.Object);
         await service.LoadAsync();
         File.Delete(Path.Join(storage.Root, "starter_cache.json"));
+        storage.FileSystem.Invocations.Clear();
 
         (await service.LoadCachedAsync()).Should().BeTrue(
             "an in-memory snapshot already satisfies the local-first startup step");
+        storage.FileSystem.VerifyGet(f => f.AppDataDirectory, Times.Never,
+            "the already-loaded memory path returns before resolving the cache path");
     }
 
 }

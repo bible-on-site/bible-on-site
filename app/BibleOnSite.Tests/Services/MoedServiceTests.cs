@@ -146,9 +146,12 @@ public class MoedServiceTests
         var service = ServiceWith(http, storage);
         await service.LoadWithRetryAsync();
         File.Delete(Path.Join(storage.Root, "moadim_cache.json"));
+        storage.FileSystem.Invocations.Clear();
 
         (await service.LoadCachedAsync()).Should().BeTrue(
             "an in-memory catalogue already satisfies the local-first startup step");
+        storage.FileSystem.VerifyGet(f => f.AppDataDirectory, Times.Never,
+            "the already-loaded memory path returns before resolving the cache path");
     }
 
     [Fact]
