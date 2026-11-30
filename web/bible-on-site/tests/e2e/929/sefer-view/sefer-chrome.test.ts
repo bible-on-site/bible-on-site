@@ -8,6 +8,20 @@ import { test } from "../../../util/playwright/test-fixture";
 
 const bookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
 
+/** Resolves after the control's CSS transitions reach their final style. */
+async function finishControlTransitions(control: Locator): Promise<void> {
+	await control.evaluate(async (el) => {
+		// Let the input/media change commit and start its transition before
+		// collecting animations; collecting synchronously can observe none.
+		await new Promise<void>((resolve) =>
+			requestAnimationFrame(() => resolve()),
+		);
+		await Promise.all(
+			el.getAnimations().map((animation) => animation.finished),
+		);
+	});
+}
+
 /** WCAG contrast ratio of a control's computed foreground on its own fill. */
 async function measuredControlContrast(control: Locator): Promise<number> {
 	return control.evaluate((el) => {
@@ -175,10 +189,18 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 			const controlsBackground = controls
 				? getComputedStyle(controls).backgroundColor
 				: null;
+			const coverColor = getComputedStyle(el)
+				.getPropertyValue("--cover-color")
+				.trim();
+			el.style.removeProperty("--cover-color");
+			const neutralDialogBackground = getComputedStyle(el).backgroundColor;
+			el.style.setProperty("--cover-color", coverColor);
 			return {
 				box,
 				viewport,
 				scrollerCount: scrolling.length,
+				coverColor,
+				coverAffectsBackground: dialogBackground !== neutralDialogBackground,
 				dialogBackgroundAlpha: colorAlpha(dialogBackground),
 				controlsBackgroundAlpha: controlsBackground
 					? colorAlpha(controlsBackground)
@@ -192,20 +214,24 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(fs.scrollerCount).toBe(1);
 		// The body-level portal cannot inherit the panel's tokens implicitly;
 		// both the dialog and its sticky controls must remain opaque surfaces.
+		expect(fs.coverColor.toLowerCase()).toBe("#8b0000");
+		expect(fs.coverAffectsBackground).toBe(true);
 		expect(fs.dialogBackgroundAlpha).toBe(1);
 		expect(fs.controlsBackgroundAlpha).toBe(1);
 
-		// Hovered commands keep normal-text contrast in both color schemes,
-		// including when a saturated cover tints the palette.
+		// Hovered commands keep normal-text contrast in both color schemes.
+		// Finish the CSS transition first so the measured fill is the final one.
 		const hoveredAction = dialog.locator('[data-article-action="back"]');
 		await hoveredAction.hover();
-		await expect
-			.poll(() => measuredControlContrast(hoveredAction))
-			.toBeGreaterThanOrEqual(4.5);
+		await finishControlTransitions(hoveredAction);
+		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
+			4.5,
+		);
 		await page.emulateMedia({ colorScheme: "dark" });
-		await expect
-			.poll(() => measuredControlContrast(hoveredAction))
-			.toBeGreaterThanOrEqual(4.5);
+		await finishControlTransitions(hoveredAction);
+		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
+			4.5,
+		);
 
 		// Scrolling inside the dialog never reaches the outer document.
 		await dialog.locator("[data-article-scroll-owner]").hover();
