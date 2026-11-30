@@ -1824,24 +1824,39 @@ test("stale EC2 inventory cannot strand the registry's current replacement", asy
 	replacement.SecurityGroupRuleId = replacementId;
 	f.setRules([replacement]);
 	const key = `${f.env.RDS_SECURITY_GROUP}|198.51.100.7/32`;
-	f.lock.publish(
-		`rds-build-access-lock ${JSON.stringify({
-			version: 2,
-			owner: null,
-			expiresAt: 0,
-			rules: {
-				[key]: {
-					account: "123456789012",
-					group: f.env.RDS_SECURITY_GROUP,
-					cidr: "198.51.100.7/32",
-					ruleId: replacementId,
-					holders: {
-						[nonce]: { run: "1234", attempt: "2", job: "package" },
+	const publishRegistry = (currentRuleId) =>
+		f.lock.publish(
+			`rds-build-access-lock ${JSON.stringify({
+				version: 2,
+				owner: null,
+				expiresAt: 0,
+				rules: {
+					[key]: {
+						account: "123456789012",
+						group: f.env.RDS_SECURITY_GROUP,
+						cidr: "198.51.100.7/32",
+						ruleId: currentRuleId,
+						holders: {
+							[nonce]: { run: "1234", attempt: "2", job: "package" },
+						},
 					},
 				},
-			},
-		})}`,
-	);
+			})}`,
+		);
+	publishRegistry(ruleId);
+	let lockReads = 0;
+	const github = async (endpoint, options) => {
+		if (
+			endpoint.endsWith(`/git/ref/${lockBranch}`) &&
+			(!options || !options.method || options.method === "GET")
+		) {
+			lockReads += 1;
+			// The first read builds the initial lease inventory. Move the registry
+			// to the replacement immediately before cleanup acquires the lock.
+			if (lockReads === 2) publishRegistry(replacementId);
+		}
+		return f.deps.github(endpoint, options);
+	};
 	let listed = false;
 	const aws = async (args) => {
 		if (
@@ -1855,8 +1870,9 @@ test("stale EC2 inventory cannot strand the registry's current replacement", asy
 		return f.deps.aws(args);
 	};
 
-	const result = await cleanupCompletedBuild(f.env, { ...f.deps, aws });
+	const result = await cleanupCompletedBuild(f.env, { ...f.deps, aws, github });
 	assert.equal(listed, true);
+	assert.ok(lockReads >= 2);
 	assert.deepEqual(result.removed, [replacementId]);
 	assert.equal(f.rules().length, 0);
 	assert.deepEqual(f.lock.state().rules, {});
