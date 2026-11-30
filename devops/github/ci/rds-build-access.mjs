@@ -135,7 +135,7 @@ function validNonce(value) {
 	return (
 		parts.length === 5 &&
 		parts.every(
-			(part, index) => part.length === [8, 4, 4, 4, 12][index] && hex(part),
+			(part, index) => part.length === [8, 4, 4, 4, 12].at(index) && hex(part),
 		)
 	);
 }
@@ -201,8 +201,27 @@ function positiveId(value) {
 	return (
 		typeof value === "string" &&
 		value.length > 0 &&
-		value[0] !== "0" &&
+		!value.startsWith("0") &&
 		[...value].every((char) => char >= "0" && char <= "9")
+	);
+}
+
+function recordValue(record, key) {
+	for (const [candidate, value] of Object.entries(record ?? {}))
+		if (candidate === key) return value;
+	return undefined;
+}
+
+function recordSet(record, key, value) {
+	return Object.fromEntries([
+		...Object.entries(record).filter(([candidate]) => candidate !== key),
+		[key, value],
+	]);
+}
+
+function recordDelete(record, key) {
+	return Object.fromEntries(
+		Object.entries(record).filter(([candidate]) => candidate !== key),
 	);
 }
 
@@ -264,12 +283,34 @@ function ruleHolders(rule) {
 	return [...new Set(holderIdentities(rule).map((holder) => holder.nonce))];
 }
 
-function tagSpecification(lease) {
+function holderTags(lease, holders = []) {
+	const tags = new Map();
+	for (const holder of holders)
+		tags.set(
+			holderKey(holder.nonce),
+			`${holder.run}/${holder.attempt}/${holder.job}`,
+		);
+	tags.set(holderKey(lease.nonce), holderValue(lease));
+	return [...tags].map(([Key, Value]) => ({ Key, Value }));
+}
+
+function registryHolders(entry) {
+	return Object.entries(entry?.holders ?? {}).map(([nonce, holder]) => ({
+		nonce,
+		...holder,
+	}));
+}
+
+function tagCliArguments(tags) {
+	return tags.map(({ Key, Value }) => `Key=${Key},Value=${Value}`);
+}
+
+function tagSpecification(lease, backupHolders = []) {
 	const tags = sharedLease(lease)
 		? [
 				{ Key: "Source", Value: SOURCE },
 				{ Key: "LeaseScheme", Value: SHARED_LEASE_SCHEME },
-				{ Key: holderKey(lease.nonce), Value: holderValue(lease) },
+				...holderTags(lease, backupHolders),
 			]
 		: Object.entries(tagsFor(lease)).map(([Key, Value]) => ({ Key, Value }));
 	return [{ ResourceType: "security-group-rule", Tags: tags }];
@@ -381,7 +422,7 @@ function validateLockState(state) {
 		throw new Error("Invalid build access holder registry");
 	const holderNonces = new Set();
 	for (const key of Object.keys(state.rules).sort()) {
-		const rule = state.rules[key];
+		const rule = recordValue(state.rules, key);
 		exactFields(
 			rule,
 			["account", "group", "cidr", "ruleId", "holders"],
@@ -399,11 +440,11 @@ function validateLockState(state) {
 			Object.keys(rule.holders).length > 128
 		)
 			throw new Error("Invalid build access rule registry entry");
-		const holders = {};
+		let holders = {};
 		for (const nonce of Object.keys(rule.holders).sort()) {
 			if (!validNonce(nonce) || holderNonces.has(nonce))
 				throw new Error("Invalid build access holder registry");
-			const holder = rule.holders[nonce];
+			const holder = recordValue(rule.holders, nonce);
 			exactFields(
 				holder,
 				["run", "attempt", "job"],
@@ -416,19 +457,19 @@ function validateLockState(state) {
 			)
 				throw new Error("Invalid build access holder registry entry");
 			holderNonces.add(nonce);
-			holders[nonce] = {
+			holders = recordSet(holders, nonce, {
 				run: holder.run,
 				attempt: holder.attempt,
 				job: holder.job,
-			};
+			});
 		}
-		normalized.rules[key] = {
+		normalized.rules = recordSet(normalized.rules, key, {
 			account: rule.account,
 			group: rule.group,
 			cidr: rule.cidr,
 			ruleId: rule.ruleId,
 			holders,
-		};
+		});
 	}
 	return normalized;
 }
@@ -437,9 +478,9 @@ function stableJson(value) {
 	if (value === null || typeof value !== "object") return JSON.stringify(value);
 	if (Array.isArray(value))
 		return `[${value.map((item) => stableJson(item)).join(",")}]`;
-	return `{${Object.keys(value)
-		.sort()
-		.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+	return `{${Object.entries(value)
+		.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+		.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
 		.join(",")}}`;
 }
 
@@ -485,41 +526,49 @@ function validateRegistryRuleUse(rule, lease) {
 	if (
 		rule.account !== lease.account ||
 		rule.group !== lease.group ||
-		rule.cidr !== lease.cidr ||
-		(lease.ruleId && rule.ruleId !== lease.ruleId)
+		rule.cidr !== lease.cidr
 	)
 		throw new Error("Build access holder registry does not match this lease");
 }
 
 function adoptBackupRule(state, rule, account) {
 	const key = ruleKey(rule.GroupId, rule.CidrIpv4);
-	if (state.rules[key]) return validateLockState(state);
+	if (recordValue(state.rules, key)) return validateLockState(state);
 	const next = structuredClone(state);
-	const holders = {};
+	let holders = {};
 	for (const holder of holderIdentities(rule))
-		holders[holder.nonce] = {
+		holders = recordSet(holders, holder.nonce, {
 			run: holder.run,
 			attempt: holder.attempt,
 			job: holder.job,
-		};
-	next.rules[key] = {
+		});
+	next.rules = recordSet(next.rules, key, {
 		account,
 		group: rule.GroupId,
 		cidr: rule.CidrIpv4,
 		ruleId: rule.SecurityGroupRuleId,
 		holders,
-	};
+	});
 	return validateLockState(next);
 }
 
-function upsertRegistryHolder(state, lease, rule, backupHolders = []) {
+function upsertRegistryHolder(
+	state,
+	lease,
+	rule,
+	backupHolders = [],
+	{ replaceRuleId = false } = {},
+) {
 	const next = structuredClone(state);
 	const key = ruleKey(lease.group, lease.cidr);
-	let entry = next.rules[key];
+	let entry = recordValue(next.rules, key);
 	if (entry) {
 		validateRegistryRuleUse(entry, lease);
-		if (entry.ruleId !== rule.SecurityGroupRuleId)
-			throw new Error("Build access holder registry rule ID mismatch");
+		if (entry.ruleId !== rule.SecurityGroupRuleId) {
+			if (!replaceRuleId)
+				throw new Error("Build access holder registry rule ID mismatch");
+			entry.ruleId = rule.SecurityGroupRuleId;
+		}
 	} else {
 		entry = {
 			account: lease.account,
@@ -530,25 +579,27 @@ function upsertRegistryHolder(state, lease, rule, backupHolders = []) {
 		};
 		for (const holder of backupHolders) {
 			if (holder.nonce !== lease.nonce)
-				entry.holders[holder.nonce] = {
+				entry.holders = recordSet(entry.holders, holder.nonce, {
 					run: holder.run,
 					attempt: holder.attempt,
 					job: holder.job,
-				};
+				});
 		}
-		next.rules[key] = entry;
+		next.rules = recordSet(next.rules, key, entry);
 	}
-	const existing = entry.holders[lease.nonce];
+	const existing = recordValue(entry.holders, lease.nonce);
 	if (existing && !sameRegistryHolder(existing, lease))
 		throw new Error("Build access holder registry identity mismatch");
-	entry.holders[lease.nonce] = registryHolder(lease);
+	entry.holders = recordSet(entry.holders, lease.nonce, registryHolder(lease));
 	return validateLockState(next);
 }
 
 function findRegistryHolder(state, nonce) {
 	const matches = [];
-	for (const [key, rule] of Object.entries(state.rules))
-		if (rule.holders[nonce]) matches.push({ key, rule, holder: rule.holders[nonce] });
+	for (const [key, rule] of Object.entries(state.rules)) {
+		const holder = recordValue(rule.holders, nonce);
+		if (holder) matches.push({ key, rule, holder });
+	}
 	if (matches.length > 1)
 		throw new Error("Ambiguous build access holder registry");
 	return matches[0];
@@ -558,15 +609,15 @@ function removeRegistryHolder(state, nonce, { pruneEmpty = false } = {}) {
 	const next = structuredClone(state);
 	const found = findRegistryHolder(next, nonce);
 	if (!found) return { state: validateLockState(next), found: null };
-	delete found.rule.holders[nonce];
+	found.rule.holders = recordDelete(found.rule.holders, nonce);
 	if (pruneEmpty && Object.keys(found.rule.holders).length === 0)
-		delete next.rules[found.key];
+		next.rules = recordDelete(next.rules, found.key);
 	return { state: validateLockState(next), found };
 }
 
 function removeRegistryRule(state, key) {
 	const next = structuredClone(state);
-	delete next.rules[key];
+	next.rules = recordDelete(next.rules, key);
 	return validateLockState(next);
 }
 
@@ -828,12 +879,12 @@ async function revokeRule(aws, lease, rule) {
 async function releaseSharedHolder(aws, lease, rule, transaction) {
 	let state = transaction.read();
 	const registered = rule
-		? state.rules[ruleKey(lease.group, lease.cidr)]
+		? recordValue(state.rules, ruleKey(lease.group, lease.cidr))
 		: findRegistryHolder(state, lease.nonce)?.rule;
 	if (rule) {
 		const shapeLease = {
 			...lease,
-			ruleId: lease.ruleId ?? rule.SecurityGroupRuleId,
+			ruleId: registered?.ruleId ?? lease.ruleId ?? rule.SecurityGroupRuleId,
 		};
 		validateSecurityGroupRuleShape(rule, shapeLease);
 		if (!registered) {
@@ -919,7 +970,17 @@ export async function grantAccess(
 		if (matches.length > 1) throw new Error("Ambiguous build access rule");
 		return matches[0];
 	};
-	const joinSharedRule = async (rule, transaction) => {
+	const joinTags = (holders = []) =>
+		tagCliArguments([
+			{ Key: "Source", Value: SOURCE },
+			{ Key: "LeaseScheme", Value: SHARED_LEASE_SCHEME },
+			...holderTags(lease, holders),
+		]);
+	const joinSharedRule = async (
+		rule,
+		transaction,
+		{ replaceRuleId = false, preservedHolders = [] } = {},
+	) => {
 		lease.ruleId = rule.SecurityGroupRuleId;
 		validateRuleShape(rule, lease);
 		await aws([
@@ -928,8 +989,7 @@ export async function grantAccess(
 			"--resources",
 			lease.ruleId,
 			"--tags",
-			`Key=${holderKey(lease.nonce)},Value=${holderValue(lease)}`,
-			`Key=LeaseScheme,Value=${SHARED_LEASE_SCHEME}`,
+			...joinTags(preservedHolders),
 		]);
 		await transaction.write(
 			upsertRegistryHolder(
@@ -937,25 +997,24 @@ export async function grantAccess(
 				lease,
 				rule,
 				holderIdentities(rule),
+				{ replaceRuleId },
 			),
 		);
 	};
-	const joinRegisteredRule = async (entry, transaction) => {
+	const joinRegisteredRule = async (entry, rule, transaction) => {
 		validateRegistryRuleUse(entry, lease);
 		lease.ruleId = entry.ruleId;
+		validateSecurityGroupRuleShape(rule, lease);
 		await aws([
 			"ec2",
 			"create-tags",
 			"--resources",
 			entry.ruleId,
 			"--tags",
-			`Key=${holderKey(lease.nonce)},Value=${holderValue(lease)}`,
-			`Key=LeaseScheme,Value=${SHARED_LEASE_SCHEME}`,
+			...joinTags(registryHolders(entry)),
 		]);
 		await transaction.write(
-			upsertRegistryHolder(transaction.read(), lease, {
-				SecurityGroupRuleId: entry.ruleId,
-			}),
+			upsertRegistryHolder(transaction.read(), lease, rule),
 		);
 	};
 	const usableExistingRule = (rule) => {
@@ -964,17 +1023,40 @@ export async function grantAccess(
 		return sharedLease(lease) && isSharedRule(rule);
 	};
 	const attemptAccess = async (transaction) => {
+		let missingRegistered = null;
 		if (sharedLease(lease)) {
-			const registered = transaction.read().rules[ruleKey(lease.group, lease.cidr)];
+			const registered = recordValue(
+				transaction.read().rules,
+				ruleKey(lease.group, lease.cidr),
+			);
 			if (registered) {
-				await joinRegisteredRule(registered, transaction);
-				return true;
+				validateRegistryRuleUse(registered, lease);
+				const registeredRule = await describeRuleById(
+					aws,
+					lease.group,
+					registered.ruleId,
+				);
+				if (registeredRule) {
+					await joinRegisteredRule(registered, registeredRule, transaction);
+					return true;
+				}
+				const existing = recordValue(registered.holders, lease.nonce);
+				if (existing && !sameRegistryHolder(existing, lease))
+					throw new Error("Build access holder registry identity mismatch");
+				missingRegistered = registered;
 			}
 		}
+		const preservedHolders = missingRegistered
+			? registryHolders(missingRegistered)
+			: [];
+		const replacement = {
+			replaceRuleId: Boolean(missingRegistered),
+			preservedHolders,
+		};
 		let rule = await findCidrRule();
 		if (rule) {
 			if (!usableExistingRule(rule)) return false;
-			await joinSharedRule(rule, transaction);
+			await joinSharedRule(rule, transaction, replacement);
 			return true;
 		}
 		let response;
@@ -991,14 +1073,14 @@ export async function grantAccess(
 				"--cidr",
 				lease.cidr,
 				"--tag-specifications",
-				JSON.stringify(tagSpecification(lease)),
+				JSON.stringify(tagSpecification(lease, preservedHolders)),
 			]);
 		} catch (error) {
 			if (!/InvalidPermission\.Duplicate/.test(error.message)) throw error;
 			rule = await findCidrRule();
 			if (!rule) throw error;
 			if (!usableExistingRule(rule)) return false;
-			await joinSharedRule(rule, transaction);
+			await joinSharedRule(rule, transaction, replacement);
 			return true;
 		}
 		if (response.Return !== true || response.SecurityGroupRules?.length !== 1)
@@ -1010,7 +1092,9 @@ export async function grantAccess(
 			if (!isSharedRule(rule))
 				throw new Error("Missing shared build access rule receipt");
 			await transaction.write(
-				upsertRegistryHolder(transaction.read(), lease, rule),
+				upsertRegistryHolder(transaction.read(), lease, rule, [], {
+					replaceRuleId: replacement.replaceRuleId,
+				}),
 			);
 		} else {
 			validateRule(rule, lease);
@@ -1336,7 +1420,7 @@ function mergeRecoveryLeases(...leaseLists) {
 			"cidr",
 			"ruleId",
 		])
-			if (existing[field] !== lease[field])
+			if (recordValue(existing, field) !== recordValue(lease, field))
 				throw new Error("Ambiguous website build access ownership");
 		existing.registry ||= lease.registry;
 	}
@@ -1523,7 +1607,7 @@ async function revokeEmptySharedRules(
 			async (transaction) => {
 				const key = ruleKey(candidate.GroupId, candidate.CidrIpv4);
 				const state = transaction.read();
-				const registered = state.rules[key];
+				const registered = recordValue(state.rules, key);
 				if (registered) {
 					if (
 						registered.account !== account ||

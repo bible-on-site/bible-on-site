@@ -103,6 +103,7 @@ async function fixture(t) {
 	};
 	const calls = [];
 	let rules = [];
+	let createdRules = 0;
 	const sharedTags = (holder = nonce, run = "1234", attempt = "2") => [
 		{ Key: "Source", Value: "github-actions-build" },
 		{ Key: "LeaseScheme", Value: "v2" },
@@ -149,6 +150,12 @@ async function fixture(t) {
 					args[args.indexOf("--tag-specifications") + 1],
 				);
 				const created = rule(specification[0].Tags);
+				if (createdRules)
+					created.SecurityGroupRuleId = `sgr-${String(createdRules).padStart(
+						17,
+						"0",
+					)}`;
+				createdRules += 1;
 				rules.push(created);
 				return { Return: true, SecurityGroupRules: structuredClone([created]) };
 			}
@@ -328,6 +335,115 @@ test("a corrupted holder registry fails before any AWS grant mutation", async (t
 	await assert.rejects(grantAccess(f.env, f.deps), /lock state|registry/);
 	assert.ok(
 		!f.calls.some((args) => args[1] === "authorize-security-group-ingress"),
+	);
+});
+
+test("a deleted registered rule is replaced without discarding live holders", async (t) => {
+	const f = await fixture(t);
+	const secondNonce = "aaaaaaaa-0247-45de-a281-1296f2111fa1";
+	const thirdNonce = "bbbbbbbb-0247-45de-a281-1296f2111fa1";
+	const secondEnv = {
+		...f.env,
+		GITHUB_RUN_ID: "5678",
+		GITHUB_RUN_ATTEMPT: "1",
+		RDS_BUILD_ACCESS_LEASE: f.env.RDS_BUILD_ACCESS_LEASE.replace(
+			"lease.json",
+			"lease-second.json",
+		),
+	};
+	const thirdEnv = {
+		...f.env,
+		GITHUB_RUN_ID: "9012",
+		GITHUB_RUN_ATTEMPT: "1",
+		RDS_BUILD_ACCESS_LEASE: f.env.RDS_BUILD_ACCESS_LEASE.replace(
+			"lease.json",
+			"lease-third.json",
+		),
+	};
+	await grantAccess(f.env, f.deps);
+	await grantAccess(secondEnv, { ...f.deps, nonce: () => secondNonce });
+	const originalEntry = Object.values(f.lock.state().rules)[0];
+	assert.equal(originalEntry.ruleId, ruleId);
+	assert.deepEqual(Object.keys(originalEntry.holders).sort(), [
+		nonce,
+		secondNonce,
+	].sort());
+
+	f.setRules([]);
+	const replacementLease = await grantAccess(thirdEnv, {
+		...f.deps,
+		nonce: () => thirdNonce,
+	});
+	assert.notEqual(replacementLease.ruleId, ruleId);
+	assert.equal(f.rules().length, 1);
+	const [replacementRule] = f.rules();
+	assert.equal(replacementRule.SecurityGroupRuleId, replacementLease.ruleId);
+	const entry = Object.values(f.lock.state().rules)[0];
+	assert.equal(entry.ruleId, replacementLease.ruleId);
+	assert.deepEqual(Object.keys(entry.holders).sort(), [
+		nonce,
+		secondNonce,
+		thirdNonce,
+	].sort());
+	for (const [holderNonce, run, attempt] of [
+		[nonce, "1234", "2"],
+		[secondNonce, "5678", "1"],
+		[thirdNonce, "9012", "1"],
+	])
+		assert.deepEqual(
+			replacementRule.Tags.find(
+				({ Key }) => Key === `BuildLease-${holderNonce}`,
+			),
+			{ Key: `BuildLease-${holderNonce}`, Value: `${run}/${attempt}/package` },
+		);
+
+	await cleanupAccess(f.env, f.deps);
+	assert.equal(f.rules().length, 1);
+	await cleanupAccess(secondEnv, f.deps);
+	assert.equal(f.rules().length, 1);
+	await cleanupAccess(thirdEnv, f.deps);
+	assert.equal(f.rules().length, 0);
+	assert.deepEqual(f.lock.state().rules, {});
+});
+
+test("an inconclusive registered-rule read preserves live holder registry state", async (t) => {
+	const f = await fixture(t);
+	await grantAccess(f.env, f.deps);
+	const before = structuredClone(f.lock.state());
+	const authorizations = f.calls.filter(
+		(args) => args[1] === "authorize-security-group-ingress",
+	).length;
+	const aws = async (args) => {
+		if (args.includes(`Name=security-group-rule-id,Values=${ruleId}`))
+			throw new Error("inconclusive EC2 read");
+		return f.aws(args);
+	};
+	const secondEnv = {
+		...f.env,
+		GITHUB_RUN_ID: "5678",
+		GITHUB_RUN_ATTEMPT: "1",
+		RDS_BUILD_ACCESS_LEASE: f.env.RDS_BUILD_ACCESS_LEASE.replace(
+			"lease.json",
+			"lease-second.json",
+		),
+	};
+	await assert.rejects(
+		grantAccess(secondEnv, {
+			...f.deps,
+			aws,
+			nonce: () => "aaaaaaaa-0247-45de-a281-1296f2111fa1",
+		}),
+		/inconclusive EC2 read/,
+	);
+	assert.deepEqual(f.lock.state(), before);
+	assert.equal(
+		f.calls.filter((args) => args[1] === "authorize-security-group-ingress")
+			.length,
+		authorizations,
+	);
+	assert.equal(
+		f.calls.filter((args) => args[1] === "create-tags").length,
+		0,
 	);
 });
 

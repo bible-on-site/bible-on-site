@@ -268,7 +268,11 @@ The branch head's commit message records the mutex owner, each shared security
 group rule ID, and the builds holding that rule. Joining and leaving packaging
 jobs update that registry inside the same compare-and-swap lock transaction;
 EC2 holder tags are only backup/recovery metadata, so a stale tag read never
-decides whether the final holder may revoke access. Both
+decides whether the final holder may revoke access. Before reusing a registered
+rule, a packaging grant rechecks that rule ID under the same lock. A confirmed
+missing rule is replaced through the ordinary grant path while the registered
+holder set is carried onto the replacement; an inconclusive AWS read fails
+before any mutation instead of discarding those holders. Both
 `shared-dockerize.yml` and `rds-build-access-cleanup.yml` therefore require
 `contents: write` for the GitHub token even though the registry holds no
 source content. If the branch is absent, the first mutually exclusive registry
