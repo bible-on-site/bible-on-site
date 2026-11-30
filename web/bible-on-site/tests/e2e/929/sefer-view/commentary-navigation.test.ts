@@ -539,6 +539,36 @@ test.describe("Sefer commentary navigation", () => {
 					.evaluate((el) => el.scrollTop),
 			).toBe(hiddenCommentaryPosition);
 			await blank.getByRole("tab", { name: "פרשנים" }).click();
+			await expect(blank.locator("[data-perush-pasuk]").first()).toBeVisible();
+
+			// The very first scroll after reopening פרשנים must already sync the
+			// facing pane. Nudging scripture keeps the same first covered pasuk at
+			// the reading line, so only a live listener can pull commentary back
+			// from the hidden position it kept while מאמרים was active.
+			const reopenedFirstGeometry = await geometry(
+				"commentary",
+				firstCoveredPasuk,
+			);
+			await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => {
+					el.scrollTop += 1;
+				});
+			await settleSync();
+			await expect
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", firstCoveredPasuk)).scrollTop -
+							reopenedFirstGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			const reopenedSyncedPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			expect(
+				Math.abs(reopenedSyncedPosition - hiddenCommentaryPosition),
+			).toBeGreaterThan(1);
 			expect(page.url()).toBe(initialUrl);
 			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
 				initialPage,
