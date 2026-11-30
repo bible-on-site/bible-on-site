@@ -17,13 +17,9 @@ const { webpack } = require("next/dist/compiled/webpack/webpack") as {
 		};
 	}) & {
 		DefinePlugin: new (defs: Record<string, string>) => unknown;
-		NormalModuleReplacementPlugin: new (
-			resourceRegExp: RegExp,
-			newResource: string,
-		) => unknown;
 	};
 };
-const { DefinePlugin, NormalModuleReplacementPlugin } = webpack;
+const { DefinePlugin } = webpack;
 
 interface WebpackStatsLike {
 	hasErrors: () => boolean;
@@ -40,18 +36,10 @@ const srcDir = path.resolve(__dirname, "../../src");
 const localModules = path.resolve(__dirname, "../../node_modules");
 const tsLoader = path.resolve(__dirname, "../util/webpack-swc-ts-loader.cjs");
 const bundleOutputDirs: string[] = [];
-const corpusFixtureDir = fs.mkdtempSync(
-	path.join(os.tmpdir(), "instr-corpus-fixture-"),
+const tinyCorpusLoader = path.resolve(
+	__dirname,
+	"../util/webpack-tiny-corpus-loader.cjs",
 );
-bundleOutputDirs.push(corpusFixtureDir);
-const corpusFixture = path.join(
-	corpusFixtureDir,
-	"sefaria-dump-5784-sivan-4.tanah_view.json",
-);
-// The corpus bytes are irrelevant to this module-graph contract; using a small
-// file with the canonical name keeps the test focused on resolution and the
-// raw-source rule instead of repeatedly parsing tens of megabytes.
-fs.writeFileSync(corpusFixture, '{"fixture":true}\n');
 
 function makeBundleOutputDir(): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instr-bundle-"));
@@ -102,6 +90,7 @@ function compileBundle(
 				{
 					test: /sefaria-dump-5784-sivan-4\.tanah_view\.json$/,
 					type: "asset/source",
+					use: [tinyCorpusLoader],
 				},
 			],
 		},
@@ -110,10 +99,6 @@ function compileBundle(
 				"process.env.NEXT_RUNTIME": JSON.stringify(runtime),
 				"process.env.NODE_ENV": JSON.stringify(nodeEnv),
 			}),
-			new NormalModuleReplacementPlugin(
-				/sefaria-dump-5784-sivan-4\.tanah_view\.json$/,
-				corpusFixture,
-			),
 		],
 	});
 	// The sealed graph is the assertion target, so do not write its unused chunks.

@@ -26,13 +26,13 @@ function coverageFile() {
 }
 
 function coverageDirectoryExists() {
-	// nosemgrep -- fixed package-owned .coverage/unit directory
+	// nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
 	return fs.existsSync(COVERAGE_DIR);
 }
 
 // Create the coverage directory if it doesn't exist
 if (!coverageDirectoryExists()) {
-	fs.mkdirSync(COVERAGE_DIR, { recursive: true }); // nosemgrep -- fixed package-owned .coverage/unit directory
+	fs.mkdirSync(COVERAGE_DIR, { recursive: true }); // nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
 }
 
 function collectCoverage() {
@@ -57,7 +57,7 @@ afterAll(() => {
 		console.log(
 			`[jest.coverage-setup] Writing coverage for ${Object.keys(coverage).length} files`,
 		);
-		fs.writeFileSync(coverageFile(), JSON.stringify(coverage)); // nosemgrep -- shard names are constrained to the package-owned coverage directory
+		fs.writeFileSync(coverageFile(), JSON.stringify(coverage)); // nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
 	} else {
 		console.log("[jest.coverage-setup] No coverage data found");
 	}
