@@ -426,19 +426,15 @@ test.describe("פרשה reading root", () => {
 					.first(),
 			).toBeVisible({ timeout: 15_000 });
 		} else {
-			// Hydration is what evaluates the mobile width and unmounts the
-			// composite. Use an independent client control as that signal before
-			// requiring the overlay to stay absent (#3883).
-			const settingsButton = page.getByRole("button", {
-				name: "הגדרות קריאה",
-				exact: true,
-			});
-			await settingsButton.click();
-			await expect(settingsButton).toHaveAttribute("aria-expanded", "true");
-			await page
-				.getByRole("button", { name: "סגירת הגדרות", exact: true })
-				.click();
-			await expect(settingsButton).toHaveAttribute("aria-expanded", "false");
+			// Mobile's final state has no persistent flipbook DOM, so wait for the
+			// composite's own viewport measurement before requiring the overlay to
+			// stay absent. Without this boundary-specific signal the count can pass
+			// while the Suspense boundary is still pending (#3883).
+			await expect(page.locator("html")).toHaveAttribute(
+				"data-parasha-sefer-boundary-ready",
+				"",
+				{ timeout: 15_000 },
+			);
 			// The parasha flipbook intentionally mounts only at tablet width and up.
 			await expect(overlay).toHaveCount(0);
 		}
