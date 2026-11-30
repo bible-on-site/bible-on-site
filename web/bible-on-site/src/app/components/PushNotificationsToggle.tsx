@@ -17,6 +17,64 @@ import {
 import cardStyles from "./DailyBulletinSection.module.css";
 import styles from "./PushNotificationsToggle.module.css";
 
+export type BulletinBrowserTheme = "chrome" | "edge" | "firefox" | "fallback";
+
+interface NavigatorBrand {
+	brand?: unknown;
+}
+
+interface BrowserDetectionNavigator {
+	userAgent?: string;
+	userAgentData?: {
+		brands?: readonly NavigatorBrand[];
+	};
+}
+
+const EDGE_UA_TOKEN = /(?:^|\s)(?:Edg(?:A|iOS)?|Edge)\//i;
+const CHROME_UA_TOKEN = /(?:^|\s)(?:Chrome|CriOS)\//i;
+const FIREFOX_UA_TOKEN = /(?:^|\s)(?:Firefox|FxiOS)\//i;
+
+function hasBrand(brands: readonly string[], token: string): boolean {
+	return brands.some((brand) => brand.toLowerCase().includes(token));
+}
+
+/**
+ * Identifies the browser family for the bulletin card's decorative palette.
+ * Client hints are authoritative when present: a generic Chromium build can
+ * carry a Chrome-compatible user-agent token, so an unidentified Chromium
+ * must stay on the fallback palette rather than masquerade as Chrome.
+ */
+export function detectBulletinBrowserTheme(
+	browserNavigator: BrowserDetectionNavigator,
+): BulletinBrowserTheme {
+	const brands = Array.isArray(browserNavigator.userAgentData?.brands)
+		? browserNavigator.userAgentData.brands
+				.map((entry) => (typeof entry.brand === "string" ? entry.brand : ""))
+				.filter(Boolean)
+		: [];
+	if (brands.length > 0) {
+		// Edge's user-agent also carries the Chrome token; keep this order in
+		// the UA fallback below for the same reason.
+		if (hasBrand(brands, "microsoft edge")) return "edge";
+		if (hasBrand(brands, "google chrome")) return "chrome";
+		if (hasBrand(brands, "firefox")) return "firefox";
+		return "fallback";
+	}
+
+	const userAgent = browserNavigator.userAgent ?? "";
+	if (EDGE_UA_TOKEN.test(userAgent)) return "edge";
+	if (CHROME_UA_TOKEN.test(userAgent)) return "chrome";
+	if (FIREFOX_UA_TOKEN.test(userAgent)) return "firefox";
+	return "fallback";
+}
+
+const BROWSER_THEME_CLASSES: Record<BulletinBrowserTheme, string> = {
+	chrome: cardStyles.cardPushChrome,
+	edge: cardStyles.cardPushEdge,
+	firefox: cardStyles.cardPushFirefox,
+	fallback: "",
+};
+
 /**
  * Shared subscription state and operations for the daily perek browser
  * reminder (#3732). The dedicated bulletin card and the reader settings
@@ -128,6 +186,15 @@ export function usePushSubscription({ auto = true }: { auto?: boolean } = {}) {
 export function PushNotificationsToggle() {
 	const push = usePushSubscription();
 	const cardRef = useRef<HTMLElement>(null);
+	const [browserTheme, setBrowserTheme] =
+		useState<BulletinBrowserTheme>("fallback");
+
+	// The generated homepage and the first client render stay browser-neutral.
+	// Only after hydration do we recolor this already client-owned card; the
+	// visual change is limited to its background, so geometry cannot shift.
+	useEffect(() => {
+		setBrowserTheme(detectBulletinBrowserTheme(navigator));
+	}, []);
 
 	// The reader dropdown navigates here (PUSH_SECTION_HREF) when a permission
 	// prompt is required; once the state load resolves and the card exists it
@@ -150,7 +217,7 @@ export function PushNotificationsToggle() {
 			ref={cardRef}
 			// Programmatic focus target for the dropdown's navigation path.
 			tabIndex={-1}
-			className={`${cardStyles.card} ${cardStyles.cardPush}`}
+			className={`${cardStyles.card} ${cardStyles.cardPush} ${BROWSER_THEME_CLASSES[browserTheme]}`}
 			aria-labelledby="push-notifications-title"
 		>
 			<Image

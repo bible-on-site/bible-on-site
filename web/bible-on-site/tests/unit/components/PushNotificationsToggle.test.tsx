@@ -2,7 +2,10 @@
  * @jest-environment jsdom
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { PushNotificationsToggle } from "@/app/components/PushNotificationsToggle";
+import {
+	detectBulletinBrowserTheme,
+	PushNotificationsToggle,
+} from "@/app/components/PushNotificationsToggle";
 import {
 	base64UrlToBytes,
 	PUSH_SECTION_ID,
@@ -114,6 +117,7 @@ async function click(name: string) {
 describe("PushNotificationsToggle", () => {
 	afterEach(() => {
 		Reflect.deleteProperty(navigator, "serviceWorker");
+		Reflect.deleteProperty(navigator, "userAgentData");
 		Reflect.deleteProperty(window, "PushManager");
 		Reflect.deleteProperty(window, "Notification");
 		window.location.hash = "";
@@ -191,6 +195,30 @@ describe("PushNotificationsToggle", () => {
 		window.location.hash = `#${PUSH_SECTION_ID}`;
 		await renderToggle();
 		expect(card()).toHaveFocus();
+	});
+
+	it.each([
+		[["Google Chrome"], "cardPushChrome"],
+		[["Microsoft Edge"], "cardPushEdge"],
+		[["Firefox"], "cardPushFirefox"],
+	] as const)("applies the %s card palette after hydration", async (brands, themeClass) => {
+		setup();
+		Object.defineProperty(navigator, "userAgentData", {
+			configurable: true,
+			value: { brands: brands.map((brand) => ({ brand })) },
+		});
+		await renderToggle();
+		expect(card()).toHaveClass("cardPush");
+		expect(card()).toHaveClass(themeClass);
+	});
+
+	it("keeps the fallback card palette for an unidentified browser", async () => {
+		setup();
+		await renderToggle();
+		expect(card()).toHaveClass("cardPush");
+		expect(card()).not.toHaveClass("cardPushChrome");
+		expect(card()).not.toHaveClass("cardPushEdge");
+		expect(card()).not.toHaveClass("cardPushFirefox");
 	});
 
 	describe("when not subscribed", () => {
@@ -378,6 +406,96 @@ describe("PushNotificationsToggle", () => {
 		await renderToggle();
 		await click("הפעלת התראות");
 		expect(events).toEqual([{ status: "on", failed: false }]);
+	});
+});
+
+describe("detectBulletinBrowserTheme", () => {
+	const chromeUA =
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+
+	it("prefers Edge when client hints also list Chrome", () => {
+		expect(
+			detectBulletinBrowserTheme({
+				userAgentData: {
+					brands: [
+						{ brand: "Chromium" },
+						{ brand: "Google Chrome" },
+						{ brand: "Microsoft Edge" },
+					],
+				},
+			}),
+		).toBe("edge");
+	});
+
+	it.each([
+		["Google Chrome", "chrome"],
+		["Microsoft Edge", "edge"],
+		["Firefox", "firefox"],
+	] as const)("identifies the %s client hint", (brand, expected) => {
+		expect(
+			detectBulletinBrowserTheme({
+				userAgentData: { brands: [{ brand }, { brand: "Chromium" }] },
+			}),
+		).toBe(expected);
+	});
+
+	it("keeps generic Chromium on the fallback even when its UA is Chrome-compatible", () => {
+		expect(
+			detectBulletinBrowserTheme({
+				userAgent: chromeUA,
+				userAgentData: {
+					brands: [{ brand: "Chromium" }, { brand: 42 }],
+				},
+			}),
+		).toBe("fallback");
+	});
+
+	it("uses the user-agent when client hints are empty", () => {
+		expect(
+			detectBulletinBrowserTheme({
+				userAgent: chromeUA,
+				userAgentData: { brands: [] },
+			}),
+		).toBe("chrome");
+	});
+
+	it.each([
+		[
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0",
+			"edge",
+		],
+		[
+			"Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/142.0.0.0",
+			"edge",
+		],
+		[
+			"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/142.0.0.0 Mobile/15E148 Safari/605.1.15",
+			"edge",
+		],
+		[chromeUA, "chrome"],
+		[
+			"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/142.0.0.0 Mobile/15E148 Safari/605.1.15",
+			"chrome",
+		],
+		[
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0",
+			"firefox",
+		],
+		[
+			"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/145.0 Mobile/15E148 Safari/605.1.15",
+			"firefox",
+		],
+		[
+			"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/142.0.0.0 Safari/537.36",
+			"fallback",
+		],
+		[
+			"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/142.0.0.0 Safari/537.36",
+			"fallback",
+		],
+		["Mozilla/5.0 (compatible; ExampleBot/1.0)", "fallback"],
+	] as const)("detects the user-agent fallback %#", (userAgent, expected) => {
+		expect(detectBulletinBrowserTheme({ userAgent })).toBe(expected);
 	});
 });
 
