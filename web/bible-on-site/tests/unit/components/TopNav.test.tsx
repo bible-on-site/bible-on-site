@@ -69,6 +69,28 @@ describe("TopNav", () => {
 		scrollTo.mockRestore();
 	});
 
+	it.each([
+		["query", "/?q=1"],
+		["fragment", "/#privacyPolicy"],
+	])("clears a same-home %s when resetting to the top", (_label, homeUrl) => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		window.history.pushState(null, "", homeUrl);
+		try {
+			render(<TopNav />);
+			fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+			expect(scrollTo).toHaveBeenLastCalledWith({
+				top: 0,
+				behavior: "instant",
+			});
+			expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
+		} finally {
+			window.history.pushState(null, "", "/");
+			scrollTo.mockRestore();
+		}
+	});
+
 	it("freezes source scrolling and resets home only after the route commits", () => {
 		mockPathname = "/donation";
 		Object.defineProperty(window, "scrollY", {

@@ -104,15 +104,11 @@ test.describe("NavBar hamburger menu", () => {
 					type DonationGlideState = {
 						clicked: boolean;
 						clickScrollY: number | null;
-						clickWasMoving: boolean;
-						movingNow: boolean;
 						movingPast50: boolean;
 					};
 					const state: DonationGlideState = {
 						clicked: false,
 						clickScrollY: null,
-						clickWasMoving: false,
-						movingNow: false,
 						movingPast50: false,
 					};
 					(
@@ -121,8 +117,7 @@ test.describe("NavBar hamburger menu", () => {
 					let previousY = window.scrollY;
 					const sample = () => {
 						const currentY = window.scrollY;
-						state.movingNow = currentY !== previousY;
-						if (state.movingNow && currentY > 50) {
+						if (currentY !== previousY && currentY > 50) {
 							state.movingPast50 = true;
 						}
 						previousY = currentY;
@@ -137,7 +132,6 @@ test.describe("NavBar hamburger menu", () => {
 							) {
 								state.clicked = true;
 								state.clickScrollY = window.scrollY;
-								state.clickWasMoving = state.movingNow;
 							}
 						},
 						{ capture: true },
@@ -155,6 +149,35 @@ test.describe("NavBar hamburger menu", () => {
 			await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
 			if (href === "/donation") {
+				const targetScrollY = await page.evaluate(() => {
+					const target = document.getElementById("contact");
+					if (!target) return null;
+					const scrollMarginTop =
+						Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+					const scrollPaddingTop =
+						Number.parseFloat(
+							getComputedStyle(document.documentElement).scrollPaddingTop,
+						) || 0;
+					const scrollingElement =
+						document.scrollingElement ?? document.documentElement;
+					const maxScrollY = Math.max(
+						0,
+						scrollingElement.scrollHeight - window.innerHeight,
+					);
+					return Math.min(
+						Math.max(
+							target.getBoundingClientRect().top +
+								window.scrollY -
+								scrollMarginTop -
+								scrollPaddingTop,
+							0,
+						),
+						maxScrollY,
+					);
+				});
+				if (targetScrollY == null) {
+					throw new Error("Missing donation scroll target");
+				}
 				await page.waitForFunction(
 					() =>
 						(
@@ -174,7 +197,6 @@ test.describe("NavBar hamburger menu", () => {
 							window as unknown as {
 								donationGlide?: {
 									clickScrollY?: number | null;
-									clickWasMoving?: boolean;
 								};
 							}
 						).donationGlide,
@@ -183,7 +205,10 @@ test.describe("NavBar hamburger menu", () => {
 					throw new Error("Missing donation logo click scroll position");
 				}
 				expect(click.clickScrollY).toBeGreaterThan(50);
-				expect(click.clickWasMoving).toBe(true);
+				// The downward glide is monotonic and scrollIntoView honors both the
+				// target margin and root padding, so a click short of the clamped
+				// destination cannot be a finished glide regardless of frame timing.
+				expect(click.clickScrollY).toBeLessThan(targetScrollY - 1);
 			} else {
 				await page.locator("nav.top-nav a[href='/']").click();
 			}
@@ -221,9 +246,7 @@ test.describe("NavBar hamburger menu", () => {
 		await page.waitForURL((url) => url.pathname === "/pedia");
 		await expect
 			.poll(async () =>
-				Math.abs(
-					(await page.evaluate(() => window.scrollY)) - sourceScrollY,
-				),
+				Math.abs((await page.evaluate(() => window.scrollY)) - sourceScrollY),
 			)
 			.toBeLessThan(20);
 	});
