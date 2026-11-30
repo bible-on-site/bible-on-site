@@ -191,12 +191,24 @@ describe("setTanahpediaLinkEnabled", () => {
 
 	it("restores an author-targeted entry fragment", () => {
 		document.body.innerHTML = `<a href="/pedia/אברהם#entry-occurrences-heading">entry</a>`;
+		// Safe to assert non-null: the fixture above creates exactly one anchor.
 		const anchor = document.querySelector("a") as HTMLAnchorElement;
 		setTanahpediaLinkEnabled(anchor, false);
 		expect(anchor.getAttribute("href")).toBeNull();
 		setTanahpediaLinkEnabled(anchor, true);
 		expect(anchor.getAttribute("href")).toBe(
 			`/pedia/${encodeURIComponent("אברהם")}#entry-occurrences-heading`,
+		);
+	});
+
+	it("does not restore a non-identifier fragment", () => {
+		document.body.innerHTML = `<a href="/pedia/אברהם#x'onmouseover=alert(1)">entry</a>`;
+		// Safe to assert non-null: the fixture above creates exactly one anchor.
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, false);
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBe(
+			`/pedia/${encodeURIComponent("אברהם")}`,
 		);
 	});
 

@@ -48,6 +48,15 @@ function entryKeyFromSlug(slug: string): string | null {
 	return key === "jerusalem" ? "ירושלים" : key;
 }
 
+
+/**
+ * Fragments are author navigation targets, not navigation inputs. Restore
+ * only simple identifiers instead of reinterpreting DOM text as URL syntax.
+ */
+function safeRestoredFragment(hash: string): string {
+	return /^#[A-Za-z0-9_-]+$/.test(hash) ? hash : "";
+}
+
 /**
  * Normalize an on-site `/pedia/{entry}` href for first-occurrence matching.
  * The legacy `/tanahpedia/jerusalem` alias is the only bare legacy entry URL
@@ -144,7 +153,7 @@ export function setTanahpediaLinkEnabled(
 		// article navigation, not a navigability input, so it survives the rebuild.
 		const storedHash =
 			storedEntryKey != null && storedHref != null
-				? new URL(storedHref, baseUrl).hash
+				? safeRestoredFragment(new URL(storedHref, baseUrl).hash)
 				: "";
 		const safeStoredHref =
 			storedEntryKey != null
