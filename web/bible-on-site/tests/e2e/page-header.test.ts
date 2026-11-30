@@ -483,6 +483,12 @@ test.describe("page header contract", () => {
 		try {
 			const page = await context.newPage();
 			await page.goto("/");
+			// The fallback selector only applies when the homepage contributes its
+			// overlay marker as a direct body child. Assert that shape explicitly so
+			// the brand fill cannot pass on the default solid-header rule alone.
+			await expect(
+				page.locator('body > [data-page-header="overlay"]'),
+			).toHaveCount(1);
 			await expect(page.locator("nav.top-nav")).toHaveCSS(
 				"background-color",
 				NAV_BG,
