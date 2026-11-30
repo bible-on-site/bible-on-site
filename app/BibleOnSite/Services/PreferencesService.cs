@@ -863,7 +863,7 @@ public class PreferencesService
         {
             return;
         }
-        SaveBookmarks(incoming, incomingNames);
+        SaveBookmarks(incoming, incomingNames, recordSyncWrite: false);
         _bookmarkedPerakim = incoming;
         _bookmarkedPerekNames = incomingNames;
         OnPreferencesChanged();
@@ -883,7 +883,7 @@ public class PreferencesService
         {
             return;
         }
-        SaveBookmarkNames(incoming);
+        SaveBookmarkNames(incoming, recordSyncWrite: false);
         _bookmarkedPerekNames = incoming;
         OnPreferencesChanged();
     }
@@ -930,16 +930,16 @@ public class PreferencesService
         && left.All(pair => right.TryGetValue(pair.Key, out var value)
             && string.Equals(value, pair.Value, StringComparison.Ordinal));
 
-    private void SaveBookmarks(IReadOnlySet<int> bookmarks, IReadOnlyDictionary<int, string> names)
+    private void SaveBookmarks(IReadOnlySet<int> bookmarks, IReadOnlyDictionary<int, string> names, bool recordSyncWrite = true)
     {
         // Names are auxiliary and can be large — persist them first. Orphans
         // left by a failed primary-ID write are pruned against the old ID set
         // on the next load; reversing the order could instead lose the primary
         // bookmark edit after its metadata already succeeded.
-        SaveBookmarkNames(names);
+        SaveBookmarkNames(names, recordSyncWrite);
         var idsJson = System.Text.Json.JsonSerializer.Serialize(
             bookmarks.OrderBy(id => id).ToArray(), AppJsonContext.Default.BookmarkedPerakim);
-        _storage.Set(BookmarkedPerakimKey, idsJson);
+        SetPreferenceStorage(BookmarkedPerakimKey, idsJson, recordSyncWrite);
     }
 
     private void SaveBookmarkNames(IReadOnlyDictionary<int, string> names, bool recordSyncWrite = true)
@@ -953,7 +953,7 @@ public class PreferencesService
             // Unit-test/backstop mode keeps the legacy single-value behavior;
             // production passes an app-data path because packaged Windows
             // LocalSettings caps one value far below a realistic rename set.
-            _storage.Set(BookmarkedPerekNamesKey, namesJson);
+            SetPreferenceStorage(BookmarkedPerekNamesKey, namesJson, recordSyncWrite);
             return;
         }
 
@@ -962,12 +962,17 @@ public class PreferencesService
         // cloud value itself comes from PreferencesService.BookmarkedPerekNames,
         // while the stamp decorator still observes every local rename. "{}"
         // is deliberately valid legacy JSON so old readers degrade to no names.
+        SetPreferenceStorage(BookmarkedPerekNamesKey, "{}", recordSyncWrite);
+    }
+
+    private void SetPreferenceStorage<T>(string key, T value, bool recordSyncWrite)
+    {
         if (!recordSyncWrite && _storage is SyncStampingPreferencesStorage stampedStorage)
         {
-            stampedStorage.SetWithoutSyncStamp(BookmarkedPerekNamesKey, "{}");
+            stampedStorage.SetWithoutSyncStamp(key, value);
             return;
         }
-        _storage.Set(BookmarkedPerekNamesKey, "{}");
+        _storage.Set(key, value);
     }
 
     private (string Json, bool MigrateLegacy) ReadStoredBookmarkNamesJson()

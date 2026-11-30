@@ -84,8 +84,35 @@ public class PreferencesSyncServiceTests : IDisposable
         }
     }
 
+
+    private sealed class FaultingPreferencesStorage : IPreferencesStorage
+    {
+        private readonly InMemoryPreferencesStorage _inner = new();
+        private int _bookmarkNamesWrites;
+
+        public int FailBookmarkNamesWriteAt { get; set; }
+
+        public T Get<T>(string key, T defaultValue) => _inner.Get(key, defaultValue);
+
+        public void Set<T>(string key, T value)
+        {
+            if (key == PreferencesService.BookmarkedPerekNamesKey)
+            {
+                _bookmarkNamesWrites++;
+                if (_bookmarkNamesWrites == FailBookmarkNamesWriteAt)
+                {
+                    throw new IOException("injected bookmark names write failure");
+                }
+            }
+            _inner.Set(key, value);
+        }
+
+        public void Remove(string key) => _inner.Remove(key);
+        public bool ContainsKey(string key) => _inner.ContainsKey(key);
+    }
+
     private long _now = 10_000;
-    private readonly InMemoryPreferencesStorage _inner = new();
+    private readonly FaultingPreferencesStorage _inner = new();
     private readonly string _bookmarkNamesDirectory = Path.Join(
         Path.GetTempPath(), "BibleOnSite", Guid.NewGuid().ToString("N"));
     private readonly string _bookmarkNamesPath;
@@ -887,6 +914,31 @@ public class PreferencesSyncServiceTests : IDisposable
         _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
             "leaving the remote winner intact lets the next sync retry and apply it");
         DecodeBookmarkNames(File.ReadAllText(_bookmarkNamesPath))
+            .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
+    }
+
+    [Fact]
+    public async Task RemoteBookmarkNames_PartialApplyFailure_DoesNotStampTheIntermediateNamesMap()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("bookmarkedPerakim", "[2]", 20_000),
+            ("bookmarkedPerekNames", "{\"2\":\"ההתחלה\"}", 21_000)));
+        _inner.FailBookmarkNamesWriteAt = 2;
+
+        await StartSignedInAsync();
+
+        _preferences.GetBookmarkName(2).Should().BeEmpty(
+            "the second write fails before the names apply commits in memory");
+        _store.Document!.Entries["bookmarkedPerekNames"].Value.Should().Be("{\"2\":\"ההתחלה\"}");
+        _store.SaveCount.Should().Be(1, "the aborted merge must not publish a repair");
+
+        _inner.FailBookmarkNamesWriteAt = 0;
+        await _sync.SyncNowAsync();
+
+        _preferences.GetBookmarkName(2).Should().Be("ההתחלה",
+            "the unstamped intermediate empty map must not beat the valid cloud names");
+        DecodeBookmarkNames(_store.Document!.Entries["bookmarkedPerekNames"].Value)
             .Should().Equal(new Dictionary<int, string> { [2] = "ההתחלה" });
     }
 
