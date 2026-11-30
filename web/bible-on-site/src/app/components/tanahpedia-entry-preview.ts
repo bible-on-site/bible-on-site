@@ -231,11 +231,13 @@ const PREVIEW_FOCUSABLE_SELECTOR = [
 ].join(",");
 
 function keyboardFocusable(element: Element): element is HTMLElement {
+	const closedDetails = element.closest("details:not([open])");
 	return (
 		element instanceof HTMLElement &&
 		element.tabIndex >= 0 &&
 		!element.hasAttribute("disabled") &&
-		!element.closest('[aria-hidden="true"], [inert]')
+		!element.closest('[aria-hidden="true"], [inert]') &&
+		(!closedDetails || element === closedDetails.querySelector("summary"))
 	);
 }
 

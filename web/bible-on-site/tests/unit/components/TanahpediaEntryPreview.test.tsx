@@ -448,6 +448,14 @@ describe("preview focus order helpers", () => {
 			"span",
 		]);
 
+		container.innerHTML =
+			'<details><summary>toggle</summary><a href="/hidden">hidden</a></details><details open><summary>open</summary><a href="/shown">shown</a></details>';
+		expect(previewFocusableElements(container).map((el) => el.textContent)).toEqual([
+			"toggle",
+			"open",
+			"shown",
+		]);
+
 		container.style.visibility = "hidden";
 		expect(previewFocusableElements(container)).toEqual([]);
 	});
@@ -590,6 +598,43 @@ describe("TanahpediaEntryPreview", () => {
 			`/pedia/${encodeURIComponent("צרעה")}`,
 		);
 		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+	});
+
+
+	it("exposes attribution for an uncaptioned public-domain image", async () => {
+		mockFetchJson({
+			title: "Public domain",
+			snippet: "Snippet",
+			image: {
+				url: "https://images.example/public.jpg",
+				altText: "תיאור",
+				caption: null,
+				credit: null,
+				width: null,
+				height: null,
+				creator: null,
+				sourceName: null,
+				sourceUrl: "https://source.example/item",
+				licenseName: null,
+				licenseUrl: null,
+				isPublicDomain: true,
+				modifications: null,
+			},
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("public-domain-image", "Image link")}
+			</>,
+		);
+		await hover(screen.getByRole("link", { name: "Image link" }));
+		const tip = await screen.findByRole("tooltip");
+		within(tip).getByLabelText("פרטי התמונה והקרדיט").click();
+		expect(tip).toHaveTextContent("נחלת הכלל");
+		expect(within(tip).getByRole("link", { name: "פריט המקור" })).toHaveAttribute(
+			"href",
+			"https://source.example/item",
+		);
 	});
 
 	it("caps height to the roomier side and re-anchors when the card resizes", async () => {

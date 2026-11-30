@@ -443,17 +443,17 @@ export function TanahpediaEntryPreview() {
 								decoding="async"
 								className={styles.previewImage}
 							/>
-							{(open.data.image.caption || open.data.image.credit) && (
-								<figcaption className={styles.previewCredit}>
+							<figcaption className={styles.previewCredit}>
+								{(open.data.image.caption || open.data.image.credit) && (
 									<span>
 										{open.data.image.caption ?? open.data.image.credit}
 										{open.data.image.caption && open.data.image.credit
 											? ` · ${open.data.image.credit}`
 											: ""}
 									</span>
-									<PreviewImageAttribution image={open.data.image} />
-								</figcaption>
-							)}
+								)}
+								<PreviewImageAttribution image={open.data.image} />
+							</figcaption>
 						</figure>
 					)}
 					{open.data.model && (
