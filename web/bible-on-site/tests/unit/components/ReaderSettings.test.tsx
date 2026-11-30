@@ -160,13 +160,49 @@ test("one settings button opens display controls and preserves existing preferen
 	expect(
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual({
+		aliyahCustom: "all",
 		fontStep: 4,
 		lineStep: 2,
 		wordStep: 4,
 		fontId: 0,
+		haftaraCustom: "all",
 		v: READER_SETTINGS_VERSION,
 	});
 });
+test("independent aliyah and haftarah customs persist and expose an all-customs default", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+
+	const aliyah = screen.getByRole("combobox", {
+		name: "מנהג חלוקת העליות",
+	});
+	const haftara = screen.getByRole("combobox", {
+		name: "מנהג קריאת ההפטרה",
+	});
+	expect(aliyah).toHaveValue("all");
+	expect(haftara).toHaveValue("all");
+	expect(within(aliyah).getByRole("option", { name: 'חב"ד' })).toBeDefined();
+	expect(within(aliyah).getByRole("option", { name: "עדות המזרח" })).toBeDefined();
+	expect(within(aliyah).getByRole("option", { name: "אשכנז" })).toBeDefined();
+
+	fireEvent.change(aliyah, { target: { value: 'חב"ד' } });
+	fireEvent.change(haftara, { target: { value: "temani" } });
+
+	expect(document.documentElement).toHaveAttribute("data-aliyah-custom", 'חב"ד');
+	expect(document.documentElement).toHaveAttribute("data-haftara-custom", "temani");
+	expect(
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
+	).toEqual(
+		expect.objectContaining({
+			aliyahCustom: 'חב"ד',
+			haftaraCustom: "temani",
+			v: READER_SETTINGS_VERSION,
+		}),
+	);
+	expect(aliyah).toHaveValue('חב"ד');
+	expect(haftara).toHaveValue("temani");
+});
+
 test("using the open panel does not close popovers underneath it", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));

@@ -209,6 +209,7 @@ const units: ParashaBookUnit[] = [
 		haftarot: [
 			{
 				id: "haftara-ashkenazi",
+				customs: ["ashkenazi"],
 				label: "אשכנזים",
 				refSpan: "ישעיהו מב ה-כה",
 				ranges: [range(335, 5, 335, 25)],
