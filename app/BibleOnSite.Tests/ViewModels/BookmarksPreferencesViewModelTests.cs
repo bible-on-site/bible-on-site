@@ -106,6 +106,17 @@ public class BookmarksPreferencesViewModelTests : IDisposable
     }
 
     [Fact]
+    public void BeginRename_ForeignRowWithEmptyCollection_OpensOnlyThatEditor()
+    {
+        var foreign = new BookmarkRowViewModel(2, "מקור 2", string.Empty);
+
+        _viewModel.BeginRenameCommand.Execute(foreign);
+
+        foreign.IsRenaming.Should().BeTrue();
+        _viewModel.Bookmarks.Should().BeEmpty("a foreign command argument is never inserted into the managed rows");
+    }
+
+    [Fact]
     public async Task DeleteBookmark_WhenConfirmed_RemovesBookmarkAndName()
     {
         _preferences.AddBookmark(2);

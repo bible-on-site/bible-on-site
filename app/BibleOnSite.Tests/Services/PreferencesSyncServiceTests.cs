@@ -71,7 +71,7 @@ public class PreferencesSyncServiceTests : IDisposable
             {
                 throw FetchError;
             }
-            return Task.FromResult(Document);
+            return Task.FromResult(Clone(Document));
         }
 
         public Task SaveAsync(string userId, PreferencesCloudDocument document, CancellationToken cancellationToken = default)
@@ -79,8 +79,35 @@ public class PreferencesSyncServiceTests : IDisposable
             SaveCount++;
             LastUserId = userId;
             cancellationToken.ThrowIfCancellationRequested();
-            Document = document;
+            Document = Clone(document);
             return Task.CompletedTask;
+        }
+
+        private static PreferencesCloudDocument? Clone(PreferencesCloudDocument? document)
+        {
+            if (document == null)
+            {
+                return null;
+            }
+            var clone = new PreferencesCloudDocument
+            {
+                SchemaVersion = document.SchemaVersion,
+                DeviceId = document.DeviceId,
+            };
+            foreach (var (key, entry) in document.Entries)
+            {
+                // Values are canonical immutable scalars; entries must still be
+                // detached so merge-time repairs cannot leak into the fake cloud
+                // without an actual SaveAsync call.
+                clone.Entries[key] = new CloudPreferenceEntry
+                {
+                    Value = entry.Value,
+                    UpdatedAtMs = entry.UpdatedAtMs,
+                    Tombstone = entry.Tombstone,
+                    DeviceId = entry.DeviceId,
+                };
+            }
+            return clone;
         }
     }
 

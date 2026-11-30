@@ -937,11 +937,11 @@ public class PreferencesServiceTests : IDisposable
         await File.WriteAllTextAsync(path, """{"2":"שם"}""", TestContext.Current.CancellationToken);
         var storage = new InMemoryPreferencesStorage();
         storage.Set("bookmarkedPerakim", "[2]");
-        // Windows denies reads with an exclusive handle. On Unix, mode 000
-        // makes the read throw for non-root runners.
-        await using var readLock = OperatingSystem.IsWindows()
-            ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)
-            : null;
+        // An exclusive .NET handle denies the second open on Windows and makes
+        // Unix flock coordination reject it too, including root runners that
+        // bypass permission bits. Mode 000 remains a filesystems-without-flock
+        // fallback for ordinary non-root users.
+        await using var readLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(path, UnixFileMode.None);
