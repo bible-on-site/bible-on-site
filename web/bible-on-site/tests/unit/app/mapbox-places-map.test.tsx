@@ -167,10 +167,13 @@ it("shows the mapped place with a Hebrew link and cleans up the map", async () =
 	expect(map.remove).toHaveBeenCalled();
 });
 
-it("disables scroll zoom and navigation controls for a compact preview map", async () => {
+it("disables interaction and navigation controls for a compact preview map", async () => {
 	render(<MapboxPlacesMapClient markers={[jerusalem]} compact />);
 	await waitFor(() => expect(mockMaps).toHaveLength(1));
 	const map = mockMaps[0];
+	expect(mockMapConstructor).toHaveBeenCalledWith(
+		expect.objectContaining({ interactive: false }),
+	);
 	expect(map.scrollZoom.disable).toHaveBeenCalledTimes(1);
 	expect(map.addControl).not.toHaveBeenCalled();
 });

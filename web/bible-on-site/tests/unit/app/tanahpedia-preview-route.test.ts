@@ -115,7 +115,11 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 	it("truncates long content in snippet", async () => {
 		const longText = "א".repeat(500);
 		mocks.entry.mockResolvedValue(
-			entry({ uniqueName: "x", title: "t", content: `<p>${longText}</p>` }),
+			entry({
+				uniqueName: "x",
+				title: "t",
+				content: ["<p>", longText, "</p>"].join(""),
+			}),
 		);
 		const res = await request("x");
 		const json = await res.json();
@@ -292,5 +296,6 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 		expect(json.snippet).toContain("נזיר");
 		expect(json.markers).toBeUndefined();
 		expect(json.image).toBeUndefined();
+		expect(json.enrichmentIncomplete).toBe(true);
 	});
 });

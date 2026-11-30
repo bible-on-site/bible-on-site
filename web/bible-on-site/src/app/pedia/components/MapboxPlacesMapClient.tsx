@@ -60,6 +60,7 @@ export default function MapboxPlacesMapClient({
 				const activeMap = new mapboxgl.Map({
 					accessToken: token,
 					container,
+					interactive: !compact,
 					style: "mapbox://styles/mapbox/standard",
 					center: JERUSALEM,
 					zoom: 11.5,
@@ -268,7 +269,12 @@ export default function MapboxPlacesMapClient({
 
 	if (error) {
 		return (
-			<p className={styles.mapError} role="alert">
+			<p
+				className={
+					compact ? `${styles.mapError} ${styles.compactMapError}` : styles.mapError
+				}
+				role="alert"
+			>
 				לא ניתן לטעון את המפה כרגע. אפשר לעבור לערכי המקומות ברשימה שבהמשך.
 			</p>
 		);

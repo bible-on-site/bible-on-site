@@ -31,11 +31,17 @@ const ROLE_FACT_LABELS: Record<PersonRole, string> = {
 
 /** Enrichment is optional: a missing additive table or media lookup failure
  * must never take down the title/opening excerpt that already worked. */
-async function optional<T>(label: string, load: Promise<T>, fallback: T) {
+async function optional<T>(
+	label: string,
+	load: Promise<T>,
+	fallback: T,
+	failures: string[],
+) {
 	try {
 		return await load;
 	} catch (error) {
 		console.warn(`Tanahpedia preview ${label} unavailable`, error);
+		failures.push(label);
 		return fallback;
 	}
 }
@@ -77,6 +83,7 @@ export async function GET(
 		return NextResponse.json(null, { status: 404 });
 	}
 	const personEntity = entry.entities.find((e) => e.entityType === "PERSON");
+	const enrichmentFailures: string[] = [];
 	const [
 		markers,
 		personPlaces,
@@ -85,23 +92,45 @@ export async function GET(
 		entityImages,
 		modelsByEntity,
 	] = await Promise.all([
-		optional("map markers", getPlaceMapMarkersForEntry(entry.id), []),
+		optional(
+			"map markers",
+			getPlaceMapMarkersForEntry(entry.id),
+			[],
+			enrichmentFailures,
+		),
 		personEntity
 			? optional(
 					"person facts",
 					getPersonPlaceFacts(personEntity.entityId),
 					null,
+					enrichmentFailures,
 				)
 			: Promise.resolve(null),
 		personEntity
-			? optional("person roles", getPersonRoles(personEntity.entityId), [])
+			? optional(
+					"person roles",
+					getPersonRoles(personEntity.entityId),
+					[],
+					enrichmentFailures,
+				)
 			: Promise.resolve([]),
-		optional("entry images", getEntryImages(entry.id), []),
-		optional("entity images", getEntityImagesForEntry(entry.id), []),
+		optional(
+			"entry images",
+			getEntryImages(entry.id),
+			[],
+			enrichmentFailures,
+		),
+		optional(
+			"entity images",
+			getEntityImagesForEntry(entry.id),
+			[],
+			enrichmentFailures,
+		),
 		optional(
 			"3D models",
 			Promise.all(entry.entities.map((entity) => get3DModels(entity.entityId))),
 			[],
+			enrichmentFailures,
 		),
 	]);
 
@@ -170,6 +199,7 @@ export async function GET(
 					},
 				}
 			: {}),
+		...(enrichmentFailures.length > 0 ? { enrichmentIncomplete: true } : {}),
 	};
 	return NextResponse.json(response);
 }

@@ -69,6 +69,11 @@ export default function PlacesMapClient({
 			}
 
 			const map = L.map(el, {
+				dragging: !compact,
+				touchZoom: !compact,
+				doubleClickZoom: !compact,
+				boxZoom: !compact,
+				keyboard: !compact,
 				scrollWheelZoom: !compact,
 				zoomControl: !compact,
 			}).setView([31.46, 35.25], 8);
@@ -84,16 +89,16 @@ export default function PlacesMapClient({
 			for (const m of markers) {
 				const color = identificationColor(m.placeId);
 				if (m.polygon) {
-					L.geoJSON(m.polygon, {
+					const polygon = L.geoJSON(m.polygon, {
+						interactive: !compact,
 						style: {
 							color,
 							weight: 2,
 							fillColor: color,
 							fillOpacity: 0.14,
 						},
-					})
-						.addTo(map)
-						.bindPopup(markerPopupHtml(m));
+					}).addTo(map);
+					if (!compact) polygon.bindPopup(markerPopupHtml(m));
 					latLngs.push(...polygonLatLngs(m));
 				}
 				if (m.lat == null || m.lng == null) continue;
@@ -104,9 +109,12 @@ export default function PlacesMapClient({
 					iconSize: [16, 16],
 					iconAnchor: [8, 8],
 				});
-				L.marker([m.lat, m.lng], { icon })
-					.addTo(map)
-					.bindPopup(markerPopupHtml(m));
+				const pin = L.marker([m.lat, m.lng], {
+					icon,
+					interactive: !compact,
+					keyboard: !compact,
+				}).addTo(map);
+				if (!compact) pin.bindPopup(markerPopupHtml(m));
 			}
 
 			if (latLngs.length === 0) {

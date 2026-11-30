@@ -76,6 +76,12 @@
   text-align: center;
 }
 
+.compactMapError {
+  min-height: 150px;
+  padding: 12px;
+  font-size: 0.85rem;
+}
+
 /* Leaflet overrides for RTL context */
 .mapRoot :global(.leaflet-popup-content) {
   direction: rtl;

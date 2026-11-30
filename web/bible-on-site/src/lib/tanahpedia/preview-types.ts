@@ -25,6 +25,8 @@ export interface TanahpediaPreviewModel {
 export interface TanahpediaPreviewData {
 	title: string;
 	snippet: string;
+	/** Present when optional enrichment failed; render but do not cache. */
+	enrichmentIncomplete?: true;
 	markers?: PlaceMapMarker[];
 	facts?: TanahpediaPreviewFact[];
 	image?: TanahpediaPreviewImage | null;

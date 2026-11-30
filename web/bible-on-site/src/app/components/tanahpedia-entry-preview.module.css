@@ -124,6 +124,11 @@
 	min-inline-size: 0;
 }
 
+.previewMapFrame {
+	/* Reserve the provider's final height while its lazy chunk loads. */
+	height: 150px;
+}
+
 .previewMapLegend {
 	position: absolute;
 	width: 1px;

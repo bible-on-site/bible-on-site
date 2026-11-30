@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { PlaceMapMarker } from "@/lib/tanahpedia/types";
+import styles from "./tanahpedia-entry-preview.module.css";
 
 const hasMapboxToken = Boolean(process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN);
 
@@ -21,5 +22,9 @@ export function TanahpediaPreviewMiniMap({
 }: {
 	markers: PlaceMapMarker[];
 }) {
-	return <MiniMapClient markers={markers} compact />;
+	return (
+		<div className={styles.previewMapFrame}>
+			<MiniMapClient markers={markers} compact />
+		</div>
+	);
 }

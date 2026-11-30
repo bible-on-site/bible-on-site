@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
 	useCallback,
@@ -16,6 +17,9 @@ import {
 	computePreviewPosition,
 	entityPreviewLink,
 	entityPreviewPointerEnabled,
+	nextFocusableAfter,
+	preferredPreviewSide,
+	previewFocusableElements,
 	previewSnippetChildren,
 	previewUniqueNameFromHref,
 } from "./tanahpedia-entry-preview";
@@ -40,7 +44,9 @@ async function fetchPreview(
 		// preview for the rest of the session - the next hover retries.
 		if (!res.ok) return null;
 		const data: TanahpediaPreviewData = await res.json();
-		previewCache.set(uniqueName, data);
+		// A degraded payload is useful now but must not become the session-wide
+		// cache entry: the next hover can recover the media/facts that failed.
+		if (!data.enrichmentIncomplete) previewCache.set(uniqueName, data);
 		return data;
 	} catch (error) {
 		console.warn("Tanahpedia preview fetch failed", { uniqueName, error });
@@ -71,6 +77,9 @@ export function TanahpediaEntryPreview() {
 	// True while the pointer rests on the active anchor or inside the popover.
 	const pointerInside = useRef(false);
 	const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// Escape restores focus to the trigger without treating that restoration as
+	// a new keyboard request to reopen the preview.
+	const suppressFocusOpen = useRef<HTMLAnchorElement | null>(null);
 
 	const clearHideTimer = useCallback(() => {
 		if (hideTimer.current) {
@@ -104,11 +113,18 @@ export function TanahpediaEntryPreview() {
 			return;
 		}
 		const rect = anchor.getBoundingClientRect();
+		const viewport = { width: window.innerWidth, height: window.innerHeight };
+		const side = preferredPreviewSide(rect, viewport);
+		// Cap before measuring: rich media can make the natural card taller than
+		// either side. The capped card scrolls on its roomier side instead of
+		// clamping back over the link that opened it.
+		popover.style.maxHeight = `${side.maxHeight}px`;
 		setPosition(
 			computePreviewPosition(
 				rect,
 				{ width: popover.offsetWidth, height: popover.offsetHeight },
-				{ width: window.innerWidth, height: window.innerHeight },
+				viewport,
+				{ preferredSide: side.side },
 			),
 		);
 	}, []);
@@ -146,9 +162,14 @@ export function TanahpediaEntryPreview() {
 	useEffect(() => {
 		const insidePopover = (node: EventTarget | null) =>
 			node instanceof Node && (popoverRef.current?.contains(node) ?? false);
-		const stillFocused = () =>
-			activeAnchor.current != null &&
-			activeAnchor.current.ownerDocument.activeElement === activeAnchor.current;
+		const previewFocused = () => {
+			const activeElement = document.activeElement;
+			return (
+				(activeAnchor.current != null &&
+					activeElement === activeAnchor.current) ||
+				insidePopover(activeElement)
+			);
+		};
 
 		const onPointerOver = (e: MouseEvent) => {
 			if (insidePopover(e.target)) {
@@ -167,7 +188,7 @@ export function TanahpediaEntryPreview() {
 				// Moving within the popover ignores; leaving it ends the hover.
 				if (insidePopover(to)) return;
 				pointerInside.current = false;
-				if (!stillFocused()) scheduleHide();
+				if (!previewFocused()) scheduleHide();
 				return;
 			}
 			const anchor = entityPreviewLink(e.target);
@@ -177,20 +198,85 @@ export function TanahpediaEntryPreview() {
 			}
 			pointerInside.current = false;
 			// A focused anchor keeps its preview after the pointer leaves.
-			if (!stillFocused()) scheduleHide();
+			if (!previewFocused()) scheduleHide();
 		};
 		const onFocusIn = (e: FocusEvent) => {
+			if (insidePopover(e.target)) {
+				clearHideTimer();
+				return;
+			}
 			const anchor = entityPreviewLink(e.target);
-			if (anchor) show(anchor);
+			if (!anchor) return;
+			if (suppressFocusOpen.current === anchor) {
+				suppressFocusOpen.current = null;
+				return;
+			}
+			show(anchor);
 		};
 		const onFocusOut = (e: FocusEvent) => {
+			if (insidePopover(e.target)) {
+				if (insidePopover(e.relatedTarget)) return;
+				if (
+					e.relatedTarget !== activeAnchor.current &&
+					!pointerInside.current
+				) {
+					scheduleHide();
+				}
+				return;
+			}
 			const anchor = entityPreviewLink(e.target);
 			if (!anchor || anchor !== activeAnchor.current) return;
+			// Keyboard focus may move from the trigger into the portalled card;
+			// that is continuation, not dismissal.
+			if (insidePopover(e.relatedTarget)) return;
 			// A hovered anchor keeps its preview after losing focus.
 			if (!pointerInside.current) scheduleHide();
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape" && activeAnchor.current) close();
+			const anchor = activeAnchor.current;
+			if (!anchor) return;
+			if (e.key === "Escape") {
+				const focusWasInside = insidePopover(e.target);
+				close();
+				if (focusWasInside) {
+					suppressFocusOpen.current = anchor;
+					anchor.focus();
+					queueMicrotask(() => {
+						if (suppressFocusOpen.current === anchor) {
+							suppressFocusOpen.current = null;
+						}
+					});
+				}
+				return;
+			}
+			if (e.key !== "Tab") return;
+			const popover = popoverRef.current;
+			if (!popover) return;
+			const focusable = previewFocusableElements(popover);
+			if (focusable.length === 0) return;
+			const first = focusable[0];
+			const last = focusable[focusable.length - 1];
+			const activeElement = document.activeElement;
+			if (activeElement === anchor && !e.shiftKey) {
+				// The portal lives at the end of body, so native Tab order cannot
+				// discover the card next. Make the hover-card sequence explicit:
+				// trigger → card controls → the content that followed the trigger.
+				e.preventDefault();
+				first.focus();
+				return;
+			}
+			if (!insidePopover(activeElement)) return;
+			if (e.shiftKey && activeElement === first) {
+				e.preventDefault();
+				anchor.focus();
+				return;
+			}
+			if (!e.shiftKey && activeElement === last) {
+				const next = nextFocusableAfter(anchor, popover);
+				if (!next) return;
+				e.preventDefault();
+				next.focus();
+			}
 		};
 		const onClick = (e: MouseEvent) => {
 			const popoverNavigation =
@@ -199,11 +285,14 @@ export function TanahpediaEntryPreview() {
 				e.target.closest("a") != null;
 			if (entityPreviewLink(e.target) || popoverNavigation) close();
 		};
-		const onScrollOrResize = () => {
+		const onScrollOrResize = (event?: Event) => {
+			// The card itself scrolls tall rich content; that internal scroll is
+			// not the reader scrolling away and must not dismiss it.
+			if (event?.target && insidePopover(event.target)) return;
 			const anchor = activeAnchor.current;
 			// Scrolling may be the browser bringing a freshly focused anchor
 			// into view: a focused preview re-anchors rather than closing.
-			if (anchor && anchor.ownerDocument.activeElement === anchor) {
+			if (anchor && previewFocused()) {
 				place(anchor);
 				return;
 			}
@@ -247,8 +336,17 @@ export function TanahpediaEntryPreview() {
 	useLayoutEffect(() => {
 		if (!open) return;
 		open.anchor.setAttribute("aria-describedby", TOOLTIP_ID);
-		place(open.anchor);
+		const reposition = () => place(open.anchor);
+		reposition();
+		// Lazy media can change the card after the first layout pass; re-anchor
+		// the grown or capped card rather than leaving part of it offscreen.
+		const observer =
+			typeof ResizeObserver === "undefined"
+				? null
+				: new ResizeObserver(reposition);
+		if (popoverRef.current) observer?.observe(popoverRef.current);
 		return () => {
+			observer?.disconnect();
 			open.anchor.removeAttribute("aria-describedby");
 			setPosition(null);
 		};
@@ -275,12 +373,12 @@ export function TanahpediaEntryPreview() {
 				<div className={styles.previewMedia}>
 					{open.data.image && (
 						<figure className={styles.previewFigure}>
-							{/* biome-ignore lint/performance/noImgElement: published assets can live on arbitrary approved external hosts */}
-							<img
+							<Image
 								src={open.data.image.url}
 								alt={open.data.image.altText}
-								width={open.data.image.width ?? undefined}
-								height={open.data.image.height ?? undefined}
+								width={open.data.image.width ?? 320}
+								height={open.data.image.height ?? 180}
+								unoptimized
 								loading="lazy"
 								decoding="async"
 								className={styles.previewImage}
@@ -297,12 +395,12 @@ export function TanahpediaEntryPreview() {
 					)}
 					{open.data.model && (
 						<figure className={styles.previewFigure}>
-							{/* biome-ignore lint/performance/noImgElement: the generated SVG is already exactly the thumbnail size */}
-							<img
+							<Image
 								src={open.data.model.thumbnailUrl}
 								alt={`תצוגה מקדימה של ${open.data.model.label}`}
-								width="160"
-								height="90"
+								width={160}
+								height={90}
+								unoptimized
 								loading="lazy"
 								decoding="async"
 								className={styles.previewImage}
