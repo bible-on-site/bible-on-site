@@ -1089,7 +1089,17 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Source });
+            var selectedNumbers = _viewModel.Perek?.Pasukim?
+                .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum))
+                .Select(pasuk => pasuk.PasukNum)
+                .ToList() ?? [];
+            var url = ScriptureShareLinkBuilder.ForPerekSelection(
+                _viewModel.PerekId, selectedNumbers, _viewModel.Perek?.Pasukim?.Count ?? 0);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Source,
+            });
         }
     }
 
