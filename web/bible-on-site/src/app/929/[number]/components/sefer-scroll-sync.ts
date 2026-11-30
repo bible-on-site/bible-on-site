@@ -61,16 +61,35 @@ export function pasukAtScrollAnchor(
 	container: HTMLElement,
 	attr: string,
 ): number | null {
-	const anchor =
-		container.getBoundingClientRect().top + SEFER_SCROLL_SYNC_ANCHOR_OFFSET;
+	const containerRect = container.getBoundingClientRect();
+	const anchor = containerRect.top + SEFER_SCROLL_SYNC_ANCHOR_OFFSET;
+	const maxScrollTop = Math.max(
+		0,
+		container.scrollHeight - container.clientHeight,
+	);
+	const atBottom =
+		maxScrollTop > 0 &&
+		container.scrollTop >= maxScrollTop - SCROLL_WRITE_TOLERANCE_PX;
 	let current: number | null = null;
+	let deepestVisible: number | null = null;
 	for (const element of container.querySelectorAll(`[${attr}]`)) {
 		const pasuk = pasukNumber(element, attr);
 		if (pasuk == null) continue;
-		if (element.getBoundingClientRect().top <= anchor) current = pasuk;
-		else break;
+		const rect = element.getBoundingClientRect();
+		if (rect.top <= anchor) current = pasuk;
+		else if (!atBottom) break;
+		if (
+			atBottom &&
+			rect.bottom > containerRect.top &&
+			rect.top < containerRect.bottom
+		)
+			deepestVisible = pasuk;
 	}
-	return current;
+	// A clamped bottom can leave the closing pesukim below the reading line
+	// even though they are the deepest content the reader can reach. Once the
+	// scrollable pane exhausts its range, let the deepest visible pasuk speak
+	// for that position; ordinary positions still use the stable top edge.
+	return atBottom ? (deepestVisible ?? current) : current;
 }
 
 /**
@@ -122,9 +141,10 @@ function findSeferScrollContainers(
 	const scripture = root.querySelector<HTMLElement>(
 		`[data-sefer-perek="${perekId}"] [${SEFER_SCRIPTURE_SCROLL_ATTR}]`,
 	);
-	const commentary = findOpenPerushPanel(perekId, root)?.querySelector<HTMLElement>(
-		`[${SEFER_COMMENTARY_SCROLL_ATTR}]`,
-	);
+	const commentary = findOpenPerushPanel(
+		perekId,
+		root,
+	)?.querySelector<HTMLElement>(`[${SEFER_COMMENTARY_SCROLL_ATTR}]`);
 	if (!scripture || !commentary) return null;
 	return { scripture, commentary };
 }
@@ -172,6 +192,8 @@ export function createSeferScrollSync(
 	let writingSide: PaneSide | null = null;
 	let pendingSource: PaneSide | null = null;
 	let frame: number | null = null;
+	let mutationReleaseFrame: number | null = null;
+	let commentaryLayoutMuted = false;
 	let destroyed = false;
 
 	const alignFrom = (source: PaneSide) => {
@@ -196,16 +218,43 @@ export function createSeferScrollSync(
 		if (written != null) expectedScrollTop.set(targetSide, written);
 	};
 
+	const releaseCommentaryMutation = () => {
+		mutationReleaseFrame = null;
+		commentaryLayoutMuted = false;
+	};
+
 	const flush = () => {
 		frame = null;
 		const source = pendingSource;
 		pendingSource = null;
 		if (!destroyed && source) alignFrom(source);
+		// Clamp scroll events from a DOM shortening can arrive with the layout
+		// pass after this alignment. Keep commentary input muted through one more
+		// frame, then hand control back to the reader.
+		if (commentaryLayoutMuted && mutationReleaseFrame == null) {
+			mutationReleaseFrame = win.requestAnimationFrame(
+				releaseCommentaryMutation,
+			);
+		}
+	};
+
+	const noteCommentaryMutation = () => {
+		commentaryLayoutMuted = true;
+		if (mutationReleaseFrame != null) {
+			win.cancelAnimationFrame(mutationReleaseFrame);
+			mutationReleaseFrame = null;
+		}
+		// Selection/filter changes rewrite the commentary under its current
+		// scroll position. Scripture is the stable source during that layout
+		// change; the resulting clamp is not reader input.
+		pendingSource = "scripture";
+		if (frame == null) frame = win.requestAnimationFrame(flush);
 	};
 
 	const schedule = (source: PaneSide) => {
 		if (destroyed || writingSide === source) return;
 		if (!commentaryPaneIsOpen(panes.commentary)) return;
+		if (source === "commentary" && commentaryLayoutMuted) return;
 		// Explicit pasuk navigation is a deliberate destination, not continuous
 		// reader input. In particular a clamped jump near the end of a perek must
 		// not feed back into the source pane and displace the clicked note.
@@ -229,6 +278,11 @@ export function createSeferScrollSync(
 
 	const onScriptureScroll = () => schedule("scripture");
 	const onCommentaryScroll = () => schedule("commentary");
+	const commentaryObserver = new MutationObserver(noteCommentaryMutation);
+	commentaryObserver.observe(panes.commentary, {
+		childList: true,
+		subtree: true,
+	});
 	panes.scripture.addEventListener("scroll", onScriptureScroll, {
 		passive: true,
 	});
@@ -237,9 +291,12 @@ export function createSeferScrollSync(
 	});
 	return () => {
 		destroyed = true;
+		commentaryObserver.disconnect();
 		panes.scripture.removeEventListener("scroll", onScriptureScroll);
 		panes.commentary.removeEventListener("scroll", onCommentaryScroll);
 		if (frame != null) win.cancelAnimationFrame(frame);
+		if (mutationReleaseFrame != null)
+			win.cancelAnimationFrame(mutationReleaseFrame);
 	};
 }
 

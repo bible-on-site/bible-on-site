@@ -57,9 +57,11 @@ function mockPaneLayout(
 	});
 	container.getBoundingClientRect = () =>
 		domRect(CONTAINER_TOP, CONTAINER_HEIGHT);
-	for (const [target, offset] of targetOffsets) {
+	for (const target of targetOffsets.keys()) {
 		target.getBoundingClientRect = () =>
-			domRect(CONTAINER_TOP + offset - container.scrollTop);
+			domRect(
+				CONTAINER_TOP + (targetOffsets.get(target) ?? 0) - container.scrollTop,
+			);
 	}
 }
 
@@ -159,6 +161,21 @@ describe("pasukAtScrollAnchor", () => {
 		scripture.scrollTop = 70;
 		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(2);
 		scripture.scrollTop = 150;
+		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(3);
+	});
+
+	it("uses the deepest visible pasuk only at the bottom of a scrollable pane", () => {
+		const { scripture } = mountPanes();
+		Object.defineProperty(scripture, "scrollHeight", {
+			configurable: true,
+			value: 420,
+		});
+		// The 20px scroll range can never bring the pasuk at offset 160 to the
+		// 16px reading line. Just above bottom the line still owns pasuk 1; at
+		// bottom the visible closing pasuk becomes the only reachable position.
+		scripture.scrollTop = 19;
+		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(1);
+		scripture.scrollTop = 20;
 		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(3);
 	});
 
@@ -276,6 +293,55 @@ describe("createSeferScrollSync", () => {
 		dispatchScroll(commentary);
 		frames.flush();
 		expect(scripture.scrollTop).toBe(144);
+		stop();
+	});
+
+	it("keeps scripture as the source when commentary content shortens", async () => {
+		const fixture = mountPanes();
+		const note3 = fixture.commentary.querySelector(
+			`[${PERUSH_PASUK_ATTR}="3"]`,
+		) as Element;
+		// A long first commentary group puts note 3 deep in the pane; removing
+		// that content then shifts note 3 upward and clamps the scroll position.
+		fixture.commentaryTargets.set(note3, 500);
+		Object.defineProperty(fixture.commentary, "scrollHeight", {
+			configurable: true,
+			value: 900,
+		});
+		const { frames, win } = harness();
+		const stop = createSeferScrollSync(
+			{ scripture: fixture.scripture, commentary: fixture.commentary },
+			win,
+		);
+		fixture.scripture.scrollTop = 150;
+		dispatchScroll(fixture.scripture);
+		frames.flush();
+		expect(fixture.commentary.scrollTop).toBe(484);
+
+		fixture.commentaryTargets.set(note3, 100);
+		Object.defineProperty(fixture.commentary, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		fixture.commentary.querySelector(`[${PERUSH_PASUK_ATTR}="1"]`)?.remove();
+		await act(async () => {});
+		// The browser emits this clamp as a scroll event. It is layout fallout,
+		// not a reader request to pull scripture back to the first visible note.
+		fixture.commentary.scrollTop = 100;
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+
+		expect(fixture.scripture.scrollTop).toBe(150);
+		expect(fixture.commentary.scrollTop).toBe(84);
+
+		// The mute lasts only through the layout clamp. Once released, an
+		// ordinary commentary scroll is reader input again.
+		frames.flush();
+		fixture.scripture.scrollTop = 180;
+		fixture.commentary.scrollTop = 90;
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+		expect(fixture.scripture.scrollTop).toBe(144);
 		stop();
 	});
 

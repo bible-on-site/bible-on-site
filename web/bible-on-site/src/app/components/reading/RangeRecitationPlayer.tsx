@@ -10,9 +10,11 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import {
 	ListenIcon,
+	RecitationAutoScrollContext,
 	RecitationEnabledContext,
 	RecitationTextContext,
 } from "@/app/929/[number]/components/RecitationPlayer";
@@ -33,10 +35,13 @@ import {
 } from "@/lib/recitation";
 import { RecitationAudio } from "@/lib/recitation-audio";
 import {
+	getRecitationAutoScrollServerSnapshot,
+	getRecitationAutoScrollSnapshot,
 	getRecitationSettings,
 	openReaderSettings,
 	RECITATION_SETTINGS_EVENT,
 	type RecitationSettings,
+	subscribeRecitationSettings,
 } from "@/lib/recitation-settings";
 
 const STOP_EVENT = "recitation-stop";
@@ -86,6 +91,11 @@ export function RangeRecitationPlayer({
 	children?: ReactNode;
 }) {
 	const id = useId();
+	const autoScroll = useSyncExternalStore(
+		subscribeRecitationSettings,
+		getRecitationAutoScrollSnapshot,
+		getRecitationAutoScrollServerSnapshot,
+	);
 	const [open, setOpen] = useState(false);
 	const [manifests, setManifests] = useState<Map<number, Recitation> | null>(
 		null,
@@ -660,7 +670,9 @@ export function RangeRecitationPlayer({
 		<RangeControlsContext.Provider value={controlsValue}>
 			<RecitationTextContext.Provider value={textState}>
 				<RecitationEnabledContext.Provider value={textEnabled}>
-					{children}
+					<RecitationAutoScrollContext.Provider value={autoScroll}>
+						{children}
+					</RecitationAutoScrollContext.Provider>
 				</RecitationEnabledContext.Provider>
 			</RecitationTextContext.Provider>
 		</RangeControlsContext.Provider>

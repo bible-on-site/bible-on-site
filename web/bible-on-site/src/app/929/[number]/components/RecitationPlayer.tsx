@@ -66,6 +66,7 @@ interface RecitationTextState {
 export const RecitationTextContext =
 	createContext<RecitationTextState | null>(null);
 export const RecitationEnabledContext = createContext(false);
+export const RecitationAutoScrollContext = createContext(false);
 const RecitationContext = createContext<
 	| (RecitationTextState & {
 			controls: ReactNode;
@@ -258,11 +259,7 @@ export function InlineRecitationControl({
 	onActivate?: () => void;
 }) {
 	const element = useRef<HTMLSpanElement>(null);
-	const autoScroll = useSyncExternalStore(
-		subscribeRecitationSettings,
-		getRecitationAutoScrollSnapshot,
-		getRecitationAutoScrollServerSnapshot,
-	);
+	const autoScroll = useContext(RecitationAutoScrollContext);
 	// Follow the recitation: when this control starts playing while its
 	// verse sits outside the reading pane, bring it into view (#3728).
 	// Re-enabling the preference mid-word applies to the active word too (#3890).
@@ -378,6 +375,11 @@ export default function RecitationPlayer({
 	children?: ReactNode;
 }) {
 	const id = useId();
+	const autoScroll = useSyncExternalStore(
+		subscribeRecitationSettings,
+		getRecitationAutoScrollSnapshot,
+		getRecitationAutoScrollServerSnapshot,
+	);
 	const [open, setOpen] = useState(false);
 	const [data, setData] = useState<Recitation | null>(null);
 	const [message, setMessage] = useState("");
@@ -816,7 +818,9 @@ export default function RecitationPlayer({
 		<RecitationContext.Provider value={value}>
 			<RecitationTextContext.Provider value={textState}>
 				<RecitationEnabledContext.Provider value={textEnabled}>
-					{children}
+					<RecitationAutoScrollContext.Provider value={autoScroll}>
+						{children}
+					</RecitationAutoScrollContext.Provider>
 				</RecitationEnabledContext.Provider>
 			</RecitationTextContext.Provider>
 		</RecitationContext.Provider>

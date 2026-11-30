@@ -375,10 +375,9 @@ test.describe("Sefer commentary navigation", () => {
 						const desiredScrollTop =
 							scroller.scrollTop + elementRect.top - scrollerRect.top - 16;
 						return {
-							anchorDistance: Math.abs(
-								elementRect.top - scrollerRect.top - 16,
-							),
-							canAlign: desiredScrollTop >= 0 && desiredScrollTop <= maxScrollTop,
+							anchorDistance: Math.abs(elementRect.top - scrollerRect.top - 16),
+							canAlign:
+								desiredScrollTop >= 0 && desiredScrollTop <= maxScrollTop,
 							maxScrollTop,
 							scrollTop: scroller.scrollTop,
 							targetScrollTop: Math.min(
@@ -397,7 +396,8 @@ test.describe("Sefer commentary navigation", () => {
 				pasuk: number,
 			) => {
 				const result = await paneGeometry(pane, pasuk);
-				if (!result) throw new Error(`Missing ${pane} geometry for pasuk ${pasuk}`);
+				if (!result)
+					throw new Error(`Missing ${pane} geometry for pasuk ${pasuk}`);
 				return result;
 			};
 			const anchorDistance = async (
@@ -441,6 +441,10 @@ test.describe("Sefer commentary navigation", () => {
 					true,
 				);
 			}
+			await test.info().attach("sefer-scroll-sync-scripture-to-commentary", {
+				body: await page.screenshot(),
+				contentType: "image/png",
+			});
 
 			// Scrolling back to the first covered pasuk pulls commentary back to
 			// its clamped start. That group begins inside the pane's top padding,
@@ -486,6 +490,16 @@ test.describe("Sefer commentary navigation", () => {
 			await expect
 				.poll(() => anchorDistance("scripture", lastCoveredPasuk))
 				.toBeLessThan(4);
+			await test.info().attach("sefer-scroll-sync-commentary-to-scripture", {
+				body: await page.screenshot(),
+				contentType: "image/png",
+			});
+
+			// Move commentary away from the final group before disabling. That
+			// makes the post-disable reverse scroll below a real input instead of a
+			// no-op write to the position synchronization had already reached.
+			await scrollPaneToPasuk("commentary", firstCoveredPasuk);
+			await settleSync();
 
 			// Turning the preference off in תצוגה immediately restores independent
 			// scrolling while keeping both panes usable.
@@ -508,6 +522,9 @@ test.describe("Sefer commentary navigation", () => {
 			const scriptureBeforeDisabled = await perekPage
 				.locator("[data-sefer-scripture-scroll]")
 				.evaluate((el) => el.scrollTop);
+			// Return to the final commentary group: if synchronization were still
+			// live, this reverse scroll would pull scripture forward instead of
+			// preserving the disabled position.
 			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
 			await settleSync();
 			expect(
@@ -584,6 +601,214 @@ test.describe("Sefer commentary navigation", () => {
 			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
 				initialPage,
 			);
+		});
+
+		test("uses bottom-visible pesukim and ignores commentary layout clamps", async ({
+			page,
+		}) => {
+			test.setTimeout(90_000);
+			await page.addInitScript(() => {
+				localStorage.setItem(
+					"seferScrollSync",
+					JSON.stringify({ enabled: true }),
+				);
+			});
+			await page.setViewportSize({ width: 1280, height: 700 });
+			const seferPage = new SeferPage(page);
+			await seferPage.openSeferViewForPerek(1);
+			const perekPage = page.locator('.he-book .page[data-page-index="3"]');
+			const blank = page.locator('.he-book .page[data-page-index="4"]');
+			await blank.getByRole("button", { name: /בחירת רש"י/ }).click();
+			await blank.getByRole("button", { name: /בחירת אבן עזרא/ }).click();
+			await blank.getByRole("button", { name: /בחירת תרגום אונקלוס/ }).click();
+			await expect(blank.locator("[data-perush-pasuk]").first()).toBeAttached({
+				timeout: 30_000,
+			});
+			await page.evaluate(() => document.fonts.ready);
+			const settleSync = () =>
+				page.evaluate(
+					() =>
+						new Promise<void>((resolve) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => resolve()),
+							),
+						),
+				);
+			const anchorDistance = (pasuk: number) =>
+				page.evaluate((target) => {
+					const scroller = document.querySelector<HTMLElement>(
+						'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+					);
+					const element = scroller?.querySelector<HTMLElement>(
+						`[data-sefer-pasuk="${target}"]`,
+					);
+					if (!scroller || !element) return Number.POSITIVE_INFINITY;
+					return Math.abs(
+						element.getBoundingClientRect().top -
+							scroller.getBoundingClientRect().top -
+							16,
+					);
+				}, pasuk);
+
+			// Give the first commentary group enough height that the short final
+			// group cannot reach the reading line at the pane's bottom. The spacer
+			// models a long Rashi note; removal below uses the real selection UI.
+			const lastScripturePasuk = await page.evaluate(() => {
+				const commentary = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+				);
+				const firstGroup = commentary?.querySelector<HTMLElement>(
+					'[data-perush-pasuk="1"]',
+				);
+				const rashi = [...(firstGroup?.children ?? [])].find((element) =>
+					element.textContent?.includes('רש"י'),
+				);
+				if (!commentary || !rashi) return null;
+				const spacer = document.createElement("div");
+				spacer.style.height = "1200px";
+				rashi.appendChild(spacer);
+				const scripture = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+				);
+				if (!scripture) return null;
+				return Math.max(
+					...[...scripture.querySelectorAll("[data-sefer-pasuk]")].map((el) =>
+						Number(el.getAttribute("data-sefer-pasuk")),
+					),
+				);
+			});
+			expect(lastScripturePasuk).toBeGreaterThan(2);
+			await settleSync();
+
+			// Reverse direction: at the commentary bottom, pasuk 2 is visible but
+			// its top is trapped below the reading line. It must still become the
+			// sync source instead of leaving scripture on pasuk 1.
+			const reverseProbe = await page.evaluate(() => {
+				const scroller = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+				);
+				const target = scroller?.querySelector<HTMLElement>(
+					'[data-perush-pasuk="2"]',
+				);
+				if (!scroller || !target) return null;
+				scroller.scrollTop = Math.max(
+					0,
+					scroller.scrollHeight - scroller.clientHeight,
+				);
+				const scrollerRect = scroller.getBoundingClientRect();
+				const targetRect = target.getBoundingClientRect();
+				return {
+					maxScrollTop: scroller.scrollTop,
+					topDelta: targetRect.top - scrollerRect.top - 16,
+					visible:
+						targetRect.bottom > scrollerRect.top &&
+						targetRect.top < scrollerRect.bottom,
+				};
+			});
+			expect(reverseProbe?.maxScrollTop).toBeGreaterThan(100);
+			expect(reverseProbe?.visible).toBe(true);
+			expect(reverseProbe?.topDelta).toBeGreaterThan(4);
+			await expect.poll(() => anchorDistance(2)).toBeLessThan(4);
+
+			// Forward direction: the fixture commentary ends at pasuk 2, so copy
+			// that group as a geometry-only target for the real final scripture
+			// pasuk. Movement of the commentary scroller — not mere visibility —
+			// proves the bottommost scripture pasuk became the sync source.
+			const injected = await page.evaluate((lastPasuk) => {
+				const scroller = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+				);
+				const source = scroller?.querySelector<HTMLElement>(
+					'[data-perush-pasuk="2"]',
+				);
+				if (!scroller || !source) return false;
+				const copy = source.cloneNode(true) as HTMLElement;
+				copy.setAttribute("data-perush-pasuk", String(lastPasuk));
+				scroller.appendChild(copy);
+				return true;
+			}, lastScripturePasuk);
+			expect(injected).toBe(true);
+			await settleSync();
+			const commentaryBeforeForward = await page.evaluate(() => {
+				const scroller = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+				);
+				return scroller?.scrollTop ?? 0;
+			});
+			const forwardProbe = await page.evaluate((lastPasuk) => {
+				const scroller = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+				);
+				const target = scroller?.querySelector<HTMLElement>(
+					`[data-sefer-pasuk="${lastPasuk}"]`,
+				);
+				if (!scroller || !target) return null;
+				scroller.scrollTop = Math.max(
+					0,
+					scroller.scrollHeight - scroller.clientHeight,
+				);
+				const scrollerRect = scroller.getBoundingClientRect();
+				const targetRect = target.getBoundingClientRect();
+				return {
+					maxScrollTop: scroller.scrollTop,
+					topDelta: targetRect.top - scrollerRect.top - 16,
+					visible:
+						targetRect.bottom > scrollerRect.top &&
+						targetRect.top < scrollerRect.bottom,
+				};
+			}, lastScripturePasuk);
+			expect(forwardProbe?.maxScrollTop).toBeGreaterThan(100);
+			expect(forwardProbe?.visible).toBe(true);
+			expect(forwardProbe?.topDelta).toBeGreaterThan(4);
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const scroller = document.querySelector<HTMLElement>(
+							'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+						);
+						return scroller?.scrollTop ?? 0;
+					}),
+				)
+				.toBeGreaterThan(commentaryBeforeForward + 20);
+			await expect
+				.poll(() =>
+					page.evaluate((lastPasuk) => {
+						const scroller = document.querySelector<HTMLElement>(
+							'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+						);
+						if (!scroller) return false;
+						const target = [
+							...scroller.querySelectorAll<HTMLElement>(
+								`[data-perush-pasuk="${lastPasuk}"]`,
+							),
+						].at(-1);
+						if (!target) return false;
+						const scrollerRect = scroller.getBoundingClientRect();
+						const targetRect = target.getBoundingClientRect();
+						return (
+							targetRect.bottom > scrollerRect.top &&
+							targetRect.top < scrollerRect.bottom
+						);
+					}, lastScripturePasuk),
+				)
+				.toBe(true);
+
+			// Deselecting Rashi removes the long note and lets the browser clamp
+			// the commentary. That layout clamp is not reader input: scripture must
+			// stay at the bottom instead of being pulled back to an earlier pasuk.
+			const scriptureBeforeRemoval = await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => el.scrollTop);
+			const rashiToggle = blank.getByRole("button", { name: /בחירת רש"י/ });
+			await rashiToggle.click();
+			await expect(rashiToggle).toHaveAttribute("aria-pressed", "false");
+			await settleSync();
+			const scriptureAfterRemoval = await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => el.scrollTop);
+			expect(
+				Math.abs(scriptureAfterRemoval - scriptureBeforeRemoval),
+			).toBeLessThan(1);
 		});
 
 		test("jumps between scripture pasuk numbers and the open perush in both directions", async ({
