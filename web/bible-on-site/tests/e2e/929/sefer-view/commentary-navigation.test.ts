@@ -261,6 +261,331 @@ test.describe("Sefer commentary navigation", () => {
 	});
 
 	test.describe("Bidirectional pasuk navigation", () => {
+		test("synchronizes scrolling in both directions only while the preference is on", async ({
+			page,
+		}) => {
+			test.setTimeout(90_000);
+			await page.addInitScript(() => {
+				localStorage.setItem(
+					"seferScrollSync",
+					JSON.stringify({ enabled: true }),
+				);
+			});
+			// The fixture has notes only on the first two pesukim. A short
+			// viewport plus all three fixture perushim gives the sparse panel
+			// enough scrollable range for the final group to reach the reading
+			// line, so reverse synchronization is exercised with real geometry
+			// instead of an impossible clamped position.
+			await page.setViewportSize({ width: 1280, height: 400 });
+			const seferPage = new SeferPage(page);
+			await seferPage.openSeferViewForPerek(1);
+			const perekPage = page.locator('.he-book .page[data-page-index="3"]');
+			const blank = page.locator('.he-book .page[data-page-index="4"]');
+			await blank.getByRole("button", { name: /בחירת רש"י/ }).click();
+			await blank.getByRole("button", { name: /בחירת אבן עזרא/ }).click();
+			await blank.getByRole("button", { name: /בחירת תרגום אונקלוס/ }).click();
+			await expect(blank.locator("[data-perush-pasuk]").first()).toBeAttached({
+				timeout: 30_000,
+			});
+			await page.evaluate(() => document.fonts.ready);
+			const initialUrl = page.url();
+			const initialPage = await page
+				.locator(".flipbook-toolbar-indicator")
+				.inputValue();
+
+			const coverage = await page.evaluate(() => {
+				const panel = document.querySelector(
+					'.he-book .page[data-page-index="4"] [data-sefer-perush-perek="1"]',
+				);
+				const scripture = document.querySelector(
+					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+				);
+				const covered = [
+					...(panel?.querySelectorAll("[data-perush-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-perush-pasuk")))
+					.filter(Number.isInteger);
+				const missing = [
+					...(scripture?.querySelectorAll("[data-sefer-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-sefer-pasuk")))
+					.find((pasuk) => !covered.includes(pasuk));
+				return { covered, missing };
+			});
+			expect(coverage.covered.length).toBeGreaterThan(1);
+			const firstCoveredPasuk = coverage.covered[0];
+			const lastCoveredPasuk = coverage.covered.at(-1) as number;
+
+			const scrollPaneToPasuk = (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) =>
+				page.evaluate(
+					({ pane: paneName, pasuk: target }) => {
+						const pageIndex = paneName === "scripture" ? "3" : "4";
+						const scrollAttr =
+							paneName === "scripture"
+								? "data-sefer-scripture-scroll"
+								: "data-sefer-commentary-scroll";
+						const targetAttr =
+							paneName === "scripture"
+								? "data-sefer-pasuk"
+								: "data-perush-pasuk";
+						const scroller = document.querySelector<HTMLElement>(
+							`.he-book .page[data-page-index="${pageIndex}"] [${scrollAttr}]`,
+						);
+						const element = scroller?.querySelector<HTMLElement>(
+							`[${targetAttr}="${target}"]`,
+						);
+						if (!scroller || !element) return null;
+						const before = scroller.scrollTop;
+						scroller.scrollTop +=
+							element.getBoundingClientRect().top -
+							scroller.getBoundingClientRect().top -
+							16;
+						return { before, after: scroller.scrollTop };
+					},
+					{ pane, pasuk },
+				);
+			const paneGeometry = (pane: "scripture" | "commentary", pasuk: number) =>
+				page.evaluate(
+					({ pane: paneName, pasuk: target }) => {
+						const pageIndex = paneName === "scripture" ? "3" : "4";
+						const scrollAttr =
+							paneName === "scripture"
+								? "data-sefer-scripture-scroll"
+								: "data-sefer-commentary-scroll";
+						const targetAttr =
+							paneName === "scripture"
+								? "data-sefer-pasuk"
+								: "data-perush-pasuk";
+						const scroller = document.querySelector<HTMLElement>(
+							`.he-book .page[data-page-index="${pageIndex}"] [${scrollAttr}]`,
+						);
+						const element = scroller?.querySelector<HTMLElement>(
+							`[${targetAttr}="${target}"]`,
+						);
+						if (!scroller || !element) return null;
+						const scrollerRect = scroller.getBoundingClientRect();
+						const elementRect = element.getBoundingClientRect();
+						const maxScrollTop = Math.max(
+							0,
+							scroller.scrollHeight - scroller.clientHeight,
+						);
+						const desiredScrollTop =
+							scroller.scrollTop + elementRect.top - scrollerRect.top - 16;
+						return {
+							anchorDistance: Math.abs(
+								elementRect.top - scrollerRect.top - 16,
+							),
+							canAlign: desiredScrollTop >= 0 && desiredScrollTop <= maxScrollTop,
+							maxScrollTop,
+							scrollTop: scroller.scrollTop,
+							targetScrollTop: Math.min(
+								Math.max(desiredScrollTop, 0),
+								maxScrollTop,
+							),
+							visible:
+								elementRect.bottom > scrollerRect.top &&
+								elementRect.top < scrollerRect.bottom,
+						};
+					},
+					{ pane, pasuk },
+				);
+			const geometry = async (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) => {
+				const result = await paneGeometry(pane, pasuk);
+				if (!result) throw new Error(`Missing ${pane} geometry for pasuk ${pasuk}`);
+				return result;
+			};
+			const anchorDistance = async (
+				pane: "scripture" | "commentary",
+				pasuk: number,
+			) => (await geometry(pane, pasuk)).anchorDistance;
+			const settleSync = () =>
+				page.evaluate(
+					() =>
+						new Promise<void>((resolve) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => resolve()),
+							),
+						),
+				);
+
+			// Scripture → commentary: correct synchronization writes the clamped
+			// scroll position even when a group cannot physically reach the line.
+			const firstGeometry = await geometry("commentary", firstCoveredPasuk);
+			const lastGeometry = await geometry("commentary", lastCoveredPasuk);
+			expect(lastGeometry.targetScrollTop).toBeGreaterThan(
+				firstGeometry.targetScrollTop,
+			);
+			const scriptureWrite = await scrollPaneToPasuk(
+				"scripture",
+				lastCoveredPasuk,
+			);
+			expect(scriptureWrite?.after).toBeGreaterThan(
+				scriptureWrite?.before ?? 0,
+			);
+			await expect
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", lastCoveredPasuk)).scrollTop -
+							lastGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			if (!lastGeometry.canAlign) {
+				expect((await geometry("commentary", lastCoveredPasuk)).visible).toBe(
+					true,
+				);
+			}
+
+			// Scrolling back to the first covered pasuk pulls commentary back to
+			// its clamped start. That group begins inside the pane's top padding,
+			// so exact line alignment would require an impossible negative scroll.
+			await scrollPaneToPasuk("scripture", firstCoveredPasuk);
+			await expect
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", firstCoveredPasuk)).scrollTop -
+							firstGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			if (!firstGeometry.canAlign) {
+				expect((await geometry("commentary", firstCoveredPasuk)).visible).toBe(
+					true,
+				);
+			}
+			expect(page.url()).toBe(initialUrl);
+			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
+				initialPage,
+			);
+
+			// Sparse commentary stays put through a pasuk with no matching group.
+			if (coverage.missing != null) {
+				const beforeMissing = await blank
+					.locator("[data-sefer-commentary-scroll]")
+					.evaluate((el) => el.scrollTop);
+				await scrollPaneToPasuk("scripture", coverage.missing);
+				await settleSync();
+				expect(
+					await blank
+						.locator("[data-sefer-commentary-scroll]")
+						.evaluate((el) => el.scrollTop),
+				).toBe(beforeMissing);
+			}
+
+			// Commentary → scripture: the controlled short viewport leaves enough
+			// commentary after the final group for it to become the active source,
+			// so scrolling it pulls the canonical pasuk exactly into view.
+			expect(lastGeometry.canAlign).toBe(true);
+			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
+			await expect
+				.poll(() => anchorDistance("scripture", lastCoveredPasuk))
+				.toBeLessThan(4);
+
+			// Turning the preference off in תצוגה immediately restores independent
+			// scrolling while keeping both panes usable.
+			await page
+				.getByRole("button", { name: "הגדרות קריאה", exact: true })
+				.click();
+			const syncToggle = page.getByRole("checkbox", {
+				name: "גלילה מסונכרנת של הפרק והפירושים",
+			});
+			await expect(syncToggle).toBeChecked();
+			await syncToggle.click();
+			await expect
+				.poll(() =>
+					page.evaluate(() =>
+						JSON.parse(localStorage.getItem("seferScrollSync") ?? "null"),
+					),
+				)
+				.toEqual({ enabled: false });
+			await page.getByRole("button", { name: "סגירת הגדרות" }).click();
+			const scriptureBeforeDisabled = await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => el.scrollTop);
+			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
+			await settleSync();
+			expect(
+				await perekPage
+					.locator("[data-sefer-scripture-scroll]")
+					.evaluate((el) => el.scrollTop),
+			).toBe(scriptureBeforeDisabled);
+
+			// Re-enable before testing the tab boundary: מאמרים is not an open
+			// commentary even while the preference itself is on.
+			await page
+				.getByRole("button", { name: "הגדרות קריאה", exact: true })
+				.click();
+			await page
+				.getByRole("checkbox", {
+					name: "גלילה מסונכרנת של הפרק והפירושים",
+				})
+				.click();
+			await page.getByRole("button", { name: "סגירת הגדרות" }).click();
+			await blank.getByRole("tab", { name: "מאמרים" }).click();
+			const hiddenCommentaryPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			await scrollPaneToPasuk("scripture", firstCoveredPasuk);
+			await settleSync();
+			expect(
+				await blank
+					.locator("[data-sefer-commentary-scroll]")
+					.evaluate((el) => el.scrollTop),
+			).toBe(hiddenCommentaryPosition);
+			await blank.getByRole("tab", { name: "פרשנים" }).click();
+			await expect(blank.locator("[data-perush-pasuk]").first()).toBeVisible();
+
+			// The very first scroll after reopening פרשנים must already sync the
+			// facing pane. Nudging scripture keeps the same first covered pasuk at
+			// the reading line, so only a live listener can pull commentary back
+			// from the hidden position it kept while מאמרים was active.
+			const reopenedFirstGeometry = await geometry(
+				"commentary",
+				firstCoveredPasuk,
+			);
+			const reopenedInitialPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			expect(
+				Math.abs(reopenedInitialPosition - hiddenCommentaryPosition),
+			).toBeLessThan(1);
+			expect(
+				Math.abs(
+					reopenedFirstGeometry.targetScrollTop - reopenedInitialPosition,
+				),
+			).toBeGreaterThan(1);
+			await perekPage
+				.locator("[data-sefer-scripture-scroll]")
+				.evaluate((el) => {
+					el.scrollTop += 1;
+				});
+			await settleSync();
+			await expect
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", firstCoveredPasuk)).scrollTop -
+							reopenedFirstGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			const reopenedSyncedPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			expect(
+				Math.abs(reopenedSyncedPosition - hiddenCommentaryPosition),
+			).toBeGreaterThan(1);
+			expect(page.url()).toBe(initialUrl);
+			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
+				initialPage,
+			);
+		});
+
 		test("jumps between scripture pasuk numbers and the open perush in both directions", async ({
 			page,
 		}) => {

@@ -884,7 +884,11 @@ export const SeferPanel = memo(function SeferPanel({
 						</div>
 					)}
 
-					<div className={styles.commentaryScroll} data-flipbook-no-flip>
+					<div
+						className={styles.commentaryScroll}
+						data-flipbook-no-flip
+						data-sefer-commentary-scroll
+					>
 						<ReadingProgress
 							units={commentaryProgressUnits}
 							scroller={`.${styles.commentaryScroll}`}

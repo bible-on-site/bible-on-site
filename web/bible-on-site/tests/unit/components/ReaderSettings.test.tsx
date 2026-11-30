@@ -44,6 +44,10 @@ import {
 	openReaderSettings,
 } from "@/lib/recitation-settings";
 import { getSeferBookmarkSettings } from "@/lib/sefer-bookmark-settings";
+import {
+	getSeferScrollSyncSettings,
+	SEFER_SCROLL_SYNC_KEY,
+} from "@/lib/sefer-scroll-sync-settings";
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -57,6 +61,8 @@ beforeEach(() => {
 	localStorage.clear();
 	mockPathname("/929/1");
 	document.documentElement.removeAttribute("style");
+	document.documentElement.removeAttribute("data-sefer-view");
+	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
 	document.documentElement.removeAttribute("data-book-view");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
@@ -300,6 +306,53 @@ test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches le
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual(expect.objectContaining({ lineStep: 4, wordStep: 2 }));
 });
+test("גלילה מסונכרנת appears only in a capable Sefer view and persists independently", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const syncName = "גלילה מסונכרנת של הפרק והפירושים";
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	// Parasha and Masora flipbooks use the generic scroll-lock marker but do
+	// not mount the sync engine, so it alone must not expose a no-op toggle.
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-view", "");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-scroll-sync-capable", "");
+	});
+	await act(async () => {});
+	const toggle = screen.getByRole("checkbox", { name: syncName });
+	expect(toggle).not.toBeChecked();
+
+	fireEvent.click(toggle);
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+	expect(
+		JSON.parse(localStorage.getItem(SEFER_SCROLL_SYNC_KEY) ?? "null"),
+	).toEqual({ enabled: true });
+
+	act(() => {
+		localStorage.setItem(
+			SEFER_SCROLL_SYNC_KEY,
+			JSON.stringify({ enabled: false }),
+		);
+		window.dispatchEvent(storageEvent(SEFER_SCROLL_SYNC_KEY));
+	});
+	expect(screen.getByRole("checkbox", { name: syncName })).not.toBeChecked();
+	fireEvent.click(screen.getByRole("checkbox", { name: syncName }));
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+
+	act(() => {
+		document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+	// Hiding the control with Sefer must not discard the persisted choice.
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+});
+
 test("recitation entry point shows only קריינות without tabs and never leaks into general preferences", () => {
 	render(<ReaderSettings />);
 	const general = screen.getByRole("button", { name: "הגדרות קריאה" });
@@ -357,6 +410,14 @@ test("perek shortcut opens the same modal focused on narration and returns focus
 	fireEvent.change(screen.getByRole("slider", { name: "עוצמה" }), {
 		target: { value: "0.4" },
 	});
+	const autoScroll = screen.getByRole("checkbox", {
+		name: "גלילה אוטומטית בזמן הקריינות",
+	});
+	expect(autoScroll).toBeChecked();
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(false);
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(true);
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),
 		{ target: { value: "1000" } },
@@ -365,6 +426,7 @@ test("perek shortcut opens the same modal focused on narration and returns focus
 		speed: 1.5,
 		volume: 0.4,
 		versePauseMs: 1000,
+		autoScroll: true,
 	});
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),

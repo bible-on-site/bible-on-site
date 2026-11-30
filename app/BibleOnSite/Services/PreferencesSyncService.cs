@@ -571,6 +571,9 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.RecitationVersePauseMsKey] = new(
                 () => preferences.RecitationVersePauseMs,
                 v => preferences.RecitationVersePauseMs = PreferencesCloudCodec.AsDouble(v, preferences.RecitationVersePauseMs)),
+            [PreferencesService.RecitationAutoScrollKey] = new(
+                () => preferences.RecitationAutoScroll,
+                v => preferences.RecitationAutoScroll = PreferencesCloudCodec.AsBool(v, preferences.RecitationAutoScroll)),
         };
     }
 

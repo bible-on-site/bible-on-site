@@ -159,7 +159,7 @@ public partial class ParashaPage
         // off-screen — play, resume, seek or a perek boundary — bring it into
         // view. Suppressed while the user is scrolling, and a no-op while the
         // row is already visible.
-        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling)
+        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             ReaderScrollTop.ScrollToItem(FindReaderPasukList(), nextRow);
         }

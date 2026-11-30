@@ -546,6 +546,7 @@ export function RangeRecitationPlayer({
 		}
 		return map;
 	}, [wordsByPerek]);
+	const textPlaying = state === "playing";
 	const textState = useMemo(
 		() => ({
 			enabled: textEnabled,
@@ -558,6 +559,7 @@ export function RangeRecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			playing: textPlaying,
 			play: (start: number, end: number, perekId?: number, occurrence?: number) =>
 				void play(start, end, perekId, occurrence),
 		}),
@@ -568,6 +570,7 @@ export function RangeRecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			textPlaying,
 			play,
 		],
 	);

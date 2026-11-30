@@ -24,10 +24,13 @@ import {
 } from "@/lib/recitation";
 import { RecitationAudio } from "@/lib/recitation-audio";
 import {
+	getRecitationAutoScrollServerSnapshot,
+	getRecitationAutoScrollSnapshot,
 	getRecitationSettings,
 	openReaderSettings,
 	RECITATION_SETTINGS_EVENT,
 	type RecitationSettings,
+	subscribeRecitationSettings,
 } from "@/lib/recitation-settings";
 import styles from "./recitation-player.module.css";
 import SettingsIcon from "./SettingsIcon";
@@ -51,6 +54,8 @@ interface RecitationTextState {
 	rangesByPasuk: Map<string, { startMs: number; endMs: number }>;
 	subscribeActive: (listener: () => void) => () => void;
 	isActive: (key: string) => boolean;
+	/** Whether audio is actively advancing now; paused highlights are stable position markers. */
+	playing: boolean;
 	/** `occurrence` picks which rendered copy of a repeated pasuk was
 	 * tapped (0-based in reading order); chapter players never pass it. */
 	play: (start: number, end: number, perekId?: number, occurrence?: number) => void;
@@ -149,6 +154,7 @@ export function RecitationWordControl({
 			className={styles.word}
 			label={word ? `השמעת המילה ${word.text}` : undefined}
 			pressed={pressed}
+			followPlayback={pressed && (context?.playing ?? false)}
 			onActivate={
 				word && context
 					? () => context.play(word.startMs, word.endMs, perek, occurrence)
@@ -239,6 +245,7 @@ export function InlineRecitationControl({
 	label,
 	title,
 	pressed,
+	followPlayback = pressed,
 	onActivate,
 }: {
 	children: ReactNode;
@@ -246,18 +253,26 @@ export function InlineRecitationControl({
 	label?: string;
 	title?: string;
 	pressed?: boolean;
+	/** Auto-scroll only while audio actively plays; a paused highlight must not pull the reader back. */
+	followPlayback?: boolean;
 	onActivate?: () => void;
 }) {
 	const element = useRef<HTMLSpanElement>(null);
+	const autoScroll = useSyncExternalStore(
+		subscribeRecitationSettings,
+		getRecitationAutoScrollSnapshot,
+		getRecitationAutoScrollServerSnapshot,
+	);
 	// Follow the recitation: when this control starts playing while its
 	// verse sits outside the reading pane, bring it into view (#3728).
+	// Re-enabling the preference mid-word applies to the active word too (#3890).
 	useEffect(() => {
-		if (!pressed) return;
+		if (!followPlayback || !autoScroll) return;
 		const node = element.current;
 		if (node && !visibleInPane(node)) {
 			node.scrollIntoView({ behavior: "instant", block: "nearest" });
 		}
-	}, [pressed]);
+	}, [followPlayback, autoScroll]);
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: The button role, ARIA, focus and keyboard handlers activate together while preserving inline Hebrew typography.
 		<span
@@ -628,6 +643,7 @@ export default function RecitationPlayer({
 	// Loading/progress/header updates must not invalidate every scripture word.
 	// Keep the original word elements and highlight state while sharing only
 	// changes that text controls actually consume.
+	const textPlaying = state === "playing";
 	const textState = useMemo<RecitationTextState>(
 		() => ({
 			enabled: textEnabled,
@@ -635,9 +651,18 @@ export default function RecitationPlayer({
 			rangesByPasuk,
 			subscribeActive,
 			isActive,
+			playing: textPlaying,
 			play: (start, end) => void play(start, end),
 		}),
-		[textEnabled, wordByKey, rangesByPasuk, subscribeActive, isActive, play],
+		[
+			textEnabled,
+			wordByKey,
+			rangesByPasuk,
+			subscribeActive,
+			isActive,
+			textPlaying,
+			play,
+		],
 	);
 	useEffect(() => {
 		if (state !== "playing" || alignedWords.length === 0) return;
