@@ -33,6 +33,11 @@ interface BrowserDetectionNavigator {
 const EDGE_UA_TOKEN = /(?:^|\s)(?:Edg(?:A|iOS)?|Edge)\//i;
 const CHROME_UA_TOKEN = /(?:^|\s)(?:Chrome|CriOS)\//i;
 const FIREFOX_UA_TOKEN = /(?:^|\s)(?:Firefox|FxiOS)\//i;
+// Android WebView embeds the Chrome engine but is not the Chrome browser:
+// modern WebViews carry `wv` in the platform token, while the original
+// Chromium WebViews exposed `Version/x.y` before the Chrome token.
+const ANDROID_WEBVIEW_UA_TOKEN =
+	/;\s*wv\)|\bAndroid\b.*\bVersion\/[\d.]+\s+Chrome\//i;
 
 function hasBrand(brands: readonly string[], token: string): boolean {
 	return brands.some((brand) => brand.toLowerCase().includes(token));
@@ -62,6 +67,7 @@ export function detectBulletinBrowserTheme(
 	}
 
 	const userAgent = browserNavigator.userAgent ?? "";
+	if (ANDROID_WEBVIEW_UA_TOKEN.test(userAgent)) return "fallback";
 	if (EDGE_UA_TOKEN.test(userAgent)) return "edge";
 	if (CHROME_UA_TOKEN.test(userAgent)) return "chrome";
 	if (FIREFOX_UA_TOKEN.test(userAgent)) return "firefox";
