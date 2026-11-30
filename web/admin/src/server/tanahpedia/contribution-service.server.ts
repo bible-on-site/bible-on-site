@@ -1107,22 +1107,49 @@ export async function updateContribution(
 	}).then(wakeAgent);
 }
 
+function normalizeLegacyPlaceCoordinateStrings(
+	state: ChangeState | null,
+): ChangeState | null {
+	if (!state) return state;
+	let normalized: ChangeState | null = null;
+	for (const key of ["latitude", "longitude"]) {
+		const value = state[key];
+		// mysql2 surfaced DECIMAL columns as strings when older snapshots were
+		// captured. Only well-formed decimal notation is normalized; every other
+		// value keeps its strict canonical comparison.
+		if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value))
+			continue;
+		normalized ??= { ...state };
+		normalized[key] = Number(value);
+	}
+	return normalized ?? state;
+}
+
 function sameStateAfterPlacePolygonUpgrade(
 	kind: string,
 	current: ChangeState | null,
 	reviewed: ChangeState | null,
 ): boolean {
+	const placeKind = kind === "place" || kind === "place_identification";
+	const normalizedCurrent = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(current)
+		: current;
+	const normalizedReviewed = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(reviewed)
+		: reviewed;
 	const comparableCurrent =
-		(kind === "place" || kind === "place_identification") &&
-		current &&
-		current.polygon === null &&
-		reviewed &&
-		!Object.hasOwn(reviewed, "polygon")
+		placeKind &&
+		normalizedCurrent &&
+		normalizedCurrent.polygon === null &&
+		normalizedReviewed &&
+		!Object.hasOwn(normalizedReviewed, "polygon")
 			? Object.fromEntries(
-					Object.entries(current).filter(([key]) => key !== "polygon"),
+					Object.entries(normalizedCurrent).filter(
+						([key]) => key !== "polygon",
+					),
 				)
-			: current;
-	return sameState(comparableCurrent, reviewed);
+			: normalizedCurrent;
+	return sameState(comparableCurrent, normalizedReviewed);
 }
 
 async function applyReviewedChanges(

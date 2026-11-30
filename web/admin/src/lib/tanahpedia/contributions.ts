@@ -235,7 +235,7 @@ export interface ReviewedChange {
 	sourceTarget?: {
 		kind: string;
 		id: string;
-		state: Record<string, string | number | boolean | null>;
+		state: ChangeState;
 	};
 }
 

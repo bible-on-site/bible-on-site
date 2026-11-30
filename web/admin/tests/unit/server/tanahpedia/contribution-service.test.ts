@@ -1635,6 +1635,103 @@ describe("contribution lifecycle", () => {
 			`contribution-pr:${item.number}`,
 		);
 	});
+	it("does not conflict a cited unchanged pin when a legacy snapshot stores decimal strings", async () => {
+		const item = await pr(owner);
+		const legacySnapshot = {
+			placeId: OTHER,
+			modernName: "City",
+			latitude: "31.50000000",
+			longitude: "35.20000000",
+			altGroupId: null,
+		};
+		item.changes = [
+			{
+				kind: "source_reference",
+				targetId: ID,
+				before: null,
+				after: {
+					targetKind: "place_identification",
+					targetId: OTHER,
+					sourceType: "other",
+					perekId: null,
+					pasukNumber: null,
+					perushId: null,
+					sourceText: "source",
+				},
+				labels: {},
+				sourceTarget: {
+					kind: "place_identification",
+					id: OTHER,
+					state: legacySnapshot,
+				},
+			},
+		];
+		mocks.items.set(item.id, structuredClone(item));
+		mocks.read.mockResolvedValue(null);
+		mocks.sourceFact.mockResolvedValue({
+			...legacySnapshot,
+			latitude: 31.5,
+			longitude: 35.2,
+			polygon: null,
+		});
+
+		const merged = await mergeContribution(
+			{ id: item.id, version: item.version },
+			owner,
+		);
+
+		expect(merged.state).toBe("merged");
+		expect(mocks.apply).toHaveBeenCalledWith(
+			expect.anything(),
+			item.changes[0],
+			`contribution-pr:${item.number}`,
+		);
+	});
+	it("still conflicts a cited pin when decimal-string coordinates numerically differ", async () => {
+		const item = await pr(owner);
+		const legacySnapshot = {
+			placeId: OTHER,
+			modernName: "City",
+			latitude: "31.50000000",
+			longitude: "35.20000001",
+			altGroupId: null,
+		};
+		item.changes = [
+			{
+				kind: "source_reference",
+				targetId: ID,
+				before: null,
+				after: {
+					targetKind: "place_identification",
+					targetId: OTHER,
+					sourceType: "other",
+					perekId: null,
+					pasukNumber: null,
+					perushId: null,
+					sourceText: "source",
+				},
+				labels: {},
+				sourceTarget: {
+					kind: "place_identification",
+					id: OTHER,
+					state: legacySnapshot,
+				},
+			},
+		];
+		mocks.items.set(item.id, structuredClone(item));
+		mocks.read.mockResolvedValue(null);
+		mocks.sourceFact.mockResolvedValue({
+			...legacySnapshot,
+			latitude: 31.5,
+			longitude: 35.2,
+			polygon: null,
+		});
+
+		await expect(
+			mergeContribution({ id: item.id, version: item.version }, owner),
+		).rejects.toThrow("cited fact changed");
+		expect(mocks.apply).not.toHaveBeenCalled();
+	});
 	it("rejects an authored edit between migration preflight and content locking", async () => {
 		const item = await pr(owner);
 		mocks.afterTransaction.mockImplementationOnce(() => {
