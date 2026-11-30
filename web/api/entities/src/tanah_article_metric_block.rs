@@ -11,10 +11,10 @@ pub struct Model {
     pub article_id: i32,
     /// 0-based ordinal over the article readable blocks.
     #[sea_orm(primary_key, auto_increment = false)]
-    pub block_idx: i32,
-    pub word_count: i32,
-    pub cumulative_words: i32,
-    pub calc_version: i32,
+    pub block_idx: u16,
+    pub word_count: u16,
+    pub cumulative_words: u32,
+    pub calc_version: u16,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

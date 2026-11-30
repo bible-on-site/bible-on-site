@@ -7,10 +7,10 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub entry_id: String,
-    pub word_count: Option<i32>,
-    pub estimated_seconds: Option<i32>,
-    pub words_per_minute: i32,
-    pub calc_version: i32,
+    pub word_count: Option<u32>,
+    pub estimated_seconds: Option<u32>,
+    pub words_per_minute: u16,
+    pub calc_version: u16,
     pub source_hash: String,
     pub computed_at: DateTime,
 }

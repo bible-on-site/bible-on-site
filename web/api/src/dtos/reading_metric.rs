@@ -5,6 +5,15 @@ use entities::{
     tanahpedia::{entry_metric, entry_metric_block},
 };
 
+/// MySQL `mediumint unsigned` peaks below GraphQL's signed 32-bit ceiling.
+fn mediumint(value: u32) -> i32 {
+    value as i32
+}
+
+fn smallint(value: u16) -> i32 {
+    i32::from(value)
+}
+
 /// Shared persisted reading metrics for one content item (issue #2607):
 /// the decoration every GUI consumes — website badges, the app's offline
 /// packs, and JSON-LD all read this same contract.
@@ -29,10 +38,10 @@ pub struct ReadingMetric {
 impl From<tanah_perek_metric::Model> for ReadingMetric {
     fn from(value: tanah_perek_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(mediumint),
+            estimated_seconds: value.estimated_seconds.map(mediumint),
+            words_per_minute: smallint(value.words_per_minute),
+            calc_version: smallint(value.calc_version),
             source_hash: value.source_hash,
         }
     }
@@ -41,10 +50,10 @@ impl From<tanah_perek_metric::Model> for ReadingMetric {
 impl From<tanah_article_metric::Model> for ReadingMetric {
     fn from(value: tanah_article_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(mediumint),
+            estimated_seconds: value.estimated_seconds.map(mediumint),
+            words_per_minute: smallint(value.words_per_minute),
+            calc_version: smallint(value.calc_version),
             source_hash: value.source_hash,
         }
     }
@@ -53,10 +62,10 @@ impl From<tanah_article_metric::Model> for ReadingMetric {
 impl From<entry_metric::Model> for ReadingMetric {
     fn from(value: entry_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(mediumint),
+            estimated_seconds: value.estimated_seconds.map(mediumint),
+            words_per_minute: smallint(value.words_per_minute),
+            calc_version: smallint(value.calc_version),
             source_hash: value.source_hash,
         }
     }
@@ -79,8 +88,8 @@ impl From<tanah_perek_pasuk_metric::Model> for ReadingProgressUnit {
     fn from(value: tanah_perek_pasuk_metric::Model) -> Self {
         Self {
             key: value.pasuk.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: smallint(value.word_count),
+            cumulative_words: mediumint(value.cumulative_words),
         }
     }
 }
@@ -89,8 +98,8 @@ impl From<tanah_article_metric_block::Model> for ReadingProgressUnit {
     fn from(value: tanah_article_metric_block::Model) -> Self {
         Self {
             key: value.block_idx.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: smallint(value.word_count),
+            cumulative_words: mediumint(value.cumulative_words),
         }
     }
 }
@@ -99,8 +108,8 @@ impl From<entry_metric_block::Model> for ReadingProgressUnit {
     fn from(value: entry_metric_block::Model) -> Self {
         Self {
             key: value.block_idx.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: smallint(value.word_count),
+            cumulative_words: mediumint(value.cumulative_words),
         }
     }
 }

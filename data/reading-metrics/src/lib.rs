@@ -539,10 +539,7 @@ mod tests {
 
     #[test]
     fn html_to_plain_text_ignores_html_comments() {
-        assert_eq!(
-            html_to_plain_text("one<!-- <b>draft</b> -->two"),
-            "onetwo"
-        );
+        assert_eq!(html_to_plain_text("one<!-- <b>draft</b> -->two"), "onetwo");
     }
 
     #[test]

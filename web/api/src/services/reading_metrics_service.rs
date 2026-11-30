@@ -155,7 +155,7 @@ mod tests {
         MockDatabase::new(DatabaseBackend::MySql)
     }
 
-    fn article_metric(article_id: i32, word_count: Option<i32>) -> tanah_article_metric::Model {
+    fn article_metric(article_id: i32, word_count: Option<u32>) -> tanah_article_metric::Model {
         tanah_article_metric::Model {
             article_id,
             word_count,

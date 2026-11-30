@@ -189,6 +189,18 @@ describe("readableDomSegments", () => {
 		}
 	});
 
+	it("does not invent an endnote role after a nonbreaking space", () => {
+		const doc = new DOMParser().parseFromString(
+			'<p>גוף</p><section class="prose role=doc-endnotes"><p>עוד גוף</p></section>',
+			"text/html",
+		);
+		expect(
+			readableDomSegments(doc.body, true).map((segment) =>
+				segment.map((t) => t.data).join(""),
+			),
+		).toEqual(["גוף", "עוד גוף"]);
+	});
+
 	it("keeps prose sections whose classes only resemble endnotes", () => {
 		const doc = new DOMParser().parseFromString(
 			'<p>גוף</p><section class="notendnotes"><p>עוד גוף</p></section><ol role="doc-endnotes"><li>הערה</li></ol>',

@@ -12,10 +12,10 @@ pub struct Model {
     pub perek_id: i32,
     /// 1-based pasuk index within the perek.
     #[sea_orm(primary_key, auto_increment = false)]
-    pub pasuk: i32,
-    pub word_count: i32,
-    pub cumulative_words: i32,
-    pub calc_version: i32,
+    pub pasuk: u16,
+    pub word_count: u16,
+    pub cumulative_words: u32,
+    pub calc_version: u16,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
