@@ -348,6 +348,39 @@ public class ParashaViewModelTests
     }
 
     [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_WithoutUnitOrSelection_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+
+        // Before any load there is no unit to scan at all.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // A loaded unit with no selection has no occurrence either.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_PressedOccurrenceMissingFromRows_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // The recorded pressed scope belongs to no rendered row — e.g. the
+        // reading it was pressed in no longer renders after the division
+        // rearranged. The lookup must not invent a different occurrence.
+        fixture.Model.ToggleSelectedPasuk(4, 1, "haftara-no-such-reading");
+
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
     public async Task UnitSwitch_ClearsSelectionFlagsOnLeftUnitRows()
     {
         await using var fixture = new Fixture();

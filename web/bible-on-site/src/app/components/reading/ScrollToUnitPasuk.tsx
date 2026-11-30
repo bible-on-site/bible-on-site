@@ -38,7 +38,9 @@ export function ScrollToUnitPasuk({ scope = "" }: { scope?: string }) {
 			if (!match) return;
 			const requestedScope = match[3];
 			const resolveIn = (article: HTMLElement) => {
-				const articleScope = article.dataset.unitText ?? "";
+				// The [data-unit-text] selector guarantees the attribute, so
+			// dataset.unitText is always a string here — only its value varies.
+			const articleScope = article.dataset.unitText;
 				if (requestedScope) {
 					// An explicitly scoped share target selects that reading
 					// occurrence rather than the first canonical occurrence (#3885).
@@ -50,7 +52,7 @@ export function ScrollToUnitPasuk({ scope = "" }: { scope?: string }) {
 				}
 				const canonical = document.getElementById(`pasuk-${match[1]}-${match[2]}`);
 				if (canonical && article.contains(canonical)) return canonical;
-				if (articleScope !== "" && articleScope !== "torah") {
+				if (articleScope && articleScope !== "torah") {
 					// Auxiliary readings scope-suffix their anchors so several
 					// variants can render the same canonical pasuk on one page.
 					const scoped = document.getElementById(

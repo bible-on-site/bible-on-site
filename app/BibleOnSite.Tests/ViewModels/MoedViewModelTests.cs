@@ -352,6 +352,39 @@ public class MoedViewModelTests
     }
 
     [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_WithoutUnitOrSelection_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+
+        // Before any load there is no unit to scan at all.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("first");
+
+        // A loaded moed with no selection has no occurrence either.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_PressedOccurrenceMissingFromRows_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("first");
+
+        // The recorded pressed scope belongs to no rendered row — e.g. the
+        // section it was pressed in no longer renders after the catalogue
+        // rearranged. The lookup must not invent a different occurrence.
+        fixture.Model.ToggleSelectedPasuk(1, 1, "moed-1-s999");
+
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
     public async Task PlanSegments_PartitionedPerSection_AndWholeMoed()
     {
         // perek 1 and 2 carry audio through unaligned tracks — the moed's
