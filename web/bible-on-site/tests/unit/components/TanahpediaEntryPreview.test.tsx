@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 const mockLinkNavigation = jest.fn();
@@ -743,6 +743,41 @@ describe("TanahpediaEntryPreview", () => {
 			fireEvent.keyDown(factLink, { key: "Tab" });
 		});
 		expect(document.activeElement).toBe(following);
+	});
+
+	it("keeps the interactive preview inside the trigger's modal", async () => {
+		mockFetchJson({ title: "Modal rich", snippet: "Snippet" });
+		const { container } = render(
+			<>
+				<TanahpediaEntryPreview />
+				<div role="dialog">{entityAnchor("modal-rich", "Rich mention")}</div>
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Rich mention" });
+		await focus(link);
+		const tooltip = await screen.findByRole("tooltip");
+		expect(container.querySelector("[role=dialog]")).toContainElement(tooltip);
+	});
+
+	it("makes an overflowing linkless preview keyboard scrollable", async () => {
+		mockFetchJson({
+			title: "Overflow",
+			snippet: "Snippet",
+			facts: [{ label: "ביאור", value: "תוכן ארוך" }],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("overflow-entry", "מקום")}
+			</>,
+		);
+		await focus(screen.getByRole("link", { name: "מקום" }));
+		const tooltip = await screen.findByRole("tooltip");
+		expect(tooltip).not.toHaveAttribute("tabindex");
+		Object.defineProperty(tooltip, "scrollHeight", { configurable: true, value: 200 });
+		Object.defineProperty(tooltip, "clientHeight", { configurable: true, value: 100 });
+		fireEvent(window, new Event("resize"));
+		await waitFor(() => expect(tooltip).toHaveAttribute("tabindex", "0"));
 	});
 
 	it("restores focus to the trigger on Escape without reopening the preview", async () => {

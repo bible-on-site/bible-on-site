@@ -69,9 +69,11 @@ const HIDE_DELAY_MS = 200;
  */
 export function TanahpediaEntryPreview() {
 	const [open, setOpen] = useState<OpenPreview | null>(null);
-	const [position, setPosition] = useState<{ x: number; y: number } | null>(
-		null,
-	);
+	const [position, setPosition] = useState<{
+		x: number;
+		y: number;
+		scrollable: boolean;
+	} | null>(null);
 	const popoverRef = useRef<HTMLDivElement>(null);
 	const activeAnchor = useRef<HTMLAnchorElement | null>(null);
 	// True while the pointer rests on the active anchor or inside the popover.
@@ -119,14 +121,15 @@ export function TanahpediaEntryPreview() {
 		// either side. The capped card scrolls on its roomier side instead of
 		// clamping back over the link that opened it.
 		popover.style.maxHeight = `${side.maxHeight}px`;
-		setPosition(
-			computePreviewPosition(
+		setPosition({
+			...computePreviewPosition(
 				rect,
 				{ width: popover.offsetWidth, height: popover.offsetHeight },
 				viewport,
 				{ preferredSide: side.side },
 			),
-		);
+			scrollable: popover.scrollHeight > popover.clientHeight + 1,
+		});
 	}, []);
 
 	const show = useCallback(
@@ -364,6 +367,7 @@ export function TanahpediaEntryPreview() {
 				top: position?.y ?? 0,
 				visibility: position ? "visible" : "hidden",
 			}}
+			tabIndex={position?.scrollable ? 0 : undefined}
 		>
 			<div className={styles.popoverTitle}>{open.data.title}</div>
 			<div className={styles.popoverSnippet}>
@@ -442,6 +446,6 @@ export function TanahpediaEntryPreview() {
 				</fieldset>
 			)}
 		</div>,
-		document.body,
+		open.anchor.closest("[role=\"dialog\"]") ?? document.body,
 	);
 }
