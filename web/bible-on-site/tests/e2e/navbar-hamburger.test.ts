@@ -104,15 +104,44 @@ test.describe("NavBar hamburger menu", () => {
 			await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
 			if (href === "/donation") {
-				// Donation is a deep section of the homepage layout. Start the click
-				// only after its glide is observably moving; the fixed header must
-				// not let that animation strand the homepage below its hero.
-				await expect
-					.poll(() => page.evaluate(() => window.scrollY))
-					.toBeGreaterThan(50);
+				// Donation is a deep section of the homepage layout. Click inside the
+				// same frame that observes the glide still moving; a static scrollY
+				// check would also pass after the animation had already finished.
+				const clickScrollY = await page.evaluate(
+					() =>
+						new Promise<number>((resolve, reject) => {
+							const logo = document.querySelector<HTMLElement>(
+								"nav.top-nav a[href='/']",
+							);
+							if (!logo) {
+								reject(new Error("Missing logo home link"));
+								return;
+							}
+							const clickWhileMoving = () => {
+								const start = window.scrollY;
+								requestAnimationFrame(() => {
+									const current = window.scrollY;
+									if (start > 50 && current !== start) {
+										logo.click();
+										resolve(current);
+										return;
+									}
+									if (start > 50) {
+										reject(
+											new Error("Donation glide stopped before the logo click"),
+										);
+										return;
+									}
+									clickWhileMoving();
+								});
+							};
+							clickWhileMoving();
+						}),
+				);
+				expect(clickScrollY).toBeGreaterThan(50);
+			} else {
+				await page.locator("nav.top-nav a[href='/']").click();
 			}
-
-			await page.locator("nav.top-nav a[href='/']").click();
 			await page.waitForURL((url) => url.pathname === "/");
 			const homeHeading = page
 				.getByRole("heading", { name: 'תנ"ך על הפרק' })
