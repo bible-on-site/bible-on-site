@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
@@ -19,11 +25,21 @@ function getDirectorySizeBytes(dirPath: string): number {
 	}
 
 	let totalSize = 0;
+	const countedInodes = new Set<string>();
 
 	function calculateSize(currentPath: string): void {
-		const stats = statSync(currentPath);
+		const stats = lstatSync(currentPath);
 
 		if (stats.isFile()) {
+			// Linked duplicate payloads share one inode in the image/build output.
+			// Measure their physical payload once so dedupe savings are visible.
+			const inode = stats.ino ? `${stats.dev}:${stats.ino}` : null;
+			if (inode && stats.nlink > 1) {
+				if (countedInodes.has(inode)) return;
+				countedInodes.add(inode);
+			}
+			totalSize += stats.size;
+		} else if (stats.isSymbolicLink()) {
 			totalSize += stats.size;
 		} else if (stats.isDirectory()) {
 			const entries = readdirSync(currentPath);

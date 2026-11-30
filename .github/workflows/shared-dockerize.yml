@@ -451,25 +451,38 @@ jobs:
         shell: bash
         env:
           DB_URL: ${{ steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url }}
+          PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
         run: |
-          # Exercise the cold release image at the deployed Fargate limits.
-          # Its Dockerfile readiness check must pass before the first data request.
-          CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m --network host -e DB_URL "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
-          trap 'docker logs "$CONTAINER"; docker rm -f "$CONTAINER"' EXIT
-          READINESS_DEADLINE=$((SECONDS + 300))
-          while (( SECONDS < READINESS_DEADLINE )); do
-            READINESS_STATE=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$CONTAINER")
-            case "$READINESS_STATE" in
-              'running healthy') break ;;
-              'running starting') sleep 5 ;;
-              *) echo "Packaged website failed readiness: $READINESS_STATE"; exit 1 ;;
-            esac
-          done
-          if [ "$READINESS_STATE" != 'running healthy' ]; then
+          wait_for_ready() {
+            local container="$1" origin="$2" state
+            local deadline=$((SECONDS + 300))
+            while (( SECONDS < deadline )); do
+              state=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$container")
+              case "$state" in
+                'running healthy')
+                  curl -sf "$origin/api/health/ready" > /dev/null
+                  return
+                  ;;
+                'running starting') sleep 5 ;;
+                *) echo "Packaged website failed readiness: $state"; return 1 ;;
+              esac
+            done
             echo 'Packaged website did not become ready within 300 seconds'
-            exit 1
-          fi
+            return 1
+          }
+
+          # Exercise the cold release image at the deployed Fargate limits.
+          # Corpus comparisons intentionally use the same snapshot as the static
+          # build; live production can advance while packaging runs. In parallel,
+          # a second cold start proves the exact image still becomes ready against
+          # production RDS, whose readiness endpoint performs a real content query.
+          CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m --network host -e DB_URL "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
+          RDS_CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m -p 127.0.0.1:3001:3000 -e DB_URL="$PROD_DB_URL" "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
+          trap 'for c in "$CONTAINER" "$RDS_CONTAINER"; do docker logs "$c"; docker rm -f "$c"; done' EXIT
+          wait_for_ready "$RDS_CONTAINER" http://127.0.0.1:3001 &
+          RDS_CHECK_PID=$!
+          wait_for_ready "$CONTAINER" http://127.0.0.1:3000
           python data/recitation/deployment.py --origin http://127.0.0.1:3000 \
             --version "${{ steps.get_module_version.outputs.MODULE_VERSION }}" --check-playback --attempts 12 --interval 5
           # Browser-facing assets opt-in (#2576): when the variable is set, the
@@ -485,6 +498,7 @@ jobs:
               || { echo 'Recitation payload lacks the configured assets CDN host'; exit 1; }
           fi
           node web/bible-on-site/scripts/verify-public-content.mjs --origin http://127.0.0.1:3000 --database
+          wait "$RDS_CHECK_PID"
 
       # Compress directly from the daemon stream instead of writing a multi-hundred-MB
       # uncompressed tar and reading it back. pigz parallelizes compression when the
