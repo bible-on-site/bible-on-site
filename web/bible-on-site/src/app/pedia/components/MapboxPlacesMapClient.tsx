@@ -33,8 +33,10 @@ function markerCoordinates(marker: PlaceMapMarker): [number, number][] {
 
 export default function MapboxPlacesMapClient({
 	markers,
+	compact = false,
 }: {
 	markers: PlaceMapMarker[];
+	compact?: boolean;
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [error, setError] = useState(false);
@@ -73,10 +75,15 @@ export default function MapboxPlacesMapClient({
 					},
 				});
 				map = activeMap;
-				activeMap.addControl(
-					new mapboxgl.NavigationControl({ showCompass: false }),
-					"top-left",
-				);
+				if (compact) {
+					// A hover-preview map must not trap the reader's page scroll.
+					activeMap.scrollZoom.disable();
+				} else {
+					activeMap.addControl(
+						new mapboxgl.NavigationControl({ showCompass: false }),
+						"top-left",
+					);
+				}
 
 				const pinGroups = new Map<string, PlaceMapMarker[]>();
 				for (const marker of markers) {
@@ -257,7 +264,7 @@ export default function MapboxPlacesMapClient({
 			popup?.remove();
 			map?.remove();
 		};
-	}, [markers]);
+	}, [markers, compact]);
 
 	if (error) {
 		return (
@@ -270,7 +277,7 @@ export default function MapboxPlacesMapClient({
 	return (
 		<section
 			ref={containerRef}
-			className={styles.mapRoot}
+			className={compact ? styles.compactMapRoot : styles.mapRoot}
 			aria-label="מפת מקומות בתנכפדיה"
 		/>
 	);

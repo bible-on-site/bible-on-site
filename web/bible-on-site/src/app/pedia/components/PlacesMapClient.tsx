@@ -37,11 +37,19 @@ function markerPopupHtml(marker: PlaceMapMarker): string {
 
 function polygonLatLngs(marker: PlaceMapMarker): [number, number][] {
 	return (
-		marker.polygon?.coordinates[0]?.map(([lng, lat]) => [lat, lng] as [number, number]) ?? []
+		marker.polygon?.coordinates[0]?.map(
+			([lng, lat]) => [lat, lng] as [number, number],
+		) ?? []
 	);
 }
 
-export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[] }) {
+export default function PlacesMapClient({
+	markers,
+	compact = false,
+}: {
+	markers: PlaceMapMarker[];
+	compact?: boolean;
+}) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mapRef = useRef<import("leaflet").Map | null>(null);
 
@@ -60,7 +68,10 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 
-			const map = L.map(el, { scrollWheelZoom: true }).setView([31.46, 35.25], 8);
+			const map = L.map(el, {
+				scrollWheelZoom: !compact,
+				zoomControl: !compact,
+			}).setView([31.46, 35.25], 8);
 			mapRef.current = map;
 
 			L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -115,7 +126,13 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 		};
-	}, [markers]);
+	}, [markers, compact]);
 
-	return <div ref={containerRef} className={styles.mapRoot} role="presentation" />;
+	return (
+		<div
+			ref={containerRef}
+			className={compact ? styles.compactMapRoot : styles.mapRoot}
+			role="presentation"
+		/>
+	);
 }

@@ -2,6 +2,13 @@
  * @jest-environment jsdom
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
+
+jest.mock("../../../src/app/components/TanahpediaPreviewMiniMap", () => ({
+	TanahpediaPreviewMiniMap: ({ markers }: { markers: unknown[] }) => (
+		<output data-testid="preview-mini-map">{markers.length}</output>
+	),
+}));
+
 import { TanahpediaEntryPreview } from "../../../src/app/components/TanahpediaEntryPreview";
 import {
 	anchorFullyClipped,
@@ -21,7 +28,9 @@ function setPointerCapable(matches: boolean) {
 	});
 }
 
-function mockFetchJson(data: { title: string; snippet: string }) {
+function mockFetchJson(
+	data: { title: string; snippet: string } & Record<string, unknown>,
+) {
 	const fetchMock = jest.fn().mockResolvedValue({
 		ok: true,
 		json: async () => data,
@@ -106,6 +115,11 @@ describe("previewUniqueNameFromHref", () => {
 		expect(previewUniqueNameFromHref("http://localhost/pedia/name/")).toBe(
 			"name",
 		);
+		expect(
+			previewUniqueNameFromHref(
+				"http://localhost/tanahpedia/%D7%99%D7%A2%D7%A7%D7%91",
+			),
+		).toBe("יעקב");
 	});
 
 	it("returns null for non-entry paths and malformed hrefs", () => {
@@ -174,9 +188,7 @@ describe("previewSnippetChildren", () => {
 		const snippet = toPreviewHtml(
 			"<p>Intro<sup>1</sup> text</p><h2>שמו</h2><h3>משנה</h3><h4>קטן</h4><hr><p>More words</p>",
 		);
-		const { container } = render(
-			<div>{previewSnippetChildren(snippet)}</div>,
-		);
+		const { container } = render(<div>{previewSnippetChildren(snippet)}</div>);
 
 		expect(container.firstElementChild?.innerHTML).toBe(snippet);
 	});
@@ -400,6 +412,60 @@ describe("TanahpediaEntryPreview", () => {
 		expect(tip).toHaveStyle({ left: "8px", top: "10px" });
 	});
 
+	it("renders supplemental facts, image, model thumbnail and mini map after the excerpt", async () => {
+		mockFetchJson({
+			title: "צרעה",
+			snippet: "<p>opening excerpt</p>",
+			facts: [{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" }],
+			image: {
+				url: "https://images.example/entry.jpg",
+				altText: "תיאור התמונה",
+				caption: "כיתוב",
+				credit: "קרדיט",
+				width: 800,
+				height: 450,
+			},
+			model: {
+				label: "משוכה",
+				format: "glb",
+				thumbnailUrl: "/api/tanahpedia/model-thumbnail/model-1",
+			},
+			markers: [
+				{
+					placeId: "pi1",
+					placeName: "צרעה",
+					modernName: "Zorah",
+					lat: 31.7,
+					lng: 35,
+					entryUniqueName: "צרעה",
+				},
+			],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("rich-entry", "Rich link")}
+			</>,
+		);
+
+		await hover(screen.getByRole("link", { name: "Rich link" }));
+
+		const tip = await screen.findByRole("tooltip");
+		expect(tip).toHaveTextContent("opening excerpt");
+		expect(tip).toHaveTextContent("מקום לידה");
+		expect(tip).toHaveTextContent("צרעה");
+		expect(screen.getByAltText("תיאור התמונה")).toHaveAttribute(
+			"src",
+			"https://images.example/entry.jpg",
+		);
+		expect(tip).toHaveTextContent("כיתוב · קרדיט");
+		expect(screen.getByAltText("תצוגה מקדימה של משוכה")).toHaveAttribute(
+			"src",
+			"/api/tanahpedia/model-thumbnail/model-1",
+		);
+		expect(screen.getByTestId("preview-mini-map")).toHaveTextContent("1");
+	});
+
 	it("previews a pipeline-injected mention anchor from its href", async () => {
 		const label = "mention";
 		mockFetchJson({ title: "ישראל", snippet: "Nation" });
@@ -570,9 +636,7 @@ describe("TanahpediaEntryPreview", () => {
 		// while the preview fetch is still in flight.
 		await focus(link);
 		fireEvent.scroll(document);
-		const resolve = resolvers.get(
-			"/api/tanahpedia/preview/scroll-focus-entry",
-		);
+		const resolve = resolvers.get("/api/tanahpedia/preview/scroll-focus-entry");
 		if (!resolve) throw new Error("preview fetch was not issued");
 		await act(async () =>
 			resolve({
@@ -587,7 +651,12 @@ describe("TanahpediaEntryPreview", () => {
 		// coordinates.
 		const rect = jest
 			.spyOn(link, "getBoundingClientRect")
-			.mockReturnValue({ top: 200, bottom: 210, left: 50, width: 20 } as DOMRect);
+			.mockReturnValue({
+				top: 200,
+				bottom: 210,
+				left: 50,
+				width: 20,
+			} as DOMRect);
 		fireEvent.scroll(document);
 		const tip = screen.getByRole("tooltip");
 		expect(tip).toHaveStyle({ top: "220px" });
@@ -635,15 +704,13 @@ describe("TanahpediaEntryPreview", () => {
 			left: 0,
 			right: 500,
 		} as DOMRect);
-		const rect = jest
-			.spyOn(link, "getBoundingClientRect")
-			.mockReturnValue({
-				top: 60,
-				bottom: 70,
-				left: 50,
-				right: 70,
-				width: 20,
-			} as DOMRect);
+		const rect = jest.spyOn(link, "getBoundingClientRect").mockReturnValue({
+			top: 60,
+			bottom: 70,
+			left: 50,
+			right: 70,
+			width: 20,
+		} as DOMRect);
 
 		await focus(link);
 		expect(await screen.findByRole("tooltip")).toBeInTheDocument();

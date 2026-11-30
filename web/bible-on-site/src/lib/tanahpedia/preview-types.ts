@@ -1,0 +1,32 @@
+import type { PlaceMapMarker } from "./types";
+
+/** Supplemental structured payload for the shared Tanahpedia hover preview. */
+export interface TanahpediaPreviewFact {
+	label: string;
+	value: string;
+	entryUniqueName?: string | null;
+}
+
+export interface TanahpediaPreviewImage {
+	url: string;
+	altText: string;
+	caption: string | null;
+	credit: string | null;
+	width: number | null;
+	height: number | null;
+}
+
+export interface TanahpediaPreviewModel {
+	label: string;
+	format: string;
+	thumbnailUrl: string;
+}
+
+export interface TanahpediaPreviewData {
+	title: string;
+	snippet: string;
+	markers?: PlaceMapMarker[];
+	facts?: TanahpediaPreviewFact[];
+	image?: TanahpediaPreviewImage | null;
+	model?: TanahpediaPreviewModel | null;
+}

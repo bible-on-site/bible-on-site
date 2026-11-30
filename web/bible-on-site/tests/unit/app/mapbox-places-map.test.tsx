@@ -18,6 +18,7 @@ const mockMaps: Array<{
 	setCenter: jest.Mock;
 	setZoom: jest.Mock;
 	fitBounds: jest.Mock;
+	scrollZoom: { disable: jest.Mock };
 	queryRenderedFeatures: jest.Mock;
 	remove: jest.Mock;
 }> = [];
@@ -41,6 +42,7 @@ const mockMapConstructor = jest.fn().mockImplementation(() => {
 		setCenter: jest.fn(),
 		setZoom: jest.fn(),
 		fitBounds: jest.fn(),
+		scrollZoom: { disable: jest.fn() },
 		queryRenderedFeatures: jest.fn(() => []),
 		remove: jest.fn(),
 		on: jest.fn(
@@ -163,6 +165,14 @@ it("shows the mapped place with a Hebrew link and cleans up the map", async () =
 	view.unmount();
 	expect(mockPopups[0].remove).toHaveBeenCalled();
 	expect(map.remove).toHaveBeenCalled();
+});
+
+it("disables scroll zoom and navigation controls for a compact preview map", async () => {
+	render(<MapboxPlacesMapClient markers={[jerusalem]} compact />);
+	await waitFor(() => expect(mockMaps).toHaveLength(1));
+	const map = mockMaps[0];
+	expect(map.scrollZoom.disable).toHaveBeenCalledTimes(1);
+	expect(map.addControl).not.toHaveBeenCalled();
 });
 
 it("groups coincident places and fits bounds for distinct locations", async () => {

@@ -8,6 +8,8 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import type { TanahpediaPreviewData } from "@/lib/tanahpedia/preview-types";
+import { TanahpediaPreviewMiniMap } from "./TanahpediaPreviewMiniMap";
 import {
 	anchorFullyClipped,
 	computePreviewPosition,
@@ -18,19 +20,16 @@ import {
 } from "./tanahpedia-entry-preview";
 import styles from "./tanahpedia-entry-preview.module.css";
 
-interface PreviewData {
-	title: string;
-	snippet: string;
-}
-
 interface OpenPreview {
 	anchor: HTMLAnchorElement;
-	data: PreviewData;
+	data: TanahpediaPreviewData;
 }
 
-const previewCache = new Map<string, PreviewData | null>();
+const previewCache = new Map<string, TanahpediaPreviewData | null>();
 
-async function fetchPreview(uniqueName: string): Promise<PreviewData | null> {
+async function fetchPreview(
+	uniqueName: string,
+): Promise<TanahpediaPreviewData | null> {
 	if (previewCache.has(uniqueName)) return previewCache.get(uniqueName) ?? null;
 	try {
 		const res = await fetch(
@@ -39,7 +38,7 @@ async function fetchPreview(uniqueName: string): Promise<PreviewData | null> {
 		// Failures are not cached: a transient error must not disable the
 		// preview for the rest of the session - the next hover retries.
 		if (!res.ok) return null;
-		const data: PreviewData = await res.json();
+		const data: TanahpediaPreviewData = await res.json();
 		previewCache.set(uniqueName, data);
 		return data;
 	} catch (error) {
@@ -267,6 +266,68 @@ export function TanahpediaEntryPreview() {
 			<div className={styles.popoverSnippet}>
 				{previewSnippetChildren(open.data.snippet)}
 			</div>
+			{(open.data.image || open.data.model) && (
+				<div className={styles.previewMedia}>
+					{open.data.image && (
+						<figure className={styles.previewFigure}>
+							{/* biome-ignore lint/performance/noImgElement: published assets can live on arbitrary approved external hosts */}
+							<img
+								src={open.data.image.url}
+								alt={open.data.image.altText}
+								width={open.data.image.width ?? undefined}
+								height={open.data.image.height ?? undefined}
+								loading="lazy"
+								decoding="async"
+								className={styles.previewImage}
+							/>
+							{(open.data.image.caption || open.data.image.credit) && (
+								<figcaption className={styles.previewCredit}>
+									{open.data.image.caption ?? open.data.image.credit}
+									{open.data.image.caption && open.data.image.credit
+										? ` · ${open.data.image.credit}`
+										: ""}
+								</figcaption>
+							)}
+						</figure>
+					)}
+					{open.data.model && (
+						<figure className={styles.previewFigure}>
+							{/* biome-ignore lint/performance/noImgElement: the generated SVG is already exactly the thumbnail size */}
+							<img
+								src={open.data.model.thumbnailUrl}
+								alt={`תצוגה מקדימה של ${open.data.model.label}`}
+								width="160"
+								height="90"
+								loading="lazy"
+								decoding="async"
+								className={styles.previewImage}
+							/>
+							<figcaption className={styles.previewCredit}>
+								{open.data.model.label}
+							</figcaption>
+						</figure>
+					)}
+				</div>
+			)}
+			{open.data.facts && open.data.facts.length > 0 && (
+				<dl className={styles.previewFacts}>
+					{open.data.facts.map((fact) => (
+						<div
+							key={`${fact.label}-${fact.value}`}
+							className={styles.previewFact}
+						>
+							<dt>{fact.label}</dt>
+							<dd dir="auto">{fact.value}</dd>
+						</div>
+					))}
+				</dl>
+			)}
+			{open.data.markers && open.data.markers.length > 0 && (
+				<fieldset className={styles.previewMap}>
+					<legend className={styles.previewMapLegend}>מפת זיהוי המקום</legend>
+					<TanahpediaPreviewMiniMap markers={open.data.markers} />
+				</fieldset>
+			)}
 		</div>,
 		document.body,
 	);

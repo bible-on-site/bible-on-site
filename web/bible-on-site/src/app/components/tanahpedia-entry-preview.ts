@@ -29,7 +29,7 @@ export function entityPreviewLink(
 	) as HTMLAnchorElement | null;
 }
 
-/** The unique entry name a `/pedia/<name>` href points at, else null. */
+/** The unique entry name a canonical or legacy entry href points at, else null. */
 export function previewUniqueNameFromHref(href: string): string | null {
 	let pathname: string;
 	try {
@@ -38,7 +38,7 @@ export function previewUniqueNameFromHref(href: string): string | null {
 		console.warn("Tanahpedia preview: unparseable href", { href, error });
 		return null;
 	}
-	const match = /^\/pedia\/([^/]+)\/?$/.exec(pathname);
+	const match = /^\/(?:pedia|tanahpedia)\/([^/]+)\/?$/.exec(pathname);
 	if (!match) return null;
 	try {
 		return decodeURIComponent(match[1]);
