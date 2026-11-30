@@ -173,9 +173,18 @@ export function TopNavAccessibility() {
 			settings.wordStep === DEFAULT_READER_SETTINGS.wordStep &&
 			settings.fontId === DEFAULT_READER_SETTINGS.fontId &&
 			sameA11y(a11y, DEFAULT_SITE_A11Y_SETTINGS);
-		setStoredReaderSettings(readerReset);
-		applyReaderSettings(readerReset);
-		setSettings(readerReset);
+		// The menu owns typography and site accessibility toggles only. Link
+		// density and minhag preferences live in the same schema but are
+		// independent reader choices this reset must not erase (#3883).
+		const stored = getStoredReaderSettings();
+		const resetReaderSettings = {
+			...readerReset,
+			aliyahCustom: stored.aliyahCustom,
+			haftaraCustom: stored.haftaraCustom,
+		};
+		setStoredReaderSettings(resetReaderSettings);
+		applyReaderSettings(resetReaderSettings);
+		setSettings(resetReaderSettings);
 		setStoredSiteA11ySettings(DEFAULT_SITE_A11Y_SETTINGS);
 		applySiteA11ySettings(DEFAULT_SITE_A11Y_SETTINGS);
 		setA11y(DEFAULT_SITE_A11Y_SETTINGS);

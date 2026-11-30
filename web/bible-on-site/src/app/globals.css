@@ -395,3 +395,40 @@ html[data-book-view] .top-nav {
 .top-nav-accessibility:enabled:active {
 	scale: var(--press-scale);
 }
+
+/* Minhag reader preferences (#3883): the server prerenders every
+   published layer for first-time visitors and deep links; a saved custom
+   then hides only layers that do not represent it. Markers merged with the
+   common division stay visible when the custom shares that boundary; where
+   the custom has no published alternative, the common division represents it
+   as the documented fallback. `data-aliyah-exempt` marks only layers the
+   reader explicitly picked — a deep link or a deliberate legend click,
+   tagged by the legend effect once hydrated; the passive default emphasis
+   never exempts, or a custom could never replace the divergent base
+   division it diverges from. */
+:root[data-aliyah-custom='חב"ד']
+	[data-aliyah-marker][data-aliyah-base]:not([data-aliyah-exempt]):not([data-aliyah-custom-chabad]),
+:root[data-aliyah-custom='חב"ד']
+	[data-aliyah-marker][data-aliyah-variant]:not([data-aliyah-exempt]):not([data-aliyah-custom-chabad]),
+:root[data-aliyah-custom='עדות המזרח']
+	[data-aliyah-marker][data-aliyah-base]:not([data-aliyah-exempt]):not([data-aliyah-custom-edot-hamizrah]),
+:root[data-aliyah-custom='עדות המזרח']
+	[data-aliyah-marker][data-aliyah-variant]:not([data-aliyah-exempt]):not([data-aliyah-custom-edot-hamizrah]),
+:root[data-aliyah-custom='אשכנז']
+	[data-aliyah-marker][data-aliyah-base]:not([data-aliyah-exempt]):not([data-aliyah-custom-ashkenaz]),
+:root[data-aliyah-custom='אשכנז']
+	[data-aliyah-marker][data-aliyah-variant]:not([data-aliyah-exempt]):not([data-aliyah-custom-ashkenaz]) {
+	display: none;
+}
+
+/* Haftarah wrappers carry per-custom visibility computed from the
+   published variant metadata, including shared variants and the
+   keep-published-variants fallback for a catalogue without a match. */
+:root[data-haftara-custom='sefaradi']
+	[data-haftara-variant]:not([data-haftara-show-sefaradi]),
+:root[data-haftara-custom='ashkenazi']
+	[data-haftara-variant]:not([data-haftara-show-ashkenazi]),
+:root[data-haftara-custom='temani']
+	[data-haftara-variant]:not([data-haftara-show-temani]) {
+	display: none;
+}

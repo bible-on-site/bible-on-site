@@ -49,7 +49,18 @@ function mergeBoundaryMarkers(
 		group.push(mark);
 	}
 	return [...groups.values()].map((group) => {
-		if (group.length === 1) return group[0];
+		const detailFor = (mark: UnitBoundaryMarker) =>
+			mark.detail ?? [mark.tag, mark.label].filter(Boolean).join(" ");
+		if (group.length === 1) {
+			const [mark] = group;
+			return {
+				...mark,
+				// Even a single layer carries structured visibility metadata for
+				// the saved-minhag detail filter; its sparse `detail` contract is
+				// unchanged so fallback tag+ordinal markers stay inline-only.
+				detailLayers: [{ ...mark, detail: detailFor(mark) }],
+			};
+		}
 		// Agreeing variant/custom layers keep the merged detail but add
 		// no tag of their own — only the shared schemes/contexts show.
 		const nonVariant = group.filter((mark) => mark.category !== "variant");
@@ -68,12 +79,22 @@ function mergeBoundaryMarkers(
 			role: group[0].role,
 			tag: [...tags].join("+"),
 			category,
-			detail: group
-				.map(
-					(mark) =>
-						mark.detail ?? [mark.tag, mark.label].filter(Boolean).join(" "),
-				)
-				.join("\n"),
+			includesBaseLayer: group.some((mark) => mark.includesBaseLayer),
+			variantIds: [
+				...new Set(group.flatMap((mark) => mark.variantIds ?? [])),
+			],
+			fallbackCustomIds: [
+				...new Set(group.flatMap((mark) => mark.fallbackCustomIds ?? [])),
+			],
+			detail: group.map(detailFor).join("\n"),
+			// The display string flattens coincident layers, but visibility is
+			// per layer under a saved minhag. Keep the structured constituents
+			// so the client marker can drop hidden divisions from both tooltip
+			// and accessible name without splitting the shared pill (#3883).
+			detailLayers: group.map((mark) => ({
+				...mark,
+				detail: detailFor(mark),
+			})),
 		};
 	});
 }
@@ -102,6 +123,20 @@ export interface UnitBoundaryMarker {
 	category?: string;
 	/** Richer hover/focus/touch detail; also the accessible name. */
 	detail?: string;
+	/** True when one of the merged layers is the catalogue's common
+	 * division rather than a named alternative. */
+	includesBaseLayer?: boolean;
+	/** Published custom ids whose alternative layers this (possibly
+	 * merged) marker represents. Empty/absent for the common division. */
+	variantIds?: readonly string[];
+	/** Customs without a named alternative for which the common division is
+	 * the documented fallback. An explicitly empty array means every custom
+	 * publishes a substitute for this layer. */
+	fallbackCustomIds?: readonly string[];
+	/** Constituent unmerged layers behind a coincident marker, each with
+	 * its own detail and visibility metadata. Derived at render time; the
+	 * serialized boundary catalogue stays unmerged. */
+	detailLayers?: readonly UnitBoundaryMarker[];
 }
 
 /**
@@ -322,9 +357,13 @@ function UnitPerekSlice({
 											role={mark.role}
 											tag={mark.tag}
 											category={mark.category}
+											includesBaseLayer={mark.includesBaseLayer}
+											variantIds={mark.variantIds}
+											fallbackCustomIds={mark.fallbackCustomIds}
+											detailLayers={mark.detailLayers}
 											selected={
 												emphasisMarkerKey != null &&
-												mark.key.split(" ").includes(emphasisMarkerKey)
+												` ${mark.key} `.includes(` ${emphasisMarkerKey} `)
 											}
 											detail={mark.detail}
 										/>

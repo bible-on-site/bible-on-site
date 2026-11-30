@@ -32,6 +32,7 @@ import {
 	resolveParashaSegment,
 } from "@/data/parasha/parasha-slugs";
 import type { ArticleSummary } from "@/lib/articles";
+import { haftaraVariantVisibility } from "@/lib/minhag-preferences";
 import type { RangePerushSummary } from "@/lib/perushim";
 import { rangesPerekIds } from "@/lib/reading/ranges";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
@@ -239,6 +240,7 @@ const ParashaSefer = (props: {
 				};
 				const torahKey = unitBookKey(unit.unitId, "torah");
 				const haftaraKey = unitBookKey(unit.unitId, "haftara");
+				const haftaraVisibility = haftaraVariantVisibility(unit.haftarot);
 				// Every perek a reading's ranges touch — range playback loads
 				// and validates each one's manifest (issue #3259).
 				const recitationPerakim = (
@@ -356,6 +358,22 @@ const ParashaSefer = (props: {
 									<div
 										key={haftaraReading.id}
 										className={unitPageStyles.haftaraVariant}
+										data-haftara-variant=""
+										data-haftara-show-sefaradi={
+											haftaraVisibility.sefaradi.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
+										data-haftara-show-ashkenazi={
+											haftaraVisibility.ashkenazi.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
+										data-haftara-show-temani={
+											haftaraVisibility.temani.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
 									>
 										<RangeRecitationPlayer
 											ranges={haftaraReading.ranges}

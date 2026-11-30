@@ -109,6 +109,7 @@ const unitWithHaftara: ParashaBookUnit = {
 	haftarot: [
 		{
 			id: "haftara-ashkenazi",
+				customs: ["ashkenazi"],
 			label: "אשכנזים",
 			refSpan: "ישעיהו מב ה - מג א",
 			ranges: [range(335, 5, 336, 1)],
@@ -223,6 +224,7 @@ describe("ParashaLoadedSefer", () => {
 			haftarot: [
 				{
 					id: "haftara-ashkenazi",
+				customs: ["ashkenazi"],
 					label: "אשכנזים",
 					refSpan: "ירמיהו א א-י",
 					ranges: [range(401, 1, 401, 10)],
