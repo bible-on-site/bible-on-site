@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
 	useCallback,
 	useEffect,
@@ -192,7 +193,11 @@ export function TanahpediaEntryPreview() {
 			if (e.key === "Escape" && activeAnchor.current) close();
 		};
 		const onClick = (e: MouseEvent) => {
-			if (entityPreviewLink(e.target)) close();
+			const popoverNavigation =
+				e.target instanceof Element &&
+				insidePopover(e.target) &&
+				e.target.closest("a") != null;
+			if (entityPreviewLink(e.target) || popoverNavigation) close();
 		};
 		const onScrollOrResize = () => {
 			const anchor = activeAnchor.current;
@@ -317,7 +322,17 @@ export function TanahpediaEntryPreview() {
 							className={styles.previewFact}
 						>
 							<dt>{fact.label}</dt>
-							<dd dir="auto">{fact.value}</dd>
+							<dd dir="auto">
+								{fact.entryUniqueName ? (
+									<Link
+										href={`/pedia/${encodeURIComponent(fact.entryUniqueName)}`}
+									>
+										{fact.value}
+									</Link>
+								) : (
+									fact.value
+								)}
+							</dd>
 						</div>
 					))}
 				</dl>

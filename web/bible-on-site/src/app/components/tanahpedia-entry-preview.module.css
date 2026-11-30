@@ -110,6 +110,13 @@
 	color: #4b5563;
 }
 
+.previewFact a {
+	color: var(--link-accent, #1552ac);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+}
+
 .previewMap {
 	margin-top: 8px;
 	padding: 0;

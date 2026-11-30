@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 jest.mock("../../../src/app/components/TanahpediaPreviewMiniMap", () => ({
 	TanahpediaPreviewMiniMap: ({ markers }: { markers: unknown[] }) => (
@@ -464,6 +464,16 @@ describe("TanahpediaEntryPreview", () => {
 			"/api/tanahpedia/model-thumbnail/model-1",
 		);
 		expect(screen.getByTestId("preview-mini-map")).toHaveTextContent("1");
+		const factLink = within(tip).getByRole("link", { name: "צרעה" });
+		expect(factLink).toHaveAttribute(
+			"href",
+			`/pedia/${encodeURIComponent("צרעה")}`,
+		);
+		factLink.addEventListener("click", (event) => event.preventDefault(), {
+			once: true,
+		});
+		fireEvent.click(factLink);
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 	});
 
 	it("previews a pipeline-injected mention anchor from its href", async () => {
@@ -649,14 +659,12 @@ describe("TanahpediaEntryPreview", () => {
 		// A later manual scroll re-anchors the still-focused preview: the
 		// popover follows the link's new rect rather than keeping stale
 		// coordinates.
-		const rect = jest
-			.spyOn(link, "getBoundingClientRect")
-			.mockReturnValue({
-				top: 200,
-				bottom: 210,
-				left: 50,
-				width: 20,
-			} as DOMRect);
+		const rect = jest.spyOn(link, "getBoundingClientRect").mockReturnValue({
+			top: 200,
+			bottom: 210,
+			left: 50,
+			width: 20,
+		} as DOMRect);
 		fireEvent.scroll(document);
 		const tip = screen.getByRole("tooltip");
 		expect(tip).toHaveStyle({ top: "220px" });
