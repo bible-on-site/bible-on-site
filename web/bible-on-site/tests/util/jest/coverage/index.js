@@ -14,18 +14,15 @@ const LEGACY_COVERAGE_FILE = "istanbul-coverage.json";
 const COVERAGE_SHARD_PATTERN = /^istanbul-coverage-.+\.json$/;
 
 function coverageFileExists(file) {
-	// nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
-	return fs.existsSync(file);
+	return fs.existsSync(file); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
 }
 
 function readCoverageFile(file) {
-	// nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
-	return fs.readFileSync(file, "utf8");
+	return fs.readFileSync(file, "utf8"); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
 }
 
 function removeCoverageFile(file) {
-	// nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
-	fs.unlinkSync(file);
+	fs.unlinkSync(file); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
 }
 
 function listCoverageFiles() {
@@ -33,7 +30,7 @@ function listCoverageFiles() {
 		return [];
 	}
 	// Fixed package-owned coverage directory.
-	const entries = fs.readdirSync(COVERAGE_DIR); // nosemgrep: gitlab.eslint.detect-non-literal-fs-filename
+	const entries = fs.readdirSync(COVERAGE_DIR); // nosemgrep -- fixed package-owned .coverage/unit directory
 	return entries
 		.filter(
 			(file) =>
