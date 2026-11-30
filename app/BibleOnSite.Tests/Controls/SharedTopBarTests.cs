@@ -39,8 +39,8 @@ public class SharedTopBarTests : IDisposable
         var band = container.Children.OfType<Grid>().Single();
         band.HeightRequest.Should().Be(56);
         band.ColumnDefinitions.Select(column => column.Width.Value)
-            .Should().Equal(new[] { GridLength.Auto.Value, GridLength.Star.Value, 48.0 },
-                "the capsule sizes to its content so the group width stays stable");
+            .Should().Equal(new[] { GridLength.Auto.Value, GridLength.Star.Value, GridLength.Auto.Value },
+                "both edge groups size to their content; the trailing host reserves 48px when empty");
 
         var separator = container.Children.OfType<BoxView>().Single();
         separator.HeightRequest.Should().Be(1);

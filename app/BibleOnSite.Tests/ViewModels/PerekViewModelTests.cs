@@ -52,10 +52,39 @@ public class PerekViewModelTests
         viewModel.LoadByPerekId(10);
 
         viewModel.IsBookmarked.Should().BeFalse();
+        viewModel.IsBookmarkOutlineVisible.Should().BeTrue();
+        viewModel.IsBookmarkFilledVisible.Should().BeFalse();
+        viewModel.BookmarkActionDescription.Should().Be("שמירת סימנייה: ויקרא א");
+
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeTrue();
+        viewModel.IsBookmarkOutlineVisible.Should().BeFalse();
+        viewModel.IsBookmarkFilledVisible.Should().BeTrue();
+        viewModel.BookmarkActionDescription.Should().Be("הסרת סימנייה: ויקרא א");
+
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void BookmarkStateChanged_Remotely_NotifiesReaderIconAndAccessibilityProperties()
+    {
+        var storage = new InMemoryPreferencesStorage();
+        var preferences = PreferencesService.CreateForTesting(storage);
+        var perek = CreatePerek(10, 1, null, "ויקרא", "Leviticus", "טבת");
+        var viewModel = new PerekViewModel(preferences, _ => perek);
+        viewModel.LoadByPerekId(10);
+        var notified = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => notified.Add(args.PropertyName);
+
+        preferences.AddBookmark(10);
+
+        notified.Should().Contain([
+            nameof(PerekViewModel.IsBookmarked),
+            nameof(PerekViewModel.IsBookmarkOutlineVisible),
+            nameof(PerekViewModel.IsBookmarkFilledVisible),
+            nameof(PerekViewModel.BookmarkActionDescription)]);
+        viewModel.IsBookmarkFilledVisible.Should().BeTrue();
     }
 
     [Fact]

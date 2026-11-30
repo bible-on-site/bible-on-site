@@ -56,7 +56,9 @@ public class SharedTopBar : ContentView
     private readonly Border _capsuleBorder;
     private readonly HorizontalStackLayout _capsule;
     private readonly ContentView _centerHost = new();
-    private readonly ContentView _trailingHost = new();
+    // Reserve the longstanding one-action width even when empty, but let the
+    // Auto column grow when a reader hosts several trailing actions (#3884).
+    private readonly ContentView _trailingHost = new() { MinimumWidthRequest = EdgeWidth };
 
     /// <summary>The hamburger inside the capsule; always opens the Shell flyout.</summary>
     public Button NavigationButton { get; }
@@ -231,7 +233,7 @@ public class SharedTopBar : ContentView
             [
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(EdgeWidth),
+                new ColumnDefinition(GridLength.Auto),
             ],
             HeightRequest = BarHeight,
         };
