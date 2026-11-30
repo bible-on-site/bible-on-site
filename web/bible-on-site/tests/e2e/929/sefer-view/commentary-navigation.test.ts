@@ -549,6 +549,17 @@ test.describe("Sefer commentary navigation", () => {
 				"commentary",
 				firstCoveredPasuk,
 			);
+			const reopenedInitialPosition = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => el.scrollTop);
+			expect(
+				Math.abs(reopenedInitialPosition - hiddenCommentaryPosition),
+			).toBeLessThan(1);
+			expect(
+				Math.abs(
+					reopenedFirstGeometry.targetScrollTop - reopenedInitialPosition,
+				),
+			).toBeGreaterThan(1);
 			await perekPage
 				.locator("[data-sefer-scripture-scroll]")
 				.evaluate((el) => {
