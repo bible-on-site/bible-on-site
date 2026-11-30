@@ -39,11 +39,21 @@ export function normalizeTanahpediaEntryKey(segment: string): string {
 	return decoded.normalize("NFC");
 }
 
+function entryKeyFromSlug(slug: string): string | null {
+	const key = normalizeTanahpediaEntryKey(slug);
+	// `/pedia/{slug}` is overloaded: category slugs render listings there,
+	// so only non-category segments denote entries.
+	if (categoryKeyFromSlug(key) != null) return null;
+	// The proxy canonicalizes the legacy English Jerusalem entry alias.
+	return key === "jerusalem" ? "ירושלים" : key;
+}
+
 /**
  * Normalize an on-site `/pedia/{entry}` href for first-occurrence matching.
- * The legacy `/tanahpedia/jerusalem` alias is the only legacy entry URL the
- * proxy still resolves; other legacy non-category slugs land on the index.
- * Query strings, trailing slashes, percent-encoding and Unicode composition
+ * The legacy `/tanahpedia/jerusalem` alias is the only bare legacy entry URL
+ * the proxy still resolves; `/tanahpedia/entry/{slug}` is a configured entry
+ * redirect, while other legacy non-category slugs land on the index. Query
+ * strings, trailing slashes, percent-encoding and Unicode composition
  * differences all identify the same entry; category aliases, off-site or
  * deeper paths are not Tanahpedia entry links.
  */
@@ -70,16 +80,19 @@ export function tanahpediaEntryKeyFromHref(
 	if (segments.length === 2) {
 		const key = normalizeTanahpediaEntryKey(segments[1]);
 		if (segments[0] === "tanahpedia") {
-			// The proxy preserves only the legacy English Jerusalem alias as an
-			// entry; other legacy non-category slugs land on the Tanahpedia index.
+			// The proxy preserves only the legacy English Jerusalem alias as a
+			// bare legacy entry; other legacy non-category slugs land on the index.
 			return key === "jerusalem" ? "ירושלים" : null;
 		}
 		if (segments[0] !== "pedia") return null;
-		// `/pedia/{slug}` is overloaded: category slugs render listings there,
-		// so only non-category segments denote entries.
-		if (categoryKeyFromSlug(key) != null) return null;
-		return key;
+		return entryKeyFromSlug(segments[1]);
 	}
+	if (
+		segments.length === 3 &&
+		segments[0] === "tanahpedia" &&
+		segments[1] === "entry"
+	)
+		return entryKeyFromSlug(segments[2]);
 	return null;
 }
 
@@ -127,10 +140,15 @@ export function setTanahpediaLinkEnabled(
 				? tanahpediaEntryKeyFromHref(storedHref, baseUrl)
 				: null;
 		// Rebuild a fixed-shape canonical URL rather than reinterpreting the
-		// stored attribute as HTML navigation input.
+		// stored attribute as HTML navigation input. The fragment is author-chosen
+		// article navigation, not a navigability input, so it survives the rebuild.
+		const storedHash =
+			storedEntryKey != null && storedHref != null
+				? new URL(storedHref, baseUrl).hash
+				: "";
 		const safeStoredHref =
 			storedEntryKey != null
-				? `/pedia/${encodeURIComponent(storedEntryKey)}`
+				? `/pedia/${encodeURIComponent(storedEntryKey)}${storedHash}`
 				: null;
 		if (safeStoredHref != null && anchor.getAttribute("href") !== safeStoredHref)
 			anchor.setAttribute("href", safeStoredHref);

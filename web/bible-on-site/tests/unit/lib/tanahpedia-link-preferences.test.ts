@@ -30,6 +30,15 @@ describe("tanahpediaEntryKeyFromHref", () => {
 				"http://localhost/",
 			),
 		).toBe("ירושלים");
+		expect(
+			tanahpediaEntryKeyFromHref("/pedia/jerusalem", "http://localhost/"),
+		).toBe("ירושלים");
+		expect(
+			tanahpediaEntryKeyFromHref(
+				`/tanahpedia/entry/${encoded}#entry-occurrences-heading`,
+				"http://localhost/",
+			),
+		).toBe("ישראל");
 		expect(normalizeTanahpediaEntryKey(encoded)).toBe("ישראל");
 		expect(
 			tanahpediaEntryKeyFromHref(
@@ -57,7 +66,7 @@ describe("tanahpediaEntryKeyFromHref", () => {
 		).toBeNull();
 		expect(
 			tanahpediaEntryKeyFromHref(
-				`/tanahpedia/entry/${encodeURIComponent("ישראל")}`,
+				`/tanahpedia/entry/${encodeURIComponent("מקומות")}`,
 				"http://localhost/",
 			),
 		).toBeNull();
@@ -178,6 +187,17 @@ describe("setTanahpediaLinkEnabled", () => {
 		const anchor = document.querySelector("a") as HTMLAnchorElement;
 		setTanahpediaLinkEnabled(anchor, true);
 		expect(anchor.getAttribute("href")).toBeNull();
+	});
+
+	it("restores an author-targeted entry fragment", () => {
+		document.body.innerHTML = `<a href="/pedia/אברהם#entry-occurrences-heading">entry</a>`;
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, false);
+		expect(anchor.getAttribute("href")).toBeNull();
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBe(
+			`/pedia/${encodeURIComponent("אברהם")}#entry-occurrences-heading`,
+		);
 	});
 
 	it("is idempotent and does not invent a tabindex when none existed", () => {
