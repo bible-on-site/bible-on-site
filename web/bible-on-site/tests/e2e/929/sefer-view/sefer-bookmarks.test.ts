@@ -305,6 +305,13 @@ test.describe("Sefer chapter tabs", () => {
 		// Preference -> toolbar: re-enabling in the dialog restores the tabs
 		// and flips the toolbar control back to the hide action.
 		await bookmarkToggle.check();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					JSON.parse(localStorage.getItem("seferBookmarks") ?? "null"),
+				),
+			)
+			.toEqual({ enabled: true, attachment: "leaf" });
 		await page.getByRole("button", { name: "סגירת הגדרות" }).click();
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
 		const hideToggle = page.getByRole("button", { name: "הסתרת סימניות" });
