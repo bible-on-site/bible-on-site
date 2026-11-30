@@ -1537,48 +1537,41 @@ async function revokeOwnedLeases(
 	const removed = [];
 	for (const lease of leases) {
 		const probe = await describeRuleById(aws, lease.group, lease.ruleId);
-		let revoked = false;
 		if (probe && !lease.registry && !isSharedRule(probe)) {
 			// Exclusive rules are never adopted by the shared protocol, so their
 			// direct revocation cannot cut off a holder that joined them.
 			validateRule(probe, lease);
 			await revokeRule(aws, lease, probe);
-			revoked = true;
-		} else {
-			let releaseRuleId = lease.ruleId;
-			const release = async (transaction) => {
-				// The merged lease can be minutes old. Probe the holder rule that is
-				// current in this locked registry first, then fall back to the EC2
-				// backup candidate only when that authoritative ID is absent.
-				const registered = findRegistryHolder(
-					transaction.read(),
-					lease.nonce,
-				)?.rule;
-				const currentRuleId = registered?.ruleId ?? lease.ruleId;
-				let rule = currentRuleId
-					? await describeRuleById(aws, lease.group, currentRuleId)
-					: undefined;
-				if (!rule && lease.backupRuleId && lease.backupRuleId !== currentRuleId)
-					rule = await describeRuleById(
-						aws,
-						lease.group,
-						lease.backupRuleId,
-					);
-				releaseRuleId = rule?.SecurityGroupRuleId ?? currentRuleId;
-				return (
-					(await releaseSharedHolder(aws, lease, rule, transaction)) ===
-					"revoked"
-				);
-			};
-			revoked = await withBuildAccessLock(env, lease.nonce, release, {
-				github,
-				now,
-				sleep,
-			});
-			if (revoked) removed.push(releaseRuleId);
+			removed.push(lease.ruleId);
 			continue;
 		}
-		if (revoked) removed.push(lease.ruleId);
+		let releaseRuleId = lease.ruleId;
+		const release = async (transaction) => {
+			// The merged lease can be minutes old. Probe the holder rule that is
+			// current in this locked registry first, then fall back to the EC2
+			// backup candidate only when that authoritative ID is absent.
+			const registered = findRegistryHolder(
+				transaction.read(),
+				lease.nonce,
+			)?.rule;
+			const currentRuleId = registered?.ruleId ?? lease.ruleId;
+			let rule = currentRuleId
+				? await describeRuleById(aws, lease.group, currentRuleId)
+				: undefined;
+			if (!rule && lease.backupRuleId && lease.backupRuleId !== currentRuleId)
+				rule = await describeRuleById(aws, lease.group, lease.backupRuleId);
+			releaseRuleId = rule?.SecurityGroupRuleId ?? currentRuleId;
+			return (
+				(await releaseSharedHolder(aws, lease, rule, transaction)) ===
+				"revoked"
+			);
+		};
+		const revoked = await withBuildAccessLock(env, lease.nonce, release, {
+			github,
+			now,
+			sleep,
+		});
+		if (revoked) removed.push(releaseRuleId);
 	}
 	return removed;
 }
