@@ -220,6 +220,23 @@ public class StarterOfflineTests
     }
 
     [Fact]
+    public async Task UnsubscribedListener_StopsReceivingStarterDataChanged()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+        var raised = 0;
+        void Handler(object? sender, EventArgs args) => raised++;
+        service.StarterDataChanged += Handler;
+
+        await service.LoadAsync();
+        service.StarterDataChanged -= Handler;
+        await service.LoadAsync(forceReload: true);
+
+        raised.Should().Be(1, "a disposed view must not keep receiving snapshot events");
+    }
+
+    [Fact]
     public async Task CacheSnapshot_RaisesStarterDataChangedAfterCacheFlags()
     {
         await using var storage = new TestStorage();
