@@ -175,6 +175,12 @@ describe("UnitPerushFullView", () => {
 				<span id="pasuk-1-2">other pane</span>
 			</div>`,
 		);
+		for (const el of document.querySelectorAll('[id^="pasuk-"]')) {
+			Object.defineProperty(el, "getClientRects", {
+				configurable: true,
+				value: () => [{}] as unknown as DOMRectList,
+			});
+		}
 		try {
 			renderView([note(1, 2)]);
 			fireEvent.click(

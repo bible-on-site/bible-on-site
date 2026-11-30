@@ -44,6 +44,8 @@ describe("TopNavAccessibility", () => {
 		localStorage.clear();
 		document.documentElement.removeAttribute("style");
 		delete document.documentElement.dataset.tanakhFont;
+		delete document.documentElement.dataset.aliyahCustom;
+		delete document.documentElement.dataset.haftaraCustom;
 		delete document.documentElement.dataset.a11yContrast;
 		delete document.documentElement.dataset.a11yLinks;
 	});
@@ -134,6 +136,8 @@ describe("TopNavAccessibility", () => {
 		localStorage.setItem(
 			READER_SETTINGS_STORAGE_KEY,
 			JSON.stringify({
+				aliyahCustom: 'חב"ד',
+				haftaraCustom: "ashkenazi",
 				fontStep: 7,
 				lineStep: 4,
 				wordStep: 4,
@@ -141,6 +145,8 @@ describe("TopNavAccessibility", () => {
 				v: 2,
 			}),
 		);
+		document.documentElement.dataset.aliyahCustom = 'חב"ד';
+		document.documentElement.dataset.haftaraCustom = "ashkenazi";
 		localStorage.setItem(
 			SITE_A11Y_STORAGE_KEY,
 			JSON.stringify({ contrast: true, links: true, v: 1 }),
@@ -158,11 +164,17 @@ describe("TopNavAccessibility", () => {
 		);
 
 		expect(storedSettings()).toMatchObject({
+			aliyahCustom: 'חב"ד',
+			haftaraCustom: "ashkenazi",
 			fontStep: DEFAULT_READER_SETTINGS.fontStep,
 			lineStep: DEFAULT_READER_SETTINGS.lineStep,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: DEFAULT_READER_SETTINGS.fontId,
 		});
+		// Independent minhag choices survive in both storage and the
+		// pre-paint root attributes the visibility rules consume (#3883).
+		expect(document.documentElement.dataset.aliyahCustom).toBe('חב"ד');
+		expect(document.documentElement.dataset.haftaraCustom).toBe("ashkenazi");
 		expect(storedA11y()).toMatchObject({
 			contrast: false,
 			links: false,
