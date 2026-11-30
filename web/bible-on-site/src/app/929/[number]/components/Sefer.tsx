@@ -42,6 +42,7 @@ import { BookshelfModal } from "@/app/components/Bookshelf";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
 import { FlipBook } from "@/app/components/reading/FlipBook";
+import { FullscreenReaderSettingsButton } from "@/app/components/reading/FullscreenReaderSettingsButton";
 import { SeferCoverContent } from "@/app/components/reading/SeferCoverContent";
 import type { Perek, SefarimItem } from "@/data/db/tanah-view-types";
 import { getActiveLearningCycle } from "@/data/learning-calendar-policy";
@@ -900,6 +901,7 @@ const Sefer = (props: {
 						<LastPageButton />
 					</div>
 					<div className="flipbook-toolbar-end">
+						<FullscreenReaderSettingsButton targetRef={bookWrapperRef} />
 						<DownloadDropdown ariaLabel="הורדה">
 							<DownloadMaskingHint />
 						</DownloadDropdown>
