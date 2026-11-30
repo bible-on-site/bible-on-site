@@ -81,10 +81,43 @@
 }
 
 .previewCredit {
+	display: flex;
+	gap: 4px;
+	align-items: flex-start;
 	margin-top: 3px;
 	font-size: 10.5px;
 	line-height: 1.35;
 	color: #6b7280;
+}
+
+.previewImageInfo {
+	flex: none;
+}
+
+.previewImageInfo summary {
+	cursor: pointer;
+}
+
+.previewImageInfo dl {
+	margin: 2px 0 0;
+}
+
+.previewImageInfoRow {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px;
+}
+
+.previewImageInfoRow dt {
+	font-weight: 700;
+}
+
+.previewImageInfoRow dd {
+	margin: 0;
+}
+
+.previewImageInfo a {
+	color: var(--link-accent, #1552ac);
 }
 
 .previewFacts {
@@ -181,6 +214,10 @@
 	.previewCredit,
 	.previewFact dd {
 		color: #9aa0a6;
+	}
+
+	.previewImageInfo a {
+		color: var(--accent-200);
 	}
 
 	.previewFact dt {

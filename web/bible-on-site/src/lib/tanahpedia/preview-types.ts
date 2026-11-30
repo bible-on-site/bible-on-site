@@ -14,6 +14,13 @@ export interface TanahpediaPreviewImage {
 	credit: string | null;
 	width: number | null;
 	height: number | null;
+	creator: string | null;
+	sourceName: string | null;
+	sourceUrl: string | null;
+	licenseName: string | null;
+	licenseUrl: string | null;
+	isPublicDomain: boolean;
+	modifications: string | null;
 }
 
 export interface TanahpediaPreviewModel {

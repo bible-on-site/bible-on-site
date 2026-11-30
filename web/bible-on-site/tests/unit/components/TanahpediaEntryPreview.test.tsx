@@ -518,6 +518,13 @@ describe("TanahpediaEntryPreview", () => {
 				credit: "קרדיט",
 				width: 800,
 				height: 450,
+				creator: "צלם",
+				sourceName: "ויקימדיה",
+				sourceUrl: "https://source.example/item",
+				licenseName: "CC BY-SA 4.0",
+				licenseUrl: "https://license.example/cc",
+				isPublicDomain: false,
+				modifications: "נחתך לתצוגה",
 			},
 			model: {
 				label: "משוכה",
@@ -553,6 +560,21 @@ describe("TanahpediaEntryPreview", () => {
 			"https://images.example/entry.jpg",
 		);
 		expect(tip).toHaveTextContent("כיתוב · קרדיט");
+		const attributionToggle = within(tip).getByLabelText(
+			"פרטי התמונה והקרדיט",
+		);
+		attributionToggle.click();
+		expect(tip).toHaveTextContent("יוצר/צלם");
+		expect(tip).toHaveTextContent("צלם");
+		expect(within(tip).getByRole("link", { name: "ויקימדיה" })).toHaveAttribute(
+			"href",
+			"https://source.example/item",
+		);
+		expect(
+			within(tip).getByRole("link", { name: "CC BY-SA 4.0" }),
+		).toHaveAttribute("href", "https://license.example/cc");
+		expect(tip).toHaveTextContent("שינויים");
+		expect(tip).toHaveTextContent("נחתך לתצוגה");
 		expect(screen.getByAltText("תצוגה מקדימה של משוכה")).toHaveAttribute(
 			"src",
 			"/api/tanahpedia/model-thumbnail/model-1",

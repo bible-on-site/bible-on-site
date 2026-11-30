@@ -58,6 +58,62 @@ const TOOLTIP_ID = "tanahpedia-entry-preview";
 // Grace period long enough for the pointer to cross the anchor-popover gap.
 const HIDE_DELAY_MS = 200;
 
+
+function PreviewImageAttribution({
+	image,
+}: {
+	image: NonNullable<TanahpediaPreviewData["image"]>;
+}) {
+	const source = image.sourceName ? (
+		image.sourceUrl ? (
+			<a href={image.sourceUrl} target="_blank" rel="noopener noreferrer">
+				{image.sourceName}
+			</a>
+		) : (
+			image.sourceName
+		)
+	) : image.sourceUrl ? (
+		<a href={image.sourceUrl} target="_blank" rel="noopener noreferrer">
+			פריט המקור
+		</a>
+	) : null;
+	const license = image.isPublicDomain ? (
+		"נחלת הכלל"
+	) : image.licenseName ? (
+		image.licenseUrl ? (
+			<a href={image.licenseUrl} target="_blank" rel="noopener noreferrer">
+				{image.licenseName}
+			</a>
+		) : (
+			image.licenseName
+		)
+	) : image.licenseUrl ? (
+		<a href={image.licenseUrl} target="_blank" rel="noopener noreferrer">
+			קישור לרישיון
+		</a>
+	) : null;
+	const rows = [
+		image.creator ? { label: "יוצר/צלם", value: image.creator } : null,
+		source ? { label: "מקור", value: source } : null,
+		license ? { label: "רישיון", value: license } : null,
+		image.modifications ? { label: "שינויים", value: image.modifications } : null,
+	].filter((row) => row !== null);
+	if (rows.length === 0) return null;
+	return (
+		<details className={styles.previewImageInfo}>
+			<summary aria-label="פרטי התמונה והקרדיט">ⓘ</summary>
+			<dl>
+				{rows.map((row) => (
+					<div key={row.label} className={styles.previewImageInfoRow}>
+						<dt>{row.label}</dt>
+						<dd>{row.value}</dd>
+					</div>
+				))}
+			</dl>
+		</details>
+	);
+}
+
 /**
  * Wikipedia-style entity preview (#3712): one document-level delegate for
  * every entity link - React-rendered `TanahpediaLink` anchors (marked
@@ -389,10 +445,13 @@ export function TanahpediaEntryPreview() {
 							/>
 							{(open.data.image.caption || open.data.image.credit) && (
 								<figcaption className={styles.previewCredit}>
-									{open.data.image.caption ?? open.data.image.credit}
-									{open.data.image.caption && open.data.image.credit
-										? ` · ${open.data.image.credit}`
-										: ""}
+									<span>
+										{open.data.image.caption ?? open.data.image.credit}
+										{open.data.image.caption && open.data.image.credit
+											? ` · ${open.data.image.credit}`
+											: ""}
+									</span>
+									<PreviewImageAttribution image={open.data.image} />
 								</figcaption>
 							)}
 						</figure>

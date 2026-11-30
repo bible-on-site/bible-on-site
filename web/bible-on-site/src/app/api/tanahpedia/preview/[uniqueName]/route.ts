@@ -68,6 +68,13 @@ function primaryPublishedImage(
 		credit: image.creditLine || image.creator || image.sourceName,
 		width: image.width,
 		height: image.height,
+		creator: image.creator,
+		sourceName: image.sourceName,
+		sourceUrl: image.sourceUrl,
+		licenseName: image.licenseName,
+		licenseUrl: image.licenseUrl,
+		isPublicDomain: image.isPublicDomain,
+		modifications: image.modifications,
 	};
 }
 

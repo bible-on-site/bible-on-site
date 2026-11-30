@@ -202,6 +202,13 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 			credit: "קרדיט",
 			width: 800,
 			height: 450,
+			creator: null,
+			sourceName: null,
+			sourceUrl: null,
+			licenseName: null,
+			licenseUrl: null,
+			isPublicDomain: true,
+			modifications: null,
 		});
 	});
 
