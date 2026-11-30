@@ -103,6 +103,15 @@ test.describe("NavBar hamburger menu", () => {
 			await page.waitForURL(reached);
 			await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
+			if (href === "/donation") {
+				// Donation is a deep section of the homepage layout. Start the click
+				// only after its glide is observably moving; the fixed header must
+				// not let that animation strand the homepage below its hero.
+				await expect
+					.poll(() => page.evaluate(() => window.scrollY))
+					.toBeGreaterThan(50);
+			}
+
 			await page.locator("nav.top-nav a[href='/']").click();
 			await page.waitForURL((url) => url.pathname === "/");
 			const homeHeading = page
@@ -118,6 +127,32 @@ test.describe("NavBar hamburger menu", () => {
 			await expect(homeHeading).toBeVisible();
 		});
 	}
+
+	test("the logo keeps the source scroll position for Back", async ({
+		page,
+	}) => {
+		await page.goto("/pedia");
+		await page.evaluate(() =>
+			window.scrollTo({ top: 700, behavior: "instant" }),
+		);
+		const sourceScrollY = await page.evaluate(() => window.scrollY);
+
+		await page.locator("nav.top-nav a[href='/']").click();
+		await page.waitForURL((url) => url.pathname === "/");
+		await expect(
+			page.getByRole("heading", { name: 'תנ"ך על הפרק' }).first(),
+		).toBeInViewport();
+
+		await page.goBack();
+		await page.waitForURL((url) => url.pathname === "/pedia");
+		await expect
+			.poll(async () =>
+				Math.abs(
+					(await page.evaluate(() => window.scrollY)) - sourceScrollY,
+				),
+			)
+			.toBeLessThan(20);
+	});
 
 	test("after visiting /accessibility from the accessibility menu, Back and the logo return home", async ({
 		page,

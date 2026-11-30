@@ -53,14 +53,46 @@ describe("TopNav", () => {
 		expect(search).not.toHaveTextContent(/\S/);
 	});
 
-	it("cancels in-flight section scrolling before following the logo home", () => {
+	it("resets scrolling immediately when the logo is activated at home", () => {
 		const scrollTo = jest
 			.spyOn(window, "scrollTo")
 			.mockImplementation(() => {});
 		render(<TopNav />);
 		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
-		expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
 		scrollTo.mockRestore();
+	});
+
+	it("freezes source scrolling and resets home only after the route commits", () => {
+		mockPathname = "/donation";
+		Object.defineProperty(window, "scrollY", {
+			value: 400,
+			configurable: true,
+		});
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		const { rerender } = render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenNthCalledWith(1, {
+			top: 400,
+			behavior: "instant",
+		});
+		expect(scrollTo).not.toHaveBeenCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		mockPathname = "/";
+		rerender(<TopNav />);
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		scrollTo.mockRestore();
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});
 
 	it("leaves modified logo clicks to the browser without touching scroll", () => {

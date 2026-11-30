@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { type MouseEvent, useEffect, useRef } from "react";
 import { TopNavAccessibility } from "./TopNavAccessibility";
 import { TopNavSearch } from "./TopNavSearch";
@@ -18,10 +19,13 @@ import { TopNavSearch } from "./TopNavSearch";
  */
 export function TopNav() {
 	const navRef = useRef<HTMLElement>(null);
+	const pathname = usePathname();
+	const resetHomeScroll = useRef(false);
 
 	// A section landing page smooth-scrolls deep into the shared homepage
-	// layout. Cancel that in-flight scroll before the client navigation so the
-	// fixed logo cannot leave the homepage stranded where the animation stopped.
+	// layout. Freeze that glide where the visitor left the source route, but
+	// wait for the homepage navigation to commit before moving home to the top;
+	// jumping first would overwrite the source entry's scroll restoration.
 	const scrollHome = (event: MouseEvent<HTMLAnchorElement>) => {
 		if (
 			event.button !== 0 ||
@@ -31,8 +35,19 @@ export function TopNav() {
 			event.shiftKey
 		)
 			return;
-		window.scrollTo({ top: 0, behavior: "instant" });
+		window.scrollTo({ top: window.scrollY, behavior: "instant" });
+		if (pathname === "/") {
+			window.scrollTo({ top: 0, behavior: "instant" });
+			return;
+		}
+		resetHomeScroll.current = true;
 	};
+
+	useEffect(() => {
+		if (pathname !== "/" || !resetHomeScroll.current) return;
+		resetHomeScroll.current = false;
+		window.scrollTo({ top: 0, behavior: "instant" });
+	}, [pathname]);
 
 	// Overlay routes (the homepage hero) keep the bar transparent only while
 	// their own dark backdrop is behind it. Once scrolling puts ordinary page
