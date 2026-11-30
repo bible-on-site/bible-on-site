@@ -262,6 +262,26 @@ ownership before revoking its exact ID and confirming absence. Active attempts
 and foreign rules are preserved. No new IAM permission, database credential,
 service setting or public URL is needed.
 
+Shared website packaging also uses the dedicated
+`ci-rds-build-access-lock` branch as its strongly serialized holder registry.
+The branch head's commit message records the mutex owner, each shared security
+group rule ID, and the builds holding that rule. Joining and leaving packaging
+jobs update that registry inside the same compare-and-swap lock transaction;
+EC2 holder tags are only backup/recovery metadata, so a stale tag read never
+decides whether the final holder may revoke access. Both
+`shared-dockerize.yml` and `rds-build-access-cleanup.yml` therefore require
+`contents: write` for the GitHub token even though the registry holds no
+source content. If the branch is absent, the first mutually exclusive registry
+operation bootstraps it with an empty tree and root state commit. Do not delete
+or rewrite the branch while any CI run can still package the website: doing so
+discards the authoritative holder set. If the branch becomes corrupted, first
+cancel or drain website packaging, then delete only that branch and dispatch
+the cleanup sweep; the sweep bootstraps an empty registry and uses the EC2
+backup tags conservatively while recovering completed leases. Restoring
+`contents: read` prevents new shared packaging grants before their first AWS
+mutation and must be treated as a CI access outage until the write permission
+is restored.
+
 For an older completed run, manually dispatch **Clean completed CI database
 access** with its exact `run_id` and `run_attempt` — or leave both empty to
 sweep every stale lease. Repeating a completed cleanup is harmless. Incomplete

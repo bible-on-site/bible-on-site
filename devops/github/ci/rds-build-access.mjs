@@ -149,9 +149,8 @@ function validRuleId(value) {
 	);
 }
 
-function validateRuleShape(rule, lease) {
+function validateSecurityGroupRuleShape(rule, lease) {
 	if (
-		ruleTags(rule).get("Source") !== SOURCE ||
 		rule.GroupOwnerId !== lease.account ||
 		rule.GroupId !== lease.group ||
 		rule.IsEgress !== false ||
@@ -166,6 +165,14 @@ function validateRuleShape(rule, lease) {
 			"Refusing to revoke a rule that does not match this build's lease",
 		);
 	}
+}
+
+function validateRuleShape(rule, lease) {
+	if (ruleTags(rule).get("Source") !== SOURCE)
+		throw new Error(
+			"Refusing to revoke a rule that does not match this build's lease",
+		);
+	validateSecurityGroupRuleShape(rule, lease);
 }
 
 function validateRule(rule, lease) {
@@ -257,22 +264,6 @@ function ruleHolders(rule) {
 	return [...new Set(holderIdentities(rule).map((holder) => holder.nonce))];
 }
 
-function holderStatus(rule, nonce) {
-	const tags = ruleTags(rule);
-	if (ruleHolders(rule).includes(nonce)) return "active";
-	if (tags.has(holderKey(nonce))) return "released";
-	if (!isSharedRule(rule) && tags.get("BuildLease") === nonce) return "legacy";
-	return "absent";
-}
-
-function validateHolder(rule, lease) {
-	validateRuleShape(rule, lease);
-	if (!ruleHolders(rule).includes(lease.nonce))
-		throw new Error(
-			"Refusing to release a rule that does not match this build's lease",
-		);
-}
-
 function tagSpecification(lease) {
 	const tags = sharedLease(lease)
 		? [
@@ -305,15 +296,155 @@ function lockOwner(env, nonce) {
 	return owner;
 }
 
+function validGroupId(value) {
+	return (
+		typeof value === "string" &&
+		/^sg-(?:[a-f0-9]{8}|[a-f0-9]{17})$/.test(value)
+	);
+}
+
+function validAccountId(value) {
+	return typeof value === "string" && /^[0-9]{12}$/.test(value);
+}
+
+function validIpv4Cidr32(value) {
+	const [ip, bits, extra] = (value ?? "").split("/");
+	return bits === "32" && extra === undefined && isIP(ip) === 4;
+}
+
+function normalizedLockOwner(owner) {
+	if (owner === null) return null;
+	if (
+		!validNonce(owner?.nonce) ||
+		!positiveId(owner?.run) ||
+		!positiveId(owner?.attempt) ||
+		!/^[\w-]+$/.test(owner?.job ?? "")
+	)
+		throw new Error("Invalid build access lock owner");
+	return {
+		run: owner.run,
+		attempt: owner.attempt,
+		job: owner.job,
+		nonce: owner.nonce,
+	};
+}
+
+function exactFields(value, fields, message) {
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		throw new Error(message);
+	const actual = Object.keys(value);
+	if (
+		actual.length !== fields.length ||
+		!fields.every((field) => actual.includes(field))
+	)
+		throw new Error(message);
+}
+
+function ruleKey(group, cidr) {
+	return `${group}|${cidr}`;
+}
+
+function validateLockState(state) {
+	exactFields(
+		state,
+		["version", "owner", "expiresAt", "rules"].slice(
+			0,
+			state?.version === 1 ? 3 : 4,
+		),
+		"Invalid build access lock state",
+	);
+	if (
+		(state?.version !== 1 && state?.version !== 2) ||
+		!Number.isSafeInteger(state.expiresAt) ||
+		state.expiresAt < 0
+	)
+		throw new Error("Invalid build access lock state");
+	const owner = normalizedLockOwner(state.owner);
+	if (owner === null) {
+		if (state.expiresAt !== 0) throw new Error("Invalid build access lock state");
+	} else if (state.expiresAt === 0) {
+		throw new Error("Invalid build access lock state");
+	}
+	const normalized = {
+		version: 2,
+		owner,
+		expiresAt: state.expiresAt,
+		rules: {},
+	};
+	if (state.version === 1) return normalized;
+	if (
+		!state.rules ||
+		typeof state.rules !== "object" ||
+		Array.isArray(state.rules) ||
+		Object.keys(state.rules).length > 128
+	)
+		throw new Error("Invalid build access holder registry");
+	const holderNonces = new Set();
+	for (const key of Object.keys(state.rules).sort()) {
+		const rule = state.rules[key];
+		exactFields(
+			rule,
+			["account", "group", "cidr", "ruleId", "holders"],
+			"Invalid build access rule registry entry",
+		);
+		if (
+			key !== ruleKey(rule.group, rule.cidr) ||
+			!validAccountId(rule.account) ||
+			!validGroupId(rule.group) ||
+			!validIpv4Cidr32(rule.cidr) ||
+			!validRuleId(rule.ruleId) ||
+			!rule.holders ||
+			typeof rule.holders !== "object" ||
+			Array.isArray(rule.holders) ||
+			Object.keys(rule.holders).length > 128
+		)
+			throw new Error("Invalid build access rule registry entry");
+		const holders = {};
+		for (const nonce of Object.keys(rule.holders).sort()) {
+			if (!validNonce(nonce) || holderNonces.has(nonce))
+				throw new Error("Invalid build access holder registry");
+			const holder = rule.holders[nonce];
+			exactFields(
+				holder,
+				["run", "attempt", "job"],
+				"Invalid build access holder registry entry",
+			);
+			if (
+				!positiveId(holder.run) ||
+				!positiveId(holder.attempt) ||
+				!/^[\w-]+$/.test(holder.job)
+			)
+				throw new Error("Invalid build access holder registry entry");
+			holderNonces.add(nonce);
+			holders[nonce] = {
+				run: holder.run,
+				attempt: holder.attempt,
+				job: holder.job,
+			};
+		}
+		normalized.rules[key] = {
+			account: rule.account,
+			group: rule.group,
+			cidr: rule.cidr,
+			ruleId: rule.ruleId,
+			holders,
+		};
+	}
+	return normalized;
+}
+
+function stableJson(value) {
+	if (value === null || typeof value !== "object") return JSON.stringify(value);
+	if (Array.isArray(value))
+		return `[${value.map((item) => stableJson(item)).join(",")}]`;
+	return `{${Object.keys(value)
+		.sort()
+		.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+		.join(",")}}`;
+}
+
 function encodeLockState(state) {
-	// Serialize the fixed shape explicitly rather than relying on object-key
-	// enumeration order for a deterministic lock history.
-	// Owner fields are already restricted to digits, UUIDs, letters, underscores
-	// and hyphens, so none requires JSON string escaping.
-	const owner = state.owner
-		? `{"run":"${state.owner.run}","attempt":"${state.owner.attempt}","job":"${state.owner.job}","nonce":"${state.owner.nonce}"}`
-		: "null";
-	return `${LOCK_MESSAGE_PREFIX}{"version":${state.version},"owner":${owner},"expiresAt":${state.expiresAt}}`;
+	return LOCK_MESSAGE_PREFIX + stableJson(validateLockState(state));
 }
 
 function decodeLockState(message) {
@@ -322,36 +453,121 @@ function decodeLockState(message) {
 		!message.startsWith(LOCK_MESSAGE_PREFIX)
 	)
 		throw new Error("Invalid build access lock state");
+	const encoded = message.slice(LOCK_MESSAGE_PREFIX.length);
+	if (!encoded || encoded !== encoded.trim() || encoded.includes("\n"))
+		throw new Error("Invalid build access lock state");
 	let state;
 	try {
-		state = JSON.parse(
-			message.slice(LOCK_MESSAGE_PREFIX.length).split("\n")[0],
-		);
+		state = JSON.parse(encoded);
 	} catch {
 		throw new Error("Invalid build access lock state");
 	}
-	if (
-		state?.version !== 1 ||
-		!Number.isSafeInteger(state.expiresAt) ||
-		state.expiresAt < 0
-	)
-		throw new Error("Invalid build access lock state");
-	if (state.owner === null) {
-		if (state.expiresAt !== 0) throw new Error("Invalid build access lock state");
-		return state;
-	}
-	if (
-		!validNonce(state.owner?.nonce) ||
-		!positiveId(state.owner?.run) ||
-		!positiveId(state.owner?.attempt) ||
-		!/^[\w-]+$/.test(state.owner?.job ?? "")
-	)
-		throw new Error("Invalid build access lock owner");
-	return state;
+	return validateLockState(state);
 }
 
 function freeLockState() {
-	return { version: 1, owner: null, expiresAt: 0 };
+	return { version: 2, owner: null, expiresAt: 0, rules: {} };
+}
+
+function registryHolder(lease) {
+	return { run: lease.run, attempt: lease.attempt, job: lease.job };
+}
+
+function sameRegistryHolder(holder, lease) {
+	return (
+		holder?.run === lease.run &&
+		holder?.attempt === lease.attempt &&
+		holder?.job === lease.job
+	);
+}
+
+function validateRegistryRuleUse(rule, lease) {
+	if (
+		rule.account !== lease.account ||
+		rule.group !== lease.group ||
+		rule.cidr !== lease.cidr ||
+		(lease.ruleId && rule.ruleId !== lease.ruleId)
+	)
+		throw new Error("Build access holder registry does not match this lease");
+}
+
+function adoptBackupRule(state, rule, account) {
+	const key = ruleKey(rule.GroupId, rule.CidrIpv4);
+	if (state.rules[key]) return validateLockState(state);
+	const next = structuredClone(state);
+	const holders = {};
+	for (const holder of holderIdentities(rule))
+		holders[holder.nonce] = {
+			run: holder.run,
+			attempt: holder.attempt,
+			job: holder.job,
+		};
+	next.rules[key] = {
+		account,
+		group: rule.GroupId,
+		cidr: rule.CidrIpv4,
+		ruleId: rule.SecurityGroupRuleId,
+		holders,
+	};
+	return validateLockState(next);
+}
+
+function upsertRegistryHolder(state, lease, rule, backupHolders = []) {
+	const next = structuredClone(state);
+	const key = ruleKey(lease.group, lease.cidr);
+	let entry = next.rules[key];
+	if (entry) {
+		validateRegistryRuleUse(entry, lease);
+		if (entry.ruleId !== rule.SecurityGroupRuleId)
+			throw new Error("Build access holder registry rule ID mismatch");
+	} else {
+		entry = {
+			account: lease.account,
+			group: lease.group,
+			cidr: lease.cidr,
+			ruleId: rule.SecurityGroupRuleId,
+			holders: {},
+		};
+		for (const holder of backupHolders) {
+			if (holder.nonce !== lease.nonce)
+				entry.holders[holder.nonce] = {
+					run: holder.run,
+					attempt: holder.attempt,
+					job: holder.job,
+				};
+		}
+		next.rules[key] = entry;
+	}
+	const existing = entry.holders[lease.nonce];
+	if (existing && !sameRegistryHolder(existing, lease))
+		throw new Error("Build access holder registry identity mismatch");
+	entry.holders[lease.nonce] = registryHolder(lease);
+	return validateLockState(next);
+}
+
+function findRegistryHolder(state, nonce) {
+	const matches = [];
+	for (const [key, rule] of Object.entries(state.rules))
+		if (rule.holders[nonce]) matches.push({ key, rule, holder: rule.holders[nonce] });
+	if (matches.length > 1)
+		throw new Error("Ambiguous build access holder registry");
+	return matches[0];
+}
+
+function removeRegistryHolder(state, nonce, { pruneEmpty = false } = {}) {
+	const next = structuredClone(state);
+	const found = findRegistryHolder(next, nonce);
+	if (!found) return { state: validateLockState(next), found: null };
+	delete found.rule.holders[nonce];
+	if (pruneEmpty && Object.keys(found.rule.holders).length === 0)
+		delete next.rules[found.key];
+	return { state: validateLockState(next), found };
+}
+
+function removeRegistryRule(state, key) {
+	const next = structuredClone(state);
+	delete next.rules[key];
+	return validateLockState(next);
 }
 
 function gitEndpoint(repository, suffix) {
@@ -387,29 +603,35 @@ async function initializeBuildLock(github, repository) {
 	}
 }
 
+async function readExistingBuildLock(github, repository) {
+	let reference;
+	try {
+		reference = await github(gitEndpoint(repository, `ref/${LOCK_REF}`));
+	} catch (error) {
+		if (/Not Found|HTTP 404/i.test(error.message)) return null;
+		throw error;
+	}
+	const sha = reference?.object?.sha;
+	if (reference?.object?.type !== "commit" || !validCommitSha(sha))
+		throw new Error("Invalid build access lock reference");
+	const commit = await github(gitEndpoint(repository, `commits/${sha}`));
+	if (!validCommitSha(commit?.tree?.sha))
+		throw new Error("Invalid build access lock commit");
+	return {
+		sha,
+		tree: commit.tree.sha,
+		state: decodeLockState(commit.message),
+	};
+}
+
 async function readBuildLock(github, repository) {
 	for (;;) {
-		let reference;
-		try {
-			reference = await github(gitEndpoint(repository, `ref/${LOCK_REF}`));
-		} catch (error) {
-			if (!/Not Found|HTTP 404/i.test(error.message)) throw error;
-			await initializeBuildLock(github, repository);
-			continue;
-		}
-		const sha = reference?.object?.sha;
-		if (reference?.object?.type !== "commit" || !validCommitSha(sha))
-			throw new Error("Invalid build access lock reference");
-		const commit = await github(gitEndpoint(repository, `commits/${sha}`));
-		if (!validCommitSha(commit?.tree?.sha))
-			throw new Error("Invalid build access lock commit");
-		return {
-			sha,
-			tree: commit.tree.sha,
-			state: decodeLockState(commit.message),
-		};
+		const head = await readExistingBuildLock(github, repository);
+		if (head) return head;
+		await initializeBuildLock(github, repository);
 	}
 }
+
 
 async function appendBuildLockState(github, repository, head, state) {
 	const commit = await github(gitEndpoint(repository, "commits"), {
@@ -450,12 +672,18 @@ async function acquireBuildAccessLock(
 		const head = await readBuildLock(github, repository);
 		const current = now();
 		if (!head.state.owner || head.state.expiresAt <= current) {
-			const acquired = await appendBuildLockState(github, repository, head, {
-				version: 1,
+			const state = validateLockState({
+				...structuredClone(head.state),
 				owner,
 				expiresAt: current + LOCK_TTL_MS,
 			});
-			if (acquired) return { repository, owner };
+			const acquired = await appendBuildLockState(
+				github,
+				repository,
+				head,
+				state,
+			);
+			if (acquired) return { repository, owner, state };
 		}
 		if (current >= deadline)
 			throw new Error("Timed out waiting for the RDS build access lock");
@@ -463,17 +691,57 @@ async function acquireBuildAccessLock(
 	}
 }
 
-async function releaseBuildAccessLock(
+function sameLockOwner(left, right) {
+	return (
+		left?.nonce === right?.nonce &&
+		left?.run === right?.run &&
+		left?.attempt === right?.attempt &&
+		left?.job === right?.job
+	);
+}
+
+async function writeLockedBuildAccessState(
 	env,
 	lock,
+	state,
 	{ github, now, sleep },
 ) {
 	const deadline = now() + LOCK_WAIT_MS;
 	for (;;) {
 		const head = await readBuildLock(github, lock.repository);
-		if (head.state.owner?.nonce !== lock.owner.nonce)
+		if (!sameLockOwner(head.state.owner, lock.owner))
+			throw new Error("RDS build access lock ownership changed before registry write");
+		const current = now();
+		const next = validateLockState({
+			...structuredClone(state),
+			owner: lock.owner,
+			expiresAt: current + LOCK_TTL_MS,
+		});
+		if (await appendBuildLockState(github, lock.repository, head, next))
+			return next;
+		if (current >= deadline)
+			throw new Error("Timed out writing the RDS build access registry");
+		await sleep(LOCK_POLL_MS);
+	}
+}
+
+async function releaseBuildAccessLock(
+	env,
+	lock,
+	state,
+	{ github, now, sleep },
+) {
+	const deadline = now() + LOCK_WAIT_MS;
+	for (;;) {
+		const head = await readBuildLock(github, lock.repository);
+		if (!sameLockOwner(head.state.owner, lock.owner))
 			throw new Error("RDS build access lock ownership changed before release");
-		if (await appendBuildLockState(github, lock.repository, head, freeLockState()))
+		const released = validateLockState({
+			...structuredClone(state),
+			owner: null,
+			expiresAt: 0,
+		});
+		if (await appendBuildLockState(github, lock.repository, head, released))
 			return;
 		if (now() >= deadline)
 			throw new Error("Timed out releasing the RDS build access lock");
@@ -481,19 +749,35 @@ async function releaseBuildAccessLock(
 	}
 }
 
-/** Serialize join/final-release decisions with Git's atomic fast-forward ref update. */
+/**
+ * Serialize registry reads and writes with Git's atomic fast-forward ref update.
+ * The callback receives a transaction whose writes remain owned by this holder;
+ * the final registry state is released in one compare-and-swap transition.
+ */
 async function withBuildAccessLock(env, nonce, operation, dependencies) {
 	const lock = await acquireBuildAccessLock(env, nonce, dependencies);
+	const current = { state: lock.state };
+	const transaction = {
+		read: () => structuredClone(current.state),
+		write: async (state) => {
+			current.state = await writeLockedBuildAccessState(
+				env,
+				lock,
+				state,
+				dependencies,
+			);
+		},
+	};
 	let result;
 	let failure;
 	try {
-		result = await operation();
+		result = await operation(transaction);
 	} catch (error) {
 		failure = error;
 	}
 	let releaseFailure;
 	try {
-		await releaseBuildAccessLock(env, lock, dependencies);
+		await releaseBuildAccessLock(env, lock, current.state, dependencies);
 	} catch (error) {
 		releaseFailure = error;
 	}
@@ -536,40 +820,65 @@ async function revokeRule(aws, lease, rule) {
 		throw new Error("Build access rule still present after removal");
 }
 
-async function releaseSharedHolder(aws, lease, rule) {
-	const shapeLease = { ...lease, ruleId: lease.ruleId ?? rule.SecurityGroupRuleId };
-	validateRuleShape(rule, shapeLease);
-	const status = holderStatus(rule, lease.nonce);
-	if (status === "absent") throw new Error("Missing build access lease tag");
-	if (status === "legacy")
-		throw new Error("Exclusive build access must not use shared release");
-	if (status === "active" && ruleHolders(rule).length === 1) {
-		// The serialized protocol makes this final holder's revoke atomic with
-		// respect to new joins, so no intermediate zero-holder state is needed.
-		await revokeRule(aws, lease, rule);
-		return "revoked";
+/**
+ * Release a holder using the lock-branch registry as the only membership test.
+ * EC2 holder tags are copied into a missing registry entry as backup recovery
+ * data, but once the entry exists their freshness never decides revocation.
+ */
+async function releaseSharedHolder(aws, lease, rule, transaction) {
+	let state = transaction.read();
+	const registered = rule
+		? state.rules[ruleKey(lease.group, lease.cidr)]
+		: findRegistryHolder(state, lease.nonce)?.rule;
+	if (rule) {
+		const shapeLease = {
+			...lease,
+			ruleId: lease.ruleId ?? rule.SecurityGroupRuleId,
+		};
+		validateSecurityGroupRuleShape(rule, shapeLease);
+		if (!registered) {
+			// An unregistered rule is adopted only from a complete backup receipt.
+			// A registry-backed rule needs no fresh scheme/tag read: rule shape is
+			// immutable after creation, and membership comes from the lock state.
+			validateRuleShape(rule, shapeLease);
+			if (!isSharedRule(rule))
+				throw new Error("Exclusive build access must not use shared release");
+		}
 	}
-	let fresh = rule;
-	if (status === "active") {
-		await aws([
-			"ec2",
-			"create-tags",
-			"--resources",
-			rule.SecurityGroupRuleId,
-			"--tags",
-			`Key=${holderKey(lease.nonce)},Value=${RELEASED_HOLDER}`,
-		]);
-		fresh = await describeRuleById(
-			aws,
-			lease.group,
-			rule.SecurityGroupRuleId,
+	if (rule) {
+		state = upsertRegistryHolder(
+			state,
+			lease,
+			rule,
+			holderIdentities(rule),
 		);
-		if (!fresh) return "missing";
-		validateRuleShape(fresh, shapeLease);
+		if (!registered) {
+			// Backup adoption is committed before any membership decision, so the
+			// revoke path below always reads a lock-state holder set.
+			await transaction.write(state);
+		}
+	} else if (!findRegistryHolder(state, lease.nonce)) {
+		return "missing";
 	}
-	if (ruleHolders(fresh).length) return "released";
-	await revokeRule(aws, lease, fresh);
-	return "revoked";
+	const removed = removeRegistryHolder(state, lease.nonce, { pruneEmpty: true });
+	if (!removed.found) throw new Error("Missing build access registry lease");
+	const remaining = Object.keys(removed.found.rule.holders).length;
+	if (remaining) {
+		if (rule)
+			await aws([
+				"ec2",
+				"create-tags",
+				"--resources",
+				rule.SecurityGroupRuleId,
+				"--tags",
+				`Key=${holderKey(lease.nonce)},Value=${RELEASED_HOLDER}`,
+			]);
+		await transaction.write(removed.state);
+		return rule ? "released" : "missing";
+	}
+	if (rule) await revokeRule(aws, lease, rule);
+	await transaction.write(removed.state);
+	return rule ? "revoked" : "missing";
 }
 
 // Journal the random ownership tag before requesting access. Cleanup can recover
@@ -610,36 +919,62 @@ export async function grantAccess(
 		if (matches.length > 1) throw new Error("Ambiguous build access rule");
 		return matches[0];
 	};
-	const joinSharedRule = async (rule) => {
+	const joinSharedRule = async (rule, transaction) => {
 		lease.ruleId = rule.SecurityGroupRuleId;
 		validateRuleShape(rule, lease);
-		if (!ruleHolders(rule).includes(lease.nonce)) {
-			await aws([
-				"ec2",
-				"create-tags",
-				"--resources",
-				lease.ruleId,
-				"--tags",
-				`Key=${holderKey(lease.nonce)},Value=${holderValue(lease)}`,
-				`Key=LeaseScheme,Value=${SHARED_LEASE_SCHEME}`,
-			]);
-			const joined = await findCidrRule();
-			if (!joined) throw new Error("Shared build access rule disappeared");
-			validateHolder(joined, lease);
-		} else {
-			validateHolder(rule, lease);
-		}
+		await aws([
+			"ec2",
+			"create-tags",
+			"--resources",
+			lease.ruleId,
+			"--tags",
+			`Key=${holderKey(lease.nonce)},Value=${holderValue(lease)}`,
+			`Key=LeaseScheme,Value=${SHARED_LEASE_SCHEME}`,
+		]);
+		await transaction.write(
+			upsertRegistryHolder(
+				transaction.read(),
+				lease,
+				rule,
+				holderIdentities(rule),
+			),
+		);
+	};
+	const joinRegisteredRule = async (entry, transaction) => {
+		validateRegistryRuleUse(entry, lease);
+		lease.ruleId = entry.ruleId;
+		await aws([
+			"ec2",
+			"create-tags",
+			"--resources",
+			entry.ruleId,
+			"--tags",
+			`Key=${holderKey(lease.nonce)},Value=${holderValue(lease)}`,
+			`Key=LeaseScheme,Value=${SHARED_LEASE_SCHEME}`,
+		]);
+		await transaction.write(
+			upsertRegistryHolder(transaction.read(), lease, {
+				SecurityGroupRuleId: entry.ruleId,
+			}),
+		);
 	};
 	const usableExistingRule = (rule) => {
 		if (!rule) return false;
 		validateRuleShape(rule, { ...lease, ruleId: rule.SecurityGroupRuleId });
 		return sharedLease(lease) && isSharedRule(rule);
 	};
-	const attemptAccess = async () => {
+	const attemptAccess = async (transaction) => {
+		if (sharedLease(lease)) {
+			const registered = transaction.read().rules[ruleKey(lease.group, lease.cidr)];
+			if (registered) {
+				await joinRegisteredRule(registered, transaction);
+				return true;
+			}
+		}
 		let rule = await findCidrRule();
 		if (rule) {
 			if (!usableExistingRule(rule)) return false;
-			await joinSharedRule(rule);
+			await joinSharedRule(rule, transaction);
 			return true;
 		}
 		let response;
@@ -663,15 +998,23 @@ export async function grantAccess(
 			rule = await findCidrRule();
 			if (!rule) throw error;
 			if (!usableExistingRule(rule)) return false;
-			await joinSharedRule(rule);
+			await joinSharedRule(rule, transaction);
 			return true;
 		}
 		if (response.Return !== true || response.SecurityGroupRules?.length !== 1)
 			throw new Error("Missing successful security group rule receipt");
 		[rule] = response.SecurityGroupRules;
 		lease.ruleId = rule.SecurityGroupRuleId;
-		if (sharedLease(lease)) validateHolder(rule, lease);
-		else validateRule(rule, lease);
+		if (sharedLease(lease)) {
+			validateRuleShape(rule, lease);
+			if (!isSharedRule(rule))
+				throw new Error("Missing shared build access rule receipt");
+			await transaction.write(
+				upsertRegistryHolder(transaction.read(), lease, rule),
+			);
+		} else {
+			validateRule(rule, lease);
+		}
 		return true;
 	};
 	const deadline = now() + RULE_WAIT_MS;
@@ -728,18 +1071,30 @@ export async function cleanupAccess(
 				ruleHolders(rule).includes(lease.nonce) ||
 				(lease.ruleId && rule.SecurityGroupRuleId === lease.ruleId),
 		);
-	const release = async () => {
-		const rules = await findLeaseRules();
-		if (rules.length === 0) return;
-		if (rules.length !== 1) throw new Error("Ambiguous build access ownership");
-		const rule = rules[0];
-		if (!isSharedRule(rule)) {
+	const release = async (transaction) => {
+		const registered = transaction
+			? findRegistryHolder(transaction.read(), lease.nonce)
+			: null;
+		let rule;
+		if (registered) {
+			rule = await describeRuleById(
+				aws,
+				registered.rule.group,
+				registered.rule.ruleId,
+			);
+		} else {
+			const rules = await findLeaseRules();
+			if (rules.length > 1) throw new Error("Ambiguous build access ownership");
+			rule = rules[0];
+		}
+		if (!rule && !registered) return;
+		if (rule && !isSharedRule(rule) && !registered) {
 			validateRule(rule, lease);
 			await revokeRule(aws, lease, rule);
 			console.log(`Removed owned build access rule ${rule.SecurityGroupRuleId}`);
 			return;
 		}
-		const result = await releaseSharedHolder(aws, lease, rule);
+		const result = await releaseSharedHolder(aws, lease, rule, transaction);
 		if (result === "revoked")
 			console.log(`Removed owned build access rule ${rule.SecurityGroupRuleId}`);
 		else if (result === "released")
@@ -751,7 +1106,6 @@ export async function cleanupAccess(
 		await release();
 		return;
 	}
-	if (!(await findLeaseRules()).length) return;
 	await withBuildAccessLock(env, lease.nonce, release, { github, now, sleep });
 }
 
@@ -914,6 +1268,13 @@ function recoveryLease(rule, group, account, build, identity) {
 		cidr: rule.CidrIpv4,
 		ruleId: rule.SecurityGroupRuleId,
 	};
+	if (isSharedRule(rule)) validateRuleShape(rule, lease);
+	else validateRule(rule, lease);
+	validateWebsitePackageLease(lease, expected, build);
+	return lease;
+}
+
+function validateWebsitePackageLease(lease, expected, build) {
 	if (
 		lease.job !== "package" ||
 		!build.jobs.some((job) =>
@@ -922,8 +1283,71 @@ function recoveryLease(rule, group, account, build, identity) {
 	)
 		throw new Error("Rule does not belong to a completed website build");
 	validateLease(lease, expected);
-	validateHolder(rule, lease);
+}
+
+function registryLease(entry, nonce, holder, build) {
+	const expected = {
+		account: entry.account,
+		region: REGION,
+		group: entry.group,
+		run: build.run,
+		attempt: build.attempt,
+	};
+	const lease = {
+		...expected,
+		job: holder.job,
+		nonce,
+		ip: entry.cidr.split("/")[0],
+		cidr: entry.cidr,
+		ruleId: entry.ruleId,
+		registry: true,
+	};
+	validateWebsitePackageLease(lease, expected, build);
 	return lease;
+}
+
+function registryLeasesForBuild(state, groups, build) {
+	const allowed = new Set(groups);
+	const leases = [];
+	for (const rule of Object.values(state.rules)) {
+		if (!allowed.has(rule.group)) continue;
+		for (const [nonce, holder] of Object.entries(rule.holders)) {
+			if (holder.run !== build.run || holder.attempt !== build.attempt) continue;
+			leases.push(registryLease(rule, nonce, holder, build));
+		}
+	}
+	return leases;
+}
+
+function mergeRecoveryLeases(...leaseLists) {
+	const byNonce = new Map();
+	for (const lease of leaseLists.flat()) {
+		const existing = byNonce.get(lease.nonce);
+		if (!existing) {
+			byNonce.set(lease.nonce, lease);
+			continue;
+		}
+		for (const field of [
+			"account",
+			"group",
+			"run",
+			"attempt",
+			"job",
+			"cidr",
+			"ruleId",
+		])
+			if (existing[field] !== lease[field])
+				throw new Error("Ambiguous website build access ownership");
+		existing.registry ||= lease.registry;
+	}
+	return uniqueLeases([...byNonce.values()]);
+}
+
+async function readBuildAccessRegistry(env, github) {
+	return (
+		(await readExistingBuildLock(github, buildRepository(env)))?.state ??
+		freeLockState()
+	);
 }
 
 function recoveryLeasesForBuild(rules, account, build) {
@@ -955,6 +1379,9 @@ async function completedBuildLeases(aws, groups, account, build) {
 				`Name=tag:Source,Values=${SOURCE}`,
 			]),
 		);
+		for (const rule of rules)
+			if (rule.GroupId !== group)
+				throw new Error("Unexpected build access rule inventory");
 		matches.push(
 			...rules.filter((rule) =>
 				holderIdentities(rule).some(
@@ -976,19 +1403,20 @@ async function revokeOwnedLeases(
 	const removed = [];
 	for (const lease of leases) {
 		const probe = await describeRuleById(aws, lease.group, lease.ruleId);
-		if (!probe) continue;
-		let revoked;
-		if (!isSharedRule(probe)) {
+		let revoked = false;
+		if (probe && !lease.registry && !isSharedRule(probe)) {
 			// Exclusive rules are never adopted by the shared protocol, so their
 			// direct revocation cannot cut off a holder that joined them.
 			validateRule(probe, lease);
 			await revokeRule(aws, lease, probe);
 			revoked = true;
 		} else {
-			const release = async () => {
+			const release = async (transaction) => {
 				const rule = await describeRuleById(aws, lease.group, lease.ruleId);
-				if (!rule || !ruleHolders(rule).includes(lease.nonce)) return false;
-				return (await releaseSharedHolder(aws, lease, rule)) === "revoked";
+				return (
+					(await releaseSharedHolder(aws, lease, rule, transaction)) ===
+					"revoked"
+				);
 			};
 			revoked = await withBuildAccessLock(env, lease.nonce, release, {
 				github,
@@ -1016,8 +1444,12 @@ export async function cleanupCompletedBuild(
 	const account = deploymentAccount(env.RDS_BUILD_ACCESS_ROLE);
 	await checkAccount(aws, account);
 	const groups = await databaseGroups(aws, account);
-	// Validate the entire inventory before revoking any rule.
-	const leases = await completedBuildLeases(aws, groups, account, build);
+	// Validate the entire backup and authoritative inventory before revoking any rule.
+	const registry = await readBuildAccessRegistry(env, github);
+	const leases = mergeRecoveryLeases(
+		registryLeasesForBuild(registry, groups, build),
+		await completedBuildLeases(aws, groups, account, build),
+	);
 	const removed = await revokeOwnedLeases(env, aws, leases, {
 		github,
 		now,
@@ -1043,6 +1475,9 @@ async function taggedBuildRules(aws, groups) {
 			const response = await aws(args);
 			if (!Array.isArray(response?.SecurityGroupRules))
 				throw new Error("Missing build access rule inventory");
+			for (const rule of response.SecurityGroupRules)
+				if (rule.GroupId !== group)
+					throw new Error("Unexpected build access rule inventory");
 			rules.push(...response.SecurityGroupRules);
 			token = response.NextToken;
 		} while (token);
@@ -1085,16 +1520,46 @@ async function revokeEmptySharedRules(
 		const revoked = await withBuildAccessLock(
 			env,
 			randomUUID(),
-			async () => {
+			async (transaction) => {
+				const key = ruleKey(candidate.GroupId, candidate.CidrIpv4);
+				const state = transaction.read();
+				const registered = state.rules[key];
+				if (registered) {
+					if (
+						registered.account !== account ||
+						registered.ruleId !== candidate.SecurityGroupRuleId
+					)
+						throw new Error("Build access holder registry rule mismatch");
+					if (Object.keys(registered.holders).length) return false;
+				}
 				const rule = await describeRuleById(
 					aws,
 					candidate.GroupId,
 					candidate.SecurityGroupRuleId,
 				);
-				if (!rule || !isSharedRule(rule) || ruleHolders(rule).length)
+				if (!rule) {
+					if (registered) await transaction.write(removeRegistryRule(state, key));
 					return false;
-				validateEmptySharedRule(rule, account);
+				}
+				if (registered) {
+					validateSecurityGroupRuleShape(rule, {
+						account,
+						group: rule.GroupId,
+						cidr: rule.CidrIpv4,
+						ruleId: rule.SecurityGroupRuleId,
+					});
+				} else {
+					// Positive backup tags can only add holders during recovery of an
+					// untracked rule. Their absence is never the membership test:
+					// an unregistered successful holder cannot exist in the v2 protocol.
+					validateEmptySharedRule(rule, account);
+					if (holderIdentities(rule).length) {
+						await transaction.write(adoptBackupRule(state, rule, account));
+						return false;
+					}
+				}
 				await revokeRule(aws, { group: rule.GroupId }, rule);
+				if (registered) await transaction.write(removeRegistryRule(state, key));
 				return true;
 			},
 			{ github, now, sleep },
@@ -1146,15 +1611,34 @@ export async function cleanupCompletedBuilds(
 				rules.push(rule);
 		}
 	}
+	const registry = await readBuildAccessRegistry(env, github);
+	const registryByBuild = new Map();
+	const databaseGroupSet = new Set(groups);
+	for (const rule of Object.values(registry.rules)) {
+		if (!databaseGroupSet.has(rule.group)) continue;
+		for (const [nonce, holder] of Object.entries(rule.holders)) {
+			const key = `${holder.run}/${holder.attempt}`;
+			if (!registryByBuild.has(key)) registryByBuild.set(key, []);
+			registryByBuild.get(key).push({ rule, nonce, holder });
+		}
+	}
 	const removed = [];
 	const skipped = [];
-	for (const [key, rules] of byBuild) {
+	const buildKeys = new Set([...byBuild.keys(), ...registryByBuild.keys()]);
+	for (const key of buildKeys) {
+		const rules = byBuild.get(key) ?? [];
+		const registryHolders = registryByBuild.get(key) ?? [];
 		const [run, attempt] = key.split("/");
 		try {
 			const build = await completedBuild(repository, run, attempt, {
 				github,
 			});
-			const leases = recoveryLeasesForBuild(rules, account, build);
+			const leases = mergeRecoveryLeases(
+				registryHolders.map(({ rule, nonce, holder }) =>
+					registryLease(rule, nonce, holder, build),
+				),
+				recoveryLeasesForBuild(rules, account, build),
+			);
 			removed.push(
 				...(await revokeOwnedLeases(env, aws, leases, { github, now, sleep })),
 			);
