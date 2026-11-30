@@ -189,9 +189,15 @@ public partial class BookmarksPreferencesViewModel : ObservableObject
         {
             return;
         }
-        foreach (var other in Bookmarks.Where(other => !ReferenceEquals(other, row)))
+        // Keep the filter inline — a capturing LINQ predicate emits an
+        // impossible cached-delegate branch into coverage instrumentation.
+        for (var index = 0; index < Bookmarks.Count; index++)
         {
-            other.CancelRename();
+            var other = Bookmarks[index];
+            if (!ReferenceEquals(other, row))
+            {
+                other.CancelRename();
+            }
         }
         row.BeginRename();
     }
