@@ -723,7 +723,7 @@ describe("article fullscreen", () => {
 				y: top,
 				toJSON: () => ({}),
 			}) as DOMRect;
-		jest.spyOn(embeddedBody, "getBoundingClientRect").mockReturnValue(rect(0, 200));
+		jest.spyOn(embeddedBody, "getBoundingClientRect").mockReturnValue(rect(0, 300));
 		const embeddedToggle = await screen.findByRole("button", { name: "מסך מלא" });
 		fireEvent.click(embeddedToggle);
 		const dialog = await screen.findByRole("dialog");
@@ -732,14 +732,23 @@ describe("article fullscreen", () => {
 		);
 		if (!dialogBody) throw new Error("fullscreen scroll owner missing");
 		dialogBody.scrollTop = 88;
+		// jsdom does not derive layout from scrollTop. These mocks do, so the
+		// assertion fails if exit focus is chosen before the embedded reading
+		// position is restored: at scrollTop 0 the toggle is visible and the
+		// passage is still below the leaf; after restoring 88px their visibility
+		// flips.
 		for (const button of embeddedBody.querySelectorAll("button")) {
-			jest.spyOn(button, "getBoundingClientRect").mockReturnValue(rect(-80, -40));
+			jest.spyOn(button, "getBoundingClientRect").mockImplementation(() =>
+				rect(20 - embeddedBody.scrollTop, 60 - embeddedBody.scrollTop),
+			);
 		}
 		const passage = embeddedBody.querySelector<HTMLElement>(
 			"[data-article-body] p",
 		);
 		if (!passage) throw new Error("article passage missing");
-		jest.spyOn(passage, "getBoundingClientRect").mockReturnValue(rect(70, 110));
+		jest.spyOn(passage, "getBoundingClientRect").mockImplementation(() =>
+			rect(380 - embeddedBody.scrollTop, 420 - embeddedBody.scrollTop),
+		);
 
 		fireEvent.click(
 			within(dialog).getByRole("button", { name: "יציאה ממסך מלא" }),
@@ -751,6 +760,57 @@ describe("article fullscreen", () => {
 		expect(passage).toHaveFocus();
 		expect(passage).toHaveAttribute("tabindex", "-1");
 	});
+
+	it.each([
+		[null, "-1"],
+		[0, "0"],
+	])(
+		"falls back to the leaf scrollport when the article structure is unavailable (tabindex %s)",
+		async (initialTabIndex, expectedTabIndex) => {
+			mockGetArticleForBook.mockResolvedValue({
+				article: mockArticles[0],
+				dedicationLines: [],
+			});
+			const view = await renderPanelInLeafScrollport(
+				<SeferPanel {...PROPS} initialSlug="7" />,
+			);
+			const embeddedBody = view.container.querySelector<HTMLElement>(
+				".flipbook-page-scrollport",
+			);
+			if (!embeddedBody) throw new Error("leaf scrollport missing");
+			if (initialTabIndex != null) embeddedBody.tabIndex = initialTabIndex;
+			const rect = (top: number, bottom: number) =>
+				({
+					top,
+					bottom,
+					left: 0,
+					right: 300,
+					width: 300,
+					height: bottom - top,
+					x: 0,
+					y: top,
+					toJSON: () => ({}),
+				}) as DOMRect;
+			jest
+				.spyOn(embeddedBody, "getBoundingClientRect")
+				.mockReturnValue(rect(0, 300));
+			const embeddedToggle = await screen.findByRole("button", { name: "מסך מלא" });
+			jest
+				.spyOn(embeddedToggle, "getBoundingClientRect")
+				.mockReturnValue(rect(-80, -40));
+			fireEvent.click(embeddedToggle);
+			const dialog = await screen.findByRole("dialog");
+			jest.spyOn(embeddedToggle, "closest").mockReturnValue(null);
+
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "יציאה ממסך מלא" }),
+			);
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+			expect(embeddedBody).toHaveFocus();
+			expect(embeddedBody).toHaveAttribute("tabindex", expectedTabIndex);
+		},
+	);
 
 	it("returns to the articles grid from fullscreen, not just out of it (#2786)", async () => {
 		mockGetArticleForBook.mockResolvedValue({
