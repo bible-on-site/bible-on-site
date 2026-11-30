@@ -33,7 +33,7 @@ function listCoverageFiles() {
 		return [];
 	}
 	return fs
-		.readdirSync(COVERAGE_DIR)
+		.readdirSync(COVERAGE_DIR) // nosemgrep -- fixed package-owned .coverage/unit directory
 		.filter(
 			(file) =>
 				file === LEGACY_COVERAGE_FILE || COVERAGE_SHARD_PATTERN.test(file),

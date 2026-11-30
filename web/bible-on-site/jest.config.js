@@ -33,12 +33,14 @@ function jestMaxWorkers() {
 	if (shouldMeasureCov && isCI) {
 		return 2;
 	}
-	// Local Windows runs otherwise oversubscribe strict timer-sensitive tests.
+	// Local Windows runs otherwise oversubscribe strict timer-sensitive jsdom tests.
 	if (!isCI) {
-		return "50%";
+		return 2;
 	}
 	return undefined;
 }
+
+const maxWorkers = jestMaxWorkers();
 
 // TODO: transform into TS
 /** @type {import('jest').Config} */
@@ -53,7 +55,7 @@ const config = {
 	// worker parallelism without write races. CI overlaps this track with the
 	// browser suite on a 4-vCPU runner; two workers leave scheduling headroom for
 	// the dev-server compile and browser critical path while remaining parallel.
-	maxWorkers: jestMaxWorkers(),
+	...(maxWorkers === undefined ? {} : { maxWorkers }),
 	setupFiles: ["./jest.setup.js"],
 	// Use setupFilesAfterEnv for jest-dom matchers and to collect coverage after tests complete
 	setupFilesAfterEnv: [

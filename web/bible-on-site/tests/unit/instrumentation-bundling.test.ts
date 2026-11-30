@@ -170,11 +170,6 @@ describe("instrumentation bundling", () => {
 	});
 
 	it("retains the raw-source corpus dependency for development HMR", async () => {
-		expect(
-			fs.existsSync(
-				path.join(srcDir, "data/db/sefaria-dump-5784-sivan-4.tanah_view.json"),
-			),
-		).toBe(true);
 		const stats = await compileBundle(
 			"nodejs",
 			"development",

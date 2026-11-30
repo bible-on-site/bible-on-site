@@ -32,7 +32,7 @@ function coverageDirectoryExists() {
 
 // Create the coverage directory if it doesn't exist
 if (!coverageDirectoryExists()) {
-	fs.mkdirSync(COVERAGE_DIR, { recursive: true });
+	fs.mkdirSync(COVERAGE_DIR, { recursive: true }); // nosemgrep -- fixed package-owned .coverage/unit directory
 }
 
 function collectCoverage() {
