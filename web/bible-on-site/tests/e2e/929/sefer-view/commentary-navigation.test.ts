@@ -271,14 +271,23 @@ test.describe("Sefer commentary navigation", () => {
 					JSON.stringify({ enabled: true }),
 				);
 			});
+			// The fixture has notes only on the first two pesukim. A short
+			// viewport plus all three fixture perushim gives the sparse panel
+			// enough scrollable range for the final group to reach the reading
+			// line, so reverse synchronization is exercised with real geometry
+			// instead of an impossible clamped position.
+			await page.setViewportSize({ width: 1280, height: 400 });
 			const seferPage = new SeferPage(page);
 			await seferPage.openSeferViewForPerek(1);
 			const perekPage = page.locator('.he-book .page[data-page-index="3"]');
 			const blank = page.locator('.he-book .page[data-page-index="4"]');
 			await blank.getByRole("button", { name: /בחירת רש"י/ }).click();
+			await blank.getByRole("button", { name: /בחירת אבן עזרא/ }).click();
+			await blank.getByRole("button", { name: /בחירת תרגום אונקלוס/ }).click();
 			await expect(blank.locator("[data-perush-pasuk]").first()).toBeAttached({
 				timeout: 30_000,
 			});
+			await page.evaluate(() => document.fonts.ready);
 			const initialUrl = page.url();
 			const initialPage = await page
 				.locator(".flipbook-toolbar-indicator")
@@ -405,10 +414,13 @@ test.describe("Sefer commentary navigation", () => {
 						),
 				);
 
-			// Scripture → commentary: the final fixture group sits too close to the
-			// bottom to reach the reading line. Correct synchronization still pulls it
-			// to the clamped end position rather than demanding impossible geometry.
+			// Scripture → commentary: correct synchronization writes the clamped
+			// scroll position even when a group cannot physically reach the line.
+			const firstGeometry = await geometry("commentary", firstCoveredPasuk);
 			const lastGeometry = await geometry("commentary", lastCoveredPasuk);
+			expect(lastGeometry.targetScrollTop).toBeGreaterThan(
+				firstGeometry.targetScrollTop,
+			);
 			const scriptureWrite = await scrollPaneToPasuk(
 				"scripture",
 				lastCoveredPasuk,
@@ -430,13 +442,23 @@ test.describe("Sefer commentary navigation", () => {
 				);
 			}
 
-			// Scrolling back to the first covered pasuk is exactly reachable, so the
-			// commentary group returns to the reading line without turning the page
-			// or touching the URL.
+			// Scrolling back to the first covered pasuk pulls commentary back to
+			// its clamped start. That group begins inside the pane's top padding,
+			// so exact line alignment would require an impossible negative scroll.
 			await scrollPaneToPasuk("scripture", firstCoveredPasuk);
 			await expect
-				.poll(() => anchorDistance("commentary", firstCoveredPasuk))
-				.toBeLessThan(4);
+				.poll(async () =>
+					Math.abs(
+						(await geometry("commentary", firstCoveredPasuk)).scrollTop -
+							firstGeometry.targetScrollTop,
+					),
+				)
+				.toBeLessThan(1);
+			if (!firstGeometry.canAlign) {
+				expect((await geometry("commentary", firstCoveredPasuk)).visible).toBe(
+					true,
+				);
+			}
 			expect(page.url()).toBe(initialUrl);
 			await expect(page.locator(".flipbook-toolbar-indicator")).toHaveValue(
 				initialPage,
@@ -456,9 +478,10 @@ test.describe("Sefer commentary navigation", () => {
 				).toBe(beforeMissing);
 			}
 
-			// Commentary → scripture: scrolling the final group pulls the canonical
-			// pasuk on the facing leaf exactly into view; scripture has enough
-			// following content for that alignment even where commentary clamps.
+			// Commentary → scripture: the controlled short viewport leaves enough
+			// commentary after the final group for it to become the active source,
+			// so scrolling it pulls the canonical pasuk exactly into view.
+			expect(lastGeometry.canAlign).toBe(true);
 			await scrollPaneToPasuk("commentary", lastCoveredPasuk);
 			await expect
 				.poll(() => anchorDistance("scripture", lastCoveredPasuk))

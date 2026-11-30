@@ -380,6 +380,26 @@ describe("createSeferScrollSync", () => {
 		expect(frames.requestAnimationFrame).toHaveBeenCalledTimes(1);
 	});
 
+	it("follows the live inert state of the commentary tab", () => {
+		const { host, scripture, commentary } = mountPanes();
+		const panel = host.querySelector('[data-sefer-perush-perek="1"]');
+		panel?.setAttribute("inert", "");
+		const { frames, win } = harness();
+		const stop = createSeferScrollSync({ scripture, commentary }, win);
+
+		scripture.scrollTop = 150;
+		dispatchScroll(scripture);
+		frames.flush();
+		expect(commentary.scrollTop).toBe(0);
+		expect(frames.requestAnimationFrame).not.toHaveBeenCalled();
+
+		panel?.removeAttribute("inert");
+		dispatchScroll(scripture);
+		frames.flush();
+		expect(commentary.scrollTop).toBe(84);
+		stop();
+	});
+
 	it("ignores malformed scroll positions without throwing", () => {
 		const { scripture, commentary } = mountPanes();
 		const first = scripture.querySelector(`[${SEFER_PASUK_ATTR}]`) as Element;
@@ -414,7 +434,7 @@ describe("SeferScrollSync", () => {
 		return frames;
 	}
 
-	it("attaches only when enabled and commentary is open, and applies changes live", () => {
+	it("attaches to a mounted commentary as soon as the preference is on", () => {
 		const fixture = mountPanes();
 		const frames = hookHarness(fixture);
 		fixture.scripture.scrollTop = 150;
@@ -422,16 +442,6 @@ describe("SeferScrollSync", () => {
 		expect(frames.requestAnimationFrame).not.toHaveBeenCalled();
 
 		act(() => saveSeferScrollSyncSettings(true));
-		// Still detached while no commentary is published as open.
-		dispatchScroll(fixture.scripture);
-		expect(frames.requestAnimationFrame).not.toHaveBeenCalled();
-
-		act(() =>
-			setSeferOpenPerush(1, {
-				name: 'רש"י',
-				pesukim: new Set([1, 3]),
-			}),
-		);
 		dispatchScroll(fixture.scripture);
 		expect(frames.requestAnimationFrame).toHaveBeenCalledTimes(1);
 		frames.flush();
@@ -441,6 +451,34 @@ describe("SeferScrollSync", () => {
 		fixture.scripture.scrollTop = 70;
 		dispatchScroll(fixture.scripture);
 		expect(frames.requestAnimationFrame).toHaveBeenCalledTimes(1);
+	});
+
+	it("attaches when the FlipBook mounts the panes after the first commit", async () => {
+		saveSeferScrollSyncSettings(true);
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const frames = animationFrameHarness();
+		jest
+			.spyOn(window, "requestAnimationFrame")
+			.mockImplementation(frames.requestAnimationFrame);
+		jest
+			.spyOn(window, "cancelAnimationFrame")
+			.mockImplementation(frames.cancelAnimationFrame);
+		render(
+			<SeferScrollSync
+				rootRef={{ current: host }}
+				perekId={1}
+				isVisible={true}
+			/>,
+		);
+
+		const fixture = mountPanes(host);
+		await act(async () => {});
+		fixture.scripture.scrollTop = 150;
+		dispatchScroll(fixture.scripture);
+		expect(frames.requestAnimationFrame).toHaveBeenCalledTimes(1);
+		frames.flush();
+		expect(fixture.commentary.scrollTop).toBe(84);
 	});
 
 	it("detaches while Sefer is hidden or its perek leaves the active spread", () => {

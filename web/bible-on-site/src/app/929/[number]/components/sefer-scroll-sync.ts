@@ -9,11 +9,11 @@ import {
 import {
 	consumeExplicitPasukJump,
 	findOpenPerushPanel,
+	OPEN_PERUSH_ATTR,
 	PERUSH_PASUK_ATTR,
 	SEFER_COMMENTARY_SCROLL_ATTR,
 	SEFER_PASUK_ATTR,
 	SEFER_SCRIPTURE_SCROLL_ATTR,
-	useSeferOpenPerush,
 } from "./sefer-pasuk-navigation";
 
 /**
@@ -104,24 +104,41 @@ export function alignElementToScrollAnchor(
 	return next;
 }
 
+function commentaryPaneIsOpen(commentary: HTMLElement): boolean {
+	const panel = commentary.closest(`[${OPEN_PERUSH_ATTR}]`);
+	return panel?.hasAttribute("inert") === false;
+}
+
+/**
+ * The mounted scroll containers of one canonical perek, regardless of the
+ * active side-panel tab. The containers stay mounted while מאמרים is active;
+ * `createSeferScrollSync` checks the live inert state before every alignment
+ * instead of relying on the moment its listeners were attached.
+ */
+function findSeferScrollContainers(
+	perekId: number,
+	root: ParentNode,
+): SeferScrollPanes | null {
+	const scripture = root.querySelector<HTMLElement>(
+		`[data-sefer-perek="${perekId}"] [${SEFER_SCRIPTURE_SCROLL_ATTR}]`,
+	);
+	const commentary = findOpenPerushPanel(perekId, root)?.querySelector<HTMLElement>(
+		`[${SEFER_COMMENTARY_SCROLL_ATTR}]`,
+	);
+	if (!scripture || !commentary) return null;
+	return { scripture, commentary };
+}
+
 /** The two scroll containers of one canonical perek inside `root`. */
 export function findSeferScrollPanes(
 	perekId: number,
 	root: ParentNode = document,
 ): SeferScrollPanes | null {
-	const scripture = root.querySelector<HTMLElement>(
-		`[data-sefer-perek="${perekId}"] [${SEFER_SCRIPTURE_SCROLL_ATTR}]`,
-	);
-	const perushPanel = findOpenPerushPanel(perekId, root);
+	const panes = findSeferScrollContainers(perekId, root);
 	// The perush tabpanel stays mounted while the reader is in מאמרים. An
 	// inert panel is not an open commentary and must not participate.
-	const commentary = perushPanel?.hasAttribute("inert")
-		? null
-		: perushPanel?.querySelector<HTMLElement>(
-				`[${SEFER_COMMENTARY_SCROLL_ATTR}]`,
-			);
-	if (!scripture || !commentary) return null;
-	return { scripture, commentary };
+	if (!panes || !commentaryPaneIsOpen(panes.commentary)) return null;
+	return panes;
 }
 
 function findPasukTarget(
@@ -158,6 +175,7 @@ export function createSeferScrollSync(
 	let destroyed = false;
 
 	const alignFrom = (source: PaneSide) => {
+		if (!commentaryPaneIsOpen(panes.commentary)) return;
 		const pasuk = pasukAtScrollAnchor(panes[source], TARGET_ATTR[source]);
 		if (pasuk == null) return;
 		const targetSide = OTHER_SIDE[source];
@@ -187,6 +205,7 @@ export function createSeferScrollSync(
 
 	const schedule = (source: PaneSide) => {
 		if (destroyed || writingSide === source) return;
+		if (!commentaryPaneIsOpen(panes.commentary)) return;
 		// Explicit pasuk navigation is a deliberate destination, not continuous
 		// reader input. In particular a clamped jump near the end of a perek must
 		// not feed back into the source pane and displace the clicked note.
@@ -226,9 +245,11 @@ export function createSeferScrollSync(
 
 /**
  * Mounted inside the Sefer reader so only this null-rendering child — not the
- * expensive book tree — re-renders when commentary coverage or the preference
- * changes. The effect queries targets lazily, so replacement commentary notes
- * do not require a reattach while the pane remains open.
+ * expensive book tree — re-renders when the preference changes. FlipBook
+ * mounts its pages after the first commit, so the effect observes root until
+ * both containers exist; afterwards the engine queries targets and the live
+ * inert state lazily, so opening commentary needs no publication round-trip
+ * before the very first synchronized scroll.
  */
 export function SeferScrollSync({
 	rootRef,
@@ -244,16 +265,28 @@ export function SeferScrollSync({
 		getSeferScrollSyncSnapshot,
 		getSeferScrollSyncServerSnapshot,
 	);
-	const openPerush = useSeferOpenPerush(perekId ?? 0);
-	const commentaryOpen = openPerush != null;
 	useEffect(() => {
-		if (!settings.enabled || !isVisible || !commentaryOpen || perekId == null)
-			return;
+		if (!settings.enabled || !isVisible || perekId == null) return;
 		const root = rootRef.current;
 		if (!root) return;
-		const panes = findSeferScrollPanes(perekId, root);
-		if (!panes) return;
-		return createSeferScrollSync(panes);
-	}, [settings.enabled, isVisible, commentaryOpen, perekId, rootRef]);
+		let cleanup: (() => void) | undefined;
+		let observer: MutationObserver | undefined;
+		const attach = () => {
+			if (cleanup) return;
+			const panes = findSeferScrollContainers(perekId, root);
+			if (!panes) return;
+			cleanup = createSeferScrollSync(panes);
+			observer?.disconnect();
+		};
+		attach();
+		if (!cleanup) {
+			observer = new MutationObserver(attach);
+			observer.observe(root, { childList: true, subtree: true });
+		}
+		return () => {
+			observer?.disconnect();
+			cleanup?.();
+		};
+	}, [settings.enabled, isVisible, perekId, rootRef]);
 	return null;
 }
