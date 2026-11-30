@@ -184,6 +184,20 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 				const colorSlash = color.match(/\/\s*([\d.]+)\s*\)$/);
 				return colorSlash ? Number(colorSlash[1]) : 1;
 			};
+			const parseRgb = (color: string) => {
+				const scale = color.startsWith("color(") ? 1 : 255;
+				return (color.match(/[\d.]+/g) ?? ["0", "0", "0"])
+					.slice(0, 3)
+					.map((channel) => Number(channel) / scale);
+			};
+			const luminance = (rgb: number[]) => {
+				const linear = rgb.map((channel) =>
+					channel <= 0.04045
+						? channel / 12.92
+						: ((channel + 0.055) / 1.055) ** 2.4,
+				);
+				return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+			};
 			const controls = el.querySelector("[data-article-view] > fieldset");
 			const dialogBackground = getComputedStyle(el).backgroundColor;
 			const controlsBackground = controls
@@ -202,6 +216,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 				coverColor,
 				coverAffectsBackground: dialogBackground !== neutralDialogBackground,
 				dialogBackgroundAlpha: colorAlpha(dialogBackground),
+				dialogBackgroundLuminance: luminance(parseRgb(dialogBackground)),
 				controlsBackgroundAlpha: controlsBackground
 					? colorAlpha(controlsBackground)
 					: 0,
@@ -218,6 +233,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(fs.coverColor.toLowerCase()).toBe("#8b0000");
 		expect(fs.coverAffectsBackground).toBe(true);
 		expect(fs.dialogBackgroundAlpha).toBe(1);
+		expect(fs.dialogBackgroundLuminance).toBeGreaterThan(0.8);
 		expect(fs.controlsBackgroundAlpha).toBe(1);
 
 		// Hovered commands keep normal-text contrast in both color schemes.
@@ -237,6 +253,9 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(darkFs.coverColor.toLowerCase()).toBe("#8b0000");
 		expect(darkFs.coverAffectsBackground).toBe(true);
 		expect(darkFs.dialogBackgroundAlpha).toBe(1);
+		// Opacity and cover influence alone cannot distinguish the dark paper
+		// mixin from the light one: both are opaque cover-tinted surfaces.
+		expect(darkFs.dialogBackgroundLuminance).toBeLessThan(0.1);
 		expect(darkFs.controlsBackgroundAlpha).toBe(1);
 
 		// Scrolling inside the dialog never reaches the outer document.
