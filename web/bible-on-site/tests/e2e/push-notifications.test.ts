@@ -248,6 +248,7 @@ interface BulletinCardGeometry {
 	actionBottom: number;
 	actionInset: number;
 	statusBottom: number | null;
+	statusHeight: number | null;
 	statusText: string;
 }
 
@@ -284,6 +285,7 @@ async function bulletinCardGeometry(page: Page): Promise<BulletinCardGeometry[]>
 					actionBottom: actionRect.bottom,
 					actionInset: cardRect.bottom - actionRect.bottom,
 					statusBottom: status?.getBoundingClientRect().bottom ?? null,
+					statusHeight: status?.getBoundingClientRect().height ?? null,
 					statusText: status?.textContent ?? "",
 				};
 			},
@@ -294,12 +296,19 @@ async function bulletinCardGeometry(page: Page): Promise<BulletinCardGeometry[]>
 /** The grid stretches cards in a row, so every bottom action must share both
  * its vertical position and the card's bottom padding inset. Sub-pixel font
  * layout can differ by a fraction of a pixel between channels. */
+function expectBottomActionInsetsAligned(geometry: BulletinCardGeometry[]) {
+	const reference = geometry[0];
+	for (const card of geometry) {
+		expect(Math.abs(card.actionInset - reference.actionInset)).toBeLessThanOrEqual(1);
+	}
+}
+
 function expectBottomActionsAligned(geometry: BulletinCardGeometry[]) {
 	const reference = geometry[0];
 	for (const card of geometry) {
 		expect(Math.abs(card.actionBottom - reference.actionBottom)).toBeLessThanOrEqual(1);
-		expect(Math.abs(card.actionInset - reference.actionInset)).toBeLessThanOrEqual(1);
 	}
+	expectBottomActionInsetsAligned(geometry);
 }
 
 function expectCardsStacked(geometry: BulletinCardGeometry[], viewportWidth: number) {
@@ -353,9 +362,11 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectBottomActionsAligned(offGeometry);
 		} else {
 			expectCardsStacked(offGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(offGeometry);
 		}
 		const offPush = offGeometry.find((card) => card.id === "bulletin-push");
 		expect(offPush?.statusText).toBe("");
+		expect(offPush?.statusHeight).toBe(0);
 
 		await enable.click();
 		await expect(disable).toBeEnabled();
@@ -365,6 +376,7 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectBottomActionsAligned(onGeometry);
 		} else {
 			expectCardsStacked(onGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(onGeometry);
 		}
 		const onPush = onGeometry.find((card) => card.id === "bulletin-push");
 		expect(onPush?.statusText).toContain("פעילה");
@@ -383,7 +395,11 @@ test.describe("daily perek push notifications (#1096)", () => {
 			expectBottomActionsAligned(restoredGeometry);
 		} else {
 			expectCardsStacked(restoredGeometry, viewportWidth);
+			expectBottomActionInsetsAligned(restoredGeometry);
 		}
+		const restoredPush = restoredGeometry.find((card) => card.id === "bulletin-push");
+		expect(restoredPush?.statusText).toBe("");
+		expect(restoredPush?.statusHeight).toBe(0);
 	});
 
 	test("opt-in registers the worker, stores the subscription, renders pushes and routes clicks to the daily perek", async ({
