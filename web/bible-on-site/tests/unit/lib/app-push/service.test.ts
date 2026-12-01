@@ -911,4 +911,88 @@ describe("app-push service", () => {
 			expect(mockFetch).not.toHaveBeenCalled();
 		});
 	});
+
+	describe("system alerts", () => {
+		const alert = {
+			title: "עדכון מערכת",
+			body: "נוספה התראה חדשה",
+			url: "/929/1",
+		};
+		const sendCalls = () =>
+			mockFetch.mock.calls.filter(([url]) => url === SEND_URL);
+		const sendBody = () =>
+			JSON.parse(sendCalls()[0][1].body as string) as {
+				message: Record<string, unknown>;
+			};
+
+		it("validates the operator payload and rejects malformed input", () => {
+			expect(service.parseSystemAlertMessage(alert)).toEqual(alert);
+			expect(
+				service.parseSystemAlertMessage({
+					...alert,
+					url: "https://xn--febl3a.co.il/929/2",
+				}),
+			).toMatchObject({ url: "https://xn--febl3a.co.il/929/2" });
+			expect(
+				service.parseSystemAlertMessage({ title: "כותרת", body: "גוף" }),
+			).toEqual({
+				title: "כותרת",
+				body: "גוף",
+			});
+			for (const body of [
+				null,
+				{},
+				{ ...alert, title: "" },
+				{ ...alert, title: "x".repeat(101) },
+				{ ...alert, body: "x".repeat(301) },
+				{ ...alert, url: "javascript:alert(1)" },
+				{ ...alert, url: "//example.com" },
+			]) {
+				expect(service.parseSystemAlertMessage(body)).toBeNull();
+			}
+		});
+
+		it("broadcasts the alert to system_alerts rather than the legacy daily topic", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
+
+			const result = await service.sendSystemAlertToDevices(alert);
+
+			expect(result).toEqual({ sent: 1, removed: 0, failed: 0 });
+			const { message } = sendBody();
+			expect(message.topic).toBe("system_alerts");
+			expect(message.notification).toEqual({
+				title: alert.title,
+				body: alert.body,
+			});
+			expect(message.data).toEqual({
+				type: "system_alert",
+				tag: "system_alert",
+				url: alert.url,
+			});
+			expect(message.android).toEqual({
+				ttl: `${7 * 24 * 60 * 60}s`,
+				notification: { channel_id: "system_alerts" },
+			});
+			expect(message.apns).toMatchObject({
+				payload: { aps: { sound: "default", "thread-id": "system_alert" } },
+			});
+		});
+
+		it("targets one token and prunes it when FCM reports it unregistered", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ error: {} }, 404));
+
+			const result = await service.sendSystemAlertToDevices(alert, TOKEN);
+
+			expect(result).toEqual({ sent: 0, removed: 1, failed: 0 });
+			expect(sendBody().message).toMatchObject({ token: TOKEN });
+			expect(mockQuery).toHaveBeenCalledWith(
+				expect.stringContaining("DELETE FROM tanah_push_device WHERE token"),
+				[TOKEN],
+			);
+		});
+	});
 });

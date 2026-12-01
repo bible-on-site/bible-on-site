@@ -19,7 +19,8 @@ import { dailyPerekPayload } from "@/lib/web-push/payload";
  * send target (see docs/app/push-notifications.md). The sender needs a
  * Google service account JSON in `FCM_SERVICE_ACCOUNT_JSON` plus the shared
  * `PUSH_SEND_SECRET`; the feature reports itself unconfigured when either
- * is missing or malformed.
+ * is missing or malformed. Since #3937 `daily_perek` is retained only for
+ * pre-split app versions; new central announcements use `system_alerts`.
  */
 
 export interface PushDevice {
@@ -64,6 +65,11 @@ const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 const DAILY_PEREK_TOPIC = "daily_perek";
+const SYSTEM_ALERTS_TOPIC = "system_alerts";
+const SYSTEM_ALERT_TTL_SECONDS = 7 * 24 * 60 * 60;
+const MAX_SYSTEM_ALERT_TITLE_CHARS = 100;
+const MAX_SYSTEM_ALERT_BODY_CHARS = 300;
+const MAX_SYSTEM_ALERT_URL_CHARS = 512;
 // Refresh a minute early: the OAuth token nominally lives an hour.
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 // Match the web push ceiling and expire earlier when the study day ends.
@@ -669,5 +675,116 @@ export async function sendDailyPerekToDevices(
 		return { sent: 0, removed: 1, failed: 0 };
 	}
 	console.warn("App push delivery failed", { statusCode: response.status });
+	return { sent: 0, removed: 0, failed: 1 };
+}
+
+/** A validated central system alert payload. */
+export interface SystemAlertMessage {
+	title: string;
+	body: string;
+	url?: string;
+}
+
+function isSystemAlertUrl(value: string): boolean {
+	if (value.startsWith("/") && !value.startsWith("//")) return true;
+	try {
+		return new URL(value).protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Validates an operator-supplied central system alert. URLs are either
+ * site-relative paths or HTTPS links; malformed input fails closed because
+ * this route can reach every `system_alerts` subscriber.
+ */
+export function parseSystemAlertMessage(
+	body: unknown,
+): SystemAlertMessage | null {
+	if (typeof body !== "object" || body === null || Array.isArray(body)) {
+		return null;
+	}
+	const { title, body: messageBody, url } = body as Record<string, unknown>;
+	if (
+		typeof title !== "string" ||
+		title.trim().length === 0 ||
+		title.length > MAX_SYSTEM_ALERT_TITLE_CHARS ||
+		typeof messageBody !== "string" ||
+		messageBody.trim().length === 0 ||
+		messageBody.length > MAX_SYSTEM_ALERT_BODY_CHARS
+	) {
+		return null;
+	}
+	if (
+		url !== undefined &&
+		(typeof url !== "string" ||
+			url.length > MAX_SYSTEM_ALERT_URL_CHARS ||
+			!isSystemAlertUrl(url))
+	) {
+		return null;
+	}
+	return {
+		title: title.trim(),
+		body: messageBody.trim(),
+		...(typeof url === "string" ? { url } : {}),
+	};
+}
+
+/**
+ * Sends an operator-authored central announcement to the `system_alerts`
+ * FCM topic — or to one token for the controlled delivery check. This is
+ * intentionally separate from the legacy daily-perek sender so old app
+ * versions can keep receiving schedule reminders while current versions use
+ * local scheduling plus this opt-in central lane.
+ */
+export async function sendSystemAlertToDevices(
+	alert: SystemAlertMessage,
+	token?: string,
+): Promise<AppPushSendResult> {
+	const account = serviceAccount();
+	if (!account) {
+		throw new Error("FCM service account is not configured");
+	}
+	const accessToken = await fcmAccessToken(account);
+	const expiresAt = Math.floor(Date.now() / 1000) + SYSTEM_ALERT_TTL_SECONDS;
+	const data: Record<string, string> = {
+		type: "system_alert",
+		tag: "system_alert",
+	};
+	if (alert.url !== undefined) data.url = alert.url;
+	const response = await fetch(
+		`https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send`,
+		{
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${accessToken}`,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				message: {
+					...(token ? { token } : { topic: SYSTEM_ALERTS_TOPIC }),
+					notification: { title: alert.title, body: alert.body },
+					data,
+					android: {
+						ttl: `${SYSTEM_ALERT_TTL_SECONDS}s`,
+						notification: { channel_id: SYSTEM_ALERTS_TOPIC },
+					},
+					apns: {
+						headers: { "apns-expiration": String(expiresAt) },
+						payload: { aps: { sound: "default", "thread-id": "system_alert" } },
+					},
+				},
+			}),
+		},
+	);
+	if (response.ok) {
+		return { sent: 1, removed: 0, failed: 0 };
+	}
+	if (token && (await isUnregisteredToken(response))) {
+		await deleteDeviceToken(token);
+		return { sent: 0, removed: 1, failed: 0 };
+	}
+	console.warn("System alert delivery failed", { statusCode: response.status });
 	return { sent: 0, removed: 0, failed: 1 };
 }

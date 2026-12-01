@@ -225,8 +225,8 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled);
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         platform.InitializeCalls.Should().Be(1);
         registry.Registrations.Should().ContainSingle();
         var row = registry.Registrations[0].Registration;
@@ -235,7 +235,7 @@ public class PushNotificationServiceTests
         row.UserId.Should().Be("auth-uid-1", "the verified anonymous Firebase identity owns the row");
         registry.Registrations[0].AuthToken.Should().Be("firebase-id-token");
         row.Platform.Should().Be("other", "the test host is neither Android nor iOS");
-        row.Topics.Should().Equal(PushNotificationService.DailyPerekTopic);
+        row.Topics.Should().Equal(PushNotificationService.SystemAlertsTopic);
         row.AppVersion.Should().Be("9.9.9");
     }
 
@@ -294,7 +294,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.PermissionDenied);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         platform.Subscribed.Should().BeEmpty();
         registry.Registrations.Should().BeEmpty();
     }
@@ -332,7 +332,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Failed);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Unsupported);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         platform.InitializeCalls.Should().Be(0);
     }
 
@@ -356,8 +356,8 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(false, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Disabled);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
-        platform.Unsubscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
+        platform.Unsubscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Unregistrations.Should().Equal(("auth-uid-1", "firebase-id-token"));
     }
 
@@ -371,7 +371,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(false, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Disabled, "the local opt-out stands even when FCM is unreachable");
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
 
         // Relaunch with connectivity restored: the deferred unsubscribe must
         // run even though the preference is off — otherwise the FCM topic
@@ -382,8 +382,8 @@ public class PushNotificationServiceTests
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
         platform.Unsubscribed.Should().Equal(
-            PushNotificationService.DailyPerekTopic, // the failed attempt
-            PushNotificationService.DailyPerekTopic); // the deferred retry
+            PushNotificationService.SystemAlertsTopic, // the failed attempt
+            PushNotificationService.SystemAlertsTopic); // the deferred retry
         platform.Subscribed.Should().HaveCount(1, "only the initial opt-in subscribes — no re-enable happened");
     }
 
@@ -391,7 +391,7 @@ public class PushNotificationServiceTests
     public async Task SetEnabledAsync_Disable_WhenInitFaults_StillDisables()
     {
         var (service, platform, prefs, _, _) = CreateService();
-        prefs.DailyPerekPushEnabled = true; // an existing opt-in the disable must clear
+        prefs.SystemNotificationsEnabled = true; // an existing opt-in the disable must clear
         platform.FailInitialize = true;
 
         var result = await service.SetEnabledAsync(false, CancellationToken.None);
@@ -399,8 +399,8 @@ public class PushNotificationServiceTests
         // Opt-out does not need a successful warm-up: the wiring already ran,
         // and a failed unsubscribe is covered by PendingUnsubscribeKey.
         result.Should().Be(PushEnableResult.Disabled);
-        prefs.DailyPerekPushEnabled.Should().BeFalse("the failed init must not skip clearing the opt-in");
-        platform.Unsubscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        prefs.SystemNotificationsEnabled.Should().BeFalse("the failed init must not skip clearing the opt-in");
+        platform.Unsubscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
     }
 
     [Fact]
@@ -412,7 +412,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Failed);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
     }
 
     [Fact]
@@ -459,18 +459,18 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled, "registration is best-effort while the backend is deferred");
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
     }
 
     [Fact]
     public async Task ApplyEnabledPreferenceAsync_WhenOptedIn_ResubscribesAndRegisters()
     {
         var (service, platform, prefs, _, registry) = CreateService();
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Registrations.Should().ContainSingle();
     }
 
@@ -489,19 +489,19 @@ public class PushNotificationServiceTests
     public async Task ApplyEnabledPreferenceAsync_WhenPermissionRevoked_KeepsPreferenceButSkipsSubscribe()
     {
         var (service, platform, prefs, _, _) = CreateService(true, PushPermissionState.Denied);
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
         platform.Subscribed.Should().BeEmpty();
-        prefs.DailyPerekPushEnabled.Should().BeTrue("the stored opt-in records user intent");
+        prefs.SystemNotificationsEnabled.Should().BeTrue("the stored opt-in records user intent");
     }
 
     [Fact]
     public async Task ApplyEnabledPreferenceAsync_RunsOncePerServiceInstance()
     {
         var (service, platform, prefs, _, _) = CreateService();
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
@@ -701,7 +701,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Failed);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         platform.Subscribed.Should().BeEmpty();
     }
 
@@ -755,7 +755,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled);
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
         platform.InitializeCalls.Should().Be(2);
         registry.Registrations.Should().ContainSingle();
     }
@@ -764,7 +764,7 @@ public class PushNotificationServiceTests
     public async Task ApplyEnabledPreferenceAsync_WhenSubscribeFaults_RetriesOnNextAttempt()
     {
         var (service, platform, prefs, _, registry) = CreateService();
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
         platform.FailSubscribe = true;
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
@@ -773,7 +773,7 @@ public class PushNotificationServiceTests
         platform.FailSubscribe = false;
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Registrations.Should().ContainSingle();
     }
 
@@ -781,7 +781,7 @@ public class PushNotificationServiceTests
     public async Task ApplyEnabledPreferenceAsync_WhenApplySucceedsLaterCallsAreNoOps()
     {
         var (service, platform, prefs, _, _) = CreateService();
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
         platform.FailSubscribe = true;
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
         platform.FailSubscribe = false;
@@ -805,7 +805,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled);
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Registrations.Should().BeEmpty("a row without a token is useless — nothing to register");
         service.NotificationUserId.Should().Be("auth-uid-1");
     }
@@ -824,7 +824,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled, "local topic opt-in never depends on backend identity");
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Registrations.Should().BeEmpty("an unverified installation must not self-assert a registration owner");
         service.NotificationUserId.Should().BeNull();
     }
@@ -843,7 +843,7 @@ public class PushNotificationServiceTests
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Enabled);
-        platform.Subscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        platform.Subscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         registry.Registrations.Should().BeEmpty("the server requires a verifiable bearer token");
         service.NotificationUserId.Should().Be("auth-uid-1");
     }
@@ -869,7 +869,7 @@ public class PushNotificationServiceTests
         platform.RaiseTokenRefreshed("fcm-token-2");
         await service.LastRegistrationResync!;
 
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
     }
 
     [Fact]
@@ -930,19 +930,19 @@ public class PushNotificationServiceTests
     }
 
     [Fact]
-    public async Task PreferencesService_DailyPerekPushEnabled_PersistsAcrossLoad()
+    public async Task PreferencesService_SystemNotificationsEnabled_PersistsAcrossLoad()
     {
         var storage = new InMemoryPreferencesStorage();
         var prefs = PreferencesService.CreateForTesting(storage);
         prefs.Load();
 
-        prefs.DailyPerekPushEnabled.Should().BeFalse("opt-in defaults off");
-        prefs.DailyPerekPushEnabled = true;
-        storage.Get("dailyPerekPushEnabled", false).Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeFalse("opt-in defaults off");
+        prefs.SystemNotificationsEnabled = true;
+        storage.Get("systemNotificationsEnabled", false).Should().BeTrue();
 
         var reloaded = PreferencesService.CreateForTesting(storage);
         reloaded.Load();
-        reloaded.DailyPerekPushEnabled.Should().BeTrue();
+        reloaded.SystemNotificationsEnabled.Should().BeTrue();
     }
 
     [Fact]
@@ -953,7 +953,7 @@ public class PushNotificationServiceTests
         (await service.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Unsupported);
 
         platform.Subscribed.Should().BeEmpty();
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         registry.Registrations.Should().BeEmpty();
     }
 
@@ -966,8 +966,8 @@ public class PushNotificationServiceTests
 
         (await service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
 
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
-        platform.Unsubscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
+        platform.Unsubscribed.Should().Equal(PushNotificationService.SystemAlertsTopic);
         (await store.GetAsync("push.registration_fingerprint", CancellationToken.None)).Should().BeNull();
     }
 
@@ -984,7 +984,7 @@ public class PushNotificationServiceTests
 
         (await service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
 
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         registry.Unregistrations.Should().Equal(("auth-uid-1", "firebase-id-token"));
     }
 
@@ -994,13 +994,13 @@ public class PushNotificationServiceTests
     public async Task Startup_WhenPermissionOrSubscriptionFails_PreservesIntentForNextLaunch(bool subscribeFailure)
     {
         var (service, platform, prefs, store, registry) = CreateService();
-        prefs.DailyPerekPushEnabled = true;
+        prefs.SystemNotificationsEnabled = true;
         platform.Permission = subscribeFailure ? PushPermissionState.Granted : PushPermissionState.Denied;
         platform.FailSubscribe = subscribeFailure;
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
         registry.Registrations.Should().BeEmpty();
         platform.Permission = PushPermissionState.Granted;
         platform.FailSubscribe = false;
@@ -1019,8 +1019,8 @@ public class PushNotificationServiceTests
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
         (await store.GetAsync("push.pending_unsubscribe", CancellationToken.None))
-            .Should().Be(PushNotificationService.DailyPerekTopic);
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+            .Should().Be(PushNotificationService.SystemAlertsTopic);
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
         platform.FailUnsubscribe = false;
         using var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "1", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
@@ -1042,7 +1042,7 @@ public class PushNotificationServiceTests
         platform.RaiseTokenRefreshed("rotated-token");
         await service.LastRegistrationResync!;
 
-        prefs.DailyPerekPushEnabled.Should().BeTrue();
+        prefs.SystemNotificationsEnabled.Should().BeTrue();
         registry.Registrations.Should().ContainSingle();
         store.FailGetKey = null;
         platform.RaiseTokenRefreshed("rotated-token");
@@ -1076,4 +1076,63 @@ public class PushNotificationServiceTests
         taps.Should().Be(1);
         tokens.Should().Be(1);
     }
+
+    [Fact]
+    public async Task RetireAsync_WhenSystemAlertsOff_UnsubscribesLegacyTopicAndUnregistersDevice()
+    {
+        var (service, platform, prefs, _, registry) = CreateService();
+        await service.SetEnabledAsync(true, CancellationToken.None);
+        prefs.SystemNotificationsEnabled = false;
+
+        var retired = await service.RetireAsync(CancellationToken.None);
+
+        retired.Should().BeTrue();
+        platform.Unsubscribed.Should().Contain(PushNotificationService.DailyPerekTopic);
+        registry.Unregistrations.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task RetireAsync_WhenSystemAlertsOn_SyncsRegistrationForSystemAlertsTopic()
+    {
+        var (service, platform, prefs, _, registry) = CreateService();
+        prefs.SystemNotificationsEnabled = true;
+
+        var retired = await service.RetireAsync(CancellationToken.None);
+
+        retired.Should().BeTrue();
+        platform.Unsubscribed.Should().Equal(PushNotificationService.DailyPerekTopic);
+        registry.Registrations.Should().ContainSingle();
+        registry.Registrations[0].Registration.Topics.Should().Equal(PushNotificationService.SystemAlertsTopic);
+    }
+
+    [Fact]
+    public async Task RetireAsync_WhenUnsubscribeFails_PreservesSystemPendingMarkerAndRetriesLegacyLater()
+    {
+        var (service, platform, _, store, _) = CreateService();
+        await store.SetAsync("push.pending_unsubscribe", PushNotificationService.SystemAlertsTopic, CancellationToken.None);
+        platform.FailUnsubscribe = true;
+
+        (await service.RetireAsync(CancellationToken.None)).Should().BeFalse();
+
+        (await store.GetAsync("push.pending_unsubscribe", CancellationToken.None))
+            .Should().Be($"{PushNotificationService.SystemAlertsTopic},{PushNotificationService.DailyPerekTopic}");
+
+        platform.FailUnsubscribe = false;
+        (await service.RetireAsync(CancellationToken.None)).Should().BeTrue();
+        (await store.GetAsync("push.pending_unsubscribe", CancellationToken.None))
+            .Should().Be(PushNotificationService.SystemAlertsTopic);
+    }
+
+    [Fact]
+    public async Task RetireAsync_WhenInitializationFails_ReturnsFalseWithoutRetirement()
+    {
+        var (service, platform, _, _, _) = CreateService();
+        platform.FailInitialize = true;
+
+        (await service.RetireAsync(CancellationToken.None)).Should().BeFalse();
+
+        platform.Unsubscribed.Should().BeEmpty();
+    }
+
+
 }

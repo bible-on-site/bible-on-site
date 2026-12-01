@@ -482,26 +482,50 @@ public class PreferencesService
         }
     }
 
-    private const string DailyPerekPushEnabledKey = "dailyPerekPushEnabled";
-    private bool _dailyPerekPushEnabled;
+    // The pre-split daily-push key intentionally remains the backing key: an
+    // upgrade carries the existing reminder intent into the local scheduler (#3937).
+    private const string DailyPerekReminderEnabledKey = "dailyPerekPushEnabled";
+    private bool _dailyPerekReminderEnabled;
+
+    /// <summary>True when the key existed before this build wrote it — the upgrade-migration signal.</summary>
+    internal bool HasStoredDailyPerekReminderPreference => _storage.ContainsKey(DailyPerekReminderEnabledKey);
 
     /// <summary>
-    /// Daily-perek push notification opt-in (#1097). Off by default; written
-    /// only after the platform subscription succeeds so the stored value never
+    /// Local daily-perek reminder opt-in. Off by default; written only after
+    /// the platform scheduler accepts the reminders so the stored value never
     /// claims a delivery that does not exist.
     /// </summary>
-    public bool DailyPerekPushEnabled
+    public bool DailyPerekReminderEnabled
     {
-        get => _dailyPerekPushEnabled;
+        get => _dailyPerekReminderEnabled;
         set
         {
-            if (_dailyPerekPushEnabled == value)
+            if (_dailyPerekReminderEnabled == value)
             {
                 return;
             }
 
-            _dailyPerekPushEnabled = value;
-            _storage.Set(DailyPerekPushEnabledKey, value);
+            _dailyPerekReminderEnabled = value;
+            _storage.Set(DailyPerekReminderEnabledKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    private const string SystemNotificationsEnabledKey = "systemNotificationsEnabled";
+    private bool _systemNotificationsEnabled;
+
+    /// <summary>Central system-alert opt-in, independent of the local daily reminder (#3937).</summary>
+    public bool SystemNotificationsEnabled
+    {
+        get => _systemNotificationsEnabled;
+        set
+        {
+            if (_systemNotificationsEnabled == value)
+            {
+                return;
+            }
+            _systemNotificationsEnabled = value;
+            _storage.Set(SystemNotificationsEnabledKey, value);
             OnPreferencesChanged();
         }
     }
@@ -664,7 +688,8 @@ public class PreferencesService
     public void Load()
     {
         _masoraMenuEnabled = _storage.Get(MasoraMenuEnabledKey, false);
-        _dailyPerekPushEnabled = _storage.Get(DailyPerekPushEnabledKey, false);
+        _dailyPerekReminderEnabled = _storage.Get(DailyPerekReminderEnabledKey, false);
+        _systemNotificationsEnabled = _storage.Get(SystemNotificationsEnabledKey, false);
         _alwaysOnTop = _storage.Get(AlwaysOnTopKey, false);
         _qriynotEnabled = _storage.Get(QriynotEnabledKey, true);
         var storedBackButton = _storage.Get(InAppBackButtonKey, (int)InAppBackButtonPreference.PlatformDefault);

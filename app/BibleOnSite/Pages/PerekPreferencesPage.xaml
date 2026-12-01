@@ -177,7 +177,7 @@
                 </Border>
             </VerticalStackLayout>
             <!-- ═══ התראות (#1097) — only where the platform can push ═══ -->
-            <VerticalStackLayout Spacing="8" IsVisible="{Binding NotificationsSupported}">
+            <VerticalStackLayout Spacing="8" IsVisible="{Binding DailyRemindersSupported}">
                 <Label Text="התראות"
                        FontSize="14"
                        FontAttributes="Bold"
@@ -200,9 +200,31 @@
                                    TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
                         </VerticalStackLayout>
                         <Switch Grid.Column="1"
-                                IsToggled="{Binding DailyPerekPushEnabled}"
+                                IsToggled="{Binding DailyPerekReminderEnabled}"
                                 AutomationId="DailyPerekPushSwitch"
                                 SemanticProperties.Description="התראה על הפרק היומי"/>
+                    </Grid>
+                </Border>
+                <Border Padding="16"
+                        IsVisible="{Binding SystemNotificationsSupported}"
+                        StrokeShape="RoundRectangle 12"
+                        Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}"
+                        StrokeThickness="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="התראות מערכת"
+                                   FontSize="15"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
+                            <Label Text="עדכונים חשובים מהאפליקציה"
+                                   FontSize="12"
+                                   LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                        </VerticalStackLayout>
+                        <Switch Grid.Column="1"
+                                IsToggled="{Binding SystemNotificationsEnabled}"
+                                AutomationId="SystemNotificationsSwitch"
+                                SemanticProperties.Description="התראות מערכת"/>
                     </Grid>
                 </Border>
             </VerticalStackLayout>

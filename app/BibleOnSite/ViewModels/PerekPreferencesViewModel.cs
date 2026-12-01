@@ -13,12 +13,15 @@ public partial class PerekPreferencesViewModel : ObservableObject
 {
     private readonly PreferencesService _preferencesService;
     private readonly IPushNotificationService? _push;
+    private readonly IDailyPerekReminderService? _dailyReminders;
     private readonly IAppNavigator? _navigator;
-    private bool _pushChangeInFlight;
+    private bool _dailyReminderChangeInFlight;
+    private bool _systemNotificationChangeInFlight;
 
     // Lazily resolved so unit tests never reach the app singletons — the
     // parameterless production path resolves Instance on first push use.
     private IPushNotificationService Push => _push ?? PushNotificationService.Instance;
+    private IDailyPerekReminderService DailyReminders => _dailyReminders ?? DailyPerekReminderService.Instance;
     private IAppNavigator Navigator => _navigator ?? ShellAppNavigator.Instance;
 
     public PerekPreferencesViewModel() : this(PreferencesService.Instance)
@@ -31,11 +34,12 @@ public partial class PerekPreferencesViewModel : ObservableObject
     }
 
     internal PerekPreferencesViewModel(PreferencesService preferencesService,
-        IPushNotificationService? push, IAppNavigator? navigator)
+        IPushNotificationService? push, IAppNavigator? navigator, IDailyPerekReminderService? dailyReminders = null)
     {
         _preferencesService = preferencesService;
         _push = push;
         _navigator = navigator;
+        _dailyReminders = dailyReminders;
         BibleOnSite.Helpers.WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.OnPreferencesChanged(null, EventArgs.Empty));
     }
 
@@ -146,65 +150,96 @@ public partial class PerekPreferencesViewModel : ObservableObject
         }
     }
 
-    /// <summary>Whether this build/platform can receive push notifications (#1097).</summary>
-    public bool NotificationsSupported => Push.IsSupported;
+    /// <summary>Whether this build/platform can show local daily reminders.</summary>
+    public bool DailyRemindersSupported => DailyReminders.IsSupported;
 
-    /// <summary>
-    /// Daily-perek push opt-in. The setter kicks the async platform flow —
-    /// permission request, topic subscription — and the property re-reads the
-    /// preference once it settles, so a denied or failed attempt snaps the
-    /// toggle back to the stored value.
-    /// </summary>
-    public bool DailyPerekPushEnabled
+    /// <summary>Whether this build/platform can receive central system alerts.</summary>
+    public bool SystemNotificationsSupported => Push.IsSupported;
+
+    /// <summary>Local daily-perek reminder opt-in (#3937).</summary>
+    public bool DailyPerekReminderEnabled
     {
-        get => _preferencesService.DailyPerekPushEnabled;
+        get => _preferencesService.DailyPerekReminderEnabled;
         set
         {
-            if (_preferencesService.DailyPerekPushEnabled == value || _pushChangeInFlight)
+            if (_preferencesService.DailyPerekReminderEnabled == value || _dailyReminderChangeInFlight)
             {
                 return;
             }
-            _ = SetDailyPerekPushAsync(value);
+            _ = SetDailyPerekReminderAsync(value);
         }
     }
 
-    /// <summary>The async opt-in/out flow behind <see cref="DailyPerekPushEnabled"/>.
-    /// Internal so tests await the settled result instead of racing the switch.</summary>
-    internal async Task SetDailyPerekPushAsync(bool enabled)
+    /// <summary>Central system-alert opt-in, independent of the daily reminder.</summary>
+    public bool SystemNotificationsEnabled
     {
-        _pushChangeInFlight = true;
+        get => _preferencesService.SystemNotificationsEnabled;
+        set
+        {
+            if (_preferencesService.SystemNotificationsEnabled == value || _systemNotificationChangeInFlight)
+            {
+                return;
+            }
+            _ = SetSystemNotificationsAsync(value);
+        }
+    }
+
+    internal async Task SetDailyPerekReminderAsync(bool enabled)
+    {
+        _dailyReminderChangeInFlight = true;
+        try
+        {
+            var result = await DailyReminders.SetEnabledAsync(enabled, CancellationToken.None);
+            OnPropertyChanged(nameof(DailyPerekReminderEnabled));
+            await ReportNotificationResultAsync(enabled, result, "התראה על הפרק היומי");
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: a notification flow error re-syncs the toggle
+        catch (Exception ex) //NOSONAR — a notification flow error re-syncs the toggle.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Daily reminder toggle failed: {ex.Message}");
+            OnPropertyChanged(nameof(DailyPerekReminderEnabled));
+        }
+        finally { _dailyReminderChangeInFlight = false; }
+    }
+
+    internal async Task SetSystemNotificationsAsync(bool enabled)
+    {
+        _systemNotificationChangeInFlight = true;
         try
         {
             var result = await Push.SetEnabledAsync(enabled, CancellationToken.None);
-            OnPropertyChanged(nameof(DailyPerekPushEnabled));
-            if (enabled && result == PushEnableResult.PermissionDenied)
-            {
-                var open = await Navigator.DisplayChoiceAsync(
-                    "התראות חסומות",
-                    "כדי לקבל התראה על הפרק היומי צריך לאפשר התראות בהגדרות המכשיר",
-                    "פתח הגדרות",
-                    "ביטול");
-                if (open)
-                {
-                    OpenSystemNotificationSettings();
-                }
-            }
-            else if (enabled && result == PushEnableResult.Failed)
-            {
-                await Navigator.DisplayAlertAsync(
-                    "שגיאה", "הפעלת ההתראות נכשלה. נסו שוב מאוחר יותר", "סגור");
-            }
+            OnPropertyChanged(nameof(SystemNotificationsEnabled));
+            await ReportNotificationResultAsync(enabled, result, "התראות מערכת");
         }
-        #pragma warning disable S2221 // Deliberate failure boundary: a push flow error re-syncs the toggle instead of faulting the fire-and-forget task
-        catch (Exception ex) //NOSONAR — a push flow error re-syncs the toggle instead of faulting the fire-and-forget task.
+        #pragma warning disable S2221 // Deliberate failure boundary: a notification flow error re-syncs the toggle
+        catch (Exception ex) //NOSONAR — a notification flow error re-syncs the toggle.
         {
             #pragma warning restore S2221
-            Console.Error.WriteLine($"Push toggle failed: {ex.Message}");
-            OnPropertyChanged(nameof(DailyPerekPushEnabled));
+            Console.Error.WriteLine($"System notification toggle failed: {ex.Message}");
+            OnPropertyChanged(nameof(SystemNotificationsEnabled));
         }
-        finally
+        finally { _systemNotificationChangeInFlight = false; }
+    }
+
+    private async Task ReportNotificationResultAsync(bool enabled, PushEnableResult result, string displayName)
+    {
+        if (enabled && result == PushEnableResult.PermissionDenied)
         {
-            _pushChangeInFlight = false;
+            var open = await Navigator.DisplayChoiceAsync(
+                "התראות חסומות",
+                $"כדי לקבל {displayName} צריך לאפשר התראות בהגדרות המכשיר",
+                "פתח הגדרות",
+                "ביטול");
+            if (open)
+            {
+                OpenSystemNotificationSettings();
+            }
+        }
+        else if (enabled && result == PushEnableResult.Failed)
+        {
+            await Navigator.DisplayAlertAsync(
+                "שגיאה", "הפעלת ההתראות נכשלה. נסו שוב מאוחר יותר", "סגור");
         }
     }
 
@@ -223,6 +258,7 @@ public partial class PerekPreferencesViewModel : ObservableObject
         OnPropertyChanged(nameof(MasoraMenuEnabled));
         OnPropertyChanged(nameof(QriynotEnabled));
         OnPropertyChanged(nameof(InlineCommentaryLimit));
-        OnPropertyChanged(nameof(DailyPerekPushEnabled));
+        OnPropertyChanged(nameof(DailyPerekReminderEnabled));
+        OnPropertyChanged(nameof(SystemNotificationsEnabled));
     }
 }
