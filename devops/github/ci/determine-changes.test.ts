@@ -440,7 +440,9 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
-			// Directory-level entry: every runtime file under reading-metrics counts.
+			// Directory-level entries: every runtime file under these contracts counts.
+			"web/shared/mysql/loopback-auth.ts",
+			"web/shared/mysql/rds-ca.ts",
 			"web/shared/reading-metrics/text.ts",
 			"web/shared/reading-metrics/policy.ts",
 		]) {
