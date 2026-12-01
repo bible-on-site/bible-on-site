@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TanahpediaLinkPreferences } from "@/app/components/TanahpediaLinkPreferences";
 import {
 	READER_SETTINGS_STORAGE_KEY,
@@ -86,7 +86,7 @@ describe("TanahpediaLinkPreferences", () => {
 	it("blocks pointer activation of temporarily unlinked occurrences", () => {
 		setStoredReaderSettings({ tanahpediaPesukim: "off" });
 		renderWithPesukim();
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = screen.getByText("first");
 		expect(anchor).not.toHaveAttribute("href");
 		expect(fireEvent.click(anchor)).toBe(false);
 	});
@@ -117,7 +117,7 @@ describe("TanahpediaLinkPreferences", () => {
 	it("reacts to cross-tab storage updates and stops observing on unmount", async () => {
 		setStoredReaderSettings({ tanahpediaPesukim: "off" });
 		const view = renderWithPesukim();
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = screen.getByText("first");
 		expect(anchor).not.toHaveAttribute("href");
 
 		localStorage.setItem(

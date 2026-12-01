@@ -58,7 +58,8 @@ function safeRestoredFragment(hash: string): string {
 	let decoded: string;
 	try {
 		decoded = decodeURIComponent(hash.slice(1));
-	} catch {
+	} catch (error) {
+		console.warn("Malformed Tanahpedia fragment escape", error);
 		return "";
 	}
 	if (!/^[\p{L}\p{M}\p{N}_.:-]+$/u.test(decoded)) return "";

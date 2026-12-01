@@ -18,6 +18,29 @@ beforeEach(() => {
 	document.body.innerHTML = "";
 });
 
+function appendAnchor(
+	attributes: Record<string, string>,
+	parent: ParentNode = document.body,
+	text = "entry",
+): HTMLAnchorElement {
+	const anchor = document.createElement("a");
+	for (const [name, value] of Object.entries(attributes))
+		anchor.setAttribute(name, value);
+	anchor.textContent = text;
+	parent.append(anchor);
+	return anchor;
+}
+
+function appendScope(
+	tagName: "article" | "div",
+	scopeAttribute: string,
+): HTMLElement {
+	const scope = document.createElement(tagName);
+	scope.setAttribute(scopeAttribute, "");
+	document.body.append(scope);
+	return scope;
+}
+
 describe("tanahpediaEntryKeyFromHref", () => {
 	it("normalizes canonical and legacy alias entry targets", () => {
 		const encoded = encodeURIComponent("ישראל");
@@ -109,15 +132,28 @@ describe("tanahpediaEntryKeyFromHref", () => {
 
 describe("applyTanahpediaLinkPreferences", () => {
 	it("keeps only first pesukim occurrences independently in repeated scopes", () => {
-		document.body.innerHTML = `
-			<article data-tanahpedia-pesukim-scope>
-				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א1</a>
-				<a data-tanahpedia-entry="ישראל" href="/pedia/y">י1</a>
-				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א2</a>
-			</article>
-			<article data-tanahpedia-pesukim-scope>
-				<a data-tanahpedia-entry="אלהים" href="/pedia/x">א again</a>
-			</article>`;
+		const firstScope = appendScope("article", "data-tanahpedia-pesukim-scope");
+		appendAnchor(
+			{ "data-tanahpedia-entry": "אלהים", href: "/pedia/x" },
+			firstScope,
+			"א1",
+		);
+		appendAnchor(
+			{ "data-tanahpedia-entry": "ישראל", href: "/pedia/y" },
+			firstScope,
+			"י1",
+		);
+		appendAnchor(
+			{ "data-tanahpedia-entry": "אלהים", href: "/pedia/x" },
+			firstScope,
+			"א2",
+		);
+		const secondScope = appendScope("article", "data-tanahpedia-pesukim-scope");
+		appendAnchor(
+			{ "data-tanahpedia-entry": "אלהים", href: "/pedia/x" },
+			secondScope,
+			"א again",
+		);
 		applyTanahpediaLinkPreferences(document, preferences("first", "all"));
 		expect(hrefs()).toEqual(["/pedia/x", "/pedia/y", null, "/pedia/x"]);
 	});
@@ -154,11 +190,13 @@ describe("applyTanahpediaLinkPreferences", () => {
 	});
 
 	it("turns every eligible occurrence off and restores canonical hrefs plus the original tabindex", () => {
-		document.body.innerHTML = `
-			<div data-tanahpedia-article-scope>
-				<a href="/pedia/ישראל" tabindex="0">first</a>
-				<a href="/pedia/ישראל?x=1">second</a>
-			</div>`;
+		const scope = appendScope("div", "data-tanahpedia-article-scope");
+		appendAnchor(
+			{ href: "/pedia/ישראל", tabindex: "0" },
+			scope,
+			"first",
+		);
+		appendAnchor({ href: "/pedia/ישראל?x=1" }, scope, "second");
 		applyTanahpediaLinkPreferences(document, preferences("all", "off"));
 		expect(hrefs()).toEqual([null, null]);
 		expect(document.querySelector("a")?.hasAttribute("tabindex")).toBe(false);
@@ -172,8 +210,17 @@ describe("applyTanahpediaLinkPreferences", () => {
 	});
 
 	it("uses the root element itself as a scope and re-enters first occurrences statelessly", () => {
-		document.body.innerHTML = `<article data-tanahpedia-pesukim-scope><a data-tanahpedia-entry="א" href="/pedia/a">1</a><a data-tanahpedia-entry="א" href="/pedia/a">2</a></article>`;
-		const scope = document.querySelector("article") as HTMLElement;
+		const scope = appendScope("article", "data-tanahpedia-pesukim-scope");
+		appendAnchor(
+			{ "data-tanahpedia-entry": "א", href: "/pedia/a" },
+			scope,
+			"1",
+		);
+		appendAnchor(
+			{ "data-tanahpedia-entry": "א", href: "/pedia/a" },
+			scope,
+			"2",
+		);
 		applyTanahpediaLinkPreferences(scope, preferences("first", "all"));
 		expect(hrefs()).toEqual(["/pedia/a", null]);
 		applyTanahpediaLinkPreferences(scope, preferences("first", "all"));
@@ -183,16 +230,18 @@ describe("applyTanahpediaLinkPreferences", () => {
 
 describe("setTanahpediaLinkEnabled", () => {
 	it("does not restore a stored non-entry javascript destination", () => {
-		document.body.innerHTML = `<a data-tanahpedia-link-disabled data-tanahpedia-original-href="javascript:alert(1)">entry</a>`;
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = appendAnchor({
+			"data-tanahpedia-link-disabled": "",
+			"data-tanahpedia-original-href": "javascript:alert(1)",
+		});
 		setTanahpediaLinkEnabled(anchor, true);
 		expect(anchor.getAttribute("href")).toBeNull();
 	});
 
 	it("restores an author-targeted entry fragment", () => {
-		document.body.innerHTML = `<a href="/pedia/אברהם#entry-occurrences-heading">entry</a>`;
-		// Safe to assert non-null: the fixture above creates exactly one anchor.
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = appendAnchor({
+			href: "/pedia/אברהם#entry-occurrences-heading",
+		});
 		setTanahpediaLinkEnabled(anchor, false);
 		expect(anchor.getAttribute("href")).toBeNull();
 		setTanahpediaLinkEnabled(anchor, true);
@@ -203,9 +252,7 @@ describe("setTanahpediaLinkEnabled", () => {
 
 	it("restores a percent-encoded Hebrew section fragment", () => {
 		const fragment = encodeURIComponent("מקורות-ראשונים");
-		document.body.innerHTML = `<a href="/pedia/אברהם#${fragment}">entry</a>`;
-		// Safe to assert non-null: the fixture above creates exactly one anchor.
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = appendAnchor({ href: `/pedia/אברהם#${fragment}` });
 		setTanahpediaLinkEnabled(anchor, false);
 		setTanahpediaLinkEnabled(anchor, true);
 		expect(anchor.getAttribute("href")).toBe(
@@ -214,20 +261,27 @@ describe("setTanahpediaLinkEnabled", () => {
 	});
 
 	it("does not restore a malformed percent-encoded fragment", () => {
-		document.body.innerHTML = `<a href="/pedia/אברהם#%E0%A4%A">entry</a>`;
-		// Safe to assert non-null: the fixture above creates exactly one anchor.
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
-		setTanahpediaLinkEnabled(anchor, false);
-		setTanahpediaLinkEnabled(anchor, true);
-		expect(anchor.getAttribute("href")).toBe(
-			`/pedia/${encodeURIComponent("אברהם")}`,
-		);
+		const anchor = appendAnchor({ href: "/pedia/אברהם#%E0%A4%A" });
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			setTanahpediaLinkEnabled(anchor, false);
+			setTanahpediaLinkEnabled(anchor, true);
+			expect(anchor.getAttribute("href")).toBe(
+				`/pedia/${encodeURIComponent("אברהם")}`,
+			);
+			expect(warn).toHaveBeenCalledWith(
+				"Malformed Tanahpedia fragment escape",
+				expect.anything(),
+			);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("does not restore a non-identifier fragment", () => {
-		document.body.innerHTML = `<a href="/pedia/אברהם#x'onmouseover=alert(1)">entry</a>`;
-		// Safe to assert non-null: the fixture above creates exactly one anchor.
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = appendAnchor({
+			href: "/pedia/אברהם#x'onmouseover=alert(1)",
+		});
 		setTanahpediaLinkEnabled(anchor, false);
 		setTanahpediaLinkEnabled(anchor, true);
 		expect(anchor.getAttribute("href")).toBe(
@@ -236,8 +290,7 @@ describe("setTanahpediaLinkEnabled", () => {
 	});
 
 	it("is idempotent and does not invent a tabindex when none existed", () => {
-		document.body.innerHTML = `<a href="/pedia/a">entry</a>`;
-		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		const anchor = appendAnchor({ href: "/pedia/a" });
 		setTanahpediaLinkEnabled(anchor, false);
 		setTanahpediaLinkEnabled(anchor, false);
 		expect(anchor.getAttribute("href")).toBeNull();
