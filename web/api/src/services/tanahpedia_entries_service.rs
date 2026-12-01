@@ -866,7 +866,8 @@ mod tests {
                     computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
                         .unwrap()
                         .and_hms_opt(0, 0, 0)
-                        .unwrap(),
+                        .unwrap()
+                        .and_utc(),
                 }]])
                 .into_connection(),
         );

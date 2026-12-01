@@ -14,7 +14,7 @@ pub struct Model {
     pub words_per_minute: u16,
     pub calc_version: u16,
     pub source_hash: String,
-    pub computed_at: DateTime,
+    pub computed_at: DateTimeUtc,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
