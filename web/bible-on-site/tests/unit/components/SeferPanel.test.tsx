@@ -547,6 +547,19 @@ describe("article fullscreen", () => {
 		expect(document.body.style.overflow).toBe("");
 	});
 
+	it("carries the cover color into the body-level fullscreen portal", async () => {
+		mockGetArticleForBook.mockResolvedValue({
+			article: mockArticles[0],
+			dedicationLines: [],
+		});
+		await renderPanel(
+			<SeferPanel {...PROPS} initialSlug="7" coverColor="#000080" />,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "מסך מלא" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(dialog.style.getPropertyValue("--cover-color")).toBe("#000080");
+	});
+
 	it("ignores non-Escape keys and closes on the overlay's own control", async () => {
 		mockGetArticleForBook.mockResolvedValue({
 			article: mockArticles[0],

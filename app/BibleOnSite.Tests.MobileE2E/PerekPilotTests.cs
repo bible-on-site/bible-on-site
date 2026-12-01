@@ -385,6 +385,11 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         Page.WaitFor("RecitationSettingsRow", element => element.Enabled);
         Page.WaitFor("SettingsSoundRow", element => element.Enabled);
         Page.WaitFor("SettingsSupportRow", element => element.Enabled);
+        Page.Tap("RecitationSettingsRow");
+        Page.WaitFor("RecitationAutoScrollSwitch", element => element.Enabled);
+        SaveDiagnostics("RecitationAutoScrollPreference", "passed");
+        Platform.GoBack(Driver!);
+        Page.WaitFor("SettingsDisplayRow", element => element.Enabled);
         Page.Tap("SettingsDisplayRow");
         Page.WaitFor("FontFactorSlider", element => element.Enabled);
         Platform.GoBack(Driver!);

@@ -78,6 +78,37 @@ test.describe("fullscreen Sefer reader settings", () => {
 			contentType: "image/png",
 		});
 
+		const scrollSync = dialog.getByRole("checkbox", {
+			name: "גלילה מסונכרנת של הפרק והפירושים",
+		});
+		await expect(scrollSync).toBeVisible();
+		await test.info().attach("sefer-scroll-sync-control-off", {
+			body: await dialog.screenshot(),
+			contentType: "image/png",
+		});
+		await scrollSync.click();
+		await expect(scrollSync).toBeChecked();
+		await test.info().attach("sefer-scroll-sync-control-on", {
+			body: await dialog.screenshot(),
+			contentType: "image/png",
+		});
+
+		await dialog.getByRole("button", { name: "קריינות", exact: true }).click();
+		const autoScroll = dialog.getByRole("checkbox", {
+			name: "גלילה אוטומטית בזמן הקריינות",
+		});
+		await expect(autoScroll).toBeChecked();
+		await test.info().attach("recitation-auto-scroll-control-on", {
+			body: await dialog.screenshot(),
+			contentType: "image/png",
+		});
+		await autoScroll.click();
+		await expect(autoScroll).not.toBeChecked();
+		await test.info().attach("recitation-auto-scroll-control-off", {
+			body: await dialog.screenshot(),
+			contentType: "image/png",
+		});
+
 		await page.keyboard.press("Escape");
 		await expect(dialog).toHaveCount(0);
 		await expect(bottomSettings).toBeFocused();
@@ -94,8 +125,8 @@ test.describe("fullscreen Sefer reader settings", () => {
 		await page
 			.getByRole("button", { name: "הגדרות קריאה", exact: true })
 			.click();
-		await expect(
-			page.getByRole("slider", { name: "גודל גופן" }),
-		).toHaveValue("3");
+		await expect(page.getByRole("slider", { name: "גודל גופן" })).toHaveValue(
+			"3",
+		);
 	});
 });

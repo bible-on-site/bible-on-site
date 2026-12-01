@@ -567,7 +567,7 @@ public class PerushimNotesService : IReaderNotesAvailability
             bool compatible;
             if (snapshot != null)
             {
-                var expected = JsonSerializer.Deserialize(snapshot, AppJsonContext.Default.PerushCatalog);
+                var expected = JsonSerializer.Deserialize(snapshot, AppJsonContext.Default.IntStringDictionary);
                 var current = await _catalog.GetAllPerushimAsync();
                 compatible = expected != null && expected.Count == current.Count &&
                     current.All(p => expected.TryGetValue(p.Id, out var name) && name == p.Name);

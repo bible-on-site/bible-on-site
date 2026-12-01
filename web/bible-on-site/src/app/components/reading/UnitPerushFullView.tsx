@@ -117,7 +117,7 @@ export function UnitPerushFullView({
 			</header>
 
 			<div
-				className={`${styles.notesContainer} ${seferStyles.perushNotesInBook}`}
+				className={`${styles.notesContainer} ${seferStyles.perushNotesInBook} sefer-leaf-scroller`}
 			>
 				{/* The notes container is the book page's nested scroller —
 				 * the bar sticks to its top edge and measures the note

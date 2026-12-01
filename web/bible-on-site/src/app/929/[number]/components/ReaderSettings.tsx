@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
 	type ReactNode,
 	useCallback,
@@ -16,19 +16,16 @@ import {
 	type DivineNameMaskingSettings,
 } from "@/lib/divine-name-masking";
 import {
-	PUSH_MESSAGES,
-	PUSH_SECTION_HREF,
-} from "@/lib/push-notifications";
-import {
-	FULLSCREEN_STATE_EVENTS,
-	getFullscreenElement,
-} from "@/lib/fullscreen";
-import {
 	DIVINE_NAME_MASKING_EVENT,
 	DIVINE_NAME_MASKING_KEY,
 	getDivineNameMaskingSettings,
 	saveDivineNameMaskingSettings,
 } from "@/lib/divine-name-settings";
+import {
+	FULLSCREEN_STATE_EVENTS,
+	getFullscreenElement,
+} from "@/lib/fullscreen";
+import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	ALIYAH_MINHAG_OPTIONS,
 	ALL_MINHAGIM,
@@ -71,6 +68,14 @@ import {
 	type SeferBookmarkSettings,
 	saveSeferBookmarkSettings,
 } from "@/lib/sefer-bookmark-settings";
+import {
+	DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
+	getSeferScrollSyncSettings,
+	SEFER_SCROLL_SYNC_EVENT,
+	SEFER_SCROLL_SYNC_KEY,
+	type SeferScrollSyncSettings,
+	saveSeferScrollSyncSettings,
+} from "@/lib/sefer-scroll-sync-settings";
 import styles from "./reader-settings.module.css";
 import SettingsIcon from "./SettingsIcon";
 
@@ -194,6 +199,16 @@ export default function ReaderSettings() {
 	const [bookmarks, setBookmarks] = useState<SeferBookmarkSettings>(
 		DEFAULT_SEFER_BOOKMARK_SETTINGS,
 	);
+	const [scrollSync, setScrollSync] = useState<SeferScrollSyncSettings>(
+		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
+	);
+	const [scrollSyncCapable, setScrollSyncCapable] = useState(false);
+	// SeferComposite exposes the active bookmark-capable view through the
+	// document's data-book-view flag; plain-text readers never mount those
+	// Perek tabs, so their settings stay out of the panel (#3873). Parasha
+	// and Masora books share the same flag without rendering Perek tabs
+	// either, so the group is scoped to the 929 reader path as well.
+	const [seferMode, setSeferMode] = useState(false);
 	const [section, setSection] = useState<SettingsSection>("display");
 	const [scoped, setScoped] = useState(false);
 	// Lives on the always-mounted root so reopening keeps the reader's groups.
@@ -225,6 +240,8 @@ export default function ReaderSettings() {
 	};
 	const updateBookmarks = (patch: Partial<SeferBookmarkSettings>) =>
 		saveSeferBookmarkSettings({ ...bookmarks, ...patch });
+	const updateScrollSync = (enabled: boolean) =>
+		saveSeferScrollSyncSettings(enabled);
 	// Option edits while the layer is hidden would be invisible — the
 	// disabled fieldset mirrors masking's own guard.
 	const updateBookmarksChoice = (patch: Partial<SeferBookmarkSettings>) => {
@@ -258,11 +275,28 @@ export default function ReaderSettings() {
 			router.push(PUSH_SECTION_HREF);
 		}
 	};
+	const pathname = usePathname();
+	useEffect(() => {
+		const root = document.documentElement;
+		const syncMode = () =>
+			setSeferMode(
+				pathname.startsWith("/929") && root.hasAttribute("data-book-view"),
+			);
+		syncMode();
+		const observer = new MutationObserver(syncMode);
+		observer.observe(root, {
+			attributes: true,
+			attributeFilter: ["data-book-view"],
+		});
+		return () => observer.disconnect();
+	}, [pathname]);
+
 	useEffect(() => {
 		setDisplay(getStoredReaderSettings());
 		setRecitation(getRecitationSettings());
 		setMasking(getDivineNameMaskingSettings());
 		setBookmarks(getSeferBookmarkSettings());
+		setScrollSync(getSeferScrollSyncSettings());
 		const updated = (event: Event) =>
 			setRecitation((event as CustomEvent<RecitationSettings>).detail);
 		// Same-tab writes from the top-nav accessibility menu dispatch through
@@ -273,6 +307,8 @@ export default function ReaderSettings() {
 			setMasking((event as CustomEvent<DivineNameMaskingSettings>).detail);
 		const bookmarksUpdated = (event: Event) =>
 			setBookmarks((event as CustomEvent<SeferBookmarkSettings>).detail);
+		const scrollSyncUpdated = (event: Event) =>
+			setScrollSync((event as CustomEvent<SeferScrollSyncSettings>).detail);
 		// Cross-tab storage events fire for every key — only re-read the
 		// preferences this panel actually shows, so unrelated writes elsewhere
 		// in another tab don't churn its controls.
@@ -281,6 +317,7 @@ export default function ReaderSettings() {
 			RECITATION_SETTINGS_KEY,
 			DIVINE_NAME_MASKING_KEY,
 			SEFER_BOOKMARKS_KEY,
+			SEFER_SCROLL_SYNC_KEY,
 		]);
 		const stored = (event: StorageEvent) => {
 			if (!OWNED_KEYS.has(event.key ?? "")) return;
@@ -288,6 +325,7 @@ export default function ReaderSettings() {
 			setRecitation(getRecitationSettings());
 			setMasking(getDivineNameMaskingSettings());
 			setBookmarks(getSeferBookmarkSettings());
+			setScrollSync(getSeferScrollSyncSettings());
 			applyReaderSettings(getStoredReaderSettings());
 		};
 		const opened = (event: Event) => {
@@ -301,6 +339,7 @@ export default function ReaderSettings() {
 		window.addEventListener(READER_SETTINGS_EVENT, displayUpdated);
 		window.addEventListener(DIVINE_NAME_MASKING_EVENT, maskingUpdated);
 		window.addEventListener(SEFER_BOOKMARKS_EVENT, bookmarksUpdated);
+		window.addEventListener(SEFER_SCROLL_SYNC_EVENT, scrollSyncUpdated);
 		window.addEventListener("storage", stored);
 		return () => {
 			window.removeEventListener(OPEN_READER_SETTINGS_EVENT, opened);
@@ -308,6 +347,7 @@ export default function ReaderSettings() {
 			window.removeEventListener(READER_SETTINGS_EVENT, displayUpdated);
 			window.removeEventListener(DIVINE_NAME_MASKING_EVENT, maskingUpdated);
 			window.removeEventListener(SEFER_BOOKMARKS_EVENT, bookmarksUpdated);
+			window.removeEventListener(SEFER_SCROLL_SYNC_EVENT, scrollSyncUpdated);
 			window.removeEventListener("storage", stored);
 		};
 	}, []);
@@ -329,6 +369,27 @@ export default function ReaderSettings() {
 		panel.style.top = `${next.top}px`;
 		panel.style.maxHeight = `${next.maxHeight}px`;
 	}, [anchor]);
+	// The synchronized-scrolling choice belongs to תצוגה but is meaningful
+	// only while the canonical-perek Sefer that implements it owns the page.
+	// Parasha and Masora flipbooks share the generic data-sefer-view scroll
+	// lock, so this observes the narrower capability marker written outside
+	// React by Sefer rather than inferring support from the URL (a closing
+	// overlay can share the same route).
+	useEffect(() => {
+		const readCapability = () =>
+			setScrollSyncCapable(
+				document.documentElement.hasAttribute(
+					"data-sefer-scroll-sync-capable",
+				),
+			);
+		readCapability();
+		const observer = new MutationObserver(readCapability);
+		observer.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-sefer-scroll-sync-capable"],
+		});
+		return () => observer.disconnect();
+	}, []);
 	useEffect(() => {
 		if (!anchor || !dialog.current) return;
 		const panel = dialog.current;
@@ -561,6 +622,27 @@ export default function ReaderSettings() {
 									</select>
 									<small>הפטרות בפרשה ובתצוגת הספר</small>
 								</label>
+								{scrollSyncCapable && (
+									<fieldset className={styles.maskingGroup}>
+										<legend>
+											<label>
+												גלילה מסונכרנת של הפרק והפירושים
+												<input
+													className={styles.maskingToggle}
+													type="checkbox"
+													checked={scrollSync.enabled}
+													onChange={(event) =>
+														updateScrollSync(event.target.checked)
+													}
+												/>
+											</label>
+										</legend>
+										<small>
+											גלילה בפרק מקרבת את הפירוש לפסוק המתאים, וגלילה בפירוש
+											מקרבת את הפרק לאותו פסוק
+										</small>
+									</fieldset>
+								)}
 								<Disclosure
 									label="ריווח"
 									open={expanded.spacing}
@@ -672,47 +754,49 @@ export default function ReaderSettings() {
 										</fieldset>
 									</Disclosure>
 								</fieldset>
-								<fieldset className={styles.maskingGroup}>
-									<legend>
-										<label>
-											סימניות פרקים
-											<input
-												className={styles.maskingToggle}
-												type="checkbox"
-												checked={bookmarks.enabled}
-												onChange={(e) =>
-													updateBookmarks({ enabled: e.target.checked })
-												}
-											/>
-										</label>
-									</legend>
-									<small>לשוניות פרקים בשולי הספר לניווט מהיר</small>
-									{/* קיבוע is the only remaining chapter-tab choice
+								{seferMode && (
+									<fieldset className={styles.maskingGroup}>
+										<legend>
+											<label>
+												סימניות פרקים
+												<input
+													className={styles.maskingToggle}
+													type="checkbox"
+													checked={bookmarks.enabled}
+													onChange={(e) =>
+														updateBookmarks({ enabled: e.target.checked })
+													}
+												/>
+											</label>
+										</legend>
+										<small>לשוניות פרקים בשולי הספר לניווט מהיר</small>
+										{/* קיבוע is the only remaining perek-tab choice
 									   (#2974): placement, orientation, order and the
 									   upcoming-only filter are fixed reader constants, so
 									   the option group no longer needs its own disclosure. */}
-									<fieldset
-										className={styles.choices}
-										disabled={!bookmarks.enabled}
-									>
-										<label>
-											קיבוע
-											<select
-												aria-label="קיבוע סימניות"
-												value={bookmarks.attachment}
-												onChange={(e) =>
-													updateBookmarksChoice({
-														attachment: e.target
-															.value as SeferBookmarkSettings["attachment"],
-													})
-												}
-											>
-												<option value="leaf">מסתובב עם הדף</option>
-												<option value="pinned">קבוע לספר</option>
-											</select>
-										</label>
+										<fieldset
+											className={styles.choices}
+											disabled={!bookmarks.enabled}
+										>
+											<label>
+												קיבוע
+												<select
+													aria-label="קיבוע סימניות"
+													value={bookmarks.attachment}
+													onChange={(e) =>
+														updateBookmarksChoice({
+															attachment: e.target
+																.value as SeferBookmarkSettings["attachment"],
+														})
+													}
+												>
+													<option value="leaf">מסתובב עם הדף</option>
+													<option value="pinned">קבוע לספר</option>
+												</select>
+											</label>
+										</fieldset>
 									</fieldset>
-								</fieldset>
+								)}
 								{/* Daily browser reminder (#3732): same shared
 								    subscription state and operations as the
 								    dedicated bulletin card. Hidden entirely when
@@ -761,6 +845,21 @@ export default function ReaderSettings() {
 											updateRecitation({ speed: Number(e.target.value) })
 										}
 									/>
+								</label>
+								<label>
+									גלילה אוטומטית בזמן הקריינות
+									<input
+										aria-label="גלילה אוטומטית בזמן הקריינות"
+										className={styles.maskingToggle}
+										type="checkbox"
+										checked={recitation.autoScroll}
+										onChange={(event) =>
+											updateRecitation({ autoScroll: event.target.checked })
+										}
+									/>
+									<small>
+										הפסוק או המילה המושמעים נשארים גלויים בזמן ההשמעה
+									</small>
 								</label>
 								<label>
 									אורך הפסקה בין פסוקים
