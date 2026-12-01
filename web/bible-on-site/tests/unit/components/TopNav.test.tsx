@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { resolve } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import Image from "next/image";
 import sharp from "sharp";
 
@@ -32,10 +32,19 @@ import { TopNav } from "@/app/components/TopNav";
 
 const searchLink = () => screen.queryByRole("link", { name: "חיפוש" });
 
+const flushAnimationFrame = () =>
+	act(
+		() =>
+			new Promise<void>((resolve) => {
+				window.requestAnimationFrame(() => resolve());
+			}),
+	);
+
 describe("TopNav", () => {
 	beforeEach(() => {
 		mockPathname = "/";
 		mockPush.mockClear();
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});
 
 	it("links the logo home and exposes an icon-only labelled search button", () => {
@@ -167,7 +176,7 @@ describe("TopNav", () => {
 		expect(control).toHaveAttribute("srcset");
 	});
 
-	it("marks an overlay header as readable once page content scrolls underneath", () => {
+	it("marks an overlay header as readable once page content scrolls underneath", async () => {
 		const overlay = document.createElement("main");
 		overlay.dataset.pageHeader = "overlay";
 		const hero = document.createElement("section");
@@ -191,11 +200,45 @@ describe("TopNav", () => {
 		expect(nav.dataset.overContent).toBe("false");
 		heroBottom = 0;
 		fireEvent.scroll(window);
+		await flushAnimationFrame();
 		expect(nav.dataset.overContent).toBe("true");
 		overlay.remove();
 	});
 
-	it("uses the scroll fallback when no overlay hero is present", () => {
+	it("shares one overlay layout measurement across a scroll burst", async () => {
+		const overlay = document.createElement("main");
+		overlay.dataset.pageHeader = "overlay";
+		const hero = document.createElement("section");
+		overlay.append(hero);
+		document.body.prepend(overlay);
+		let measurements = 0;
+		hero.getBoundingClientRect = () => {
+			measurements++;
+			return {
+				bottom: 500,
+				top: 0,
+				left: 0,
+				right: 0,
+				width: 0,
+				height: 500,
+				x: 0,
+				y: 0,
+				toJSON: () => ({}),
+			} as DOMRect;
+		};
+		render(<TopNav />);
+		expect(measurements).toBe(1);
+
+		fireEvent.scroll(window);
+		fireEvent.scroll(window);
+		fireEvent.scroll(window);
+		await flushAnimationFrame();
+
+		expect(measurements).toBe(2);
+		overlay.remove();
+	});
+
+	it("uses the scroll fallback when no overlay hero is present", async () => {
 		render(<TopNav />);
 		const nav = screen.getByRole("navigation", { name: "ניווט עליון" });
 		expect(nav.dataset.overContent).toBe("false");
@@ -204,6 +247,7 @@ describe("TopNav", () => {
 			configurable: true,
 		});
 		fireEvent.scroll(window);
+		await flushAnimationFrame();
 		expect(nav.dataset.overContent).toBe("true");
 		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});

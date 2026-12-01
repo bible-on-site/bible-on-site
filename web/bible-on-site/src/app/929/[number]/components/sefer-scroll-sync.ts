@@ -70,20 +70,38 @@ export function pasukAtScrollAnchor(
 	const atBottom =
 		maxScrollTop > 0 &&
 		container.scrollTop >= maxScrollTop - SCROLL_WRITE_TOLERANCE_PX;
-	let current: number | null = null;
+	const elements = [...container.querySelectorAll(`[${attr}]`)]
+		.map((element) => ({ element, pasuk: pasukNumber(element, attr) }))
+		.filter((entry): entry is { element: Element; pasuk: number } =>
+			Number.isInteger(entry.pasuk),
+		);
+	// Pasuk tops are monotone in reading order. Measure only the O(log n)
+	// binary-search path on ordinary scroll frames instead of forcing layout
+	// work for every pasuk in the chapter.
+	let low = 0;
+	let high = elements.length - 1;
+	let currentIndex = -1;
+	while (low <= high) {
+		const middle = Math.floor((low + high) / 2);
+		const rect = elements[middle].element.getBoundingClientRect();
+		if (rect.top <= anchor) {
+			currentIndex = middle;
+			low = middle + 1;
+		} else {
+			high = middle - 1;
+		}
+	}
+	const current = currentIndex >= 0 ? elements[currentIndex].pasuk : null;
 	let deepestVisible: number | null = null;
-	for (const element of container.querySelectorAll(`[${attr}]`)) {
-		const pasuk = pasukNumber(element, attr);
-		if (pasuk == null) continue;
-		const rect = element.getBoundingClientRect();
-		if (rect.top <= anchor) current = pasuk;
-		else if (!atBottom) break;
-		if (
-			atBottom &&
-			rect.bottom > containerRect.top &&
-			rect.top < containerRect.bottom
-		)
-			deepestVisible = pasuk;
+	if (atBottom) {
+		for (const { element, pasuk } of elements) {
+			const rect = element.getBoundingClientRect();
+			if (
+				rect.bottom > containerRect.top &&
+				rect.top < containerRect.bottom
+			)
+				deepestVisible = pasuk;
+		}
 	}
 	// A clamped bottom can leave the closing pesukim below the reading line
 	// even though they are the deepest content the reader can reach. Once the
