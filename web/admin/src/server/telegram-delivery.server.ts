@@ -258,7 +258,7 @@ export async function enqueueBulletinTelegram(
 		/[\r\n/\\]/.test(prepared.filename)
 	)
 		throw new Error(FAILED);
-	const caption = `${prepared.source}\n${prepared.input.hebrewDate} (${value.date})\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/${prepared.input.perekId}`;
+	const caption = `${prepared.source}\n${prepared.input.hebrewDate}\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/${prepared.input.perekId}`;
 	if (
 		caption.length > 1024 ||
 		!Number.isSafeInteger(prepared.input.perekId) ||

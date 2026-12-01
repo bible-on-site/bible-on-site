@@ -20,11 +20,20 @@ import {
 	PUSH_SECTION_HREF,
 } from "@/lib/push-notifications";
 import {
+	FULLSCREEN_STATE_EVENTS,
+	getFullscreenElement,
+} from "@/lib/fullscreen";
+import {
 	DIVINE_NAME_MASKING_EVENT,
 	DIVINE_NAME_MASKING_KEY,
 	getDivineNameMaskingSettings,
 	saveDivineNameMaskingSettings,
 } from "@/lib/divine-name-settings";
+import {
+	ALIYAH_MINHAG_OPTIONS,
+	ALL_MINHAGIM,
+	HAFTARA_MINHAG_OPTIONS,
+} from "@/lib/minhag-preferences";
 import {
 	applyReaderSettings,
 	DEFAULT_READER_SETTINGS,
@@ -39,6 +48,7 @@ import {
 	setStoredReaderSettings,
 	TANAKH_FONT_LABELS,
 } from "@/lib/reader-settings";
+import { computeReaderSettingsPosition } from "@/lib/reader-settings-position";
 import {
 	DEFAULT_RECITATION_SETTINGS,
 	getRecitationSettings,
@@ -266,6 +276,24 @@ export default function ReaderSettings() {
 			window.removeEventListener("storage", stored);
 		};
 	}, []);
+	const position = useCallback(() => {
+		if (!anchor) return;
+		const panel = dialog.current;
+		/* istanbul ignore next -- the portal mounts in the same commit as its anchor */
+		if (!panel) return;
+		const box = anchor.getBoundingClientRect();
+		const next = computeReaderSettingsPosition(
+			box,
+			{
+				width: panel.offsetWidth,
+				height: Math.max(panel.scrollHeight, panel.offsetHeight),
+			},
+			{ width: window.innerWidth, height: window.innerHeight },
+		);
+		panel.style.left = `${next.left}px`;
+		panel.style.top = `${next.top}px`;
+		panel.style.maxHeight = `${next.maxHeight}px`;
+	}, [anchor]);
 	useEffect(() => {
 		if (!anchor || !dialog.current) return;
 		const panel = dialog.current;
@@ -277,21 +305,64 @@ export default function ReaderSettings() {
 		// it (the download menu keeps its selected range while settings change).
 		const keepUnderlyingOpen = (event: MouseEvent) => event.stopPropagation();
 		panel.addEventListener("mousedown", keepUnderlyingOpen);
-		const position = () => {
-			const box = anchor.getBoundingClientRect();
-			panel.style.left = `${Math.max(12, Math.min(box.left, window.innerWidth - panel.offsetWidth - 12))}px`;
-			panel.style.top = `${Math.max(12, Math.min(box.bottom + 8, window.innerHeight - panel.offsetHeight - 12))}px`;
+		// The flip-book hotkey provider listens on document. Modal key input is
+		// owned by the dialog, but stopping propagation must not prevent native
+		// button activation; Escape is handled here because React's delegated
+		// keydown handler no longer sees it.
+		const keepKeysInDialog = (event: KeyboardEvent) => {
+			event.stopPropagation();
+			if (event.key === "Escape") {
+				event.preventDefault();
+				close();
+			}
+		};
+		panel.addEventListener("keydown", keepKeysInDialog);
+		const closeOnBackdropClick = (event: MouseEvent) => {
+			if (event.target !== panel) return;
+			const bounds = panel.getBoundingClientRect();
+			if (
+				event.clientX < bounds.left ||
+				event.clientX > bounds.right ||
+				event.clientY < bounds.top ||
+				event.clientY > bounds.bottom
+			)
+				close();
+		};
+		panel.addEventListener("click", closeOnBackdropClick);
+		const fullscreenChanged = () => {
+			const fullscreenElement = getFullscreenElement();
+			// A popover anchored inside a fullscreen book cannot survive that
+			// surface leaving the browser top layer. Close it with the surface;
+			// while still fullscreen, only follow the gear's new position.
+			if (!fullscreenElement?.contains(anchor)) {
+				close();
+				return;
+			}
+			position();
 		};
 		position();
 		window.addEventListener("resize", position);
 		window.addEventListener("scroll", position, true);
+		for (const type of FULLSCREEN_STATE_EVENTS) {
+			document.addEventListener(type, fullscreenChanged);
+		}
 		return () => {
 			panel.close();
 			panel.removeEventListener("mousedown", keepUnderlyingOpen);
+			panel.removeEventListener("keydown", keepKeysInDialog);
+			panel.removeEventListener("click", closeOnBackdropClick);
 			window.removeEventListener("resize", position);
 			window.removeEventListener("scroll", position, true);
+			for (const type of FULLSCREEN_STATE_EVENTS) {
+				document.removeEventListener(type, fullscreenChanged);
+			}
 		};
-	}, [anchor, push.refresh]);
+	}, [anchor, close, position, push.refresh]);
+	// Disclosures and asynchronous settings rows change the panel's content
+	// height without a window resize, so re-measure after every open render.
+	useEffect(() => {
+		position();
+	});
 	useEffect(() => {
 		if (anchor)
 			dialog.current
@@ -302,6 +373,13 @@ export default function ReaderSettings() {
 				)
 				?.focus();
 	}, [anchor, section]);
+	const fullscreenElement = anchor ? getFullscreenElement() : null;
+	const portalTarget =
+		anchor && fullscreenElement?.contains(anchor)
+			? fullscreenElement
+			: typeof document === "undefined"
+				? null
+				: document.body;
 	return (
 		<>
 			<div className={styles.container} data-testid="reader-settings">
@@ -321,33 +399,16 @@ export default function ReaderSettings() {
 				</button>
 			</div>
 			{anchor &&
+				portalTarget &&
 				createPortal(
 					<dialog
 						ref={dialog}
 						className={styles.panel}
 						dir="rtl"
 						aria-labelledby={titleId}
-						onKeyDown={(event) => {
-							if (event.key === "Escape") {
-								event.preventDefault();
-								close();
-							}
-						}}
 						onCancel={(event) => {
 							event.preventDefault();
 							close();
-						}}
-						onClick={(event) => {
-							if (event.target === event.currentTarget) {
-								const b = event.currentTarget.getBoundingClientRect();
-								if (
-									event.clientX < b.left ||
-									event.clientX > b.right ||
-									event.clientY < b.top ||
-									event.clientY > b.bottom
-								)
-									close();
-							}
 						}}
 					>
 						<header className={styles.panelHeader}>
@@ -413,6 +474,48 @@ export default function ReaderSettings() {
 										))}
 									</select>
 									<small>גופני טעמים לפסוקים</small>
+								</label>
+								<label>
+									מנהג חלוקת העליות
+									<select
+										aria-label="מנהג חלוקת העליות"
+										value={display.aliyahCustom}
+										onChange={(e) =>
+											updateDisplay({
+												aliyahCustom: e.target
+													.value as ReaderState["aliyahCustom"],
+											})
+										}
+									>
+										<option value={ALL_MINHAGIM}>כל המנהגים</option>
+										{ALIYAH_MINHAG_OPTIONS.map((option) => (
+											<option key={option.id} value={option.id}>
+												{option.label}
+											</option>
+										))}
+									</select>
+									<small>חלוקת העליות בפרשה ובתצוגת הספר</small>
+								</label>
+								<label>
+									מנהג קריאת ההפטרה
+									<select
+										aria-label="מנהג קריאת ההפטרה"
+										value={display.haftaraCustom}
+										onChange={(e) =>
+											updateDisplay({
+												haftaraCustom: e.target
+													.value as ReaderState["haftaraCustom"],
+											})
+										}
+									>
+										<option value={ALL_MINHAGIM}>כל המנהגים</option>
+										{HAFTARA_MINHAG_OPTIONS.map((option) => (
+											<option key={option.id} value={option.id}>
+												{option.label}
+											</option>
+										))}
+									</select>
+									<small>הפטרות בפרשה ובתצוגת הספר</small>
 								</label>
 								<Disclosure
 									label="ריווח"
@@ -655,7 +758,7 @@ export default function ReaderSettings() {
 							</section>
 						)}
 					</dialog>,
-					document.body,
+					portalTarget,
 				)}
 		</>
 	);

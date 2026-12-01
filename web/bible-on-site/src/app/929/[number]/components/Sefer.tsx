@@ -42,6 +42,7 @@ import { BookshelfModal } from "@/app/components/Bookshelf";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
 import { FlipBook } from "@/app/components/reading/FlipBook";
+import { FullscreenReaderSettingsButton } from "@/app/components/reading/FullscreenReaderSettingsButton";
 import { SeferCoverContent } from "@/app/components/reading/SeferCoverContent";
 import type { Perek, SefarimItem } from "@/data/db/tanah-view-types";
 import { getActiveLearningCycle } from "@/data/learning-calendar-policy";
@@ -599,7 +600,7 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={styles.perekTextScrollWrapper}>
+								<div className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
@@ -712,6 +713,7 @@ const Sefer = (props: {
 							}
 							perekId={perekIds?.[perekIdx] ?? 0}
 							seferName={perekObj.sefer}
+							coverColor={seferColor}
 							hebrewDateStr={panelDateLabels[perekIdx]}
 							initialSlug={
 								contentNavigation.content &&
@@ -735,6 +737,7 @@ const Sefer = (props: {
 			perakim,
 			perekIds,
 			perekObj.sefer,
+			seferColor,
 			currentPerekIdx,
 			activePerekId,
 			isVisible,
@@ -886,6 +889,7 @@ const Sefer = (props: {
 						<LastPageButton />
 					</div>
 					<div className="flipbook-toolbar-end">
+						<FullscreenReaderSettingsButton targetRef={bookWrapperRef} />
 						<DownloadDropdown ariaLabel="הורדה">
 							<DownloadMaskingHint />
 						</DownloadDropdown>
