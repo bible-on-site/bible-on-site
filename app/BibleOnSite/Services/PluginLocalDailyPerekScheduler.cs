@@ -19,7 +19,7 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
     internal const string ChannelId = "daily_perek_local";
     private readonly INotificationService _notifications;
 #if IOS
-    private NSObject? _systemTimeZoneObserver;
+    private readonly NSObject? _systemTimeZoneObserver;
 #endif
 
     public PluginLocalDailyPerekScheduler() : this(LocalNotificationCenter.Current) { }
@@ -128,16 +128,17 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
                 Schedule = new NotificationRequestSchedule
                 {
                     NotifyTime = reminder.NotifyAt,
-                    NotifyAutoCancelTime = reminder.NotifyAt.AddDays(1),
+                    NotifyAutoCancelTime = reminder.ExpiresAt,
                     Android = new AndroidScheduleOptions
                     {
                         // Study reminders are intentionally non-time-critical;
-                        // the OS may batch them for battery life (#3937). The
-                        // plugin otherwise drops any alarm delivered over one
-                        // minute late, so its grace period matches the explicit
-                        // one-day expiry above.
+                        // the OS may batch them for battery life (#3937), but
+                        // only inside the learning day whose perek the payload
+                        // names. The plugin otherwise drops any alarm delivered
+                        // over one minute late, so its grace period matches that
+                        // same expiry.
                         ScheduleMode = AndroidScheduleMode.InexactAllowWhileIdle,
-                        AllowedDelay = TimeSpan.FromDays(1),
+                        AllowedDelay = reminder.ExpiresAt - reminder.NotifyAt,
                     },
                 },
                 Android = new AndroidOptions

@@ -952,6 +952,7 @@ describe("app-push service", () => {
 				{ ...alert, url: "//example.com" },
 				{ ...alert, url: "/donate" },
 				{ ...alert, url: "/929/930" },
+				{ ...alert, url: "/929/1.0" },
 				{ ...alert, url: "https://example.com/929/1" },
 			]) {
 				expect(service.parseSystemAlertMessage(body)).toBeNull();

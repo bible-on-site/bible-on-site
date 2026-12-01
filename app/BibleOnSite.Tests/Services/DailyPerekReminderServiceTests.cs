@@ -19,6 +19,7 @@ public class DailyPerekReminderServiceTests
         public bool FailCancel;
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
+        public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
         public int CancelCalls { get; private set; }
 
         public bool IsSupported => Supported;
@@ -41,13 +42,19 @@ public class DailyPerekReminderServiceTests
                 throw new IOException("scheduler unavailable");
             }
             ScheduledWindows.Add(reminders);
+            PendingReminders = reminders.ToList();
             return Task.CompletedTask;
         }
         public Task CancelAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             CancelCalls++;
-            return FailCancel ? Task.FromException(new IOException("cancel unavailable")) : Task.CompletedTask;
+            if (FailCancel)
+            {
+                return Task.FromException(new IOException("cancel unavailable"));
+            }
+            PendingReminders = [];
+            return Task.CompletedTask;
         }
         public int ConsumeLaunchReminderCalls { get; private set; }
         public string? PendingLaunchUrl { get; set; }
@@ -215,6 +222,37 @@ public class DailyPerekReminderServiceTests
         reminders[0].PerekId.Should().Be(3,
             "at 10:00 Pacific it is after Jerusalem nightfall, so the reader is already on the next assignment");
         reminders[0].Url.Should().Be("/929/3");
+        var jerusalem = TimeZoneInfo.FindSystemTimeZoneById(HebrewDateHelper.GetIsraelTimeZoneId());
+        var expiryJerusalemLocal = new DateTime(2014, 12, 23).Add(
+            HebrewDateHelper.GetTzeitTimeOfDay(new DateTime(2014, 12, 23)));
+        reminders[0].ExpiresAt.Should().Be(new DateTimeOffset(
+            expiryJerusalemLocal, jerusalem.GetUtcOffset(expiryJerusalemLocal)),
+            "a reminder expires at the end of the learning day whose perek it carries");
+    }
+
+    [Fact]
+    public async Task PlannerSpringClockChange_KeepsTheEarliestSlotForADuplicatedLearningDay()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.Perakim.LoadAsync();
+        var springForward = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 23);
+        var fallBack = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 24);
+        var adjustment = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+            new DateTime(2014, 1, 1), new DateTime(2014, 12, 31),
+            TimeSpan.FromHours(5), springForward, fallBack);
+        var deviceZone = TimeZoneInfo.CreateCustomTimeZone(
+            "spring clock-change test", TimeSpan.FromHours(-8),
+            "spring clock-change test", "spring clock-change test", "spring clock-change daylight",
+            [adjustment]);
+        var now = new DateTimeOffset(2014, 12, 22, 9, 30, 0, TimeSpan.FromHours(-8));
+
+        var reminders = DailyPerekReminderPlanner.Build(
+            fixture.Schedule, fixture.Perakim, now, deviceZone);
+
+        deviceZone.GetUtcOffset(new DateTime(2014, 12, 23, 10, 0, 0)).Should().Be(TimeSpan.FromHours(-3));
+        reminders.Where(r => r.PerekId == 3).Should().ContainSingle(
+            "the first morning is after Jerusalem nightfall and the post-transition morning is before it, but both name the same learning day");
+        reminders.Select(r => r.NotificationId).Should().OnlyHaveUniqueItems();
     }
 
     [Theory]
@@ -343,6 +381,8 @@ public class DailyPerekReminderServiceTests
             "the newer opt-out supersedes the older enable before the local window is persisted");
         fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
         fixture.Scheduler.CancelCalls.Should().Be(1);
+        fixture.Scheduler.PendingReminders.Should().BeEmpty(
+            "the losing enable may schedule before it observes the opt-out, but the winning opt-out must cancel that window");
     }
 
     [Fact]

@@ -9,7 +9,8 @@ public sealed record PlannedDailyPerekReminder(
     string Title,
     string Body,
     string Url,
-    DateTimeOffset NotifyAt);
+    DateTimeOffset NotifyAt,
+    DateTimeOffset ExpiresAt);
 
 /// <summary>Platform boundary for local daily-perek reminders.</summary>
 public interface ILocalDailyPerekScheduler
@@ -80,6 +81,7 @@ public static class DailyPerekReminderPlanner
         var jerusalem = TimeZoneInfo.FindSystemTimeZoneById(HebrewDateHelper.GetIsraelTimeZoneId());
         var localNow = TimeZoneInfo.ConvertTime(now, deviceTimeZone);
         var reminders = new List<PlannedDailyPerekReminder>(MaxReminderCount);
+        var scheduledPerekIds = new HashSet<int>();
 
         for (var scanned = 0; scanned < ScanDays && reminders.Count < MaxReminderCount; scanned++)
         {
@@ -100,6 +102,24 @@ public static class DailyPerekReminderPlanner
             var day = schedule.ResolveDay(deliveryDateNum);
             if (day.Status == PerekScheduleService.DayStatus.Study && day.PerekId is int perekId)
             {
+                // Around a spring clock-change, consecutive local mornings can
+                // resolve to the same learning day. The notification ID is the
+                // perek, so keep the earliest future occurrence; posting both
+                // would let the later request replace and postpone the first.
+                if (!scheduledPerekIds.Add(perekId))
+                {
+                    continue;
+                }
+
+                var deliveryTzeit = HebrewDateHelper.GetTzeitTimeOfDay(jerusalemAtDelivery);
+                var expiryJerusalemDate = jerusalemAtDelivery.Date;
+                if (jerusalemAtDelivery.TimeOfDay > deliveryTzeit)
+                {
+                    expiryJerusalemDate = expiryJerusalemDate.AddDays(1);
+                }
+                var expiryLocal = expiryJerusalemDate.Add(HebrewDateHelper.GetTzeitTimeOfDay(expiryJerusalemDate));
+                var expiresAt = new DateTimeOffset(expiryLocal, jerusalem.GetUtcOffset(expiryLocal));
+
                 var source = perakim.GetPerekSource(perekId) ?? $"פרק {perekId}";
                 reminders.Add(new PlannedDailyPerekReminder(
                     NotificationIdBase + perekId,
@@ -107,7 +127,8 @@ public static class DailyPerekReminderPlanner
                     "הפרק היומי - תנ\"ך על הפרק",
                     $"הפרק של היום: {source}",
                     $"/929/{perekId}",
-                    notifyAt));
+                    notifyAt,
+                    expiresAt));
             }
         }
         return reminders;
@@ -234,11 +255,17 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
             await _lifecycleLock.WaitAsync(ct);
             try
             {
+                if (!IsCurrentOptInVersion(optOutVersion))
+                {
+                    return PushEnableResult.Disabled;
+                }
                 await ScheduleCurrentAsync(ct);
                 if (!TryRecordOptIn(optOutVersion))
                 {
-                    // A newer opt-out already owns the preference. It is waiting
-                    // for this same lock and will cancel the just-written window.
+                    // The opt-out may already have passed through this lock while
+                    // migration was in flight; do not leave the window that this
+                    // losing enable wrote after it.
+                    await CancelWithRetryMarkerAsync(ct);
                     return PushEnableResult.Disabled;
                 }
                 _appliedThisLaunch = true;
@@ -286,6 +313,14 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         {
             _preferences.DailyPerekReminderEnabled = false;
             _optOutVersion++;
+        }
+    }
+
+    private bool IsCurrentOptInVersion(int optOutVersion)
+    {
+        lock (_optOutLock)
+        {
+            return _optOutVersion == optOutVersion;
         }
     }
 

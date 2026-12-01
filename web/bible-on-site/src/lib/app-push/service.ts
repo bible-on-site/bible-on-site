@@ -706,10 +706,12 @@ function isSystemAlertUrl(value: string): boolean {
 	// Notification taps resolve through the app's /929/{perekId} link parser;
 	// accepting any other site or external URL would produce an inert alert.
 	const segments = url.pathname.split("/").filter(Boolean);
-	const perekId = Number(segments[1]);
+	const perekSegment = segments[1] ?? "";
+	const perekId = Number(perekSegment);
 	return (
 		segments.length >= 2 &&
 		segments[0] === "929" &&
+		/^\d+$/.test(perekSegment) &&
 		Number.isInteger(perekId) &&
 		perekId >= 1 &&
 		perekId <= 929

@@ -228,8 +228,9 @@ public static class MauiProgram
             }));
 #endif
 #if IOS && !DISABLE_PUSH
-            events.AddiOS(iOS => iOS.OnActivated(_ =>
+            events.AddiOS(iOS => iOS.OnActivated(application =>
             {
+                _ = application;
                 TimeZoneInfo.ClearCachedData();
                 _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
                 _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
