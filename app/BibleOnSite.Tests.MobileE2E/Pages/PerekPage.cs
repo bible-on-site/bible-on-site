@@ -450,8 +450,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     // Android's overscroll stretch can also alternate which edge row is
     // attached to the tree, so consecutive signatures still differ while the
     // scroll position cycles at the edge (run 46579946122). Treat any repeat
-    // of a signature seen since the last turn as no net progress and reverse;
-    // real scrolling through these finite settings surfaces does not return
+    // of a signature seen since the last turn as no net progress and reverse.
+    // Real scrolling through these finite settings surfaces does not return
     // to an earlier visible-node sequence. Android identifies nodes by
     // resource-id/text, iOS by type/name/label.
     internal static string ScrollSurfaceSignature(string surface)
