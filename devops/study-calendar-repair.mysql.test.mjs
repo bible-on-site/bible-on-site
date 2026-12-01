@@ -26,6 +26,7 @@ test(
 		const db = `calendar_repair_${randomUUID().replace(/-/g, "")}`;
 		const config = {
 			host: url.hostname,
+			allowPublicKeyRetrieval: true,
 			port: Number(url.port || 3306),
 			user: decodeURIComponent(url.username),
 			password: decodeURIComponent(url.password),

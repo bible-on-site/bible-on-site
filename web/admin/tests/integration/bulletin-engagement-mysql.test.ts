@@ -11,6 +11,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 
@@ -195,6 +196,7 @@ async function apply(sql: string): Promise<void> {
 	const url = new URL(process.env.DB_URL ?? "");
 	const connection = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: 3306,
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),
@@ -320,6 +322,7 @@ beforeAll(async () => {
 		);
 	admin = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: 3306,
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),

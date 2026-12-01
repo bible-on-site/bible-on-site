@@ -44,6 +44,7 @@ it("uses one database connection for quota locking, reservations and metadata", 
 	expect(mysql.createPool).toHaveBeenCalledWith({
 		uri: "mysql://root:test@localhost/archive",
 		ssl: undefined,
+		allowPublicKeyRetrieval: true,
 		connectionLimit: 3,
 		waitForConnections: true,
 		queueLimit: 25,

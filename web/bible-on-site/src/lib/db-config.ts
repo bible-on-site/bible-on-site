@@ -1,3 +1,4 @@
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth.ts";
 import { verifiedRdsTls } from "../../../shared/mysql/rds-ca.ts";
 
 export function databaseTls(host: string, mode?: string | null) {
@@ -26,12 +27,14 @@ function decodeDbComponent(value: string): string {
 
 export function parseDbUrl(url: string) {
 	const parsed = new URL(url);
+	const ssl = databaseTls(parsed.hostname, parsed.searchParams.get("ssl-mode"));
 	return {
 		host: parsed.hostname,
 		port: Number.parseInt(parsed.port || "3306", 10),
 		user: decodeDbComponent(parsed.username),
 		password: decodeDbComponent(parsed.password),
 		database: decodeDbComponent(parsed.pathname.slice(1)),
-		ssl: databaseTls(parsed.hostname, parsed.searchParams.get("ssl-mode")),
+		ssl,
+		...(ssl ? {} : allowLoopbackMysqlPublicKeyRetrieval(parsed.hostname)),
 	};
 }

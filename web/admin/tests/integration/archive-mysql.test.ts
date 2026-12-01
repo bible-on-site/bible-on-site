@@ -37,6 +37,7 @@ import {
 	uploadPart,
 } from "~/server/archive/storage";
 import { ArchiveStore, type Sql } from "~/server/archive/store";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 // Opt-in: actual MySQL + private RustFS, with a freshly generated disposable schema/bucket.
 const integration = process.env.ARCHIVE_INTEGRATION_DB_URL
@@ -76,11 +77,17 @@ integration("private upload MySQL/S3 integration", () => {
 		const mysql =
 			await vi.importActual<typeof import("mysql2/promise")>("mysql2/promise");
 		const url = new URL(process.env.ARCHIVE_INTEGRATION_DB_URL as string);
-		const root = await mysql.createConnection(url.href);
+		const root = await mysql.createConnection({
+			uri: url.href,
+			...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
+		});
 		await root.query(`CREATE DATABASE ${database} CHARACTER SET utf8mb4`);
 		await root.end();
 		url.pathname = `/${database}`;
-		pool = mysql.createPool(url.href);
+		pool = mysql.createPool({
+			uri: url.href,
+			...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
+		});
 		// Idempotence is part of the rollout contract.
 		const migration = await pool.getConnection();
 		try {
