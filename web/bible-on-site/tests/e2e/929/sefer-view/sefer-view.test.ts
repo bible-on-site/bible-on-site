@@ -159,6 +159,8 @@ test.describe("Sefer view", () => {
 				leaves.map((leaf) => ({
 					transformStyle: getComputedStyle(leaf).transformStyle,
 					scrollportWillChange: getComputedStyle(
+						// Safe to assert non-null: the library always mounts a
+						// scrollport inside a paper leaf.
 						leaf.querySelector(".flipbook-page-scrollport")!,
 					).willChange,
 				})),
