@@ -1,6 +1,6 @@
 # Playback compression
 
-The alignment worker always reads the original `*_record.mp3` recordings. Its models, precision, beam search, caches, source hashes and canonical word timings do not depend on playback compression.
+The alignment worker always reads the source `*_record.mp3` recordings — normally the archival originals, or an explicit corrected edition with its own hash. Its models, precision, beam search, caches, source hashes and canonical word timings do not depend on playback compression.
 
 ```mermaid
 flowchart LR

@@ -103,6 +103,17 @@ def audio_cache_key(platform, intermediate=None):
     return f"recitation-audio-v2-{'opus' if use_opus else 'mp3'}-{identity}"
 
 
+def recording_key(track):
+    """Return the validated flat/nested local name for an archival or corrected edition."""
+    url = urlsplit(track["audioUrl"])
+    legacy = f'/recordings/{track["perekId"]}_record.mp3'
+    corrected = f'/recordings/corrected/{track["audioSha256"]}/{track["perekId"]}_record.mp3'
+    if (url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment
+            or url.path not in (legacy, corrected)):
+        raise ValueError("Build recording URLs must be HTTPS chapter assets")
+    return url.path.removeprefix("/recordings/")
+
+
 def recording(track, cache, recordings=None):
     """Only the build fetches S3; immutable byte hashes are checked before packaging."""
     destination = cache / (track["audioSha256"] + ".mp3")
@@ -110,14 +121,11 @@ def recording(track, cache, recordings=None):
         return destination
     temporary = destination.with_suffix(".download")
     try:
+        local_key = recording_key(track)
         if recordings is not None:
-            shutil.copyfile(recordings / f'{track["perekId"]}_record.mp3', temporary)
+            shutil.copyfile(recordings / local_key, temporary)
         else:
-            url = urlsplit(track["audioUrl"])
-            if (url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment
-                    or url.path != f'/recordings/{track["perekId"]}_record.mp3'):
-                raise ValueError("Build recording URLs must be HTTPS chapter assets")
-            download_original(url.geturl(), temporary, track['perekId'])
+            download_original(track["audioUrl"], temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:
             raise ValueError(f'{track["perekId"]}: recording checksum mismatch')
         temporary.replace(destination)

@@ -392,7 +392,16 @@ Only the active player's decoded chapter is retained. Disabling recitation mode,
 chapter/player, hiding the document, or unmounting cancels playback and releases
 its audio context. Rapid clicks cannot revive an older download/play request.
 
-S3 uses `recordings/{perekId}_record.mp3`, `Content-Type: audio/mpeg`.
+An archival MP3 and its hash are never overwritten. When the archival narration
+itself is defective, a corrected edition is a new source object with its own
+hash and storage key; the track's provenance records the archival source, donor
+audio, exact edit coordinates and validation evidence. The same pinned
+full-quality alignment and acceptance gates then run against that corrected
+source.
+
+S3 uses `recordings/{perekId}_record.mp3` for archival recordings and
+`recordings/corrected/{audioSha256}/{perekId}_record.mp3` for explicit corrected
+editions, both with `Content-Type: audio/mpeg`.
 HTTP Range requests support streamed chapter playback. Decoding requires a full
 MP3 download and read-only CORS; `recordings-cors.json` contains the public-read
 configuration used on the existing public assets bucket. Preserve unrelated

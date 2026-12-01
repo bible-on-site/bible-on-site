@@ -102,6 +102,13 @@ class QualificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Word comparison failed"):
             self.qualification(drift)
 
+    def test_non_validator_pipeline_source_change_still_blocks_activation(self):
+        changed = dict(self.snapshot["sourceHashes"])
+        changed["recite.py"] = "changed"
+        with patch.object(benchmark, "source_hashes", return_value=changed), \
+                self.assertRaisesRegex(ValueError, "fallback pipeline changed"):
+            worker.qualify(Path("suite"), Path("final"), Path("held"), Path("recordings"))
+
     def test_stale_final_source_blocks_activation(self):
         result = self.result(Path("final"), 338, worker.PROFILE)
         result["runnerHashes"]["experiment"] = "old"

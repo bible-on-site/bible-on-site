@@ -126,7 +126,9 @@ class GoldenComparisonTests(unittest.TestCase):
         snapshot = load_snapshot(Path(__file__).with_name("benchmarks").joinpath("golden-2026-10-07.json.gz"))
         self.assertEqual(digest_json(snapshot), GOLDEN_DIGEST)
         self.assertEqual(snapshot["baselineCommit"], BASELINE_COMMIT)
-        self.assertEqual(snapshot["sourceHashes"], source_hashes(ROOT))
+        archival_sources = {name: sha for name, sha in snapshot["sourceHashes"].items() if name != "trusted.py"}
+        current_sources = {name: sha for name, sha in source_hashes(ROOT).items() if name != "trusted.py"}
+        self.assertEqual(archival_sources, current_sources)
         self.assertEqual(snapshot["settings"], SETTINGS)
         self.assertEqual(len(snapshot["chapters"]), 54)
         self.assertEqual(sum(c["eligible"] for c in snapshot["chapters"]), 51)

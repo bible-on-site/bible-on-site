@@ -54,6 +54,15 @@ class TrustedTests(unittest.TestCase):
         self.assertEqual(accepted["acceptancePolicy"]["diagnostics"], self.report["review"])
         self.assertTrue(all("reviewed" not in row for row in accepted["words"]))
 
+    def test_corrected_edition_uses_its_own_hash_bound_object_key(self):
+        self.manifest["audioUrl"] = (f"{AUDIO_BASE}/corrected/{self.manifest['audioSha256']}"
+                                     "/1_record.mp3")
+        accepted = self.accept()
+        self.assertEqual(accepted["audioUrl"], self.manifest["audioUrl"])
+        self.manifest["audioUrl"] = (f"{AUDIO_BASE}/corrected/{'0' * 64}/1_record.mp3")
+        with self.assertRaisesRegex(ValueError, "Playback URL"):
+            self.accept()
+
     def test_missing_overlapping_stale_duplicate_or_implausible_intervals_are_held(self):
         mutations = [
             lambda rows: rows[0].update(startMs=None),

@@ -37,7 +37,9 @@ def verify_source(manifest, words, recording, duration_ms):
         raise ValueError("Canonical words changed after alignment")
     if manifest.get("audioSha256") != audio_hash(recording):
         raise ValueError("Recording changed after alignment")
-    if manifest.get("audioUrl") != f"{AUDIO_BASE}/{manifest['perekId']}_record.mp3":
+    urls = (f"{AUDIO_BASE}/{manifest['perekId']}_record.mp3",
+            f"{AUDIO_BASE}/corrected/{manifest['audioSha256']}/{manifest['perekId']}_record.mp3")
+    if manifest.get("audioUrl") not in urls:
         raise ValueError("Playback URL does not refer to the verified recording")
     if manifest.get("durationMs") != duration_ms:
         raise ValueError("Recording duration changed after alignment")

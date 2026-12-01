@@ -1,5 +1,6 @@
 """The recitation database lockfile serializes copy-mutate-replace writers."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -85,7 +86,7 @@ class DatabaseLockTests(unittest.TestCase):
             overlay_reviews(self.output, self.database, [1])
         self.assertEqual(held, [True])
         self.assertFalse(self.lock_held())
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             status, provenance = db.execute(
                 "SELECT alignment_status, provenance_json FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(status, "needs_review")

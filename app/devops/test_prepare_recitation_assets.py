@@ -140,7 +140,8 @@ class RecitationAssetsTests(unittest.TestCase):
         self.recordings.mkdir()
         self.audio = b"original MP3 bytes"
         self.sha = hashlib.sha256(self.audio).hexdigest()
-        self.track = {"perekId": 1, "audioSha256": self.sha}
+        self.track = {"perekId": 1, "audioSha256": self.sha,
+                      "audioUrl": "https://example.com/recordings/1_record.mp3"}
         (self.recordings / "1_record.mp3").write_bytes(self.audio)
 
     def test_exact_bytes_deterministic_pack_and_cached_offline_rebuild(self):
@@ -156,6 +157,24 @@ class RecitationAssetsTests(unittest.TestCase):
         with zipfile.ZipFile(pack) as archive:
             self.assertEqual(archive.read(self.sha + ".mp3"), self.audio)
             self.assertEqual(archive.infolist()[0].compress_type, zipfile.ZIP_STORED)
+
+    def test_corrected_edition_uses_nested_hash_bound_local_or_remote_object(self):
+        local = self.recordings / "corrected" / self.sha / "1_record.mp3"
+        local.parent.mkdir(parents=True)
+        local.write_bytes(self.audio)
+        track = {**self.track,
+                 "audioUrl": f"https://example.com/recordings/corrected/{self.sha}/1_record.mp3"}
+        self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+        (self.cache / (self.sha + ".mp3")).unlink()
+        response = io.BytesIO(self.audio)
+        response.status = 200
+        with patch("prepare_recitation_assets.open_https", return_value=response) as transport:
+            self.assertEqual(recording(track, self.cache).read_bytes(), self.audio)
+            transport.assert_called_once_with(track["audioUrl"])
+        bad = {**track, "audioUrl": f"https://example.com/recordings/corrected/{'0' * 64}/1_record.mp3"}
+        (self.cache / (self.sha + ".mp3")).unlink()
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            recording(bad, self.cache)
 
     def test_corruption_is_never_cached(self):
         (self.recordings / "1_record.mp3").write_bytes(b"corrupt MP3")

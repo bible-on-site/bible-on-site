@@ -33,6 +33,16 @@ public class RecitationTests
         track.Invoking(t => t.Validate()).Should().NotThrow();
     }
 
+    [Fact]
+    public void CorrectedEditionAudioUrl_IsHashBound()
+    {
+        var track = Valid();
+        var corrected = track with { AudioUrl = $"https://example.com/recordings/corrected/{track.AudioSha256}/1_record.mp3" };
+        corrected.Invoking(t => t.Validate()).Should().NotThrow();
+        var wrongHash = track with { AudioUrl = $"https://example.com/recordings/corrected/{new string('0', 64)}/1_record.mp3" };
+        wrongHash.Invoking(t => t.Validate()).Should().Throw<InvalidDataException>();
+    }
+
     private static RecitationTrack Valid() => new(1, "https://example.com/recordings/1_record.mp3", new string('a', 64),
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("1:1:ברא\n1:2:אור"))),
         3000, "ready", [new(1, 1, "ברא", 100, 800), new(1, 2, "אור", 900, 1800)]);

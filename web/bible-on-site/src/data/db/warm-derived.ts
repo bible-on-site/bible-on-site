@@ -17,6 +17,8 @@ import type { PasukIndexEntry, PerekIndexEntry } from "../../lib/search/corpus";
 
 export interface WarmDerivedTrack {
 	perekId: number;
+	/** Storage-independent object key; the public URL is re-derived per request. */
+	audioKey: string;
 	audioSha256: string;
 	textSha256: string;
 	durationMs: number;
@@ -34,8 +36,8 @@ export interface WarmDerived {
 	corpusSha256: string;
 	perakim: PerekIndexEntry[];
 	pesukim: PasukIndexEntry[];
-	/** Recitation tracks in canonical order minus `audioUrl` — URLs carry
-	 * deploy-time storage settings, so consumers re-derive them per request. */
+	/** Recitation tracks in canonical order with object keys but without
+	 * `audioUrl` — URL origins carry deploy-time storage settings. */
 	recitations: WarmDerivedTrack[];
 }
 

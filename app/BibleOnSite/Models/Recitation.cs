@@ -65,7 +65,8 @@ public sealed record RecitationTrack(int PerekId, string AudioUrl, string AudioS
         }
         if (PerekId is < 1 or > 929 || !Uri.TryCreate(AudioUrl, UriKind.Absolute, out var url) ||
             url.Scheme is not ("https" or "http") || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0 ||
-            !url.AbsolutePath.EndsWith($"/recordings/{PerekId}_record.mp3", StringComparison.Ordinal) ||
+            !(url.AbsolutePath.EndsWith($"/recordings/{PerekId}_record.mp3", StringComparison.Ordinal) ||
+              url.AbsolutePath.EndsWith($"/recordings/corrected/{AudioSha256}/{PerekId}_record.mp3", StringComparison.Ordinal)) ||
             !IsHash(AudioSha256) || !IsHash(TextSha256) || Words == null ||
             !double.IsFinite(DurationMs) || DurationMs <= 0 || AlignmentStatus is not ("ready" or "pending" or "needs_review"))
         {
