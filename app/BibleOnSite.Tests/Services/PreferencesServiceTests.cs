@@ -578,6 +578,389 @@ public class PreferencesServiceTests : IDisposable
         _storage.Get("alwaysOnTop", true).Should().BeFalse();
     }
 
+    #region Bookmark names (#3884)
+
+    private Dictionary<int, string>? StoredBookmarkNames() =>
+        System.Text.Json.JsonSerializer.Deserialize(
+            _storage.Get("bookmarkedPerekNames", "{}"),
+            BibleOnSite.Models.AppJsonContext.Default.IntStringDictionary);
+
+    [Fact]
+    public void BookmarkName_SetPersistsAndReloads_AlongsideLegacyIds()
+    {
+        _service.Load();
+        _service.AddBookmark(1);
+        _service.SetBookmarkName(1, "  ההתחלה  ");
+
+        _service.GetBookmarkName(1).Should().Be("ההתחלה");
+        _storage.Get("bookmarkedPerakim", string.Empty).Should().Be("[1]",
+            "the synced bookmark key stays in the legacy ID-array format");
+        StoredBookmarkNames().Should().Equal(new Dictionary<int, string> { [1] = "ההתחלה" });
+
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.IsBookmarked(1).Should().BeTrue();
+        restored.GetBookmarkName(1).Should().Be("ההתחלה");
+    }
+
+    [Fact]
+    public void BookmarkName_ClearingNameKeepsBookmark_AndReturnsToSourceOnlyState()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+        var eventCount = 0;
+        _service.PreferencesChanged += (_, _) => eventCount++;
+
+        _service.SetBookmarkName(2, "   ");
+
+        _service.IsBookmarked(2).Should().BeTrue();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+        eventCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void BookmarkName_WithoutBookmark_IsIgnored()
+    {
+        _service.Load();
+
+        _service.SetBookmarkName(4, "שם");
+
+        _service.GetBookmarkName(4).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _storage.Get("bookmarkedPerekNames", "missing").Should().Be("missing",
+            "a no-op never creates auxiliary metadata for an absent bookmark");
+    }
+
+    [Fact]
+    public void BookmarkRemoval_RemovesItsCustomName()
+    {
+        _service.Load();
+        _service.AddBookmark(3);
+        _service.SetBookmarkName(3, "שם");
+
+        _service.RemoveBookmark(3);
+
+        _service.GetBookmarkName(3).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+    }
+
+    [Fact]
+    public void BookmarkToggleOff_RemovesItsCustomName()
+    {
+        _service.Load();
+        _service.AddBookmark(3);
+        _service.SetBookmarkName(3, "שם");
+
+        _service.ToggleBookmark(3);
+
+        _service.IsBookmarked(3).Should().BeFalse();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void LegacyIdOnlyBookmarks_LoadWithoutNames_AndKeepIdStorageShape()
+    {
+        _storage.Set("bookmarkedPerakim", "[4,2,2]");
+
+        _service.Load();
+
+        _service.BookmarkedPerakim.Should().BeEquivalentTo([2,4]);
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _storage.Get("bookmarkedPerakim", string.Empty).Should().Be("[4,2,2]",
+            "loading must not rewrite or corrupt the legacy format before a bookmark edit");
+    }
+
+    [Fact]
+    public void StoredNames_ArePrunedToBookmarkedIds_AndTrimmedOnReload()
+    {
+        _storage.Set("bookmarkedPerakim", "[2]");
+        _storage.Set("bookmarkedPerekNames", "{\"2\":\"  שם  \",\"4\":\"יתום\",\"5\":\"   \"}");
+
+        _service.Load();
+
+        _service.BookmarkedPerekNames.Should().Equal(new Dictionary<int, string> { [2] = "שם" });
+    }
+
+    [Fact]
+    public void CorruptStoredNames_LoseOnlyNames_NotLegacyBookmarks()
+    {
+        _storage.Set("bookmarkedPerakim", "[2]");
+        _storage.Set("bookmarkedPerekNames", "{not-json");
+
+        _service.Load();
+
+        _service.IsBookmarked(2).Should().BeTrue();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReplaceBookmarks_PrunesNamesForRemovedIds()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.AddBookmark(4);
+        _service.SetBookmarkName(2, "נשאר");
+        _service.SetBookmarkName(4, "נמחק");
+
+        _service.ReplaceBookmarks([2]);
+
+        _service.BookmarkedPerakim.Should().BeEquivalentTo([2]);
+        _service.BookmarkedPerekNames.Should().Equal(new Dictionary<int, string> { [2] = "נשאר" });
+        StoredBookmarkNames().Should().Equal(new Dictionary<int, string> { [2] = "נשאר" });
+    }
+
+    [Fact]
+    public void ReplaceBookmarkNames_AppliesOnlyNamesForBookmarkedIds()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+
+        _service.ReplaceBookmarkNames(new Dictionary<int, string>
+        {
+            [2] = " נכון ",
+            [4] = "יתום",
+        });
+
+        _service.BookmarkedPerekNames.Should().Equal(new Dictionary<int, string> { [2] = "נכון" });
+    }
+
+    [Fact]
+    public async Task BookmarkNames_FileBackingKeepsLargeHebrewAggregateOutOfPreferenceValue()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, path);
+        service.Load();
+
+        for (var perekId = 1; perekId <= 40; perekId++)
+        {
+            service.AddBookmark(perekId);
+            service.SetBookmarkName(perekId, new string('א', 40));
+        }
+
+        File.Exists(path).Should().BeTrue();
+        new FileInfo(path).Length.Should().BeGreaterThan(8192,
+            "the regression case is an aggregate too large for one packaged-Windows setting");
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}",
+            "LocalSettings keeps only the small sync marker, never the aggregate payload");
+
+        var restored = PreferencesService.CreateForTesting(storage, path);
+        restored.Load();
+        restored.BookmarkedPerekNames.Should().HaveCount(40);
+        restored.GetBookmarkName(40).Should().Be(new string('א', 40));
+    }
+
+    [Fact]
+    public async Task BookmarkNames_FileBackingMigratesLegacyPreferenceValue()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        service.Load();
+
+        service.GetBookmarkName(2).Should().Be("שם");
+        File.Exists(path).Should().BeTrue();
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+        var restored = PreferencesService.CreateForTesting(storage, path);
+        restored.Load();
+        restored.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
+    public async Task BookmarkNames_FileMigration_PreservesTheExistingSyncStamp()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var now = 10_000L;
+        var storage = new SyncStampingPreferencesStorage(new InMemoryPreferencesStorage(), () => now);
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var originalStamp = storage.GetStampsSnapshot()["bookmarkedPerekNames"].UpdatedAtMs;
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        now = 20_000;
+        service.Load();
+
+        storage.GetStampsSnapshot()["bookmarkedPerekNames"].UpdatedAtMs.Should().Be(originalStamp,
+            "moving the legacy value into app data is a storage migration, not a fresh rename");
+        storage.Get("bookmarkedPerekNames", string.Empty).Should().Be("{}");
+        service.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
+    public async Task BookmarkName_FailedFileWrite_DoesNotCommitInMemoryRename()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, path);
+        service.Load();
+        service.AddBookmark(2);
+        service.SetBookmarkName(2, "ישן");
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+
+        var act = () => service.SetBookmarkName(2, "חדש");
+
+        act.Should().Throw<Exception>();
+        service.GetBookmarkName(2).Should().Be("ישן");
+    }
+
+    [Fact]
+    public void BookmarkName_SameValueRewrite_IsANoOp()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+        var events = 0;
+        _service.PreferencesChanged += (_, _) => events++;
+
+        _service.SetBookmarkName(2, "שם");
+        _service.SetBookmarkName(2, "  שם  ");
+
+        events.Should().Be(0, "rewriting the same normalized name is not an edit");
+        _service.GetBookmarkName(2).Should().Be("שם");
+    }
+
+    [Fact]
+    public void BookmarkName_NullClearsTheName()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+
+        _service.SetBookmarkName(2, null);
+
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StoredNames_NullLiteralJson_LoadsAsEmpty()
+    {
+        _storage.Set("bookmarkedPerakim", "[2]");
+        _storage.Set("bookmarkedPerekNames", "null");
+
+        _service.Load();
+
+        _service.IsBookmarked(2).Should().BeTrue();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StoredNames_NullOrWhitespaceValues_ArePrunedOnLoad()
+    {
+        _storage.Set("bookmarkedPerakim", "[2,3]");
+        _storage.Set("bookmarkedPerekNames", """{"2":null,"3":"  "}""");
+
+        _service.Load();
+
+        _service.BookmarkedPerekNames.Should().BeEmpty(
+            "entries without meaningful text cannot surface as custom names");
+    }
+
+    [Fact]
+    public void ReplaceBookmarkNames_WhenNull_ClearsAll()
+    {
+        _service.Load();
+        _service.AddBookmark(2);
+        _service.SetBookmarkName(2, "שם");
+
+        _service.ReplaceBookmarkNames(null);
+
+        _service.BookmarkedPerekNames.Should().BeEmpty();
+        _service.GetBookmarkName(2).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BookmarkNames_BareFilenamePath_WritesWithoutDirectoryCreation()
+    {
+        // A bare filename has no directory component — the writer must skip
+        // creation rather than fail on an empty path.
+        var bare = $"{Guid.NewGuid():N}.json";
+        var storage = new InMemoryPreferencesStorage();
+        var service = PreferencesService.CreateForTesting(storage, bare);
+        try
+        {
+            service.Load();
+            service.AddBookmark(2);
+            service.SetBookmarkName(2, "שם");
+
+            File.Exists(bare).Should().BeTrue();
+            service.GetBookmarkName(2).Should().Be("שם");
+        }
+        finally
+        {
+            if (File.Exists(bare))
+            {
+                File.Delete(bare);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task BookmarkNames_MigrationWriteFailure_DefersWithoutLosingLegacyNames()
+    {
+        await using var files = new TestStorage();
+        // The file's parent path exists as a plain file, so creating the
+        // directory for the migrated aggregate must fail.
+        var blocker = Path.Join(files.Root, "blocked");
+        await File.WriteAllTextAsync(blocker, "not a directory", TestContext.Current.CancellationToken);
+        var path = Path.Join(blocker, "bookmarked-perek-names.json");
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        storage.Set("bookmarkedPerekNames", """{"2":"שם"}""");
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        var act = () => service.Load();
+
+        act.Should().NotThrow("a failed migration only retries next launch — it must not cancel startup");
+        service.GetBookmarkName(2).Should().Be("שם",
+            "the in-memory copy came from the still-readable legacy value");
+        File.Exists(path).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BookmarkNames_UnreadableFile_LoadsEmptyAndKeepsStartupUsable()
+    {
+        await using var files = new TestStorage();
+        var path = Path.Join(files.Root, "bookmarked-perek-names.json");
+        await File.WriteAllTextAsync(path, """{"2":"שם"}""", TestContext.Current.CancellationToken);
+        var storage = new InMemoryPreferencesStorage();
+        storage.Set("bookmarkedPerakim", "[2]");
+        // An exclusive .NET handle denies the second open on Windows and makes
+        // Unix flock coordination reject it too, including root runners that
+        // bypass permission bits. Mode 000 remains a filesystems-without-flock
+        // fallback for ordinary non-root users.
+        await using var readLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        }
+        var service = PreferencesService.CreateForTesting(storage, path);
+
+        var act = () => service.Load();
+
+        act.Should().NotThrow("auxiliary metadata must never make startup unusable");
+        service.GetBookmarkName(2).Should().BeEmpty();
+        service.IsBookmarked(2).Should().BeTrue(
+            "the primary ID bookmarks are independent of the names file");
+    }
+
+    #endregion
+
     #region InMemoryPreferencesStorage Tests
 
     [Fact]

@@ -66,6 +66,12 @@ public sealed class SyncStampingPreferencesStorage : IPreferencesStorage
 
     public bool ContainsKey(string key) => _inner.ContainsKey(key);
 
+    /// <summary>
+    /// Writes a value without changing its sync stamp. Reserved for storage-format
+    /// migrations: moving existing data must not turn it into a newer local edit.
+    /// </summary>
+    internal void SetWithoutSyncStamp<T>(string key, T value) => _inner.Set(key, value);
+
     /// <summary>Point-in-time copy of the recorded write stamps.</summary>
     public IReadOnlyDictionary<string, PreferenceStamp> GetStampsSnapshot()
     {
