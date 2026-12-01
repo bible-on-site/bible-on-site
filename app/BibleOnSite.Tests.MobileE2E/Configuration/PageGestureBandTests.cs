@@ -107,34 +107,44 @@ public sealed class PageGestureBandTests
     }
 
     [Fact]
-    public void SeekKeepsScrollingDownWhileThePageMoves() =>
-        Assert.True(PerekPage.SeekScrollsDown(true, "before", "after"));
+    public void SeekKeepsScrollingDownWhileThePageMoves()
+    {
+        var seek = new ScrollSeekDirection();
+        Assert.True(seek.Next("before"));
+        Assert.True(seek.Next("after"));
+    }
 
     [Fact]
     public void SeekReversesWhenAScrollLeavesThePageUntouched()
     {
-        Assert.False(PerekPage.SeekScrollsDown(true, "same", "same"));
-        Assert.True(PerekPage.SeekScrollsDown(false, "same", "same"));
+        var down = new ScrollSeekDirection();
+        Assert.True(down.Next("same"));
+        Assert.False(down.Next("same"));
+
+        var up = new ScrollSeekDirection();
+        up.Aim(false);
+        Assert.False(up.Next("same"));
+        Assert.True(up.Next("same"));
     }
 
     [Fact]
     public void SeekKeepsDirectionOnTheFirstObservation() =>
-        Assert.True(PerekPage.SeekScrollsDown(true, null, "surface"));
+        Assert.True(new ScrollSeekDirection().Next("surface"));
 
     // Run 46579946122: edge overscroll alternated two visible-node sets, so
     // consecutive signatures never compared equal even though the scroll
-    // position made no net progress. Repeating any signature seen since the
-    // last turn is the edge signal when the immediate pair differs.
+    // position made no net progress. The scripted edge cycle reverses exactly
+    // once, then keeps the new direction instead of ping-ponging on the first
+    // retraced surface.
     [Fact]
-    public void SeekReversesWhenAnEdgeSurfaceRepeatsAfterAnOscillation()
+    public void SeekReversesOnceWhenAnEdgeSurfaceRepeatsAfterAnOscillation()
     {
-        Assert.False(PerekPage.SeekScrollsDown(true, "edge-b", "edge-a", repeatedSurface: true));
-        Assert.True(PerekPage.SeekScrollsDown(false, "edge-b", "edge-a", repeatedSurface: true));
+        var seek = new ScrollSeekDirection();
+        var directions = new[] { "edge-a", "edge-b", "edge-a", "edge-b" }
+            .Select(seek.Next)
+            .ToArray();
+        Assert.Equal([true, true, false, false], directions);
     }
-
-    [Fact]
-    public void SeekKeepsDirectionForANewSurfaceEvenWhenThePreviousPairDiffers() =>
-        Assert.True(PerekPage.SeekScrollsDown(true, "edge-b", "fresh-c", repeatedSurface: false));
 
     // Run 46019602214: the seek parked at the page's bottom edge scrolled down
     // on all 12 attempts because raw page sources never compared equal — a
@@ -155,9 +165,9 @@ public sealed class PageGestureBandTests
             """;
         Assert.Equal(PerekPage.ScrollSurfaceSignature(first),
             PerekPage.ScrollSurfaceSignature(bounced));
-        Assert.False(PerekPage.SeekScrollsDown(true,
-            PerekPage.ScrollSurfaceSignature(first),
-            PerekPage.ScrollSurfaceSignature(bounced)));
+        var seek = new ScrollSeekDirection();
+        Assert.True(seek.Next(PerekPage.ScrollSurfaceSignature(first)));
+        Assert.False(seek.Next(PerekPage.ScrollSurfaceSignature(bounced)));
     }
 
     [Fact]
@@ -173,9 +183,9 @@ public sealed class PageGestureBandTests
             """;
         Assert.NotEqual(PerekPage.ScrollSurfaceSignature(before),
             PerekPage.ScrollSurfaceSignature(after));
-        Assert.True(PerekPage.SeekScrollsDown(true,
-            PerekPage.ScrollSurfaceSignature(before),
-            PerekPage.ScrollSurfaceSignature(after)));
+        var seek = new ScrollSeekDirection();
+        Assert.True(seek.Next(PerekPage.ScrollSurfaceSignature(before)));
+        Assert.True(seek.Next(PerekPage.ScrollSurfaceSignature(after)));
     }
 
     // WebDriverAgent sources identify nodes by type/name/label, not

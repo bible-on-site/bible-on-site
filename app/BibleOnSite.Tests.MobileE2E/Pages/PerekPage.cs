@@ -403,9 +403,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.AddSeconds(45);
+        var seekDirection = new ScrollSeekDirection();
         var scrollingDown = true;
-        string? lastSurface = null;
-        var surfacesSinceTurn = new HashSet<string>(StringComparer.Ordinal);
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
             try
@@ -416,28 +415,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 {
                     return visible.Element;
                 }
-                if (targetDirection is bool down)
-                {
-                    scrollingDown = down;
-                    lastSurface = null;
-                    surfacesSinceTurn.Clear();
-                }
-                else
-                {
-                    var surface = ScrollSurfaceSignature(driver.PageSource);
-                    var repeatedSurface = !surfacesSinceTurn.Add(surface);
-                    var nextScrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface, repeatedSurface);
-                    if (nextScrollingDown != scrollingDown)
-                    {
-                        // The way back retraces signatures seen while probing
-                        // the edge. Only states observed after the turn can
-                        // prove that the sweep is stuck in a new edge cycle.
-                        surfacesSinceTurn.Clear();
-                        surfacesSinceTurn.Add(surface);
-                    }
-                    scrollingDown = nextScrollingDown;
-                    lastSurface = surface;
-                }
+                scrollingDown = targetDirection is bool down
+                    ? seekDirection.Aim(down)
+                    : seekDirection.Next(ScrollSurfaceSignature(driver.PageSource));
                 scroll(scrollingDown);
             }
             catch (StaleElementReferenceException)
@@ -486,10 +466,6 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     private static readonly Regex SurfaceNodePattern =
         new("(?:resource-id|text|type|name|label)=\"([^\"]*)\"", RegexOptions.Compiled);
-
-    internal static bool SeekScrollsDown(bool scrollingDown, string? previousSurface, string surface,
-        bool repeatedSurface = false) =>
-        repeatedSurface || surface == previousSurface ? !scrollingDown : scrollingDown;
 
     /// <summary>
     /// A long commentary hit can land several screens below its heading. Scroll
