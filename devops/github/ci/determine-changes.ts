@@ -87,6 +87,7 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 	"web/shared/bulletin-join/index.ts",
 	"web/shared/revalidate/index.ts",
 	"web/shared/tanahpedia/index.ts",
+	"web/shared/mysql",
 	"web/shared/reading-metrics",
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.

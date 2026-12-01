@@ -4,6 +4,8 @@
  * Uses jest.resetModules + require to get a fresh module instance with DB_URL set.
  */
 
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../../shared/mysql/loopback-auth.ts";
+
 const mockExecute = jest.fn().mockResolvedValue([[{ id: 42 }]]);
 const mockQuery = jest.fn().mockResolvedValue([[{ id: 42 }]]);
 
@@ -223,5 +225,20 @@ describe("api-client with DB_URL", () => {
 		expect(mysql.createPool).toHaveBeenCalledTimes(1);
 		// But execute should be called twice
 		expect(mockExecute).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("loopback MySQL authentication", () => {
+	it.each(["localhost", "127.0.0.1", "::1", "[::1]"])(
+		"opts into RSA key retrieval only for trusted loopback host %s",
+		(host) => {
+			expect(allowLoopbackMysqlPublicKeyRetrieval(host)).toEqual({
+				allowPublicKeyRetrieval: true,
+			});
+		},
+	);
+
+	it("does not weaken authentication for network database hosts", () => {
+		expect(allowLoopbackMysqlPublicKeyRetrieval("db.example.com")).toEqual({});
 	});
 });

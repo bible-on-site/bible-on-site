@@ -24,6 +24,7 @@ import {
 	type ArticleReviewSource,
 	articleReviewToken,
 } from "~/server/article-review-token.server";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import {
 	backfillContributionSubjects,
 	insertLegacyOpenContribution,
@@ -109,6 +110,7 @@ function scopedConnection() {
 		throw new Error("Fence probes require this disposable loopback database");
 	return mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -194,6 +196,7 @@ beforeAll(async () => {
 		);
 	conn = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -1614,9 +1617,13 @@ describe("Article link contribution transactions", () => {
 	});
 	it("fences old approval from an older repeatable-read snapshot", async () => {
 		const id = await legacy();
-		const old = await mysql.createConnection(
-			process.env.DB_URL?.replace("?ssl-mode=DISABLED", "") as string,
+		const oldUrl = new URL(
+			(process.env.DB_URL ?? "").replace("?ssl-mode=DISABLED", ""),
 		);
+		const old = await mysql.createConnection({
+			uri: oldUrl.href,
+			...allowLoopbackMysqlPublicKeyRetrieval(oldUrl.hostname),
+		});
 		try {
 			await old.beginTransaction();
 			await old.execute(
