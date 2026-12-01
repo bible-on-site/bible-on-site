@@ -5,7 +5,9 @@ const mockQuery = jest.fn();
 const mockLockedTransaction = jest.fn();
 const mockTxQuery = jest.fn();
 const mockTxExecute = jest.fn();
+const mockExecute = jest.fn();
 jest.mock("@/lib/api-client", () => ({
+	execute: (...args: unknown[]) => mockExecute(...args),
 	query: (...args: unknown[]) => mockQuery(...args),
 	lockedTransaction: (...args: unknown[]) => mockLockedTransaction(...args),
 	txQuery: (...args: unknown[]) => mockTxQuery(...args),
@@ -56,6 +58,7 @@ const ENV_KEYS = [
 describe("web-push service", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
+		mockExecute.mockResolvedValue({ affectedRows: 1 });
 		for (const key of ENV_KEYS) process.env[key] = `${key}-value`;
 	});
 	afterEach(() => {
@@ -241,9 +244,9 @@ describe("web-push service", () => {
 				},
 			);
 
-			const result = await sendDailyPerek(1);
+			const result = await sendDailyPerek(1, "2026-11-01");
 
-			expect(result).toEqual({ sent: 49, removed: 2, failed: 2 });
+			expect(result).toEqual({ sent: 49, removed: 2, failed: 2, duplicates: 0 });
 			expect(mockSetVapid).toHaveBeenCalledWith(
 				"VAPID_SUBJECT-value",
 				"VAPID_PUBLIC_KEY-value",
@@ -268,15 +271,16 @@ describe("web-push service", () => {
 		it("queries only the targeted subscription when an endpoint is given", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
 			mockSend.mockResolvedValue({});
+		mockExecute.mockResolvedValue({ affectedRows: 1 });
 
-			const result = await sendDailyPerek(1, `${FCM}7`);
+			const result = await sendDailyPerek(1, "2026-11-01", `${FCM}7`);
 
 			expect(mockQuery.mock.calls[0][0]).toContain("WHERE endpoint_hash = ?");
 			expect(mockQuery.mock.calls[0][1]).toEqual([
 				expect.stringMatching(/^[0-9a-f]{64}$/),
 			]);
 			expect(mockSend).toHaveBeenCalledTimes(1);
-			expect(result).toEqual({ sent: 1, removed: 0, failed: 0 });
+			expect(result).toEqual({ sent: 1, removed: 0, failed: 0, duplicates: 0 });
 		});
 
 		it.each([500, null])(
@@ -294,10 +298,11 @@ describe("web-push service", () => {
 				mockSend.mockRejectedValue(error);
 				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-				expect(await sendDailyPerek(1, FCM)).toEqual({
+				expect(await sendDailyPerek(1, "2026-11-01", FCM)).toEqual({
 					sent: 0,
 					removed: 0,
 					failed: 1,
+					duplicates: 0,
 				});
 				expect(warn).toHaveBeenCalledWith("Web push delivery failed", {
 					statusCode,
@@ -305,5 +310,19 @@ describe("web-push service", () => {
 				warn.mockRestore();
 			},
 		);
+		it("does not contact the provider for a subscription already claimed for the study date", async () => {
+			mockQuery.mockResolvedValueOnce([row(7)]);
+			mockExecute.mockResolvedValue({ affectedRows: 0 });
+
+			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+				sent: 0,
+				removed: 0,
+				failed: 0,
+				duplicates: 1,
+			});
+			expect(mockSend).not.toHaveBeenCalled();
+			expect(mockExecute.mock.calls[0][0]).toContain("last_daily_reminder_date");
+		});
+
 	});
 });

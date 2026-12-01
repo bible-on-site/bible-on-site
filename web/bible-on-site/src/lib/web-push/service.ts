@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
 import {
+	execute,
 	lockedTransaction,
 	query,
 	txExecute,
@@ -26,6 +27,7 @@ export interface DailySendResult {
 	sent: number;
 	removed: number;
 	failed: number;
+	duplicates: number;
 }
 
 // The server POSTs to stored endpoints, so only known browser push services are
@@ -154,6 +156,7 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
  */
 export async function sendDailyPerek(
 	perekId: number,
+	reminderDate: string,
 	endpoint?: string,
 ): Promise<DailySendResult> {
 	setVapidDetails(
@@ -170,11 +173,22 @@ export async function sendDailyPerek(
 		: await query<{ endpoint: string; p256dh: string; auth: string }>(
 				"SELECT endpoint, p256dh, auth FROM tanah_web_push_subscription",
 			);
-	const result: DailySendResult = { sent: 0, removed: 0, failed: 0 };
+	const result: DailySendResult = { sent: 0, removed: 0, failed: 0, duplicates: 0 };
 	for (let i = 0; i < rows.length; i += SEND_BATCH_SIZE) {
 		await Promise.all(
 			rows.slice(i, i + SEND_BATCH_SIZE).map(async (row) => {
 				try {
+					// Claim the Jerusalem study date atomically before contacting the
+					// provider. A repeated or racing trigger loses this UPDATE and can
+					// never become a duplicate send for the same subscription (#3924).
+					const claim = await execute(
+						"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date <> ?)",
+						[reminderDate, endpointHash(row.endpoint), reminderDate],
+					);
+					if (claim.affectedRows === 0) {
+						result.duplicates++;
+						return;
+					}
 					await sendNotification(
 						{
 							endpoint: row.endpoint,

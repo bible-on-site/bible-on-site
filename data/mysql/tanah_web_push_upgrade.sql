@@ -24,3 +24,20 @@ SET @webPushSql = CONCAT('CREATE ', 'TABLE IF NOT EXISTS tanah_web_push_subscrip
 PREPARE webPushUpgrade FROM @webPushSql;
 EXECUTE webPushUpgrade;
 DEALLOCATE PREPARE webPushUpgrade;
+
+-- Per-subscription idempotency for the Jerusalem-daily reminder (#3924).
+-- A late/duplicated GitHub trigger may race the same study day; the sender
+-- claims this date atomically before contacting the push service.
+SET @webPushReminderUpgrade = (
+    SELECT IF(
+        (SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'tanah_web_push_subscription'
+           AND COLUMN_NAME = 'last_daily_reminder_date') > 0,
+        'SELECT 1',
+        'ALTER TABLE tanah_web_push_subscription ADD COLUMN last_daily_reminder_date CHAR(10) NULL DEFAULT NULL'
+    )
+);
+PREPARE webPushReminderUpgrade FROM @webPushReminderUpgrade;
+EXECUTE webPushReminderUpgrade;
+DEALLOCATE PREPARE webPushReminderUpgrade;
