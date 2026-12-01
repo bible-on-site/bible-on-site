@@ -23,6 +23,7 @@ public class DailyPerekReminderServiceTests
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
         public int CancelCalls { get; private set; }
+        public int PendingCancelCalls { get; private set; }
 
         public bool IsSupported => Supported;
         public Task<PushPermissionState> GetPermissionStateAsync(CancellationToken ct)
@@ -54,6 +55,17 @@ public class DailyPerekReminderServiceTests
             if (_failCancel)
             {
                 return Task.FromException(new IOException("cancel unavailable"));
+            }
+            PendingReminders = [];
+            return Task.CompletedTask;
+        }
+        public Task CancelPendingAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            PendingCancelCalls++;
+            if (_failCancel)
+            {
+                return Task.FromException(new IOException("pending cancel unavailable"));
             }
             PendingReminders = [];
             return Task.CompletedTask;
@@ -104,7 +116,9 @@ public class DailyPerekReminderServiceTests
     {
         private readonly Dictionary<string, string> _values = [];
         public bool FailGet { get; set; }
+        public bool FailSet { get; set; }
         public string? FailSetKey { get; set; }
+        public void Seed(string key, string value) => _values[key] = value;
         public Task<string?> GetAsync(string key, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
@@ -117,7 +131,7 @@ public class DailyPerekReminderServiceTests
         public Task SetAsync(string key, string value, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            if (key == FailSetKey)
+            if (FailSet || key == FailSetKey)
             {
                 return Task.FromException(new IOException("state write failed"));
             }
@@ -578,8 +592,27 @@ public class DailyPerekReminderServiceTests
         result.Should().Be(PushEnableResult.Failed);
         fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
         fixture.Scheduler.ScheduledWindows.Should().ContainSingle("the platform write precedes occurrence persistence");
-        fixture.Scheduler.CancelCalls.Should().Be(1);
+        fixture.Scheduler.CancelCalls.Should().Be(0, "rollback must preserve delivered reminders");
+        fixture.Scheduler.PendingCancelCalls.Should().Be(1);
         fixture.Scheduler.PendingReminders.Should().BeEmpty("a failed opt-in must not leave reminders installed");
+    }
+
+    [Fact]
+    public async Task Enable_WhenEveryStateWriteFails_StillAttemptsPendingRollback()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        var faulting = new FaultingStateStore { FailSet = true };
+        faulting.Seed(DailyPerekReminderService.LegacyMigrationCompleteKey, "1");
+        using var service = new DailyPerekReminderService(
+            fixture.Scheduler, fixture.Prefs, faulting, fixture.Retirement,
+            fixture.Schedule, fixture.Perakim, () => new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+
+        var result = await service.SetEnabledAsync(true, CancellationToken.None);
+
+        result.Should().Be(PushEnableResult.Failed);
+        fixture.Scheduler.CancelCalls.Should().Be(0, "rollback must preserve delivered reminders");
+        fixture.Scheduler.PendingCancelCalls.Should().Be(1, "a missing retry marker must not skip the immediate rollback");
+        fixture.Scheduler.PendingReminders.Should().BeEmpty();
     }
 
     [Fact]

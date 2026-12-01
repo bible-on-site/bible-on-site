@@ -31,8 +31,10 @@ public interface ILocalDailyPerekScheduler
     Task<PushPermissionState> RequestPermissionAsync(CancellationToken ct);
     /// <summary>Replaces the pending rolling reminder window.</summary>
     Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct);
-    /// <summary>Cancels every pending daily-perek reminder.</summary>
+    /// <summary>Cancels every pending or delivered daily-perek reminder for an explicit opt-out.</summary>
     Task CancelAsync(CancellationToken ct);
+    /// <summary>Cancels only pending daily-perek reminders, preserving delivered reminders.</summary>
+    Task CancelPendingAsync(CancellationToken ct);
 
     /// <summary>Replays a cold-start reminder tap captured before the service subscribed.</summary>
     void ConsumeLaunchReminder();
@@ -162,6 +164,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
     internal const string LegacyMigrationCompleteKey = "push.legacy_daily_retired";
     internal const string ScheduledOccurrencesKey = "reminder.scheduled_occurrences";
     private const string CancelPendingKey = "reminder.cancel_pending";
+    private const string RollbackCancelPendingKey = "reminder.rollback_cancel_pending";
 
     private static DailyPerekReminderService? _instance;
     public static DailyPerekReminderService Instance => _instance ??= CreateDefault();
@@ -497,14 +500,36 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
     private async Task<bool> IsLegacyMigrationCompleteAsync(CancellationToken ct) =>
         await _stateStore.GetAsync(LegacyMigrationCompleteKey, ct) == "1";
 
-    private async Task CancelWithRetryMarkerAsync(CancellationToken ct)
+    private Task CancelWithRetryMarkerAsync(CancellationToken ct) =>
+        CancelWithRetryMarkerAsync(ct, CancelPendingKey, cancelDelivered: true);
+
+    private Task CancelPendingRollbackWithRetryMarkerAsync(CancellationToken ct) =>
+        CancelWithRetryMarkerAsync(ct, RollbackCancelPendingKey, cancelDelivered: false);
+
+    private async Task CancelWithRetryMarkerAsync(CancellationToken ct, string markerKey, bool cancelDelivered)
     {
         try
         {
-            await _stateStore.SetAsync(CancelPendingKey, "1", ct);
-            await _scheduler.CancelAsync(ct);
+            await _stateStore.SetAsync(markerKey, "1", ct);
+        }
+        #pragma warning disable S2221 // Cancellation is still attempted when the retry marker cannot be written.
+        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — cancellation is still attempted without durable retry state.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Reminders] cancel retry marker unavailable: {ex.Message}");
+        }
+        try
+        {
+            if (cancelDelivered)
+            {
+                await _scheduler.CancelAsync(ct);
+            }
+            else
+            {
+                await _scheduler.CancelPendingAsync(ct);
+            }
             await RetainElapsedOccurrencesAsync(ct);
-            await _stateStore.RemoveAsync(CancelPendingKey, ct);
+            await _stateStore.RemoveAsync(markerKey, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: the marker retries cancellation on the next launch
         catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — the marker retries cancellation on the next launch.
@@ -516,14 +541,27 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
 
     private async Task FlushPendingCancelAsync(CancellationToken ct)
     {
-        if (await _stateStore.GetAsync(CancelPendingKey, ct) != "1")
+        await FlushPendingCancelAsync(ct, CancelPendingKey, cancelDelivered: true);
+        await FlushPendingCancelAsync(ct, RollbackCancelPendingKey, cancelDelivered: false);
+    }
+
+    private async Task FlushPendingCancelAsync(CancellationToken ct, string markerKey, bool cancelDelivered)
+    {
+        if (await _stateStore.GetAsync(markerKey, ct) != "1")
         {
             return;
         }
         try
         {
-            await _scheduler.CancelAsync(ct);
-            await _stateStore.RemoveAsync(CancelPendingKey, ct);
+            if (cancelDelivered)
+            {
+                await _scheduler.CancelAsync(ct);
+            }
+            else
+            {
+                await _scheduler.CancelPendingAsync(ct);
+            }
+            await _stateStore.RemoveAsync(markerKey, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: keep the marker for the next launch
         catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — keep the marker for the next launch.
@@ -590,7 +628,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
             // refresh merely because occurrence persistence failed after the
             // platform write. The marker preserves the rollback for next launch
             // when even cancellation cannot complete now.
-            await CancelWithRetryMarkerAsync(CancellationToken.None);
+            await CancelPendingRollbackWithRetryMarkerAsync(CancellationToken.None);
             throw;
         }
     }
@@ -690,6 +728,7 @@ public sealed class NullLocalDailyPerekScheduler : ILocalDailyPerekScheduler
         Task.FromResult(PushPermissionState.Unsupported);
     public Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct) => Task.CompletedTask;
     public Task CancelAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task CancelPendingAsync(CancellationToken ct) => Task.CompletedTask;
     public void ConsumeLaunchReminder()
     {
         // Unsupported platforms never capture a launch reminder.

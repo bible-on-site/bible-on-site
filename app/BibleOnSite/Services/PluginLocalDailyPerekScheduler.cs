@@ -103,18 +103,9 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
 
     public async Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct)
     {
-        // Cancel only pending reminders in our deterministic ID range. Delivered
-        // reminders are left in the notification center when the rolling window
-        // is refreshed after app launch.
-        var pending = await _notifications.GetPendingNotificationList().WaitAsync(ct);
-        var ours = pending
-            .Select(r => r.NotificationId)
-            .Where(IsDailyPerekNotificationId)
-            .ToArray();
-        if (ours.Length > 0)
-        {
-            _notifications.Cancel(ours);
-        }
+        // Refresh replaces only pending reminders. Delivered reminders remain
+        // available to tap until they expire or the reader explicitly opts out.
+        await CancelPendingAsync(ct);
 
         foreach (var reminder in reminders)
         {
@@ -152,6 +143,19 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
             {
                 throw new InvalidOperationException($"local reminder {reminder.NotificationId} was not scheduled");
             }
+        }
+    }
+
+    public async Task CancelPendingAsync(CancellationToken ct)
+    {
+        var pending = await _notifications.GetPendingNotificationList().WaitAsync(ct);
+        var ours = pending
+            .Select(r => r.NotificationId)
+            .Where(IsDailyPerekNotificationId)
+            .ToArray();
+        if (ours.Length > 0)
+        {
+            _notifications.Cancel(ours);
         }
     }
 
