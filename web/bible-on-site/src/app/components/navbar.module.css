@@ -13,7 +13,10 @@
 }
 
 .menuBtn {
-	position: absolute;
+	/* Fixed like the bar it visually belongs to (#3872): an absolute button
+	   scrolled offscreen while the fixed top-nav stayed put, stranding
+	   readers without the menu. */
+	position: fixed;
 	/* 44px hit area; the 2rem bars stay where they were (1.25rem inset). */
 	top: 0.875rem;
 	right: 0.875rem;

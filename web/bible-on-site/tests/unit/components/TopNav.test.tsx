@@ -2,13 +2,15 @@
  * @jest-environment jsdom
  */
 import { resolve } from "node:path";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import Image from "next/image";
 import sharp from "sharp";
 
 let mockPathname = "/";
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
 	usePathname: () => mockPathname,
+	useRouter: () => ({ push: mockPush }),
 }));
 
 // next/jest injects development's unoptimized setting; exercise the real
@@ -33,6 +35,7 @@ const searchLink = () => screen.queryByRole("link", { name: "חיפוש" });
 describe("TopNav", () => {
 	beforeEach(() => {
 		mockPathname = "/";
+		mockPush.mockClear();
 	});
 
 	it("links the logo home and exposes an icon-only labelled search button", () => {
@@ -51,6 +54,83 @@ describe("TopNav", () => {
 		expect(search).toHaveAttribute("aria-label", "חיפוש");
 		expect(search).toHaveClass("top-nav-search");
 		expect(search).not.toHaveTextContent(/\S/);
+	});
+
+	it("resets scrolling immediately when the logo is activated at home", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		scrollTo.mockRestore();
+	});
+
+	it.each([
+		["query", "/?q=1"],
+		["fragment", "/#privacyPolicy"],
+	])("clears a same-home %s when resetting to the top", (_label, homeUrl) => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		window.history.pushState(null, "", homeUrl);
+		try {
+			render(<TopNav />);
+			fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+			expect(scrollTo).toHaveBeenLastCalledWith({
+				top: 0,
+				behavior: "instant",
+			});
+			expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
+		} finally {
+			window.history.pushState(null, "", "/");
+			scrollTo.mockRestore();
+		}
+	});
+
+	it("freezes source scrolling and resets home only after the route commits", () => {
+		mockPathname = "/donation";
+		Object.defineProperty(window, "scrollY", {
+			value: 400,
+			configurable: true,
+		});
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		const { rerender } = render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenNthCalledWith(1, {
+			top: 400,
+			behavior: "instant",
+		});
+		expect(scrollTo).not.toHaveBeenCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
+		mockPathname = "/";
+		rerender(<TopNav />);
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		scrollTo.mockRestore();
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+	});
+
+	it("leaves modified logo clicks to the browser without touching scroll", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }), {
+			ctrlKey: true,
+		});
+		expect(scrollTo).not.toHaveBeenCalled();
+		scrollTo.mockRestore();
 	});
 
 	it("serves the responsive vector wordmark directly while other images remain optimized", async () => {
@@ -85,6 +165,47 @@ describe("TopNav", () => {
 		const control = screen.getByRole("img", { name: "Optimizer control" });
 		expect(control.getAttribute("src")).toContain("/_next/image?");
 		expect(control).toHaveAttribute("srcset");
+	});
+
+	it("marks an overlay header as readable once page content scrolls underneath", () => {
+		const overlay = document.createElement("main");
+		overlay.dataset.pageHeader = "overlay";
+		const hero = document.createElement("section");
+		overlay.append(hero);
+		document.body.prepend(overlay);
+		let heroBottom = 500;
+		hero.getBoundingClientRect = () =>
+			({
+				bottom: heroBottom,
+				top: 0,
+				left: 0,
+				right: 0,
+				width: 0,
+				height: heroBottom,
+				x: 0,
+				y: 0,
+				toJSON: () => ({}),
+			}) as DOMRect;
+		render(<TopNav />);
+		const nav = screen.getByRole("navigation", { name: "ניווט עליון" });
+		expect(nav.dataset.overContent).toBe("false");
+		heroBottom = 0;
+		fireEvent.scroll(window);
+		expect(nav.dataset.overContent).toBe("true");
+		overlay.remove();
+	});
+
+	it("uses the scroll fallback when no overlay hero is present", () => {
+		render(<TopNav />);
+		const nav = screen.getByRole("navigation", { name: "ניווט עליון" });
+		expect(nav.dataset.overContent).toBe("false");
+		Object.defineProperty(window, "scrollY", {
+			value: 100,
+			configurable: true,
+		});
+		fireEvent.scroll(window);
+		expect(nav.dataset.overContent).toBe("true");
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});
 
 	it("renders exactly the logo and search entries, in that order", () => {
