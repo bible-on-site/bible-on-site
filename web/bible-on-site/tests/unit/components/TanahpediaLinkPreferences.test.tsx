@@ -114,7 +114,7 @@ describe("TanahpediaLinkPreferences", () => {
 		expect(repeat).toHaveAttribute("href", "/pedia/a");
 	});
 
-	it("reacts to cross-tab storage updates and stops observing on unmount", async () => {
+	it("reacts to cross-tab writes and clears, and stops observing on unmount", () => {
 		setStoredReaderSettings({ tanahpediaPesukim: "off" });
 		const view = renderWithPesukim();
 		const anchor = screen.getByText("first");
@@ -122,7 +122,7 @@ describe("TanahpediaLinkPreferences", () => {
 
 		localStorage.setItem(
 			READER_SETTINGS_STORAGE_KEY,
-			JSON.stringify({ tanahpediaPesukim: "all" }),
+			JSON.stringify({ tanahpediaPesukim: "first" }),
 		);
 		act(() => {
 			window.dispatchEvent(
@@ -130,6 +130,14 @@ describe("TanahpediaLinkPreferences", () => {
 			);
 		});
 		expect(anchor).toHaveAttribute("href", "/pedia/a");
+		const repeat = screen.getByText("repeat");
+		expect(repeat).not.toHaveAttribute("href");
+
+		localStorage.clear();
+		act(() => {
+			window.dispatchEvent(new StorageEvent("storage"));
+		});
+		expect(repeat).toHaveAttribute("href", "/pedia/a");
 
 		view.unmount();
 		expect(() => fireEvent.click(anchor)).not.toThrow();

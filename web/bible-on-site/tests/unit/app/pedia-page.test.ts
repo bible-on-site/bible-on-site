@@ -289,7 +289,7 @@ describe("pedia/[uniqueName] page", () => {
 				content: [
 					'<p><a href="/pedia/joshua">First mention</a></p>',
 					'<p><a href="/tanahpedia/entry/joshua"><em>Repeated mention</em></a></p>',
-					'<p><a href="#sources">Sources</a> <a href="/929/1">Chapter</a></p>',
+					'<p><a href="#sources">Sources</a> <a href="/929/1">פרק</a></p>',
 					'<h2 id="sources">Source notes</h2>',
 				].join(""),
 				createdAt: "",
@@ -305,10 +305,9 @@ describe("pedia/[uniqueName] page", () => {
 			);
 
 			const prose = within(screen.getByRole("article"));
-			expect(prose.getByRole("link", { name: "First mention" })).toHaveAttribute(
-				"href",
-				"/pedia/joshua",
-			);
+			expect(
+				prose.getByRole("link", { name: "First mention" }),
+			).toHaveAttribute("href", "/pedia/joshua");
 			expect(
 				prose.queryByRole("link", { name: "Repeated mention" }),
 			).not.toBeInTheDocument();
@@ -317,7 +316,7 @@ describe("pedia/[uniqueName] page", () => {
 				"href",
 				"#sources",
 			);
-			expect(prose.getByRole("link", { name: "Chapter" })).toHaveAttribute(
+			expect(prose.getByRole("link", { name: "פרק" })).toHaveAttribute(
 				"href",
 				"/929/1",
 			);

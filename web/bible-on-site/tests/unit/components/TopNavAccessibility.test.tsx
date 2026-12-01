@@ -15,6 +15,7 @@ jest.mock("next/image", () => ({
 	),
 }));
 
+import { TanahpediaLinkPreferences } from "@/app/components/TanahpediaLinkPreferences";
 import { TopNavAccessibility } from "@/app/components/TopNavAccessibility";
 import {
 	DEFAULT_READER_SETTINGS,
@@ -77,6 +78,9 @@ describe("TopNavAccessibility", () => {
 			screen.getByRole("combobox", { name: "גופן פסוקים" }),
 		).toBeInTheDocument();
 		expect(
+			screen.queryByRole("combobox", { name: "קישורים בין ערכי תנכפדיה" }),
+		).not.toBeInTheDocument();
+		expect(
 			screen.getByRole("checkbox", { name: "ניגודיות גבוהה" }),
 		).not.toBeChecked();
 		expect(
@@ -94,6 +98,49 @@ describe("TopNavAccessibility", () => {
 		expect(last).toHaveAttribute("href", "/accessibility");
 		expect(last).toHaveTextContent("הצהרת נגישות");
 	});
+
+	it.each(["/pedia", "/pedia/places", "/pedia/moshe"])(
+		"can restore entry links from the Pedia page at %s",
+		(pathname) => {
+			mockPathname = pathname;
+			window.history.replaceState(null, "", pathname);
+			localStorage.setItem(
+				READER_SETTINGS_STORAGE_KEY,
+				JSON.stringify({
+					...DEFAULT_READER_SETTINGS,
+					tanahpediaArticles: "off",
+					tanahpediaPesukim: "first",
+				}),
+			);
+			render(
+				<>
+					<TopNavAccessibility />
+					<TanahpediaLinkPreferences />
+					<article data-tanahpedia-article-scope="">
+						<a href="/pedia/aharon">אהרן</a>
+					</article>
+				</>,
+			);
+			expect(screen.getByText("אהרן")).not.toHaveAttribute("href");
+			fireEvent.click(trigger());
+			const density = screen.getByRole("combobox", {
+				name: "קישורים בין ערכי תנכפדיה",
+			});
+			expect(density).toHaveValue("off");
+
+			fireEvent.change(density, { target: { value: "all" } });
+
+			expect(density).toHaveValue("all");
+			expect(screen.getByRole("link", { name: "אהרן" })).toHaveAttribute(
+				"href",
+				"/pedia/aharon",
+			);
+			expect(storedSettings()).toMatchObject({
+				tanahpediaArticles: "all",
+				tanahpediaPesukim: "first",
+			});
+		},
+	);
 
 	it("closes on Escape and restores focus to the trigger", () => {
 		render(<TopNavAccessibility />);

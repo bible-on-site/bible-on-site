@@ -60,7 +60,7 @@ export function TanahpediaLinkPreferences() {
 			);
 		};
 		const storageChanged = (event: StorageEvent) => {
-			if (event.key === READER_SETTINGS_STORAGE_KEY) {
+			if (event.key === null || event.key === READER_SETTINGS_STORAGE_KEY) {
 				currentSettings = getStoredReaderSettings();
 				apply(currentSettings);
 			}
