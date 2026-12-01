@@ -271,10 +271,12 @@ mod tests {
         assert!(source.contains("below: 1.1em"));
         assert!(!source.contains("#linebreak()"));
 
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        assert!(build(&req, &fonts, "כא חשוון תשפז", &[]).is_ok());
+
         req.perakim[0].articles[0].1 = "שם המחבר".into();
         let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
         assert!(source.contains("#linebreak()#text(size: 11.5pt"));
-        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
         assert!(build(&req, &fonts, "כא חשוון תשפז", &[]).is_ok());
     }
 
