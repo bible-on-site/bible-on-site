@@ -177,7 +177,7 @@ public partial class PerekPage
         // off-screen — play, resume or seek — bring it into view. Suppressed
         // while the user is scrolling, and a no-op while it is already
         // visible.
-        if (nextPasuk != null && !ReferenceEquals(nextPasuk, _recitingPasuk) && !IsScrolling)
+        if (nextPasuk != null && !ReferenceEquals(nextPasuk, _recitingPasuk) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             var list = FindReaderPasukList();
             var item = list?.ItemsSource?.OfType<PasukDisplayItem>()

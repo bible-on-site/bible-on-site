@@ -190,12 +190,14 @@ public class PreferencesService
     internal const string LessonsVolumeKey = "lessonsVolume";
     internal const string EffectsVolumeKey = "effectsVolume";
     internal const string RecitationVersePauseMsKey = "recitationVersePauseMs";
+    internal const string RecitationAutoScrollKey = "recitationAutoScroll";
 
     private double _recitationSpeed = 1;
     private double _recitationVolume = 1;
     private double _lessonsVolume = 1;
     private double _effectsVolume = 1;
     private double _recitationVersePauseMs = -1;
+    private bool _recitationAutoScroll = true;
     // A negative pause preserves the original recording; custom pauses are wall-clock milliseconds.
     public double RecitationSpeed
     {
@@ -223,6 +225,19 @@ public class PreferencesService
     {
         get => _recitationVersePauseMs;
         set => SetAudioValue(ref _recitationVersePauseMs, RecitationVersePauseMsKey, Normalize(value, -1, -1, 5000));
+    }
+
+    /// <summary>Keep the spoken pasuk in view during קריינות. Missing legacy settings default on (#3890).</summary>
+    public bool RecitationAutoScroll
+    {
+        get => _recitationAutoScroll;
+        set
+        {
+            if (_recitationAutoScroll == value) { return; }
+            _recitationAutoScroll = value;
+            _storage.Set(RecitationAutoScrollKey, value);
+            OnPreferencesChanged();
+        }
     }
     private static double Normalize(double value, double fallback, double min, double max) =>
         double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
@@ -636,6 +651,7 @@ public class PreferencesService
         _lessonsVolume = Normalize(_storage.Get(LessonsVolumeKey, 1.0), 1, 0, 1);
         _effectsVolume = Normalize(_storage.Get(EffectsVolumeKey, 1.0), 1, 0, 1);
         _recitationVersePauseMs = Normalize(_storage.Get(RecitationVersePauseMsKey, -1.0), -1, -1, 5000);
+        _recitationAutoScroll = _storage.Get(RecitationAutoScrollKey, true);
         _inlineCommentaryLimit = Math.Clamp(_storage.Get(InlineCommentaryLimitKey, 5), 1, 100);
         _fontFactor = _storage.Get(FontFactorKey, 1.0);
         _pasukFontPercent = Normalize(_storage.Get(PasukFontPercentKey, DefaultFontPercent),
