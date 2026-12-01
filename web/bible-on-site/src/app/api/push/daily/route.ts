@@ -80,7 +80,7 @@ export async function POST(request: Request) {
 	const reminder = dailyReminderContext(now);
 	if (endpoint === undefined && !reminder.due) {
 		return NextResponse.json({
-			skipped: "before-jerusalem-reminder-time",
+			skipped: "outside-jerusalem-reminder-window",
 			configuredTime: "07:00 Asia/Jerusalem",
 			reminderDate: reminder.dateKey,
 			jerusalemTime: reminder.jerusalemTime,

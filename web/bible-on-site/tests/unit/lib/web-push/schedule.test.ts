@@ -22,4 +22,13 @@ describe("dailyReminderContext", () => {
 			jerusalemTime: time,
 		});
 	});
+
+	it.each([
+		["late morning still due", "2026-11-01T08:59:00Z", true],
+		["noon is outside the window", "2026-11-01T10:00:00Z", false],
+		["evening is outside the window", "2026-11-01T17:30:00Z", false],
+	])("restricts sends to the morning window (%s)", (_label, iso, due) => {
+		// Winter offsets keep the examples simple: UTC+2 in November.
+		expect(dailyReminderContext(new Date(iso)).due).toBe(due);
+	});
 });

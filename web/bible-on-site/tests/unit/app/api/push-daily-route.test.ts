@@ -102,7 +102,7 @@ describe("POST /api/push/daily", () => {
 			process.env.MOCK_DATE = "2026-11-01T04:59:00Z"; // 06:59 IST
 			const response = await call("Bearer s3cret");
 			expect(await response.json()).toEqual({
-				skipped: "before-jerusalem-reminder-time",
+				skipped: "outside-jerusalem-reminder-window",
 				configuredTime: "07:00 Asia/Jerusalem",
 				reminderDate: "2026-11-01",
 				jerusalemTime: "06:59",
@@ -121,16 +121,23 @@ describe("POST /api/push/daily", () => {
 			);
 		});
 
-		it("uses the same durable key after tzeit and the next morning", async () => {
-			process.env.MOCK_DATE = "2026-11-01T16:30:00Z"; // after tzeit in Jerusalem
+		it("suppresses evening broadcasts so they cannot burn the next morning's claim", async () => {
+			// 18:30 IST — after tzeit the Hebrew date has already advanced to the
+			// next study day; sending now would deliver tomorrow's perek early
+			// and claim its key before the actual morning reminder (#3924).
+			process.env.MOCK_DATE = "2026-11-01T16:30:00Z";
 			const evening = await call("Bearer s3cret");
-			const eveningBody = await evening.json();
+			expect(await evening.json()).toMatchObject({
+				skipped: "outside-jerusalem-reminder-window",
+				jerusalemTime: "18:30",
+			});
+			expect(mockSend).not.toHaveBeenCalled();
+
 			process.env.MOCK_DATE = "2026-11-02T05:00:00Z"; // 07:00 IST next morning
 			const morning = await call("Bearer s3cret");
 			const morningBody = await morning.json();
-
-			expect(eveningBody.studyDayKey).toMatch(/^\d+$/);
-			expect(morningBody.studyDayKey).toBe(eveningBody.studyDayKey);
+			expect(morningBody.skipped).toBeUndefined();
+			expect(morningBody.studyDayKey).toMatch(/^\d+$/);
 		});
 
 		it("targets one subscription when the body names an endpoint", async () => {

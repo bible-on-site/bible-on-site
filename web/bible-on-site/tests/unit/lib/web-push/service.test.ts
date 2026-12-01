@@ -324,5 +324,45 @@ describe("web-push service", () => {
 			expect(mockExecute.mock.calls[0][0]).toContain("last_daily_reminder_date");
 		});
 
+		it("releases the claim when delivery fails so the next trigger retries", async () => {
+			mockQuery.mockResolvedValueOnce([row(7)]);
+			mockExecute.mockResolvedValue({ affectedRows: 1 });
+			mockSend.mockRejectedValue(new Error("network"));
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+				sent: 0,
+				removed: 0,
+				failed: 1,
+				duplicates: 0,
+			});
+			const release = mockExecute.mock.calls.find(([sql]) =>
+				String(sql).includes("SET last_daily_reminder_date = NULL"),
+			);
+			expect(release).toBeDefined();
+			expect(release?.[1][1]).toBe("2026-11-01");
+			warn.mockRestore();
+		});
+
+		it("keeps the claim when its release also fails", async () => {
+			mockQuery.mockResolvedValueOnce([row(7)]);
+			mockExecute
+				.mockResolvedValueOnce({ affectedRows: 1 })
+				.mockRejectedValueOnce(new Error("db down"));
+			mockSend.mockRejectedValue(new Error("network"));
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+				sent: 0,
+				removed: 0,
+				failed: 1,
+				duplicates: 0,
+			});
+			expect(warn).toHaveBeenCalledWith("Web push claim release failed", {
+				message: "db down",
+			});
+			warn.mockRestore();
+		});
+
 	});
 });

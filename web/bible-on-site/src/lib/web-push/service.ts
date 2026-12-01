@@ -177,10 +177,11 @@ export async function sendDailyPerek(
 	for (let i = 0; i < rows.length; i += SEND_BATCH_SIZE) {
 		await Promise.all(
 			rows.slice(i, i + SEND_BATCH_SIZE).map(async (row) => {
+				// Claim the Jerusalem study date atomically before contacting the
+				// provider. A repeated or racing trigger loses this UPDATE and can
+				// never become a duplicate send for the same subscription (#3924).
+				let claimed = false;
 				try {
-					// Claim the Jerusalem study date atomically before contacting the
-					// provider. A repeated or racing trigger loses this UPDATE and can
-					// never become a duplicate send for the same subscription (#3924).
 					const claim = await execute(
 						"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date <> ?)",
 						[reminderDate, endpointHash(row.endpoint), reminderDate],
@@ -189,6 +190,7 @@ export async function sendDailyPerek(
 						result.duplicates++;
 						return;
 					}
+					claimed = true;
 					await sendNotification(
 						{
 							endpoint: row.endpoint,
@@ -206,6 +208,21 @@ export async function sendDailyPerek(
 						await deleteSubscription(row.endpoint);
 						result.removed++;
 						return;
+					}
+					if (claimed) {
+						// A transient provider failure must not burn the study day's
+						// claim: releasing it lets the next quarter-hourly trigger
+						// retry the delivery instead of skipping the subscriber.
+						try {
+							await execute(
+								"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = NULL WHERE endpoint_hash = ? AND last_daily_reminder_date = ?",
+								[endpointHash(row.endpoint), reminderDate],
+							);
+						} catch (releaseError) {
+							console.warn("Web push claim release failed", {
+								message: releaseError instanceof Error ? releaseError.message : null,
+							});
+						}
 					}
 					// Provider errors contain the subscription endpoint and response
 					// details. Keep those private while retaining the failure status.
