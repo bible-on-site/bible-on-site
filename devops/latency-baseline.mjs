@@ -3,10 +3,11 @@
  * Reproducible latency baseline for GitHub issues #2394 and #2508.
  * Default: the production UptimeRobot monitors and representative variants.
  * --origin: equivalent website paths on one direct or candidate origin.
+ * --correlate: cold GETs to /api/health on one origin, with request IDs in JSON.
  * DNS/TCP/TLS timings are cumulative curl timings, not isolated phase durations.
  *
  * Usage:
- *   node devops/latency-baseline.mjs [--samples N] [--json] [--origin https://host]
+ *   node devops/latency-baseline.mjs [--samples N] [--json] [--origin https://host] [--correlate]
  *
  * Requests are sequential: eight cold samples and one attempted keep-alive
  * pair per monitor, plus representative probes. Record the vantage point;
@@ -22,7 +23,8 @@ const execFileAsync = promisify(execFile);
 const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
 const USER_AGENT = "latency-baseline/1.0 (research #2394)";
 const USAGE =
-	"Usage: node devops/latency-baseline.mjs [--samples N] [--json] [--origin https://host]";
+	"Usage: node devops/latency-baseline.mjs [--samples N] [--json] [--origin https://host]\n" +
+	"       node devops/latency-baseline.mjs --correlate --origin https://host [--samples N] (curl 7.84+)";
 const WRITE_OUT =
 	"dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} " +
 	"ttfb=%{time_starttransfer} total=%{time_total} code=%{response_code} " +
@@ -82,6 +84,10 @@ export function parseArgs(args) {
 			case "--json":
 				options.asJson = true;
 				break;
+			case "--correlate":
+				options.correlate = true;
+				options.asJson = true;
+				break;
 			case "--help":
 			case "-h":
 				options.help = true;
@@ -89,6 +95,9 @@ export function parseArgs(args) {
 			default:
 				throw new Error(`Unknown argument: ${args[i]}`);
 		}
+	}
+	if (options.correlate && !options.origin && !options.help) {
+		throw new Error("--correlate requires --origin");
 	}
 	return options;
 }
@@ -148,30 +157,60 @@ export function parseWriteOut(text) {
 
 /** Inject the process executor for tests; no shell interpolation is used. */
 export function createCurlClient(execute = execFileAsync) {
-	const commonArgs = [
+	let correlationSupport;
+	const commonArgs = (writeOut) => [
 		"-sS",
 		"-w",
-		`${WRITE_OUT}\n`,
+		writeOut,
 		"--max-time",
 		"30",
 		"-A",
 		USER_AGENT,
 	];
 	return {
-		async once(url) {
-			const { stdout } = await execute("curl", [
-				...commonArgs,
+		async once(url, { correlate = false } = {}) {
+			if (correlate) {
+				correlationSupport ??= checkCorrelationSupport(execute);
+				await correlationSupport;
+			}
+			const args = [
+				...(correlate ? ["--disable"] : []),
+				...commonArgs(correlate ? `${WRITE_OUT}\n%header{x-request-id}\n` : `${WRITE_OUT}\n`),
 				"-o",
 				NULL_DEVICE,
 				url,
-			]);
-			return parseWriteOut(stdout);
+			];
+			if (!correlate) {
+				const { stdout } = await execute("curl", args);
+				return parseWriteOut(stdout);
+			}
+			const startedAt = new Date().toISOString();
+			let stdout;
+			let exitCode = 0;
+			try {
+				({ stdout } = await execute("curl", args));
+			} catch (error) {
+				// curl writes timings for failed transfers too. Preserve them so a
+				// timeout or connection failure remains visible in the report.
+				if (!Number.isInteger(error.code) || !error.stdout) throw error;
+				stdout = error.stdout;
+				exitCode = error.code;
+			}
+			const completedAt = new Date().toISOString();
+			const [timing, requestId] = stdout.split(/\r?\n/);
+			return {
+				...parseWriteOut(timing),
+				request_id: /^[a-f0-9]{32}$/.test(requestId ?? "") ? requestId : null,
+				started_at: startedAt,
+				completed_at: completedAt,
+				curl_exit_code: exitCode,
+			};
 		},
 		async warmPair(url) {
 			// curl's -o applies to one transfer only. Suppress both bodies so the
 			// second response cannot corrupt the timing records or overflow stdout.
 			const { stdout } = await execute("curl", [
-				...commonArgs,
+				...commonArgs(`${WRITE_OUT}\n`),
 				"-o",
 				NULL_DEVICE,
 				url,
@@ -190,6 +229,18 @@ export function createCurlClient(execute = execFileAsync) {
 	};
 }
 
+async function checkCorrelationSupport(execute) {
+	const { stdout } = await execute("curl", ["--disable", "--version"]);
+	const version = /^curl ((\d+)\.(\d+)\.\d+)\b/.exec(stdout);
+	if (!version) {
+		throw new Error("--correlate requires curl 7.84 or later. Could not determine the installed version.");
+	}
+	const [, detected, major, minor] = version;
+	if (Number(major) < 7 || (Number(major) === 7 && Number(minor) < 84)) {
+		throw new Error(`--correlate requires curl 7.84 or later. Found curl ${detected}.`);
+	}
+}
+
 function stats(values) {
 	const sorted = [...values].sort((a, b) => a - b);
 	const pick = (p) => sorted[Math.ceil((p / 100) * sorted.length) - 1];
@@ -197,12 +248,16 @@ function stats(values) {
 	return { min: sorted[0], p50: pick(50), p90: pick(90), max: sorted[sorted.length - 1], mean: Math.round(mean) };
 }
 
-export async function runBaseline({ samples = 8, origin = null } = {}, client = createCurlClient()) {
-	const targets = measurementTargets(origin);
+export async function runBaseline({ samples = 8, origin = null, correlate = false } = {}, client = createCurlClient()) {
+	if (correlate && !origin) throw new Error("--correlate requires --origin");
+	const targetOrigin = origin ? parseOrigin(origin) : null;
+	const targets = correlate
+		? { monitors: [{ label: "website health", url: new URL("/api/health", targetOrigin).href }], variants: [] }
+		: measurementTargets(targetOrigin);
 	const report = {
 		generated_at: new Date().toISOString(),
-		target_mode: origin ? "website-origin" : "production-monitors",
-		target_origin: origin ? parseOrigin(origin) : null,
+		target_mode: correlate ? "website-health-correlation" : origin ? "website-origin" : "production-monitors",
+		target_origin: targetOrigin,
 		samples_per_monitor: samples,
 		monitors: {},
 		warm_pairs: {},
@@ -210,10 +265,11 @@ export async function runBaseline({ samples = 8, origin = null } = {}, client = 
 	};
 	for (const monitor of targets.monitors) {
 		const runs = [];
-		for (let i = 0; i < samples; i++) runs.push(await client.once(monitor.url));
+		for (let i = 0; i < samples; i++) runs.push(await client.once(monitor.url, { correlate }));
+		const completed = correlate ? runs.filter((run) => run.curl_exit_code === 0) : runs;
 		const metrics = {};
 		for (const name of ["ttfb_ms", "total_ms", "dns_ms", "tcp_ms", "tls_ms"]) {
-			metrics[name] = stats(runs.map((run) => run[name]));
+			metrics[name] = completed.length ? stats(completed.map((run) => run[name])) : null;
 		}
 		report.monitors[monitor.label] = {
 			url: monitor.url,
@@ -221,10 +277,12 @@ export async function runBaseline({ samples = 8, origin = null } = {}, client = 
 			...metrics,
 			raw: runs,
 		};
-		report.warm_pairs[monitor.label] = {
-			url: monitor.url,
-			...(await client.warmPair(monitor.url)),
-		};
+		if (!correlate) {
+			report.warm_pairs[monitor.label] = {
+				url: monitor.url,
+				...(await client.warmPair(monitor.url)),
+			};
+		}
 	}
 	for (const variant of targets.variants) {
 		report.variants[variant.label] = { url: variant.url, ...(await client.once(variant.url)) };
