@@ -29,7 +29,7 @@ export function entityPreviewLink(
 	) as HTMLAnchorElement | null;
 }
 
-/** The unique entry name a `/pedia/<name>` href points at, else null. */
+/** The unique entry name a canonical or legacy entry href points at, else null. */
 export function previewUniqueNameFromHref(href: string): string | null {
 	let pathname: string;
 	try {
@@ -38,7 +38,9 @@ export function previewUniqueNameFromHref(href: string): string | null {
 		console.warn("Tanahpedia preview: unparseable href", { href, error });
 		return null;
 	}
-	const match = /^\/pedia\/([^/]+)\/?$/.exec(pathname);
+	const match =
+		/^\/pedia\/([^/]+)\/?$/.exec(pathname) ??
+		/^\/tanahpedia\/entry\/([^/]+)\/?$/.exec(pathname);
 	if (!match) return null;
 	try {
 		return decodeURIComponent(match[1]);
@@ -151,17 +153,40 @@ export interface PreviewPosition {
 	y: number;
 }
 
+/** The side with more room around the anchor and the height available there. */
+export function preferredPreviewSide(
+	anchor: { top: number; bottom: number },
+	viewport: { height: number },
+	{ gap = 10, margin = 8 }: { gap?: number; margin?: number } = {},
+): { side: "above" | "below"; maxHeight: number } {
+	const belowSpace = viewport.height - margin - anchor.bottom - gap;
+	const aboveSpace = anchor.top - gap - margin;
+	return belowSpace >= aboveSpace
+		? { side: "below", maxHeight: Math.max(0, belowSpace) }
+		: { side: "above", maxHeight: Math.max(0, aboveSpace) };
+}
+
 /**
  * Fixed-position top-left for the popover near its anchor: below the anchor
  * when it fits, above when not (or on the roomier side when neither fully
  * fits, clamped into the viewport). The popover is horizontally centered on
  * the anchor, so the same math is correct under RTL and LTR text direction.
+ * A caller that caps height to the roomier side pins that side so viewport
+ * clamping never moves the card back over its anchor.
  */
 export function computePreviewPosition(
 	anchor: { top: number; bottom: number; left: number; width: number },
 	popover: { width: number; height: number },
 	viewport: { width: number; height: number },
-	{ gap = 10, margin = 8 }: { gap?: number; margin?: number } = {},
+	{
+		gap = 10,
+		margin = 8,
+		preferredSide,
+	}: {
+		gap?: number;
+		margin?: number;
+		preferredSide?: "above" | "below";
+	} = {},
 ): PreviewPosition {
 	const centeredX = anchor.left + anchor.width / 2 - popover.width / 2;
 	const maxX = Math.max(margin, viewport.width - margin - popover.width);
@@ -172,7 +197,11 @@ export function computePreviewPosition(
 	const fitsBelow = belowY + popover.height <= viewport.height - margin;
 	const fitsAbove = aboveY >= margin;
 	let y: number;
-	if (fitsBelow) {
+	if (preferredSide === "below") {
+		y = belowY;
+	} else if (preferredSide === "above") {
+		y = aboveY;
+	} else if (fitsBelow) {
 		y = belowY;
 	} else if (fitsAbove) {
 		y = aboveY;
@@ -184,4 +213,71 @@ export function computePreviewPosition(
 		y = Math.min(Math.max(y, margin), maxY);
 	}
 	return { x, y };
+}
+
+/**
+ * Keyboard-navigable controls inside the rich preview. The selector is the
+ * standard interactive-element set rather than map-provider-specific classes,
+ * so attribution links and future controls follow the same focus path.
+ */
+const PREVIEW_FOCUSABLE_SELECTOR = [
+	"a[href]",
+	"button",
+	"input:not([type='hidden'])",
+	"select",
+	"textarea",
+	"summary",
+	"[tabindex]",
+].join(",");
+
+function keyboardFocusable(element: Element): element is HTMLElement {
+	const closedDetails = element.closest("details:not([open])");
+	return (
+		element instanceof HTMLElement &&
+		element.tabIndex >= 0 &&
+		!element.hasAttribute("disabled") &&
+		!element.closest('[aria-hidden="true"], [inert]') &&
+		(!closedDetails || element === closedDetails.querySelector("summary"))
+	);
+}
+
+/** Visible interactive controls in a preview container, in document order. */
+export function previewFocusableElements(container: ParentNode): HTMLElement[] {
+	if (
+		container instanceof HTMLElement &&
+		container.style.visibility === "hidden"
+	) {
+		return [];
+	}
+	return Array.from(
+		container.querySelectorAll(PREVIEW_FOCUSABLE_SELECTOR),
+	).filter(keyboardFocusable);
+}
+
+/**
+ * First keyboard focusable element after the trigger outside the portal.
+ * Because the rich preview portals to the end of `body`, native Tab order
+ * cannot express the trigger → preview → following-content sequence; this
+ * query supplies the final step without disturbing normal document order.
+ */
+export function nextFocusableAfter(
+	anchor: Element,
+	excluded: ParentNode,
+): HTMLElement | null {
+	for (const element of Array.from(
+		document.querySelectorAll(PREVIEW_FOCUSABLE_SELECTOR),
+	)) {
+		if (
+			element === anchor ||
+			!keyboardFocusable(element) ||
+			(excluded instanceof Node && excluded.contains(element)) ||
+			(anchor.compareDocumentPosition(element) &
+				Node.DOCUMENT_POSITION_FOLLOWING) ===
+				0
+		) {
+			continue;
+		}
+		return element as HTMLElement;
+	}
+	return null;
 }

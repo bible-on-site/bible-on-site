@@ -37,11 +37,19 @@ function markerPopupHtml(marker: PlaceMapMarker): string {
 
 function polygonLatLngs(marker: PlaceMapMarker): [number, number][] {
 	return (
-		marker.polygon?.coordinates[0]?.map(([lng, lat]) => [lat, lng] as [number, number]) ?? []
+		marker.polygon?.coordinates[0]?.map(
+			([lng, lat]) => [lat, lng] as [number, number],
+		) ?? []
 	);
 }
 
-export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[] }) {
+export default function PlacesMapClient({
+	markers,
+	compact = false,
+}: {
+	markers: PlaceMapMarker[];
+	compact?: boolean;
+}) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mapRef = useRef<import("leaflet").Map | null>(null);
 
@@ -60,7 +68,15 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 
-			const map = L.map(el, { scrollWheelZoom: true }).setView([31.46, 35.25], 8);
+			const map = L.map(el, {
+				dragging: !compact,
+				touchZoom: !compact,
+				doubleClickZoom: !compact,
+				boxZoom: !compact,
+				keyboard: !compact,
+				scrollWheelZoom: !compact,
+				zoomControl: !compact,
+			}).setView([31.46, 35.25], 8);
 			mapRef.current = map;
 
 			L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -73,16 +89,16 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 			for (const m of markers) {
 				const color = identificationColor(m.placeId);
 				if (m.polygon) {
-					L.geoJSON(m.polygon, {
+					const polygon = L.geoJSON(m.polygon, {
+						interactive: !compact,
 						style: {
 							color,
 							weight: 2,
 							fillColor: color,
 							fillOpacity: 0.14,
 						},
-					})
-						.addTo(map)
-						.bindPopup(markerPopupHtml(m));
+					}).addTo(map);
+					if (!compact) polygon.bindPopup(markerPopupHtml(m));
 					latLngs.push(...polygonLatLngs(m));
 				}
 				if (m.lat == null || m.lng == null) continue;
@@ -93,9 +109,12 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 					iconSize: [16, 16],
 					iconAnchor: [8, 8],
 				});
-				L.marker([m.lat, m.lng], { icon })
-					.addTo(map)
-					.bindPopup(markerPopupHtml(m));
+				const pin = L.marker([m.lat, m.lng], {
+					icon,
+					interactive: !compact,
+					keyboard: !compact,
+				}).addTo(map);
+				if (!compact) pin.bindPopup(markerPopupHtml(m));
 			}
 
 			if (latLngs.length === 0) {
@@ -115,7 +134,13 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 		};
-	}, [markers]);
+	}, [markers, compact]);
 
-	return <div ref={containerRef} className={styles.mapRoot} role="presentation" />;
+	return (
+		<div
+			ref={containerRef}
+			className={compact ? styles.compactMapRoot : styles.mapRoot}
+			role="presentation"
+		/>
+	);
 }

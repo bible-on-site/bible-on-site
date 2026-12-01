@@ -142,6 +142,32 @@ const PERSON_ROLE_TABLES: Record<PersonRole, string> = {
 	TANAH_COMMENTATOR: "tanahpedia_person_role_commentator",
 };
 
+/** Canonical role rows for one person entity. A not-yet-deployed additive
+ * role table degrades independently instead of hiding roles that do exist. */
+export async function getPersonRoles(entityId: string): Promise<PersonRole[]> {
+	const personRows = await query<{ personId: string }>(
+		"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+		[entityId],
+	);
+	if (personRows.length === 0) return [];
+	const personId = personRows[0].personId;
+	const roles = await Promise.all(
+		(Object.entries(PERSON_ROLE_TABLES) as [PersonRole, string][]).map(
+			async ([role, table]) => {
+				const rows = await query<{ one: number }>(
+					`SELECT 1 AS one FROM ${table} WHERE person_id = ? LIMIT 1`,
+					[personId],
+				).catch((error) => {
+					if (isMissingMysqlSchema(error)) return [];
+					throw error;
+				});
+				return rows.length > 0 ? role : null;
+			},
+		),
+	);
+	return roles.filter((role): role is PersonRole => role !== null);
+}
+
 export async function getEntitiesWithEntriesByRole(
 	role: PersonRole,
 ): Promise<EntityWithEntries[]> {
@@ -279,6 +305,17 @@ export async function get3DModels(entityId: string): Promise<ThreeDModel[]> {
 		 WHERE entity_id = ?`,
 		[entityId],
 	);
+}
+
+export async function get3DModelById(id: string): Promise<ThreeDModel | null> {
+	const rows = await query<ThreeDModel>(
+		`SELECT id, entity_id AS entityId,
+		        blob_key AS blobKey, format, label, alt_group_id AS altGroupId
+		 FROM tanahpedia_3d_model
+		 WHERE id = ?`,
+		[id],
+	);
+	return rows[0] ?? null;
 }
 
 export async function getPlaceIdentifications(): Promise<
