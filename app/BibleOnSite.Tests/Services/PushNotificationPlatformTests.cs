@@ -207,7 +207,10 @@ public class PerekPreferencesViewModelNotificationTests
             return Fail ? Task.FromException<PushEnableResult>(new IOException("push unavailable")) : PendingResult ?? Task.FromResult(NextResult);
         }
         public Task ApplyEnabledPreferenceAsync(CancellationToken ct) => Task.CompletedTask;
-        public void DispatchNotificationTap(IReadOnlyDictionary<string, string>? data) { }
+        public void DispatchNotificationTap(IReadOnlyDictionary<string, string>? data)
+        {
+            // No-op: preference tests do not exercise system-alert taps.
+        }
         public Task EnsureInitializedAsync(CancellationToken ct) => Task.CompletedTask;
 #pragma warning restore S1172
     }

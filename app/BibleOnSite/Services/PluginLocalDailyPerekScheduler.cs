@@ -8,6 +8,7 @@ using Android.Content;
 #endif
 #if IOS
 using Foundation;
+using UserNotifications;
 #endif
 
 namespace BibleOnSite.Services;
@@ -33,7 +34,7 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
         filter.AddAction(Intent.ActionTimeChanged);
         filter.AddAction(Intent.ActionTimezoneChanged);
         filter.AddAction(Intent.ActionDateChanged);
-        Application.Context.RegisterReceiver(new SystemTimeChangedReceiver(), filter);
+        Android.App.Application.Context.RegisterReceiver(new SystemTimeChangedReceiver(), filter);
 #endif
 #if IOS
         _systemTimeZoneObserver = NSTimeZone.Notifications.ObserveSystemTimeZoneDidChange((_, _) =>
@@ -46,15 +47,59 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
 
     public bool IsSupported => _notifications.IsSupported;
 
-    public async Task<PushPermissionState> GetPermissionStateAsync(CancellationToken ct) =>
-        await _notifications.AreNotificationsEnabled().WaitAsync(ct)
-            ? PushPermissionState.Granted
-            : PushPermissionState.NotDetermined;
+    public async Task<PushPermissionState> GetPermissionStateAsync(CancellationToken ct)
+    {
+#if ANDROID
+        var manager = (NotificationManager?)Android.App.Application.Context.GetSystemService(Context.NotificationService);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            var status = await Permissions.CheckStatusAsync<Permissions.PostNotifications>();
+            if (status != PermissionStatus.Granted)
+            {
+                return PushPermissionState.NotDetermined;
+            }
+        }
+        if (OperatingSystem.IsAndroidVersionAtLeast(24) && manager?.AreNotificationsEnabled() == false)
+        {
+            return PushPermissionState.Denied;
+        }
+        if (OperatingSystem.IsAndroidVersionAtLeast(26)
+            && manager?.GetNotificationChannel(ChannelId) is { Importance: NotificationImportance.None })
+        {
+            return PushPermissionState.Denied;
+        }
+        return PushPermissionState.Granted;
+#elif IOS
+        var settings = await UNUserNotificationCenter.Current.GetNotificationSettingsAsync().WaitAsync(ct);
+        return settings.AuthorizationStatus switch
+        {
+            UNAuthorizationStatus.Authorized or
+            UNAuthorizationStatus.Provisional or
+            UNAuthorizationStatus.Ephemeral => PushPermissionState.Granted,
+            UNAuthorizationStatus.Denied => PushPermissionState.Denied,
+            _ => PushPermissionState.NotDetermined,
+        };
+#endif
+    }
 
-    public async Task<PushPermissionState> RequestPermissionAsync(CancellationToken ct) =>
-        await _notifications.RequestNotificationPermission().WaitAsync(ct)
+    public async Task<PushPermissionState> RequestPermissionAsync(CancellationToken ct)
+    {
+#if ANDROID
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            return PushPermissionState.Granted;
+        }
+        var status = await Permissions.RequestAsync<Permissions.PostNotifications>();
+        return status == PermissionStatus.Granted
             ? PushPermissionState.Granted
             : PushPermissionState.Denied;
+#elif IOS
+        var (granted, _) = await UNUserNotificationCenter.Current.RequestAuthorizationAsync(
+            UNAuthorizationOptions.Alert | UNAuthorizationOptions.Badge | UNAuthorizationOptions.Sound)
+            .WaitAsync(ct);
+        return granted ? PushPermissionState.Granted : PushPermissionState.Denied;
+#endif
+    }
 
     public async Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct)
     {
@@ -87,8 +132,12 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
                     Android = new AndroidScheduleOptions
                     {
                         // Study reminders are intentionally non-time-critical;
-                        // the OS may batch them for battery life (#3937).
+                        // the OS may batch them for battery life (#3937). The
+                        // plugin otherwise drops any alarm delivered over one
+                        // minute late, so its grace period matches the explicit
+                        // one-day expiry above.
                         ScheduleMode = AndroidScheduleMode.InexactAllowWhileIdle,
+                        AllowedDelay = TimeSpan.FromDays(1),
                     },
                 },
                 Android = new AndroidOptions
@@ -115,7 +164,8 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
     }
 
     private static bool IsDailyPerekNotificationId(int id) =>
-        id is > DailyPerekReminderPlanner.NotificationIdBase and <= DailyPerekReminderPlanner.NotificationIdBase + 929;
+        id > DailyPerekReminderPlanner.NotificationIdBase &&
+        id <= DailyPerekReminderPlanner.NotificationIdBase + 929;
 
     private void OnNotificationActionTapped(Plugin.LocalNotification.EventArgs.NotificationActionEventArgs e)
     {
@@ -127,6 +177,36 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
         {
             ReminderTapped?.Invoke(this, e.Request.ReturningData);
         }
+    }
+
+    private readonly object _launchConsumptionLock = new();
+    private bool _launchReminderConsumed;
+
+    /// <summary>
+    /// Replays the plugin's captured cold-start tap once. Android dispatches the
+    /// intent during activity creation, before the reminder service can attach
+    /// its event handler; LaunchNotificationDetails is the plugin's durable handoff.
+    /// </summary>
+    public void ConsumeLaunchReminder()
+    {
+        var details = LocalNotificationCenter.LaunchNotificationDetails;
+        if (details?.DidNotificationLaunchApp != true ||
+            details.ActionId != Plugin.LocalNotification.EventArgs.NotificationActionEventArgs.TapActionId ||
+            details.Request is not { } request ||
+            !IsDailyPerekNotificationId(request.NotificationId) ||
+            string.IsNullOrWhiteSpace(request.ReturningData))
+        {
+            return;
+        }
+        lock (_launchConsumptionLock)
+        {
+            if (_launchReminderConsumed)
+            {
+                return;
+            }
+            _launchReminderConsumed = true;
+        }
+        ReminderTapped?.Invoke(this, request.ReturningData);
     }
 
     public event EventHandler<string>? ReminderTapped;

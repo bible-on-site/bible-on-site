@@ -939,6 +939,9 @@ describe("app-push service", () => {
 				title: "כותרת",
 				body: "גוף",
 			});
+			expect(
+				service.parseSystemAlertMessage({ ...alert, url: "/929/1/42" }),
+			).toMatchObject({ url: "/929/1/42" });
 			for (const body of [
 				null,
 				{},
@@ -947,6 +950,9 @@ describe("app-push service", () => {
 				{ ...alert, body: "x".repeat(301) },
 				{ ...alert, url: "javascript:alert(1)" },
 				{ ...alert, url: "//example.com" },
+				{ ...alert, url: "/donate" },
+				{ ...alert, url: "/929/930" },
+				{ ...alert, url: "https://example.com/929/1" },
 			]) {
 				expect(service.parseSystemAlertMessage(body)).toBeNull();
 			}

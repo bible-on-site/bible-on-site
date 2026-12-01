@@ -47,8 +47,9 @@ bundled `PerekDataService`:
 - schedule at most 48 reminders over a bounded forward scan;
 - use deterministic notification ids `420000 + perekId` so duplicate logical
   reminders collapse and targeted cancellation is possible;
-- plan delivery for 10:00 in the device's current time zone while keeping the
-  learning date itself Jerusalem-aware;
+- plan delivery for 10:00 in the device's current time zone, resolving the
+  Jerusalem/tzeit-aware learning day at each delivery instant (a morning in
+  America can already belong to the next learning day);
 - include title `הפרק היומי - תנ"ך על הפרק`, the resolved sefer/perek body and
   `/929/{perekId}` as tap data.
 
@@ -57,15 +58,24 @@ offline. The platform adapter (`PluginLocalDailyPerekScheduler`) uses
 `Plugin.LocalNotification`:
 
 - Android channel `daily_perek_local`;
-- `AndroidScheduleMode.InexactAllowWhileIdle` — exact alarm permission is not
-  required for this ordinary reminder, and Android may batch/defer delivery;
+- `AndroidScheduleMode.InexactAllowWhileIdle` with a one-day allowed delay —
+  exact alarm permission is not required for this ordinary reminder, Android
+  may batch/defer delivery, and a batched alarm is not dropped after the
+  plugin's default one-minute grace period;
 - each refresh cancels only pending ids in the daily-perek deterministic range
   before posting the replacement rolling window;
 - the plugin manifest merge restores scheduled alarms after boot/package
   replacement, and the app declares `RECEIVE_BOOT_COMPLETED` explicitly;
+- Android app/channel authorization is checked before the opt-in is saved, so
+  a user-blocked reminder channel cannot make the switch lie;
 - while the process is alive, platform time/timezone-change notifications clear
   the .NET time-zone cache and rebuild the rolling wall-clock window. A cold
-  time-zone change is caught by the next startup/reconnect reconciliation.
+  time-zone change is caught by the next startup/reconnect reconciliation;
+- cold-start taps use the plugin's captured launch details after the service
+  subscribes, so process death does not lose the target perek;
+- on iOS one composite notification-center delegate forwards plugin-local
+  requests to the local-notification lane and remote notifications to Firebase,
+  preserving foreground alerts and tap routing in both lanes.
 
 Startup/reconnect/resume reconciliation calls `ApplyEnabledPreferenceAsync`. A
 settled launch applies once; a restart or observed time-zone/permission change
@@ -191,7 +201,8 @@ FCM topic `system_alerts`. Body:
 ```
 
 - `title` and `body` are required and length-bounded.
-- `url` is optional; it must be a site-relative path or an HTTPS URL.
+- `url` is optional; it must be an app-routable `/929/{perekId}` perek or
+  article link, site-relative or absolute on the website hosts.
 - omitting `token` broadcasts to `system_alerts`; supplying it targets exactly
   one device for acceptance testing. An invalid token/body is a 400, never an
   accidental broadcast.
@@ -235,7 +246,10 @@ notification permissions.
    pre-split app versions remain in use.
 3. For system-alert acceptance, opt in on a signed push-enabled device, read
    its FCM token and call `POST /api/push/device/system` with that token.
-   Verify background rendering and tap routing.
+   Verify background rendering and tap routing. Then use a controlled test
+   audience: omit `token` so the send really travels through `system_alerts`,
+   and verify an opted-in device receives it while an opted-out control device
+   does not. Remove the test devices from the topic afterwards.
 4. For daily reminders, verify offline behavior on device: opt in, disable
    network, restart, confirm the rolling local notifications and tap routing.
 5. For upgrade acceptance, install an old opted-in build, upgrade, then

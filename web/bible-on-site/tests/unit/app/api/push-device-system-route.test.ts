@@ -55,6 +55,12 @@ describe("POST /api/push/device/system", () => {
 		expect(mockSend).toHaveBeenCalledWith(ALERT, TOKEN);
 	});
 
+	it("rejects a misspelled token field instead of broadcasting", async () => {
+		const response = await call("Bearer s3cret", { ...ALERT, tokne: TOKEN });
+		expect(response.status).toBe(400);
+		expect(mockSend).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{},
 		{ ...ALERT, title: "" },

@@ -686,18 +686,40 @@ export interface SystemAlertMessage {
 }
 
 function isSystemAlertUrl(value: string): boolean {
-	if (value.startsWith("/") && !value.startsWith("//")) return true;
+	let url: URL;
 	try {
-		return new URL(value).protocol === "https:";
+		if (value.startsWith("/") && !value.startsWith("//")) {
+			url = new URL(value, "https://xn--febl3a.co.il");
+		} else {
+			url = new URL(value);
+			const host = url.hostname.replace(/^www\./, "");
+			if (
+				url.protocol !== "https:" ||
+				(host !== "xn--febl3a.co.il" && host !== "xn--febl3a.com")
+			) {
+				return false;
+			}
+		}
 	} catch {
 		return false;
 	}
+	// Notification taps resolve through the app's /929/{perekId} link parser;
+	// accepting any other site or external URL would produce an inert alert.
+	const segments = url.pathname.split("/").filter(Boolean);
+	const perekId = Number(segments[1]);
+	return (
+		segments.length >= 2 &&
+		segments[0] === "929" &&
+		Number.isInteger(perekId) &&
+		perekId >= 1 &&
+		perekId <= 929
+	);
 }
 
 /**
- * Validates an operator-supplied central system alert. URLs are either
- * site-relative paths or HTTPS links; malformed input fails closed because
- * this route can reach every `system_alerts` subscriber.
+ * Validates an operator-supplied central system alert. URLs must be
+ * app-routable `/929/{perekId}` links on the website; malformed input fails
+ * closed because this route can reach every `system_alerts` subscriber.
  */
 export function parseSystemAlertMessage(
 	body: unknown,

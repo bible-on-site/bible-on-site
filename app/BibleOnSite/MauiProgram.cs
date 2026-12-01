@@ -53,13 +53,20 @@ public static class MauiProgram
             .UseMauiCommunityToolkit()
             .UseMauiCommunityToolkitMediaElement(false)
 #if (ANDROID || IOS) && !DISABLE_PUSH
-            .UseLocalNotification(config => config.AddAndroid(android => android.AddChannel(new AndroidNotificationChannelRequest
+            .UseLocalNotification(config =>
             {
-                Id = Services.PluginLocalDailyPerekScheduler.ChannelId,
-                Name = "הפרק היומי",
-                Description = "תזכורת יומית לפרק הלימוד",
-                Importance = AndroidImportance.Default,
-            })))
+                config.AddAndroid(android => android.AddChannel(new AndroidNotificationChannelRequest
+                {
+                    Id = Services.PluginLocalDailyPerekScheduler.ChannelId,
+                    Name = "הפרק היומי",
+                    Description = "תזכורת יומית לפרק הלימוד",
+                    Importance = AndroidImportance.Default,
+                }));
+#if IOS
+                config.AddiOS(ios => ios.SetCustomUserNotificationCenterDelegate(
+                    new Services.CompositeNotificationCenterDelegate()));
+#endif
+            })
 #endif
 #pragma warning restore CA1416
             .ConfigureFonts(fonts =>
@@ -204,7 +211,7 @@ public static class MauiProgram
             // Returning from system notification settings is the permission-change
             // reconciliation point (#3937). TimeZoneInfo cache refresh is cheap and
             // the services themselves no-op unless their stored opt-ins need work.
-            events.AddAndroid(android => android.OnResume(_ =>
+            events.AddAndroid(android => android.OnResume(activity =>
             {
                 TimeZoneInfo.ClearCachedData();
                 _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);

@@ -15,21 +15,27 @@ public class DailyPerekReminderServiceTests
         public bool Supported { get; set; } = true;
         public PushPermissionState Permission { get; set; } = PushPermissionState.Granted;
         public PushPermissionState RequestResult { get; set; } = PushPermissionState.Granted;
-        public bool FailSchedule { get; set; }
-        public bool FailCancel { get; set; }
+        public bool FailSchedule;
+        public bool FailCancel;
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public int CancelCalls { get; private set; }
 
         public bool IsSupported => Supported;
-        public Task<PushPermissionState> GetPermissionStateAsync(CancellationToken ct) => Task.FromResult(Permission);
+        public Task<PushPermissionState> GetPermissionStateAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(Permission);
+        }
         public Task<PushPermissionState> RequestPermissionAsync(CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             PermissionRequests++;
             return Task.FromResult(RequestResult);
         }
         public Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             if (FailSchedule)
             {
                 throw new IOException("scheduler unavailable");
@@ -39,8 +45,19 @@ public class DailyPerekReminderServiceTests
         }
         public Task CancelAsync(CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             CancelCalls++;
             return FailCancel ? Task.FromException(new IOException("cancel unavailable")) : Task.CompletedTask;
+        }
+        public int ConsumeLaunchReminderCalls { get; private set; }
+        public string? PendingLaunchUrl { get; set; }
+        public void ConsumeLaunchReminder()
+        {
+            ConsumeLaunchReminderCalls++;
+            if (PendingLaunchUrl is not null)
+            {
+                RaiseTapped(PendingLaunchUrl);
+            }
         }
 
         private EventHandler<string>? _reminderTapped;
@@ -64,21 +81,41 @@ public class DailyPerekReminderServiceTests
     private sealed class FakeRetirement : ILegacyDailyPerekPushRetirement
     {
         public bool Result { get; set; } = true;
+        public Task<bool>? PendingResult { get; set; }
         public int Calls { get; private set; }
         public Task<bool> RetireAsync(CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             Calls++;
-            return Task.FromResult(Result);
+            return PendingResult ?? Task.FromResult(Result);
         }
     }
 
     private sealed class FaultingStateStore : IPushStateStore
     {
+        private readonly Dictionary<string, string> _values = [];
         public bool FailGet { get; set; }
-        public Task<string?> GetAsync(string key, CancellationToken ct) =>
-            FailGet ? Task.FromException<string?>(new IOException("state read failed")) : Task.FromResult<string?>(null);
-        public Task SetAsync(string key, string value, CancellationToken ct) => Task.CompletedTask;
-        public Task RemoveAsync(string key, CancellationToken ct) => Task.CompletedTask;
+        public Task<string?> GetAsync(string key, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (FailGet)
+            {
+                return Task.FromException<string?>(new IOException("state read failed"));
+            }
+            return Task.FromResult(_values.TryGetValue(key, out var value) ? value : null);
+        }
+        public Task SetAsync(string key, string value, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            _values[key] = value;
+            return Task.CompletedTask;
+        }
+        public Task RemoveAsync(string key, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            _values.Remove(key);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -99,7 +136,7 @@ public class DailyPerekReminderServiceTests
         }
     }
 
-    private static async Task<Fixture> CreateFixtureAsync(DateTimeOffset? now = null)
+    private static async Task<Fixture> CreateFixtureAsync(DateTimeOffset? now = null, string? pendingLaunchUrl = null)
     {
         var storage = new TestStorage();
         var db = await storage.CreateDatabaseAsync(DbName, PerekDataServiceTests.Schema);
@@ -123,7 +160,7 @@ public class DailyPerekReminderServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
         var state = new InMemoryPushStateStore();
-        var scheduler = new FakeScheduler();
+        var scheduler = new FakeScheduler { PendingLaunchUrl = pendingLaunchUrl };
         var retirement = new FakeRetirement();
         var service = new DailyPerekReminderService(
             scheduler, prefs, state, retirement, schedule, perakim,
@@ -159,6 +196,25 @@ public class DailyPerekReminderServiceTests
         reminders[0].Url.Should().Be("/929/1");
         reminders[0].NotificationId.Should().Be(DailyPerekReminderPlanner.NotificationIdBase + 1);
         reminders[0].Body.Should().Contain("בראשית א");
+    }
+
+    [Fact]
+    public async Task PlannerBehindJerusalem_UsesTheLearningDayAtDeliveryTime()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.Perakim.LoadAsync();
+        var pacificWinter = TimeZoneInfo.CreateCustomTimeZone(
+            "Pacific winter test", TimeSpan.FromHours(-8), "Pacific winter test", "Pacific winter test");
+        var now = new DateTimeOffset(2014, 12, 22, 9, 30, 0, TimeSpan.FromHours(-8));
+
+        var reminders = DailyPerekReminderPlanner.Build(
+            fixture.Schedule, fixture.Perakim, now, pacificWinter);
+
+        reminders[0].NotifyAt.Should().Be(new DateTimeOffset(2014, 12, 22, 10, 0, 0, TimeSpan.FromHours(-8)),
+            "the upcoming local morning is in range even though Jerusalem has already passed nightfall");
+        reminders[0].PerekId.Should().Be(3,
+            "at 10:00 Pacific it is after Jerusalem nightfall, so the reader is already on the next assignment");
+        reminders[0].Url.Should().Be("/929/3");
     }
 
     [Theory]
@@ -238,6 +294,55 @@ public class DailyPerekReminderServiceTests
         fixture.Scheduler.PermissionRequests.Should().Be(1);
         fixture.Scheduler.ScheduledWindows.Should().BeEmpty();
         fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OfflineUpgradeMigration_DoesNotBlockOptOutOrScheduleAfterIt()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        fixture.Prefs.DailyPerekReminderEnabled = true; // restored pre-split key
+        var retirementGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Retirement.PendingResult = retirementGate.Task;
+
+        var applyTask = fixture.Service.ApplyEnabledPreferenceAsync(CancellationToken.None);
+        fixture.Retirement.Calls.Should().Be(1);
+        var optOutTask = fixture.Service.SetEnabledAsync(false, CancellationToken.None);
+        try
+        {
+            (await Task.WhenAny(optOutTask, Task.Delay(1000))).Should().BeSameAs(optOutTask,
+                "the local opt-out must not wait for Firebase's offline topic operation");
+            (await optOutTask).Should().Be(PushEnableResult.Disabled);
+            fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+            fixture.Scheduler.CancelCalls.Should().Be(1);
+        }
+        finally
+        {
+            retirementGate.TrySetResult(true);
+        }
+
+        await applyTask;
+        fixture.Scheduler.ScheduledWindows.Should().BeEmpty(
+            "migration re-reads the preference after retirement instead of reviving the pre-opt-out state");
+    }
+
+    [Fact]
+    public async Task OptOutDuringPendingEnableMigration_KeepsTheNewerPreference()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        fixture.Prefs.DailyPerekReminderEnabled = true;
+        fixture.Prefs.DailyPerekReminderEnabled = false; // leave the pre-split key present
+        var retirementGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Retirement.PendingResult = retirementGate.Task;
+
+        var enableTask = fixture.Service.SetEnabledAsync(true, CancellationToken.None);
+        fixture.Retirement.Calls.Should().Be(1);
+        (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
+        retirementGate.SetResult(true);
+
+        (await enableTask).Should().Be(PushEnableResult.Disabled,
+            "the newer opt-out supersedes the older enable before the local window is persisted");
+        fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+        fixture.Scheduler.CancelCalls.Should().Be(1);
     }
 
     [Fact]
@@ -412,6 +517,21 @@ public class DailyPerekReminderServiceTests
         await scheduler.ScheduleAsync([], CancellationToken.None);
         await scheduler.CancelAsync(CancellationToken.None);
         scheduler.RaiseTapped("/929/1"); // no subscriber: the no-op event path is safe
+    }
+
+    [Fact]
+    public async Task ColdLaunchReminder_IsConsumedAfterHandlerSubscription()
+    {
+        await using var fixture = await CreateFixtureAsync(pendingLaunchUrl: "/929/123");
+        try
+        {
+            fixture.Scheduler.ConsumeLaunchReminderCalls.Should().Be(1);
+            AppLinkHelper.PendingTarget.Should().Be(new AppLinkHelper.AppLinkTarget(123, null));
+        }
+        finally
+        {
+            AppLinkHelper.PendingTarget = null;
+        }
     }
 
     [Fact]

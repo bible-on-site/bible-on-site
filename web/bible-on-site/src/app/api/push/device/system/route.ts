@@ -10,6 +10,8 @@ import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
 
 export const dynamic = "force-dynamic";
 
+const SYSTEM_ALERT_FIELDS = new Set(["title", "body", "url", "token"]);
+
 /**
  * Sends an operator-authored central app announcement to the `system_alerts`
  * FCM topic (#3937). The route is manually invoked with the same
@@ -38,6 +40,9 @@ export async function POST(request: Request) {
 			{ error: "Invalid system alert" },
 			{ status: 400 },
 		);
+	}
+	if (Object.keys(body).some((key) => !SYSTEM_ALERT_FIELDS.has(key))) {
+		return NextResponse.json({ error: "Unexpected alert field" }, { status: 400 });
 	}
 	let token: string | undefined;
 	if ("token" in body) {

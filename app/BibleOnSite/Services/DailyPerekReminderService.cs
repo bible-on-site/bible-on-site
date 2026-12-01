@@ -25,6 +25,9 @@ public interface ILocalDailyPerekScheduler
     /// <summary>Cancels every pending daily-perek reminder.</summary>
     Task CancelAsync(CancellationToken ct);
 
+    /// <summary>Replays a cold-start reminder tap captured before the service subscribed.</summary>
+    void ConsumeLaunchReminder();
+
     /// <summary>Raised with the reminder URL when the user taps a local reminder.</summary>
     event EventHandler<string>? ReminderTapped;
 
@@ -75,31 +78,37 @@ public static class DailyPerekReminderPlanner
         ArgumentNullException.ThrowIfNull(deviceTimeZone);
 
         var jerusalem = TimeZoneInfo.FindSystemTimeZoneById(HebrewDateHelper.GetIsraelTimeZoneId());
-        var jerusalemNow = TimeZoneInfo.ConvertTime(now, jerusalem);
-        var hebrewNow = HebrewDateHelper.GetTzeitAwareHebrewDate(jerusalemNow.DateTime);
-        var dateNum = HebrewDateHelper.HebrewDateToNumber(hebrewNow);
+        var localNow = TimeZoneInfo.ConvertTime(now, deviceTimeZone);
         var reminders = new List<PlannedDailyPerekReminder>(MaxReminderCount);
 
         for (var scanned = 0; scanned < ScanDays && reminders.Count < MaxReminderCount; scanned++)
         {
-            var day = schedule.ResolveDay(dateNum);
+            var localDay = localNow.Date.AddDays(scanned).Add(ReminderTimeOfDay);
+            var notifyAt = new DateTimeOffset(localDay, deviceTimeZone.GetUtcOffset(localDay));
+            if (notifyAt <= now)
+            {
+                continue;
+            }
+
+            // The payload belongs to the learning day at the delivery instant,
+            // not to the civil date on which the schedule row is stored. In
+            // America a 10:00 reminder can already be after Jerusalem nightfall,
+            // when the reader has advanced to the next perek.
+            var jerusalemAtDelivery = TimeZoneInfo.ConvertTime(notifyAt, jerusalem).DateTime;
+            var deliveryDateNum = HebrewDateHelper.HebrewDateToNumber(
+                HebrewDateHelper.GetTzeitAwareHebrewDate(jerusalemAtDelivery));
+            var day = schedule.ResolveDay(deliveryDateNum);
             if (day.Status == PerekScheduleService.DayStatus.Study && day.PerekId is int perekId)
             {
-                var gregorian = HebrewDateHelper.ToGregorianDate(dateNum).Date.Add(ReminderTimeOfDay);
-                var notifyAt = new DateTimeOffset(gregorian, deviceTimeZone.GetUtcOffset(gregorian));
-                if (notifyAt > now)
-                {
-                    var source = perakim.GetPerekSource(perekId) ?? $"פרק {perekId}";
-                    reminders.Add(new PlannedDailyPerekReminder(
-                        NotificationIdBase + perekId,
-                        perekId,
-                        "הפרק היומי - תנ\"ך על הפרק",
-                        $"הפרק של היום: {source}",
-                        $"/929/{perekId}",
-                        notifyAt));
-                }
+                var source = perakim.GetPerekSource(perekId) ?? $"פרק {perekId}";
+                reminders.Add(new PlannedDailyPerekReminder(
+                    NotificationIdBase + perekId,
+                    perekId,
+                    "הפרק היומי - תנ\"ך על הפרק",
+                    $"הפרק של היום: {source}",
+                    $"/929/{perekId}",
+                    notifyAt));
             }
-            dateNum = HebrewDateHelper.AddDays(dateNum, 1);
         }
         return reminders;
     }
@@ -128,6 +137,10 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<TimeZoneInfo> _deviceTimeZone;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly object _migrationLock = new();
+    private readonly object _optOutLock = new();
+    private Task<bool>? _migrationInFlight;
+    private int _optOutVersion;
     private bool _appliedThisLaunch;
     private string? _scheduledTimeZoneId;
     private PushPermissionState? _lastObservedPermission;
@@ -172,6 +185,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         _deviceTimeZone = deviceTimeZone ?? throw new ArgumentNullException(nameof(deviceTimeZone));
         _scheduler.ReminderTapped += OnReminderTapped;
         _scheduler.SystemTimeChanged += OnSystemTimeChanged;
+        _scheduler.ConsumeLaunchReminder();
     }
 
     public bool IsSupported => _scheduler.IsSupported;
@@ -182,22 +196,19 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         {
             return PushEnableResult.Unsupported;
         }
-        // Startup/reconnect reconciliation and user toggles write the same
-        // migration, preference and platform-window state. Serialize the lane
-        // so an overlapping apply cannot interleave an enable with an opt-out.
-        await _lifecycleLock.WaitAsync(ct);
-        try
-        {
-            return enabled ? await EnableAsync(ct) : await DisableAsync(ct);
-        }
-        finally
-        {
-            _lifecycleLock.Release();
-        }
+        // Network migration never sits behind the local scheduling lock: an
+        // offline Firebase operation must not prevent a later opt-out from
+        // being recorded and cancelling the device-local window.
+        return enabled ? await EnableAsync(ct) : await DisableAsync(ct);
     }
 
     private async Task<PushEnableResult> EnableAsync(CancellationToken ct)
     {
+        int optOutVersion;
+        lock (_optOutLock)
+        {
+            optOutVersion = _optOutVersion;
+        }
         var permission = await _scheduler.GetPermissionStateAsync(ct);
         if (permission == PushPermissionState.NotDetermined)
         {
@@ -213,19 +224,32 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         }
         try
         {
-            if (!await EnsureLegacyMigrationReadyAsync(ct))
+            if (!await StartLegacyMigrationAsync().WaitAsync(ct))
             {
                 // The old central lane may still deliver. Enabling the local lane
                 // now would duplicate reminders, so the toggle reports failure and
                 // startup/reconnect retries the retirement.
                 return PushEnableResult.Failed;
             }
-            await ScheduleCurrentAsync(ct);
-            _preferences.DailyPerekReminderEnabled = true;
-            _appliedThisLaunch = true;
-            _scheduledTimeZoneId = _deviceTimeZone().Id;
-            _lastObservedPermission = permission;
-            return PushEnableResult.Enabled;
+            await _lifecycleLock.WaitAsync(ct);
+            try
+            {
+                await ScheduleCurrentAsync(ct);
+                if (!TryRecordOptIn(optOutVersion))
+                {
+                    // A newer opt-out already owns the preference. It is waiting
+                    // for this same lock and will cancel the just-written window.
+                    return PushEnableResult.Disabled;
+                }
+                _appliedThisLaunch = true;
+                _scheduledTimeZoneId = _deviceTimeZone().Id;
+                _lastObservedPermission = permission;
+                return PushEnableResult.Enabled;
+            }
+            finally
+            {
+                _lifecycleLock.Release();
+            }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: scheduling failure reports Failed to the caller
         catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — scheduling failure reports Failed to the caller.
@@ -238,13 +262,44 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
 
     private async Task<PushEnableResult> DisableAsync(CancellationToken ct)
     {
-        _preferences.DailyPerekReminderEnabled = false;
-        await CancelWithRetryMarkerAsync(ct);
+        RecordOptOut();
+        await _lifecycleLock.WaitAsync(ct);
+        try
+        {
+            await CancelWithRetryMarkerAsync(ct);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
         // Opting out of the replacement must also finish retiring the legacy
-        // lane; otherwise upgrading and immediately switching off would keep
-        // the old central subscription alive. Failure is retried at launch/reconnect.
-        _ = await EnsureLegacyMigrationReadyAsync(ct);
+        // lane. That network reconciliation is installation-level background
+        // work, not part of the user-visible opt-out latency; failure is
+        // retried at launch/reconnect.
+        StartLegacyMigrationInBackground();
         return PushEnableResult.Disabled;
+    }
+
+    private void RecordOptOut()
+    {
+        lock (_optOutLock)
+        {
+            _preferences.DailyPerekReminderEnabled = false;
+            _optOutVersion++;
+        }
+    }
+
+    private bool TryRecordOptIn(int optOutVersion)
+    {
+        lock (_optOutLock)
+        {
+            if (_optOutVersion != optOutVersion)
+            {
+                return false;
+            }
+            _preferences.DailyPerekReminderEnabled = true;
+            return true;
+        }
     }
 
     /// <summary>Applies the stored preference and the one-time upgrade migration once per launch.</summary>
@@ -254,10 +309,26 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         {
             return;
         }
+        bool migrationReady;
+        try
+        {
+            // Firebase retirement is outside the local lifecycle lock. Once it
+            // settles, the preference is read again below, so an opt-out made
+            // while the device was offline wins the race.
+            migrationReady = await StartLegacyMigrationAsync().WaitAsync(ct);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: unknown migration state must not duplicate reminders
+        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — unknown migration state must not duplicate reminders.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Reminders] migration check failed: {ex.Message}");
+            return;
+        }
+
         await _lifecycleLock.WaitAsync(ct);
         try
         {
-            await ApplyEnabledPreferenceCoreAsync(ct);
+            await ApplyEnabledPreferenceCoreAsync(migrationReady, ct);
         }
         finally
         {
@@ -265,23 +336,11 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         }
     }
 
-    private async Task ApplyEnabledPreferenceCoreAsync(CancellationToken ct)
+    private async Task ApplyEnabledPreferenceCoreAsync(bool migrationReady, CancellationToken ct)
     {
-        bool migrationReady;
-        try
+        if (!_preferences.DailyPerekReminderEnabled)
         {
-            migrationReady = await EnsureLegacyMigrationReadyAsync(ct);
-            if (!_preferences.DailyPerekReminderEnabled)
-            {
-                await FlushPendingCancelAsync(ct);
-                return;
-            }
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: unknown migration state must not duplicate reminders
-        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — unknown migration state must not duplicate reminders.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"[Reminders] migration check failed: {ex.Message}");
+            await FlushPendingCancelAsync(ct);
             return;
         }
 
@@ -301,8 +360,8 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
             }
             // Revoking notification permission can remove pending local
             // reminders on mobile platforms even though the user's stored
-            // opt-in remains. Observing a return to Granted forces one refresh;
-            // routine resumes with an unchanged granted state stay cheap.
+            // opt-in remains. Observing a return to Granted forces one refresh,
+            // while routine resumes with an unchanged granted state stay cheap.
             var permissionRegained = _lastObservedPermission is PushPermissionState.Denied or PushPermissionState.NotDetermined;
             _lastObservedPermission = permission;
             if (_appliedThisLaunch && currentTimeZoneId == _scheduledTimeZoneId && !permissionRegained)
@@ -318,6 +377,43 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"[Reminders] startup apply failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Shares one in-flight installation-level migration. The shared operation
+    /// deliberately uses no caller token: one settings/startup caller must not
+    /// cancel retirement for every other reconciliation lane. Once a task
+    /// settles, the next caller re-reads the durable state and retries when
+    /// the retirement was not confirmed.
+    /// </summary>
+    private Task<bool> StartLegacyMigrationAsync()
+    {
+        lock (_migrationLock)
+        {
+            if (_migrationInFlight is { IsCompleted: false } inFlight)
+            {
+                return inFlight;
+            }
+            _migrationInFlight = EnsureLegacyMigrationReadyAsync(CancellationToken.None);
+            return _migrationInFlight;
+        }
+    }
+
+    private void StartLegacyMigrationInBackground() =>
+        _ = ObserveLegacyMigrationAsync();
+
+    private async Task ObserveLegacyMigrationAsync()
+    {
+        try
+        {
+            await StartLegacyMigrationAsync();
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: migration failure is retried by launch/reconnect reconciliation
+        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — migration failure is retried by launch/reconnect reconciliation.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Reminders] background migration failed: {ex.Message}");
         }
     }
 
@@ -406,6 +502,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
 
     private static void OnReminderTapped(object? sender, string url)
     {
+        _ = sender; // The EventHandler<string> signature requires the unused sender.
         var target = PushNotificationService.ResolveTarget(
             new Dictionary<string, string> { ["url"] = url });
         if (target is { } appLinkTarget)
@@ -460,6 +557,10 @@ public sealed class NullLocalDailyPerekScheduler : ILocalDailyPerekScheduler
         Task.FromResult(PushPermissionState.Unsupported);
     public Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct) => Task.CompletedTask;
     public Task CancelAsync(CancellationToken ct) => Task.CompletedTask;
+    public void ConsumeLaunchReminder()
+    {
+        // Unsupported platforms never capture a launch reminder.
+    }
 
     private EventHandler<string>? _reminderTapped;
     public event EventHandler<string>? ReminderTapped
