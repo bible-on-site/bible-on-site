@@ -9,12 +9,12 @@ const fixtureUrl = `/pedia/${encodeURIComponent(uniqueName)}`;
 const content =
 	"<p>פסקה ראשונה<br>שורה שנייה</p><hr><p>פסקה אמצעית</p><hr><p>פסקה אחרונה</p>";
 const homepageId = randomUUID();
-const homepageUrl = `/pedia/${encodeURIComponent("חפצים")}`;
+let homepageUrl = "";
 const homepageContent = "<p>פתיחת קטגוריה</p><hr><p>אחרי הקו</p>";
 
 let connection: mysql.Connection | undefined;
 
-test.beforeAll(async () => {
+test.beforeAll(async (_fixtures, testInfo) => {
 	const url = new URL(process.env.DB_URL ?? "");
 	if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname))
 		throw new Error("Horizontal-rule fixture requires loopback MySQL");
@@ -35,14 +35,17 @@ test.beforeAll(async () => {
 	const [major, minor] = mysql2Version.split(".").map(Number);
 	if (major > 3 || (major === 3 && minor >= 26))
 		Object.assign(options, { allowPublicKeyRetrieval: true });
+	const homepageEntityType =
+		testInfo.project.name === "Mobile" ? "SAYING" : "OBJECT";
+	homepageUrl = `/pedia/${encodeURIComponent(homepageEntityType === "SAYING" ? "אמרות" : "חפצים")}`;
 	connection = await mysql.createConnection(options);
 	await connection.execute(
 		"INSERT INTO tanahpedia_entry (id, unique_name, title, content) VALUES (?,?,?,?)",
 		[entryId, uniqueName, "בדיקת קווים מפרידים", content],
 	);
 	await connection.execute(
-		"INSERT INTO tanahpedia_category_homepage (id, entity_type, layout_type, content) VALUES (?,'OBJECT','LIST',?)",
-		[homepageId, homepageContent],
+		"INSERT INTO tanahpedia_category_homepage (id, entity_type, layout_type, content) VALUES (?,?,'LIST',?)",
+		[homepageId, homepageEntityType, homepageContent],
 	);
 });
 
@@ -66,7 +69,7 @@ function alpha(color: string): number {
 	return srgb ? Number(srgb[1]) : 1;
 }
 
-// The category-homepage fixture uses a singleton entity_type key shared by workers.
+// The category-homepage fixture uses a singleton entity_type key within each project.
 test.describe.configure({ mode: "serial" });
 
 test.describe("Tanahpedia horizontal rules", () => {
