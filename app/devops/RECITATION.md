@@ -17,8 +17,11 @@ an app release, just like changes to the Perushim extension.
 the release assets. Mobile store packs use the verified, immutable Ogg Opus
 playback files; Windows uses the original MP3s. `--recordings <directory>` can
 supply these files locally; otherwise **the build** fetches verified assets from
-the source URLs. Its hash cache is resumable. ZIP packages preserve the audio bytes
-without re-encoding, and repeated generation produces identical archives. Native
+the source URLs. Its resumable hash cache lives outside the checkout at
+`~/.cache/bible-on-site/recitation-assets` by default so every local worktree
+reuses the same immutable bytes; CI passes a workspace-local `--cache` because
+`actions/cache` owns reuse there. ZIP packages preserve the audio bytes without
+re-encoding, and repeated generation produces identical archives. Native
 packaging invokes this preparation before evaluating the app project.
 
 ## Local development
