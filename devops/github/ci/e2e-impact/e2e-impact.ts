@@ -600,6 +600,11 @@ async function baselineDownload(flags: Map<string, string>): Promise<void> {
 		return;
 	}
 	const extracted = await downloadArtifact(repo, artifact, token, out);
+	if (extracted === null) {
+		console.log(`[e2e-impact] baseline artifact ${name} is unavailable; selecting the full suite`);
+		writeGithubOutput("available", "false");
+		return;
+	}
 	console.log(
 		`[e2e-impact] baseline ${name} (artifact ${artifact.id}, ${artifact.createdAt}) → ${extracted.join(", ")}`,
 	);

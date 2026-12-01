@@ -86,6 +86,15 @@ function httpsGet(url: URL, token: string | null, depth: number): Promise<HttpRe
 	});
 }
 
+class GitHubApiError extends Error {
+	readonly status: number;
+
+	constructor(status: number, path: string, body: Buffer) {
+		super(`GitHub API ${status} for ${path}: ${body.toString("utf8")}`);
+		this.status = status;
+	}
+}
+
 async function apiGet(path: string, token: string): Promise<Buffer> {
 	const url = new URL(path, `https://${API_HOST}`);
 	if (url.hostname !== API_HOST) {
@@ -93,7 +102,7 @@ async function apiGet(path: string, token: string): Promise<Buffer> {
 	}
 	const result = await httpsGet(url, token, 0);
 	if (result.status < 200 || result.status >= 300) {
-		throw new Error(`GitHub API ${result.status} for ${path}: ${result.body.toString("utf8")}`);
+		throw new GitHubApiError(result.status, path, result.body);
 	}
 	return result.body;
 }
@@ -128,19 +137,26 @@ export async function findArtifact(
 		: { id: artifact.id, name: artifact.name, createdAt: artifact.created_at };
 }
 
-/** Downloads and extracts an artifact zip into `outDir`. */
+/** Downloads a baseline artifact, or returns null when its archive is unavailable. */
 export async function downloadArtifact(
 	repo: string,
 	artifact: ArtifactInfo,
 	token: string,
 	outDir: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
 	assertRepoName(repo);
-	const zip = await apiGet(
-		`/repos/${repo}/actions/artifacts/${artifact.id}/zip`,
-		token,
-	);
-	return extractZip(zip, outDir);
+	try {
+		const zip = await apiGet(
+			`/repos/${repo}/actions/artifacts/${artifact.id}/zip`,
+			token,
+		);
+		return extractZip(zip, outDir);
+	} catch (error) {
+		if (error instanceof GitHubApiError && [404, 410, 503].includes(error.status)) {
+			return null;
+		}
+		throw error;
+	}
 }
 
 /**
