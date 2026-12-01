@@ -14,7 +14,7 @@ const homepageContent = "<p>פתיחת קטגוריה</p><hr><p>אחרי הקו<
 
 let connection: mysql.Connection | undefined;
 
-test.beforeAll(async (_fixtures, testInfo) => {
+test.beforeAll(async ({ browser: _browser }, testInfo) => {
 	const url = new URL(process.env.DB_URL ?? "");
 	if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname))
 		throw new Error("Horizontal-rule fixture requires loopback MySQL");
