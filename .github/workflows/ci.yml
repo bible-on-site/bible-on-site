@@ -2755,7 +2755,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
 
       # The generated bulletin text contract lives here, not in
       # recitation_ci: bulletin-only extractor edits and native SQLite
@@ -2848,7 +2848,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
       - name: Install CI policy and storage test dependencies
         run: bun install --cwd devops --frozen-lockfile
       - name: Test alignment invariants without downloading GPU models
