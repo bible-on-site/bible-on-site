@@ -901,6 +901,7 @@ export const SeferPanel = memo(function SeferPanel({
 					<div
 						className={`${styles.commentaryScroll} sefer-leaf-scroller`}
 						data-flipbook-no-flip
+						data-sefer-commentary-scroll
 					>
 						<ReadingProgress
 							units={commentaryProgressUnits}

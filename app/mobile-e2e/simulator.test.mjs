@@ -419,3 +419,74 @@ test("heal propagates a failed recovery boot without exporting readiness", async
     }) }) }), /native boot failed/);
   assert.equal(existsSync(env.GITHUB_ENV), false);
 });
+
+test("start validates the resolved cache identity before booting", async (t) => {
+  const { options, calls, env, setDevices } = fixture(t);
+  const handoff = { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0", MOBILE_E2E_ARTIFACTS: "/controlled-artifacts" };
+  await bootIos({ ...options, mode: "start", env: handoff });
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, "utf8"), `udid=${UDID}\nversion=27.0\n`);
+  setDevices({ "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+    { udid: OTHER_UDID, name: "iPhone 17", isAvailable: true, state: "Shutdown" },
+  ] });
+  await assert.rejects(bootIos({ ...options, mode: "start", env: handoff }), /identity changed/);
+  assert.equal(calls.filter(([kind, , command]) => kind === "sync" && command === "boot").length, 1);
+  assert.ok(!calls.some(([kind]) => kind === "download"));
+});
+
+test("start fails closed when the resolved cache identity disappears", async (t) => {
+  const { options, calls, env, setDevices } = fixture(t);
+  setDevices({});
+  await assert.rejects(bootIos({ ...options, mode: "start",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" } }), /identity disappeared/);
+  assert.ok(!calls.some(([kind, , command]) => kind === "download" || command === "boot"));
+  assert.equal(existsSync(env.GITHUB_OUTPUT), false);
+});
+
+test("bootstrap evidence captures pre-restore and pre-boot state without extra device commands", async t => {
+  const stages = [];
+  const { options, calls, env } = fixture(t);
+  const evidence = { ...env, MOBILE_E2E_ARTIFACTS: "/controlled-artifacts" };
+  const snapshot = value => stages.push([value.stage, value.udid]);
+  await bootIos({ ...options, mode: "resolve", env: evidence, snapshot });
+  await bootIos({ ...options, mode: "start", env: evidence, snapshot });
+  assert.deepEqual(stages, [["before-cache", UDID], ["before-boot", UDID]]);
+  assert.equal(calls.filter(([kind, , command]) => kind === "sync" && command === "boot").length, 1);
+  assert(!calls.some(([kind]) => kind === "async"));
+});
+
+test("boot failure remains primary after bounded diagnostic teardown and never exports readiness", async t => {
+  const { options, env } = fixture(t);
+  const stages = [];
+  const failure = new Error("original bootstatus deadline");
+  let stopped = false;
+  await assert.rejects(bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0", MOBILE_E2E_ARTIFACTS: "/controlled-artifacts" },
+    execute: async (_command, _args, config) => { assert.equal(config.timeout, 300000); throw failure; },
+    observe: () => ({ snapshot: stage => stages.push(stage), async stop() { stopped = true; throw new Error("reader teardown failure"); } }),
+  }), error => error === failure);
+  assert.equal(stopped, true);
+  assert.deepEqual(stages, ["wait-start", "wait-failed"]);
+  assert(!existsSync(env.GITHUB_ENV));
+});
+
+test("successful boot joins diagnostic readers before exporting readiness", async t => {
+  const { options, env } = fixture(t);
+  const stages = [];
+  let stopped = false;
+  await bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0", MOBILE_E2E_ARTIFACTS: "/controlled-artifacts" },
+    observe: () => ({ snapshot: stage => stages.push(stage), async stop() { assert(!existsSync(env.GITHUB_ENV)); stopped = true; } }),
+  });
+  assert(stopped);
+  assert.deepEqual(stages, ["wait-start", "wait-ready"]);
+  assert(existsSync(env.GITHUB_ENV));
+});
+
+test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  assert.match(workflow, /Start iPhone simulator boot[\s\S]*?ios:boot:start/);
+  assert.match(workflow, /Finish iPhone simulator setup[\s\S]*?background: true[\s\S]*?ios:boot:wait/);
+  assert.match(workflow, /Download shared iOS build[\s\S]*?Wait for iPhone simulator\s+wait-all:/);
+  assert.match(workflow, /Verify iPhone simulator survived boot[\s\S]*?ios:boot:heal[\s\S]*?Run iOS runner shard/);
+  assert(!/ios:boot:identify/.test(workflow));
+});

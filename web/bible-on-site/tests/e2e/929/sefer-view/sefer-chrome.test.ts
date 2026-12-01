@@ -53,7 +53,7 @@ async function measuredControlContrast(control: Locator): Promise<number> {
  * surface scrolls inside its own leaf, native scrollbars sit beside the
  * spine, the embedded article drops the standalone card frame, article
  * fullscreen is a single viewport scroller, commentary chips lost their
- * checkmark slot, and chapter-tab settings keep only the קיבוע choice.
+ * checkmark slot, and perek-tab settings keep only the קיבוע choice.
  */
 test.beforeEach(({ skipOnNotWideEnough }) => {
 	void skipOnNotWideEnough;
@@ -305,8 +305,8 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 	});
 });
 
-test.describe("Sefer bookmark settings (#2974)", () => {
-	test("settings keep only the קיבוע choice and normalize legacy values", async ({
+test.describe("Sefer bookmark settings (#2974/#3873)", () => {
+	test("perek bookmark settings appear only in Sefer view and keep saved choices", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -325,17 +325,44 @@ test.describe("Sefer bookmark settings (#2974)", () => {
 				}),
 			);
 		});
-		await page.goto("/929/1");
-		await page
-			.getByRole("button", { name: "הגדרות קריאה", exact: true })
-			.click();
-		const dialog = page.getByRole("dialog");
-		await expect(dialog).toBeVisible();
 
+		const settingsButton = page.getByRole("button", {
+			name: "הגדרות קריאה",
+			exact: true,
+		});
+		const dialog = page.getByRole("dialog", { name: "הגדרות קריאה" });
+		const bookmarkGroup = dialog.getByRole("group", { name: "סימניות פרקים" });
+		const openSettings = async () => {
+			await settingsButton.click();
+			await expect(dialog).toBeVisible();
+		};
+		const closeSettings = async () => {
+			await dialog.getByRole("button", { name: "סגירת הגדרות" }).click();
+			await expect(dialog).toBeHidden();
+		};
+
+		// Plain text never renders perek tabs, so the whole group is absent.
+		await page.goto("/929/1");
+		await openSettings();
+		await expect(bookmarkGroup).toHaveCount(0);
+		await expect(
+			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
+		).toHaveCount(0);
+		await expect(
+			dialog.getByRole("combobox", { name: "קיבוע סימניות" }),
+		).toHaveCount(0);
+		await closeSettings();
+
+		// A direct Sefer URL exposes the same group, with the saved values.
+		await page.goto("/929/1?book");
+		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
+			timeout: bookMountTimeoutMs,
+		});
+		await openSettings();
+		await expect(bookmarkGroup).toBeVisible();
 		await expect(
 			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
 		).toBeChecked();
-		// Valid persisted values survive normalization.
 		const attachment = dialog.getByRole("combobox", {
 			name: "קיבוע סימניות",
 		});
@@ -357,5 +384,32 @@ test.describe("Sefer bookmark settings (#2974)", () => {
 		await expect(
 			dialog.getByRole("checkbox", { name: "הצג רק פרקים הבאים" }),
 		).toHaveCount(0);
+
+		// Change both choices, leave the book, and confirm the group leaves the
+		// panel again while the saved choices survive the mode switch. The
+		// select stays enabled only while the layer is on, so the attachment
+		// choice changes before the toggle goes off.
+		await attachment.selectOption("leaf");
+		await dialog.getByRole("checkbox", { name: "סימניות פרקים" }).click();
+		await closeSettings();
+		await page.getByTestId("read-mode-toggler").click();
+		await expect(page.locator("html")).not.toHaveAttribute("data-book-view", {
+			timeout: 10_000,
+		});
+		await openSettings();
+		await expect(bookmarkGroup).toHaveCount(0);
+		await closeSettings();
+
+		await page.getByTestId("read-mode-toggler").click();
+		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
+			timeout: bookMountTimeoutMs,
+		});
+		await openSettings();
+		await expect(
+			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
+		).not.toBeChecked();
+		await expect(
+			dialog.getByRole("combobox", { name: "קיבוע סימניות" }),
+		).toHaveValue("leaf");
 	});
 });

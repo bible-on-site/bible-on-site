@@ -108,6 +108,7 @@ import {
 	runDownload,
 	toHebrewChapterNumber,
 } from "./sefer-page-utils";
+import { SeferScrollSync } from "./sefer-scroll-sync";
 import { TanahpediaLink } from "./TanahpediaLink";
 import { useDailyArticleOverride } from "./use-daily-article-override";
 import { useSeferContentNavigation } from "./useSeferContentNavigation";
@@ -438,11 +439,16 @@ const Sefer = (props: {
 	useEffect(() => {
 		if (!isVisible) {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 			return;
 		}
 		document.documentElement.dataset.seferView = "";
+		// Parasha and Masora share the scroll-lock marker through UnitSeferBook;
+		// only the canonical-perek Sefer mounts the commentary sync engine.
+		document.documentElement.dataset.seferScrollSyncCapable = "";
 		return () => {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 		};
 	}, [isVisible]);
 
@@ -600,7 +606,10 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}>
+								<div
+									className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}
+									data-sefer-scripture-scroll
+								>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
@@ -804,6 +813,11 @@ const Sefer = (props: {
 				ref={bookWrapperRef}
 				style={{ "--cover-color": seferColor } as React.CSSProperties}
 			>
+				<SeferScrollSync
+					rootRef={bookWrapperRef}
+					perekId={activePerekId}
+					isVisible={isVisible}
+				/>
 				<div className={styles.bookArea}>
 					<FlipBook
 						handlers={{
