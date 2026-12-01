@@ -493,6 +493,7 @@ function dumpFixture(t, failures = {}) {
 		CURL_EXIT: "0",
 		MASK_CHECK_EXIT: "0",
 		MASKED_COLUMNS: "0",
+		COMPRESSION_ALGORITHM: "zstd",
 		DUMP_EXIT: "0",
 		IMPORT_EXIT: "0",
 		RUNNER_TEMP: dir.replace(/\\/g, "/"),
@@ -514,7 +515,7 @@ mysql() {
   case "$*" in
     *information_schema.COLUMNS*)
       printf '%s\0' "$@" > "$MASK_CHECK_ARGS"
-      printf '%s\n' "$MASKED_COLUMNS"
+      printf '%s\nCompression_algorithm\t%s\n' "$MASKED_COLUMNS" "$COMPRESSION_ALGORITHM"
       return "$MASK_CHECK_EXIT"
       ;;
   esac
@@ -554,11 +555,17 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 	const dump = f.args(f.env.DUMP_ARGS);
 	assert.ok(dump.includes(`--ssl-ca=${bundle}`));
 	assert.ok(dump.includes("--ssl-mode=VERIFY_IDENTITY"));
+	assert.ok(dump.includes("--compression-algorithms=zstd,uncompressed"));
+	assert.ok(dump.includes("--zstd-compression-level=1"));
 	assert.ok(dump.includes("--single-transaction"));
 	assert.ok(dump.includes("--loose-skip-masking-policies"));
 	const maskCheck = f.args(f.env.MASK_CHECK_ARGS);
 	assert.ok(maskCheck.includes("--ssl-mode=VERIFY_IDENTITY"));
+	assert.ok(maskCheck.includes("--compression-algorithms=zstd,uncompressed"));
+	assert.ok(maskCheck.includes("--zstd-compression-level=1"));
 	assert.ok(maskCheck.includes("--database=fixture"));
+	assert.ok(maskCheck.at(-1).includes("SHOW SESSION STATUS LIKE 'Compression_algorithm'"));
+	assert.match(f.result.stdout, /RDS dump preflight Compression_algorithm\tzstd/);
 	// SSG needs the catalogs and existing note chapters together to preserve
 	// production commentary IDs and chapters absent from the incoming pack.
 	assert.ok(dump.includes("--databases"));

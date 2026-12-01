@@ -307,18 +307,25 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
             https://truststore.pki.rds.amazonaws.com/il-central-1/il-central-1-bundle.pem \
             --output "$RDS_CA_BUNDLE"
-          MASKED_COLUMNS=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+          # Check which algorithm the dump client can negotiate with RDS.
+          DUMP_PREFLIGHT=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --batch --skip-column-names --database="$DB_NAME" \
-            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'")
-          if [[ "$MASKED_COLUMNS" != 0 ]]; then
+            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'; SHOW SESSION STATUS LIKE 'Compression_algorithm'")
+          mapfile -t PREFLIGHT_ROWS <<<"$DUMP_PREFLIGHT"
+          if [[ "${PREFLIGHT_ROWS[0]}" != 0 ]]; then
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
+          printf 'RDS dump preflight %s\n' "${PREFLIGHT_ROWS[1]:-compression algorithm unavailable}"
           # Commentary catalogs and notes must be cloned before the additive
           # replay, so SSG uses the same IDs and retained chapters as RDS.
+          # Prefer low-CPU zstd on the RDS connection, with an uncompressed
+          # fallback if the server does not offer it.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
             --set-gtid-purged=OFF --default-character-set=utf8mb4 \
             --databases "$DB_NAME" \
