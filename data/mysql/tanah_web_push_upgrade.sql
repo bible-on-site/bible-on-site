@@ -26,8 +26,8 @@ EXECUTE webPushUpgrade;
 DEALLOCATE PREPARE webPushUpgrade;
 
 -- Per-subscription idempotency for the Jerusalem-daily reminder (#3924).
--- A late/duplicated GitHub trigger may race the same study day; the sender
--- claims this date atomically before contacting the push service.
+-- A late or duplicated GitHub trigger may race the same study day, so the
+-- sender claims this date atomically before contacting the push service.
 SET @webPushReminderUpgrade = (
     SELECT IF(
         (SELECT COUNT(*) FROM information_schema.COLUMNS
