@@ -68,6 +68,7 @@ vi.mock("~/server/tanahpedia/external-references", () => ({
 }));
 
 import { EntryStructuralPanel } from "~/components/tanahpedia/EntryStructuralPanel";
+import type { PlaceIdentificationRow } from "~/server/tanahpedia/structural";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
 
@@ -82,6 +83,23 @@ function renderPanel(undoDurationMs = 30) {
 			</UndoToastProvider>
 		</QueryClientProvider>,
 	);
+}
+
+function mockPlaceIdentifications(rows: PlaceIdentificationRow[]) {
+	getEntryStructuralContextMock.mockResolvedValue({
+		entryId: "entry-1",
+		linkedEntities: [
+			{
+				linkId: "place-link",
+				entityId: "place-entity",
+				entityType: "PLACE",
+				displayName: "ירושלים",
+				person: null,
+				place: { placeId: "place-id", identifications: rows },
+				externalReferences: [],
+			},
+		],
+	});
 }
 
 describe("EntryStructuralPanel", () => {
@@ -628,6 +646,109 @@ describe("EntryStructuralPanel", () => {
 			await waitFor(() => {
 				expect(removeEntityMock).toHaveBeenCalledWith({ data: "place-link" });
 			});
+		});
+
+		it("inserts, previews, removes, and saves a polygon template", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(draft.value).toContain('"type":"Polygon"');
+			expect(
+				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).toBeInTheDocument();
+
+			fireEvent.click(controls.getByRole("button", { name: "הסר גבול" }));
+			expect(draft.value).toBe("");
+			expect(
+				controls.queryByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).not.toBeInTheDocument();
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			await waitFor(() =>
+				expect(replacePlaceIdentificationsMock).toHaveBeenCalled(),
+			);
+			const rows = replacePlaceIdentificationsMock.mock.calls[0][0].data.rows;
+			expect(rows[0].polygon).toEqual({
+				type: "Polygon",
+				coordinates: [
+					[
+						[35.23 - 0.01, 31.77 - 0.01],
+						[35.23 + 0.01, 31.77 - 0.01],
+						[35.23 + 0.01, 31.77 + 0.01],
+						[35.23 - 0.01, 31.77 + 0.01],
+						[35.23 - 0.01, 31.77 - 0.01],
+					],
+				],
+			});
+		});
+
+		it("shows invalid polygon feedback and the save error", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.change(
+				controls.getByLabelText("גבול שטח GeoJSON עבור זיהוי 1"),
+				{ target: { value: "{" } },
+			);
+			expect(controls.getByText("הפוליגון אינו תקין עדיין")).toBeInTheDocument();
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			expect(
+				await controls.findByText("פוליגון הזיהוי אינו JSON תקין"),
+			).toBeInTheDocument();
+			expect(replacePlaceIdentificationsMock).not.toHaveBeenCalled();
+		});
+
+		it("renders a stored polygon draft and preview", async () => {
+			const polygon = {
+				type: "Polygon" as const,
+				coordinates: [
+					[
+						[35.2, 31.7],
+						[35.3, 31.7],
+						[35.3, 31.8],
+						[35.2, 31.8],
+						[35.2, 31.7],
+					],
+				],
+			};
+			mockPlaceIdentifications([
+				{
+					id: "identification-id",
+					modern_name: "Jerusalem",
+					latitude: 31.77,
+					longitude: 35.23,
+					polygon,
+				},
+			]);
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg") as HTMLElement;
+			const controls = within(card);
+
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(draft.value).toBe(JSON.stringify(polygon));
+			expect(
+				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).toBeInTheDocument();
 		});
 
 		it("renders empty fields for a person and place row with null details", async () => {
