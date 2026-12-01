@@ -48,7 +48,7 @@ public partial class AuthorsViewModel : ObservableObject
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
     public bool HasBlockingError => HasError && Authors.Count == 0;
     public bool HasRefreshError => HasError && Authors.Count > 0;
-    public bool ShowEmptyState => !IsLoading && !HasError;
+    public bool ShowEmptyState => !IsLoading && !HasBlockingError;
 
     /// <summary>A genuinely empty successful result, never the failure fallback.</summary>
     public string EmptyStateMessage => string.IsNullOrWhiteSpace(SearchPhrase)
@@ -112,6 +112,7 @@ public partial class AuthorsViewModel : ObservableObject
         OnPropertyChanged(nameof(FilteredAuthors));
         OnPropertyChanged(nameof(HasBlockingError));
         OnPropertyChanged(nameof(HasRefreshError));
+        OnPropertyChanged(nameof(ShowEmptyState));
     }
 
     /// <summary>Receives background starter snapshots while the page is open.</summary>
@@ -138,7 +139,14 @@ public partial class AuthorsViewModel : ObservableObject
 
     private void OnStarterDataChanged(object? sender, EventArgs e)
     {
-        void ApplySnapshot() => SetAuthors(_starterService.Authors);
+        void ApplySnapshot()
+        {
+            SetAuthors(_starterService.Authors);
+            // StarterDataChanged only follows a successful load. A refresh error
+            // belongs to the superseded snapshot and must not keep the retry
+            // banner alive after recovery (#3935).
+            ErrorMessage = string.Empty;
+        }
         try
         {
             if (MainThread.IsMainThread)

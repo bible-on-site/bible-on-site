@@ -69,6 +69,47 @@ public class AsyncCommandsTests
     }
 
     [Fact]
+    public async Task Authors_BackgroundSnapshotUpdate_AfterRefreshFailure_ClearsTheStaleError()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var seed = new StarterService(http.Client, storage.FileSystem.Object);
+        await seed.LoadAsync();
+        http.Respond = _ => throw new HttpRequestException("offline");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+        vm.HasRefreshError.Should().BeTrue();
+
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response));
+        await starter.LoadAsync(forceReload: true);
+
+        vm.ErrorMessage.Should().BeEmpty("a successful snapshot supersedes the retry banner");
+        vm.HasError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Authors_ReappearingAfterDetachedSnapshot_AppliesTheMissedAuthors()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+        vm.DetachStarterUpdates();
+
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
+        await starter.LoadAsync(forceReload: true);
+        vm.Authors.Single().Name.Should().Be("הרב משה", "the detached page must not observe the background write");
+
+        vm.AttachStarterUpdates();
+        await vm.LoadAuthorsAsync();
+
+        vm.Authors.Single().Name.Should().Be("הרב משה המעודכן",
+            "returning to the page synchronizes the snapshot missed while it was detached");
+    }
+
+    [Fact]
     public async Task Authors_NoMatchSearch_UsesSuccessfulEmptyStateRatherThanFailure()
     {
         await using var storage = new TestStorage();
@@ -82,6 +123,27 @@ public class AsyncCommandsTests
         vm.FilteredAuthors.Should().BeEmpty();
         vm.HasError.Should().BeFalse();
         vm.ShowEmptyState.Should().BeTrue();
+        vm.EmptyStateMessage.Should().Be("לא נמצאו רבנים התואמים את החיפוש");
+    }
+
+    [Fact]
+    public async Task Authors_NoMatchSearchDuringRefreshFailure_StillReportsTheEmptySavedList()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var seed = new StarterService(http.Client, storage.FileSystem.Object);
+        await seed.LoadAsync();
+        http.Respond = _ => throw new HttpRequestException("offline");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+        vm.HasRefreshError.Should().BeTrue();
+
+        vm.SearchPhrase = "שם שלא קיים";
+
+        vm.FilteredAuthors.Should().BeEmpty();
+        vm.ShowEmptyState.Should().BeTrue(
+            "a non-blocking refresh failure must not hide the saved list's search result state");
         vm.EmptyStateMessage.Should().Be("לא נמצאו רבנים התואמים את החיפוש");
     }
 

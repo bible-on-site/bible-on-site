@@ -22,7 +22,7 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
         base.OnAppearing();
         _viewModel.AttachStarterUpdates();
 
-        if (_viewModel.Authors.Count == 0 && !_viewModel.IsLoading)
+        if (!_viewModel.IsLoading)
         {
             await _viewModel.LoadAuthorsAsync();
         }
