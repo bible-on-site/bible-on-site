@@ -418,6 +418,29 @@
 .homepageContent {
 	display: block;
 }
+
+/* Authored section separators are meaningful prose structure. The global
+   border reset otherwise collapses semantic <hr> elements into blank space. */
+.entryContent hr,
+.homepageContent hr {
+	border: 0;
+	border-block-start: 1px solid var(--pasuk-num-color, #1c2c5d);
+	block-size: 0;
+	inline-size: 100%;
+	margin-block: 1.75rem;
+}
+
+@supports (color: color-mix(in srgb, black, transparent)) {
+	.entryContent hr,
+	.homepageContent hr {
+		border-block-start-color: color-mix(
+			in srgb,
+			var(--pasuk-num-color, #1c2c5d) 35%,
+			transparent
+		);
+	}
+}
+
 .entryContent h2,
 .homepageContent h2 {
 	font-size: 2em;

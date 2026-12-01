@@ -121,6 +121,11 @@ export function isolatedDatabaseUrl(
 		.update(seedDir ?? defaultSeedDir())
 		.digest("hex")
 		.slice(0, 12);
-	url.pathname = `/${baseName}_${suffix}`;
+	// Playwright workers reload the config with the already-isolated DB_URL they
+	// inherited from the parent. Keep the rewrite idempotent so launcher, server,
+	// and test workers continue to share one database name.
+	if (!baseName.endsWith(`_${suffix}`)) {
+		url.pathname = `/${baseName}_${suffix}`;
+	}
 	return url.toString();
 }
