@@ -20,11 +20,18 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.AttachStarterUpdates();
 
         if (_viewModel.Authors.Count == 0 && !_viewModel.IsLoading)
         {
             await _viewModel.LoadAuthorsAsync();
         }
+    }
+
+    protected override void OnDisappearing()
+    {
+        _viewModel.DetachStarterUpdates();
+        base.OnDisappearing();
     }
 
 

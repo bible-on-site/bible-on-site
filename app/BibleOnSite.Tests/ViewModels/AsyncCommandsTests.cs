@@ -30,6 +30,62 @@ public class AsyncCommandsTests
     }
 
     [Fact]
+    public async Task Authors_WhenCachedRefreshFails_KeepsLastGoodListAsRefreshError()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var seed = new StarterService(http.Client, storage.FileSystem.Object);
+        await seed.LoadAsync();
+
+        http.Respond = _ => throw new HttpRequestException("offline");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+
+        await vm.LoadAuthorsAsync();
+
+        vm.Authors.Single().Name.Should().Be("הרב משה", "the failed refresh must not clear the cache snapshot");
+        vm.HasRefreshError.Should().BeTrue();
+        vm.HasBlockingError.Should().BeFalse();
+        vm.ErrorMessage.Should().Contain("offline");
+    }
+
+    [Fact]
+    public async Task Authors_BackgroundSnapshotUpdate_PreservesSearchPhraseAndFilteredList()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+        vm.SearchPhrase = "משה";
+        vm.FilteredAuthors.Should().ContainSingle();
+
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
+        await starter.LoadAsync(forceReload: true);
+
+        vm.SearchPhrase.Should().Be("משה", "refreshing the data must not reset the user's open search");
+        vm.FilteredAuthors.Should().ContainSingle();
+        vm.FilteredAuthors[0].Name.Should().Be("הרב משה המעודכן");
+    }
+
+    [Fact]
+    public async Task Authors_NoMatchSearch_UsesSuccessfulEmptyStateRatherThanFailure()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+
+        vm.SearchPhrase = "שם שלא קיים";
+
+        vm.FilteredAuthors.Should().BeEmpty();
+        vm.HasError.Should().BeFalse();
+        vm.ShowEmptyState.Should().BeTrue();
+        vm.EmptyStateMessage.Should().Be("לא נמצאו רבנים התואמים את החיפוש");
+    }
+
+    [Fact]
     public async Task Lists_WhenRequestFails_ReportErrorAndResetLoadingState()
     {
         await using var storage = new TestStorage();
@@ -40,6 +96,9 @@ public class AsyncCommandsTests
         await authors.LoadAuthorsAsync();
         authors.IsLoading.Should().BeFalse();
         authors.ErrorMessage.Should().Contain("offline");
+        authors.HasBlockingError.Should().BeTrue("without a last-good list the failure is retryable page state");
+        authors.HasRefreshError.Should().BeFalse();
+        authors.ShowEmptyState.Should().BeFalse("an API failure must not render as a genuine empty search result");
         var articles = new ArticlesViewModel(starter,
             new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object)), new Mock<IAppNavigator>().Object);
         await articles.LoadArticlesCommand.ExecuteAsync(null);

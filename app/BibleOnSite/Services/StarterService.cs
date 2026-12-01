@@ -178,7 +178,7 @@ public class StarterService : BaseGraphQLService
 
         if (response?.Starter == null)
         {
-            return;
+            throw new InvalidOperationException("Starter response was empty");
         }
 
         ApplyResponse(response);
@@ -433,9 +433,9 @@ public class StarterService : BaseGraphQLService
     /// callers share the in-flight request; a failure is log-only and never
     /// clears the last successful data.
     /// </summary>
-    public async Task TryRefreshAsync()
+    public async Task<Exception?> TryRefreshAsync()
     {
-        await RefreshSharedAsync();
+        return await RefreshSharedAsync();
     }
 
     private Task<Exception?> RefreshSharedAsync()
