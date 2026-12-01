@@ -160,4 +160,45 @@ public class TaamimVariantsTests : IDisposable
         viewModel.TextDisplayRevision.Should().Be(revision + 1);
     }
 
+    [Fact]
+    public void segment_display_helpers_keep_parasha_marker_values_and_apply_to_qri()
+    {
+        var pasuk = new Pasuk
+        {
+            PerekId = 70,
+            PasukNum = 3,
+            Text = string.Empty,
+            Segments =
+            [
+                new PasukSegment { Type = SegmentType.Qri, Value = "לֹֽ֣א" },
+                new PasukSegment { Type = SegmentType.Stuma, Value = "marker" },
+            ],
+        };
+        var outsideMapping = new Pasuk
+        {
+            PerekId = 70,
+            PasukNum = 15,
+            Text = string.Empty,
+            Segments =
+            [
+                new PasukSegment { Type = SegmentType.Qri, Value = "לֹֽ֣א" },
+            ],
+        };
+
+        TaamimVariants.Apply(TaamimMode.Tachton);
+
+        TaamimVariants.SegmentDisplayValue(pasuk, 0).Should().Be("לֹֽא־");
+        TaamimVariants.SegmentDisplayValue(pasuk, 1).Should().Be("marker");
+        TaamimVariants.SegmentDisplayValue(outsideMapping, 0).Should().Be("לֹֽ֣א", "a qri segment outside the mapped coordinates keeps its canonical value");
+    }
+
+    [Fact]
+    public void passage_perek_detection_accepts_only_both_source_perakim()
+    {
+        TaamimVariants.IsPassagePerek(70).Should().BeTrue();
+        TaamimVariants.IsPassagePerek(158).Should().BeTrue();
+        TaamimVariants.IsPassagePerek(71).Should().BeFalse();
+    }
+
+
 }

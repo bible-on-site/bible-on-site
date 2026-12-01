@@ -2,9 +2,14 @@
 import { act, render, screen } from "@testing-library/react";
 import { isValidElement, type ReactNode } from "react";
 import {
+	renderPasukSegmentsWithEntityRefs,
 	renderPasukWithEntityRefs,
 	renderSegmentRange,
 } from "@/app/929/[number]/components/pasuk-renderer";
+import {
+	TaamimVariantSpace,
+	TaamimVariantText,
+} from "@/app/929/[number]/components/TaamimSegmentText";
 import type { Segment } from "@/data/db/tanah-view-types";
 import { DEFAULT_DIVINE_NAME_MASKING } from "@/lib/divine-name-masking";
 import {
@@ -281,4 +286,45 @@ it("keeps עשרת הדברות coordinates aligned across parasha-marker segmen
 	);
 	const words = [...container.querySelectorAll('[data-taamim-variant="elyon"]')].map((el) => el.textContent);
 	expect(words).toEqual(["לֹ֖א", "תִּרְצָֽח׃", "לֹ֖א", "תִּנְאָֽף׃"]);
+});
+
+
+it("masks divine names inside every pre-rendered cantillation variant", () => {
+	const { container } = render(
+		<TaamimVariantText perekId={71} pasuk={1} segmentIndex={1} value="יְהוָה" />,
+	);
+
+	expect(container.querySelectorAll("[data-taamim-variant]")).toHaveLength(3);
+	expect(container.textContent).toBe("ה'ה'ה'");
+});
+
+it("keeps uniform maqaf spacing as one plain decision outside variant spans", () => {
+	const withoutMaqaf = render(
+		<TaamimVariantSpace perekId={71} pasuk={1} segmentIndex={1} value="כֹּל" />,
+	);
+	expect(withoutMaqaf.container.textContent).toBe(" ");
+
+	const withMaqaf = render(
+		<TaamimVariantSpace perekId={71} pasuk={1} segmentIndex={1} value="כֹּל־" />,
+	);
+	expect(withMaqaf.container.textContent).toBe("");
+});
+
+it("uses the neutral perek default when clipping entity-ref runs outside cantillation passages", () => {
+	const content = renderPasukSegmentsWithEntityRefs(
+		[qri("א")],
+		0,
+		0,
+		0,
+		buildEntityRefLookup([]),
+		() => null,
+		() => null,
+		"qri",
+		(entry, children, key) => (
+			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+		),
+	);
+	const { container } = render(<p>{content}</p>);
+
+	expect(container.textContent).toBe("א");
 });

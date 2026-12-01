@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import mapping from "../../../../shared/taamim/aseret-hadibrot.json";
 import {
+	getTaamimPassage,
 	isTaamimSegment,
 	rangeOverlapsTaamimPassage,
 	rangesOverlapTaamimPassage,
@@ -26,6 +27,17 @@ describe("taamim mapping", () => {
 		expect(taamimSegmentValue(70, 2, 1, "אָֽנֹכִי֙", "meshulav")).toBe("אָֽנֹכִי֙");
 		expect(taamimSegmentValue(70, 2, 1, "אָֽנֹכִי֙", "tachton")).toBe("אָֽנֹכִי֙");
 		expect(taamimSegmentValue(70, 2, 1, "אָֽנֹכִי֙", "elyon")).toBe("אָֽנֹכִ֖י");
+	});
+
+	it("exposes passage metadata and falls back for unmapped coordinates", () => {
+		expect(getTaamimPassage(70)?.reference).toBe("שמות כ ב-יד");
+		expect(getTaamimPassage(71)).toBeNull();
+		expect(taamimSegmentValue(71, 2, 1, "canonical", "tachton")).toBe("canonical");
+		expect(taamimSegmentVariants(71, 2, 1, "canonical")).toEqual({
+			meshulav: "canonical",
+			tachton: "canonical",
+			elyon: "canonical",
+		});
 	});
 
 	it("keeps maqaf movement in the shared mapping", () => {
