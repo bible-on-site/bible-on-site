@@ -142,10 +142,13 @@ public partial class AuthorsViewModel : ObservableObject
         void ApplySnapshot()
         {
             SetAuthors(_starterService.Authors);
-            // StarterDataChanged only follows a successful load. A refresh error
-            // belongs to the superseded snapshot and must not keep the retry
-            // banner alive after recovery (#3935).
-            ErrorMessage = string.Empty;
+            // Only a fresh API snapshot proves connectivity recovered. A cache
+            // notification can fill the list while the refresh error is still
+            // accurate, so it must not clear that banner by itself (#3935).
+            if (!_starterService.IsFromCache)
+            {
+                ErrorMessage = string.Empty;
+            }
         }
         try
         {

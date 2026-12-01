@@ -89,6 +89,32 @@ public class AsyncCommandsTests
     }
 
     [Fact]
+    public async Task Authors_CacheSnapshotAfterFailure_KeepsTheRefreshError()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var seed = new StarterService(http.Client, storage.FileSystem.Object);
+        await seed.LoadAsync();
+        var cachePath = Path.Join(storage.Root, "starter_cache.json");
+        var cacheJson = await File.ReadAllTextAsync(cachePath);
+        File.Delete(cachePath);
+
+        http.Respond = _ => throw new HttpRequestException("offline");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter);
+        await vm.LoadAuthorsAsync();
+        vm.HasBlockingError.Should().BeTrue();
+
+        await File.WriteAllTextAsync(cachePath, cacheJson);
+        (await starter.LoadCachedAsync()).Should().BeTrue();
+
+        vm.Authors.Should().ContainSingle("the cache snapshot still renders when it arrives");
+        vm.HasRefreshError.Should().BeTrue(
+            "a cache notification alone does not prove the failed refresh recovered");
+        vm.ErrorMessage.Should().Contain("offline");
+    }
+
+    [Fact]
     public async Task Authors_ReappearingAfterDetachedSnapshot_AppliesTheMissedAuthors()
     {
         await using var storage = new TestStorage();
