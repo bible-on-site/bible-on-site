@@ -779,9 +779,12 @@ test.describe("Sefer commentary navigation", () => {
 				.poll(() => anchorDistance(reverseProbePasuk))
 				.toBeLessThan(4);
 			// Forward direction: copy the compact probe as a geometry-only target
-			// for a different deep scripture pasuk. Movement of the commentary
-			// scroller — not mere visibility — proves the bottom-visible scripture
-			// pasuk became the sync source.
+			// for a different deep scripture pasuk. Full perushim data can already
+			// cover that pasuk, so retire its natural mapping while the copy is
+			// present; both the engine and the assertion then exercise the same
+			// single target. Movement of the commentary scroller — not mere
+			// visibility — proves the bottom-visible scripture pasuk became the
+			// sync source.
 			const injected = await page.evaluate(
 				({ sourcePasuk, targetPasuk }) => {
 					const scroller = document.querySelector<HTMLElement>(
@@ -791,6 +794,15 @@ test.describe("Sefer commentary navigation", () => {
 						`[data-perush-pasuk="${sourcePasuk}"]`,
 					);
 					if (!scroller || !source) return false;
+					for (const natural of scroller.querySelectorAll(
+						`[data-perush-pasuk="${targetPasuk}"]`,
+					)) {
+						natural.setAttribute(
+							"data-bottom-clamp-disabled-forward-pasuk",
+							String(targetPasuk),
+						);
+						natural.removeAttribute("data-perush-pasuk");
+					}
 					const copy = source.cloneNode(true) as HTMLElement;
 					copy.setAttribute("data-perush-pasuk", String(targetPasuk));
 					scroller.appendChild(copy);
@@ -895,6 +907,15 @@ test.describe("Sefer commentary navigation", () => {
 			// exercising the real selection UI. The spacer stays: it is the long
 			// Rashi layout needed by the removal regression below.
 			await page.evaluate(() => {
+				for (const natural of document.querySelectorAll(
+					"[data-bottom-clamp-disabled-forward-pasuk]",
+				)) {
+					const pasuk = natural.getAttribute(
+						"data-bottom-clamp-disabled-forward-pasuk",
+					);
+					if (pasuk) natural.setAttribute("data-perush-pasuk", pasuk);
+					natural.removeAttribute("data-bottom-clamp-disabled-forward-pasuk");
+				}
 				for (const probe of document.querySelectorAll(
 					"[data-bottom-clamp-probe]",
 				)) {
