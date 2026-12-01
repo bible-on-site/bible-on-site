@@ -168,10 +168,7 @@ export function TopNavAccessibility() {
 			tanahpediaArticles: settings.tanahpediaArticles,
 		};
 		const atDefault =
-			settings.fontStep === DEFAULT_READER_SETTINGS.fontStep &&
-			settings.lineStep === DEFAULT_READER_SETTINGS.lineStep &&
-			settings.wordStep === DEFAULT_READER_SETTINGS.wordStep &&
-			settings.fontId === DEFAULT_READER_SETTINGS.fontId &&
+			sameSettings(settings, DEFAULT_READER_SETTINGS) &&
 			sameA11y(a11y, DEFAULT_SITE_A11Y_SETTINGS);
 		// The menu owns typography and site accessibility toggles only. Link
 		// density and minhag preferences live in the same schema but are

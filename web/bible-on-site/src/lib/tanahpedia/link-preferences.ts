@@ -54,7 +54,15 @@ function entryKeyFromSlug(slug: string): string | null {
  * only simple identifiers instead of reinterpreting DOM text as URL syntax.
  */
 function safeRestoredFragment(hash: string): string {
-	return /^#[A-Za-z0-9_-]+$/.test(hash) ? hash : "";
+	if (!hash.startsWith("#")) return "";
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(hash.slice(1));
+	} catch {
+		return "";
+	}
+	if (!/^[\p{L}\p{M}\p{N}_.:-]+$/u.test(decoded)) return "";
+	return `#${encodeURIComponent(decoded)}`;
 }
 
 /**

@@ -201,6 +201,29 @@ describe("setTanahpediaLinkEnabled", () => {
 		);
 	});
 
+	it("restores a percent-encoded Hebrew section fragment", () => {
+		const fragment = encodeURIComponent("מקורות-ראשונים");
+		document.body.innerHTML = `<a href="/pedia/אברהם#${fragment}">entry</a>`;
+		// Safe to assert non-null: the fixture above creates exactly one anchor.
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, false);
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBe(
+			`/pedia/${encodeURIComponent("אברהם")}#${fragment}`,
+		);
+	});
+
+	it("does not restore a malformed percent-encoded fragment", () => {
+		document.body.innerHTML = `<a href="/pedia/אברהם#%E0%A4%A">entry</a>`;
+		// Safe to assert non-null: the fixture above creates exactly one anchor.
+		const anchor = document.querySelector("a") as HTMLAnchorElement;
+		setTanahpediaLinkEnabled(anchor, false);
+		setTanahpediaLinkEnabled(anchor, true);
+		expect(anchor.getAttribute("href")).toBe(
+			`/pedia/${encodeURIComponent("אברהם")}`,
+		);
+	});
+
 	it("does not restore a non-identifier fragment", () => {
 		document.body.innerHTML = `<a href="/pedia/אברהם#x'onmouseover=alert(1)">entry</a>`;
 		// Safe to assert non-null: the fixture above creates exactly one anchor.

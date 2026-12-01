@@ -142,6 +142,8 @@ describe("TopNavAccessibility", () => {
 				lineStep: 4,
 				wordStep: 4,
 				fontId: 1,
+				tanahpediaPesukim: "off",
+				tanahpediaArticles: "first",
 				v: 2,
 			}),
 		);
@@ -170,6 +172,8 @@ describe("TopNavAccessibility", () => {
 			lineStep: DEFAULT_READER_SETTINGS.lineStep,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: DEFAULT_READER_SETTINGS.fontId,
+			tanahpediaPesukim: "off",
+			tanahpediaArticles: "first",
 		});
 		// Independent minhag choices survive in both storage and the
 		// pre-paint root attributes the visibility rules consume (#3883).
