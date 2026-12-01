@@ -404,6 +404,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.AddSeconds(45);
         var scrollingDown = true;
+        var nativeSeek = condition == null;
         string? lastSurface = null;
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
@@ -414,6 +415,14 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 if (visible != null)
                 {
                     return visible.Element;
+                }
+                if (nativeSeek)
+                {
+                    nativeSeek = false;
+                    if (platform.TryScrollToVisible(driver, automationId))
+                    {
+                        continue;
+                    }
                 }
                 if (targetDirection is bool down)
                 {

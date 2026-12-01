@@ -114,6 +114,13 @@ public abstract class MobilePlatformAdapter
     public abstract void ScrollPageUp(AppiumDriver driver);
 
     /// <summary>
+    /// Lets a platform perform its own device-side seek before the shared
+    /// sweep. Returns false when no such seek exists or it cannot complete,
+    /// in which case the caller keeps its portable edge-reversing fallback.
+    /// </summary>
+    public virtual bool TryScrollToVisible(AppiumDriver driver, string automationId) => false;
+
+    /// <summary>
     /// The vertical band where an injected gesture may begin without tripping
     /// system navigation: below the status-bar shade strip and above the
     /// gesture-pill strip. A touch starting outside it is claimed as
@@ -562,6 +569,31 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 
     public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
     public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
+
+    public override bool TryScrollToVisible(AppiumDriver driver, string automationId)
+    {
+        try
+        {
+            driver.ExecuteScript("mobile: scroll", ScrollToVisibleArguments(automationId));
+            return true;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            // A missing target, an unsupported driver command, or a surface the
+            // device-side seek cannot classify falls back to the portable sweep.
+            return false;
+        }
+    }
+
+    internal static Dictionary<string, object> ScrollToVisibleArguments(string automationId) => new()
+    {
+        ["strategy"] = "id",
+        ["selector"] = $"com.tanah.daily929:id/{automationId}",
+        // The target can sit either above or below the current position after a
+        // large step overshoots it. Rewinding inside the same device-side
+        // command avoids one host round-trip per viewport of the recovery sweep.
+        ["fromStart"] = true,
+    };
 
     private void ScrollPage(AppiumDriver driver, string direction)
     {
