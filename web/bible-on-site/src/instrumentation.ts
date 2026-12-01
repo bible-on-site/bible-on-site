@@ -12,6 +12,10 @@ export async function register(): Promise<void> {
 	// import graph and fails webpack dev with UnhandledSchemeError on
 	// `node:perf_hooks` (#3258).
 	if (process.env.NEXT_RUNTIME === "nodejs") {
+		const { startHealthRequestDiagnostics } = await import(
+			"@/lib/diagnostics/health-request-diagnostics"
+		);
+		startHealthRequestDiagnostics();
 		const { startEventLoopDiagnostics } = await import(
 			"@/lib/diagnostics/event-loop-diagnostics"
 		);

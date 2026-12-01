@@ -184,3 +184,43 @@ test("CLI JSON output and help do not require live requests", async () => {
 	await main(["--samples", "1"], { execute: fakeExecutor(), write: (value) => output.push(value) });
 	assert.match(output.at(-1), /production monitor URLs/);
 });
+
+test("correlation emits only cold health probes with their server IDs and transport failures", async () => {
+	const calls = [];
+	const output = [];
+	const id = "c9e98562acec4868af7cd295b816bc5a";
+	const execute = async (command, args) => {
+		calls.push({ command, args });
+		if (calls.length === 1) return { stdout: timing() + "\r\n" + id + "\r\n" };
+		if (calls.length === 2) return { stdout: timing() + "\nmalformed\n" };
+		throw Object.assign(new Error("timeout"), {
+			code: 28,
+			stdout: timing({ code: "000", ttfb: "0" }) + "\n\n",
+		});
+	};
+	assert.throws(() => parseArgs(["--correlate"]), /requires --origin/);
+	await main(["--correlate", "--origin", "https://candidate.invalid", "--samples", "3"], {
+		execute,
+		write: (value) => output.push(value),
+	});
+	const report = JSON.parse(output[0]);
+	assert.equal(report.target_mode, "website-health-correlation");
+	assert.deepEqual(report.warm_pairs, {});
+	assert.deepEqual(report.variants, {});
+	assert.equal(calls.length, 3);
+	for (const { command, args } of calls) {
+		assert.equal(command, "curl");
+		assert.equal(args[0], "--disable");
+		assert.equal(args.at(-1), "https://candidate.invalid/api/health");
+		assert.match(args[args.indexOf("-w") + 1], /%header\{x-request-id\}/);
+	}
+	const { raw, ttfb_ms } = report.monitors["website health"];
+	assert.deepEqual(raw.map((sample) => sample.request_id), [id, null, null]);
+	assert.deepEqual(raw.map((sample) => sample.curl_exit_code), [0, 0, 28]);
+	assert.equal(raw[2].code, "000");
+	assert.equal(raw[0].ttfb_ms, 4);
+	assert.deepEqual(ttfb_ms, { min: 4, p50: 4, p90: 4, max: 4, mean: 4 });
+	for (const sample of raw) {
+		assert.ok(Date.parse(sample.started_at) <= Date.parse(sample.completed_at));
+	}
+});
