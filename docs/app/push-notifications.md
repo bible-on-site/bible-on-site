@@ -164,9 +164,9 @@ a send where every attempt failed answers 502 and a targeted check that
 matched no live device answers 404, so `curl --fail-with-body` turns the
 run red instead of passing on `{ "sent": 0 }`.
 `.github/workflows/app-push-daily.yml`
-calls it on the same 05:00 UTC schedule as the web-push sender, armed by the
-`APP_PUSH_ENABLED` repository variable. Messages carry the same 12-hour
-expiry as the web sender — `android.ttl` plus the `apns-expiration` header —
+calls it at 10:00 Jerusalem time (Sun–Thu), including during daylight saving.
+The `APP_PUSH_ENABLED` repository variable enables the schedule. Messages
+carry the same 12-hour expiry as the web sender — `android.ttl` plus the `apns-expiration` header —
 so a device that reconnects later (Shabbat, offline) never receives
 yesterday's reminder on a different study day.
 
