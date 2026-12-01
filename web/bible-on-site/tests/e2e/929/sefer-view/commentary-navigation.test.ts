@@ -650,123 +650,158 @@ test.describe("Sefer commentary navigation", () => {
 					);
 				}, pasuk);
 
+			const coverage = await page.evaluate(() => {
+				const panel = document.querySelector(
+					'.he-book .page[data-page-index="4"] [data-sefer-perush-perek="1"]',
+				);
+				const scripture = document.querySelector(
+					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
+				);
+				const covered = [
+					...(panel?.querySelectorAll("[data-perush-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-perush-pasuk")))
+					.filter(Number.isInteger);
+				const scripturePesukim = [
+					...(scripture?.querySelectorAll("[data-sefer-pasuk]") ?? []),
+				]
+					.map((el) => Number(el.getAttribute("data-sefer-pasuk")))
+					.filter(Number.isInteger);
+				return {
+					covered,
+					missing: scripturePesukim.find((pasuk) => !covered.includes(pasuk)),
+					scripturePesukim,
+				};
+			});
+			expect(coverage.covered.length).toBeGreaterThan(1);
+			if (coverage.missing == null) {
+				throw new Error(
+					"The fixture needs a scripture pasuk without commentary",
+				);
+			}
+			const reverseProbePasuk = coverage.missing;
+			const forwardProbePasuk = coverage.scripturePesukim.findLast(
+				(pasuk) => pasuk !== reverseProbePasuk,
+			);
+			if (forwardProbePasuk == null) {
+				throw new Error("The fixture needs a distinct forward probe pasuk");
+			}
+			expect(forwardProbePasuk).not.toBe(reverseProbePasuk);
+
 			// Give the first commentary group enough height that the short final
 			// group cannot reach the reading line at the pane's bottom. The spacer
 			// models a long Rashi note; removal below uses the real selection UI.
-			const lastScripturePasuk = await page.evaluate(() => {
-				const commentary = document.querySelector<HTMLElement>(
-					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
-				);
-				const firstGroup = commentary?.querySelector<HTMLElement>(
-					'[data-perush-pasuk="1"]',
-				);
-				const rashi = [...(firstGroup?.children ?? [])].find((element) =>
-					element.textContent?.includes('רש"י'),
-				);
-				if (!commentary || !rashi) return null;
-				const spacer = document.createElement("div");
-				spacer.style.height = "1200px";
-				rashi.appendChild(spacer);
-				const scripture = document.querySelector<HTMLElement>(
-					'.he-book .page[data-page-index="3"] [data-sefer-scripture-scroll]',
-				);
-				if (!scripture) return null;
-				return Math.max(
-					...[...scripture.querySelectorAll("[data-sefer-pasuk]")].map((el) =>
-						Number(el.getAttribute("data-sefer-pasuk")),
-					),
-				);
-			});
-			expect(lastScripturePasuk).toBeGreaterThan(2);
-			await settleSync();
-
-			// Reverse direction: put a compact canonical pasuk-2 group at the
-			// commentary bottom. The real fixture data can carry later notes in some
-			// environments, so the bottom-clamp probe must control the trailing
-			// geometry instead of assuming pasuk 2 is the final natural group.
 			expect(
 				await page.evaluate(() => {
-					const scroller = document.querySelector<HTMLElement>(
+					const commentary = document.querySelector<HTMLElement>(
 						'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
 					);
-					const source = scroller?.querySelector<HTMLElement>(
-						'[data-perush-pasuk="2"]',
+					const firstGroup = commentary?.querySelector<HTMLElement>(
+						'[data-perush-pasuk="1"]',
 					);
-					if (!scroller || !source) return false;
-					const probe = document.createElement("div");
-					probe.className = source.className;
-					probe.setAttribute("data-perush-pasuk", "2");
-					probe.textContent = "bottom clamp probe";
-					scroller.appendChild(probe);
+					const rashi = [...(firstGroup?.children ?? [])].find((element) =>
+						element.textContent?.includes('רש"י'),
+					);
+					if (!rashi) return false;
+					const spacer = document.createElement("div");
+					spacer.style.height = "1200px";
+					rashi.appendChild(spacer);
 					return true;
 				}),
 			).toBe(true);
 			await settleSync();
-			// At the commentary bottom, pasuk 2 is visible but its top is trapped
-			// below the reading line. It must still become the sync source instead of
-			// leaving scripture on pasuk 1.
-			const reverseProbe = await page.evaluate(() => {
+
+			// Reverse direction: choose a scripture pasuk with no natural
+			// commentary group, then append its only commentary target as a compact
+			// bottom probe. If synchronization aligns that pasuk while the probe's
+			// top is trapped below the reading line, the source must have come from
+			// the bottom-visible fallback rather than ordinary line selection.
+			expect(
+				await page.evaluate((pasuk) => {
+					const scroller = document.querySelector<HTMLElement>(
+						'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+					);
+					const source = scroller?.querySelector<HTMLElement>(
+						"[data-perush-pasuk]",
+					);
+					if (!scroller || !source) return false;
+					const probe = document.createElement("div");
+					probe.className = source.className;
+					probe.setAttribute("data-perush-pasuk", String(pasuk));
+					probe.textContent = "bottom clamp probe";
+					scroller.appendChild(probe);
+					return true;
+				}, reverseProbePasuk),
+			).toBe(true);
+			await settleSync();
+			const reverseProbe = await page.evaluate((pasuk) => {
 				const scroller = document.querySelector<HTMLElement>(
 					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
 				);
 				const targets = [
 					...(scroller?.querySelectorAll<HTMLElement>(
-						'[data-perush-pasuk="2"]',
+						`[data-perush-pasuk="${pasuk}"]`,
 					) ?? []),
 				];
-				if (!scroller || targets.length === 0) return null;
+				const target = targets[0];
+				if (!scroller || !target) return null;
 				scroller.scrollTop = Math.max(
 					0,
 					scroller.scrollHeight - scroller.clientHeight,
 				);
 				const scrollerRect = scroller.getBoundingClientRect();
-				const geometries = targets.map((target) => {
-					const targetRect = target.getBoundingClientRect();
-					return {
-						topDelta: targetRect.top - scrollerRect.top - 16,
-						visible:
-							targetRect.bottom > scrollerRect.top &&
-							targetRect.top < scrollerRect.bottom,
-					};
-				});
-				// The natural pasuk-2 group and the injected bottom probe share one
-				// canonical pasuk. Measure the visible copy rather than whichever copy
-				// happens to be first in DOM order.
-				const clampedVisible =
-					geometries.find(
-						(geometry) => geometry.visible && geometry.topDelta > 4,
-					) ?? geometries.findLast((geometry) => geometry.visible);
+				const targetRect = target.getBoundingClientRect();
 				return {
 					maxScrollTop: scroller.scrollTop,
 					targetCount: targets.length,
-					topDelta: clampedVisible?.topDelta ?? Number.NEGATIVE_INFINITY,
-					visible: clampedVisible != null,
+					topDelta: targetRect.top - scrollerRect.top - 16,
+					visible:
+						targetRect.bottom > scrollerRect.top &&
+						targetRect.top < scrollerRect.bottom,
 				};
-			});
+			}, reverseProbePasuk);
 			expect(reverseProbe?.maxScrollTop).toBeGreaterThan(100);
-			expect(reverseProbe?.targetCount).toBeGreaterThan(1);
+			expect(reverseProbe?.targetCount).toBe(1);
 			expect(reverseProbe?.visible).toBe(true);
 			expect(reverseProbe?.topDelta).toBeGreaterThan(4);
-			await expect.poll(() => anchorDistance(2)).toBeLessThan(4);
+			await expect
+				.poll(() => anchorDistance(reverseProbePasuk))
+				.toBeLessThan(4);
 
-			// Forward direction: copy the canonical pasuk-2 group as a
-			// geometry-only target for the real final scripture pasuk. Movement of
-			// the commentary scroller — not mere visibility — proves the bottommost
-			// scripture pasuk became the sync source.
-			const injected = await page.evaluate((lastPasuk) => {
+			// Forward direction: copy the compact probe as a geometry-only target
+			// for a different deep scripture pasuk. Movement of the commentary
+			// scroller — not mere visibility — proves the bottom-visible scripture
+			// pasuk became the sync source.
+			const injected = await page.evaluate(
+				({ sourcePasuk, targetPasuk }) => {
+					const scroller = document.querySelector<HTMLElement>(
+						'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+					);
+					const source = scroller?.querySelector<HTMLElement>(
+						`[data-perush-pasuk="${sourcePasuk}"]`,
+					);
+					if (!scroller || !source) return false;
+					const copy = source.cloneNode(true) as HTMLElement;
+					copy.setAttribute("data-perush-pasuk", String(targetPasuk));
+					scroller.appendChild(copy);
+					return true;
+				},
+				{
+					sourcePasuk: reverseProbePasuk,
+					targetPasuk: forwardProbePasuk,
+				},
+			);
+			expect(injected).toBe(true);
+			await settleSync();
+			// Reverse synchronization leaves commentary at the clamped bottom. Return
+			// it to the top first so the forward assertion measures a real write
+			// rather than a no-op against the same clamp.
+			await page.evaluate(() => {
 				const scroller = document.querySelector<HTMLElement>(
 					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
 				);
-				const source = scroller?.querySelector<HTMLElement>(
-					'[data-perush-pasuk="2"]',
-				);
-				if (!scroller || !source) return false;
-				const copy = source.cloneNode(true) as HTMLElement;
-				copy.setAttribute("data-perush-pasuk", String(lastPasuk));
-				scroller.appendChild(copy);
-				return true;
-			}, lastScripturePasuk);
-			expect(injected).toBe(true);
+				if (scroller) scroller.scrollTop = 0;
+			});
 			await settleSync();
 			const commentaryBeforeForward = await page.evaluate(() => {
 				const scroller = document.querySelector<HTMLElement>(
@@ -795,7 +830,7 @@ test.describe("Sefer commentary navigation", () => {
 						targetRect.bottom > scrollerRect.top &&
 						targetRect.top < scrollerRect.bottom,
 				};
-			}, lastScripturePasuk);
+			}, forwardProbePasuk);
 			expect(forwardProbe?.maxScrollTop).toBeGreaterThan(100);
 			expect(forwardProbe?.visible).toBe(true);
 			expect(forwardProbe?.topDelta).toBeGreaterThan(4);
@@ -828,7 +863,7 @@ test.describe("Sefer commentary navigation", () => {
 							targetRect.bottom > scrollerRect.top &&
 							targetRect.top < scrollerRect.bottom
 						);
-					}, lastScripturePasuk),
+					}, forwardProbePasuk),
 				)
 				.toBe(true);
 
