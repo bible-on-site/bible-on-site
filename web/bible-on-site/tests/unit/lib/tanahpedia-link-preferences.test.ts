@@ -71,6 +71,15 @@ describe("tanahpediaEntryKeyFromHref", () => {
 		).toBe("ישראל");
 	});
 
+	it.each(["#fn-1", "  #section", "?mode=compact", "", "  "])(
+		"leaves same-page navigation %j outside link density",
+		(href) => {
+			expect(
+				tanahpediaEntryKeyFromHref(href, "http://localhost/pedia/entry"),
+			).toBeNull();
+		},
+	);
+
 	it("rejects external, non-entry and malformed targets", () => {
 		expect(
 			tanahpediaEntryKeyFromHref(

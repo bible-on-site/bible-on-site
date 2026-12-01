@@ -1,5 +1,5 @@
-import { expect, test } from "../../util/playwright/test-fixture";
 import type { Page } from "@playwright/test";
+import { expect, test } from "../../util/playwright/test-fixture";
 
 const settingsValue = (pesukim: string, articles: string) =>
 	JSON.stringify({
@@ -13,12 +13,17 @@ async function choosePreference(
 	groupName: "פסוקים" | "מאמרים",
 	choice: "כבוי" | "מופע ראשון בלבד" | "כל המופעים",
 ) {
-	await page
-		.getByRole("button", { name: "הגדרות קריאה", exact: true })
-		.click();
+	await page.getByRole("button", { name: "הגדרות קריאה", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "הגדרות קריאה" });
-	await dialog.getByRole("button", { name: "הפניות", exact: true }).click();
-	await dialog
+	const display = dialog.getByRole("region", { name: "תצוגה" });
+	const references = display.getByRole("button", {
+		name: "הפניות",
+		exact: true,
+	});
+	if ((await references.getAttribute("aria-expanded")) === "false") {
+		await references.click();
+	}
+	await display
 		.getByRole("group", { name: groupName })
 		.getByRole("radio", { name: choice })
 		.click();
@@ -34,11 +39,14 @@ test.describe("Tanahpedia link preferences", () => {
 	test("first occurrence applies per perek and resets when re-entering the content", async ({
 		page,
 	}) => {
-		await page.addInitScript((value) => {
-			if (sessionStorage.getItem("tanahpedia-settings-seeded")) return;
-			localStorage.setItem("perekReaderSettings", value);
-			sessionStorage.setItem("tanahpedia-settings-seeded", "1");
-		}, settingsValue("first", "all"));
+		await page.addInitScript(
+			(value) => {
+				if (sessionStorage.getItem("tanahpedia-settings-seeded")) return;
+				localStorage.setItem("perekReaderSettings", value);
+				sessionStorage.setItem("tanahpedia-settings-seeded", "1");
+			},
+			settingsValue("first", "all"),
+		);
 		await page.goto("/929/1");
 
 		const elohimFirst = page.locator(
@@ -65,11 +73,14 @@ test.describe("Tanahpedia link preferences", () => {
 	test("pesukim and article choices are independent, immediate, persistent and preserve ordinary links", async ({
 		page,
 	}) => {
-		await page.addInitScript((value) => {
-			if (sessionStorage.getItem("tanahpedia-settings-seeded")) return;
-			localStorage.setItem("perekReaderSettings", value);
-			sessionStorage.setItem("tanahpedia-settings-seeded", "1");
-		}, settingsValue("all", "all"));
+		await page.addInitScript(
+			(value) => {
+				if (sessionStorage.getItem("tanahpedia-settings-seeded")) return;
+				localStorage.setItem("perekReaderSettings", value);
+				sessionStorage.setItem("tanahpedia-settings-seeded", "1");
+			},
+			settingsValue("all", "all"),
+		);
 		await page.goto("/929/1/1");
 		const article = page.locator("[data-tanahpedia-article-scope]");
 		await expect(article).toBeVisible();
@@ -92,9 +103,7 @@ test.describe("Tanahpedia link preferences", () => {
 		}
 
 		await choosePreference(page, "פסוקים", "כבוי");
-		const pasukLink = page.locator(
-			'#pasuk-1 a[data-tanahpedia-entry="אלהים"]',
-		);
+		const pasukLink = page.locator('#pasuk-1 a[data-tanahpedia-entry="אלהים"]');
 		await expect.poll(() => attribute(pasukLink, "href")).toBeNull();
 		await expect.poll(() => attribute(authoredFirst, "href")).not.toBeNull();
 

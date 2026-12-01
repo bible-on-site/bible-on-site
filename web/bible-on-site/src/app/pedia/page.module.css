@@ -398,8 +398,8 @@
    reset would otherwise hide them (#2767). The footnote sup markers and
    the .footnote-backref arrow keep their own affordances through higher
    specificity. */
-.entryContent a,
-.homepageContent a {
+.entryContent a:where([href]),
+.homepageContent a:where([href]) {
 	color: var(--link-accent, #1a73e8);
 	text-decoration: underline;
 	text-underline-offset: 0.1em;
@@ -453,16 +453,16 @@
 	font-weight: normal;
 }
 
-.entryContent sup a,
-.homepageContent sup a {
+.entryContent sup a:where([href]),
+.homepageContent sup a:where([href]) {
 	color: inherit;
 	text-decoration: none;
 	padding: 0 1px;
 }
 
 @media (hover: hover) {
-	.entryContent sup a:hover,
-	.homepageContent sup a:hover {
+	.entryContent sup a:where([href]):hover,
+	.homepageContent sup a:where([href]):hover {
 		text-decoration: underline;
 	}
 }
@@ -499,6 +499,11 @@
 	text-indent: calc(-1 * var(--footnote-marker-indent));
 }
 
+.entryContent ol:global(.footnotes) li p,
+.homepageContent ol:global(.footnotes) li p {
+	margin: 0.15em 0;
+}
+
 /* Note bodies may wrap their text in <p> — the first paragraph flows inline
    so the generated marker shares the item's first line. */
 .entryContent ol:global(.footnotes) li > p:first-child,
@@ -529,11 +534,6 @@
 	font-weight: 600;
 	font-size: 1.05em;
 	margin-bottom: 0.5em;
-}
-
-.entryContent ol:global(.footnotes) li p,
-.homepageContent ol:global(.footnotes) li p {
-	margin: 0.15em 0;
 }
 
 .entryContent a:global(.footnote-backref),

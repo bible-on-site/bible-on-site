@@ -77,7 +77,7 @@ export function subscribeRecitationSettings(onChange: () => void): () => void {
 		window.removeEventListener("storage", onStorage);
 	};
 }
-export type SettingsSection = "display" | "recitation" | "references";
+export type SettingsSection = "display" | "recitation";
 export type OpenReaderSettingsDetail = {
 	section: SettingsSection;
 	opener: HTMLElement;

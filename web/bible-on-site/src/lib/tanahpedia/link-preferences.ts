@@ -79,11 +79,15 @@ export function tanahpediaEntryKeyFromHref(
 	href: string,
 	baseUrl: string,
 ): string | null {
+	const target = href.trim();
+	// Fragment or query-only navigation stays within the current entry.
+	if (!target || target.startsWith("#") || target.startsWith("?")) return null;
+
 	let url: URL;
 	let base: URL;
 	try {
 		base = new URL(baseUrl);
-		url = new URL(href, base);
+		url = new URL(target, base);
 	} catch (error) {
 		console.warn("Malformed Tanahpedia entry reference", error);
 		return null;

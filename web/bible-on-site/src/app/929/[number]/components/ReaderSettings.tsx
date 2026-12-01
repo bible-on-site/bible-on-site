@@ -25,12 +25,12 @@ import {
 	FULLSCREEN_STATE_EVENTS,
 	getFullscreenElement,
 } from "@/lib/fullscreen";
-import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	ALIYAH_MINHAG_OPTIONS,
 	ALL_MINHAGIM,
 	HAFTARA_MINHAG_OPTIONS,
 } from "@/lib/minhag-preferences";
+import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	applyReaderSettings,
 	DEFAULT_READER_SETTINGS,
@@ -113,7 +113,7 @@ const MASK_NAMES: Record<DivineNameKey, string> = {
 	shaddai: "שדי",
 };
 
-type DisclosureKey = "spacing" | "masking";
+type DisclosureKey = "spacing" | "masking" | "references";
 
 /** Header button that reveals a group of secondary settings on demand. */
 function Disclosure({
@@ -215,6 +215,7 @@ export default function ReaderSettings() {
 	const [expanded, setExpanded] = useState<Record<DisclosureKey, boolean>>({
 		spacing: false,
 		masking: false,
+		references: false,
 	});
 	const toggleExpanded = (key: DisclosureKey) =>
 		setExpanded((current) => ({ ...current, [key]: !current[key] }));
@@ -378,9 +379,7 @@ export default function ReaderSettings() {
 	useEffect(() => {
 		const readCapability = () =>
 			setScrollSyncCapable(
-				document.documentElement.hasAttribute(
-					"data-sefer-scroll-sync-capable",
-				),
+				document.documentElement.hasAttribute("data-sefer-scroll-sync-capable"),
 			);
 		readCapability();
 		const observer = new MutationObserver(readCapability);
@@ -464,12 +463,8 @@ export default function ReaderSettings() {
 		const focusSelector =
 			section === "display"
 				? 'input[aria-label="גודל גופן"]'
-				: section === "recitation"
-					? 'input[aria-label="מהירות"]'
-					: 'input[type="radio"]';
-		dialog.current
-			?.querySelector<HTMLInputElement>(focusSelector)
-			?.focus();
+				: 'input[aria-label="מהירות"]';
+		dialog.current?.querySelector<HTMLInputElement>(focusSelector)?.focus();
 	}, [anchor, section]);
 	const fullscreenElement = anchor ? getFullscreenElement() : null;
 	const portalTarget =
@@ -535,13 +530,6 @@ export default function ReaderSettings() {
 								>
 									קריינות
 								</button>
-								<button
-									type="button"
-									aria-pressed={section === "references"}
-									onClick={() => setSection("references")}
-								>
-									הפניות
-								</button>
 							</nav>
 						)}
 						{section === "display" ? (
@@ -580,6 +568,29 @@ export default function ReaderSettings() {
 									</select>
 									<small>גופני טעמים לפסוקים</small>
 								</label>
+								<Disclosure
+									label="הפניות"
+									open={expanded.references}
+									onToggle={() => toggleExpanded("references")}
+								>
+									<TanahpediaLinkChoiceGroup
+										label="פסוקים"
+										value={display.tanahpediaPesukim}
+										onChange={(choice) =>
+											updateDisplay({ tanahpediaPesukim: choice })
+										}
+									/>
+									<TanahpediaLinkChoiceGroup
+										label="מאמרים"
+										value={display.tanahpediaArticles}
+										onChange={(choice) =>
+											updateDisplay({ tanahpediaArticles: choice })
+										}
+									/>
+									<small>
+										ההגדרה למאמרים חלה גם על קישורים בין ערכי תנכפדיה.
+									</small>
+								</Disclosure>
 								<label>
 									מנהג חלוקת העליות
 									<select
@@ -830,7 +841,7 @@ export default function ReaderSettings() {
 									</fieldset>
 								)}
 							</section>
-						) : section === "recitation" ? (
+						) : (
 							<section aria-label="קריינות" className={styles.section}>
 								<label>
 									מהירות<output dir="ltr">{recitation.speed}×</output>
@@ -898,27 +909,6 @@ export default function ReaderSettings() {
 										}
 									/>
 								</label>
-							</section>
-						) : (
-							<section aria-label="הפניות" className={styles.section}>
-								<small>
-									בחירת צפיפות הקישורים לתנכפדיה בפסוקים ובמאמרים. כל בחירה
-									נשמרת בנפרד ומשפיעה מיד על הקריאה הפתוחה.
-								</small>
-								<TanahpediaLinkChoiceGroup
-									label="פסוקים"
-									value={display.tanahpediaPesukim}
-									onChange={(choice) =>
-										updateDisplay({ tanahpediaPesukim: choice })
-									}
-								/>
-								<TanahpediaLinkChoiceGroup
-									label="מאמרים"
-									value={display.tanahpediaArticles}
-									onChange={(choice) =>
-										updateDisplay({ tanahpediaArticles: choice })
-									}
-								/>
 							</section>
 						)}
 					</dialog>,
