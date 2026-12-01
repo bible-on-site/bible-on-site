@@ -58,10 +58,11 @@ offline. The platform adapter (`PluginLocalDailyPerekScheduler`) uses
 `Plugin.LocalNotification`:
 
 - Android channel `daily_perek_local`;
-- `AndroidScheduleMode.InexactAllowWhileIdle` with a one-day allowed delay —
-  exact alarm permission is not required for this ordinary reminder, Android
-  may batch/defer delivery, and a batched alarm is not dropped after the
-  plugin's default one-minute grace period;
+- `AndroidScheduleMode.InexactAllowWhileIdle` with `AllowedDelay` capped at the
+  tzeit end of the learning day that produced the payload — exact alarm
+  permission is not required for this ordinary reminder, Android may batch/defer
+  delivery inside that learning day without hitting the plugin's default
+  one-minute grace period, and a stale payload is never delivered after tzeit;
 - each refresh cancels only pending ids in the daily-perek deterministic range
   before posting the replacement rolling window;
 - the plugin manifest merge restores scheduled alarms after boot/package
@@ -79,7 +80,11 @@ offline. The platform adapter (`PluginLocalDailyPerekScheduler`) uses
 
 Startup/reconnect/resume reconciliation calls `ApplyEnabledPreferenceAsync`. A
 settled launch applies once; a restart or observed time-zone/permission change
-builds a fresh rolling window. Turning
+builds a fresh rolling window. A bounded occurrence history remembers a
+reminder whose first occurrence became due only until that learning day
+expires, so a restart cannot post the second copy when a clock transition maps
+two mornings to one learning day; canceled future occurrences are removed, so
+re-enabling still produces the reader's initial reminder. Turning
 the switch off writes the preference first and cancels every deterministic
 daily-reminder id. If cancellation itself fails, `reminder.cancel_pending`
 makes the next launch retry. Permission revocation does not erase the user's

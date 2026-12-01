@@ -15,8 +15,8 @@ public class DailyPerekReminderServiceTests
         public bool Supported { get; set; } = true;
         public PushPermissionState Permission { get; set; } = PushPermissionState.Granted;
         public PushPermissionState RequestResult { get; set; } = PushPermissionState.Granted;
-        public bool FailSchedule;
-        public bool FailCancel;
+        public bool FailSchedule = false;
+        public bool FailCancel = false;
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
@@ -88,7 +88,7 @@ public class DailyPerekReminderServiceTests
     private sealed class FakeRetirement : ILegacyDailyPerekPushRetirement
     {
         public bool Result { get; set; } = true;
-        public Task<bool>? PendingResult { get; set; }
+        public Task<bool>? PendingResult { get; set; } = null;
         public int Calls { get; private set; }
         public Task<bool> RetireAsync(CancellationToken ct)
         {
@@ -143,7 +143,10 @@ public class DailyPerekReminderServiceTests
         }
     }
 
-    private static async Task<Fixture> CreateFixtureAsync(DateTimeOffset? now = null, string? pendingLaunchUrl = null)
+    private static async Task<Fixture> CreateFixtureAsync(
+        DateTimeOffset? now = null,
+        string? pendingLaunchUrl = null,
+        TimeZoneInfo? deviceTimeZone = null)
     {
         var storage = new TestStorage();
         var db = await storage.CreateDatabaseAsync(DbName, PerekDataServiceTests.Schema);
@@ -171,7 +174,7 @@ public class DailyPerekReminderServiceTests
         var retirement = new FakeRetirement();
         var service = new DailyPerekReminderService(
             scheduler, prefs, state, retirement, schedule, perakim,
-            () => now ?? DateTimeOffset.Now, TimeZoneInfo.Utc);
+            () => now ?? DateTimeOffset.Now, deviceTimeZone ?? TimeZoneInfo.Utc);
         return new Fixture
         {
             Storage = storage,
@@ -183,6 +186,19 @@ public class DailyPerekReminderServiceTests
             Retirement = retirement,
             Service = service,
         };
+    }
+
+    private static TimeZoneInfo CreateSpringClockChangeZone()
+    {
+        var springForward = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 23);
+        var fallBack = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 24);
+        var adjustment = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+            new DateTime(2014, 1, 1), new DateTime(2014, 12, 31),
+            TimeSpan.FromHours(5), springForward, fallBack);
+        return TimeZoneInfo.CreateCustomTimeZone(
+            "spring clock-change test", TimeSpan.FromHours(-8),
+            "spring clock-change test", "spring clock-change test", "spring clock-change daylight",
+            [adjustment]);
     }
 
     [Fact]
@@ -235,24 +251,94 @@ public class DailyPerekReminderServiceTests
     {
         await using var fixture = await CreateFixtureAsync();
         await fixture.Perakim.LoadAsync();
-        var springForward = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 23);
-        var fallBack = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 12, 24);
-        var adjustment = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
-            new DateTime(2014, 1, 1), new DateTime(2014, 12, 31),
-            TimeSpan.FromHours(5), springForward, fallBack);
-        var deviceZone = TimeZoneInfo.CreateCustomTimeZone(
-            "spring clock-change test", TimeSpan.FromHours(-8),
-            "spring clock-change test", "spring clock-change test", "spring clock-change daylight",
-            [adjustment]);
+        var deviceZone = CreateSpringClockChangeZone();
         var now = new DateTimeOffset(2014, 12, 22, 9, 30, 0, TimeSpan.FromHours(-8));
 
         var reminders = DailyPerekReminderPlanner.Build(
             fixture.Schedule, fixture.Perakim, now, deviceZone);
 
         deviceZone.GetUtcOffset(new DateTime(2014, 12, 23, 10, 0, 0)).Should().Be(TimeSpan.FromHours(-3));
-        reminders.Where(r => r.PerekId == 3).Should().ContainSingle(
-            "the first morning is after Jerusalem nightfall and the post-transition morning is before it, but both name the same learning day");
+        var duplicated = reminders.Where(r => r.PerekId == 3).Should().ContainSingle(
+            "the first morning is after Jerusalem nightfall and the post-transition morning is before it, but both name the same learning day").Subject;
+        duplicated.NotifyAt.Should().Be(new DateTimeOffset(2014, 12, 22, 10, 0, 0, TimeSpan.FromHours(-8)),
+            "the earlier occurrence is the one that must be kept");
         reminders.Select(r => r.NotificationId).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task RestartAfterTappingTheFirstDuplicateSlot_DoesNotPostTheSecondSlot()
+    {
+        var deviceZone = CreateSpringClockChangeZone();
+        var beforeFirst = new DateTimeOffset(2014, 12, 22, 9, 30, 0, TimeSpan.FromHours(-8));
+        await using var fixture = await CreateFixtureAsync(beforeFirst, deviceTimeZone: deviceZone);
+        (await fixture.Service.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Enabled);
+        fixture.Scheduler.ScheduledWindows[0].Single(r => r.PerekId == 3).NotifyAt
+            .Should().Be(new DateTimeOffset(2014, 12, 22, 10, 0, 0, TimeSpan.FromHours(-8)));
+
+        fixture.Scheduler.PendingLaunchUrl = "/929/3";
+        var afterFirst = new DateTimeOffset(2014, 12, 22, 10, 30, 0, TimeSpan.FromHours(-8));
+        using var restarted = new DailyPerekReminderService(
+            fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement,
+            fixture.Schedule, fixture.Perakim, () => afterFirst, deviceZone);
+        try
+        {
+            await restarted.ApplyEnabledPreferenceAsync(CancellationToken.None);
+
+            fixture.Scheduler.ScheduledWindows.Should().HaveCount(2);
+            fixture.Scheduler.ScheduledWindows[1].Should().NotContain(r => r.PerekId == 3,
+                "the first occurrence already reached the reader before this cold-start rebuild");
+        }
+        finally
+        {
+            AppLinkHelper.PendingTarget = null;
+        }
+    }
+
+    [Fact]
+    public async Task OptInBetweenDuplicateSlots_KeepsTheSecondSlotAsTheInitialReminder()
+    {
+        var deviceZone = CreateSpringClockChangeZone();
+        var afterFirst = new DateTimeOffset(2014, 12, 22, 10, 30, 0, TimeSpan.FromHours(-8));
+        await using var fixture = await CreateFixtureAsync(afterFirst, deviceTimeZone: deviceZone);
+
+        (await fixture.Service.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Enabled);
+
+        var reminder = fixture.Scheduler.ScheduledWindows[0].Single(r => r.PerekId == 3);
+        reminder.NotifyAt.Should().Be(new DateTimeOffset(2014, 12, 23, 10, 0, 0, TimeSpan.FromHours(-3)),
+            "a reader who had no first occurrence still receives the learning-day reminder once");
+    }
+
+    [Fact]
+    public async Task OptOutBeforeTheFirstDuplicateSlot_ReenableBetweenSlotsKeepsTheSecondSlot()
+    {
+        var deviceZone = CreateSpringClockChangeZone();
+        var beforeFirst = new DateTimeOffset(2014, 12, 22, 9, 30, 0, TimeSpan.FromHours(-8));
+        await using var fixture = await CreateFixtureAsync(beforeFirst, deviceTimeZone: deviceZone);
+        (await fixture.Service.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Enabled);
+        (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
+
+        var afterFirst = new DateTimeOffset(2014, 12, 22, 10, 30, 0, TimeSpan.FromHours(-8));
+        using var reenabled = new DailyPerekReminderService(
+            fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement,
+            fixture.Schedule, fixture.Perakim, () => afterFirst, deviceZone);
+        (await reenabled.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Enabled);
+
+        var reminder = fixture.Scheduler.ScheduledWindows[^1].Single(r => r.PerekId == 3);
+        reminder.NotifyAt.Should().Be(new DateTimeOffset(2014, 12, 23, 10, 0, 0, TimeSpan.FromHours(-3)),
+            "the canceled first occurrence never reached the reader, so it must not suppress the initial reminder");
+    }
+
+    [Fact]
+    public async Task CorruptOccurrenceHistory_IsIgnoredAndSchedulingContinues()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        await fixture.State.SetAsync(DailyPerekReminderService.ScheduledOccurrencesKey, "not-json", CancellationToken.None);
+
+        (await fixture.Service.SetEnabledAsync(true, CancellationToken.None)).Should().Be(PushEnableResult.Enabled);
+
+        fixture.Scheduler.ScheduledWindows.Should().ContainSingle();
+        (await fixture.State.GetAsync(DailyPerekReminderService.ScheduledOccurrencesKey, CancellationToken.None))
+            .Should().NotBe("not-json", "a successful rebuild replaces the corrupt history");
     }
 
     [Theory]

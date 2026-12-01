@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Services;
@@ -9,6 +11,12 @@ public sealed record PlannedDailyPerekReminder(
     string Title,
     string Body,
     string Url,
+    DateTimeOffset NotifyAt,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>One reminder occurrence carried across rolling-window rebuilds.</summary>
+internal sealed record DailyPerekReminderOccurrence(
+    int PerekId,
     DateTimeOffset NotifyAt,
     DateTimeOffset ExpiresAt);
 
@@ -72,16 +80,25 @@ public static class DailyPerekReminderPlanner
         PerekScheduleService schedule,
         PerekDataService perakim,
         DateTimeOffset now,
-        TimeZoneInfo deviceTimeZone)
+        TimeZoneInfo deviceTimeZone) =>
+        Build(schedule, perakim, now, deviceTimeZone, Array.Empty<int>());
+
+    public static IReadOnlyList<PlannedDailyPerekReminder> Build(
+        PerekScheduleService schedule,
+        PerekDataService perakim,
+        DateTimeOffset now,
+        TimeZoneInfo deviceTimeZone,
+        IEnumerable<int> alreadyRemindedPerekIds)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(perakim);
         ArgumentNullException.ThrowIfNull(deviceTimeZone);
+        ArgumentNullException.ThrowIfNull(alreadyRemindedPerekIds);
 
         var jerusalem = TimeZoneInfo.FindSystemTimeZoneById(HebrewDateHelper.GetIsraelTimeZoneId());
         var localNow = TimeZoneInfo.ConvertTime(now, deviceTimeZone);
         var reminders = new List<PlannedDailyPerekReminder>(MaxReminderCount);
-        var scheduledPerekIds = new HashSet<int>();
+        var scheduledPerekIds = new HashSet<int>(alreadyRemindedPerekIds);
 
         for (var scanned = 0; scanned < ScanDays && reminders.Count < MaxReminderCount; scanned++)
         {
@@ -143,6 +160,7 @@ public static class DailyPerekReminderPlanner
 public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDisposable
 {
     internal const string LegacyMigrationCompleteKey = "push.legacy_daily_retired";
+    internal const string ScheduledOccurrencesKey = "reminder.scheduled_occurrences";
     private const string CancelPendingKey = "reminder.cancel_pending";
 
     private static DailyPerekReminderService? _instance;
@@ -485,6 +503,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         {
             await _stateStore.SetAsync(CancelPendingKey, "1", ct);
             await _scheduler.CancelAsync(ct);
+            await RetainElapsedOccurrencesAsync(ct);
             await _stateStore.RemoveAsync(CancelPendingKey, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: the marker retries cancellation on the next launch
@@ -514,11 +533,72 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         }
     }
 
+    private async Task RetainElapsedOccurrencesAsync(CancellationToken ct)
+    {
+        var now = _now();
+        var elapsedOccurrences = (await ReadOccurrenceHistoryAsync(ct))
+            .Where(occurrence => occurrence.NotifyAt <= now && occurrence.ExpiresAt > now)
+            .ToArray();
+        if (elapsedOccurrences.Length == 0)
+        {
+            await _stateStore.RemoveAsync(ScheduledOccurrencesKey, ct);
+            return;
+        }
+        await _stateStore.SetAsync(
+            ScheduledOccurrencesKey,
+            SerializeOccurrences(elapsedOccurrences),
+            ct);
+    }
+
+    private static string SerializeOccurrences(DailyPerekReminderOccurrence[] occurrences) =>
+        JsonSerializer.Serialize(occurrences, DailyPerekReminderJsonContext.Default.DailyPerekReminderOccurrences);
+
     private async Task ScheduleCurrentAsync(CancellationToken ct)
     {
         await _perakim.LoadAsync();
-        var reminders = DailyPerekReminderPlanner.Build(_schedule, _perakim, _now(), _deviceTimeZone());
+        var now = _now();
+        var history = await ReadOccurrenceHistoryAsync(ct);
+        var elapsedOccurrences = history
+            .Where(occurrence => occurrence.NotifyAt <= now && occurrence.ExpiresAt > now)
+            .ToArray();
+        var reminders = DailyPerekReminderPlanner.Build(
+            _schedule,
+            _perakim,
+            now,
+            _deviceTimeZone(),
+            elapsedOccurrences.Select(occurrence => occurrence.PerekId));
         await _scheduler.ScheduleAsync(reminders, ct);
+
+        // Future occurrences are replaced with the new window. Elapsed
+        // occurrences stay only until their learning day expires; that is what
+        // prevents a restart from posting the second copy of a duplicated day.
+        var occurrences = elapsedOccurrences
+            .Concat(reminders.Select(reminder => new DailyPerekReminderOccurrence(
+                reminder.PerekId, reminder.NotifyAt, reminder.ExpiresAt)))
+            .OrderBy(occurrence => occurrence.NotifyAt)
+            .ToArray();
+        await _stateStore.SetAsync(
+            ScheduledOccurrencesKey,
+            SerializeOccurrences(occurrences),
+            ct);
+    }
+
+    private async Task<DailyPerekReminderOccurrence[]> ReadOccurrenceHistoryAsync(CancellationToken ct)
+    {
+        var json = await _stateStore.GetAsync(ScheduledOccurrencesKey, ct);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+        try
+        {
+            return JsonSerializer.Deserialize(json, DailyPerekReminderJsonContext.Default.DailyPerekReminderOccurrences) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            Console.Error.WriteLine($"[Reminders] occurrence history ignored: {ex.Message}");
+            return [];
+        }
     }
 
     private void OnSystemTimeChanged(object? sender, EventArgs e) =>
@@ -580,6 +660,12 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
 #endif
     }
 }
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(DailyPerekReminderOccurrence[]), TypeInfoPropertyName = "DailyPerekReminderOccurrences")]
+#pragma warning disable S2333 // System.Text.Json source generation supplies this partial implementation.
+internal partial class DailyPerekReminderJsonContext : JsonSerializerContext;
+#pragma warning restore S2333
 
 /// <summary>No-op local scheduler for desktop, tests and DISABLE_PUSH builds.</summary>
 public sealed class NullLocalDailyPerekScheduler : ILocalDailyPerekScheduler
