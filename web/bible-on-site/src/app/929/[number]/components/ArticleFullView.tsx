@@ -131,6 +131,7 @@ export function ArticleFullView({
 					/>
 					<div
 						className={articleStyles.articleBody}
+						data-tanahpedia-article-scope=""
 						// nosemgrep -- DOMPurify-sanitized article HTML
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 						dangerouslySetInnerHTML={{
