@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { compareVersions, loadIosNativeSimulator, loadIosSimulatorDriver, selectSimulator } from "./simulator.mjs";
+import { snapshotIosBoot, startIosBootObservation } from "./ios-boot-observation.mjs";
 
 function handedOffSimulator(env, sdk) {
   const udid = env.MOBILE_UDID;
@@ -42,6 +43,8 @@ export async function bootIos({
   execute = promisify(execFile),
   loadDriver = loadIosSimulatorDriver,
   loadNativeDriver = loadIosNativeSimulator,
+  snapshot = snapshotIosBoot,
+  observe = startIosBootObservation,
   sleep = delay,
   now = Date.now,
   log = console.log,
@@ -55,10 +58,20 @@ export async function bootIos({
   // Standalone wait still selects normally; a partial handoff must never pick
   // another device or download a runtime instead.
   const handoff = (mode === "wait" || mode === "heal") && (env.MOBILE_UDID !== undefined || env.MOBILE_OS_VERSION !== undefined);
+  // Start may receive the pre-restore resolver's identity. Validate that exact
+  // device after optional state restoration rather than silently substituting
+  // another simulator; an empty pair means no compatible runtime was resolved.
+  const expected = mode === "start" && (env.MOBILE_UDID || env.MOBILE_OS_VERSION) ? handedOffSimulator(env, sdk) : undefined;
   let primary = handoff ? handedOffSimulator(env, sdk) : select();
+  const capture = (stage) => {
+    if (!env.MOBILE_E2E_ARTIFACTS || !primary) return;
+    try { snapshot({ udid: primary.udid, stage, artifacts: env.MOBILE_E2E_ARTIFACTS, env }); }
+    catch (error) { log(`Bootstrap evidence: ${error.message}`); }
+  };
   // Resolve only reports the deterministic pick before optional state restore.
   if (mode === "resolve") {
     if (primary) {
+      capture("before-cache");
       log(`Selected ${primary.name}, iOS ${primary.version}, ${primary.udid}`);
       if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `udid=${primary.udid}\nversion=${primary.version}\n`);
     } else {
@@ -67,10 +80,14 @@ export async function bootIos({
     return;
   }
   if (!primary) {
+    if (expected) throw new Error("The resolved iOS simulator identity disappeared after optional cache restore.");
     downloadPlatform();
     primary = select();
   }
   if (!primary) throw new Error(`No available iPhone simulator runtime compatible with iOS SDK ${sdk}.`);
+  if (expected && (expected.udid.toLowerCase() !== primary.udid.toLowerCase() || compareVersions(expected.version, primary.version) !== 0)) {
+    throw new Error("The resolved iOS simulator identity changed after optional cache restore.");
+  }
   if (mode === "heal") {
     // The xcode-27-arm64 20261112.0361.1 runner image lets simdiskimaged
     // unmount the iOS runtime while a device boots; a straddling boot still
@@ -123,6 +140,7 @@ export async function bootIos({
     device.state = "Booting";
   };
   if (mode !== "wait") {
+    capture("before-boot");
     log(`Booting ${primary.name}, iOS ${primary.version}, ${primary.udid}`);
     kick(primary);
   }
@@ -133,6 +151,15 @@ export async function bootIos({
     return;
   }
   kick(primary);
+  let evidence;
+  if (env.MOBILE_E2E_ARTIFACTS) {
+    try {
+      evidence = observe({ udid: primary.udid, artifacts: env.MOBILE_E2E_ARTIFACTS, env, report: log });
+      evidence.snapshot("wait-start");
+    } catch (error) { log(`Bootstrap evidence: ${error.message}`); }
+  }
+  let ready = false;
+  try {
   const { getSimulator } = await loadDriver();
   const warmup = async () => {
     if (!env.DEVELOPER_DIR) return getSimulator(primary.udid);
@@ -158,6 +185,14 @@ export async function bootIos({
       .then(({ stdout }) => process.stdout.write(stdout)),
     warmup(),
   ]);
+  ready = true;
+  } finally {
+    if (evidence) {
+      evidence.snapshot(ready ? "wait-ready" : "wait-failed");
+      try { await evidence.stop(); }
+      catch (error) { log(`Bootstrap evidence: ${error.message}`); }
+    }
+  }
   log("Appium CoreSimulator lookup is ready.");
   const envLines = `MOBILE_UDID=${primary.udid}\nMOBILE_OS_VERSION=${primary.version}\n`;
   if (env.GITHUB_ENV) appendFileSync(env.GITHUB_ENV, envLines);

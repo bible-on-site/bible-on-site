@@ -238,9 +238,18 @@ public static class MauiProgram
 
         // Initialize PreferencesService with MAUI storage wrapped in the
         // sync-stamping decorator so every preference write carries the
-        // timestamp cloud merge needs (#1095).
-        var preferencesStorage = new SyncStampingPreferencesStorage(new MauiPreferencesStorage());
-        PreferencesService.Initialize(preferencesStorage);
+        // timestamp cloud merge needs (#1095). E2E instances opt into an
+        // isolated in-memory backing store so bookmark/appearance mutations
+        // cannot leak into the developer's app state or between fixtures.
+        IPreferencesStorage backingStorage = Environment.GetEnvironmentVariable("BIBLE_E2E_ISOLATED_PREFERENCES") == "1"
+            ? new InMemoryPreferencesStorage()
+            : new MauiPreferencesStorage();
+        var preferencesStorage = new SyncStampingPreferencesStorage(backingStorage);
+        PreferencesService.Initialize(
+            preferencesStorage,
+            backingStorage is InMemoryPreferencesStorage
+                ? null
+                : Path.Join(FileSystem.AppDataDirectory, "bookmarked-perek-names.json"));
         PreferencesSyncService.Initialize(
             preferencesStorage,
             PreferencesService.Instance,

@@ -172,6 +172,12 @@ const stepFrame = () =>
 		for (const callback of pending) callback(0);
 	});
 
+function TextStateRenderProbe({ onRender }: { onRender: () => void }) {
+	useContext(RecitationTextContext);
+	onRender();
+	return null;
+}
+
 test("play runs the declared pieces in order across perakim", async () => {
 	await openListening(
 		[range(1, 1, 1, 1), range(2, 1, 2, 1), range(1, 2, 1, 2)],
@@ -215,6 +221,25 @@ test("pause holds and resume continues the live audio", async () => {
 	fireEvent.click(resume);
 	await waitFor(() => expect(clipResume).toHaveBeenCalled());
 	await screen.findByRole("button", { name: "השהיית ההקראה" });
+});
+
+test("resume loading keeps range text consumers stable", async () => {
+	let textRenders = 0;
+	await openListening(
+		[range(1, 1, 1, 2)],
+		<TextStateRenderProbe onRender={() => textRenders++} />,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "השמעת הקריאה" }));
+	await screen.findByRole("button", { name: "השהיית ההקראה" });
+	fireEvent.click(screen.getByRole("button", { name: "השהיית ההקראה" }));
+	await screen.findByRole("button", { name: "המשך ההקראה" });
+
+	const pausedRenders = textRenders;
+	fireEvent.click(screen.getByRole("button", { name: "המשך ההקראה" }));
+	await screen.findByRole("button", { name: "השהיית ההקראה" });
+	// Paused and resume-loading both mean "not advancing"; only the final
+	// transition back to playing may invalidate range text consumers.
+	expect(textRenders - pausedRenders).toBe(1);
 });
 
 test("a tapped word previews and the next play resumes at its piece", async () => {

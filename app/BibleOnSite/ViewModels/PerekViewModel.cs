@@ -50,6 +50,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     [NotifyPropertyChangedFor(nameof(SeferTanahUsName))]
     [NotifyPropertyChangedFor(nameof(Source))]
     [NotifyPropertyChangedFor(nameof(IsBookmarked))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkOutlineVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkFilledVisible))]
+    [NotifyPropertyChangedFor(nameof(BookmarkActionDescription))]
     [NotifyPropertyChangedFor(nameof(NextPerekId))]
     [NotifyPropertyChangedFor(nameof(PreviousPerekId))]
     [NotifyPropertyChangedFor(nameof(CanGoToNextPerek))]
@@ -458,6 +461,20 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public string HebDate => Perek?.HebDate ?? string.Empty;
 
     public bool IsBookmarked => Perek != null && _preferencesService.IsBookmarked(PerekId);
+
+    public bool IsBookmarkOutlineVisible => !IsBookmarked;
+
+    public bool IsBookmarkFilledVisible => IsBookmarked;
+
+    /// <summary>Screen-reader action for the current one-tap bookmark state.</summary>
+    public string BookmarkActionDescription
+    {
+        get
+        {
+            var source = string.IsNullOrWhiteSpace(Source) ? "הפרק" : Source;
+            return IsBookmarked ? $"הסרת סימנייה: {source}" : $"שמירת סימנייה: {source}";
+        }
+    }
 
     public int NextPerekId => Perek == null ? 0 : Math.Min(929, PerekId + 1);
 
@@ -1402,7 +1419,15 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         }
 
         _preferencesService.ToggleBookmark(PerekId);
+        NotifyBookmarkState();
+    }
+
+    private void NotifyBookmarkState()
+    {
         OnPropertyChanged(nameof(IsBookmarked));
+        OnPropertyChanged(nameof(IsBookmarkOutlineVisible));
+        OnPropertyChanged(nameof(IsBookmarkFilledVisible));
+        OnPropertyChanged(nameof(BookmarkActionDescription));
     }
 
     #endregion
@@ -1562,7 +1587,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         OnPropertyChanged(nameof(PerushimSelectionStatus));
         OnPropertyChanged(nameof(PerushimLimitReached));
         // A remote sync can replace the bookmark set — refresh the reader icon.
-        OnPropertyChanged(nameof(IsBookmarked));
+        NotifyBookmarkState();
         if (CheckedPerushim.Count > _preferencesService.InlineCommentaryLimit)
         {
             CheckedPerushim = CheckedPerushim.Take(_preferencesService.InlineCommentaryLimit).ToList();

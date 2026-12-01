@@ -37,7 +37,7 @@ public partial class MoedPage
     private int _focusedRangeId;
     private readonly Dictionary<int, Span> _focusedWordSpans = [];
     private ReaderRecitationEngine? _recitation;
-    private (int PerekId, int PasukNum) _pressedPasuk = (-1, -1);
+    private (int PerekId, int PasukNum, string? AnchorScope) _pressedPasuk = (-1, -1, null);
     private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
@@ -155,7 +155,7 @@ public partial class MoedPage
         // off-screen — play, resume, seek or a skipped silent range — bring it
         // into view. Suppressed while the user is scrolling, and a no-op while
         // the row is already visible.
-        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling)
+        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             ReaderScrollTop.ScrollToItem(MoedRowsCollection, nextRow);
         }
@@ -300,7 +300,7 @@ public partial class MoedPage
             // Toggling a pasuk in selection mode must not stop playback or the
             // moving word marker (#2473); the selection bar stays the pause surface.
             _doubleTap.Reset();
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, _viewModel.GetAnchorScope(row));
             UpdatePasukSelection();
             return;
         }
@@ -431,7 +431,7 @@ public partial class MoedPage
         {
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, _viewModel.GetAnchorScope(row));
             UpdatePasukSelection();
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
             {
@@ -455,7 +455,7 @@ public partial class MoedPage
 
         if (sender is Border border && border.BindingContext is MoedDisplayRow row)
         {
-            _pressedPasuk = (row.PerekId, row.PasukNum);
+            _pressedPasuk = (row.PerekId, row.PasukNum, _viewModel.GetAnchorScope(row));
             _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
         }
     }
@@ -464,11 +464,11 @@ public partial class MoedPage
     private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
     {
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
     }
 
     /// <summary>Detects a held pointer past the long-press duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum) pasuk, CancellationToken token)
+    private async Task DetectLongPressAsync((int PerekId, int PasukNum, string? AnchorScope) pasuk, CancellationToken token)
     {
         try
         {
@@ -478,7 +478,7 @@ public partial class MoedPage
                 _gestureTiming.NoteLongPress();
                 ResetRecitationContext();
                 var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum);
+                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum, pasuk.AnchorScope);
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
                     UpdateSelectionBar();
@@ -505,7 +505,7 @@ public partial class MoedPage
         {
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, _viewModel.GetAnchorScope(row));
             UpdateSelectionBar();
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
             {
@@ -521,7 +521,7 @@ public partial class MoedPage
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
 #if !ANDROID
         LongPressBehavior.CancelAllPending();
 #endif
@@ -838,7 +838,20 @@ public partial class MoedPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Heading });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var occurrence = _viewModel.GetFirstSelectedReadingOccurrence();
+            var linkSelection = occurrence is { } first
+                ? new List<(int PerekId, int PasukNumber)> { (first.PerekId, first.PasukNum) }
+                : selected;
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "מועדים", _viewModel.Unit?.Slug, linkSelection, occurrence?.AnchorScope);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Heading,
+            });
         }
     }
 

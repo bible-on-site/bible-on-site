@@ -238,14 +238,17 @@ public abstract class MobilePlatformAdapter
         IReadOnlyDictionary<string, string>? environment)
     {
         var android = configuration.Platform == MobilePlatform.Android;
-        var launchPreinstalledIosApp = !android && configuration.AppPreinstalled && !configuration.KeepAppForReview;
+        configuration.VerifiedIosApp?.VerifyIdentity(configuration);
+        var verifiedIos = !android && configuration.VerifiedIosApp != null;
         var options = new AppiumOptions
         {
             PlatformName = android ? "Android" : "iOS",
             AutomationName = android ? "UiAutomator2" : "XCUITest",
             DeviceName = configuration.DeviceId
         };
-        if (!launchPreinstalledIosApp)
+        // An owned, verified iOS install avoids Appium's redundant executable
+        // metadata subprocesses and reinstall. Android keeps its existing path.
+        if (!verifiedIos)
         {
             options.App = configuration.AppPath;
         }
@@ -259,10 +262,10 @@ public abstract class MobilePlatformAdapter
         // must reuse it under noReset — a driver-initiated reinstall has
         // no incremental opt-out and would reintroduce the libmonodroid
         // open_from_bundles SIGSEGV (#2773).
-        var reuseInstalledApp = configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
+        var reuseInstalledApp = verifiedIos || configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
         options.AddAdditionalAppiumOption("noReset", reuseInstalledApp);
-        // Android can fully reset the app. The iOS runner either starts the
-        // installed build with a clean data reset or lets Appium reinstall it.
+        // Verified iOS preparation owns the fresh install of this exact AUT.
+        // Keep Appium from repeating it or performing a warning-only scrub.
         options.AddAdditionalAppiumOption("fullReset", android && !reuseInstalledApp);
         // noReset keeps a leftover app process alive across sessions, and
         // UiAutomator2's session-start short-circuits the launch when the
@@ -271,7 +274,7 @@ public abstract class MobilePlatformAdapter
         // start on the deterministic fresh launch the suite relies on.
         // iOS must apply the scenario environment even if a prior process is
         // still alive (for example after session recovery or review reuse).
-        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : environment != null);
+        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : verifiedIos || environment != null);
         options.AddAdditionalAppiumOption("newCommandTimeout", 120);
         if (android)
         {
@@ -313,7 +316,7 @@ public abstract class MobilePlatformAdapter
             // Coverage scenarios handle any alerts explicitly for the whole
             // session: re-enabling requires a selector that changes acceptance.
             options.AddAdditionalAppiumOption("autoAcceptAlerts", !coverageEnabled);
-            if (!launchPreinstalledIosApp)
+            if (!verifiedIos)
             {
                 options.AddAdditionalAppiumOption("enforceAppInstall", true);
             }

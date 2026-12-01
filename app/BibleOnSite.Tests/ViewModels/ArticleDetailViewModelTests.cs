@@ -576,4 +576,79 @@ public class ArticleDetailViewModelTests
     }
 
     #endregion
+
+    #region ResolveAuthor Tests
+
+    [Fact]
+    public void ResolveAuthor_AttachesMatchingMissingAuthor_AndNotifies()
+    {
+        var viewModel = new ArticleDetailViewModel();
+        var article = new Article
+        {
+            Id = 1,
+            Name = "Test",
+            Abstract = "<H1>Test</H1>",
+            AuthorId = 7,
+            PerekId = 1
+        };
+        viewModel.SetArticle(article);
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var author = new Author { Id = 7, Name = "Author", Details = "" };
+
+        viewModel.ResolveAuthor(author);
+
+        article.Author.Should().Be(author);
+        viewModel.AuthorName.Should().Be("Author");
+        changed.Should().Contain(nameof(ArticleDetailViewModel.AuthorName));
+        changed.Should().Contain(nameof(ArticleDetailViewModel.AuthorImageUrl));
+    }
+
+    [Fact]
+    public void ResolveAuthor_RejectsMismatchedOrDuplicateAuthor()
+    {
+        var viewModel = new ArticleDetailViewModel();
+        var article = new Article
+        {
+            Id = 1,
+            Name = "Test",
+            Abstract = "<H1>Test</H1>",
+            AuthorId = 7,
+            PerekId = 1
+        };
+        viewModel.SetArticle(article);
+
+        viewModel.ResolveAuthor(new Author { Id = 8, Name = "Other", Details = "" });
+        article.Author.Should().BeNull();
+
+        var author = new Author { Id = 7, Name = "Author", Details = "" };
+        viewModel.ResolveAuthor(author);
+        viewModel.ResolveAuthor(new Author { Id = 7, Name = "Replacement", Details = "" });
+        article.Author.Should().Be(author);
+    }
+
+    [Fact]
+    public void ResolveAuthor_WithoutArticleOrAuthor_IsANoOp()
+    {
+        var viewModel = new ArticleDetailViewModel();
+
+        // The refresh can resolve before the article itself rendered —
+        // neither a missing article nor a missing author payload may throw.
+        viewModel.ResolveAuthor(new Author { Id = 7, Name = "Author", Details = "" });
+
+        var article = new Article
+        {
+            Id = 1,
+            Name = "Test",
+            Abstract = "<H1>Test</H1>",
+            AuthorId = 7,
+            PerekId = 1
+        };
+        viewModel.SetArticle(article);
+        viewModel.ResolveAuthor(null);
+
+        article.Author.Should().BeNull();
+    }
+
+    #endregion
 }

@@ -262,6 +262,16 @@ public class ParashaViewModelTests
         var pesukim = fixture.Model.GetSelectedPesukim();
         pesukim.Select(p => p.PerekId).Should().Equal(1, 2);
         pesukim.Select(p => p.Pasuk.PasukNum).Should().Equal(2, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull(
+            "the primary Torah reading uses canonical unsuffixed anchors");
+        fixture.Model.Unit!.Rows.Where(row => row.PerekId == 4)
+            .Should().OnlyContain(row => row.ReadingScope != null);
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(4, 1);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi");
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(1, 2);
+        fixture.Model.ToggleSelectedPasuk(2, 2);
 
         // Toggling again removes just that canonical position.
         fixture.Model.ToggleSelectedPasuk(1, 2);
@@ -273,6 +283,86 @@ public class ParashaViewModelTests
         fixture.Model.Unit!.Rows.Should().OnlyContain(r => r.Display == null || !r.Display.Pasuk.IsSelected);
     }
 
+
+    [Fact]
+    public async Task ToggleSelectedPasuk_UsesThePressedReadingOccurrenceForShareAnchors()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var overlapping = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.PerekId == 4 && row.PasukNum == 2)
+            .ToList();
+        overlapping.Select(row => row.ReadingScope).Should()
+            .Equal("haftara-ashkenazi", "haftara-temani");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-temani",
+            "the share link must target the Haftarah copy the reader pressed, not the first canonical match");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi",
+            "removing the selection forgets its occurrence, so a caller without row identity keeps reader-order fallback");
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_MultiSelection_KeepsCoordinateAndScopeTogether()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+
+        // Re-shape the seeded Haftarot so the later תימנים reading starts
+        // with a pasuk the earlier אשכנזים reading lacks, then continues into
+        // an overlapping pasuk. Reader-order selection alone would rank the
+        // overlapping pasuk first because its earlier copy renders first.
+        var dbPath = Path.Join(fixture.Storage.Root, "sefaria-dump-5784-sivan-4.tanah_view.sqlite");
+        var db = new SQLite.SQLiteAsyncConnection(dbPath);
+        try
+        {
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_pasuk = 2 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-ashkenazi' AND range_index = 0");
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_perek_id = 4, start_pasuk = 1, end_perek_id = 4, end_pasuk = 3 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-temani'");
+        }
+        finally
+        {
+            await db.CloseAsync();
+        }
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var temaniRows = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.ReadingScope == "haftara-temani"
+                && row.PerekId == 4 && row.PasukNum is 1 or 2)
+            .OrderBy(row => row.PasukNum)
+            .ToList();
+        temaniRows.Select(row => row.PasukNum).Should().Equal(1, 2);
+        fixture.Model.ToggleSelectedPasuk(4, 1, temaniRows[0].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2, temaniRows[1].ReadingScope);
+
+        fixture.Model.GetSelectedPesukim()
+            .Select(item => (item.PerekId, item.Pasuk.PasukNum))
+            .Should().Equal(new[] { (4, 2), (4, 1) },
+                "the regression setup ranks the overlapping pasuk by its earlier אשכנזים copy");
+        var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
+        occurrence.Should().NotBeNull();
+        var selected = occurrence!.Value;
+        selected.PerekId.Should().Be(4);
+        selected.PasukNum.Should().Be(1,
+            "the first selected occurrence inside the pressed תימנים reading precedes the overlap");
+        selected.AnchorScope.Should().Be("haftara-temani");
+
+        var url = ScriptureShareLinkBuilder.ForReadingSelection(
+            "פרשה", fixture.Model.Unit.Slug,
+            [(selected.PerekId, selected.PasukNum)], selected.AnchorScope);
+        url.Should().Be(
+            $"https://תנך.co.il/פרשה/{Uri.EscapeDataString("בראשית")}#pasuk-4-1-haftara-temani",
+            "the shared coordinate and scope must come from the same pressed occurrence");
+    }
+
     [Fact]
     public async Task Selection_WithoutUnit_StaysEmpty()
     {
@@ -282,6 +372,39 @@ public class ParashaViewModelTests
         fixture.Model.GetSelectedPesukim().Should().BeEmpty();
         fixture.Model.ClearSelected();
         fixture.Model.SelectedPasukCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_WithoutUnitOrSelection_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+
+        // Before any load there is no unit to scan at all.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // A loaded unit with no selection has no occurrence either.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_PressedOccurrenceMissingFromRows_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // The recorded pressed scope belongs to no rendered row — e.g. the
+        // reading it was pressed in no longer renders after the division
+        // rearranged. The lookup must not invent a different occurrence.
+        fixture.Model.ToggleSelectedPasuk(4, 1, "haftara-no-such-reading");
+
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
     }
 
     [Fact]

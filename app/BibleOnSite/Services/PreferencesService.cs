@@ -55,20 +55,32 @@ public class PreferencesService
     /// Initializes the singleton with the provided storage implementation.
     /// Call this once at app startup.
     /// </summary>
-    public static void Initialize(IPreferencesStorage storage)
+    public static void Initialize(IPreferencesStorage storage) =>
+        Initialize(storage, null);
+
+    /// <summary>
+    /// Initializes the singleton with bookmark names stored in the supplied app-data file.
+    /// </summary>
+    public static void Initialize(IPreferencesStorage storage, string? bookmarkNamesPath)
     {
         lock (_lock)
         {
-            _instance ??= new PreferencesService(storage);
+            _instance ??= new PreferencesService(storage, bookmarkNamesPath);
         }
     }
 
     /// <summary>
     /// Creates a new instance for testing purposes. Does not affect the singleton.
     /// </summary>
-    public static PreferencesService CreateForTesting(IPreferencesStorage storage)
+    public static PreferencesService CreateForTesting(IPreferencesStorage storage) =>
+        CreateForTesting(storage, null);
+
+    /// <summary>
+    /// Creates a file-backed test instance. Does not affect the singleton.
+    /// </summary>
+    public static PreferencesService CreateForTesting(IPreferencesStorage storage, string? bookmarkNamesPath)
     {
-        return new PreferencesService(storage);
+        return new PreferencesService(storage, bookmarkNamesPath);
     }
 
     /// <summary>
@@ -107,6 +119,9 @@ public class PreferencesService
     internal const string LastLearntPerekKey = "lastLearntPerek";
     internal const string PerekToLoadKey = "perekToLoad";
     internal const string BookmarkedPerakimKey = "bookmarkedPerakim";
+    // Names travel beside the legacy ID array instead of changing that array's
+    // shape: older clients keep reading and writing bookmarkedPerakim as int[].
+    internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
     internal const string TaamimModeKey = "taamimMode";
     // Deliberately NOT synced (#1095): an Android-only device override that
@@ -191,12 +206,14 @@ public class PreferencesService
     internal const string LessonsVolumeKey = "lessonsVolume";
     internal const string EffectsVolumeKey = "effectsVolume";
     internal const string RecitationVersePauseMsKey = "recitationVersePauseMs";
+    internal const string RecitationAutoScrollKey = "recitationAutoScroll";
 
     private double _recitationSpeed = 1;
     private double _recitationVolume = 1;
     private double _lessonsVolume = 1;
     private double _effectsVolume = 1;
     private double _recitationVersePauseMs = -1;
+    private bool _recitationAutoScroll = true;
     // A negative pause preserves the original recording; custom pauses are wall-clock milliseconds.
     public double RecitationSpeed
     {
@@ -224,6 +241,19 @@ public class PreferencesService
     {
         get => _recitationVersePauseMs;
         set => SetAudioValue(ref _recitationVersePauseMs, RecitationVersePauseMsKey, Normalize(value, -1, -1, 5000));
+    }
+
+    /// <summary>Keep the spoken pasuk in view during קריינות. Missing legacy settings default on (#3890).</summary>
+    public bool RecitationAutoScroll
+    {
+        get => _recitationAutoScroll;
+        set
+        {
+            if (_recitationAutoScroll == value) { return; }
+            _recitationAutoScroll = value;
+            _storage.Set(RecitationAutoScrollKey, value);
+            OnPreferencesChanged();
+        }
     }
     private static double Normalize(double value, double fallback, double min, double max) =>
         double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
@@ -494,6 +524,7 @@ public class PreferencesService
     }
 
     private readonly IPreferencesStorage _storage;
+    private readonly string? _bookmarkNamesPath;
     private double _fontFactor = 1.0;
     private double _pasukFontPercent = DefaultFontPercent;
     private double _perushFontPercent = DefaultFontPercent;
@@ -501,12 +532,14 @@ public class PreferencesService
     private int? _lastLearntPerek;
     private PerekToLoad _perekToLoad = PerekToLoad.Todays;
     private HashSet<int> _bookmarkedPerakim = new();
+    private Dictionary<int, string> _bookmarkedPerekNames = new();
 
     public event EventHandler? PreferencesChanged;
 
-    private PreferencesService(IPreferencesStorage storage)
+    private PreferencesService(IPreferencesStorage storage, string? bookmarkNamesPath = null)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
+        _bookmarkNamesPath = bookmarkNamesPath;
     }
 
     /// <summary>
@@ -636,6 +669,13 @@ public class PreferencesService
     public IReadOnlySet<int> BookmarkedPerakim => _bookmarkedPerakim;
 
     /// <summary>
+    /// Optional reader-supplied bookmark names by perek ID. Entries exist only
+    /// for IDs in <see cref="BookmarkedPerakim"/>; an absent entry means the
+    /// bookmark is shown by its canonical source alone.
+    /// </summary>
+    public IReadOnlyDictionary<int, string> BookmarkedPerekNames => _bookmarkedPerekNames;
+
+    /// <summary>
     /// Loads preferences from storage.
     /// </summary>
     public void Load()
@@ -656,6 +696,7 @@ public class PreferencesService
         _lessonsVolume = Normalize(_storage.Get(LessonsVolumeKey, 1.0), 1, 0, 1);
         _effectsVolume = Normalize(_storage.Get(EffectsVolumeKey, 1.0), 1, 0, 1);
         _recitationVersePauseMs = Normalize(_storage.Get(RecitationVersePauseMsKey, -1.0), -1, -1, 5000);
+        _recitationAutoScroll = _storage.Get(RecitationAutoScrollKey, true);
         _inlineCommentaryLimit = Math.Clamp(_storage.Get(InlineCommentaryLimitKey, 5), 1, 100);
         _fontFactor = _storage.Get(FontFactorKey, 1.0);
         _pasukFontPercent = Normalize(_storage.Get(PasukFontPercentKey, DefaultFontPercent),
@@ -691,6 +732,9 @@ public class PreferencesService
             OnPreferencesChanged();
         }
 
+        // Start from an empty set on every load: reloading an externally
+        // cleared preference must not leave the previous in-memory bookmarks.
+        _bookmarkedPerakim = new HashSet<int>();
         var bookmarksJson = _storage.Get(BookmarkedPerakimKey, string.Empty);
         if (!string.IsNullOrEmpty(bookmarksJson))
         {
@@ -710,6 +754,44 @@ public class PreferencesService
             }
         }
 
+        _bookmarkedPerekNames = new Dictionary<int, string>();
+        var (bookmarkNamesJson, migrateLegacyNames) = ReadStoredBookmarkNamesJson();
+        if (!string.IsNullOrEmpty(bookmarkNamesJson))
+        {
+            try
+            {
+                var names = System.Text.Json.JsonSerializer.Deserialize(bookmarkNamesJson, AppJsonContext.Default.IntStringDictionary);
+                _bookmarkedPerekNames = CanonicalBookmarkNames(names ?? new Dictionary<int, string>(), _bookmarkedPerakim);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                // Names are auxiliary metadata: corrupt JSON loses only the
+                // custom labels, never the underlying ID bookmarks.
+                Console.Error.WriteLine(
+                    $"Stored perek bookmark names reset — corrupt JSON ignored ({ex.Message})");
+                _bookmarkedPerekNames = new Dictionary<int, string>();
+            }
+        }
+        if (migrateLegacyNames)
+        {
+            try
+            {
+                // Move the legacy single setting into app data once, then leave
+                // only the small valid-empty marker in LocalSettings. The move
+                // itself is not a rename, so it must not refresh an existing
+                // sync stamp or create one before first-sync migration.
+                SaveBookmarkNames(_bookmarkedPerekNames, recordSyncWrite: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The legacy value remains readable, so a failed migration only
+                // retries next launch; it must not cancel app startup. The same
+                // failure surfaces as either exception type depending on the
+                // platform and its cause.
+                Console.Error.WriteLine($"Bookmark-name file migration deferred ({ex.Message})");
+            }
+        }
+
         // Bulk-loaded state is a change for subscribers that bound earlier
         // (e.g. the Shell flyout content inflates before startup Load runs).
         OnPreferencesChanged();
@@ -724,19 +806,30 @@ public class PreferencesService
     }
 
     /// <summary>
+    /// Gets the optional custom bookmark name, or an empty string when the
+    /// bookmark is source-only (including when the perek is not bookmarked).
+    /// </summary>
+    public string GetBookmarkName(int perekId) =>
+        _bookmarkedPerekNames.GetValueOrDefault(perekId, string.Empty);
+
+    /// <summary>
     /// Toggles the bookmark status of a perek.
     /// </summary>
     public void ToggleBookmark(int perekId)
     {
-        if (_bookmarkedPerakim.Contains(perekId))
+        var bookmarks = new HashSet<int>(_bookmarkedPerakim);
+        var names = new Dictionary<int, string>(_bookmarkedPerekNames);
+        if (!bookmarks.Remove(perekId))
         {
-            _bookmarkedPerakim.Remove(perekId);
+            bookmarks.Add(perekId);
         }
         else
         {
-            _bookmarkedPerakim.Add(perekId);
+            names.Remove(perekId);
         }
-        SaveBookmarks();
+        SaveBookmarks(bookmarks, names);
+        _bookmarkedPerakim = bookmarks;
+        _bookmarkedPerekNames = names;
         OnPreferencesChanged();
     }
 
@@ -745,26 +838,87 @@ public class PreferencesService
     /// </summary>
     public void AddBookmark(int perekId)
     {
-        if (_bookmarkedPerakim.Add(perekId))
+        if (_bookmarkedPerakim.Contains(perekId))
         {
-            SaveBookmarks();
-            OnPreferencesChanged();
+            return;
         }
+        var bookmarks = new HashSet<int>(_bookmarkedPerakim) { perekId };
+        SaveBookmarks(bookmarks, _bookmarkedPerekNames);
+        _bookmarkedPerakim = bookmarks;
+        OnPreferencesChanged();
+    }
+
+    /// <summary>
+    /// Sets or clears a bookmark's optional custom name. Names cannot be
+    /// attached to a perek that is not bookmarked, and surrounding whitespace
+    /// is never significant. The in-memory edit commits only after persistence
+    /// succeeds, so a failed write cannot show a name that a restart loses.
+    /// </summary>
+    public void SetBookmarkName(int perekId, string? name)
+    {
+        if (!_bookmarkedPerakim.Contains(perekId))
+        {
+            return;
+        }
+
+        var normalized = name?.Trim() ?? string.Empty;
+        var existing = GetBookmarkName(perekId);
+        if (string.Equals(existing, normalized, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var updated = new Dictionary<int, string>(_bookmarkedPerekNames);
+        if (normalized.Length == 0)
+        {
+            updated.Remove(perekId);
+        }
+        else
+        {
+            updated[perekId] = normalized;
+        }
+        SaveBookmarkNames(updated);
+        _bookmarkedPerekNames = updated;
+        OnPreferencesChanged();
     }
 
     /// <summary>
     /// Replaces the bookmark set in one write — used by cloud sync to apply a
-    /// remote winner without a per-bookmark save/notify storm (#1095).
+    /// remote winner without a per-bookmark save/notify storm (#1095). Names
+    /// for vanished IDs are pruned in the same write so a deletion cannot
+    /// leave metadata behind.
     /// </summary>
     internal void ReplaceBookmarks(IEnumerable<int> perekIds)
     {
         var incoming = new HashSet<int>(perekIds ?? []);
-        if (incoming.SetEquals(_bookmarkedPerakim))
+        var incomingNames = CanonicalBookmarkNames(_bookmarkedPerekNames, incoming);
+        if (incoming.SetEquals(_bookmarkedPerakim)
+            && BookmarkNamesEqual(incomingNames, _bookmarkedPerekNames))
         {
             return;
         }
+        SaveBookmarks(incoming, incomingNames, recordSyncWrite: false);
         _bookmarkedPerakim = incoming;
-        SaveBookmarks();
+        _bookmarkedPerekNames = incomingNames;
+        OnPreferencesChanged();
+    }
+
+    /// <summary>
+    /// Replaces bookmark names in one write — the sync-side counterpart of
+    /// <see cref="ReplaceBookmarks"/>. Entries for unbookmarked perakim are
+    /// ignored because a name cannot exist without its bookmark.
+    /// </summary>
+    internal void ReplaceBookmarkNames(IEnumerable<KeyValuePair<int, string>>? names)
+    {
+        var incoming = CanonicalBookmarkNames(
+            names is null ? new Dictionary<int, string>() : new Dictionary<int, string>(names),
+            _bookmarkedPerakim);
+        if (BookmarkNamesEqual(incoming, _bookmarkedPerekNames))
+        {
+            return;
+        }
+        SaveBookmarkNames(incoming, recordSyncWrite: false);
+        _bookmarkedPerekNames = incoming;
         OnPreferencesChanged();
     }
 
@@ -773,17 +927,127 @@ public class PreferencesService
     /// </summary>
     public void RemoveBookmark(int perekId)
     {
-        if (_bookmarkedPerakim.Remove(perekId))
+        if (!_bookmarkedPerakim.Contains(perekId))
         {
-            SaveBookmarks();
-            OnPreferencesChanged();
+            return;
+        }
+        var bookmarks = new HashSet<int>(_bookmarkedPerakim);
+        var names = new Dictionary<int, string>(_bookmarkedPerekNames);
+        bookmarks.Remove(perekId);
+        names.Remove(perekId);
+        SaveBookmarks(bookmarks, names);
+        _bookmarkedPerakim = bookmarks;
+        _bookmarkedPerekNames = names;
+        OnPreferencesChanged();
+    }
+
+    private static Dictionary<int, string> CanonicalBookmarkNames(
+        IEnumerable<KeyValuePair<int, string>> names,
+        IReadOnlySet<int> bookmarkedPerakim)
+    {
+        var canonical = new Dictionary<int, string>();
+        foreach (var (perekId, name) in names)
+        {
+            var normalized = name?.Trim() ?? string.Empty;
+            if (normalized.Length > 0 && bookmarkedPerakim.Contains(perekId))
+            {
+                canonical[perekId] = normalized;
+            }
+        }
+        return canonical;
+    }
+
+    private static bool BookmarkNamesEqual(
+        IReadOnlyDictionary<int, string> left,
+        IReadOnlyDictionary<int, string> right) =>
+        left.Count == right.Count
+        && left.All(pair => right.TryGetValue(pair.Key, out var value)
+            && string.Equals(value, pair.Value, StringComparison.Ordinal));
+
+    private void SaveBookmarks(IReadOnlySet<int> bookmarks, IReadOnlyDictionary<int, string> names, bool recordSyncWrite = true)
+    {
+        // Names are auxiliary and can be large — persist them first. Orphans
+        // left by a failed primary-ID write are pruned against the old ID set
+        // on the next load; reversing the order could instead lose the primary
+        // bookmark edit after its metadata already succeeded.
+        SaveBookmarkNames(names, recordSyncWrite);
+        var idsJson = System.Text.Json.JsonSerializer.Serialize(
+            bookmarks.OrderBy(id => id).ToArray(), AppJsonContext.Default.BookmarkedPerakim);
+        SetPreferenceStorage(BookmarkedPerakimKey, idsJson, recordSyncWrite);
+    }
+
+    private void SaveBookmarkNames(IReadOnlyDictionary<int, string> names, bool recordSyncWrite = true)
+    {
+        var ordered = names
+            .OrderBy(pair => pair.Key)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        var namesJson = System.Text.Json.JsonSerializer.Serialize(ordered, AppJsonContext.Default.IntStringDictionary);
+        if (_bookmarkNamesPath is not { } path)
+        {
+            // Unit-test/backstop mode keeps the legacy single-value behavior.
+            // production passes an app-data path because packaged Windows
+            // LocalSettings caps one value far below a realistic rename set.
+            SetPreferenceStorage(BookmarkedPerekNamesKey, namesJson, recordSyncWrite);
+            return;
+        }
+
+        WriteBookmarkNamesFile(path, namesJson);
+        // The preference key stays present as a small sync-write marker: the
+        // cloud value itself comes from PreferencesService.BookmarkedPerekNames,
+        // while the stamp decorator still observes every local rename. "{}"
+        // is deliberately valid legacy JSON so old readers degrade to no names.
+        SetPreferenceStorage(BookmarkedPerekNamesKey, "{}", recordSyncWrite);
+    }
+
+    private void SetPreferenceStorage<T>(string key, T value, bool recordSyncWrite)
+    {
+        if (!recordSyncWrite && _storage is SyncStampingPreferencesStorage stampedStorage)
+        {
+            stampedStorage.SetWithoutSyncStamp(key, value);
+            return;
+        }
+        _storage.Set(key, value);
+    }
+
+    private (string Json, bool MigrateLegacy) ReadStoredBookmarkNamesJson()
+    {
+        var legacyJson = _storage.Get(BookmarkedPerekNamesKey, string.Empty);
+        if (_bookmarkNamesPath is not { } path)
+        {
+            return (legacyJson, false);
+        }
+
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return string.IsNullOrEmpty(legacyJson) || legacyJson == "{}"
+                    ? (string.Empty, false)
+                    : (legacyJson, true);
+            }
+            return (File.ReadAllText(path), false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Auxiliary metadata must never make startup unusable. The next
+            // successful launch reads the file again; edits still require a
+            // successful write before they commit in memory. The same failure
+            // surfaces as either exception type depending on the platform.
+            Console.Error.WriteLine($"Stored perek bookmark names unreadable ({ex.Message})");
+            return (string.Empty, false);
         }
     }
 
-    private void SaveBookmarks()
+    private static void WriteBookmarkNamesFile(string path, string json)
     {
-        var json = System.Text.Json.JsonSerializer.Serialize(_bookmarkedPerakim.ToArray(), AppJsonContext.Default.BookmarkedPerakim);
-        _storage.Set(BookmarkedPerakimKey, json);
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+        var tempPath = path + ".tmp";
+        File.WriteAllText(tempPath, json);
+        File.Move(tempPath, path, overwrite: true);
     }
 
     private void OnPreferencesChanged()

@@ -154,6 +154,46 @@ export default async function Home({ params }: Props) {
 							</p>
 						</article>
 					</section>
+					{/* The divider is the mobile LCP element but paints via CSS
+					    background, which the preload scanner discovers late. Preload the
+					    breakpoint-matched SVG so it is discoverable at high priority.
+					    Ranges are non-overlapping and mirror the stylesheet, where the
+					    larger variant wins at each exact breakpoint. */}
+					<link
+						rel="preload"
+						as="image"
+						media="(max-width: 959.98px)"
+						href="/root/al-haperek-devider-xs.svg"
+						fetchPriority="high"
+					/>
+					<link
+						rel="preload"
+						as="image"
+						media="(min-width: 960px) and (max-width: 1279.98px)"
+						href="/root/al-haperek-devider-s.svg"
+						fetchPriority="high"
+					/>
+					<link
+						rel="preload"
+						as="image"
+						media="(min-width: 1280px) and (max-width: 1919.98px)"
+						href="/root/al-haperek-devider-m.svg"
+						fetchPriority="high"
+					/>
+					<link
+						rel="preload"
+						as="image"
+						media="(min-width: 1920px) and (max-width: 2559.98px)"
+						href="/root/al-haperek-devider-l.svg"
+						fetchPriority="high"
+					/>
+					<link
+						rel="preload"
+						as="image"
+						media="(min-width: 2560px)"
+						href="/root/al-haperek-devider-xl.svg"
+						fetchPriority="high"
+					/>
 					<div className={styles.alHaperekDivider} />
 				</section>
 				<DailyBulletinSection />

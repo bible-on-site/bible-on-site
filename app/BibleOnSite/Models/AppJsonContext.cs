@@ -6,7 +6,7 @@ namespace BibleOnSite.Models;
 
 // Native release builds cannot rely on reflection to read persisted app data.
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(Dictionary<int, string>), TypeInfoPropertyName = "PerushCatalog")]
+[JsonSerializable(typeof(Dictionary<int, string>), TypeInfoPropertyName = "IntStringDictionary")]
 [JsonSerializable(typeof(int[]), TypeInfoPropertyName = "BookmarkedPerakim")]
 [JsonSerializable(typeof(List<string>), TypeInfoPropertyName = "RecentSearches")]
 [JsonSerializable(typeof(Dictionary<string, string>), TypeInfoPropertyName = "SeferNames")]

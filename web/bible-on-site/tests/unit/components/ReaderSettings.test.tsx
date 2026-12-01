@@ -1,25 +1,34 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 
 // The reminder opt-in path navigates to the dedicated bulletin card (#3732).
 jest.mock("next/navigation", () => {
 	const push = jest.fn();
-	let pathname = "/";
+	const state = { pathname: "/929/1" };
 	return {
 		useRouter: () => ({ push }),
-		usePathname: () => pathname,
+		usePathname: () => state.pathname,
 		__push: push,
-		__setPathname: (next: string) => {
-			pathname = next;
-		},
+		__state: state,
 	};
 });
+
 import * as nextNavigation from "next/navigation";
+
 const routerPush = () =>
 	(nextNavigation as unknown as { __push: jest.Mock }).__push;
-const setPathname = (pathname: string) =>
-	(nextNavigation as unknown as { __setPathname: (next: string) => void })
-		.__setPathname(pathname);
+const mockPathname = (path: string) => {
+	(
+		nextNavigation as unknown as { __state: { pathname: string } }
+	).__state.pathname = path;
+};
 
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import {
@@ -35,6 +44,10 @@ import {
 	openReaderSettings,
 } from "@/lib/recitation-settings";
 import { getSeferBookmarkSettings } from "@/lib/sefer-bookmark-settings";
+import {
+	getSeferScrollSyncSettings,
+	SEFER_SCROLL_SYNC_KEY,
+} from "@/lib/sefer-scroll-sync-settings";
 import { setTaamimContext } from "@/lib/taamim";
 
 beforeAll(() => {
@@ -47,10 +60,13 @@ beforeAll(() => {
 });
 beforeEach(() => {
 	localStorage.clear();
-	setPathname("/");
+	mockPathname("/929/1");
 	setTaamimContext(null);
 	document.documentElement.removeAttribute("style");
 	delete document.documentElement.dataset.taamim;
+	document.documentElement.removeAttribute("data-sefer-view");
+	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
+	document.documentElement.removeAttribute("data-book-view");
 	// Default: push unconfigured so the reminder row stays hidden unless a
 	// test installs the push environment below.
 	global.fetch = jest.fn(async () => ({
@@ -62,7 +78,18 @@ afterEach(() => {
 	Reflect.deleteProperty(navigator, "serviceWorker");
 	Reflect.deleteProperty(window, "PushManager");
 	Reflect.deleteProperty(window, "Notification");
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: null,
+	});
 });
+
+const setFullscreenElement = (element: Element | null) => {
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		value: element,
+	});
+};
 
 // Minimal push environment mirroring PushNotificationsToggle's suite.
 function setupPush(
@@ -138,15 +165,6 @@ const storageEvent = (key: string | null) =>
 // Secondary display settings sit in collapsed groups until revealed.
 const expand = (name: string) =>
 	fireEvent.click(screen.getByRole("button", { name }));
-test("mount applies a cantillation choice stored by another tab", () => {
-	localStorage.setItem(
-		READER_SETTINGS_STORAGE_KEY,
-		JSON.stringify({ taamim: "elyon", v: READER_SETTINGS_VERSION }),
-	);
-	render(<ReaderSettings />);
-	expect(document.documentElement.dataset.taamim).toBe("elyon");
-});
-
 test("one settings button opens display controls and preserves existing preferences", () => {
 	localStorage.setItem(
 		READER_SETTINGS_STORAGE_KEY,
@@ -173,13 +191,24 @@ test("one settings button opens display controls and preserves existing preferen
 	expect(
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual({
+		aliyahCustom: "all",
 		fontStep: 4,
 		lineStep: 2,
 		wordStep: 4,
 		fontId: 0,
+		haftaraCustom: "all",
 		taamim: "meshulav",
 		v: READER_SETTINGS_VERSION,
 	});
+});
+
+test("mount applies a cantillation choice stored by another tab", () => {
+	localStorage.setItem(
+		READER_SETTINGS_STORAGE_KEY,
+		JSON.stringify({ taamim: "elyon", v: READER_SETTINGS_VERSION }),
+	);
+	render(<ReaderSettings />);
+	expect(document.documentElement.dataset.taamim).toBe("elyon");
 });
 
 test.each([
@@ -189,11 +218,14 @@ test.each([
 	"/masora/534",
 	"/פרשה/יתרו",
 	"/parasha/ואתחנן",
-])("taamim preference appears inside the applicable reading context %s", async (pathname) => {
-	setPathname(pathname);
-	await openPanel();
-	expect(screen.getByTestId("taamim-setting")).toBeInTheDocument();
-});
+])(
+	"taamim preference appears inside the applicable reading context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.getByTestId("taamim-setting")).toBeInTheDocument();
+	},
+);
 
 test.each([
 	"/",
@@ -203,14 +235,17 @@ test.each([
 	"/masora/544",
 	"/פרשה/שמות",
 	"/parasha/נצבים",
-])("taamim preference stays hidden outside the passage context %s", async (pathname) => {
-	setPathname(pathname);
-	await openPanel();
-	expect(screen.queryByTestId("taamim-setting")).toBeNull();
-});
+])(
+	"taamim preference stays hidden outside the passage context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.queryByTestId("taamim-setting")).toBeNull();
+	},
+);
 
 test("taamim preference persists and the active sefer spread overrides the flat pathname", async () => {
-	setPathname("/929/70");
+	mockPathname("/929/70");
 	setTaamimContext({ applicable: false, source: "sefer" });
 	await openPanel();
 	expect(screen.queryByTestId("taamim-setting")).toBeNull();
@@ -227,6 +262,40 @@ test("taamim preference persists and the active sefer spread overrides the flat 
 	expect(document.documentElement.dataset.taamim).toBe("tachton");
 });
 
+test("independent aliyah and haftarah customs persist and expose an all-customs default", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+
+	const aliyah = screen.getByRole("combobox", {
+		name: "מנהג חלוקת העליות",
+	});
+	const haftara = screen.getByRole("combobox", {
+		name: "מנהג קריאת ההפטרה",
+	});
+	expect(aliyah).toHaveValue("all");
+	expect(haftara).toHaveValue("all");
+	expect(within(aliyah).getByRole("option", { name: 'חב"ד' })).toBeDefined();
+	expect(within(aliyah).getByRole("option", { name: "עדות המזרח" })).toBeDefined();
+	expect(within(aliyah).getByRole("option", { name: "אשכנז" })).toBeDefined();
+
+	fireEvent.change(aliyah, { target: { value: 'חב"ד' } });
+	fireEvent.change(haftara, { target: { value: "temani" } });
+
+	expect(document.documentElement).toHaveAttribute("data-aliyah-custom", 'חב"ד');
+	expect(document.documentElement).toHaveAttribute("data-haftara-custom", "temani");
+	expect(
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
+	).toEqual(
+		expect.objectContaining({
+			aliyahCustom: 'חב"ד',
+			haftaraCustom: "temani",
+			v: READER_SETTINGS_VERSION,
+		}),
+	);
+	expect(aliyah).toHaveValue('חב"ד');
+	expect(haftara).toHaveValue("temani");
+});
+
 test("using the open panel does not close popovers underneath it", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
@@ -238,6 +307,44 @@ test("using the open panel does not close popovers underneath it", () => {
 	expect(outside).toHaveBeenCalledTimes(1);
 	document.removeEventListener("mousedown", outside);
 });
+test("keydown inside the dialog stays out of document hotkeys without preventing native activation", () => {
+	render(<ReaderSettings />);
+	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
+	fireEvent.click(opener);
+	const hotkeys = jest.fn();
+	document.addEventListener("keydown", hotkeys);
+	try {
+		const disclosure = screen.getByRole("button", { name: "ריווח" });
+		expect(fireEvent.keyDown(disclosure, { key: " " })).toBe(true);
+		fireEvent.keyDown(disclosure, { key: "ArrowRight" });
+		expect(hotkeys).not.toHaveBeenCalled();
+
+		fireEvent.keyDown(disclosure, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(hotkeys).not.toHaveBeenCalled();
+		expect(opener).toHaveFocus();
+	} finally {
+		document.removeEventListener("keydown", hotkeys);
+	}
+});
+
+test("expanding a disclosure re-measures the panel height instead of keeping the opening cap", () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const dialog = screen.getByRole("dialog");
+	let contentHeight = 400;
+	Object.defineProperty(dialog, "scrollHeight", {
+		configurable: true,
+		get: () => contentHeight,
+	});
+	fireEvent(window, new Event("resize"));
+	expect(dialog).toHaveStyle({ maxHeight: "400px" });
+
+	contentHeight = 520;
+	fireEvent.click(screen.getByRole("button", { name: "ריווח" }));
+	expect(dialog).toHaveStyle({ maxHeight: "520px" });
+});
+
 test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches level 5", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
@@ -264,6 +371,53 @@ test("a fresh reader selects spacing level 3 / 3 and vertical spacing reaches le
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual(expect.objectContaining({ lineStep: 4, wordStep: 2 }));
 });
+test("גלילה מסונכרנת appears only in a capable Sefer view and persists independently", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	const syncName = "גלילה מסונכרנת של הפרק והפירושים";
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	// Parasha and Masora flipbooks use the generic scroll-lock marker but do
+	// not mount the sync engine, so it alone must not expose a no-op toggle.
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-view", "");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-sefer-scroll-sync-capable", "");
+	});
+	await act(async () => {});
+	const toggle = screen.getByRole("checkbox", { name: syncName });
+	expect(toggle).not.toBeChecked();
+
+	fireEvent.click(toggle);
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+	expect(
+		JSON.parse(localStorage.getItem(SEFER_SCROLL_SYNC_KEY) ?? "null"),
+	).toEqual({ enabled: true });
+
+	act(() => {
+		localStorage.setItem(
+			SEFER_SCROLL_SYNC_KEY,
+			JSON.stringify({ enabled: false }),
+		);
+		window.dispatchEvent(storageEvent(SEFER_SCROLL_SYNC_KEY));
+	});
+	expect(screen.getByRole("checkbox", { name: syncName })).not.toBeChecked();
+	fireEvent.click(screen.getByRole("checkbox", { name: syncName }));
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+
+	act(() => {
+		document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
+	});
+	await act(async () => {});
+	expect(screen.queryByRole("checkbox", { name: syncName })).toBeNull();
+	// Hiding the control with Sefer must not discard the persisted choice.
+	expect(getSeferScrollSyncSettings()).toEqual({ enabled: true });
+});
+
 test("recitation entry point shows only קריינות without tabs and never leaks into general preferences", () => {
 	render(<ReaderSettings />);
 	const general = screen.getByRole("button", { name: "הגדרות קריאה" });
@@ -308,7 +462,7 @@ test("recitation entry point shows only קריינות without tabs and never le
 	expect(screen.getByRole("slider", { name: "מהירות" })).toHaveValue("1.25");
 	opener.remove();
 });
-test("chapter shortcut opens the same modal focused on narration and returns focus on close", () => {
+test("perek shortcut opens the same modal focused on narration and returns focus on close", () => {
 	render(<ReaderSettings />);
 	const opener = document.createElement("button");
 	document.body.append(opener);
@@ -321,6 +475,14 @@ test("chapter shortcut opens the same modal focused on narration and returns foc
 	fireEvent.change(screen.getByRole("slider", { name: "עוצמה" }), {
 		target: { value: "0.4" },
 	});
+	const autoScroll = screen.getByRole("checkbox", {
+		name: "גלילה אוטומטית בזמן הקריינות",
+	});
+	expect(autoScroll).toBeChecked();
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(false);
+	fireEvent.click(autoScroll);
+	expect(getRecitationSettings().autoScroll).toBe(true);
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),
 		{ target: { value: "1000" } },
@@ -329,6 +491,7 @@ test("chapter shortcut opens the same modal focused on narration and returns foc
 		speed: 1.5,
 		volume: 0.4,
 		versePauseMs: 1000,
+		autoScroll: true,
 	});
 	fireEvent.change(
 		screen.getByRole("combobox", { name: "אורך הפסקה בין פסוקים" }),
@@ -365,6 +528,50 @@ test("Escape closes the modal and cross-tab preferences update its controls", ()
 	);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(button).toHaveFocus();
+});
+
+test("fullscreen opener gets an upward in-surface popover, focus return, and exit cleanup", () => {
+	const surface = document.createElement("div");
+	const opener = document.createElement("button");
+	surface.append(opener);
+	document.body.append(surface);
+	setFullscreenElement(surface);
+	jest.spyOn(opener, "getBoundingClientRect").mockReturnValue({
+		left: 24,
+		top: 700,
+		bottom: 740,
+		right: 64,
+		width: 40,
+		height: 40,
+		x: 24,
+		y: 700,
+		toJSON: () => ({}),
+	});
+	const widthSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetWidth", "get")
+		.mockReturnValue(340);
+	const heightSpy = jest
+		.spyOn(HTMLElement.prototype, "offsetHeight", "get")
+		.mockReturnValue(400);
+	render(<ReaderSettings />);
+
+	act(() => openReaderSettings("display", opener));
+	const dialog = screen.getByRole("dialog", { name: "הגדרות קריאה" });
+	expect(dialog.parentElement).toBe(surface);
+	expect(dialog).toHaveStyle({ left: "24px", top: "292px" });
+
+	fireEvent.click(screen.getByRole("button", { name: "סגירת הגדרות" }));
+	expect(opener).toHaveFocus();
+
+	act(() => openReaderSettings("display", opener));
+	expect(screen.getByRole("dialog", { name: "הגדרות קריאה" })).toBeVisible();
+	setFullscreenElement(null);
+	fireEvent(document, new Event("fullscreenchange"));
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	widthSpy.mockRestore();
+	heightSpy.mockRestore();
+	surface.remove();
 });
 
 test("display section exposes הסתר שם השם toggle and per-name choices", () => {
@@ -507,7 +714,8 @@ test("הסתר שם השם is one group whose sub-options are disabled while it 
 		}),
 	);
 });
-test("סימניות keeps only the visibility toggle and the קיבוע choice (#2974)", () => {
+test("סימניות keeps only the visibility toggle and the קיבוע choice in Sefer view (#2974)", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
 	const group = screen.getByRole("group", { name: "סימניות פרקים" });
@@ -551,7 +759,62 @@ test("סימניות keeps only the visibility toggle and the קיבוע choice 
 	fireEvent.click(toggle);
 	expect(attachment).toBeEnabled();
 });
+
+test("perek bookmark settings follow the active reader mode", async () => {
+	render(<ReaderSettings />);
+	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+	expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	expect(
+		await screen.findByRole("checkbox", { name: "סימניות פרקים" }),
+	).toBeChecked();
+	fireEvent.change(screen.getByRole("combobox", { name: "קיבוע סימניות" }), {
+		target: { value: "pinned" },
+	});
+	fireEvent.click(screen.getByRole("checkbox", { name: "סימניות פרקים" }));
+
+	act(() => {
+		document.documentElement.removeAttribute("data-book-view");
+	});
+	await waitFor(() => {
+		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+	});
+
+	act(() => {
+		document.documentElement.setAttribute("data-book-view", "");
+	});
+	const toggle = await screen.findByRole("checkbox", { name: "סימניות פרקים" });
+	expect(toggle).not.toBeChecked();
+	expect(screen.getByRole("combobox", { name: "קיבוע סימניות" })).toHaveValue(
+		"pinned",
+	);
+});
+
+for (const path of ["/parasha/1", "/masora/1"]) {
+	test(`perek bookmark settings stay hidden in the ${path} book`, async () => {
+		mockPathname(path);
+		render(<ReaderSettings />);
+		fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
+		act(() => {
+			document.documentElement.setAttribute("data-book-view", "");
+		});
+		// Flush the MutationObserver before asserting: a missing pathname
+		// guard reveals the group only in that asynchronous delivery.
+		await act(async () => {});
+		// The shared book flag is up, but only the 929 Sefer view renders
+		// Perek tabs — other divisions never show the group (#3873).
+		expect(document.documentElement.hasAttribute("data-book-view")).toBe(
+			true,
+		);
+		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
+	});
+}
+
 test("secondary display settings stay collapsed behind groups that keep their state across reopening", () => {
+	document.documentElement.setAttribute("data-book-view", "");
 	render(<ReaderSettings />);
 	const opener = screen.getByRole("button", { name: "הגדרות קריאה" });
 	fireEvent.click(opener);

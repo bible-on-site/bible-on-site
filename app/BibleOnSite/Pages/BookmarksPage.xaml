@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<controls:PreferencesPageBase xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
+             xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:fonts="clr-namespace:Fonts"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
+             x:Class="BibleOnSite.Pages.BookmarksPage"
+             x:Name="Page"
+             x:DataType="viewmodels:BookmarksPreferencesViewModel"
+             Shell.NavBarIsVisible="False"
+             ControlTemplate="{StaticResource PreferencesPageTemplate}"
+             Title="סימניות"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{AppThemeBinding Light={StaticResource Gray50}, Dark={StaticResource SurfaceDark}}">
+
+    <Grid Padding="16,12">
+        <Grid.MaximumWidthRequest>
+            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+            </OnPlatform>
+        </Grid.MaximumWidthRequest>
+        <Grid.HorizontalOptions>
+            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
+                <On Platform="Windows" Value="Center"/>
+            </OnPlatform>
+        </Grid.HorizontalOptions>
+
+        <CollectionView ItemsSource="{Binding Bookmarks}"
+                        AutomationId="BookmarksList"
+                        SelectionMode="None">
+            <CollectionView.Header>
+                <Label Text="הקישו על סימנייה כדי לפתוח את הפרק. אפשר לתת שם משלכם או להשאיר את מקור הפרק."
+                       FontSize="13"
+                       LineBreakMode="WordWrap"
+                       Margin="2,0,2,10"
+                       TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+            </CollectionView.Header>
+            <CollectionView.EmptyView>
+                <VerticalStackLayout Spacing="8" Padding="24,48" HorizontalOptions="Center">
+                    <Label Text="{x:Static fonts:FluentUI.bookmark_multiple_32_regular}"
+                           FontFamily="FluentIcons"
+                           FontSize="36"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray500}}"/>
+                    <Label Text="אין סימניות עדיין"
+                           AutomationId="BookmarksEmptyLabel"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
+                    <Label Text="שמרו סימנייה בסרגל הקריאה כדי לחזור לפרק בקלות"
+                           FontSize="14"
+                           LineBreakMode="WordWrap"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="viewmodels:BookmarkRowViewModel">
+                    <Border Margin="0,3"
+                            Padding="12,10"
+                            StrokeShape="RoundRectangle 10"
+                            Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
+                        <Grid>
+                            <!-- Normal state: the text target opens; rename and delete remain separate actions. -->
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4"
+                                  IsVisible="{Binding IsRenaming, Converter={StaticResource InvertedBoolConverter}}">
+                                <controls:TappableView AutomationId="{Binding OpenAutomationId}"
+                                                       SemanticProperties.Description="{Binding OpenAccessibilityDescription}"
+                                                       Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenBookmarkCommand}"
+                                                       CommandParameter="{Binding .}">
+                                    <VerticalStackLayout Spacing="2" InputTransparent="True">
+                                        <Label Text="{Binding DisplayTitle}"
+                                               FontSize="17"
+                                               FontAttributes="Bold"
+                                               LineBreakMode="WordWrap"
+                                               TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
+                                        <Label Text="{Binding Source}"
+                                               FontSize="13"
+                                               IsVisible="{Binding HasCustomName}"
+                                               LineBreakMode="WordWrap"
+                                               TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                                    </VerticalStackLayout>
+                                </controls:TappableView>
+
+                                <Button Grid.Column="1"
+                                        AutomationId="{Binding RenameAutomationId}"
+                                        SemanticProperties.Description="{Binding RenameAccessibilityDescription}"
+                                        ToolTipProperties.Text="שינוי שם"
+                                        Command="{Binding Source={x:Reference Page}, Path=BindingContext.BeginRenameCommand}"
+                                        CommandParameter="{Binding .}"
+                                        Text="{x:Static fonts:FluentUI.edit_24_regular}"
+                                        FontFamily="FluentIcons"
+                                        FontSize="19"
+                                        WidthRequest="42" HeightRequest="42" Padding="0"
+                                        BackgroundColor="Transparent"
+                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                <Button Grid.Column="2"
+                                        AutomationId="{Binding DeleteAutomationId}"
+                                        SemanticProperties.Description="{Binding DeleteAccessibilityDescription}"
+                                        ToolTipProperties.Text="מחיקה"
+                                        Command="{Binding Source={x:Reference Page}, Path=BindingContext.DeleteBookmarkCommand}"
+                                        CommandParameter="{Binding .}"
+                                        Text="{x:Static fonts:FluentUI.delete_24_regular}"
+                                        FontFamily="FluentIcons"
+                                        FontSize="19"
+                                        WidthRequest="42" HeightRequest="42" Padding="0"
+                                        BackgroundColor="Transparent"
+                                        TextColor="{AppThemeBinding Light={StaticResource Error}, Dark={StaticResource ErrorDark}}"/>
+                            </Grid>
+
+                            <!-- Rename state: empty text is meaningful — it returns the row to source-only display. -->
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4"
+                                  IsVisible="{Binding IsRenaming}">
+                                <Entry Text="{Binding EditingName}"
+                                       AutomationId="{Binding EditorAutomationId}"
+                                       SemanticProperties.Description="{Binding EditorAccessibilityDescription}"
+                                       Placeholder="{Binding Source}"
+                                       PlaceholderColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
+                                       TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
+                                       BackgroundColor="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray800}}"
+                                       HorizontalTextAlignment="Start"
+                                       ReturnType="Done"
+                                       VerticalOptions="Center"/>
+                                <Button Grid.Column="1"
+                                        AutomationId="{Binding SaveAutomationId}"
+                                        SemanticProperties.Description="שמירת שם הסימנייה"
+                                        ToolTipProperties.Text="שמירה"
+                                        Command="{Binding Source={x:Reference Page}, Path=BindingContext.SaveRenameCommand}"
+                                        CommandParameter="{Binding .}"
+                                        Text="{x:Static fonts:FluentUI.save_24_regular}"
+                                        FontFamily="FluentIcons"
+                                        FontSize="19"
+                                        WidthRequest="42" HeightRequest="42" Padding="0"
+                                        BackgroundColor="Transparent"
+                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                <Button Grid.Column="2"
+                                        AutomationId="{Binding CancelAutomationId}"
+                                        SemanticProperties.Description="ביטול שינוי השם"
+                                        ToolTipProperties.Text="ביטול"
+                                        Command="{Binding Source={x:Reference Page}, Path=BindingContext.CancelRenameCommand}"
+                                        CommandParameter="{Binding .}"
+                                        Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
+                                        FontFamily="FluentIcons"
+                                        FontSize="19"
+                                        WidthRequest="42" HeightRequest="42" Padding="0"
+                                        BackgroundColor="Transparent"
+                                        TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
+</controls:PreferencesPageBase>
