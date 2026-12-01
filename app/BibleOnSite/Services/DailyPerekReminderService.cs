@@ -567,20 +567,32 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
             now,
             _deviceTimeZone(),
             elapsedOccurrences.Select(occurrence => occurrence.PerekId));
-        await _scheduler.ScheduleAsync(reminders, ct);
+        try
+        {
+            await _scheduler.ScheduleAsync(reminders, ct);
 
-        // Future occurrences are replaced with the new window. Elapsed
-        // occurrences stay only until their learning day expires; that is what
-        // prevents a restart from posting the second copy of a duplicated day.
-        var occurrences = elapsedOccurrences
-            .Concat(reminders.Select(reminder => new DailyPerekReminderOccurrence(
-                reminder.PerekId, reminder.NotifyAt, reminder.ExpiresAt)))
-            .OrderBy(occurrence => occurrence.NotifyAt)
-            .ToArray();
-        await _stateStore.SetAsync(
-            ScheduledOccurrencesKey,
-            SerializeOccurrences(occurrences),
-            ct);
+            // Future occurrences are replaced with the new window. Elapsed
+            // occurrences stay only until their learning day expires; that is what
+            // prevents a restart from posting the second copy of a duplicated day.
+            var occurrences = elapsedOccurrences
+                .Concat(reminders.Select(reminder => new DailyPerekReminderOccurrence(
+                    reminder.PerekId, reminder.NotifyAt, reminder.ExpiresAt)))
+                .OrderBy(occurrence => occurrence.NotifyAt)
+                .ToArray();
+            await _stateStore.SetAsync(
+                ScheduledOccurrencesKey,
+                SerializeOccurrences(occurrences),
+                ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A partially installed window must not survive a failed opt-in or
+            // refresh merely because occurrence persistence failed after the
+            // platform write. The marker preserves the rollback for next launch
+            // when even cancellation cannot complete now.
+            await CancelWithRetryMarkerAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     private async Task<DailyPerekReminderOccurrence[]> ReadOccurrenceHistoryAsync(CancellationToken ct)

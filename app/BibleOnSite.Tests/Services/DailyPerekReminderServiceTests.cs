@@ -15,8 +15,10 @@ public class DailyPerekReminderServiceTests
         public bool Supported { get; set; } = true;
         public PushPermissionState Permission { get; set; } = PushPermissionState.Granted;
         public PushPermissionState RequestResult { get; set; } = PushPermissionState.Granted;
-        public bool FailSchedule = false;
-        public bool FailCancel = false;
+        private bool _failSchedule;
+        private bool _failCancel;
+        public void SetScheduleFailure(bool fail) => _failSchedule = fail;
+        public void SetCancelFailure(bool fail) => _failCancel = fail;
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
@@ -37,7 +39,7 @@ public class DailyPerekReminderServiceTests
         public Task ScheduleAsync(IReadOnlyList<PlannedDailyPerekReminder> reminders, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            if (FailSchedule)
+            if (_failSchedule)
             {
                 throw new IOException("scheduler unavailable");
             }
@@ -49,7 +51,7 @@ public class DailyPerekReminderServiceTests
         {
             ct.ThrowIfCancellationRequested();
             CancelCalls++;
-            if (FailCancel)
+            if (_failCancel)
             {
                 return Task.FromException(new IOException("cancel unavailable"));
             }
@@ -102,6 +104,7 @@ public class DailyPerekReminderServiceTests
     {
         private readonly Dictionary<string, string> _values = [];
         public bool FailGet { get; set; }
+        public string? FailSetKey { get; set; }
         public Task<string?> GetAsync(string key, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
@@ -114,6 +117,10 @@ public class DailyPerekReminderServiceTests
         public Task SetAsync(string key, string value, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            if (key == FailSetKey)
+            {
+                return Task.FromException(new IOException("state write failed"));
+            }
             _values[key] = value;
             return Task.CompletedTask;
         }
@@ -476,13 +483,13 @@ public class DailyPerekReminderServiceTests
     {
         await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
         await fixture.Service.SetEnabledAsync(true, CancellationToken.None);
-        fixture.Scheduler.FailCancel = true;
+        fixture.Scheduler.SetCancelFailure(true);
 
         (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
 
         fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
         fixture.Scheduler.CancelCalls.Should().Be(1);
-        fixture.Scheduler.FailCancel = false;
+        fixture.Scheduler.SetCancelFailure(false);
         await fixture.Service.ApplyEnabledPreferenceAsync(CancellationToken.None);
         fixture.Scheduler.CancelCalls.Should().Be(2);
     }
@@ -549,12 +556,30 @@ public class DailyPerekReminderServiceTests
     public async Task Enable_WhenSchedulingFails_ReturnsFailedWithoutPersistingOptIn()
     {
         await using var fixture = await CreateFixtureAsync();
-        fixture.Scheduler.FailSchedule = true;
+        fixture.Scheduler.SetScheduleFailure(true);
 
         var result = await fixture.Service.SetEnabledAsync(true, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Failed);
         fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Enable_WhenOccurrenceHistoryWriteFails_CancelsTheInstalledWindow()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        var faulting = new FaultingStateStore { FailSetKey = DailyPerekReminderService.ScheduledOccurrencesKey };
+        using var service = new DailyPerekReminderService(
+            fixture.Scheduler, fixture.Prefs, faulting, fixture.Retirement,
+            fixture.Schedule, fixture.Perakim, () => new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+
+        var result = await service.SetEnabledAsync(true, CancellationToken.None);
+
+        result.Should().Be(PushEnableResult.Failed);
+        fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+        fixture.Scheduler.ScheduledWindows.Should().ContainSingle("the platform write precedes occurrence persistence");
+        fixture.Scheduler.CancelCalls.Should().Be(1);
+        fixture.Scheduler.PendingReminders.Should().BeEmpty("a failed opt-in must not leave reminders installed");
     }
 
     [Fact]
