@@ -11,14 +11,19 @@ namespace BibleOnSite.ViewModels;
 public partial class AuthorsViewModel : ObservableObject
 {
     private readonly Services.StarterService _starterService;
+    private readonly IMainThreadMarshaller _mainThread;
     private bool _listeningToStarter;
     private bool _completedInitialLoad;
 
     public AuthorsViewModel() : this(Services.StarterService.Instance) { }
 
     public AuthorsViewModel(Services.StarterService starterService)
+        : this(starterService, MainThreadMarshaller.Instance) { }
+
+    internal AuthorsViewModel(Services.StarterService starterService, IMainThreadMarshaller mainThread)
     {
         _starterService = starterService;
+        _mainThread = mainThread;
         AttachStarterUpdates();
     }
 
@@ -150,22 +155,13 @@ public partial class AuthorsViewModel : ObservableObject
                 ErrorMessage = string.Empty;
             }
         }
-        try
+        if (_mainThread.IsMainThread)
         {
-            if (MainThread.IsMainThread)
-            {
-                ApplySnapshot();
-            }
-            else
-            {
-                MainThread.BeginInvokeOnMainThread(ApplySnapshot);
-            }
-        }
-        catch (Exception ex) when (ex.GetType().Name == "NotImplementedInReferenceAssemblyException")
-        {
-            // Plain net* unit tests load MAUI's reference assembly without a
-            // platform dispatcher; xUnit already raises the event on its test thread.
             ApplySnapshot();
+        }
+        else
+        {
+            _mainThread.BeginInvokeOnMainThread(ApplySnapshot);
         }
     }
 
@@ -227,4 +223,27 @@ public partial class AuthorsViewModel : ObservableObject
         }
     }
 #endif
+}
+
+/// <summary>
+/// Marshals work onto the platform main thread. Injecting it keeps the
+/// marshalling branches testable off-device, where MAUI's reference assembly
+/// has no dispatcher at all.
+/// </summary>
+internal interface IMainThreadMarshaller
+{
+    bool IsMainThread { get; }
+    void BeginInvokeOnMainThread(Action action);
+}
+
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Platform-only MainThread delegation; the injectable seam lets unit tests cover the marshalling branches in AuthorsViewModel.")]
+internal sealed class MainThreadMarshaller : IMainThreadMarshaller
+{
+    public static readonly MainThreadMarshaller Instance = new();
+
+    private MainThreadMarshaller() { }
+
+    public bool IsMainThread => MainThread.IsMainThread;
+
+    public void BeginInvokeOnMainThread(Action action) => MainThread.BeginInvokeOnMainThread(action);
 }

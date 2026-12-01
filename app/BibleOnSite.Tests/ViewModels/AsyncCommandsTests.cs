@@ -20,7 +20,7 @@ public class AsyncCommandsTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport(Response);
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsCommand.ExecuteAsync(null);
         vm.Authors.Single().Name.Should().Be("הרב משה");
         vm.IsLoading.Should().BeFalse();
@@ -39,7 +39,7 @@ public class AsyncCommandsTests
 
         http.Respond = _ => throw new HttpRequestException("offline");
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
 
         await vm.LoadAuthorsAsync();
 
@@ -55,7 +55,7 @@ public class AsyncCommandsTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport(Response);
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
         vm.SearchPhrase = "משה";
         vm.FilteredAuthors.Should().ContainSingle();
@@ -77,7 +77,7 @@ public class AsyncCommandsTests
         await seed.LoadAsync();
         http.Respond = _ => throw new HttpRequestException("offline");
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
         vm.HasRefreshError.Should().BeTrue();
 
@@ -101,7 +101,7 @@ public class AsyncCommandsTests
 
         http.Respond = _ => throw new HttpRequestException("offline");
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
         vm.HasBlockingError.Should().BeTrue();
 
@@ -120,7 +120,7 @@ public class AsyncCommandsTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport(Response);
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
         vm.DetachStarterUpdates();
 
@@ -141,7 +141,7 @@ public class AsyncCommandsTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport(Response);
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
 
         vm.SearchPhrase = "שם שלא קיים";
@@ -161,7 +161,7 @@ public class AsyncCommandsTests
         await seed.LoadAsync();
         http.Respond = _ => throw new HttpRequestException("offline");
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var vm = new AuthorsViewModel(starter);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await vm.LoadAuthorsAsync();
         vm.HasRefreshError.Should().BeTrue();
 
@@ -180,7 +180,7 @@ public class AsyncCommandsTests
         using var http = new GraphQLTransport();
         http.Respond = _ => throw new HttpRequestException("offline");
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
-        var authors = new AuthorsViewModel(starter);
+        var authors = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
         await authors.LoadAuthorsAsync();
         authors.IsLoading.Should().BeFalse();
         authors.ErrorMessage.Should().Contain("offline");
@@ -285,5 +285,117 @@ public class AsyncCommandsTests
         vm.GetAuthorResults().Should().ContainSingle().Which.Author.Name.Should().Be("הרב משה");
         await vm.SearchAsync(TestContext.Current.CancellationToken);
         vm.SearchResults.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Authors_AttachTwice_KeepsExactlyOneSubscription()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
+        await vm.LoadAuthorsAsync();
+
+        vm.AttachStarterUpdates();
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
+        await starter.LoadAsync(forceReload: true);
+
+        vm.Authors.Single().Name.Should().Be("הרב משה המעודכן",
+            "a repeated attach must not drop or duplicate the existing subscription");
+    }
+
+    [Fact]
+    public async Task Authors_DetachWhenNotListening_IsANoOp()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
+        vm.DetachStarterUpdates();
+
+        vm.DetachStarterUpdates();
+
+        await vm.LoadAuthorsAsync();
+        vm.Authors.Single().Name.Should().Be("הרב משה",
+            "detaching twice must not break the explicit load path");
+    }
+
+    [Fact]
+    public async Task Authors_EmptySuccessfulResult_UsesAvailableEmptyState()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(
+            """{"data":{"starter":{"authors":[],"articles":[],"perekArticlesCounters":[]}}}""");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
+
+        await vm.LoadAuthorsAsync();
+
+        vm.FilteredAuthors.Should().BeEmpty();
+        vm.HasError.Should().BeFalse();
+        vm.ShowEmptyState.Should().BeTrue();
+        vm.EmptyStateMessage.Should().Be("אין רבנים זמינים כרגע",
+            "a blank search over a genuinely empty result is not a search miss");
+    }
+
+    [Fact]
+    public async Task Authors_RetryLoad_RefreshesTheNetworkAgain()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
+        await vm.LoadAuthorsAsync();
+        http.Requests.Count.Should().Be(1);
+
+        await vm.RetryLoadAuthorsAsync();
+
+        http.Requests.Count.Should().Be(2, "retry is the user's explicit refresh and always hits the network");
+        vm.Authors.Single().Name.Should().Be("הרב משה");
+        vm.IsLoading.Should().BeFalse("the list was already populated, so retry never shows the blocking spinner");
+    }
+
+    [Fact]
+    public async Task Authors_BackgroundSnapshot_OnWorkerThread_MarshalsThroughTheMainThread()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var marshaller = new SyncMainThreadMarshaller { IsMainThread = false };
+        var vm = new AuthorsViewModel(starter, marshaller);
+        await vm.LoadAuthorsAsync();
+
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
+        await starter.LoadAsync(forceReload: true);
+
+        marshaller.BeginInvokeCount.Should().BeGreaterThan(0,
+            "a snapshot observed off the main thread must be marshalled onto it");
+        vm.Authors.Single().Name.Should().Be("הרב משה המעודכן");
+    }
+
+    [Fact]
+    public async Task Authors_LoadFailureBoundary_SurfacesUnexpectedFailureAsError()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(Response);
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var vm = new AuthorsViewModel(starter, new SyncMainThreadMarshaller());
+        // One-shot failing observer: stands in for any unexpected failure inside the
+        // load pipeline; the failure boundary must convert it into a user message
+        // instead of letting it escape as a crash.
+        var failed = false;
+        vm.PropertyChanged += (_, _) =>
+        {
+            if (!failed)
+            {
+                failed = true;
+                throw new InvalidOperationException("observer blew up");
+            }
+        };
+
+        await vm.LoadAuthorsAsync();
+
+        vm.ErrorMessage.Should().Contain("observer blew up");
+        failed.Should().BeTrue();
     }
 }
