@@ -137,12 +137,13 @@ export async function findArtifact(
 		: { id: artifact.id, name: artifact.name, createdAt: artifact.created_at };
 }
 
-/** Downloads a baseline artifact, or returns null when its archive is unavailable. */
+/** Downloads a baseline archive, with an optional fallback for unavailable archives. */
 export async function downloadArtifact(
 	repo: string,
 	artifact: ArtifactInfo,
 	token: string,
 	outDir: string,
+	allowUnavailableArchive = false,
 ): Promise<string[] | null> {
 	assertRepoName(repo);
 	try {
@@ -152,7 +153,11 @@ export async function downloadArtifact(
 		);
 		return extractZip(zip, outDir);
 	} catch (error) {
-		if (error instanceof GitHubApiError && [404, 410, 503].includes(error.status)) {
+		if (
+			allowUnavailableArchive &&
+			error instanceof GitHubApiError &&
+			[404, 410, 503].includes(error.status)
+		) {
 			return null;
 		}
 		throw error;

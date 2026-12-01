@@ -40,8 +40,8 @@ import type {
 	ExecCoverageTree,
 } from "../../../e2e-coverage-trees/model.ts";
 
-test("reports a busy baseline archive as unavailable and still surfaces access errors", async (context) => {
-	const statuses = [503, 403];
+test("only optional baseline downloads can fall back when artifact storage is busy", async (context) => {
+	const statuses = [503, 503, 403];
 	const mockRequest = (_options: unknown, onResponse: (response: EventEmitter) => void) => {
 		const response = Object.assign(new EventEmitter(), {
 			statusCode: statuses.shift(),
@@ -61,8 +61,18 @@ test("reports a busy baseline archive as unavailable and still surfaces access e
 	syncBuiltinESMExports();
 	const artifact = { id: 123, name: "api-e2e-coverage.master", createdAt: "" };
 	try {
-		assert.equal(await downloadArtifact("owner/repo", artifact, "fixture", "unused"), null);
-		await assert.rejects(downloadArtifact("owner/repo", artifact, "fixture", "unused"), /GitHub API 403/);
+		assert.equal(
+			await downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			null,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused"),
+			/GitHub API 503/,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			/GitHub API 403/,
+		);
 	} finally {
 		context.mock.restoreAll();
 		syncBuiltinESMExports();

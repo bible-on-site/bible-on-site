@@ -1432,7 +1432,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.WEBSITE_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -1837,7 +1838,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.ADMIN_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -2138,7 +2140,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.API_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
