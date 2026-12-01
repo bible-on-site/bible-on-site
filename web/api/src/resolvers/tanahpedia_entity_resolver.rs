@@ -60,3 +60,70 @@ impl TanahpediaEntityQuery {
         .map_err(|e| e.extend())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{DatabaseBackend, MockDatabase, Value};
+    use std::collections::BTreeMap;
+
+    fn mock_row(
+        values: impl IntoIterator<Item = (&'static str, Value)>,
+    ) -> BTreeMap<String, Value> {
+        values
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn exposes_polygon_only_place_geometries() {
+        let polygon = serde_json::json!({
+            "type": "Polygon",
+            "coordinates": [[[35.2, 31.7], [35.3, 31.7], [35.3, 31.8], [35.2, 31.7]]],
+        });
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![mock_row([
+                        ("place_id", "pi-polygon".into()),
+                        ("place_name", "ירושלים".into()),
+                        ("modern_name", Value::String(None)),
+                        ("polygon", Value::Json(Some(Box::new(polygon)))),
+                        ("latitude", Value::Double(None)),
+                        ("longitude", Value::Double(None)),
+                        ("entry_unique_name", "ירושלים".into()),
+                    ])],
+                ])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            TanahpediaEntityQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let response = schema
+            .execute(
+                "{ tanahpediaPlaceGeometries { placeId placeName modernName lat lng entryUniqueName polygon { type coordinates } } }",
+            )
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let geometries = response.data.into_json().unwrap()["tanahpediaPlaceGeometries"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(geometries.len(), 1);
+        assert_eq!(geometries[0]["placeId"], "pi-polygon");
+        assert_eq!(geometries[0]["lat"], serde_json::Value::Null);
+        assert_eq!(geometries[0]["lng"], serde_json::Value::Null);
+        assert_eq!(geometries[0]["polygon"]["type"], "Polygon");
+        assert_eq!(
+            geometries[0]["polygon"]["coordinates"][0][0],
+            serde_json::json!([35.2, 31.7])
+        );
+    }
+}

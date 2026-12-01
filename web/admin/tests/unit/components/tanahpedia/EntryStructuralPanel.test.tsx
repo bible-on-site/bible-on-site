@@ -71,6 +71,7 @@ import { EntryStructuralPanel } from "~/components/tanahpedia/EntryStructuralPan
 import type { PlaceIdentificationRow } from "~/server/tanahpedia/structural";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
+import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
 
 function renderPanel(undoDurationMs = 30) {
 	const client = new QueryClient({
@@ -715,9 +716,73 @@ describe("EntryStructuralPanel", () => {
 			expect(replacePlaceIdentificationsMock).not.toHaveBeenCalled();
 		});
 
+		it("rejects syntactically valid JSON that is not a valid polygon", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.change(
+				controls.getByLabelText("גבול שטח GeoJSON עבור זיהוי 1"),
+				{
+					target: {
+						value: JSON.stringify({ type: "Polygon", coordinates: [] }),
+					},
+				},
+			);
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			expect(
+				await controls.findByText(
+					"פוליגון הזיהוי אינו תקין: expected a GeoJSON Polygon object",
+				),
+			).toBeInTheDocument();
+			expect(replacePlaceIdentificationsMock).not.toHaveBeenCalled();
+		});
+
+		it("uses the default center and omits the pin in a polygon-only template", async () => {
+			mockPlaceIdentifications([
+				{
+					id: "identification-id",
+					modern_name: null,
+					latitude: null,
+					longitude: null,
+					polygon: null,
+				},
+			]);
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg") as HTMLElement;
+			const controls = within(card);
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(JSON.parse(draft.value)).toEqual({
+				type: "Polygon",
+				coordinates: [
+					[
+						[34.99, 31.49],
+						[35.01, 31.49],
+						[35.01, 31.51],
+						[34.99, 31.51],
+						[34.99, 31.49],
+					],
+				],
+			});
+			const preview = controls.getByRole("img", {
+				name: "תצוגת גבול מקדימה",
+			});
+			expect(preview.querySelector("circle")).toBeNull();
+		});
+
 		it("renders a stored polygon draft and preview", async () => {
-			const polygon = {
-				type: "Polygon" as const,
+			const polygon: GeoJsonPolygon = {
+				type: "Polygon",
 				coordinates: [
 					[
 						[35.2, 31.7],
@@ -746,9 +811,11 @@ describe("EntryStructuralPanel", () => {
 				"גבול שטח GeoJSON עבור זיהוי 1",
 			) as HTMLTextAreaElement;
 			expect(draft.value).toBe(JSON.stringify(polygon));
-			expect(
-				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
-			).toBeInTheDocument();
+			const preview = controls.getByRole("img", {
+				name: "תצוגת גבול מקדימה",
+			});
+			expect(preview).toBeInTheDocument();
+			expect(preview.querySelector("circle")).not.toBeNull();
 
 			fireEvent.click(controls.getByRole("button", { name: "הסר גבול" }));
 			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
