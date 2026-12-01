@@ -8,6 +8,9 @@ const uniqueName = `hr-fixture-${entryId.slice(0, 8)}`;
 const fixtureUrl = `/pedia/${encodeURIComponent(uniqueName)}`;
 const content =
 	"<p>פסקה ראשונה<br>שורה שנייה</p><hr><p>פסקה אמצעית</p><hr><p>פסקה אחרונה</p>";
+const homepageId = randomUUID();
+const homepageUrl = `/pedia/${encodeURIComponent("חפצים")}`;
+const homepageContent = "<p>פתיחת קטגוריה</p><hr><p>אחרי הקו</p>";
 
 let connection: mysql.Connection | undefined;
 
@@ -15,8 +18,11 @@ test.beforeAll(async () => {
 	const url = new URL(process.env.DB_URL ?? "");
 	if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname))
 		throw new Error("Horizontal-rule fixture requires loopback MySQL");
+	const host = url.hostname.startsWith("[")
+		? url.hostname.slice(1, -1)
+		: url.hostname;
 	const options: mysql.ConnectionOptions = {
-		host: url.hostname,
+		host,
 		port: Number(url.port || 3306),
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),
@@ -34,19 +40,34 @@ test.beforeAll(async () => {
 		"INSERT INTO tanahpedia_entry (id, unique_name, title, content) VALUES (?,?,?,?)",
 		[entryId, uniqueName, "בדיקת קווים מפרידים", content],
 	);
+	await connection.execute(
+		"INSERT INTO tanahpedia_category_homepage (id, entity_type, layout_type, content) VALUES (?,'OBJECT','LIST',?)",
+		[homepageId, homepageContent],
+	);
 });
 
 test.afterAll(async () => {
 	await connection?.execute("DELETE FROM tanahpedia_entry WHERE id = ?", [
 		entryId,
 	]);
+	await connection?.execute(
+		"DELETE FROM tanahpedia_category_homepage WHERE id = ?",
+		[homepageId],
+	);
 	await connection?.end();
 });
 
 function alpha(color: string): number {
 	const rgba = color.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/);
-	return rgba ? Number(rgba[1]) : 1;
+	if (rgba) return Number(rgba[1]);
+	const srgb = color.match(
+		/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+\s*\/\s*([\d.]+)\)$/,
+	);
+	return srgb ? Number(srgb[1]) : 1;
 }
+
+// The category-homepage fixture uses a singleton entity_type key shared by workers.
+test.describe.configure({ mode: "serial" });
 
 test.describe("Tanahpedia horizontal rules", () => {
 	test("renders multiple authored separators inside the prose column without disturbing line breaks", async ({
@@ -116,5 +137,24 @@ test.describe("Tanahpedia horizontal rules", () => {
 		}
 		expect(colors[0]).not.toBe(colors[1]);
 		for (const color of colors) expect(alpha(color)).toBeGreaterThan(0.2);
+	});
+
+	test("renders authored separators in category homepage prose", async ({
+		page,
+	}) => {
+		await page.goto(homepageUrl);
+
+		const homepage = page.locator('[class*="homepageContent"]');
+		const rule = homepage.locator("hr");
+		await expect(rule).toHaveCount(1);
+		const style = await rule.evaluate((el) => {
+			const computed = getComputedStyle(el);
+			return {
+				borderTopWidth: computed.borderTopWidth,
+				borderTopColor: computed.borderTopColor,
+			};
+		});
+		expect(style.borderTopWidth).toBe("1px");
+		expect(alpha(style.borderTopColor)).toBeGreaterThan(0.2);
 	});
 });
