@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { startHealthRequestDiagnostics } from "@/lib/diagnostics/health-request-diagnostics";
 
 test("measures only correlated website health responses and registers once", async () => {
@@ -28,13 +28,26 @@ test("measures only correlated website health responses and registers once", asy
 		server.listen(0, "127.0.0.1");
 		await once(server, "listening");
 		const address = server.address() as { port: number };
-		const probe = async (path: string, method: string, requestId?: string) => {
-			const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
-				method,
-				headers: requestId === undefined ? {} : { "X-Request-ID": requestId },
+		const probe = (path: string, method: string, requestId?: string) =>
+			new Promise<void>((resolve, reject) => {
+				const client = request(
+					{
+						hostname: "127.0.0.1",
+						port: address.port,
+						path,
+						method,
+						headers:
+							requestId === undefined ? {} : { "X-Request-ID": requestId },
+					},
+					(response) => {
+						response.once("end", resolve);
+						response.once("error", reject);
+						response.resume();
+					},
+				);
+				client.once("error", reject);
+				client.end();
 			});
-			await response.text();
-		};
 
 		await probe("/api/health?ignored=private", "GET", id);
 		await probe("/api/health", "HEAD", id);
