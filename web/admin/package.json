@@ -63,7 +63,7 @@
 		"@tiptap/react": "3.35.1",
 		"@tiptap/starter-kit": "3.35.1",
 		"dompurify": "3.5.0",
-		"jose": "6.2.18",
+		"jose": "6.2.19",
 		"lucide-react": "1.84.0",
 		"mysql2": "3.26.0",
 		"nitro": "3.0.260903-beta",
