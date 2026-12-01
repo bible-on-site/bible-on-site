@@ -172,8 +172,8 @@ Metadata:
       - VPC DNS resolver (172.31.0.2) for service discovery
       - Static file serving from /var/www/html/ — missing files answer with the branded 404 page deployed into the tree as /www/404.html (committed at router/404.html), keeping the www surface router-local instead of the stock nginx page (#2935)
       - Catch-all default_server for unknown subdomains → 301 to root domain /404
-      - "Crawler rate limiting: 10 requests per minute per IP (burst 5), 30 requests per minute shared (burst 10), HTTP 429 on rejection"
-      - "Bot blocking: MJ12bot, AhrefsBot, SemrushBot, DotBot, PetalBot, BLEXBot, MegaIndex, Sogou and DataForSeoBot receive 403. Training crawlers including Bytespider use the crawler limits."
+      - "Crawler rate limiting on proxied website requests: 10 requests per minute per IP (burst 5), 30 requests per minute shared (burst 10), HTTP 429 on rejection"
+      - "Bot blocking on proxied website requests: MJ12bot, AhrefsBot, SemrushBot, DotBot, PetalBot, BLEXBot, MegaIndex, Sogou and DataForSeoBot receive 403. Training crawlers including Bytespider use the crawler limits."
       - General per-IP, global backend and backend connection limits are disabled
       - Sitemap referer blocking: requests with sitemap.xml as referer are blocked (distributed botnet pattern from March 16 2026 — 450+ IPs, ~300 req/min)
       - Bot classification via User-Agent map (blocked, crawler, regular); X-Bot-Class header passed to backend
