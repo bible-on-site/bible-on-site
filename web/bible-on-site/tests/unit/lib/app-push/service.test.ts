@@ -174,8 +174,12 @@ describe("app-push service", () => {
 		it("rejects a bad signature", async () => {
 			mockFetch.mockImplementation(async () => certificateResponse());
 			const value = token(validClaims);
+			const [header, payload, signature] = value.split(".");
+			const replacement = signature.startsWith("a") ? "b" : "a";
 			await expect(
-				service.verifyFirebaseIdToken(`${value.slice(0, -2)}aa`),
+				service.verifyFirebaseIdToken(
+					`${header}.${payload}.${replacement}${signature.slice(1)}`,
+				),
 			).resolves.toBeNull();
 		});
 
