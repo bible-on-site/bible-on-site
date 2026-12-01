@@ -63,7 +63,7 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
         r##"#set document(title: "תנ\"ך על הפרק", author: "תנ\"ך על הפרק")
 #set page(paper: "a4", fill: rgb("F5F9FA"), margin: (top: 14mm, bottom: 18mm, left: 13mm, right: 13mm))
 #set text(font: "Al Heperek Font UI", size: 13pt, fill: rgb("233D48"), dir: rtl, lang: "he")
-#set par(justify: true, leading: 0.4em, spacing: 0.35em)
+#set par(justify: true, leading: 0.65em, spacing: 0.45em)
 #set page(footer: context align(center, text(font: "Al Heperek Font UI", size: 9.5pt, fill: rgb("637780"))[תנ\"ך על הפרק #h(6pt) · #h(6pt) #counter(page).display()]))
 #block(width: 100%, fill: white, inset: 12pt, radius: 6pt, breakable: true)[
 #align(center, image("daily-logo.jpg", width: 40mm))
@@ -112,7 +112,10 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
             // A heading may quote scripture — Al Heperek shapes the complete
             // marked runs like the body (#3685).
             out.push_str(&format!(
-                "#block(sticky: true, above: 0.4em, below: 0.45em)[#text(font: \"Al Heperek Font UI\", size: 15.5pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}]",
+                // Title sits above the inline heading scale; the sticky block
+                // keeps the title and byline together across page breaks and
+                // the gap below clears the header from the article body.
+                "#block(sticky: true, above: 0.4em, below: 1.1em)[#text(font: \"Al Heperek Font UI\", size: 18pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}]",
                 typst_escape(&heading),
             ));
             if !author.trim().is_empty() {
@@ -124,7 +127,7 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
             out.push_str("]\n");
             let body = daily_html_to_typst(&body, &mut files);
             if !body.trim().is_empty() {
-                out.push_str("#{ set text(font: \"Al Heperek Font UI\", size: 12.5pt)\nshow heading: it => block(width: 100%, above: 0.85em, below: 0.35em, sticky: true)[#text(size: (18pt, 16.5pt, 15.5pt, 14.5pt, 14pt, 13.5pt).at(it.level - 1), weight: \"bold\", fill: rgb(\"173E52\"))[#it.body]]\n[\n");
+                out.push_str("#{ set text(font: \"Al Heperek Font UI\", size: 12.5pt)\nshow heading: it => block(width: 100%, above: 0.85em, below: 0.35em, sticky: true)[#text(size: (16.5pt, 15pt, 14pt, 13.5pt, 13pt, 12.5pt).at(it.level - 1), weight: \"bold\", fill: rgb(\"173E52\"))[#it.body]]\n[\n");
                 out.push_str(body.trim());
                 out.push_str("\n] }\n\n");
             }
@@ -246,6 +249,33 @@ mod tests {
         assert!(source.contains("וַיֹּאמֶ֞ר אֵלָ֑יו"));
         assert!(!source.contains("Taamey Frank CLM"));
         assert!(!source.contains("Taamey D"));
+    }
+
+    #[test]
+    fn article_title_outranks_inline_headings_and_keeps_header_gap() {
+        // #3926: the extracted H1 title renders larger than every inline
+        // heading, sits on its own line above the byline, and a clear gap
+        // separates the sticky header block from the article body — also
+        // when the article has no byline.
+        let mut req = request();
+        req.perakim[0].articles[0].2 =
+            "<h1>כותרת ראשית</h1><h2>כותרת משנה</h2><p>גוף המאמר</p>".into();
+        req.perakim[0].articles[0].1 = " ".into();
+        let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
+        assert!(source.contains("leading: 0.65em"));
+        // Title above the whole inline scale; the largest inline heading is
+        // the h1 at 16.5pt and a common h2 drops to 15pt.
+        assert!(source.contains("size: 18pt"));
+        assert!(source.contains("(16.5pt, 15pt, 14pt, 13.5pt, 13pt, 12.5pt)"));
+        // The sticky header keeps its gap even without a byline line.
+        assert!(source.contains("below: 1.1em"));
+        assert!(!source.contains("#linebreak()"));
+
+        req.perakim[0].articles[0].1 = "שם המחבר".into();
+        let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
+        assert!(source.contains("#linebreak()#text(size: 11.5pt"));
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        assert!(build(&req, &fonts, "כא חשוון תשפז", &[]).is_ok());
     }
 
     #[test]
