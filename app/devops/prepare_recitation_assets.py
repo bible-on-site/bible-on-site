@@ -34,6 +34,9 @@ DOWNLOAD_ATTEMPTS = 4
 
 def default_cache_directory():
     """Keep immutable downloads outside checkouts so worktrees reuse unchanged bytes."""
+    override = os.environ.get("RECITATION_ASSETS_CACHE")
+    if override:
+        return Path(override)
     return Path.home() / ".cache" / "bible-on-site" / "recitation-assets"
 
 
@@ -54,6 +57,15 @@ def digest(path):
 def temporary_cache_path(destination):
     """Use a process-unique sibling so concurrent worktrees never share one partial download."""
     return destination.with_name(f"{destination.name}.{os.getpid()}.{uuid.uuid4().hex}.download")
+
+
+def replace_verified(temporary, destination, sha256):
+    """Accept another worktree's identical atomic publication when replacing races on Windows."""
+    try:
+        temporary.replace(destination)
+    except OSError:
+        if not destination.is_file() or digest(destination) != sha256:
+            raise
 
 
 def transient_download_error(error):
@@ -131,7 +143,7 @@ def recording(track, cache, recordings=None):
             download_original(url.geturl(), temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:
             raise ValueError(f'{track["perekId"]}: recording checksum mismatch')
-        temporary.replace(destination)
+        replace_verified(temporary, destination, track["audioSha256"])
         return destination
     finally:
         temporary.unlink(missing_ok=True)
@@ -154,7 +166,7 @@ def playback_recording(track, cache, recordings=None):
                 download_original(f"{origin.scheme}://{origin.netloc}/{metadata['key']}", temporary, track["perekId"])
             if temporary.stat().st_size != metadata["sizeBytes"] or digest(temporary) != metadata["sha256"]:
                 raise ValueError("Derived playback checksum mismatch")
-            temporary.replace(destination)
+            replace_verified(temporary, destination, metadata["sha256"])
         finally:
             temporary.unlink(missing_ok=True)
     select_playback(track, metadata)

@@ -2361,6 +2361,7 @@ jobs:
 
     env:
       RUSTC_WRAPPER: sccache
+      RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
     steps:
       - name: Checkout
         id: checkout
