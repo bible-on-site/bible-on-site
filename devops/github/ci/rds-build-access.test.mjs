@@ -565,7 +565,7 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 	assert.ok(maskCheck.includes("--zstd-compression-level=1"));
 	assert.ok(maskCheck.includes("--database=fixture"));
 	assert.ok(maskCheck.at(-1).includes("SHOW SESSION STATUS LIKE 'Compression_algorithm'"));
-	assert.match(f.result.stdout, /RDS dump preflight Compression_algorithm\tzstd/);
+	assert.match(f.result.stdout, /RDS dump preflight compression is zstd/);
 	// SSG needs the catalogs and existing note chapters together to preserve
 	// production commentary IDs and chapters absent from the incoming pack.
 	assert.ok(dump.includes("--databases"));
@@ -590,6 +590,13 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		readFileSync(f.env.GITHUB_OUTPUT, "utf8"),
 		"local_db_url=mysql://root:test_123@127.0.0.1:3306/fixture\n",
 	);
+});
+
+test("logs the RDS client's uncompressed fallback and continues with the full dump", (t) => {
+	const f = dumpFixture(t, { COMPRESSION_ALGORITHM: "" });
+	assert.equal(f.result.status, 0, f.result.stderr);
+	assert.match(f.result.stdout, /RDS dump preflight compression is uncompressed/);
+	assert.ok(f.args(f.env.DUMP_ARGS).includes("--databases"));
 });
 
 for (const [stage, failure] of [

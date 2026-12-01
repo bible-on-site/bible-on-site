@@ -318,7 +318,9 @@ jobs:
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
-          printf 'RDS dump preflight %s\n' "${PREFLIGHT_ROWS[1]:-compression algorithm unavailable}"
+          DUMP_COMPRESSION=${PREFLIGHT_ROWS[1]:-unavailable}
+          DUMP_COMPRESSION=${DUMP_COMPRESSION#*$'\t'}
+          printf 'RDS dump preflight compression is %s\n' "${DUMP_COMPRESSION:-uncompressed}"
           # Commentary catalogs and notes must be cloned before the additive
           # replay, so SSG uses the same IDs and retained chapters as RDS.
           # Prefer low-CPU zstd on the RDS connection, with an uncompressed
