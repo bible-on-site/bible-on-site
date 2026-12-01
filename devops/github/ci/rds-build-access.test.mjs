@@ -571,10 +571,14 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 	const dump = f.args(f.env.DUMP_ARGS);
 	assert.ok(dump.includes(`--ssl-ca=${bundle}`));
 	assert.ok(dump.includes("--ssl-mode=VERIFY_IDENTITY"));
+	assert.ok(!dump.some((arg) => arg.startsWith("--compression-algorithms=")));
+	assert.ok(!dump.includes("--zstd-compression-level=1"));
 	assert.ok(dump.includes("--single-transaction"));
 	assert.ok(dump.includes("--loose-skip-masking-policies"));
 	const maskCheck = f.args(f.env.MASK_CHECK_ARGS);
 	assert.ok(maskCheck.includes("--ssl-mode=VERIFY_IDENTITY"));
+	assert.ok(!maskCheck.some((arg) => arg.startsWith("--compression-algorithms=")));
+	assert.ok(!maskCheck.includes("--zstd-compression-level=1"));
 	assert.ok(maskCheck.includes("--database=fixture"));
 	// SSG needs the catalogs and existing note chapters together to preserve
 	// production commentary IDs and chapters absent from the incoming pack.
@@ -660,6 +664,14 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		readFileSync(f.env.GITHUB_OUTPUT, "utf8"),
 		"local_db_url=mysql://root:test_123@127.0.0.1:3306/fixture\n",
 	);
+});
+
+test("keeps the measured faster production dump path uncompressed", (t) => {
+	const f = dumpFixture(t);
+	assert.equal(f.result.status, 0, f.result.stderr);
+	const dump = f.args(f.env.DUMP_ARGS);
+	assert.ok(dump.includes("--databases"));
+	assert.ok(!dump.some((arg) => arg.startsWith("--compression-algorithms=")));
 });
 
 for (const [stage, failure] of [

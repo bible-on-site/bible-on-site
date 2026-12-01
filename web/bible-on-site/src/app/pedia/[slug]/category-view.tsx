@@ -161,6 +161,7 @@ export async function CategoryView({
 			{homepage?.content && !sub && (
 				<div
 					className={styles.homepageContent}
+					data-tanahpedia-article-scope=""
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 					dangerouslySetInnerHTML={{
 						__html: DOMPurify.sanitize(

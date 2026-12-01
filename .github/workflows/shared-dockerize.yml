@@ -320,8 +320,9 @@ jobs:
           # Operational/admin rows are not reading-surface content. Do not copy
           # user registrations, delivery artifacts or review-pipeline payloads
           # into every build database. The reading catalogs themselves
-          # (parshan/perush/note included) always copy. zstd negotiation measured
-          # slower than the plain stream.
+          # (parshan/perush/note included) always copy. Production zstd
+          # negotiation measured slower in wall-clock CI than the plain stream,
+          # so speed-critical packaging deliberately stays uncompressed.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \

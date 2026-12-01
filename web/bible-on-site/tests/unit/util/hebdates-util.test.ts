@@ -1,5 +1,6 @@
 import {
 	constructTsetAwareHDate,
+	getNextJerusalemNightfall,
 	HebrewDate,
 	hebcalDateToNumber,
 	parseNumericalDateToHebcalDate,
@@ -54,6 +55,32 @@ describe("constructTsetAwareHDate", () => {
 		});
 	});
 });
+describe("getNextJerusalemNightfall", () => {
+	it("ends the morning's study day at the same civil date's nightfall", () => {
+		const morning = new Date("2026-12-01T08:00:00Z");
+		const nightfall = getNextJerusalemNightfall(morning);
+
+		expect(nightfall.getTime()).toBeGreaterThan(
+			Date.parse("2026-12-01T14:00:00Z"),
+		);
+		expect(nightfall.getTime()).toBeLessThan(
+			Date.parse("2026-12-01T16:00:00Z"),
+		);
+		expect(constructTsetAwareHDate(nightfall).toString()).toBe(
+			constructTsetAwareHDate(morning).toString(),
+		);
+	});
+
+	it("uses the next civil date's nightfall once a new study day has begun", () => {
+		const evening = new Date("2026-12-01T18:00:00Z");
+		const nextMorning = new Date("2026-12-02T08:00:00Z");
+
+		expect(getNextJerusalemNightfall(evening)).toEqual(
+			getNextJerusalemNightfall(nextMorning),
+		);
+	});
+});
+
 describe("hebcalDateToNumber", () => {
 	it("rejects unspecific Adar in a leap year instead of silently choosing an Adar", () => {
 		expect(() => parseNumericalDateToHebcalDate(57840601)).toThrow(

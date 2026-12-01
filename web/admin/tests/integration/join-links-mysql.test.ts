@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import mysql, { type Connection, type RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 
@@ -84,6 +85,7 @@ beforeAll(async () => {
 		throw new Error("Join-link tests require loopback MySQL on port 3306");
 	admin = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: 3306,
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),

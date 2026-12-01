@@ -135,7 +135,7 @@ const SeferScriptureText = memo(function SeferScriptureText({
 }) {
 	const recitationEnabled = useRecitationEnabled();
 	return (
-		<article className={styles.perekText}>
+		<article className={styles.perekText} data-tanahpedia-pesukim-scope="">
 			{perek.pesukim.map((pasuk, pasukIdx) => {
 				const pasukKey = pasukIdx + 1;
 				const pasukNumElement = (

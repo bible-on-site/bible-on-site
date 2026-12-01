@@ -135,6 +135,7 @@ describe("instrumentation bundling", () => {
 			names.filter(
 				(n) =>
 					n.includes("event-loop-diagnostics") ||
+					n.includes("health-request-diagnostics") ||
 					n.includes("perf_hooks") ||
 					n.includes("/data/db/"),
 			),
@@ -146,6 +147,9 @@ describe("instrumentation bundling", () => {
 		expect(stats.hasErrors()).toBe(false);
 		const names = moduleNames(stats);
 		expect(names.some((n) => n.includes("event-loop-diagnostics"))).toBe(true);
+		expect(names.some((n) => n.includes("health-request-diagnostics"))).toBe(
+			true,
+		);
 		expect(names.some((n) => n.includes("/data/db/sefarim.ts"))).toBe(true);
 		expect(
 			names.filter((n) =>
