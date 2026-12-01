@@ -27,14 +27,15 @@ server.listen(Number(process.env.PORT), '0.0.0.0', () => {
 process.on('SIGTERM', () => server.close(() => process.exit(143)));
 `;
 		const server = await fixture(t, source, {
-			drainMs: 500,
 			quietMs: 100,
 			pollMs: 1,
+			measure: "1",
 			port,
 			env: { PORT: String(port) },
 			// Hold the first request initialization until the real child has
 			// signaled its parent. This reproduces lazy HTTP-client startup
-			// deterministically without enlarging the signal-test deadline.
+			// deterministically; the measured busy connection keeps the drain alive
+			// until the test observes the signal marker and releases it.
 			beforeStart: `
 const { existsSync } = await import('node:fs');
 const { join } = await import('node:path');
@@ -52,6 +53,7 @@ fetch = (...args) => {
 `,
 		});
 		await server.waitFor("Website draining");
+		await writeFile(server.measureFile, "0");
 		assert.deepEqual(await server.exited, [143, null]);
 		assert.match(server.output(), /saw no inbound connections/);
 	},
