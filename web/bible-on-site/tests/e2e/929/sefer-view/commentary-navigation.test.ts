@@ -674,12 +674,11 @@ test.describe("Sefer commentary navigation", () => {
 				};
 			});
 			expect(coverage.covered.length).toBeGreaterThan(1);
-			if (coverage.missing == null) {
-				throw new Error(
-					"The fixture needs a scripture pasuk without commentary",
-				);
-			}
-			const reverseProbePasuk = coverage.missing;
+			// The small fixture leaves uncovered pesukim, but the full perushim
+			// dataset can cover the whole perek. There the probe below temporarily
+			// retires the chosen natural target mapping; never choose pasuk 1
+			// because the long-note spacer lives inside that group.
+			const reverseProbePasuk = coverage.missing ?? coverage.covered[1];
 			const forwardProbePasuk = coverage.scripturePesukim.findLast(
 				(pasuk) => pasuk !== reverseProbePasuk,
 			);
@@ -711,11 +710,13 @@ test.describe("Sefer commentary navigation", () => {
 			).toBe(true);
 			await settleSync();
 
-			// Reverse direction: choose a scripture pasuk with no natural
-			// commentary group, then append its only commentary target as a compact
-			// bottom probe. If synchronization aligns that pasuk while the probe's
-			// top is trapped below the reading line, the source must have come from
-			// the bottom-visible fallback rather than ordinary line selection.
+			// Reverse direction: prefer a scripture pasuk with no natural
+			// commentary target. When full data covers every pasuk, the injection
+			// retires the chosen natural target attribute first, creating the same
+			// single-target condition without detaching React-managed content. If
+			// synchronization aligns that pasuk while the probe's top is trapped
+			// below the reading line, the source must have come from the
+			// bottom-visible fallback rather than ordinary line selection.
 			expect(
 				await page.evaluate((pasuk) => {
 					const scroller = document.querySelector<HTMLElement>(
@@ -725,9 +726,19 @@ test.describe("Sefer commentary navigation", () => {
 						"[data-perush-pasuk]",
 					);
 					if (!scroller || !source) return false;
+					for (const natural of scroller.querySelectorAll(
+						`[data-perush-pasuk="${pasuk}"]`,
+					)) {
+						natural.setAttribute(
+							"data-bottom-clamp-disabled-pasuk",
+							String(pasuk),
+						);
+						natural.removeAttribute("data-perush-pasuk");
+					}
 					const probe = document.createElement("div");
 					probe.className = source.className;
 					probe.setAttribute("data-perush-pasuk", String(pasuk));
+					probe.setAttribute("data-bottom-clamp-probe", "");
 					probe.textContent = "bottom clamp probe";
 					scroller.appendChild(probe);
 					return true;
@@ -767,7 +778,6 @@ test.describe("Sefer commentary navigation", () => {
 			await expect
 				.poll(() => anchorDistance(reverseProbePasuk))
 				.toBeLessThan(4);
-
 			// Forward direction: copy the compact probe as a geometry-only target
 			// for a different deep scripture pasuk. Movement of the commentary
 			// scroller — not mere visibility — proves the bottom-visible scripture
@@ -792,6 +802,20 @@ test.describe("Sefer commentary navigation", () => {
 				},
 			);
 			expect(injected).toBe(true);
+			await page.evaluate(() => {
+				const scroller = document.querySelector<HTMLElement>(
+					'.he-book .page[data-page-index="4"] [data-sefer-commentary-scroll]',
+				);
+				for (const natural of scroller?.querySelectorAll(
+					"[data-bottom-clamp-disabled-pasuk]",
+				) ?? []) {
+					const pasuk = natural.getAttribute(
+						"data-bottom-clamp-disabled-pasuk",
+					);
+					if (pasuk) natural.setAttribute("data-perush-pasuk", pasuk);
+					natural.removeAttribute("data-bottom-clamp-disabled-pasuk");
+				}
+			});
 			await settleSync();
 			// Reverse synchronization leaves commentary at the clamped bottom. Return
 			// it to the top first so the forward assertion measures a real write
@@ -867,12 +891,30 @@ test.describe("Sefer commentary navigation", () => {
 				)
 				.toBe(true);
 
+			// Return the commentary pane to its React-managed target structure before
+			// exercising the real selection UI. The spacer stays: it is the long
+			// Rashi layout needed by the removal regression below.
+			await page.evaluate(() => {
+				for (const probe of document.querySelectorAll(
+					"[data-bottom-clamp-probe]",
+				)) {
+					probe.remove();
+				}
+			});
+			await settleSync();
+
 			// Deselecting Rashi removes the long note and lets the browser clamp
 			// the commentary. That layout clamp is not reader input: scripture must
 			// stay at the bottom instead of being pulled back to an earlier pasuk.
 			const scriptureBeforeRemoval = await perekPage
 				.locator("[data-sefer-scripture-scroll]")
 				.evaluate((el) => el.scrollTop);
+			const commentaryBeforeRemoval = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => ({
+					scrollHeight: el.scrollHeight,
+					scrollTop: el.scrollTop,
+				}));
 			const rashiToggle = blank.getByRole("button", { name: /בחירת רש"י/ });
 			await rashiToggle.click();
 			await expect(rashiToggle).toHaveAttribute("aria-pressed", "false");
@@ -880,6 +922,18 @@ test.describe("Sefer commentary navigation", () => {
 			const scriptureAfterRemoval = await perekPage
 				.locator("[data-sefer-scripture-scroll]")
 				.evaluate((el) => el.scrollTop);
+			const commentaryAfterRemoval = await blank
+				.locator("[data-sefer-commentary-scroll]")
+				.evaluate((el) => ({
+					scrollHeight: el.scrollHeight,
+					scrollTop: el.scrollTop,
+				}));
+			expect(commentaryAfterRemoval.scrollHeight).toBeLessThan(
+				commentaryBeforeRemoval.scrollHeight,
+			);
+			expect(commentaryAfterRemoval.scrollTop).toBeLessThan(
+				commentaryBeforeRemoval.scrollTop,
+			);
 			expect(
 				Math.abs(scriptureAfterRemoval - scriptureBeforeRemoval),
 			).toBeLessThan(1);
