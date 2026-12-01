@@ -1,12 +1,12 @@
 # Web push activation runbook (#1096)
 
-The daily perek web-push feature is merged and disabled by default. This runbook is the operator-side activation: it lists every AWS-impacting and GitHub-side change, the exact order to apply them, the verification checks and the rollback. **Nothing here is applied by the repository** — every step below is a deliberate operator action requiring Dorad's explicit authorization for live activation, in addition to approval of the specific pull request and its current AWS-impacting changes. The CloudFormation templates are reference documentation only; do not deploy them.
+The daily perek web-push feature is merged and disabled by default. This runbook is the operator-side activation: it lists every AWS-impacting and GitHub-side change, the exact order to apply them, the verification checks and the rollback. Apply live changes under the authorization in [AGENTS.md](../../AGENTS.md). The CloudFormation templates are reference documentation only; do not deploy them.
 
 ## What already exists
 
 - Website code: `GET/POST/DELETE /api/push/subscription`, `POST /api/push/daily`, opt-in `PushNotificationsToggle`, service worker `public/sw.js` (push render + click routing only, no fetch handler).
-- Sender: `.github/workflows/web-push-daily.yml` (cron `0 5 * * 0-5`, i.e. 07:00/08:00 Israel, Sunday-Friday; the route itself skips Shabbat/review days).
-- Storage: `tanah_web_push_subscription` table deployed by the 2026-11-01 Data deployment (`data/mysql/tanah_web_push_upgrade.sql`).
+- Sender: `.github/workflows/web-push-daily.yml` schedules the first attempt at 10:00 Jerusalem time, Sunday through Thursday. It schedules further attempts every 15 minutes through 11:45. The route checks the study calendar and only sends scheduled reminders during that morning window. A database claim prevents repeated runs from resending to the same subscription. Reminders expire by the current study day's Jerusalem nightfall.
+- Storage: `tanah_web_push_subscription` and its nullable `last_daily_reminder_date` column are managed by `data/mysql/tanah_web_push_upgrade.sql`. For an existing production database, apply this additive column migration by itself. Use the instant algorithm and a short metadata lock wait. Arm the scheduled workflow after the column and the compatible website release are both live.
 - Disabled-by-default gates: `GET /api/push/subscription` returns `{"publicKey": null}` and the toggle hides itself until the website task env is configured; `POST /api/push/daily` returns 503 until configured; the workflow's scheduled runs are gated by `vars.WEB_PUSH_ENABLED == 'true'`.
 
 ## Settings map

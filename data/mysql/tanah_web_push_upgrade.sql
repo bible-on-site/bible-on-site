@@ -35,7 +35,7 @@ SET @webPushReminderUpgrade = (
            AND TABLE_NAME = 'tanah_web_push_subscription'
            AND COLUMN_NAME = 'last_daily_reminder_date') > 0,
         'SELECT 1',
-        'ALTER TABLE tanah_web_push_subscription ADD COLUMN last_daily_reminder_date CHAR(10) NULL DEFAULT NULL'
+        'ALTER TABLE tanah_web_push_subscription ADD COLUMN last_daily_reminder_date CHAR(10) NULL DEFAULT NULL, ALGORITHM=INSTANT'
     )
 );
 PREPARE webPushReminderUpgrade FROM @webPushReminderUpgrade;

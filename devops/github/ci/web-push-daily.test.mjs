@@ -68,16 +68,18 @@ function run(event, eventName = "workflow_dispatch", curl = mock) {
 	}
 }
 
-test("uses a quarter-hourly UTC trigger because 07:00 Jerusalem moves across DST", () => {
-	assert.match(workflow, /cron: "\*\/15 \* \* \* \*"/);
-	assert.doesNotMatch(workflow, /cron: "0 5 /);
+test("uses the Jerusalem study-morning window for automatic reminders", () => {
+	assert.match(
+		workflow,
+		/^  schedule:\n    - cron: "\*\/15 10-11 \* \* 0-4"\n      timezone: "Asia\/Jerusalem"\n  workflow_dispatch:/m,
+	);
 });
 
 test("masks the manual endpoint and sends only that subscription", () => {
 	const endpoint = "https://fcm.googleapis.com/fcm/send/private-token";
 	const result = run({ inputs: { endpoint } });
 	assert.equal(result.status, 0, result.stderr);
-	assert.match(result.stdout, /^configured_time=07:00 Asia\/Jerusalem\nworkflow_triggered_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n/);
+	assert.match(result.stdout, /^configured_time=10:00 Asia\/Jerusalem\nsender_step_started_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n/);
 	assert.ok(result.stdout.endsWith(`::add-mask::${endpoint}\n{"sent":1}\n`));
 	assert.equal(result.stderr, "");
 	assert.deepEqual(JSON.parse(result.args[result.args.indexOf("--data") + 1]), {

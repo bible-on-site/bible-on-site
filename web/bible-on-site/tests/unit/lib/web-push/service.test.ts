@@ -21,26 +21,32 @@ jest.mock("web-push", () => ({
 	sendNotification: (...args: unknown[]) => mockSend(...args),
 	setVapidDetails: (...args: unknown[]) => mockSetVapid(...args),
 	WebPushError: class extends Error {
-		constructor(public statusCode: number) {
+		constructor(
+			public statusCode: number,
+			public headers: Record<string, string> = {},
+		) {
 			super(`status ${statusCode}`);
 		}
 	},
 }));
 
 import {
-	SubscriptionStoreFullError,
 	dailyPerekPayload,
 	deleteSubscription,
 	getVapidPublicKey,
 	isPushServiceEndpoint,
 	isWebPushConfigured,
 	parseSubscription,
+	SubscriptionStoreFullError,
 	saveSubscription,
 	sendDailyPerek,
 } from "@/lib/web-push";
 
 const { WebPushError: MockWebPushError } = jest.requireMock("web-push") as {
-	WebPushError: new (statusCode: number) => Error;
+	WebPushError: new (
+		statusCode: number,
+		headers?: Record<string, string>,
+	) => Error;
 };
 
 const FCM = "https://fcm.googleapis.com/fcm/send/abc";
@@ -222,6 +228,8 @@ describe("web-push service", () => {
 	});
 
 	describe("sendDailyPerek", () => {
+		afterEach(() => jest.restoreAllMocks());
+
 		const row = (n: number) => ({
 			endpoint: `${FCM}${n}`,
 			p256dh: "p",
@@ -246,7 +254,12 @@ describe("web-push service", () => {
 
 			const result = await sendDailyPerek(1, "2026-11-01");
 
-			expect(result).toEqual({ sent: 49, removed: 2, failed: 2, duplicates: 0 });
+			expect(result).toEqual({
+				sent: 49,
+				removed: 2,
+				failed: 2,
+				duplicates: 0,
+			});
 			expect(mockSetVapid).toHaveBeenCalledWith(
 				"VAPID_SUBJECT-value",
 				"VAPID_PUBLIC_KEY-value",
@@ -268,10 +281,10 @@ describe("web-push service", () => {
 			warn.mockRestore();
 		});
 
-		it("queries only the targeted subscription when an endpoint is given", async () => {
+		it("queries only the targeted subscription without reading or writing a scheduled claim", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
 			mockSend.mockResolvedValue({});
-		mockExecute.mockResolvedValue({ affectedRows: 1 });
+			mockExecute.mockResolvedValue({ affectedRows: 1 });
 
 			const result = await sendDailyPerek(1, "2026-11-01", `${FCM}7`);
 
@@ -280,6 +293,7 @@ describe("web-push service", () => {
 				expect.stringMatching(/^[0-9a-f]{64}$/),
 			]);
 			expect(mockSend).toHaveBeenCalledTimes(1);
+			expect(mockExecute).not.toHaveBeenCalled();
 			expect(result).toEqual({ sent: 1, removed: 0, failed: 0, duplicates: 0 });
 		});
 
@@ -310,38 +324,103 @@ describe("web-push service", () => {
 				warn.mockRestore();
 			},
 		);
-		it("does not contact the provider for a subscription already claimed for the study date", async () => {
+		it("skips subscriptions with a claim for the same or a later Jerusalem date", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
 			mockExecute.mockResolvedValue({ affectedRows: 0 });
 
-			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+			expect(await sendDailyPerek(1, "2026-11-01")).toEqual({
 				sent: 0,
 				removed: 0,
 				failed: 0,
 				duplicates: 1,
 			});
 			expect(mockSend).not.toHaveBeenCalled();
-			expect(mockExecute.mock.calls[0][0]).toContain("last_daily_reminder_date");
+			expect(mockExecute).toHaveBeenCalledWith(
+				expect.stringContaining("last_daily_reminder_date < ?"),
+				["2026-11-01", expect.stringMatching(/^[0-9a-f]{64}$/), "2026-11-01"],
+			);
 		});
 
-		it("releases the claim when delivery fails so the next trigger retries", async () => {
+		it("releases the scheduled claim for a confirmed rate limit without a retry delay", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
 			mockExecute.mockResolvedValue({ affectedRows: 1 });
-			mockSend.mockRejectedValue(new Error("network"));
+			mockSend.mockRejectedValue(new MockWebPushError(429));
 			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+			expect(await sendDailyPerek(1, "2026-11-01")).toEqual({
 				sent: 0,
 				removed: 0,
 				failed: 1,
 				duplicates: 0,
 			});
-			const release = mockExecute.mock.calls.find(([sql]) =>
-				String(sql).includes("SET last_daily_reminder_date = NULL"),
+			expect(mockExecute).toHaveBeenNthCalledWith(
+				2,
+				expect.stringContaining("SET last_daily_reminder_date = NULL"),
+				[expect.stringMatching(/^[0-9a-f]{64}$/), "2026-11-01"],
 			);
-			expect(release).toBeDefined();
-			expect(release?.[1][1]).toBe("2026-11-01");
 			warn.mockRestore();
+		});
+
+		it.each([
+			["a lost response", new Error("network")],
+			["an ambiguous server failure", new MockWebPushError(502)],
+			[
+				"an explicit cooldown",
+				new MockWebPushError(429, { "retry-after": "1800" }),
+			],
+		])("keeps the claim after %s", async (_label, error) => {
+			mockQuery.mockResolvedValue([row(7)]);
+			mockExecute
+				.mockResolvedValueOnce({ affectedRows: 1 })
+				.mockResolvedValueOnce({ affectedRows: 0 });
+			mockSend.mockRejectedValueOnce(error);
+			jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(await sendDailyPerek(1, "2026-11-01")).toMatchObject({
+				failed: 1,
+				duplicates: 0,
+			});
+			expect(await sendDailyPerek(1, "2026-11-01")).toMatchObject({
+				sent: 0,
+				failed: 0,
+				duplicates: 1,
+			});
+			expect(mockSend).toHaveBeenCalledTimes(1);
+			expect(mockExecute).toHaveBeenCalledTimes(2);
+			expect(mockExecute.mock.calls[1][0]).toContain(
+				"last_daily_reminder_date = ?",
+			);
+		});
+
+		it("sets a shorter provider TTL when the study day ends before 12 hours", async () => {
+			const now = Date.parse("2026-11-01T08:00:00Z");
+			jest.spyOn(Date, "now").mockReturnValue(now);
+			mockQuery.mockResolvedValue([row(7)]);
+			mockSend.mockResolvedValue({});
+
+			await sendDailyPerek(
+				1,
+				"2026-11-01",
+				undefined,
+				new Date(now + 3600_000),
+			);
+
+			expect(mockSend).toHaveBeenCalledWith(
+				expect.any(Object),
+				expect.any(String),
+				expect.objectContaining({ TTL: 3600 }),
+			);
+		});
+
+		it("skips provider delivery after the study day ends", async () => {
+			const now = Date.parse("2026-11-01T15:00:00Z");
+			jest.spyOn(Date, "now").mockReturnValue(now);
+			mockQuery.mockResolvedValue([row(7)]);
+
+			expect(
+				await sendDailyPerek(1, "2026-11-01", undefined, new Date(now)),
+			).toMatchObject({ sent: 0 });
+			expect(mockSend).not.toHaveBeenCalled();
 		});
 
 		it("keeps the claim when its release also fails", async () => {
@@ -349,10 +428,10 @@ describe("web-push service", () => {
 			mockExecute
 				.mockResolvedValueOnce({ affectedRows: 1 })
 				.mockRejectedValueOnce(new Error("db down"));
-			mockSend.mockRejectedValue(new Error("network"));
+			mockSend.mockRejectedValue(new MockWebPushError(429));
 			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-			expect(await sendDailyPerek(1, "2026-11-01", `${FCM}7`)).toEqual({
+			expect(await sendDailyPerek(1, "2026-11-01")).toEqual({
 				sent: 0,
 				removed: 0,
 				failed: 1,
@@ -363,6 +442,5 @@ describe("web-push service", () => {
 			});
 			warn.mockRestore();
 		});
-
 	});
 });
