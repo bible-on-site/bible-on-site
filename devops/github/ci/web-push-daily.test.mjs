@@ -68,11 +68,19 @@ function run(event, eventName = "workflow_dispatch", curl = mock) {
 	}
 }
 
+test("uses the Jerusalem study-morning window for automatic reminders", () => {
+	assert.match(
+		workflow,
+		/^  schedule:\n    - cron: "\*\/15 10-11 \* \* 0-4"\n      timezone: "Asia\/Jerusalem"\n  workflow_dispatch:/m,
+	);
+});
+
 test("masks the manual endpoint and sends only that subscription", () => {
 	const endpoint = "https://fcm.googleapis.com/fcm/send/private-token";
 	const result = run({ inputs: { endpoint } });
 	assert.equal(result.status, 0, result.stderr);
-	assert.equal(result.stdout, `::add-mask::${endpoint}\n{"sent":1}\n`);
+	assert.match(result.stdout, /^configured_time=10:00 Asia\/Jerusalem\nsender_step_started_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n/);
+	assert.ok(result.stdout.endsWith(`::add-mask::${endpoint}\n{"sent":1}\n`));
 	assert.equal(result.stderr, "");
 	assert.deepEqual(JSON.parse(result.args[result.args.indexOf("--data") + 1]), {
 		endpoint,
@@ -98,7 +106,7 @@ test("encodes manual input as JSON and prevents logging command injection", () =
 		.join("%0D")
 		.split("\n")
 		.join("%0A");
-	assert.equal(result.stdout, `::add-mask::${escaped}\n{"sent":1}\n`);
+	assert.ok(result.stdout.endsWith(`::add-mask::${escaped}\n{"sent":1}\n`));
 	assert.equal(result.stderr, "");
 });
 
@@ -112,17 +120,17 @@ for (const event of [
 	test(`rejects invalid manual input before a network request: ${JSON.stringify(event)}`, () => {
 		const result = run(event);
 		assert.equal(result.status, 4, result.stderr);
-		assert.deepEqual(result.args, []);
-		assert.equal(result.stdout, "");
+			assert.deepEqual(result.args, []);
+		assert.ok(!result.stdout.includes("::add-mask::"));
 	});
 }
 
 test("rejects malformed event JSON before a network request", () => {
 	const result = run('{"inputs":');
 	assert.notEqual(result.status, 0);
-	assert.deepEqual(result.args, []);
-	assert.equal(result.stdout, "");
-	assert.match(result.stderr, /parse error/);
+		assert.deepEqual(result.args, []);
+		assert.ok(!result.stdout.includes("::add-mask::"));
+		assert.match(result.stderr, /parse error/);
 });
 
 test("fails the run when the route reports a failed broadcast (#3499)", () => {
@@ -139,17 +147,14 @@ test("fails the run when the route reports a failed broadcast (#3499)", () => {
 `,
 	);
 	assert.equal(result.status, 22);
-	assert.equal(
-		result.stdout,
-		'{"perekId":1,"sent":0,"removed":0,"failed":1}\n',
-	);
+	assert.ok(result.stdout.endsWith("{\"perekId\":1,\"sent\":0,\"removed\":0,\"failed\":1}\n"));
 });
 
 test("retains the bodyless broadcast and arm gate for scheduled sends", () => {
 	const result = run({}, "schedule");
 	assert.equal(result.status, 0, result.stderr);
 	assert.ok(!result.args.includes("--data"));
-	assert.equal(result.stdout, '{"sent":1}\n');
+	assert.ok(result.stdout.endsWith("{\"sent\":1}\n"));
 	assert.match(
 		workflow,
 		/if: github\.event_name == 'workflow_dispatch' \|\| vars\.WEB_PUSH_ENABLED == 'true'/,

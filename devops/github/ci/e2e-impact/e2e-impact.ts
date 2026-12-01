@@ -599,7 +599,18 @@ async function baselineDownload(flags: Map<string, string>): Promise<void> {
 		writeGithubOutput("available", "false");
 		return;
 	}
-	const extracted = await downloadArtifact(repo, artifact, token, out);
+	const extracted = await downloadArtifact(
+		repo,
+		artifact,
+		token,
+		out,
+		flags.get("allow-unavailable-archive") === "true",
+	);
+	if (extracted === null) {
+		console.log(`[e2e-impact] baseline artifact ${name} is unavailable; selecting the full suite`);
+		writeGithubOutput("available", "false");
+		return;
+	}
 	console.log(
 		`[e2e-impact] baseline ${name} (artifact ${artifact.id}, ${artifact.createdAt}) → ${extracted.join(", ")}`,
 	);

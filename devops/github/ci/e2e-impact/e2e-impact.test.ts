@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,12 +33,51 @@ import {
 	scanAutomationIds,
 } from "./collect-appium.ts";
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
-import { extractZip } from "./github.ts";
+import { downloadArtifact, extractZip } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
 } from "../../../e2e-coverage-trees/model.ts";
+
+test("only optional baseline downloads can fall back when artifact storage is busy", async (context) => {
+	const statuses = [503, 503, 403];
+	const mockRequest = (_options: unknown, onResponse: (response: EventEmitter) => void) => {
+		const response = Object.assign(new EventEmitter(), {
+			statusCode: statuses.shift(),
+			headers: {},
+		});
+		return Object.assign(new EventEmitter(), {
+			end() {
+				queueMicrotask(() => {
+					onResponse(response);
+					response.emit("data", Buffer.from("fixture response"));
+					response.emit("end");
+				});
+			},
+		});
+	};
+	context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+	syncBuiltinESMExports();
+	const artifact = { id: 123, name: "api-e2e-coverage.master", createdAt: "" };
+	try {
+		assert.equal(
+			await downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			null,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused"),
+			/GitHub API 503/,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			/GitHub API 403/,
+		);
+	} finally {
+		context.mock.restoreAll();
+		syncBuiltinESMExports();
+	}
+});
 
 // ── Fixtures ────────────────────────────────────────────────────────────
 
