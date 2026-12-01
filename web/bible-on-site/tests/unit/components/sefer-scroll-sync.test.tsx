@@ -180,14 +180,15 @@ describe("pasukAtScrollAnchor", () => {
 	});
 
 	it("measures only a logarithmic pasuk path on ordinary scroll frames", () => {
-		document.body.innerHTML = `
-			<div data-sefer-scripture-scroll>
-				${Array.from(
-					{ length: 100 },
-					(_, index) =>
-						`<span data-sefer-pasuk="${index + 1}">pasuk</span>`,
-				).join("")}
-			</div>`;
+		const scripture = document.createElement("div");
+		scripture.setAttribute("data-sefer-scripture-scroll", "");
+		for (let pasuk = 1; pasuk <= 100; pasuk++) {
+			const element = document.createElement("span");
+			element.setAttribute(SEFER_PASUK_ATTR, String(pasuk));
+			element.textContent = "pasuk";
+			scripture.append(element);
+		}
+		document.body.replaceChildren(scripture);
 		const container = document.querySelector<HTMLElement>(
 			"[data-sefer-scripture-scroll]",
 		) as HTMLElement;
