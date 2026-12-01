@@ -11,7 +11,10 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 import zipfile
 
-from prepare_recitation_assets import DOWNLOAD_ATTEMPTS, asset_download_url, audio_cache_key, book_archive, main, playback_recording, prepare_assets, recording
+from prepare_recitation_assets import (
+    DOWNLOAD_ATTEMPTS, asset_download_url, audio_cache_key, book_archive, default_cache_directory, main,
+    playback_recording, prepare_assets, recording, replace_verified, temporary_cache_path,
+)
 
 
 class RecitationAssetsTests(unittest.TestCase):
@@ -69,6 +72,47 @@ class RecitationAssetsTests(unittest.TestCase):
             main()
         self.assertEqual(output.read_text(), "key=recitation-audio-v2-mp3-identity\n")
         self.assertEqual(stdout.getvalue(), "recitation-audio-v2-mp3-identity\n")
+
+    def test_default_cache_is_shared_outside_the_checkout(self):
+        with patch("prepare_recitation_assets.Path.home", return_value=self.root), \
+                patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(default_cache_directory(), self.root / ".cache/bible-on-site/recitation-assets")
+        override = self.root / "configured-cache"
+        with patch.dict("os.environ", {"RECITATION_ASSETS_CACHE": str(override)}):
+            self.assertEqual(default_cache_directory(), override)
+
+    def test_temporary_cache_paths_are_unique_neighbors(self):
+        destination = self.cache / "audio.mp3"
+        first = temporary_cache_path(destination)
+        second = temporary_cache_path(destination)
+        self.assertEqual(first.parent, self.cache)
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.name.endswith(".download"))
+
+    def test_replace_verified_accepts_an_identical_concurrent_publication(self):
+        temporary = self.cache / "temporary"
+        destination = self.cache / "destination"
+        temporary.write_bytes(self.audio)
+        destination.write_bytes(self.audio)
+        with patch.object(type(temporary), "replace", side_effect=PermissionError("locked")):
+            replace_verified(temporary, destination, self.sha)
+        destination.write_bytes(b"corrupted")
+        with patch.object(type(temporary), "replace", side_effect=PermissionError("locked")), \
+                self.assertRaises(PermissionError):
+            replace_verified(temporary, destination, self.sha)
+
+    def test_cli_uses_the_shared_cache_unless_overridden(self):
+        with patch("sys.argv", ["prepare_recitation_assets.py", "--platform", "Android"]), \
+                patch("prepare_recitation_assets.default_cache_directory", return_value=self.cache), \
+                patch("prepare_recitation_assets.prepare_assets") as prepare:
+            main()
+        self.assertEqual(prepare.call_args.args[2], self.cache)
+
+        override = self.root / "override-cache"
+        with patch("sys.argv", ["prepare_recitation_assets.py", "--platform", "Android", "--cache", str(override)]), \
+                patch("prepare_recitation_assets.prepare_assets") as prepare:
+            main()
+        self.assertEqual(prepare.call_args.args[2], override)
 
     def test_opt_in_delivery_preserves_object_paths_and_original_fallback(self):
         source = "https://bucket.s3.il-central-1.amazonaws.com/recordings/1_record.mp3"
@@ -333,6 +377,8 @@ class RecitationAssetsTests(unittest.TestCase):
             self.assertEqual(local["books"][0]["sha256"], hashlib.sha256(
                 (app / f"Platforms/{platform}/AssetPacks/{pack}/{pack}.zip").read_bytes()).hexdigest())
         self.assertEqual(database.read_bytes(), source_bytes)
+        self.assertFalse(list(self.cache.glob("*.zip")),
+                         "the shared cache holds immutable audio only; branch-specific zips stay in their target pack")
 
     def test_local_originals_requires_source_directory(self):
         with self.assertRaisesRegex(ValueError, "recordings directory"):

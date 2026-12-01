@@ -15,6 +15,7 @@ import ssl
 import sys
 import tempfile
 import time
+import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, HTTPDefaultErrorHandler, HTTPErrorProcessor, OpenerDirector
@@ -31,6 +32,14 @@ CATALOG = "recitation-catalog.json"
 DOWNLOAD_ATTEMPTS = 4
 
 
+def default_cache_directory():
+    """Keep immutable downloads outside checkouts so worktrees reuse unchanged bytes."""
+    override = os.environ.get("RECITATION_ASSETS_CACHE")
+    if override:
+        return Path(override)
+    return Path.home() / ".cache" / "bible-on-site" / "recitation-assets"
+
+
 def open_https(url):
     # Only HTTPS is installed: file://, plaintext HTTP and redirects have no handler.
     opener = OpenerDirector()
@@ -43,6 +52,20 @@ def open_https(url):
 def digest(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def temporary_cache_path(destination):
+    """Use a process-unique sibling so concurrent worktrees never share one partial download."""
+    return destination.with_name(f"{destination.name}.{os.getpid()}.{uuid.uuid4().hex}.download")
+
+
+def replace_verified(temporary, destination, sha256):
+    """Accept another worktree's identical atomic publication when replacing races on Windows."""
+    try:
+        temporary.replace(destination)
+    except OSError:
+        if not destination.is_file() or digest(destination) != sha256:
+            raise
 
 
 def transient_download_error(error):
@@ -108,7 +131,7 @@ def recording(track, cache, recordings=None):
     destination = cache / (track["audioSha256"] + ".mp3")
     if destination.is_file() and digest(destination) == track["audioSha256"]:
         return destination
-    temporary = destination.with_suffix(".download")
+    temporary = temporary_cache_path(destination)
     try:
         if recordings is not None:
             shutil.copyfile(recordings / f'{track["perekId"]}_record.mp3', temporary)
@@ -120,7 +143,7 @@ def recording(track, cache, recordings=None):
             download_original(url.geturl(), temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:
             raise ValueError(f'{track["perekId"]}: recording checksum mismatch')
-        temporary.replace(destination)
+        replace_verified(temporary, destination, track["audioSha256"])
         return destination
     finally:
         temporary.unlink(missing_ok=True)
@@ -131,7 +154,7 @@ def playback_recording(track, cache, recordings=None):
     metadata = load_playback(track["perekId"], track["audioSha256"])
     destination = cache / (metadata["sha256"] + ".ogg")
     if not destination.exists() or digest(destination) != metadata["sha256"]:
-        temporary = destination.with_suffix(".download")
+        temporary = temporary_cache_path(destination)
         try:
             local = recordings / destination.name if recordings is not None else None
             if local is not None and local.exists():
@@ -143,7 +166,7 @@ def playback_recording(track, cache, recordings=None):
                 download_original(f"{origin.scheme}://{origin.netloc}/{metadata['key']}", temporary, track["perekId"])
             if temporary.stat().st_size != metadata["sizeBytes"] or digest(temporary) != metadata["sha256"]:
                 raise ValueError("Derived playback checksum mismatch")
-            temporary.replace(destination)
+            replace_verified(temporary, destination, metadata["sha256"])
         finally:
             temporary.unlink(missing_ok=True)
     select_playback(track, metadata)
@@ -228,10 +251,6 @@ def prepare_assets(app, platform, cache, recordings=None, intermediate=None, dat
         # App Store Connect accepts only alphanumerics and hyphens in asset-pack
         # IDs; Play asset-pack names take underscores (hyphens are rejected).
         pack = f"recitation-{sid}" if platform == "iOS" else f"recitation_{sid}"
-        path = cache / (pack + ".zip")
-        book_archive(path, selected, cache)
-        books.append({"seferId": sid, "sha256": digest(path), "sizeBytes": path.stat().st_size,
-                      "perekIds": [t["perekId"] for t in selected]})
         if platform == "Android":
             directory = app / "Platforms/Android/AssetPacks" / pack
         elif platform == "iOS":
@@ -241,7 +260,10 @@ def prepare_assets(app, platform, cache, recordings=None, intermediate=None, dat
             # packaging target turns each into an MSIX optional package.
             directory = app / "Platforms/Windows/ExtensionPacks" / pack
         directory.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, directory / path.name)
+        path = directory / (pack + ".zip")
+        book_archive(path, selected, cache)
+        books.append({"seferId": sid, "sha256": digest(path), "sizeBytes": path.stat().st_size,
+                      "perekIds": [t["perekId"] for t in selected]})
         if platform == "iOS":
             # xcrun ba-package turns each folder + manifest into an Apple-hosted .aar.
             # App Store Connect supports iOS only — declaring macOS trips
@@ -261,7 +283,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-directory", type=Path, default=ROOT / "app/BibleOnSite")
     parser.add_argument("--platform", choices=["Android", "iOS", "Windows"], required=True)
-    parser.add_argument("--cache", type=Path, default=ROOT / ".cache/recitation-assets")
+    parser.add_argument("--cache", type=Path)
     parser.add_argument("--recordings", type=Path)
     parser.add_argument("--local-originals", action="store_true",
                         help="Use verified original MP3s from --recordings for local development")
@@ -275,7 +297,7 @@ def main():
                 target.write(f"key={key}\n")
         print(key)
         return
-    prepare_assets(args.app_directory, args.platform, args.cache, args.recordings,
+    prepare_assets(args.app_directory, args.platform, args.cache or default_cache_directory(), args.recordings,
                    local_originals=args.local_originals)
 
 
