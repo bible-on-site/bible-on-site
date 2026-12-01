@@ -191,8 +191,9 @@ test("correlation emits only cold health probes with their server IDs and transp
 	const id = "c9e98562acec4868af7cd295b816bc5a";
 	const execute = async (command, args) => {
 		calls.push({ command, args });
-		if (calls.length === 1) return { stdout: timing() + "\r\n" + id + "\r\n" };
-		if (calls.length === 2) return { stdout: timing() + "\nmalformed\n" };
+		if (args.includes("--version")) return { stdout: "curl 7.84.0 (fixture)\n" };
+		if (calls.length === 2) return { stdout: timing() + "\r\n" + id + "\r\n" };
+		if (calls.length === 3) return { stdout: timing() + "\nmalformed\n" };
 		throw Object.assign(new Error("timeout"), {
 			code: 28,
 			stdout: timing({ code: "000", ttfb: "0" }) + "\n\n",
@@ -207,8 +208,9 @@ test("correlation emits only cold health probes with their server IDs and transp
 	assert.equal(report.target_mode, "website-health-correlation");
 	assert.deepEqual(report.warm_pairs, {});
 	assert.deepEqual(report.variants, {});
-	assert.equal(calls.length, 3);
-	for (const { command, args } of calls) {
+	assert.equal(calls.length, 4);
+	assert.deepEqual(calls[0], { command: "curl", args: ["--disable", "--version"] });
+	for (const { command, args } of calls.slice(1)) {
 		assert.equal(command, "curl");
 		assert.equal(args[0], "--disable");
 		assert.equal(args.at(-1), "https://candidate.invalid/api/health");
@@ -222,5 +224,27 @@ test("correlation emits only cold health probes with their server IDs and transp
 	assert.deepEqual(ttfb_ms, { min: 4, p50: 4, p90: 4, max: 4, mean: 4 });
 	for (const sample of raw) {
 		assert.ok(Date.parse(sample.started_at) <= Date.parse(sample.completed_at));
+	}
+});
+
+test("correlation rejects an older or unknown curl before sending a probe", async () => {
+	for (const [stdout, error] of [
+		["curl 7.81.0 (fixture)\n", /requires curl 7\.84 or later.*Found curl 7\.81\.0/],
+		["unrecognized version output\n", /Could not determine the installed version/],
+	]) {
+		const calls = [];
+		const output = [];
+		await assert.rejects(
+			main(["--correlate", "--origin", "https://candidate.invalid"], {
+				execute: async (command, args) => {
+					calls.push({ command, args });
+					return { stdout };
+				},
+				write: (value) => output.push(value),
+			}),
+			error,
+		);
+		assert.deepEqual(calls, [{ command: "curl", args: ["--disable", "--version"] }]);
+		assert.deepEqual(output, []);
 	}
 });

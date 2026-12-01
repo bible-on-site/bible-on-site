@@ -157,6 +157,7 @@ export function parseWriteOut(text) {
 
 /** Inject the process executor for tests; no shell interpolation is used. */
 export function createCurlClient(execute = execFileAsync) {
+	let correlationSupport;
 	const commonArgs = (writeOut) => [
 		"-sS",
 		"-w",
@@ -168,6 +169,10 @@ export function createCurlClient(execute = execFileAsync) {
 	];
 	return {
 		async once(url, { correlate = false } = {}) {
+			if (correlate) {
+				correlationSupport ??= checkCorrelationSupport(execute);
+				await correlationSupport;
+			}
 			const args = [
 				...(correlate ? ["--disable"] : []),
 				...commonArgs(correlate ? `${WRITE_OUT}\n%header{x-request-id}\n` : `${WRITE_OUT}\n`),
@@ -222,6 +227,18 @@ export function createCurlClient(execute = execFileAsync) {
 			return { cold, warm, connection_reused: warm.new_connections === 0 };
 		},
 	};
+}
+
+async function checkCorrelationSupport(execute) {
+	const { stdout } = await execute("curl", ["--disable", "--version"]);
+	const version = /^curl ((\d+)\.(\d+)\.\d+)\b/.exec(stdout);
+	if (!version) {
+		throw new Error("--correlate requires curl 7.84 or later. Could not determine the installed version.");
+	}
+	const [, detected, major, minor] = version;
+	if (Number(major) < 7 || (Number(major) === 7 && Number(minor) < 84)) {
+		throw new Error(`--correlate requires curl 7.84 or later. Found curl ${detected}.`);
+	}
 }
 
 function stats(values) {
