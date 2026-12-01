@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
-import type {
-	Contribution,
-	Contributor,
-	ReviewedChange,
+import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
+import {
+	type ChangeInput,
+	type ChangeState,
+	type Contribution,
+	type Contributor,
+	type ReviewedChange,
+	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
 
 vi.mock("~/server/tanahpedia/contribution-rebases.server", () => ({
@@ -236,6 +240,493 @@ describe("contribution lifecycle", () => {
 		}));
 	});
 	afterEach(() => vi.restoreAllMocks());
+	describe("reviewer dismisses a subset of a proposal", () => {
+		const first = {
+			perekId: 51,
+			pasukNumber: 11,
+			segmentStart: 1,
+			segmentEnd: 1,
+			text: "צֹר",
+		};
+		const repeated = { ...first, segmentStart: 4, segmentEnd: 4 };
+		const point = {
+			modernName: "צור",
+			latitude: 33.27,
+			longitude: 35.2,
+			basis: "consensus",
+			citation: "מקור",
+			coordinateCitation: "מקור",
+		};
+		const place: ReviewedChange = {
+			kind: "place_profile",
+			targetId: OTHER,
+			before: {
+				entryAddresses: ["צור"],
+				occurrences: [],
+				identification: null,
+			} as unknown as ChangeState,
+			after: {
+				entry: null,
+				occurrences: [first, repeated],
+				identification: point,
+			} as unknown as ChangeState,
+			labels: {
+				place: "צור",
+				[placeOccurrenceKey(first)]: "שמות א יא",
+				[placeOccurrenceKey(repeated)]: "שמות א יא",
+			},
+		};
+		const dismiss = (item: Contribution, dismissals: unknown, extra = {}) =>
+			action(item, "dismiss_changes", {
+				revision: item.revision,
+				dismissals,
+				...extra,
+			});
+		async function proposal(
+			changes: ReviewedChange[] = [place],
+			actor: Contributor = alice,
+		) {
+			const item = await pr(actor);
+			item.changes = structuredClone(changes);
+			mocks.items.set(item.id, structuredClone(item));
+			return item;
+		}
+		it("preserves history/evidence/labels and requires new approval without any canonical reads or writes", async () => {
+			let item = await proposal();
+			item = await updateContribution(action(item, "approve"), owner);
+			expect(reviewStatus(item)).toBe("approved");
+			const before = structuredClone(item);
+			for (const mock of [
+				mocks.prepare,
+				mocks.read,
+				mocks.apply,
+				mocks.evidence,
+				mocks.agent,
+				mocks.notify,
+			])
+				mock.mockClear();
+			const saved = await updateContribution(
+				dismiss(
+					item,
+					[
+						{
+							kind: "place_occurrence",
+							changeIndex: 0,
+							occurrenceKey: placeOccurrenceKey(first),
+						},
+					],
+					{ body: "המופע הזה אינו המקום המוצע" },
+				),
+				owner,
+			);
+			expect(saved.state).toBe("open");
+			expect(saved.revision).toBe(item.revision + 1);
+			expect(saved.version).toBe(item.version + 1);
+			expect(saved.revisionAuthor).toEqual(before.revisionAuthor);
+			expect(reviewStatus(saved)).toBe("required");
+			expect(saved.evidence).toEqual(before.evidence);
+			expect(saved.revisionHistory?.at(-1)?.changes).toEqual(before.changes);
+			expect(saved.revisionHistory?.at(-1)?.evidence).toEqual(before.evidence);
+			expect(saved.changes[0].after?.occurrences).toEqual([repeated]);
+			expect(saved.changes[0].labels).toEqual({
+				place: "צור",
+				[placeOccurrenceKey(repeated)]: "שמות א יא",
+			});
+			expect(saved.events.at(-1)).toMatchObject({
+				kind: "changes_dismissed",
+				actor: owner,
+				revision: saved.revision,
+				dismissal: {
+					fromRevision: before.revision,
+					dismissals: [
+						{
+							kind: "place_occurrence",
+							changeIndex: 0,
+							occurrenceKey: placeOccurrenceKey(first),
+						},
+					],
+				},
+				snapshot: { changes: saved.changes, evidence: before.evidence },
+			});
+			expect(saved.events.at(-1)?.body).toContain("המופע הזה אינו המקום המוצע");
+			for (const mock of [
+				mocks.prepare,
+				mocks.read,
+				mocks.apply,
+				mocks.evidence,
+				mocks.agent,
+				mocks.notify,
+				mocks.revalidate,
+			])
+				expect(mock).not.toHaveBeenCalled();
+		});
+		it("cancels an existing agent lease and does not enqueue another pass", async () => {
+			let item = await proposal();
+			item = await updateContribution(
+				action(item, "assign", { assignee: { kind: "local_llm" } }),
+				owner,
+			);
+			if (!item.generation) throw new Error("Missing fixture generation");
+			item.generation.status = "running";
+			item.generation.leaseHash = "a".repeat(64);
+			mocks.items.set(item.id, structuredClone(item));
+			mocks.agent.mockClear();
+			mocks.notify.mockClear();
+			const saved = await updateContribution(
+				dismiss(item, [{ kind: "place_identification", changeIndex: 0 }]),
+				owner,
+			);
+			expect(saved.changes[0].after?.identification).toBeNull();
+			expect(saved.generation).toMatchObject({
+				id: item.generation.id,
+				status: "cancelled",
+				leaseHash: item.generation.leaseHash,
+			});
+			expect(mocks.agent).not.toHaveBeenCalled();
+			expect(mocks.notify).not.toHaveBeenCalled();
+		});
+		it("retains the normal owner exemption and uses truthful neutral event text", async () => {
+			const item = await proposal([place], owner);
+			const saved = await updateContribution(
+				dismiss(item, [{ kind: "place_identification", changeIndex: 0 }]),
+				owner,
+			);
+			expect(reviewStatus(saved)).toBe("exempt");
+			expect(saved.revisionAuthor).toEqual(owner);
+			expect(saved.events.at(-1)?.body).toBe(
+				"חלק מהשינויים נדחו וההצעה עודכנה.",
+			);
+		});
+		it.each([false, true])(
+			"preserves an unresolved canonical conflict after dismissal (final: %s)",
+			async (final) => {
+				const item = await proposal();
+				item.domainConflict =
+					"The retained word links have no entry destination";
+				mocks.items.set(item.id, structuredClone(item));
+				const selections = final
+					? [{ kind: "change", changeIndex: 0 }]
+					: [{ kind: "place_identification", changeIndex: 0 }];
+				let saved = await updateContribution(dismiss(item, selections), owner);
+				expect(saved.domainConflict).toBe(item.domainConflict);
+				if (final)
+					saved = await updateContribution(action(saved, "reopen"), alice);
+				expect(saved.domainConflict).toBe(item.domainConflict);
+				await expect(
+					mergeContribution({ id: saved.id, version: saved.version }, owner),
+				).rejects.toThrow("Refresh");
+				expect(mocks.apply).not.toHaveBeenCalled();
+			},
+		);
+		it("merges only the remaining typed row after a fresh approval", async () => {
+			let item = await proposal([
+				change,
+				{ ...change, targetId: OTHER, labels: { name: "נותר" } },
+			]);
+			item = await updateContribution(action(item, "approve"), owner);
+			item = await updateContribution(
+				dismiss(item, [{ kind: "change", changeIndex: 0 }]),
+				owner,
+			);
+			await expect(
+				mergeContribution({ id: item.id, version: item.version }, owner),
+			).rejects.toThrow("Approval");
+			expect(mocks.apply).not.toHaveBeenCalled();
+			item = await updateContribution(action(item, "approve"), owner);
+			await mergeContribution({ id: item.id, version: item.version }, owner);
+			expect(mocks.apply).toHaveBeenCalledTimes(1);
+			expect(mocks.apply.mock.calls[0][1]).toMatchObject({
+				kind: "metadata",
+				targetId: OTHER,
+				labels: { name: "נותר" },
+			});
+		});
+		it("merges only the remaining exact word span and no dismissed optional identification", async () => {
+			let item = await proposal();
+			item = await updateContribution(
+				dismiss(item, [
+					{
+						kind: "place_occurrence",
+						changeIndex: 0,
+						occurrenceKey: placeOccurrenceKey(first),
+					},
+					{ kind: "place_identification", changeIndex: 0 },
+				]),
+				owner,
+			);
+			mocks.read.mockResolvedValue(item.changes[0].before);
+			item = await updateContribution(action(item, "approve"), owner);
+			await mergeContribution({ id: item.id, version: item.version }, owner);
+			expect(mocks.apply).toHaveBeenCalledTimes(1);
+			expect(mocks.apply.mock.calls[0][1].after).toEqual({
+				entry: null,
+				occurrences: [repeated],
+				identification: null,
+			});
+		});
+		it("keeps a new entry shell open for normal review when its optional place facts are dismissed", async () => {
+			const entry = { title: "צור", uniqueName: "צור", displayName: "צור" };
+			let item = await proposal([
+				{
+					...place,
+					before: null,
+					after: {
+						entry,
+						occurrences: [first],
+						identification: point,
+					} as unknown as ChangeState,
+				},
+			]);
+			item = await updateContribution(
+				dismiss(item, [
+					{
+						kind: "place_occurrence",
+						changeIndex: 0,
+						occurrenceKey: placeOccurrenceKey(first),
+					},
+					{ kind: "place_identification", changeIndex: 0 },
+				]),
+				owner,
+			);
+			expect(item.state).toBe("open");
+			expect(item.changes).toEqual([
+				{
+					kind: "entry",
+					targetId: OTHER,
+					before: null,
+					after: { ...entry, entityType: "PLACE" },
+					labels: {},
+				},
+			]);
+			expect(reviewStatus(item)).toBe("required");
+			expect(mocks.apply).not.toHaveBeenCalled();
+		});
+		it("holds required property dismissals outside the executable list until a different value is supplied", async () => {
+			const entry = { title: "צור", uniqueName: "צור", displayName: "צור" };
+			const original: ReviewedChange = {
+				...place,
+				before: null,
+				after: {
+					entry,
+					occurrences: [first],
+					identification: null,
+				} as unknown as ChangeState,
+			};
+			let item = await proposal([original], owner);
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "entry.title" },
+				]),
+				owner,
+			);
+			expect(item.state).toBe("open");
+			expect(item.changes).toEqual([]);
+			expect(item.reviewDraft?.changes[0].after?.occurrences).toEqual([first]);
+			expect(item.revisionHistory?.at(-1)?.changes).toEqual([original]);
+			expect(reviewStatus(item)).toBe("changes_requested");
+			await expect(
+				updateContribution(action(item, "approve"), owner),
+			).rejects.toThrow("replacements");
+			await expect(
+				mergeContribution({ id: item.id, version: item.version }, owner),
+			).rejects.toThrow("replacements");
+			await expect(
+				updateContribution(action(item, "run_agent"), owner),
+			).rejects.toThrow("assigned");
+			expect(mocks.apply).not.toHaveBeenCalled();
+
+			mocks.prepare.mockImplementation(async (_conn, inputs) =>
+				inputs.map((change: ChangeInput) => ({
+					...original,
+					kind: change.kind,
+					targetId: change.targetId,
+					after: change.after,
+				})),
+			);
+			const submit = (title: string) => ({
+				id: item.id,
+				version: item.version,
+				title: item.title,
+				description: item.description,
+				evidence: item.evidence,
+				changes: [
+					{
+						kind: original.kind,
+						targetId: original.targetId,
+						after: {
+							entry: { ...entry, title },
+							occurrences: [first],
+							identification: null,
+						},
+					},
+				],
+			});
+			await expect(
+				editContribution(submit(entry.title), alice),
+			).rejects.toThrow("different value");
+			item = await editContribution(submit("צור הקדומה"), alice);
+			expect(item.reviewDraft).toBeUndefined();
+			expect(item.changes[0].after?.entry).toEqual({
+				...entry,
+				title: "צור הקדומה",
+			});
+			expect(
+				item.revisionHistory?.at(-1)?.reviewDraft?.replacements,
+			).toHaveLength(1);
+			expect(reviewStatus(item)).toBe("required");
+		});
+		it("checks a replacement before an address claimant can turn a held title into an update", async () => {
+			const entry: ReviewedChange = {
+				kind: "entry",
+				targetId: OTHER,
+				before: null,
+				labels: {},
+				after: {
+					title: "כותרת שנדחתה",
+					uniqueName: "כתובת-פנויה",
+					displayName: "צור",
+					entityType: "PLACE",
+				},
+			};
+			let item = await proposal([entry], owner);
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "title" },
+				]),
+				owner,
+			);
+			mocks.prepare.mockClear();
+			mocks.prepare.mockResolvedValue([
+				{
+					kind: "entry_title",
+					targetId: ID,
+					before: { title: "ערך קיים" },
+					after: { title: "כותרת שנדחתה" },
+					labels: {},
+				},
+			]);
+			await expect(
+				editContribution(
+					{
+						id: item.id,
+						version: item.version,
+						title: item.title,
+						description: "תיאור מעודכן בלבד",
+						evidence: item.evidence,
+						changes: [
+							{
+								kind: entry.kind,
+								targetId: entry.targetId,
+								after: entry.after,
+							},
+						],
+					},
+					alice,
+				),
+			).rejects.toThrow("different value");
+			expect(mocks.prepare).not.toHaveBeenCalled();
+			expect(mocks.items.get(item.id)?.reviewDraft).toEqual(item.reviewDraft);
+		});
+
+		it("uses ordinary close for final dismissal and reopening cannot grant owner authorship", async () => {
+			let item = await proposal();
+			item = await updateContribution(action(item, "approve"), owner);
+			const old = structuredClone(item);
+			item = await updateContribution(
+				dismiss(item, [{ kind: "change", changeIndex: 0 }]),
+				owner,
+			);
+			expect(item.state).toBe("closed");
+			expect(item.changes).toEqual(old.changes);
+			expect(item.evidence).toEqual(old.evidence);
+			expect(item.events.slice(-2).map((event) => event.kind)).toEqual([
+				"changes_dismissed",
+				"closed",
+			]);
+			expect(item.revisionAuthor).toEqual(old.revisionAuthor);
+			expect(mocks.apply).not.toHaveBeenCalled();
+			item = await updateContribution(action(item, "reopen"), alice);
+			expect(item.revisionAuthor).toEqual(old.revisionAuthor);
+			expect(reviewStatus(item)).toBe("required");
+			await expect(
+				mergeContribution({ id: item.id, version: item.version }, owner),
+			).rejects.toThrow("Approval");
+		});
+		it.each([
+			alice,
+			{ ...owner, kind: "local_llm" as const },
+			{ ...owner, kind: "system" as const },
+		])("rejects unauthorized reviewer $kind/$id", async (actor) => {
+			const item = await proposal();
+			await expect(
+				updateContribution(
+					dismiss(item, [{ kind: "change", changeIndex: 0 }]),
+					actor,
+				),
+			).rejects.toThrow("Only doradsoft");
+			expect(mocks.items.get(item.id)).toEqual(item);
+		});
+		it.each(["version", "revision"])(
+			"rejects stale %s without changing history",
+			async (field) => {
+				const item = await proposal();
+				await expect(
+					updateContribution(
+						dismiss(item, [{ kind: "change", changeIndex: 0 }], {
+							[field]: item[field as "version" | "revision"] - 1,
+						}),
+						owner,
+					),
+				).rejects.toThrow(/changed/);
+				expect(mocks.items.get(item.id)).toEqual(item);
+			},
+		);
+		it.each(["closed", "merged", "issue", "api", "active_merge"])(
+			"rejects dismissal for %s proposals",
+			async (state) => {
+				const item = await proposal();
+				if (state === "closed" || state === "merged") item.state = state;
+				if (state === "issue") item.kind = "issue";
+				if (state === "api") item.apiVersion = CONTRIBUTION_API_VERSION - 1;
+				if (state === "active_merge")
+					item.articleLinkMerge = {
+						id: OTHER,
+						revision: item.revision,
+						startedAt: "2026-11-27T00:00:00Z",
+					};
+				mocks.items.set(item.id, structuredClone(item));
+				await expect(
+					updateContribution(
+						dismiss(item, [{ kind: "change", changeIndex: 0 }]),
+						owner,
+					),
+				).rejects.toThrow();
+				expect(mocks.items.get(item.id)).toEqual(item);
+			},
+		);
+		it("rejects a forged replacement payload and malformed selection atomically", async () => {
+			const item = await proposal();
+			await expect(
+				updateContribution(
+					dismiss(item, [{ kind: "change", changeIndex: 0 }], { changes: [] }),
+					owner,
+				),
+			).rejects.toThrow("Unsupported field");
+			await expect(
+				updateContribution(
+					dismiss(item, [
+						{
+							kind: "place_occurrence",
+							changeIndex: 0,
+							occurrenceKey: "wrong",
+						},
+					]),
+					owner,
+				),
+			).rejects.toThrow("no longer exists");
+			expect(mocks.items.get(item.id)).toEqual(item);
+		});
+	});
 	it("refuses a no-op edit while a merge reservation still owns the current revision", async () => {
 		const item = await pr();
 		item.articleLinkMerge = {

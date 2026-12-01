@@ -1,3 +1,11 @@
+import {
+	ALL_MINHAGIM,
+	type AliyahMinhagPreference,
+	type HaftaraMinhagPreference,
+	isAliyahMinhagPreference,
+	isHaftaraMinhagPreference,
+} from "./minhag-preferences";
+
 /**
  * Perek reader settings (font size, horizontal and vertical spacing).
  *
@@ -59,6 +67,10 @@ export const TANAKH_FONT_LABELS: Record<
 export const READER_SETTINGS_VERSION = 2;
 
 export type ReaderSettings = {
+	/** Aliyah division custom, or all published layers. */
+	aliyahCustom: AliyahMinhagPreference;
+	/** Haftarah reading custom, or all published variants. */
+	haftaraCustom: HaftaraMinhagPreference;
 	/** Index into PEREK_FONT_SCALES. */
 	fontStep: number;
 	/** Index into PEREK_LINE_HEIGHTS. */
@@ -71,6 +83,8 @@ export type ReaderSettings = {
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
+	aliyahCustom: ALL_MINHAGIM,
+	haftaraCustom: ALL_MINHAGIM,
 	fontStep: PEREK_FONT_SCALES.indexOf(1),
 	lineStep: 2,
 	wordStep: 2,
@@ -86,6 +100,12 @@ const clampStep = (value: number, max: number, fallback = 0) =>
 function normalizeSettings(raw: unknown): ReaderSettings {
 	const candidate = (raw ?? {}) as Partial<ReaderSettings>;
 	return {
+		aliyahCustom: isAliyahMinhagPreference(candidate.aliyahCustom)
+			? candidate.aliyahCustom
+			: DEFAULT_READER_SETTINGS.aliyahCustom,
+		haftaraCustom: isHaftaraMinhagPreference(candidate.haftaraCustom)
+			? candidate.haftaraCustom
+			: DEFAULT_READER_SETTINGS.haftaraCustom,
 		fontStep:
 			candidate.fontStep == null
 				? DEFAULT_READER_SETTINGS.fontStep
@@ -181,6 +201,12 @@ export function applyReaderSettings(
 	const tanakhFont = PEREK_TANAKH_FONTS[normalized.fontId];
 	if (tanakhFont) root.dataset.tanakhFont = tanakhFont;
 	else delete root.dataset.tanakhFont;
+	if (normalized.aliyahCustom === ALL_MINHAGIM)
+		delete root.dataset.aliyahCustom;
+	else root.dataset.aliyahCustom = normalized.aliyahCustom;
+	if (normalized.haftaraCustom === ALL_MINHAGIM)
+		delete root.dataset.haftaraCustom;
+	else root.dataset.haftaraCustom = normalized.haftaraCustom;
 }
 
 /**
@@ -194,4 +220,4 @@ export function applyReaderSettings(
  * storage key, arrays and default indices are duplicated here verbatim. The
  * reader-settings unit test asserts they stay in sync.
  */
-export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v===2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}}catch(e){}})();`;
+export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v===2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}var ac=['חב"ד','עדות המזרח','אשכנז'],hc=['sefaradi','ashkenazi','temani'];if(ac.indexOf(s.aliyahCustom)>=0){e.dataset.aliyahCustom=s.aliyahCustom}else{delete e.dataset.aliyahCustom}if(hc.indexOf(s.haftaraCustom)>=0){e.dataset.haftaraCustom=s.haftaraCustom}else{delete e.dataset.haftaraCustom}}catch(e){}})();`;

@@ -162,6 +162,7 @@ describe("UnitTextBody", () => {
 					rangesByPasuk: new Map(),
 					subscribeActive: () => () => {},
 					isActive: () => false,
+					playing: false,
 					play,
 				}}
 			>
@@ -204,6 +205,7 @@ describe("UnitTextBody", () => {
 					rangesByPasuk: new Map(),
 					subscribeActive: () => () => {},
 					isActive: () => false,
+					playing: false,
 					play: jest.fn(),
 				}}
 			>

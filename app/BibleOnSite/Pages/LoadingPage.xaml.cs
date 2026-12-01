@@ -1,11 +1,12 @@
 using BibleOnSite.Config;
+using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 
 namespace BibleOnSite.Pages;
 
 /// <summary>
-/// Loading page shown on app startup while starter data is being loaded.
-/// Handles offline mode gracefully — never blocks indefinitely.
+/// Loading page shown only while the bundled local reader data is prepared.
+/// API-backed snapshots refresh off the startup path.
 /// </summary>
 public partial class LoadingPage : ContentPage, IAnalyticsScreenName
 {
@@ -55,9 +56,17 @@ public partial class LoadingPage : ContentPage, IAnalyticsScreenName
             // the startup path — no-op on unsupported platforms and when off.
             _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
-            // Starter data (GraphQL with cache/offline fallbacks) is independent
-            // of the local catalog — wait for both before opening the reader.
-            await Task.WhenAll(perekLoad, LoadStarterDataAsync());
+            // Startup is local-first (#3886): wait only for the bundled reader
+            // catalog and whatever starter/moadim snapshots already exist on
+            // disk. Network refreshes never delay first readable navigation.
+            var starterCacheLoad = StarterService.Instance.LoadCachedAsync();
+            var moedCacheLoad = MoedService.Instance.LoadCachedAsync();
+            await StartupRefreshGate.StartAfterLocalSnapshotsAsync(
+                perekLoad,
+                starterCacheLoad,
+                moedCacheLoad,
+                StarterService.Instance.TryRefreshAsync,
+                MoedService.Instance.TryRefreshAsync);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: a startup load failure proceeds offline to the reader instead of crashing the app
         catch (Exception ex) //NOSONAR — startup load failure is logged and the app proceeds offline to the reader.
@@ -83,23 +92,6 @@ public partial class LoadingPage : ContentPage, IAnalyticsScreenName
 
         // Always open the reader — the app works without articles/authors
         await NavigateToMainPageAsync();
-    }
-
-    private async Task LoadStarterDataAsync()
-    {
-        LoadingLabel.Text = "מתחבר לפרק...";
-        await StarterService.Instance.LoadWithRetryAsync();
-
-        if (!StarterService.Instance.IsLoaded)
-        {
-            // Show the classic "התעיף עיניך" message briefly before navigating
-            LoadingLabel.Text = "הֲתָעִיף עֵינֶיךָ בּוֹ וְאֵינֶנּוּ?\n(משלי כג ה)\n\nממשיכים ללא חיבור לשרת";
-            await Task.Delay(1500);
-        }
-        else if (StarterService.Instance.IsFromCache)
-        {
-            LoadingLabel.Text = "נטען ממטמון מקומי";
-        }
     }
 
     private static async Task NavigateToMainPageAsync()

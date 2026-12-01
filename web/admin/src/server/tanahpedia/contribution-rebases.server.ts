@@ -4,6 +4,7 @@ import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
 } from "~/lib/tanahpedia/contribution-api";
+import { validateArticleMentionChange } from "~/lib/tanahpedia/contribution-article-mentions";
 import {
 	contributionIdentifierKey,
 	isContributionRecordId,
@@ -12,17 +13,20 @@ import {
 	type Contribution,
 	type Contributor,
 	contributionSnapshot,
+	reviewedContributionChanges,
 	sameState,
 	validateChanges,
 } from "~/lib/tanahpedia/contributions";
 import { query } from "../db";
 import { refreshArticleLinkEvidence } from "./contribution-article-evidence.server";
+import { readArticleMentionComparison } from "./contribution-article-mentions.server";
 import { prepareChanges } from "./contribution-changes.server";
 import {
 	readContribution,
 	saveContribution,
 	withContributions,
 } from "./contribution-store.server";
+import { ContributionSubjectConflict } from "./contribution-subjects-store.server";
 
 const system: Contributor = {
 	id: "system:contribution-rebase",
@@ -38,7 +42,8 @@ function identifiers(value: unknown, result = new Set<string>()): Set<string> {
 	else if (value && typeof value === "object") {
 		const candidate = value as Record<string, unknown>;
 		if (
-			candidate.kind === "article_links" &&
+			(candidate.kind === "article_links" ||
+				candidate.kind === "article_mentions") &&
 			typeof candidate.targetId === "string"
 		)
 			result.add(`article:${candidate.targetId}`);
@@ -46,25 +51,37 @@ function identifiers(value: unknown, result = new Set<string>()): Set<string> {
 	}
 	return result;
 }
-function changesAddressSpace(item: Contribution): boolean {
-	return item.changes.some(
-		(c) => c.kind === "entry" || c.kind === "alias_mapping",
+function changesAddressSpace(changes: Contribution["changes"]): boolean {
+	return changes.some(
+		(c) =>
+			c.kind === "entry" ||
+			c.kind === "alias_mapping" ||
+			(c.kind === "place_profile" && c.after?.entry != null),
 	);
 }
 function affected(
 	item: Contribution,
 	changed: Set<string>,
 	addressesChanged: boolean,
+	mergedNumber: number,
 ): boolean {
+	const changes = reviewedContributionChanges(item);
+	const collision = item.domainConflict ? item.subjectConflict : undefined;
+	const collisionKey =
+		collision?.subject.kind === "article"
+			? `article:${collision.subject.id}`
+			: collision?.subject.id;
 	return (
-		Boolean(item.domainConflict || item.deferredContentMerge) ||
-		(addressesChanged && changesAddressSpace(item)) ||
-		[...identifiers(item.changes)].some((id) => changed.has(id))
+		Boolean((item.domainConflict && !collision) || item.deferredContentMerge) ||
+		collision?.contributionNumber === mergedNumber ||
+		(collisionKey !== undefined && changed.has(collisionKey)) ||
+		(addressesChanged && changesAddressSpace(changes)) ||
+		[...identifiers(changes)].some((id) => changed.has(id))
 	);
 }
 function changedSequence(
 	item: Contribution,
-	trigger: Pick<Contribution, "number">,
+	trigger: Pick<Contribution, "number"> | null,
 	error?: string,
 ): void {
 	const snapshot = contributionSnapshot(item);
@@ -79,15 +96,42 @@ function changedSequence(
 		revision: item.revision,
 		at: new Date().toISOString(),
 		snapshot,
-		body: error
-			? `לא ניתן לרענן את ההשוואה אחרי PR #${trigger.number}: ${error}`
-			: `בסיס ההשוואה רוענן אחרי PR #${trigger.number}. הערכים המוצעים נשמרו; נדרשת סקירה מחודשת של doradsoft.`,
+		body: trigger
+			? error
+				? `לא ניתן לרענן את ההשוואה אחרי PR #${trigger.number}: ${error}`
+				: `בסיס ההשוואה רוענן אחרי PR #${trigger.number}. הערכים המוצעים נשמרו; נדרשת סקירה מחודשת של doradsoft.`
+			: error
+				? `יש לבחור מחדש את המופע במאמר. ${error}`
+				: "המופעים במאמר אותרו מחדש. נדרשת סקירה מחודשת של doradsoft.",
 	});
+}
+async function holdContributionBase(
+	conn: PoolConnection,
+	item: Contribution,
+	trigger: Pick<Contribution, "number"> | null,
+	deferred: boolean,
+	message: string,
+	subjectConflict?: Contribution["subjectConflict"],
+): Promise<"blocked" | "unchanged"> {
+	if (
+		item.domainConflict === message &&
+		sameState(item.subjectConflict, subjectConflict)
+	) {
+		if (deferred) await saveContribution(conn, item);
+		return "unchanged";
+	}
+
+	changedSequence(item, trigger, message);
+	item.domainConflict = message;
+	if (subjectConflict) item.subjectConflict = subjectConflict;
+	else delete item.subjectConflict;
+	await saveContribution(conn, item);
+	return "blocked";
 }
 async function refreshContributionBase(
 	conn: PoolConnection,
 	item: Contribution,
-	trigger: Pick<Contribution, "number">,
+	trigger: Pick<Contribution, "number"> | null,
 ): Promise<"refreshed" | "blocked" | "unchanged"> {
 	const deferred = Boolean(item.deferredContentMerge);
 	delete item.deferredContentMerge;
@@ -103,7 +147,10 @@ async function refreshContributionBase(
 					})),
 				)
 			: [];
-		next = await prepareChanges(conn, inputs, { refresh: true });
+		next = await prepareChanges(conn, inputs, {
+			refresh: true,
+			previous: item.changes,
+		});
 		evidence = await refreshArticleLinkEvidence(conn, {
 			changes: next,
 			evidence: item.evidence,
@@ -115,14 +162,7 @@ async function refreshContributionBase(
 			error instanceof Error
 				? error.message
 				: "The target can no longer be refreshed";
-		if (item.domainConflict === message) {
-			if (deferred) await saveContribution(conn, item);
-			return "unchanged";
-		}
-		changedSequence(item, trigger, message);
-		item.domainConflict = message;
-		await saveContribution(conn, item);
-		return "blocked";
+		return holdContributionBase(conn, item, trigger, deferred, message);
 	}
 	if (
 		sameState(next, item.changes) &&
@@ -132,17 +172,78 @@ async function refreshContributionBase(
 		if (deferred) await saveContribution(conn, item);
 		return "unchanged";
 	}
-	changedSequence(item, trigger);
-	item.changes = next;
-	item.evidence = evidence;
+	const updated = { ...item, events: [...item.events] };
+	changedSequence(updated, trigger);
+	updated.changes = next;
+	updated.evidence = evidence;
+	delete updated.domainConflict;
+	delete updated.subjectConflict;
+	updated.apiVersion = CONTRIBUTION_API_VERSION;
+
+	// The normal save writes the revision and can release its old claim
+	// before discovering that another PR owns the new subject.
+	await conn.query("SAVEPOINT contribution_rebase");
+	let collision: ContributionSubjectConflict | undefined;
+	try {
+		await saveContribution(conn, updated);
+	} catch (error) {
+		if (!(error instanceof ContributionSubjectConflict)) throw error;
+		await conn.query("ROLLBACK TO SAVEPOINT contribution_rebase");
+		collision = error;
+	}
+	await conn.query("RELEASE SAVEPOINT contribution_rebase");
+
+	if (collision) {
+		return holdContributionBase(
+			conn,
+			item,
+			trigger,
+			deferred,
+			collision.message,
+			{
+				subject: collision.subject,
+				contributionNumber: collision.contributionNumber,
+			},
+		);
+	}
 	delete item.domainConflict;
-	item.apiVersion = CONTRIBUTION_API_VERSION;
-	await saveContribution(conn, item);
+	delete item.subjectConflict;
+	Object.assign(item, updated);
 	return "refreshed";
 }
 
+/** An article can be edited outside the proposal system. Look up its hash
+ * and reviewed slots before opening or merging an article reference PR. */
+export async function refreshCurrentArticleMentionBase(
+	conn: PoolConnection,
+	item: Contribution,
+) {
+	const [change] = item.changes;
+	if (change?.kind !== "article_mentions") return;
+	try {
+		const input = validateArticleMentionChange({
+			targetId: change.targetId,
+			after: change.after,
+		});
+		const { before, labels } = await readArticleMentionComparison(
+			conn,
+			input.targetId,
+			input.after,
+		);
+		if (
+			!item.domainConflict &&
+			sameState(before, change.before) &&
+			sameState(labels, change.labels)
+		)
+			return;
+	} catch (error) {
+		if (error && typeof error === "object" && "code" in error) throw error;
+	}
+	await refreshContributionBase(conn, item, null);
+}
+
 /** API conversion itself retains approval. Reconcile a separately recorded
- * content merge only after the sequence is executable in the latest API. */
+ * content merge only after the held or migrated sequence is executable. */
 export async function refreshDeferredContributionBase(
 	conn: PoolConnection,
 	item: Contribution,
@@ -150,6 +251,7 @@ export async function refreshDeferredContributionBase(
 	if (
 		item.kind !== "pr" ||
 		item.state !== "open" ||
+		item.reviewDraft ||
 		migrationBlocked(item) ||
 		!item.deferredContentMerge
 	)
@@ -159,7 +261,7 @@ export async function refreshDeferredContributionBase(
 
 export async function refreshPendingContributionBases(trigger: Contribution) {
 	const changed = identifiers(trigger.changes);
-	const addressesChanged = changesAddressSpace(trigger);
+	const addressesChanged = changesAddressSpace(trigger.changes);
 	const renamed = trigger.changes
 		.filter((c) => c.kind === "metadata")
 		.map((c) => c.targetId);
@@ -212,14 +314,20 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 					? (JSON.parse(row.data) as Contribution)
 					: row.data;
 			if (
-				!affected(candidate, changed, addressesChanged) &&
+				!affected(candidate, changed, addressesChanged, trigger.number) &&
 				!migrationBlocked(candidate)
 			)
 				continue;
 			const outcome = await withContributions(async (conn) => {
 				const item = await readContribution(conn, row.id, true);
 				if (item.kind !== "pr" || item.state !== "open") return "unchanged";
-				if (migrationBlocked(item) || item.articleLinkMerge) {
+				const incompatible = migrationBlocked(item);
+				if (
+					!incompatible &&
+					!affected(item, changed, addressesChanged, trigger.number)
+				)
+					return "unchanged";
+				if (incompatible || item.articleLinkMerge || item.reviewDraft) {
 					if (!item.deferredContentMerge) {
 						item.deferredContentMerge = {
 							id: trigger.id,
@@ -229,7 +337,6 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 					}
 					return "unchanged";
 				}
-				if (!affected(item, changed, addressesChanged)) return "unchanged";
 				return refreshContributionBase(conn, item, trigger);
 			});
 			if (outcome !== "unchanged") result[outcome]++;

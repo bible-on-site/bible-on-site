@@ -94,16 +94,24 @@ export async function applyReviewedArticleLinks(
 			"Conflict: the pending API merge cannot be recovered from the current article state. Restore the reviewed state before retrying.",
 		);
 	if (!apiSatisfied) {
+		const coveringChanged = !sameState(
+			before.coveringSources,
+			after.coveringSources,
+		);
 		await updateArticleRelationships(Number(change.targetId), {
 			source: `contribution-pr:${item.number}:${item.articleLinkMerge.id}`,
 			expectedContentHash: before.contentHash,
 			expectedCoveringSources: before.coveringSources,
 			expectedMoedIds: before.moedIds,
 			expectedCoverageVerified: before.coverageVerified,
-			perekId: after.perekId,
-			coveringSources: after.coveringSources,
-			coverageVerified: after.coverageVerified,
-			moedIds: after.moedIds,
+			...(before.perekId === after.perekId ? {} : { perekId: after.perekId }),
+			...(coveringChanged ? { coveringSources: after.coveringSources } : {}),
+			...(coveringChanged || before.coverageVerified !== after.coverageVerified
+				? { coverageVerified: after.coverageVerified }
+				: {}),
+			...(sameState(before.moedIds, after.moedIds)
+				? {}
+				: { moedIds: after.moedIds }),
 		});
 	}
 	const dedicationIds = [

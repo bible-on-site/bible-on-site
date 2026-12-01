@@ -54,6 +54,9 @@ public class MoedService : BaseGraphQLService
     /// <summary>Monotonic revision of <see cref="Moadim"/> — bumps on every replacement.</summary>
     public int CatalogueRevision { get; private set; }
 
+    private readonly object _refreshGate = new();
+    private Task? _refreshInFlight;
+
     /// <summary>Whether catalogue data has been successfully loaded (API or cache).</summary>
     public bool IsLoaded { get; private set; }
 
@@ -113,8 +116,34 @@ public class MoedService : BaseGraphQLService
         string.Join('\n', fields.Split('\n').Select(line => $"                {line.TrimEnd()}"));
 
     /// <summary>
-    /// Loads the catalogue: API once, then local cache, else empty so the
-    /// list page can surface its unavailable state. Never blocks indefinitely.
+    /// Loads the durable catalogue cache without touching the network. Startup
+    /// awaits only this local step; a cache miss or failure leaves the catalogue
+    /// for the bounded background refresh.
+    /// </summary>
+    internal async Task<bool> LoadCachedAsync()
+    {
+        if (IsLoaded)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await LoadFromCacheAsync();
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: cache load failure proceeds with an empty catalogue
+        catch (Exception ex) //NOSONAR — cache load failure proceeds with an empty catalogue.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Moadim cache load failed: {ex}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Primary interactive load. Cached moadim render immediately while the
+    /// API refreshes in the background; with no usable cache, the caller awaits
+    /// one bounded refresh so an online first run can still render.
     /// </summary>
     public async Task LoadWithRetryAsync()
     {
@@ -123,41 +152,36 @@ public class MoedService : BaseGraphQLService
             return;
         }
 
-        try
+        if (await LoadCachedAsync())
         {
-            await LoadFromApiAsync();
-            if (IsLoaded)
-            {
-                return;
-            }
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: moadim API failure falls back to local cache
-        catch (Exception ex) //NOSONAR — moadim API failure falls back to local cache.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"Moadim API unavailable: {ex}");
+            _ = TryRefreshAsync();
+            return;
         }
 
-        try
+        await TryRefreshAsync();
+        if (!IsLoaded)
         {
-            if (await LoadFromCacheAsync())
-            {
-                return;
-            }
+            Console.WriteLine("No moadim catalogue available — the list stays empty until a refresh succeeds");
         }
-        #pragma warning disable S2221 // Deliberate failure boundary: cache load failure proceeds with an empty catalogue
-        catch (Exception ex) //NOSONAR — cache load failure proceeds with an empty catalogue.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"Moadim cache load failed: {ex}");
-        }
-
-        Console.WriteLine("No moadim catalogue available — the list stays empty until a refresh succeeds");
     }
 
-    /// <summary>Refreshes the catalogue from the API on connectivity recovery.</summary>
-    public async Task TryRefreshAsync()
+    /// <summary>
+    /// Refreshes the catalogue from the API. Concurrent callers share the
+    /// in-flight request; failures are log-only and keep the last good catalogue.
+    /// </summary>
+    public Task TryRefreshAsync()
     {
+        lock (_refreshGate)
+        {
+            return _refreshInFlight ??= RefreshOnceAsync();
+        }
+    }
+
+    private async Task RefreshOnceAsync()
+    {
+        // Let TryRefreshAsync publish the task before it can complete (same
+        // synchronous-completion guard as StarterService).
+        await Task.Yield();
         try
         {
             await LoadFromApiAsync();
@@ -167,6 +191,13 @@ public class MoedService : BaseGraphQLService
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"Moadim refresh failed: {ex}");
+        }
+        finally
+        {
+            lock (_refreshGate)
+            {
+                _refreshInFlight = null;
+            }
         }
     }
 

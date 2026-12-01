@@ -171,6 +171,32 @@ describe("UnitSeferBook", () => {
 		).toBeInTheDocument();
 	});
 
+	it("adds reader settings to the shared toolbar only while its book is fullscreen", () => {
+		const { container } = renderBook();
+		expect(
+			screen.queryByRole("button", { name: "הגדרות קריאה" }),
+		).toBeNull();
+		const wrapper = container.firstElementChild;
+		expect(wrapper).not.toBeNull();
+		Object.defineProperty(document, "fullscreenElement", {
+			configurable: true,
+			value: wrapper,
+		});
+		fireEvent(document, new Event("fullscreenchange"));
+
+		const settings = screen.getByRole("button", { name: "הגדרות קריאה" });
+		expect(settings.parentElement).toHaveClass("flipbook-toolbar-end");
+
+		Object.defineProperty(document, "fullscreenElement", {
+			configurable: true,
+			value: null,
+		});
+		fireEvent(document, new Event("fullscreenchange"));
+		expect(
+			screen.queryByRole("button", { name: "הגדרות קריאה" }),
+		).toBeNull();
+	});
+
 	it("brands the front cover with תנ\"ך על הפרק above the sefer title", () => {
 		renderBook();
 		const cover = screen.getByLabelText("עטיפה קדמית");

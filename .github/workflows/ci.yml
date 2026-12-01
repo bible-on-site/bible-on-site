@@ -1358,6 +1358,8 @@ jobs:
       - name: Local flip-book workflow guards
         run: >-
           node --test scripts/copy-local-flip-book.test.mjs
+          tests/scripts/copy-local-flip-book-inputs.test.mjs
+          tests/scripts/copy-local-flip-book-registry.test.mjs
           scripts/copy-local-flip-book-windows.test.mjs
 
       # ============ MySQL Setup for Articles ============
@@ -4306,8 +4308,9 @@ jobs:
     with:
       module_name: admin
       module_directory: web/admin
-      # Keep in sync with admin extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/reading-metrics", "web/shared/article-relationships", "web/shared/branding"]'
+      # Keep in sync with admin extraModulePaths and the floating corpus
+      # pattern in devops/github/ci/determine-changes.ts.
+      extra_module_paths: '["web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/reading-metrics", "web/shared/article-relationships", "web/shared/branding", "web/bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json"]'
       module_version: ${{ needs.package_admin.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.

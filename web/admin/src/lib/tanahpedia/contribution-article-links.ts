@@ -201,7 +201,8 @@ export function validateArticleLinkChange(
 					throw new Error("coverageVerified: boolean required");
 				if (
 					(action === "add" || action === "remove") &&
-					!pasukCoordinates.length
+					!pasukCoordinates.length &&
+					!(action === "add" && typeof target.coverageVerified === "boolean")
 				)
 					throw new Error("An add/remove command requires coordinates");
 				if (
@@ -317,6 +318,13 @@ export function projectArticleLinks(
 				command.target.pasukCoordinates.map((c) => [key(c), c]),
 			);
 			const current = new Map(next.coveringSources.map((c) => [key(c), c]));
+			if (
+				command.action === "add" &&
+				!wanted.size &&
+				command.target.coverageVerified === true &&
+				!current.size
+			)
+				throw new Error("Verified coverage requires at least one coordinate");
 			if (command.action === "add")
 				for (const [id, coordinate] of wanted) current.set(id, coordinate);
 			else if (command.action === "remove")

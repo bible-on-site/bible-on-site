@@ -58,9 +58,11 @@ export function findUnitPerushPasukGroup(
 }
 
 /** Pasuk anchor inside the pane's book text page. Canonical anchors
- * (`pasuk-{perekId}-{pasuk}`) are tried first, then scope-suffixed
- * auxiliary anchors (`pasuk-{perekId}-{pasuk}-{scope}`) so a Haftarah
- * variant's pesukim resolve too. */
+ * (`pasuk-{perekId}-{pasuk}`) and scope-suffixed auxiliary anchors
+ * (`pasuk-{perekId}-{pasuk}-{scope}`) both match in DOM order; copies
+ * filtered out of the reading have no rendered box, so the jump must
+ * pass them by and land on the visible variant instead of highlighting
+ * a detached `display:none` copy. */
 export function findUnitTextPasuk(
 	bookKey: string,
 	perekId: number,
@@ -69,9 +71,11 @@ export function findUnitTextPasuk(
 ): Element | null {
 	const page = root.querySelector(`[${UNIT_TEXT_ATTR}="${bookKey}"]`);
 	if (!page) return null;
+	const exact = `pasuk-${perekId}-${pasuk}`;
 	return (
-		page.querySelector(`[id="pasuk-${perekId}-${pasuk}"]`) ??
-		page.querySelector(`[id^="pasuk-${perekId}-${pasuk}-"]`)
+		[
+			...page.querySelectorAll(`[id="${exact}"], [id^="${exact}-"]`),
+		].find((candidate) => candidate.getClientRects().length > 0) ?? null
 	);
 }
 

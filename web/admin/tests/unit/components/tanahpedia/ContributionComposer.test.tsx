@@ -15,6 +15,12 @@ import {
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
 
+vi.mock("~/components/editor/entryLinkSearch", () => ({
+	searchEntriesForLink: vi.fn(async () => [
+		{ id: OTHER, title: "יצחק אבינו", uniqueName: "יצחק" },
+	]),
+}));
+
 it.each([
 	...FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES.map((type) => [
 		"parent_child",
@@ -106,7 +112,328 @@ function description() {
 	});
 }
 
+const editableProposal: Contribution = {
+	id: ID,
+	number: 1,
+	kind: "pr",
+	state: "open",
+	author: {
+		id: "reviewed-author",
+		name: "עורך",
+		kind: "human",
+		isDoradsoft: false,
+	},
+	issueId: null,
+	revision: 1,
+	version: 1,
+	events: [],
+	createdAt: "2026-11-14T12:00:00Z",
+	updatedAt: "2026-11-14T12:00:00Z",
+	closeIssue: true,
+	provenance: null,
+	title: "תיקון ערך",
+	description: "תיאור",
+	assignee: { kind: "unassigned" },
+	evidence: [{ citation: "שמות יב לז", quote: "", url: null, note: "" }],
+	changes: [],
+};
+
 describe("contribution composer", () => {
+	it("identifies the held place properties without changing their input labels or retained values", () => {
+		const initial: Contribution = {
+			...editableProposal,
+			reviewDraft: {
+				changes: [
+					{
+						kind: "place_profile",
+						targetId: ID,
+						before: null,
+						after: {
+							entry: {
+								title: "כותרת שנדחתה",
+								uniqueName: "כתובת נשמרת",
+								displayName: "שם נשמר",
+							},
+							occurrences: [],
+							identification: {
+								modernName: "אתר לבדיקה",
+								basis: "consensus",
+								latitude: 30.1,
+								longitude: 32.2,
+								citation: "מקור",
+								coordinateCitation: "מפה",
+							},
+						},
+						labels: {},
+					},
+				],
+				replacements: [
+					{ kind: "place_profile", targetId: ID, property: "entry.title" },
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.coordinates",
+					},
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.basis",
+					},
+					{
+						kind: "place_profile",
+						targetId: ID,
+						property: "identification.modernName",
+					},
+				],
+			},
+		};
+		setup("pr", { initial });
+		const notice = screen.getByText(
+			"השדות הבאים דורשים ערך חלופי",
+		).parentElement;
+		expect(notice).toHaveTextContent("כותרת הערך");
+		expect(notice).toHaveTextContent("קו רוחב וקו אורך");
+		expect(notice).toHaveTextContent("בסיס הזיהוי");
+		expect(notice).toHaveTextContent("שם האתר המזוהה");
+		expect(notice).not.toHaveTextContent("כתובת הערך");
+		for (const label of [
+			"כותרת הערך",
+			"קו רוחב",
+			"קו אורך",
+			"בסיס הזיהוי",
+			"שם האתר המזוהה",
+		]) {
+			const input = screen.getByLabelText(label, { exact: true });
+			expect(input).toHaveClass("contribution-replacement-input");
+			expect(input).toHaveAttribute("aria-describedby", notice?.id);
+		}
+		const address = screen.getByLabelText("כתובת הערך", { exact: true });
+		expect(address).toHaveValue("כתובת נשמרת");
+		expect(address).not.toHaveClass("contribution-replacement-input");
+		expect(screen.getByLabelText("כותרת הערך", { exact: true })).toHaveValue(
+			"כותרת שנדחתה",
+		);
+	});
+
+	it("labels a held entry address and saves its replacement with the retained metadata", async () => {
+		const after = {
+			title: "דמות חדשה",
+			uniqueName: "כתובת שנדחתה",
+			entityType: "PERSON",
+			displayName: "שם תצוגה נשמר",
+		};
+		const initial: Contribution = {
+			...editableProposal,
+			reviewDraft: {
+				changes: [
+					{ kind: "entry", targetId: OTHER, before: null, after, labels: {} },
+				],
+				replacements: [
+					{ kind: "entry", targetId: OTHER, property: "uniqueName" },
+				],
+			},
+		};
+		const { submit } = setup("pr", { initial });
+
+		const notice = screen.getByText(
+			"השדות הבאים דורשים ערך חלופי",
+		).parentElement;
+		expect(notice).toHaveTextContent("שם ייחודי");
+		expect(notice).not.toHaveTextContent("שם תצוגה");
+		expect(
+			screen.getByRole("group", { name: "שינוי 1" }),
+		).toHaveAccessibleDescription("השדות הבאים דורשים ערך חלופי שם ייחודי");
+		fireEvent.change(screen.getByLabelText("שם ייחודי", { exact: true }), {
+			target: { value: "כתובת מתוקנת" },
+		});
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					changes: [
+						{
+							kind: "entry",
+							targetId: OTHER,
+							after: { ...after, uniqueName: "כתובת מתוקנת" },
+						},
+					],
+				}),
+			),
+		);
+	});
+
+	it("round-trips a place proposal and removes only the selected word anchor", async () => {
+		const occurrence = {
+			perekId: 67,
+			pasukNumber: 7,
+			segmentStart: 3,
+			segmentEnd: 3,
+			text: "מַסָּ֖ה",
+		};
+		const other = {
+			...occurrence,
+			segmentStart: 4,
+			segmentEnd: 4,
+			text: "וּמְרִיבָ֑ה",
+		};
+		const after = {
+			entry: {
+				title: "מסה ומריבה",
+				uniqueName: "מסה ומריבה",
+				displayName: "מסה ומריבה",
+			},
+			occurrences: [occurrence, other],
+			identification: {
+				modernName: "אתר לבדיקה",
+				basis: "commentary",
+				latitude: 30.1,
+				longitude: 32.2,
+				citation: "זיהוי מהפירוש",
+				coordinateCitation: "מפת מדידה",
+			},
+		};
+		const initial = {
+			kind: "pr",
+			title: "מופעים במקרא",
+			description: "תיאור",
+			assignee: { kind: "unassigned" },
+			evidence: [],
+			issueId: OTHER,
+			closeIssue: true,
+			changes: [
+				{
+					kind: "place_profile",
+					targetId: ID,
+					before: null,
+					after,
+					labels: { "67:7:3:3": "שמות יז ז", "67:7:4:4": "שמות יז ז" },
+				},
+			],
+		} as unknown as Contribution;
+		const { submit } = setup("pr", { initial });
+		expect(screen.getByLabelText("סוג שינוי")).toHaveValue("place_profile");
+		expect(
+			screen.getByLabelText("סגירת הפנייה המקושרת לאחר מיזוג"),
+		).toBeChecked();
+		expect(screen.getByLabelText("כותרת הערך")).toHaveValue("מסה ומריבה");
+		expect(screen.getByLabelText("בסיס הזיהוי")).toHaveValue("commentary");
+		expect(screen.getByLabelText("מקור לקואורדינטות")).toHaveValue("מפת מדידה");
+		expect(
+			screen.getByRole("button", { name: "+ הוספת שינוי" }),
+		).toBeDisabled();
+		fireEvent.click(screen.getByText("1. מַסָּ֖ה - שמות יז ז"));
+		fireEvent.click(screen.getByText("הסרת מופע 1"));
+		fireEvent.change(screen.getByLabelText("קו אורך"), {
+			target: { value: "32.25" },
+		});
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					issueId: OTHER,
+					closeIssue: true,
+					changes: [
+						{
+							kind: "place_profile",
+							targetId: ID,
+							after: {
+								...after,
+								occurrences: [other],
+								identification: { ...after.identification, longitude: 32.25 },
+							},
+						},
+					],
+				}),
+			),
+		);
+	});
+
+	it("defaults a place PR from a free-form issue to staying open and keeps an explicit choice", () => {
+		const linkedIssue = {
+			id: OTHER,
+			kind: "issue",
+			evidence: [],
+		} as unknown as Contribution;
+		setup("pr", { linkedIssue });
+		const changeKind = screen.getByLabelText("סוג שינוי");
+		const closeIssue = screen.getByLabelText("סגירת הפנייה המקושרת לאחר מיזוג");
+
+		expect(closeIssue).toBeChecked();
+		fireEvent.change(changeKind, { target: { value: "place_profile" } });
+		expect(closeIssue).not.toBeChecked();
+		fireEvent.change(changeKind, { target: { value: "family" } });
+		expect(closeIssue).toBeChecked();
+		fireEvent.change(changeKind, { target: { value: "place_profile" } });
+
+		fireEvent.click(closeIssue);
+		fireEvent.change(changeKind, { target: { value: "family" } });
+		fireEvent.change(changeKind, { target: { value: "place_profile" } });
+		expect(closeIssue).toBeChecked();
+
+		fireEvent.click(closeIssue);
+		fireEvent.change(changeKind, { target: { value: "family" } });
+		expect(closeIssue).not.toBeChecked();
+	});
+
+	it("starts a linked place PR in place mode without closing its discovery issue", async () => {
+		const linkedIssue = {
+			id: OTHER,
+			kind: "issue",
+			scope: { kind: "place_profile" },
+			evidence: [],
+		} as unknown as Contribution;
+		const { submit } = setup("pr", { linkedIssue });
+		description();
+		expect(screen.getByLabelText("סוג שינוי")).toHaveValue("place_profile");
+		expect(
+			screen.getByLabelText("סגירת הפנייה המקושרת לאחר מיזוג"),
+		).not.toBeChecked();
+		fireEvent.change(screen.getByLabelText("יעד ההצעה"), {
+			target: { value: "existing" },
+		});
+		fireEvent.change(screen.getByLabelText("מקום קיים"), {
+			target: { value: ID },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "+ הוספת מופע" }));
+		for (const [label, value] of [
+			["מזהה פרק", "67"],
+			["מספר פסוק", "7"],
+			["קטע ראשון", "0"],
+			["קטע אחרון", "1"],
+			["מילה או צירוף מהמקרא", "צירוף מדויק"],
+		]) {
+			fireEvent.change(screen.getByLabelText(label), { target: { value } });
+		}
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					issueId: OTHER,
+					closeIssue: false,
+					changes: [
+						{
+							kind: "place_profile",
+							targetId: ID,
+							after: {
+								entry: null,
+								occurrences: [
+									{
+										perekId: 67,
+										pasukNumber: 7,
+										segmentStart: 0,
+										segmentEnd: 1,
+										text: "צירוף מדויק",
+									},
+								],
+								identification: null,
+							},
+						},
+					],
+				}),
+			),
+		);
+	});
+
 	it("submits optional article scope separately from the issue's free text", async () => {
 		const { submit } = setup();
 		description();
@@ -310,6 +637,132 @@ describe("contribution composer", () => {
 			),
 		);
 	});
+	it.each(["42", undefined])(
+		"prefills an article mention draft from a linked issue without requiring a fixed article (%s)",
+		(targetId) => {
+			const linkedIssue = {
+				id: ID,
+				kind: "issue",
+				title: "קישורים בגוף המאמר",
+				description: "איתור אזכורים במאמרים",
+				evidence: [],
+				scope: { kind: "article_mentions", targetId },
+			} as unknown as Contribution;
+			setup("pr", { linkedIssue });
+			expect(screen.getByLabelText("סוג שינוי")).toHaveValue(
+				"article_mentions",
+			);
+			expect(screen.getByLabelText("מספר מאמר")).toHaveValue(targetId ?? "");
+			expect(
+				screen.getByRole("button", { name: "+ הוספת שינוי" }),
+			).toBeDisabled();
+		},
+	);
+
+	it("edits a reviewed article mention and clears old destination labels when retargeting it", async () => {
+		const hash = "a".repeat(64);
+		const mention = {
+			spanStart: 5,
+			spanEnd: 9,
+			quote: "יצחק",
+			prefix: "דברי ",
+			suffix: " במאמר",
+		};
+		const initial = {
+			id: ID,
+			kind: "pr",
+			title: "קישורים בגוף המאמר",
+			description: "תיאור",
+			assignee: { kind: "unassigned" },
+			evidence: [
+				{ citation: "בראשית א ב", quote: "מקור", note: "", url: null },
+			],
+			changes: [
+				{
+					kind: "article_mentions",
+					targetId: "42",
+					before: { contentHash: hash, perekId: 1, existing: [] },
+					after: { contentHash: hash, links: [{ ...mention, entryId: OTHER }] },
+					labels: {
+						articleTitle: "המאמר הקודם",
+						[`entryTitle:${OTHER}`]: "יצחק",
+					},
+				},
+			],
+		} as unknown as Contribution;
+		const newerHash = "b".repeat(64);
+		const findArticleMentionOccurrences = vi.fn().mockResolvedValue({
+			contentHash: newerHash,
+			title: "המאמר הנוכחי",
+			perekId: 1,
+			articleId: "43",
+			page: 0,
+			pageSize: 100,
+			total: 1,
+			occurrences: [mention],
+		});
+		const { submit } = setup("pr", { initial, findArticleMentionOccurrences });
+		expect(screen.getByRole("link", { name: "המאמר הקודם" })).toHaveAttribute(
+			"href",
+			"/articles/42",
+		);
+		expect(screen.getByText("דברי", { exact: false })).toHaveTextContent(
+			"דברי יצחק במאמר",
+		);
+		fireEvent.click(
+			screen.getByRole("button", { name: "הסרת יצחק (קישור 1)" }),
+		);
+		expect(screen.getByRole("link", { name: "המאמר הקודם" })).toBeVisible();
+		fireEvent.change(screen.getByLabelText("מספר מאמר"), {
+			target: { value: "43" },
+		});
+		expect(
+			screen.queryByRole("link", { name: "המאמר הקודם" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText("ביטוי מדויק מגוף המאמר"), {
+			target: { value: "יצחק" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "חיפוש מופעים" }));
+		fireEvent.click(
+			await screen.findByRole("radio", { name: "מופע 1 של יצחק" }),
+		);
+		fireEvent.click(await screen.findByRole("button", { name: /יצחק אבינו/ }));
+		fireEvent.click(screen.getByRole("button", { name: "הוספת קישור להצעה" }));
+		expect(screen.getByRole("link", { name: "המאמר הנוכחי" })).toHaveAttribute(
+			"href",
+			"/articles/43",
+		);
+		expect(findArticleMentionOccurrences).toHaveBeenCalledWith(
+			"43",
+			"יצחק",
+			undefined,
+		);
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() =>
+			expect(submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					changes: [
+						{
+							kind: "article_mentions",
+							targetId: "43",
+							after: {
+								contentHash: newerHash,
+								links: [
+									{
+										...mention,
+										entryId: OTHER,
+										selectedContentHash: newerHash,
+									},
+								],
+							},
+						},
+					],
+				}),
+			),
+		);
+	});
+
 	it("offers an article aggregate only when there is one change in the PR", () => {
 		setup("pr");
 		fireEvent.click(screen.getByRole("button", { name: "+ הוספת שינוי" }));
@@ -574,12 +1027,15 @@ describe("contribution composer", () => {
 			),
 		);
 	});
-	it("builds a new family operation with a numeric birth order", async () => {
+	it("builds a maternal relationship with a numeric birth order", async () => {
 		const { submit } = setup("pr");
 		description();
 		fireEvent.change(screen.getByLabelText("הורה"), { target: { value: ID } });
 		fireEvent.change(screen.getByLabelText("ילד"), {
 			target: { value: OTHER },
+		});
+		fireEvent.change(screen.getByLabelText("תפקיד ההורה"), {
+			target: { value: "MOTHER" },
 		});
 		fireEvent.change(screen.getByLabelText("סדר לידה"), {
 			target: { value: "2" },
@@ -595,6 +1051,7 @@ describe("contribution composer", () => {
 								birthOrder: 2,
 								parentId: ID,
 								childId: OTHER,
+								parentRole: "MOTHER",
 							}),
 						}),
 					],

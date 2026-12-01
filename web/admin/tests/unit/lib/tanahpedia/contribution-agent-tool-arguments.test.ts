@@ -14,9 +14,16 @@ describe("finite current-call read argument rejection", () => {
 		["related", { section: "history", id, cursor: 3, limit: 50 }],
 		["related", { section: "discussion", id }],
 		["discussion", { source: "issue", filter: "pending_feedback", limit: 50 }],
+		["discussion", { source: "issue", issueId: id, cursor: 3 }],
 		["discussion", { source: "item", filter: "all" }],
 		["history", { cursor: 2 }],
 		["article_text", { id: "19", limit: 16000, citationLimit: 50 }],
+		[
+			"scripture_occurrences",
+			{ spellings: ["ים סוף", "ים־סוף"], book: "שמות", limit: 100 },
+		],
+		["scripture_chapter", { perekId: 51, cursor: 2, limit: 25 }],
+		["place_profile_words", { id, cursor: 3, limit: 50 }],
 		["record", { kind: "target:article_links", id: 19 }],
 		["record", { kind: "article", id: "19" }],
 		["record", { kind: "entity", id }],
@@ -33,6 +40,7 @@ describe("finite current-call read argument rejection", () => {
 			).toEqual({ kind, query: "" });
 			const recordId =
 				kind === "target:article_links" ||
+				kind === "target:article_mentions" ||
 				["article", "article_author", "dedication", "moed"].includes(kind)
 					? "19"
 					: kind.startsWith("target:")
@@ -63,6 +71,9 @@ describe("finite current-call read argument rejection", () => {
 		["history", { limit: 51 }],
 		["history", { limit: 0 }],
 		["history", { limit: "1" }],
+		["discussion", { source: "item", issueId: id }],
+		["discussion", { source: "issue", issueId: 23 }],
+		["discussion", { source: "issue", issueId: null }],
 		["discussion", { source: "other" }],
 		["discussion", { source: "item", filter: "sql" }],
 		["related", { section: "private" }],
@@ -71,6 +82,19 @@ describe("finite current-call read argument rejection", () => {
 		["article_text", { id: "19", limit: 16001 }],
 		["article_text", { id: "19", citationCursor: -1 }],
 		["article_text", { id: "19", citationLimit: 51 }],
+		["scripture_occurrences", { spellings: [] }],
+		["scripture_occurrences", { spellings: Array(13).fill("מצרים") }],
+		["scripture_occurrences", { spellings: ["  "] }],
+		["scripture_occurrences", { spellings: [7] }],
+		["scripture_occurrences", { spellings: ["מצרים"], book: null }],
+		["scripture_occurrences", { spellings: ["מצרים"], limit: 101 }],
+		["scripture_occurrences", { spellings: ["מצרים"], useAll: true }],
+		["scripture_chapter", { perekId: "51" }],
+		["scripture_chapter", { perekId: 0 }],
+		["scripture_chapter", { perekId: 51, limit: 26 }],
+		["place_profile_words", { limit: 51 }],
+		["place_profile_words", { cursor: null }],
+		["place_profile_words", { id: "not a proposal identifier" }],
 	])("rejects invalid %s input using fixed bounded feedback", (name, args) => {
 		expect(() =>
 			validateContributionAgentToolArguments(name as string, args),

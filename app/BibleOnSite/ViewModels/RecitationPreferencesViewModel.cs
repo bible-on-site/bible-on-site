@@ -48,6 +48,12 @@ public partial class RecitationPreferencesViewModel : ObservableObject
         set { _preferences.RecitationVolume = value; OnPropertyChanged(); }
     }
 
+    public bool AutoScroll
+    {
+        get => _preferences.RecitationAutoScroll;
+        set { _preferences.RecitationAutoScroll = value; OnPropertyChanged(); }
+    }
+
     public bool OriginalPauses
     {
         get => _preferences.RecitationVersePauseMs < 0;
@@ -106,6 +112,7 @@ public partial class RecitationPreferencesViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(Speed));
         OnPropertyChanged(nameof(Volume));
+        OnPropertyChanged(nameof(AutoScroll));
         OnPropertyChanged(nameof(OriginalPauses));
         OnPropertyChanged(nameof(CustomPauses));
         OnPropertyChanged(nameof(PauseSeconds));

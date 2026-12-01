@@ -17,6 +17,26 @@ import {
 export function currentContributionApiContract(conn: PoolConnection) {
 	const adapters: AsyncApiVersionAdapter<unknown>[] = [
 		{
+			from: 8,
+			to: 9,
+			id: "article-tanahpedia-references",
+			convert: (payload) => payload,
+		},
+		{
+			from: 7,
+			to: 8,
+			id: "article-coverage-verification-only",
+			// Additive operation vocabulary; preserve existing reviewed intent.
+			convert: (payload) => payload,
+		},
+		{
+			from: 6,
+			to: 7,
+			id: "place-word-occurrence-profiles",
+			// Additive vocabulary. Existing operations and approvals are preserved.
+			convert: (payload) => payload,
+		},
+		{
 			from: 5,
 			to: 6,
 			id: "person-place-text-alternatives",

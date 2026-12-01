@@ -77,6 +77,13 @@ public abstract class MobilePlatformAdapter
     // label on iOS; drivers reject an unknown attribute instead of returning
     // null, so each platform asks for only its own name.
     public abstract string? SemanticDescription(AppiumElement element);
+    /// <summary>
+    /// The element's widget type ("android.widget.EditText",
+    /// "XCUIElementTypeSearchField"). <c>TagName</c> cannot serve cross-platform:
+    /// UiAutomator2's /name endpoint answers content-desc, and since server 11.6
+    /// it returns null there, which the Selenium client rejects.
+    /// </summary>
+    public abstract string? ElementType(AppiumElement element);
     public virtual void Tap(AppiumDriver driver, AppiumElement element) => element.Click();
 
     public static (System.Drawing.Point Location, System.Drawing.Size Size) ReadFrame(AppiumElement element)
@@ -231,13 +238,20 @@ public abstract class MobilePlatformAdapter
         IReadOnlyDictionary<string, string>? environment)
     {
         var android = configuration.Platform == MobilePlatform.Android;
+        configuration.VerifiedIosApp?.VerifyIdentity(configuration);
+        var verifiedIos = !android && configuration.VerifiedIosApp != null;
         var options = new AppiumOptions
         {
             PlatformName = android ? "Android" : "iOS",
             AutomationName = android ? "UiAutomator2" : "XCUITest",
-            DeviceName = configuration.DeviceId,
-            App = configuration.AppPath
+            DeviceName = configuration.DeviceId
         };
+        // An owned, verified iOS install avoids Appium's redundant executable
+        // metadata subprocesses and reinstall. Android keeps its existing path.
+        if (!verifiedIos)
+        {
+            options.App = configuration.AppPath;
+        }
         options.AddAdditionalAppiumOption("udid", configuration.DeviceId);
         if (!string.IsNullOrWhiteSpace(configuration.PlatformVersion))
         {
@@ -248,10 +262,10 @@ public abstract class MobilePlatformAdapter
         // must reuse it under noReset — a driver-initiated reinstall has
         // no incremental opt-out and would reintroduce the libmonodroid
         // open_from_bundles SIGSEGV (#2773).
-        var reuseInstalledApp = configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
+        var reuseInstalledApp = verifiedIos || configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
         options.AddAdditionalAppiumOption("noReset", reuseInstalledApp);
-        // Android fully uninstalls the app. iOS resets and reinstalls it through
-        // noReset=false and enforceAppInstall=true while the device stays booted.
+        // Verified iOS preparation owns the fresh install of this exact AUT.
+        // Keep Appium from repeating it or performing a warning-only scrub.
         options.AddAdditionalAppiumOption("fullReset", android && !reuseInstalledApp);
         // noReset keeps a leftover app process alive across sessions, and
         // UiAutomator2's session-start short-circuits the launch when the
@@ -260,7 +274,7 @@ public abstract class MobilePlatformAdapter
         // start on the deterministic fresh launch the suite relies on.
         // iOS must apply the scenario environment even if a prior process is
         // still alive (for example after session recovery or review reuse).
-        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : environment != null);
+        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : verifiedIos || environment != null);
         options.AddAdditionalAppiumOption("newCommandTimeout", 120);
         if (android)
         {
@@ -302,7 +316,10 @@ public abstract class MobilePlatformAdapter
             // Coverage scenarios handle any alerts explicitly for the whole
             // session: re-enabling requires a selector that changes acceptance.
             options.AddAdditionalAppiumOption("autoAcceptAlerts", !coverageEnabled);
-            options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            if (!verifiedIos)
+            {
+                options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            }
             options.AddAdditionalAppiumOption("isHeadless", true);
             // run.mjs exports device/lifecycle/crash logs independently. Appium's
             // duplicate live stream can stall cold simulator session startup.
@@ -415,6 +432,19 @@ public sealed record LayoutExpectations(double MinimumButtonExtent = 44, double 
 
 public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 {
+    private readonly TimeProvider _backClock;
+    private readonly Action<TimeSpan> _backDelay;
+
+    public AndroidPlatformAdapter() : this(TimeProvider.System, Thread.Sleep)
+    {
+    }
+
+    internal AndroidPlatformAdapter(TimeProvider backClock, Action<TimeSpan> backDelay)
+    {
+        _backClock = backClock;
+        _backDelay = backDelay;
+    }
+
     public override string AppId => "com.tanah.daily929";
 
     public override void RestartApp(AppiumDriver driver,
@@ -427,6 +457,7 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("checked") == "true";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("content-desc");
+    public override string? ElementType(AppiumElement element) => element.GetAttribute("className");
     // MAUI maps AutomationId to Android resource-id, preserving screen-reader text.
     protected override By LocateAutomationId(string id) => By.Id($"com.tanah.daily929:id/{id}");
     protected override By LocateAnyOfAutomationIds(string[] ids) =>
@@ -472,21 +503,21 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     /// can hold one frame between animation steps while its settle window
     /// still owns Back until Navigated.
     /// </summary>
-    private static string SettledTree(AppiumDriver driver)
+    private string SettledTree(AppiumDriver driver)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = _backClock.GetUtcNow().AddSeconds(2);
         var last = driver.PageSource;
-        var quietSince = DateTime.UtcNow;
-        while (DateTime.UtcNow < deadline && DateTime.UtcNow - quietSince < BackQuietWindow)
+        var quietSince = _backClock.GetUtcNow();
+        while (_backClock.GetUtcNow() < deadline && _backClock.GetUtcNow() - quietSince < BackQuietWindow)
         {
             // Each sample is a full tree dump on the device; the poll cadence
             // keeps the dump loop from saturating the accessibility server.
-            Thread.Sleep(100);
+            _backDelay(TimeSpan.FromMilliseconds(100));
             var current = driver.PageSource;
             if (!string.Equals(current, last, StringComparison.Ordinal))
             {
                 last = current;
-                quietSince = DateTime.UtcNow;
+                quietSince = _backClock.GetUtcNow();
             }
         }
         return last;
@@ -507,12 +538,12 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     /// landed — nothing else mutates a tree that was quiet at press time —
     /// one that never changed does not.
     /// </summary>
-    private static bool PageTurned(AppiumDriver driver, string before)
+    private bool PageTurned(AppiumDriver driver, string before)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(3);
+        var deadline = _backClock.GetUtcNow().AddSeconds(3);
         var changed = false;
         var last = before;
-        while (DateTime.UtcNow < deadline)
+        while (_backClock.GetUtcNow() < deadline)
         {
             var current = driver.PageSource;
             if (string.Equals(current, last, StringComparison.Ordinal))
@@ -527,7 +558,7 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
                 changed = true;
                 last = current;
             }
-            Thread.Sleep(100);
+            _backDelay(TimeSpan.FromMilliseconds(100));
         }
         return changed;
     }
@@ -729,6 +760,7 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     public override void DismissSearchSheet(AppiumDriver driver) => Tap(driver, driver.FindElement(AutomationId("SearchSheetDismissButton")));
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("value") == "1";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("label");
+    public override string? ElementType(AppiumElement element) => element.TagName;
     protected override By LocateAutomationId(string id) => MobileBy.AccessibilityId(id);
     // WDA re-snapshots every match to build a findElements response, so a
     // lookup costs matches x tree size; filter natively to return only targets.

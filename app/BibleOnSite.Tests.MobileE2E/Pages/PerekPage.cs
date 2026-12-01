@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Text;
+using System.Text.RegularExpressions;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -401,20 +403,21 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.AddSeconds(45);
+        var seekDirection = new ScrollSeekDirection();
         var scrollingDown = true;
-        string? lastSurface = null;
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
             try
             {
-                var visible = FindVisible(locator, condition).FirstOrDefault();
+                var visible = FindVisible(locator, condition, seekOffscreen: condition == null, out var targetDirection)
+                    .FirstOrDefault();
                 if (visible != null)
                 {
                     return visible.Element;
                 }
-                var surface = driver.PageSource;
-                scrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface);
-                lastSurface = surface;
+                scrollingDown = targetDirection is bool down
+                    ? seekDirection.Aim(down)
+                    : seekDirection.Next(ScrollSurfaceSignature(driver.PageSource));
                 scroll(scrollingDown);
             }
             catch (StaleElementReferenceException)
@@ -439,9 +442,30 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     // is absent from the source tree, so a downward-only seek never recovers
     // an overshot element (#3746's merge-queue ejection). A scroll that
     // leaves the page untouched reached its edge, so the sweep reverses
-    // there.
-    internal static bool SeekScrollsDown(bool scrollingDown, string? previousSurface, string surface) =>
-        surface == previousSurface ? !scrollingDown : scrollingDown;
+    // there. The comparison cannot use the raw source: an edge bounce or a
+    // mid-gesture read shifts geometry, so the signature is the ordered
+    // resource-id/text sequence — identical while parked at an edge however
+    // the bounds jitter, different as soon as a scroll moved real content
+    // (run 46019602214 parked downward forever on unequal raw sources).
+    // Android's overscroll stretch can also alternate which edge row is
+    // attached to the tree, so consecutive signatures still differ while the
+    // scroll position cycles at the edge (run 46579946122). Treat any repeat
+    // of a signature seen since the last turn as no net progress and reverse.
+    // Real scrolling through these finite settings surfaces does not return
+    // to an earlier visible-node sequence. Android identifies nodes by
+    // resource-id/text, iOS by type/name/label.
+    internal static string ScrollSurfaceSignature(string surface)
+    {
+        var signature = new StringBuilder(surface.Length / 8);
+        foreach (Match match in SurfaceNodePattern.Matches(surface))
+        {
+            signature.Append(match.Groups[1].Value).Append('|');
+        }
+        return signature.ToString();
+    }
+
+    private static readonly Regex SurfaceNodePattern =
+        new("(?:resource-id|text|type|name|label)=\"([^\"]*)\"", RegexOptions.Compiled);
 
     /// <summary>
     /// A long commentary hit can land several screens below its heading. Scroll
@@ -631,8 +655,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement, Rectangle Frame);
 
-    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null)
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null) =>
+        FindVisible(locator, condition, seekOffscreen: false, out _);
+
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition,
+        bool seekOffscreen, out bool? targetDirection)
     {
+        targetDirection = null;
         if (driver is IosSnapshotDriver snapshots)
         {
             var matches = snapshots.FindSnapshots(locator);
@@ -644,6 +673,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             // The viewport is fresh for this poll, read only when a candidate
             // can satisfy the condition, and shared by candidates in the poll.
             Size? window = null;
+            // WDA retains offscreen nodes. Their identifiers can stay constant
+            // while their frames move, so an unchanged page signature can
+            // reverse an in-progress sweep before it reaches the target.
+            if (seekOffscreen && matches.Count == 1)
+            {
+                targetDirection = OffscreenTargetDirection(matches[0].Snapshot, Window());
+            }
             return matches.Where(match => match.Snapshot.Displayed
                     && match.Snapshot.Width > 0 && match.Snapshot.Height > 0
                     && (condition == null || condition(match.ConditionElement)))
@@ -688,6 +724,23 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             viewport ??= DriverTelemetry.WindowSize(driver);
             return viewport.Value;
         }
+    }
+
+    private static bool? OffscreenTargetDirection(NativeElementSnapshot target, Size window)
+    {
+        var centerX = target.X + target.Width / 2;
+        if (target.Width <= 0 || target.Height <= 0 || window.Height <= 0 ||
+            centerX < 0 || centerX >= window.Width)
+        {
+            return null;
+        }
+        // Target coordinates are finite on decode. A clipped target can be
+        // hidden by an overlay, so only a wholly offscreen frame sets direction.
+        if (target.Y + target.Height <= 0)
+        {
+            return false;
+        }
+        return target.Y >= window.Height ? true : null;
     }
 
     private static bool HasVisibleCenter(Point location, Size size, Size window)

@@ -290,10 +290,10 @@ test.describe("Sefer chapter tabs", () => {
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
 
 		// Toolbar -> preference: hiding from the toolbar is reflected in the
-		// הגדרות קריאה dialog on the flat page.
+		// הגדרות קריאה dialog. The control is intentionally available only
+		// while the bookmark-capable Sefer view is open (#3873).
 		await page.getByRole("button", { name: "הסתרת סימניות" }).click();
 		await expect(tabs).toHaveCount(0);
-		await seferPage.closeSeferView();
 		await page
 			.getByRole("button", { name: "הגדרות קריאה", exact: true })
 			.click();
@@ -305,11 +305,25 @@ test.describe("Sefer chapter tabs", () => {
 		// Preference -> toolbar: re-enabling in the dialog restores the tabs
 		// and flips the toolbar control back to the hide action.
 		await bookmarkToggle.check();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					JSON.parse(localStorage.getItem("seferBookmarks") ?? "null"),
+				),
+			)
+			.toEqual({ enabled: true, attachment: "leaf" });
 		await page.getByRole("button", { name: "סגירת הגדרות" }).click();
-		await seferPage.openSeferView();
 		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
-		await expect(
-			page.getByRole("button", { name: "הסתרת סימניות" }),
-		).toHaveAttribute("aria-pressed", "true");
+		const hideToggle = page.getByRole("button", { name: "הסתרת סימניות" });
+		await expect(hideToggle).toHaveAttribute("aria-pressed", "true");
+
+		// The dialog writes the same persisted preference as the toolbar: after
+		// a reload the re-enabled state still mounts the tabs and the hide action.
+		await page.reload();
+		await expect(page.locator(".he-book.flipbook")).toBeVisible({
+			timeout: bookMountTimeoutMs,
+		});
+		await expect(tabs).toHaveCount(50, { timeout: bookMountTimeoutMs });
+		await expect(hideToggle).toHaveAttribute("aria-pressed", "true");
 	});
 });

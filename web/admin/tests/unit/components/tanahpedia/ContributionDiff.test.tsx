@@ -1,9 +1,351 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 describe("typed contribution diff", () => {
+	it("opens the same cited commentary when only the Pasuk changes", () => {
+		const before = { perekId: 51, pasukNumber: 2, perushId: 12 };
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before,
+			after: { ...before, pasukNumber: 3 },
+			labels: { "perushId:12": 'רש"י' },
+		};
+		const { rerender } = render(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "51:12:2": 'רש"י', "51:12:3": 'רש"י' }}
+			/>,
+		);
+		const url = `${WEBSITE_BASE}/929/51/${encodeURIComponent('רש"י')}`;
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "ג" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=3`,
+		);
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "51:12:2": 'רש"י' }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${url}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "ג" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/51#pasuk-3`,
+		);
+	});
+	it("uses the scripture Perek when the cited commentary is unavailable there", () => {
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before: null,
+			after: { perekId: 52, perushId: 12, pasukNumber: null },
+			labels: { "perekId:52": "שמות ב", "perushId:12": 'רש"י' },
+		};
+		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		expect(screen.getByRole("link", { name: "שמות ב" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52`,
+		);
+		expect(screen.getByText('רש"י')).toBeVisible();
+		expect(
+			screen.queryByRole("link", { name: 'רש"י' }),
+		).not.toBeInTheDocument();
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "52:12:0": 'רש"י' }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: 'רש"י' })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52/${encodeURIComponent('רש"י')}`,
+		);
+	});
+	it.each([
+		[null, "פתיחת הפרק", ""],
+		[2, "פתיחת הפסוק", "#pasuk-2"],
+	] as const)(
+		"offers the scripture link beside an unavailable commentary when only the commentary changed (%s)",
+		(pasukNumber, linkLabel, fragment) => {
+			const before = { perekId: 52, perushId: 10, pasukNumber };
+			const change: ReviewedChange = {
+				kind: "source_reference",
+				targetId: "source",
+				before,
+				after: { ...before, perushId: 12 },
+				labels: { "perushId:10": "תרגום", "perushId:12": 'רש"י' },
+			};
+			render(
+				<ContributionDiff
+					changes={[change]}
+					commentarySourceNames={{
+						[`52:10:${pasukNumber ?? 0}`]: "תרגום",
+					}}
+				/>,
+			);
+			expect(screen.getByText('רש"י')).toBeVisible();
+			expect(screen.getByRole("link", { name: linkLabel })).toHaveAttribute(
+				"href",
+				`${WEBSITE_BASE}/929/52${fragment}`,
+			);
+		},
+	);
+	it("links the proposed Perek when the Pasuk is cleared and the new commentary is unavailable", () => {
+		const before = { perekId: 52, perushId: 10, pasukNumber: 2 };
+		const change: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source",
+			before,
+			after: { ...before, perushId: 12, pasukNumber: null },
+			labels: { "perushId:10": "תרגום", "perushId:12": 'רש"י' },
+		};
+		render(
+			<ContributionDiff
+				changes={[change]}
+				commentarySourceNames={{ "52:10:2": "תרגום" }}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "ב" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52/${encodeURIComponent("תרגום")}?pasuk=2`,
+		);
+		expect(screen.getByRole("link", { name: "פתיחת הפרק" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/52`,
+		);
+	});
+	it("lets a reviewer address individual alias values and marks held properties", () => {
+		const original = { entryId: "old", label: "שם קודם" };
+		const updated = { ...original, label: "שם מעודכן" };
+		const removed = { entryId: "gone", label: "הוסר" };
+		const unchanged = { entryId: "same", label: "קיים" };
+		const added = { entryId: "new", label: "חדש" };
+		const change: ReviewedChange = {
+			kind: "alias_mapping",
+			targetId: "alias",
+			labels: { old: "ראשון", gone: "שני", same: "שלישי", new: "רביעי" },
+			before: { name: "כינוי", targets: [original, removed, unchanged] },
+			after: { name: "כינוי", targets: [updated, unchanged, added] },
+		};
+		const { rerender } = render(
+			<ContributionDiff
+				changes={[change]}
+				renderDismissal={(_item, label) => (
+					<input type="checkbox" aria-label={label} />
+				)}
+			/>,
+		);
+		expect(screen.getByRole("checkbox", { name: /שני.*הוסר/ })).toBeVisible();
+		expect(
+			screen.getByRole("checkbox", { name: /ראשון.*שם מעודכן/ }),
+		).toBeVisible();
+		expect(screen.getByRole("checkbox", { name: /רביעי.*חדש/ })).toBeVisible();
+		expect(screen.queryByRole("checkbox", { name: /שלישי/ })).toBeNull();
+		expect(screen.getByText("רביעי (חדש)").parentElement).toHaveClass("added");
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				replacements={[
+					{ kind: change.kind, targetId: change.targetId, property: "targets" },
+				]}
+			/>,
+		);
+		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
+		expect(screen.queryByText("רביעי (חדש)")).toBeNull();
+		rerender(
+			<ContributionDiff
+				changes={[{ ...change, after: null }]}
+				renderDismissal={(_item, label) => (
+					<input type="checkbox" aria-label={label} />
+				)}
+			/>,
+		);
+		expect(
+			screen.getByRole("checkbox", { name: /^הסרת שינוי 1/ }),
+		).toBeVisible();
+		expect(screen.queryByRole("checkbox", { name: /^הסרת היעד/ })).toBeNull();
+	});
+
+	it("omits the primary-person name preview while its proposed value is held", () => {
+		const change: ReviewedChange = {
+			kind: "metadata",
+			targetId: "person",
+			before: { displayName: "שם קודם" },
+			after: { displayName: "שם נדחה" },
+			personNames: [{ id: "person-name", name: "שם קודם" }],
+			labels: {},
+		};
+		const { rerender } = render(<ContributionDiff changes={[change]} />);
+		expect(screen.getByText(/שם האיש הראשי יעודכן/)).toHaveTextContent(
+			"שם נדחה",
+		);
+		rerender(
+			<ContributionDiff
+				changes={[change]}
+				replacements={[
+					{
+						kind: change.kind,
+						targetId: change.targetId,
+						property: "displayName",
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByText("נדרש ערך חלופי")).toBeVisible();
+		expect(screen.queryByText(/שם נדחה/)).toBeNull();
+	});
+	it("links a Perek-only typed source and a matching textual source", () => {
+		const perekSource: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source-one",
+			labels: { "perekId:1": "בראשית א" },
+			before: null,
+			after: { sourceType: "tanah", perekId: 1, pasukNumber: null },
+		};
+		const citation: ReviewedChange = {
+			kind: "source_reference",
+			targetId: "source-two",
+			labels: {},
+			before: null,
+			after: { sourceType: "other", sourceText: "מקור מועיל" },
+		};
+		render(
+			<ContributionDiff
+				changes={[perekSource, citation]}
+				evidence={[
+					{
+						citation: "מקור מועיל",
+						url: "https://example.com/page",
+						quote: "",
+						note: "",
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "בראשית א" })).toHaveAttribute(
+			"href",
+			expect.stringMatching(/\/929\/1$/),
+		);
+		expect(screen.getByRole("link", { name: "מקור מועיל" })).toHaveAttribute(
+			"href",
+			"https://example.com/page",
+		);
+	});
+
+	it("distinguishes existing links from exact new word spans and keeps evidence sources separate", () => {
+		const kept = {
+			perekId: 64,
+			pasukNumber: 2,
+			segmentStart: 7,
+			segmentEnd: 8,
+			text: "פִּ֣י הַחִירֹ֔ת",
+		};
+		const newSpan = {
+			...kept,
+			segmentStart: 14,
+			segmentEnd: 15,
+			text: "בַּ֣עַל צְפֹ֔ן",
+		};
+		render(
+			<ContributionDiff
+				changes={[
+					{
+						kind: "place_profile",
+						targetId: "place",
+						before: {
+							occurrences: [kept],
+							entryAddresses: ["כתובת-יעד"],
+							identification: { id: "point", citations: ["מקור זיהוי"] },
+						},
+						after: {
+							entry: null,
+							occurrences: [kept, newSpan],
+							identification: {
+								basis: "commentary",
+								modernName: "אתר לבדיקה",
+								latitude: 30.1,
+								longitude: 32.2,
+								citation: "מקור זיהוי",
+								coordinateCitation: "מקור מדידה",
+							},
+						},
+						labels: { "64:2:14:15": "שמות יד ב", place: "אתר במצרים" },
+					},
+				]}
+			/>,
+		);
+		const occurrences = within(
+			screen.getByRole("region", { name: "קישורי מילים במקרא" }),
+		);
+		expect(occurrences.getByText("1 להוספה · 1 כבר קיימים")).toBeVisible();
+		expect(
+			occurrences.getByRole("row", { name: "שמות יד ב בַּ֣עַל צְפֹ֔ן" }),
+		).toBeVisible();
+		expect(occurrences.queryByText(kept.text)).not.toBeInTheDocument();
+		const identification = within(
+			screen.getByRole("region", { name: "זיהוי וקואורדינטות" }),
+		);
+		expect(identification.getByText("זיהוי לפי פירוש")).toBeVisible();
+		expect(identification.getByText("מקור זיהוי")).toBeVisible();
+		expect(identification.getByText("מקור מדידה")).toBeVisible();
+		expect(identification.getByText("זיהוי שכבר קיים")).toBeVisible();
+		expect(identification.getByText(/מקור להוספה/)).toBeVisible();
+		expect(screen.getByText("כתובת-יעד")).toBeVisible();
+		expect(identification.getByText("30.1, 32.2")).toBeVisible();
+	});
+
+	it("paginates a large place list and labels a newly proposed entry", () => {
+		const occurrences = Array.from({ length: 41 }, (_, i) => ({
+			perekId: 64,
+			pasukNumber: 2,
+			segmentStart: i,
+			segmentEnd: i,
+			text: `מופע ${i + 1}`,
+		}));
+		render(
+			<ContributionDiff
+				changes={[
+					{
+						kind: "place_profile",
+						targetId: "place",
+						before: null,
+						labels: {},
+						after: {
+							entry: {
+								title: "מקום חדש",
+								uniqueName: "מקום",
+								displayName: "שם מוצע",
+							},
+							occurrences,
+							identification: null,
+						},
+					},
+				]}
+			/>,
+		);
+		expect(screen.getByRole("region", { name: "ערך חדש" })).toHaveTextContent(
+			"מקום חדש",
+		);
+		expect(screen.getByText("מופע 40")).toBeVisible();
+		expect(screen.queryByText("מופע 41")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "הקודם" })).toBeDisabled();
+		fireEvent.click(screen.getByRole("button", { name: "הבא" }));
+		expect(screen.getByText("מופע 41")).toBeVisible();
+		expect(screen.getByRole("button", { name: "הבא" })).toBeDisabled();
+		fireEvent.click(screen.getByRole("button", { name: "הקודם" }));
+		expect(screen.getByText("מופע 40")).toBeVisible();
+	});
 	it("renders unresolved names, unlabeled alias targets, booleans and partial legacy dates", () => {
 		render(
 			<ContributionDiff

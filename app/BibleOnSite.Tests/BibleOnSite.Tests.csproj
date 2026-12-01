@@ -21,8 +21,8 @@
     <PackageReference Include="xunit.v3" Version="4.0.3" />
     <PackageReference Include="FluentAssertions" Version="8.11.0" />
     <PackageReference Include="Moq" Version="4.21.0" />
-    <PackageReference Include="HarfBuzzSharp" Version="14.4.0.200" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.4.0.200" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
     <PackageReference Include="GraphQL.Client" Version="6.1.0" />
@@ -49,6 +49,7 @@
     <Compile Include="..\BibleOnSite\ViewModels\DivineNamePreferencesViewModel.cs" Link="ViewModels\DivineNamePreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\DisplayPreferencesViewModel.cs" Link="ViewModels\DisplayPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\PerekPreferencesViewModel.cs" Link="ViewModels\PerekPreferencesViewModel.cs" />
+    <Compile Include="..\BibleOnSite\ViewModels\BookmarksPreferencesViewModel.cs" Link="ViewModels\BookmarksPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\SoundPreferencesViewModel.cs" Link="ViewModels\SoundPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\SupportPreferencesViewModel.cs" Link="ViewModels\SupportPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\DailyBulletinViewModel.cs" Link="ViewModels\DailyBulletinViewModel.cs" />

@@ -21,6 +21,7 @@ public class RecitationFollowScrollContractTests
         var source = File.ReadAllText(Path.Join(AppRoot, "Pages", fileName));
         Assert.Contains("ReaderScrollTop.ScrollToItem(", source);
         Assert.Contains("!IsScrolling", source);
+        Assert.Contains("PreferencesService.Instance.RecitationAutoScroll", source);
     }
 
     [Fact]

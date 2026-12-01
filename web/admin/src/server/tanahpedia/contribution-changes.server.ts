@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
+import {
+	validateArticleMentionBase,
+	validateArticleMentionChange,
+} from "~/lib/tanahpedia/contribution-article-mentions";
 import { contributionIdentifierKey } from "~/lib/tanahpedia/contribution-identifiers";
+import {
+	type PlaceProfileBase,
+	validatePlaceProfile,
+} from "~/lib/tanahpedia/contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import { aliasTargets } from "~/lib/tanahpedia/contribution-review-properties";
 import {
 	type ChangeInput,
 	type ChangeState,
@@ -18,7 +27,17 @@ import {
 	prepareArticleLinkChange,
 	readArticleLinkState,
 } from "./contribution-article-links.server";
+import {
+	applyArticleMentionChange,
+	prepareArticleMentionChange,
+	readArticleMentionState,
+} from "./contribution-article-mentions.server";
 import { resolveEntryCreations } from "./contribution-entry-resolution.server";
+import {
+	applyPlaceProfile,
+	preparePlaceProfile,
+	readPlaceProfileBase,
+} from "./contribution-place-profile.server";
 import {
 	applyContributionRecord,
 	assertNoContributionDependents,
@@ -76,19 +95,18 @@ const READS = {
 	 pc.alt_group_id AS altGroupId, pc.birth_order AS birthOrder
 	 FROM tanahpedia_person_parent_child pc
 	 JOIN tanahpedia_lookup_parent_child_type t ON t.id = pc.relationship_type_id
-	 JOIN tanahpedia_lookup_parent_role r ON r.id = pc.parent_role_id WHERE pc.id = ? FOR UPDATE`,
+	 JOIN tanahpedia_lookup_parent_role r ON r.id = pc.parent_role_id WHERE pc.id = ?`,
 	union: `SELECT u.person1_id AS person1Id, u.person2_id AS person2Id, t.name AS unionType,
 	 u.union_order AS unionOrder, u.start_date AS startDate, u.end_date AS endDate,
 	 r.name AS endReason, u.source_citation AS sourceCitation, u.person_source_citation AS personSourceCitation,
 	 u.alt_group_id AS altGroupId FROM tanahpedia_person_union u
 	 JOIN tanahpedia_lookup_union_type t ON t.id = u.union_type_id
-	 LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id WHERE u.id = ? FOR UPDATE`,
+	 LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id WHERE u.id = ?`,
 	place: `SELECT place_id AS placeId, modern_name AS modernName, latitude, longitude, alt_group_id AS altGroupId
-	 FROM tanahpedia_place_identification WHERE id = ? FOR UPDATE`,
-	metadata:
-		"SELECT name AS displayName FROM tanahpedia_entity WHERE id = ? FOR UPDATE",
+	 FROM tanahpedia_place_identification WHERE id = ?`,
+	metadata: "SELECT name AS displayName FROM tanahpedia_entity WHERE id = ?",
 	entry:
-		"SELECT title, unique_name AS uniqueName FROM tanahpedia_entry WHERE id = ? FOR UPDATE",
+		"SELECT title, unique_name AS uniqueName FROM tanahpedia_entry WHERE id = ?",
 };
 
 export async function readChangeState(
@@ -96,15 +114,37 @@ export async function readChangeState(
 	kind: ReviewedChange["kind"],
 	targetId: string,
 	context?: State | null,
+	current = true,
 ): Promise<State | null> {
 	if (kind === "article_links")
 		return (await readArticleLinkState(conn, targetId)) as unknown as State;
+	if (kind === "article_mentions") {
+		const input = validateArticleMentionChange({ targetId, after: context });
+		return (await readArticleMentionState(
+			conn,
+			targetId,
+			input.after,
+		)) as unknown as State;
+	}
+	if (kind === "place_profile") {
+		const input = validatePlaceProfile({ targetId, after: context });
+		return (await readPlaceProfileBase(
+			conn,
+			targetId,
+			input.after,
+		)) as unknown as State | null;
+	}
 	if (isContributionRecordKind(kind))
-		return readContributionRecord(conn, kind, targetId);
+		return readContributionRecord(conn, kind, targetId, false, current);
 	if (kind === "alias_mapping")
-		return readAliasMapping(conn, targetId, context);
-	if (kind === "source_reference") return readSourceReference(conn, targetId);
-	const row = await txQueryOne<State>(conn, READS[kind], [targetId]);
+		return readAliasMapping(conn, targetId, context, current);
+	if (kind === "source_reference")
+		return readSourceReference(conn, targetId, current);
+	const row = await txQueryOne<State>(
+		conn,
+		`${READS[kind]}${current ? " FOR UPDATE" : ""}`,
+		[targetId],
+	);
 	if (row && kind === "place") {
 		for (const key of ["latitude", "longitude"])
 			if (row[key] !== null) row[key] = Number(row[key]);
@@ -204,18 +244,113 @@ async function assertNewEntryAddressFree(
 		);
 }
 
+function refreshedRecord(
+	input: ChangeInput,
+	before: State | null,
+	previous?: ReviewedChange,
+): ChangeInput {
+	const reviewed = previous?.before;
+	const saved = previous?.after;
+	if (
+		!before ||
+		!input.after ||
+		!reviewed ||
+		!saved ||
+		input.kind === "metadata"
+	)
+		return input;
+
+	const proposed = input.after as unknown as State;
+	const after = { ...proposed };
+	const untouched = (field: string) => {
+		const value = proposed[field] ?? null;
+		return (
+			sameState(reviewed[field] ?? null, value) &&
+			sameState(saved[field] ?? null, value)
+		);
+	};
+	const destination = ["targetKind", "targetId"];
+	const movesSource =
+		input.kind === "source_reference" && !destination.every(untouched);
+	for (const [field, value] of Object.entries(before)) {
+		if (movesSource && destination.includes(field)) continue;
+		if (untouched(field)) after[field] = value;
+	}
+	if (input.kind === "alias_mapping") {
+		const oldTargets = aliasTargets(reviewed);
+		const savedTargets = aliasTargets(saved);
+		const proposedTargets = aliasTargets(proposed);
+		const liveTargets = aliasTargets(before);
+		const keys = new Set([
+			...oldTargets.keys(),
+			...savedTargets.keys(),
+			...proposedTargets.keys(),
+		]);
+		for (const key of keys) {
+			const proposedTarget = proposedTargets.get(key);
+			const value = proposedTarget ?? null;
+			if (
+				sameState(oldTargets.get(key) ?? null, value) &&
+				sameState(savedTargets.get(key) ?? null, value)
+			)
+				continue;
+			if (proposedTarget) liveTargets.set(key, proposedTarget);
+			else liveTargets.delete(key);
+		}
+		after.targets = [...liveTargets.values()];
+	}
+	return validateChange({ ...input, after });
+}
+
 export async function prepareChanges(
 	conn: PoolConnection,
 	inputs: ChangeInput[],
-	options: { refresh?: boolean } = {},
+	options: { refresh?: boolean; previous?: readonly ReviewedChange[] } = {},
 ): Promise<ReviewedChange[]> {
 	const changes: ReviewedChange[] = [];
 	const resolved = options.refresh
 		? await resolveEntryCreations(conn, inputs)
 		: inputs;
-	for (const input of resolved) {
+	for (const initial of resolved) {
+		let input = initial;
+		if (input.kind === "place_profile") {
+			if (input.after.entry) {
+				assertEntryFieldsValid({
+					title: input.after.entry.title,
+					unique_name: input.after.entry.uniqueName,
+				});
+				await assertNewEntryAddressFree(conn, input.after.entry.uniqueName);
+			}
+			changes.push(
+				await preparePlaceProfile(conn, input, options.refresh === true),
+			);
+			continue;
+		}
 		if (input.kind === "article_links") {
 			changes.push(await prepareArticleLinkChange(conn, input, options));
+			continue;
+		}
+		if (input.kind === "article_mentions") {
+			const previous = options.previous?.find(
+				(change) =>
+					change.kind === input.kind && change.targetId === input.targetId,
+			);
+			const reviewed = await prepareArticleMentionChange(conn, input, {
+				refresh: options.refresh,
+				...(previous
+					? {
+							previous: validateArticleMentionChange({
+								targetId: previous.targetId,
+								after: previous.after,
+							}).after,
+						}
+					: {}),
+			});
+			changes.push({
+				...reviewed,
+				before: reviewed.before as unknown as State,
+				after: reviewed.after as unknown as State,
+			});
 			continue;
 		}
 		const targetId = input.targetId ?? randomUUID();
@@ -248,6 +383,13 @@ export async function prepareChanges(
 			throw new Error(
 				"The deleted relationship or identification does not exist",
 			);
+		const previous = options.previous?.find(
+			(change) =>
+				change.kind === input.kind &&
+				contributionIdentifierKey(change.targetId) ===
+					contributionIdentifierKey(targetId),
+		);
+		input = refreshedRecord(input, before, previous);
 		const after = input.after as unknown as State | null;
 		if (sameState(before, after) && !options.refresh)
 			throw new Error("This proposal does not change the target");
@@ -290,6 +432,18 @@ export async function applyChange(
 	change: ReviewedChange,
 	source: string,
 ): Promise<void> {
+	if (change.kind === "article_mentions") {
+		const input = validateArticleMentionChange({
+			targetId: change.targetId,
+			after: change.after,
+		});
+		await applyArticleMentionChange(conn, {
+			...input,
+			before: validateArticleMentionBase(change.before),
+			labels: change.labels,
+		});
+		return;
+	}
 	if (change.kind === "article_links")
 		throw new Error(
 			"Article-link operations require the guarded API merge executor",
@@ -299,6 +453,28 @@ export async function applyChange(
 		targetId: change.targetId,
 		after: change.after,
 	});
+	if (input.kind === "place_profile") {
+		let placeId = change.targetId;
+		if (input.after.entry) {
+			const created = await createEntryShell(
+				conn,
+				change.targetId,
+				{
+					...input.after.entry,
+					entityType: "PLACE",
+				},
+				source,
+			);
+			placeId = created.subtypeId;
+		}
+		await applyPlaceProfile(
+			conn,
+			placeId,
+			input.after,
+			change.before as unknown as PlaceProfileBase | null,
+		);
+		return;
+	}
 	if (isContributionRecordKind(input.kind)) {
 		await applyContributionRecord(conn, change, source);
 		return;
@@ -411,11 +587,20 @@ export async function applyChange(
 		return;
 	}
 	if (input.kind !== "entry") throw new Error("Unsupported operation");
+	await createEntryShell(conn, id, input.after, source);
+}
+
+async function createEntryShell(
+	conn: PoolConnection,
+	id: string,
+	a: Extract<ChangeInput, { kind: "entry" }>["after"],
+	source: string,
+) {
 	assertEntryFieldsValid({
-		title: input.after.title,
-		unique_name: input.after.uniqueName,
+		title: a.title,
+		unique_name: a.uniqueName,
 	});
-	await assertNewEntryAddressFree(conn, input.after.uniqueName);
+	await assertNewEntryAddressFree(conn, a.uniqueName);
 	const entityId = randomUUID(),
 		subtypeId = randomUUID();
 	const subtypeTables: Partial<Record<string, string>> = {
@@ -471,7 +656,7 @@ export async function applyChange(
 			parentKey: "saying_id",
 		},
 	};
-	const derived = derivedTypes[input.after.entityType];
+	const derived = derivedTypes[a.entityType];
 	if (derived) {
 		const parentId = randomUUID();
 		await txExecute(
@@ -487,11 +672,11 @@ export async function applyChange(
 	} else {
 		await txExecute(
 			conn,
-			`INSERT INTO ${subtypeTables[input.after.entityType]} (id, entity_id) VALUES (?, ?)`,
+			`INSERT INTO ${subtypeTables[a.entityType]} (id, entity_id) VALUES (?, ?)`,
 			[subtypeId, entityId],
 		);
 	}
-	if (input.after.entityType === "PERSON") {
+	if (a.entityType === "PERSON") {
 		const nameType = await lookup(conn, "tanahpedia_lookup_name_type", "MAIN");
 		await txExecute(
 			conn,
@@ -505,6 +690,7 @@ export async function applyChange(
 		[randomUUID(), id, entityId],
 	);
 	await recomputeEntryMetrics(conn, id, "<p></p>");
+	return { subtypeId };
 }
 
 export async function contributionCatalogue(conn: PoolConnection) {
@@ -513,9 +699,12 @@ export async function contributionCatalogue(conn: PoolConnection) {
 			conn,
 			"SELECT p.id, e.name FROM tanahpedia_person p JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000",
 		),
-		txQuery<{ id: string; name: string }>(
+		txQuery<{ id: string; name: string; hasEntry: number }>(
 			conn,
-			"SELECT p.id, e.name FROM tanahpedia_place p JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000",
+			`SELECT p.id,e.name,EXISTS(
+				SELECT 1 FROM tanahpedia_entry_entity ee JOIN tanahpedia_entry entry ON entry.id=ee.entry_id
+				WHERE ee.entity_id=p.entity_id AND entry.unique_name<>''
+			) AS hasEntry FROM tanahpedia_place p JOIN tanahpedia_entity e ON e.id=p.entity_id ORDER BY e.name LIMIT 2000`,
 		),
 		txQuery<{ id: string; name: string; entityType: string }>(
 			conn,

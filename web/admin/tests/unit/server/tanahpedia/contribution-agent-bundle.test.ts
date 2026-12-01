@@ -18,7 +18,7 @@ describe("versioned contribution agent declarations", () => {
 		expect(buildContributionAgentBundle()).toEqual({ ...bundle, hash });
 		expect(bundle.apiVersion).toBe(CONTRIBUTION_API_VERSION);
 		expect(bundle.protocolVersion).toBe(2);
-		expect(bundle.version).toBe("tanahpedia-agents-v14");
+		expect(bundle.version).toBe("tanahpedia-agents-v19");
 	});
 	it("closes search and record vocabulary without discarding the other parameter constraints", () => {
 		const original = buildContributionAgentBundle();
@@ -59,12 +59,20 @@ describe("versioned contribution agent declarations", () => {
 			"search",
 			"record",
 			"article_text",
+			"article_mention_candidates",
+			"scripture_occurrences",
+			"scripture_chapter",
+			"place_profile_words",
 		]);
 		expect(
 			bundle.operationGuide.some((guide) => guide.startsWith("entry_title ")),
 		).toBe(true);
 		const system = contributionAgentSystem(bundle);
 		expect(system).toContain("SAME PR");
+		expect(system).toContain("one changed object per PR");
+		expect(system).toContain(
+			"Split unrelated objects even if they use the same operation",
+		);
 		expect(system).toContain("no SQL");
 		expect(system).toContain("Human review is mandatory");
 		expect(system).toContain("not a truncated discussion");
@@ -90,6 +98,74 @@ describe("versioned contribution agent declarations", () => {
 			},
 		});
 		expect(bundle.system).toContain("returned integer perekId/pasuk/pasukTo");
+	});
+	it("requires grounded article anchors and lets the agent omit ambiguous mentions", () => {
+		const bundle = buildContributionAgentBundle();
+		const tool = bundle.tools.find(
+			(entry) => entry.name === "article_mention_candidates",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			required: ["id", "quote"],
+			additionalProperties: false,
+			properties: {
+				quote: { type: "string", maxLength: 255 },
+				limit: { type: "integer", maximum: 25 },
+			},
+		});
+		expect(bundle.operationGuide.join("\n")).toContain(
+			"exactly one returned entryId per occurrence",
+		);
+		expect(bundle.system).toContain("ask for clarification");
+	});
+	it("distinguishes geographic uses of a name from its uses for a people", () => {
+		const system = contributionAgentSystem(buildContributionAgentBundle());
+		expect(system).toContain("classify each matched span in the full verse");
+		expect(system).toContain(
+			"only when it refers to the same named geographic place",
+		);
+		expect(system).toContain("Exclude uses that refer to a people (עם), tribe");
+		expect(system).toContain("שמות יב מא, מצרים in מארץ מצרים names the land");
+		expect(system).toContain(
+			"שמות יד ל, מצרים in את מצרים מת refers to the Egyptians",
+		);
+		expect(system).toContain("Skip unresolved uses and explain them in the PR");
+	});
+	it("guides occurrence searches to the exact Sefer or Additional returned by the Perek reader", () => {
+		const { tools } = buildContributionAgentBundle();
+		const tool = tools.find((tool) => tool.name === "scripture_occurrences");
+		expect(tool?.description).toContain(
+			"copy the book field from a scripture_chapter result",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			properties: {
+				book: {
+					description: expect.stringContaining(
+						"שמואל, מלכים, and דברי הימים each search both Additionals. Search עזרא and נחמיה separately",
+					),
+				},
+			},
+		});
+		expect(
+			tools.find((tool) => tool.name === "scripture_chapter")?.description,
+		).toContain("Pesukim in a Perek");
+	});
+	it("advertises selection for linked issue discussion and keeps the primary as the default", () => {
+		const tool = buildContributionAgentBundle().tools.find(
+			({ name }) => name === "discussion",
+		);
+		expect(tool?.description).toContain(
+			"the first page with an explicit issueId includes the full issueReport (description, evidence, and any scope).",
+		);
+		expect(tool?.description).toContain(
+			"Omitting issueId selects the primary issue.",
+		);
+		expect(tool?.inputSchema).toMatchObject({
+			required: ["source"],
+			properties: {
+				source: { enum: ["item", "issue"] },
+				issueId: { type: "string" },
+			},
+		});
 	});
 	it("permits only declared tool action shapes and the supplied final decoder schema", () => {
 		const bundle = buildContributionAgentBundle(),

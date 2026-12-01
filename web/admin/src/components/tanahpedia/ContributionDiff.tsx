@@ -1,25 +1,43 @@
 import { ArrowDown, ArrowLeftRight, ArrowUpRight } from "lucide-react";
+import type { ReactNode } from "react";
+import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	CONTRIBUTION_RECORDS,
 	isContributionRecordKind,
 } from "~/lib/tanahpedia/contribution-records";
+import {
+	aliasTargets,
+	matchesReplacement,
+	proposedAliasMember,
+	proposedProperty,
+	type RequiredReplacement,
+} from "~/lib/tanahpedia/contribution-review-properties";
 import { SOURCE_TARGET_LABELS } from "~/lib/tanahpedia/contribution-specials";
 import {
 	CHANGE_LABELS,
 	type ChangeState,
+	type ContributionDetail,
 	changedFields,
 	contributionCitation,
+	contributionCommentaryLocation,
 	contributionHasEffect,
+	type Evidence,
 	FIELD_LABELS,
 	type ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { toHebrewLetters } from "~/utils/hebrew";
 import { ContributionArticleLinkDiff } from "./ContributionArticleLinks";
+import { ContributionArticleMentionDiff } from "./ContributionArticleMentions";
+import { ContributionPlaceProfileDiff } from "./ContributionPlaceProfile";
 import {
 	HEBREW_MONTHS,
 	RECORD_OPTION_LABELS,
 } from "./ContributionRecordFields";
+import {
+	ContributionScriptureLink,
+	ContributionSourceText,
+} from "./ContributionSourceLinks";
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
 	entityType: ENTITY_TYPE_LABELS,
@@ -263,119 +281,359 @@ function SourceFact({
 	);
 }
 
-export function ContributionDiff({ changes }: { changes: ReviewedChange[] }) {
+export type RenderContributionDismissal = (
+	dismissal: ContributionDismissal,
+	label: string,
+	visibleLabel?: string,
+) => ReactNode;
+
+export function contributionReviewFieldLabel(
+	kind: ReviewedChange["kind"],
+	field: string,
+) {
+	return (
+		(isContributionRecordKind(kind)
+			? CONTRIBUTION_RECORDS[kind].fields[field]?.label
+			: undefined) ??
+		FIELD_LABELS[field] ??
+		{
+			targets: "יעדי הכינוי",
+			name: "כינוי",
+			targetKind: "סוג הטענה",
+			targetId: "הטענה או היישות",
+			sourceType: "סוג מקור",
+			sourceText: "הפניה ביבליוגרפית",
+			perekId: "פרק",
+			pasukNumber: "פסוק",
+			perushId: "פירוש",
+		}[field] ??
+		field
+	);
+}
+
+function reviewValue(
+	change: ReviewedChange,
+	state: ChangeState | null,
+	field: string,
+	evidence: readonly Evidence[],
+	commentarySourceNames: ContributionDetail["commentarySourceNames"],
+) {
+	const value = state?.[field];
+	if (
+		typeof value === "string" &&
+		["sourceCitation", "personSourceCitation", "sourceText"].includes(field)
+	)
+		return (
+			<ContributionSourceText
+				citation={value}
+				change={change}
+				evidence={evidence}
+			/>
+		);
+	const label = shown(value, change.labels, field);
+	if (
+		["perekId", "pasukNumber", "perushId"].includes(field) &&
+		typeof state?.perekId === "number" &&
+		value != null
+	) {
+		const location = contributionCommentaryLocation(state);
+		const perushName = location
+			? commentarySourceNames?.[location.key]
+			: undefined;
+		const pasukNumber =
+			typeof state.pasukNumber === "number" ? state.pasukNumber : undefined;
+		if (field === "perushId" && !perushName)
+			return (
+				<>
+					{label}{" "}
+					<ContributionScriptureLink
+						perekId={state.perekId}
+						pasukNumber={pasukNumber}
+					>
+						{pasukNumber === undefined ? "פתיחת הפרק" : "פתיחת הפסוק"}
+					</ContributionScriptureLink>
+				</>
+			);
+		return (
+			<ContributionScriptureLink
+				perekId={state.perekId}
+				perushName={perushName}
+				pasukNumber={pasukNumber}
+			>
+				{label}
+			</ContributionScriptureLink>
+		);
+	}
+	return label;
+}
+
+function AliasTargets({
+	change,
+	index,
+	before,
+	renderDismissal,
+}: {
+	change: ReviewedChange;
+	index: number;
+	before: boolean;
+	renderDismissal?: RenderContributionDismissal;
+}) {
+	const previous = aliasTargets(change.before);
+	const proposed = aliasTargets(change.after);
+	const values = before ? previous : proposed;
+	if (!values.size) return <span aria-hidden="true">—</span>;
+	return (
+		<ul className="grid gap-1">
+			{[...values].map(([key, value]) => {
+				const changed = proposedAliasMember(change, key);
+				const label = shown([value], change.labels);
+				return (
+					<li
+						key={key}
+						className={changed ? (before ? "removed" : "added") : undefined}
+					>
+						<bdi>{label}</bdi>{" "}
+						{changed &&
+							change.after !== null &&
+							(!before || !proposed.has(key)) &&
+							renderDismissal?.(
+								{
+									kind: "set_member",
+									changeIndex: index,
+									property: "targets",
+									memberKey: key,
+								},
+								`הסרת היעד ${label}`,
+							)}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
+
+function FieldComparison({
+	change,
+	index,
+	field,
+	evidence,
+	commentarySourceNames,
+	replacement,
+	renderDismissal,
+}: {
+	change: ReviewedChange;
+	index: number;
+	field: string;
+	evidence: readonly Evidence[];
+	commentarySourceNames?: ContributionDetail["commentarySourceNames"];
+	replacement: boolean;
+	renderDismissal?: RenderContributionDismissal;
+}) {
+	const label = contributionReviewFieldLabel(change.kind, field);
+	const targets = change.kind === "alias_mapping" && field === "targets";
+	const before = change.before?.[field];
+	const after = change.after?.[field];
+	return (
+		<tr>
+			<th scope="row">
+				{label}{" "}
+				{!replacement &&
+					proposedProperty(change, field) &&
+					renderDismissal?.(
+						{ kind: "property", changeIndex: index, property: field },
+						`הסרת הערך המוצע עבור ${label}`,
+					)}
+			</th>
+			<td className={!targets && before != null ? "removed" : undefined}>
+				{targets ? (
+					<AliasTargets
+						change={change}
+						index={index}
+						before
+						renderDismissal={replacement ? undefined : renderDismissal}
+					/>
+				) : (
+					<>
+						{before != null && <span aria-hidden="true">− </span>}
+						<bdi>
+							{reviewValue(
+								change,
+								change.before,
+								field,
+								evidence,
+								commentarySourceNames,
+							)}
+						</bdi>
+					</>
+				)}
+			</td>
+			<td
+				className={
+					!targets && !replacement && after != null ? "added" : undefined
+				}
+			>
+				{replacement ? (
+					<span className="contribution-muted">נדרש ערך חלופי</span>
+				) : targets ? (
+					<AliasTargets
+						change={change}
+						index={index}
+						before={false}
+						renderDismissal={renderDismissal}
+					/>
+				) : (
+					<>
+						{after != null && <span aria-hidden="true">+ </span>}
+						<bdi>
+							{reviewValue(
+								change,
+								change.after,
+								field,
+								evidence,
+								commentarySourceNames,
+							)}
+						</bdi>
+					</>
+				)}
+			</td>
+		</tr>
+	);
+}
+
+export function ContributionDiff({
+	changes,
+	evidence = [],
+	commentarySourceNames,
+	replacements = [],
+	renderDismissal,
+}: {
+	changes: ReviewedChange[];
+	evidence?: readonly Evidence[];
+	commentarySourceNames?: ContributionDetail["commentarySourceNames"];
+	replacements?: readonly RequiredReplacement[];
+	renderDismissal?: RenderContributionDismissal;
+}) {
 	return (
 		<div className="contribution-diffs">
-			{changes.map((change, index) => (
-				<article
-					className="contribution-diff"
-					key={`${change.kind}:${change.targetId}`}
-				>
-					<header>
-						<strong>
-							{index + 1}. {CHANGE_LABELS[change.kind]}
-						</strong>
-						<span>
-							{change.before === null
-								? "יצירה"
-								: change.after === null
-									? "מחיקה"
-									: "עדכון"}
-						</span>
-					</header>
-					{["parent_child", "union"].includes(change.kind) && (
-						<div className="contribution-relationship-comparison">
-							{change.before && (
-								<Relationship state={change.before} change={change} removed />
+			{changes.map((change, index) => {
+				const replacementProperties = new Set(
+					replacements
+						.filter((entry) => matchesReplacement(change, entry))
+						.map((entry) => entry.property),
+				);
+				const personNames = change.personNames ?? [];
+				const displayName = replacementProperties.has("displayName")
+					? undefined
+					: change.after?.displayName;
+				return (
+					<article
+						className="contribution-diff"
+						key={`${change.kind}:${change.targetId}`}
+					>
+						<header>
+							<strong>
+								{index + 1}. {CHANGE_LABELS[change.kind]}
+							</strong>
+							<span>
+								{change.before === null
+									? "יצירה"
+									: change.after === null
+										? "מחיקה"
+										: "עדכון"}
+							</span>
+							{renderDismissal?.(
+								{ kind: "change", changeIndex: index },
+								`הסרת שינוי ${index + 1} - ${CHANGE_LABELS[change.kind]}`,
+								"כל השינוי",
 							)}
-							{change.after && (
-								<Relationship
-									state={change.after}
-									change={change}
-									removed={false}
-								/>
-							)}
-						</div>
-					)}
-					{change.kind === "place" && <Coordinates change={change} />}
-					{Boolean(change.personNames?.length) && (
-						<p className="contribution-diff-note">
-							שם האיש הראשי יעודכן גם ברשימת האישים:{" "}
-							{change.personNames?.map((name) => name.name).join(", ")} ←{" "}
-							{String(change.after?.displayName ?? "")}
-						</p>
-					)}
-					{change.sourceTarget && (
-						<SourceFact target={change.sourceTarget} labels={change.labels} />
-					)}
-					{!contributionHasEffect(change) && (
-						<p className="contribution-diff-note">
-							מצב היעד כבר תואם להצעה. המיזוג ישמור את ההיסטוריה ללא כתיבה חוזרת
-							של הנתון.
-						</p>
-					)}
-					{change.kind === "article_links" ? (
-						<ContributionArticleLinkDiff change={change} />
-					) : (
-						<div className="contribution-diff-table-wrap">
-							<table>
-								<thead>
-									<tr>
-										<th scope="col">שדה</th>
-										<th scope="col">לפני</th>
-										<th scope="col">אחרי</th>
-									</tr>
-								</thead>
-								<tbody>
-									{changedFields(change).map((field) => (
-										<tr key={field}>
-											<th scope="row">
-												{(isContributionRecordKind(change.kind)
-													? CONTRIBUTION_RECORDS[change.kind].fields[field]
-															?.label
-													: undefined) ??
-													FIELD_LABELS[field] ??
-													(
-														{
-															targets: "יעדי הכינוי",
-															name: "כינוי",
-															targetKind: "סוג הטענה",
-															targetId: "הטענה או היישות",
-															sourceType: "סוג מקור",
-															sourceText: "הפניה ביבליוגרפית",
-															perekId: "פרק",
-															pasukNumber: "פסוק",
-															perushId: "פירוש",
-														} as Record<string, string>
-													)[field] ??
-													field}
-											</th>
-											<td className="removed">
-												<span aria-hidden="true">− </span>
-												<bdi>
-													{shown(change.before?.[field], change.labels, field)}
-												</bdi>
-											</td>
-											<td className="added">
-												<span aria-hidden="true">+ </span>
-												<bdi>
-													{shown(change.after?.[field], change.labels, field)}
-												</bdi>
-											</td>
+						</header>
+						{["parent_child", "union"].includes(change.kind) && (
+							<div className="contribution-relationship-comparison">
+								{change.before && (
+									<Relationship state={change.before} change={change} removed />
+								)}
+								{change.after && (
+									<Relationship
+										state={change.after}
+										change={change}
+										removed={false}
+									/>
+								)}
+							</div>
+						)}
+						{change.kind === "place" && <Coordinates change={change} />}
+						{personNames.length > 0 && typeof displayName === "string" && (
+							<p className="contribution-diff-note">
+								שם האיש הראשי יעודכן גם ברשימת האישים{" "}
+								{personNames.map((name) => name.name).join(", ")} ←{" "}
+								{displayName}
+							</p>
+						)}
+						{change.sourceTarget && (
+							<SourceFact target={change.sourceTarget} labels={change.labels} />
+						)}
+						{!contributionHasEffect(change) && (
+							<p className="contribution-diff-note">
+								מצב היעד כבר תואם להצעה. המיזוג ישמור את ההיסטוריה ללא כתיבה
+								חוזרת של הנתון.
+							</p>
+						)}
+						{change.kind === "article_links" ? (
+							<ContributionArticleLinkDiff
+								change={change}
+								changeIndex={index}
+								renderDismissal={renderDismissal}
+							/>
+						) : change.kind === "article_mentions" ? (
+							<ContributionArticleMentionDiff
+								change={change}
+								changeIndex={index}
+								renderDismissal={renderDismissal}
+							/>
+						) : change.kind === "place_profile" ? (
+							<ContributionPlaceProfileDiff
+								change={change}
+								changeIndex={index}
+								evidence={evidence}
+								replacementProperties={replacementProperties}
+								renderDismissal={renderDismissal}
+							/>
+						) : (
+							<div className="contribution-diff-table-wrap">
+								<table>
+									<thead>
+										<tr>
+											<th scope="col">שדה</th>
+											<th scope="col">לפני</th>
+											<th scope="col">אחרי</th>
 										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
-					)}
-					{change.kind === "entry" && (
-						<p className="contribution-diff-note">
-							הערך ייווצר עם מטא-נתונים וגוף ריק. טקסט הערך נכתב בנפרד על ידי
-							עורך.
-						</p>
-					)}
-				</article>
-			))}
+									</thead>
+									<tbody>
+										{changedFields(change).map((field) => (
+											<FieldComparison
+												key={field}
+												change={change}
+												index={index}
+												field={field}
+												evidence={evidence}
+												commentarySourceNames={commentarySourceNames}
+												replacement={replacementProperties.has(field)}
+												renderDismissal={renderDismissal}
+											/>
+										))}
+									</tbody>
+								</table>
+							</div>
+						)}
+						{change.kind === "entry" && (
+							<p className="contribution-diff-note">
+								הערך ייווצר עם מטא-נתונים וגוף ריק. טקסט הערך נכתב בנפרד על ידי
+								עורך.
+							</p>
+						)}
+					</article>
+				);
+			})}
 		</div>
 	);
 }

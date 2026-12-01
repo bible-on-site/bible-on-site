@@ -278,7 +278,7 @@ public class PerushimAttributionTests
         if (mapping != null)
         {
             await db.ExecuteAsync("INSERT INTO _metadata VALUES ('perush_catalog',?)",
-                JsonSerializer.Serialize(mapping, AppJsonContext.Default.PerushCatalog));
+                JsonSerializer.Serialize(mapping, AppJsonContext.Default.IntStringDictionary));
         }
         await db.CloseAsync();
     }

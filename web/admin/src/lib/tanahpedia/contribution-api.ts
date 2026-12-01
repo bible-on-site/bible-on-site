@@ -3,9 +3,14 @@ import {
 	validateArticleLinkState,
 } from "./contribution-article-links";
 import {
+	validateArticleMentionBase,
+	validateArticleMentionChange,
+} from "./contribution-article-mentions";
+import {
 	contributionIdentifierKey,
 	contributionRecordId,
 } from "./contribution-identifiers";
+import { validatePlaceProfileBase } from "./contribution-place-profile";
 import { isContributionSourceFact } from "./contribution-specials";
 import {
 	type Contribution,
@@ -17,7 +22,7 @@ import {
 
 // Bump for a change to the typed operation contract, alongside an adapter from
 // the preceding version. Package/release versions do not change this contract.
-export const CONTRIBUTION_API_VERSION = 6;
+export const CONTRIBUTION_API_VERSION = 9;
 
 export interface ContributionApiMigration {
 	id: string;
@@ -50,27 +55,49 @@ export function validateApiSequence(value: unknown): ReviewedChange[] {
 		throw new Error("API sequence must contain at most 40 operations");
 	if (
 		value.some(
-			(raw) => raw && typeof raw === "object" && raw.kind === "article_links",
+			(raw) =>
+				raw &&
+				typeof raw === "object" &&
+				(raw.kind === "article_links" || raw.kind === "article_mentions"),
 		) &&
 		value.length !== 1
 	)
 		throw new Error("An article-link PR contains one article aggregate");
+	if (
+		value.length !== 1 &&
+		value.some(
+			(raw) => raw && typeof raw === "object" && raw.kind === "place_profile",
+		)
+	)
+		throw new Error("A place profile PR contains one place");
 	const targets = new Set<string>();
 	return value.map((raw) => {
 		const change = record(raw, "operation");
 		const targetId =
-			change.kind === "article_links"
+			change.kind === "article_links" || change.kind === "article_mentions"
 				? contributionArticleId(change.targetId)
 				: contributionRecordId(change.targetId, "targetId");
-		const input = validateChange({
-			kind: change.kind,
-			targetId,
-			after: change.after,
-		});
+		const input =
+			change.kind === "article_mentions"
+				? validateArticleMentionChange({ targetId, after: change.after })
+				: validateChange({ kind: change.kind, targetId, after: change.after });
 		if (input.kind === "article_links") {
 			const base = validateArticleLinkState(change.before);
 			if (!sameState(base, change.before))
 				throw new Error("Article-link base contains noncanonical fields");
+		} else if (input.kind === "article_mentions") {
+			const base = validateArticleMentionBase(change.before);
+			if (!sameState(base, change.before))
+				throw new Error("Article reference base contains unsupported fields");
+		} else if (input.kind === "place_profile") {
+			if (input.after.entry) {
+				if (change.before !== null)
+					throw new Error("A new place entry must have a null base");
+			} else {
+				const base = validatePlaceProfileBase(change.before);
+				if (!sameState(base, change.before))
+					throw new Error("Noncanonical place profile base");
+			}
 		} else if (change.before !== null) {
 			if (input.kind === "entry")
 				throw new Error("A new-entry operation must have a null base");

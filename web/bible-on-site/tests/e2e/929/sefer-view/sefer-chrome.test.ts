@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import {
 	isCI,
 	shouldMeasureCov,
@@ -8,12 +8,52 @@ import { test } from "../../../util/playwright/test-fixture";
 
 const bookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
 
+/** Resolves after the control's CSS transitions reach their final style. */
+async function finishControlTransitions(control: Locator): Promise<void> {
+	await control.evaluate(async (el) => {
+		// Let the input/media change commit and start its transition before
+		// collecting animations; collecting synchronously can observe none.
+		await new Promise<void>((resolve) =>
+			requestAnimationFrame(() => resolve()),
+		);
+		await Promise.all(
+			el.getAnimations().map((animation) => animation.finished),
+		);
+	});
+}
+
+/** WCAG contrast ratio of a control's computed foreground on its own fill. */
+async function measuredControlContrast(control: Locator): Promise<number> {
+	return control.evaluate((el) => {
+		const parseRgb = (color: string) => {
+			const scale = color.startsWith("color(") ? 1 : 255;
+			return (color.match(/[\d.]+/g) ?? ["0", "0", "0"])
+				.slice(0, 3)
+				.map((channel) => Number(channel) / scale);
+		};
+		const luminance = (rgb: number[]) => {
+			const linear = rgb.map((channel) =>
+				channel <= 0.04045
+					? channel / 12.92
+					: ((channel + 0.055) / 1.055) ** 2.4,
+			);
+			return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+		};
+		const styles = getComputedStyle(el);
+		const first = luminance(parseRgb(styles.color));
+		const second = luminance(parseRgb(styles.backgroundColor));
+		const lighter = Math.max(first, second);
+		const darker = Math.min(first, second);
+		return (lighter + 0.05) / (darker + 0.05);
+	});
+}
+
 /**
  * In-leaf chrome contract (issues #2994 + #2974): every bounded reading
  * surface scrolls inside its own leaf, native scrollbars sit beside the
  * spine, the embedded article drops the standalone card frame, article
  * fullscreen is a single viewport scroller, commentary chips lost their
- * checkmark slot, and chapter-tab settings keep only the קיבוע choice.
+ * checkmark slot, and perek-tab settings keep only the קיבוע choice.
  */
 test.beforeEach(({ skipOnNotWideEnough }) => {
 	void skipOnNotWideEnough;
@@ -73,7 +113,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(articlesStyles.contentDirection).toBe("rtl");
 	});
 
-	test("embedded article drops the card frame and fullscreen owns one scroller", async ({
+	test("embedded article uses the leaf as its scroll owner and fullscreen owns one scroller", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -103,24 +143,31 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(fit.leafBox.right - fit.articleBox.right).toBeLessThan(24);
 		expect(fit.leafBox.left - fit.articleBox.left).toBeLessThan(24);
 
-		// Exactly one active article scroller inside the leaf — elements
-		// clipped with overflow:hidden do not take wheel gestures, so only
-		// auto/scroll boxes count as scroll owners.
-		const scrollers = await article.evaluate((el) => {
-			return Array.from(el.querySelectorAll("*")).filter(
+		// No vertical scroll owner remains inside the article. The leaf-level
+		// scrollport supplied by the flip book is the single embedded scroller.
+		const embeddedScroll = await article.evaluate((el) => {
+			const inner = Array.from(el.querySelectorAll("*")).filter(
 				(node) =>
 					node.scrollHeight > node.clientHeight + 4 &&
 					["auto", "scroll"].includes(getComputedStyle(node).overflowY),
 			).length;
+			const leaf = el.closest(".flipbook-page-scrollport") as HTMLElement;
+			return {
+				inner,
+				leafCanScroll: leaf.scrollHeight > leaf.clientHeight + 4,
+				leafOverflow: getComputedStyle(leaf).overflowY,
+			};
 		});
-		expect(scrollers).toBe(1);
+		expect(embeddedScroll.inner).toBe(0);
+		expect(embeddedScroll.leafCanScroll).toBe(true);
+		expect(["auto", "scroll"]).toContain(embeddedScroll.leafOverflow);
 
 		// Article-only fullscreen covers the viewport and keeps a single
 		// scrolling surface.
 		await blank.getByRole("button", { name: "מסך מלא" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toBeVisible();
-		const fs = await dialog.evaluate((el) => {
+		const measureSurface = () => dialog.evaluate((el) => {
 			const box = el.getBoundingClientRect();
 			const viewport = {
 				w: document.documentElement.clientWidth,
@@ -131,16 +178,88 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 					node.scrollHeight > node.clientHeight + 4 &&
 					["auto", "scroll"].includes(getComputedStyle(node).overflowY),
 			);
-			return { box, viewport, scrollerCount: scrolling.length };
+			const colorAlpha = (color: string) => {
+				const rgba = color.match(/^rgba\(.*,\s*([\d.]+)\)$/);
+				if (rgba) return Number(rgba[1]);
+				const colorSlash = color.match(/\/\s*([\d.]+)\s*\)$/);
+				return colorSlash ? Number(colorSlash[1]) : 1;
+			};
+			const parseRgb = (color: string) => {
+				const scale = color.startsWith("color(") ? 1 : 255;
+				return (color.match(/[\d.]+/g) ?? ["0", "0", "0"])
+					.slice(0, 3)
+					.map((channel) => Number(channel) / scale);
+			};
+			const luminance = (rgb: number[]) => {
+				const linear = rgb.map((channel) =>
+					channel <= 0.04045
+						? channel / 12.92
+						: ((channel + 0.055) / 1.055) ** 2.4,
+				);
+				return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+			};
+			const controls = el.querySelector("[data-article-view] > fieldset");
+			const dialogBackground = getComputedStyle(el).backgroundColor;
+			const controlsBackground = controls
+				? getComputedStyle(controls).backgroundColor
+				: null;
+			const coverColor = getComputedStyle(el)
+				.getPropertyValue("--cover-color")
+				.trim();
+			el.style.removeProperty("--cover-color");
+			const neutralDialogBackground = getComputedStyle(el).backgroundColor;
+			el.style.setProperty("--cover-color", coverColor);
+			return {
+				box,
+				viewport,
+				scrollerCount: scrolling.length,
+				coverColor,
+				coverAffectsBackground: dialogBackground !== neutralDialogBackground,
+				dialogBackgroundAlpha: colorAlpha(dialogBackground),
+				dialogBackgroundLuminance: luminance(parseRgb(dialogBackground)),
+				controlsBackgroundAlpha: controlsBackground
+					? colorAlpha(controlsBackground)
+					: 0,
+			};
 		});
+		const fs = await measureSurface();
 		expect(Math.round(fs.box.left)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.top)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.width)).toBeGreaterThanOrEqual(fs.viewport.w - 2);
 		expect(Math.round(fs.box.height)).toBeGreaterThanOrEqual(fs.viewport.h - 2);
 		expect(fs.scrollerCount).toBe(1);
+		// The body-level portal cannot inherit the panel's tokens implicitly;
+		// both the dialog and its sticky controls must remain opaque surfaces.
+		expect(fs.coverColor.toLowerCase()).toBe("#8b0000");
+		expect(fs.coverAffectsBackground).toBe(true);
+		expect(fs.dialogBackgroundAlpha).toBe(1);
+		expect(fs.dialogBackgroundLuminance).toBeGreaterThan(0.8);
+		expect(fs.controlsBackgroundAlpha).toBe(1);
+
+		// Hovered commands keep normal-text contrast in both color schemes.
+		// Finish the CSS transition first so the measured fill is the final one.
+		const hoveredAction = dialog.locator('[data-article-action="back"]');
+		await hoveredAction.hover();
+		await finishControlTransitions(hoveredAction);
+		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
+			4.5,
+		);
+		await page.emulateMedia({ colorScheme: "dark" });
+		await finishControlTransitions(hoveredAction);
+		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
+			4.5,
+		);
+		const darkFs = await measureSurface();
+		expect(darkFs.coverColor.toLowerCase()).toBe("#8b0000");
+		expect(darkFs.coverAffectsBackground).toBe(true);
+		expect(darkFs.dialogBackgroundAlpha).toBe(1);
+		// Opacity and cover influence alone cannot distinguish the dark paper
+		// mixin from the light one: both are opaque cover-tinted surfaces.
+		expect(darkFs.dialogBackgroundLuminance).toBeLessThan(0.1);
+		expect(darkFs.controlsBackgroundAlpha).toBe(1);
 
 		// Scrolling inside the dialog never reaches the outer document.
-		await dialog.locator('[class*="articleBodyWrapper"]').hover();
+		await dialog.locator("[data-article-scroll-owner]").hover();
 		await page.mouse.wheel(0, 4000);
 		expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(
 			0,
@@ -186,8 +305,8 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 	});
 });
 
-test.describe("Sefer bookmark settings (#2974)", () => {
-	test("settings keep only the קיבוע choice and normalize legacy values", async ({
+test.describe("Sefer bookmark settings (#2974/#3873)", () => {
+	test("perek bookmark settings appear only in Sefer view and keep saved choices", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -206,17 +325,44 @@ test.describe("Sefer bookmark settings (#2974)", () => {
 				}),
 			);
 		});
-		await page.goto("/929/1");
-		await page
-			.getByRole("button", { name: "הגדרות קריאה", exact: true })
-			.click();
-		const dialog = page.getByRole("dialog");
-		await expect(dialog).toBeVisible();
 
+		const settingsButton = page.getByRole("button", {
+			name: "הגדרות קריאה",
+			exact: true,
+		});
+		const dialog = page.getByRole("dialog", { name: "הגדרות קריאה" });
+		const bookmarkGroup = dialog.getByRole("group", { name: "סימניות פרקים" });
+		const openSettings = async () => {
+			await settingsButton.click();
+			await expect(dialog).toBeVisible();
+		};
+		const closeSettings = async () => {
+			await dialog.getByRole("button", { name: "סגירת הגדרות" }).click();
+			await expect(dialog).toBeHidden();
+		};
+
+		// Plain text never renders perek tabs, so the whole group is absent.
+		await page.goto("/929/1");
+		await openSettings();
+		await expect(bookmarkGroup).toHaveCount(0);
+		await expect(
+			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
+		).toHaveCount(0);
+		await expect(
+			dialog.getByRole("combobox", { name: "קיבוע סימניות" }),
+		).toHaveCount(0);
+		await closeSettings();
+
+		// A direct Sefer URL exposes the same group, with the saved values.
+		await page.goto("/929/1?book");
+		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
+			timeout: bookMountTimeoutMs,
+		});
+		await openSettings();
+		await expect(bookmarkGroup).toBeVisible();
 		await expect(
 			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
 		).toBeChecked();
-		// Valid persisted values survive normalization.
 		const attachment = dialog.getByRole("combobox", {
 			name: "קיבוע סימניות",
 		});
@@ -238,5 +384,32 @@ test.describe("Sefer bookmark settings (#2974)", () => {
 		await expect(
 			dialog.getByRole("checkbox", { name: "הצג רק פרקים הבאים" }),
 		).toHaveCount(0);
+
+		// Change both choices, leave the book, and confirm the group leaves the
+		// panel again while the saved choices survive the mode switch. The
+		// select stays enabled only while the layer is on, so the attachment
+		// choice changes before the toggle goes off.
+		await attachment.selectOption("leaf");
+		await dialog.getByRole("checkbox", { name: "סימניות פרקים" }).click();
+		await closeSettings();
+		await page.getByTestId("read-mode-toggler").click();
+		await expect(page.locator("html")).not.toHaveAttribute("data-book-view", {
+			timeout: 10_000,
+		});
+		await openSettings();
+		await expect(bookmarkGroup).toHaveCount(0);
+		await closeSettings();
+
+		await page.getByTestId("read-mode-toggler").click();
+		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
+			timeout: bookMountTimeoutMs,
+		});
+		await openSettings();
+		await expect(
+			dialog.getByRole("checkbox", { name: "סימניות פרקים" }),
+		).not.toBeChecked();
+		await expect(
+			dialog.getByRole("combobox", { name: "קיבוע סימניות" }),
+		).toHaveValue("leaf");
 	});
 });

@@ -288,6 +288,13 @@ public sealed class PreferencesSyncService : IDisposable
         var stamps = _stampedStorage.GetStampsSnapshot();
         foreach (var key in _synced.Keys.Where(key => !stamps.ContainsKey(key) && _stampedStorage.ContainsKey(key)))
         {
+            // An empty names map carries no user customization; production also
+            // uses "{}" as the file-backed storage marker rather than as data.
+            if (key == PreferencesService.BookmarkedPerekNamesKey
+                && _preferences.BookmarkedPerekNames.Count == 0)
+            {
+                continue;
+            }
             _stampedStorage.StampAsNow(key);
         }
     }
@@ -383,12 +390,21 @@ public sealed class PreferencesSyncService : IDisposable
         try
         {
             _applyDepth++;
-            foreach (var key in merge.RemoteWinnerKeys)
+            foreach (var key in merge.RemoteWinnerKeys.OrderBy(BookmarkApplyOrder))
             {
                 var entry = merge.Document.Entries[key];
                 try
                 {
                     _synced[key].Apply(entry.Tombstone ? null : entry.Value);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Local persistence failure is not malformed remote data.
+                    // Abort before winner stamps, invariant repair or upload can
+                    // replace the still-valid cloud value with the stale local one.
+                    Console.Error.WriteLine(
+                        $"[PreferencesSync] local persistence for '{key}' failed — sync aborted for retry ({ex.Message})");
+                    throw;
                 }
 #pragma warning disable S2221 // Deliberate failure boundary: one bad remote value must not block the rest of the merge.
                 catch (Exception ex) //NOSONAR — one bad remote value must not block the rest of the merge.
@@ -404,11 +420,16 @@ public sealed class PreferencesSyncService : IDisposable
             _applyDepth--;
         }
 
+        // Cross-field invariant repairs made while applying (notably pruning a
+        // custom name whose bookmark was deleted) write fresh local stamps.
+        // Capture them before winner stamps are recorded verbatim below.
+        var postApplyStamps = _stampedStorage.GetStampsSnapshot();
+
         // The merge decided each key's stamp — record winners verbatim so the
         // next round compares against the remote truth, not the apply moment.
         // Rejected keys are skipped: claiming their stamp would make the
         // unapplied remote entry look converged and re-fail on every sync.
-        var stamps = _stampedStorage.GetStampsSnapshot();
+        var stamps = postApplyStamps;
         foreach (var (key, entry) in merge.Document.Entries)
         {
             if (!_synced.ContainsKey(key) || rejectedKeys.Contains(key))
@@ -423,9 +444,8 @@ public sealed class PreferencesSyncService : IDisposable
             }
         }
 
-        // Heal rejected entries: overwrite the remote value with the current
-        // local one at the remote's own timestamp, so the saved document
-        // holds parseable data instead of re-failing on every device.
+        // Heal rejected entries before the bookmark invariant pass: healing
+        // must read the malformed winner's original stamp, not a reconciled one.
         foreach (var key in rejectedKeys)
         {
             if (!merge.Document.Entries.TryGetValue(key, out var rejected) || rejected.Tombstone)
@@ -439,6 +459,74 @@ public sealed class PreferencesSyncService : IDisposable
                 DeviceId = DeviceId,
             };
             merge.ShouldWrite = true;
+        }
+
+        ReconcileBookmarkNames(merge);
+    }
+
+    /// <summary>
+    /// Bookmark IDs must apply before their auxiliary names: a name arriving
+    /// for a newly added perek is valid only after that ID exists locally.
+    /// Other keys keep their relative merge order.
+    /// </summary>
+    private static int BookmarkApplyOrder(string key) =>
+        key == PreferencesService.BookmarkedPerakimKey ? 0 :
+        key == PreferencesService.BookmarkedPerekNamesKey ? 1 : 2;
+
+    /// <summary>
+    /// Keeps the two bookmark keys coherent after independent field-level
+    /// merges. A delete can win in the legacy ID array while a rename wins in
+    /// the names map; because a name cannot exist without its bookmark, the
+    /// applied canonical names replace the merged names entry instead of
+    /// resurrecting metadata for the deleted perek. Older clients continue to
+    /// see the untouched ID array format.
+    /// </summary>
+    private void ReconcileBookmarkNames(MergeResult merge)
+    {
+        const string key = PreferencesService.BookmarkedPerekNamesKey;
+        if (!merge.Document.Entries.TryGetValue(key, out var entry) || entry.Tombstone)
+        {
+            return;
+        }
+
+        var canonical = SerializeBookmarkNames(_preferences.BookmarkedPerekNames);
+        if (entry.Value is string mergedJson
+            && BookmarkNamesJsonEqual(mergedJson, canonical))
+        {
+            return;
+        }
+
+        // The canonical state is a local invariant repair even when the final
+        // dictionary was already empty (so PreferencesService had nothing to
+        // write). Stamp it as a post-fetch local write: a deletion must beat a
+        // stale concurrent rename rather than keeping the rename's older stamp.
+        _stampedStorage.StampAsNow(key);
+        var updatedAtMs = _stampedStorage.GetStampsSnapshot()[key].UpdatedAtMs;
+        entry.Value = canonical;
+        entry.UpdatedAtMs = updatedAtMs;
+        entry.Tombstone = false;
+        entry.DeviceId = DeviceId;
+        merge.ShouldWrite = true;
+    }
+
+    /// <summary>JSON spelling (Unicode escaping/key order/whitespace) is not a bookmark-name edit.</summary>
+    internal static bool BookmarkNamesJsonEqual(string left, string right)
+    {
+        try
+        {
+            var leftNames = JsonSerializer.Deserialize(left, AppJsonContext.Default.IntStringDictionary);
+            var rightNames = JsonSerializer.Deserialize(right, AppJsonContext.Default.IntStringDictionary);
+            if (leftNames == null || rightNames == null)
+            {
+                return leftNames == rightNames;
+            }
+            return leftNames.Count == rightNames.Count
+                && leftNames.All(pair => rightNames.TryGetValue(pair.Key, out var value)
+                    && string.Equals(value, pair.Value, StringComparison.Ordinal));
+        }
+        catch (JsonException)
+        {
+            return string.Equals(left, right, StringComparison.Ordinal);
         }
     }
 
@@ -526,6 +614,9 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.BookmarkedPerakimKey] = new(
                 () => SerializeBookmarks(preferences.BookmarkedPerakim),
                 v => ApplyBookmarks(preferences, v)),
+            [PreferencesService.BookmarkedPerekNamesKey] = new(
+                () => SerializeBookmarkNames(preferences.BookmarkedPerekNames),
+                v => ApplyBookmarkNames(preferences, v)),
             [PreferencesService.MasoraMenuEnabledKey] = new(
                 () => preferences.MasoraMenuEnabled,
                 v => preferences.MasoraMenuEnabled = PreferencesCloudCodec.AsBool(v, preferences.MasoraMenuEnabled)),
@@ -571,6 +662,9 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.RecitationVersePauseMsKey] = new(
                 () => preferences.RecitationVersePauseMs,
                 v => preferences.RecitationVersePauseMs = PreferencesCloudCodec.AsDouble(v, preferences.RecitationVersePauseMs)),
+            [PreferencesService.RecitationAutoScrollKey] = new(
+                () => preferences.RecitationAutoScroll,
+                v => preferences.RecitationAutoScroll = PreferencesCloudCodec.AsBool(v, preferences.RecitationAutoScroll)),
         };
     }
 
@@ -586,6 +680,11 @@ public sealed class PreferencesSyncService : IDisposable
     private static string SerializeBookmarks(IReadOnlySet<int> perekIds) =>
         JsonSerializer.Serialize(perekIds.OrderBy(id => id).ToArray(), AppJsonContext.Default.BookmarkedPerakim);
 
+    private static string SerializeBookmarkNames(IReadOnlyDictionary<int, string> names) =>
+        JsonSerializer.Serialize(
+            names.OrderBy(pair => pair.Key).ToDictionary(pair => pair.Key, pair => pair.Value),
+            AppJsonContext.Default.IntStringDictionary);
+
     private static void ApplyBookmarks(PreferencesService preferences, object? value)
     {
         if (value is not string json || string.IsNullOrWhiteSpace(json))
@@ -596,6 +695,24 @@ public sealed class PreferencesSyncService : IDisposable
         if (ids != null)
         {
             preferences.ReplaceBookmarks(ids);
+        }
+    }
+
+    private static void ApplyBookmarkNames(PreferencesService preferences, object? value)
+    {
+        if (value is null)
+        {
+            preferences.ReplaceBookmarkNames(null);
+            return;
+        }
+        if (value is not string json || string.IsNullOrWhiteSpace(json))
+        {
+            return;
+        }
+        var names = JsonSerializer.Deserialize(json, AppJsonContext.Default.IntStringDictionary);
+        if (names != null)
+        {
+            preferences.ReplaceBookmarkNames(names);
         }
     }
 }

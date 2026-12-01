@@ -10,7 +10,7 @@
  * perek labels stay modest alongside them, and the legacy path stays
  * unchanged when no markers are passed.
  */
-import { render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import {
 	type UnitBoundaryMarker,
 	UnitTextBody,
@@ -32,6 +32,10 @@ const units = getAllParashaUnits();
 const bereshit = units[0];
 const layer = getUnitAliyahMarkers(bereshit.unitId);
 const markers = new Map(Object.entries(layer.markers));
+
+beforeEach(() => {
+	delete document.documentElement.dataset.aliyahCustom;
+});
 
 function renderBody(props: Partial<Parameters<typeof UnitTextBody>[0]> = {}) {
 	return render(
@@ -135,6 +139,60 @@ describe("aliyah boundary markers", () => {
 		expect(ariaLabel).toContain("קריאת חול");
 		expect(ariaLabel).toContain("חלוקה אחרת");
 		expect(ariaLabel).toContain("עלייה ראשונה");
+	});
+
+	it("filters merged tooltip detail and accessible name to the saved custom", async () => {
+		document.documentElement.dataset.aliyahCustom = "אשכנז";
+		const { container } = renderBody({
+			boundaryMarkers: markers,
+			emphasisMarkerKey: layer.defaultKey,
+		});
+		const merged = must(
+			container
+				.querySelector("#pasuk-1-1")
+				?.querySelector("[data-aliyah-marker]"),
+		);
+
+		await waitFor(() => {
+			const ariaLabel = merged.getAttribute("aria-label") ?? "";
+			expect(ariaLabel).toContain("קריאת שבת");
+			expect(ariaLabel).toContain("קריאת חול");
+			expect(ariaLabel).not.toContain("חלוקה אחרת");
+		});
+		expect(
+			merged.querySelector(".aliyahMarkerDetail")?.textContent ?? "",
+		).not.toContain("חלוקה אחרת");
+	});
+
+	it("restores an explicitly exempt layer inside the filtered merged detail", async () => {
+		document.documentElement.dataset.aliyahCustom = "אשכנז";
+		const { container } = renderBody({
+			boundaryMarkers: markers,
+			emphasisMarkerKey: layer.defaultKey,
+		});
+		const merged = must(
+			container
+				.querySelector("#pasuk-1-1")
+				?.querySelector("[data-aliyah-marker]"),
+		);
+		await waitFor(() => {
+			expect(merged.getAttribute("aria-label") ?? "").not.toContain(
+				"חלוקה אחרת",
+			);
+		});
+
+		act(() => {
+			merged.setAttribute(
+				"data-aliyah-exempt-key",
+				"Bereshit:shabbat:alt-hebcal",
+			);
+		});
+
+		await waitFor(() => {
+			expect(merged.getAttribute("aria-label") ?? "").toContain(
+				"חלוקה אחרת",
+			);
+		});
 	});
 
 	it("keeps a divergent community's own tagged marker", () => {
@@ -397,5 +455,324 @@ describe("aliyah boundary markers", () => {
 			container.querySelector('[data-aliyah-key~="Bereshit:shabbat"]')
 				?.textContent,
 		).toContain("שני");
+	});
+});
+
+describe("viewport-positioned aliyah detail", () => {
+	const rect = (left: number, top: number, width: number, height: number) =>
+		({
+			x: left,
+			y: top,
+			left,
+			top,
+			width,
+			height,
+			right: left + width,
+			bottom: top + height,
+			toJSON: () => ({}),
+		}) as DOMRect;
+
+	function measuredMarker(
+		container: HTMLElement,
+		buttonRect: DOMRect,
+		detailSize = { width: 200, height: 60 },
+	) {
+		jest
+			.spyOn(HTMLElement.prototype, "offsetWidth", "get")
+			.mockReturnValue(detailSize.width);
+		jest
+			.spyOn(HTMLElement.prototype, "offsetHeight", "get")
+			.mockReturnValue(detailSize.height);
+		const marker = must(
+			container.querySelector("[data-aliyah-marker]"),
+		) as HTMLElement;
+		jest.spyOn(marker, "getBoundingClientRect").mockReturnValue(buttonRect);
+		return marker;
+	}
+
+	afterEach(() => {
+		jest.useRealTimers();
+		jest.restoreAllMocks();
+	});
+
+	it("portals the detail and clamps it inside the left viewport edge", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		) as HTMLElement;
+		expect(detail.parentElement).toBe(document.body);
+		expect(detail.style.left).toBe("8px");
+		expect(detail.style.top).toBe("129px");
+	});
+
+	it("flips the detail above the marker when there is no room below", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(400, 720, 28, 24));
+		fireEvent.focus(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		) as HTMLElement;
+		expect(detail.style.top).toBe("655px");
+	});
+
+	it("dismisses a touch-opened detail on outside press or Escape", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.click(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+
+		fireEvent.click(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.keyDown(document, { key: "Tab" });
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.pointerDown(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.pointerDown(document.body);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("dismisses the detail when any reading container scrolls or the viewport resizes", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.scroll(document);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		fireEvent.mouseEnter(marker);
+		fireEvent(window, new Event("resize"));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("closes hover/focus details on mouse leave and blur", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		jest.useFakeTimers();
+		fireEvent.mouseEnter(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.mouseLeave(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		act(() => jest.advanceTimersByTime(300));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		act(() => marker.focus());
+		expect(document.activeElement).toBe(marker);
+		fireEvent.click(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.blur(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("keeps the detail open while the pointer crosses from marker to detail", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		);
+		fireEvent.mouseLeave(marker);
+		act(() => jest.advanceTimersByTime(150));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		// Reaching the detail inside the grace period cancels the dismissal, so
+		// mouse users can wheel-scroll an overflowing detail in place.
+		fireEvent.mouseEnter(detail);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBe(
+			detail,
+		);
+	});
+
+	it("closes after the pointer leaves the detail without returning", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		);
+		fireEvent.mouseLeave(marker);
+		fireEvent.mouseEnter(detail);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.mouseLeave(detail);
+		act(() => jest.advanceTimersByTime(299));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		act(() => jest.advanceTimersByTime(1));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("cancels the pending close when the pointer returns to the marker", () => {
+		jest.useFakeTimers();
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.mouseLeave(marker);
+		act(() => jest.advanceTimersByTime(150));
+		fireEvent.mouseEnter(marker);
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		// Outside dismissal still applies while the hover close is pending.
+		fireEvent.mouseLeave(marker);
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		act(() => jest.advanceTimersByTime(400));
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("reactivates the detail after Escape while the marker remains focused", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		act(() => marker.focus());
+		fireEvent.click(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		expect(document.activeElement).toBe(marker);
+		fireEvent.click(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).not.toBeNull();
+	});
+
+	it("uses visual-viewport bounds after pinch zoom", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(50, 440, 28, 24));
+		const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+		Object.defineProperty(window, "visualViewport", {
+			configurable: true,
+			value: {
+				width: 300,
+				height: 350,
+				offsetLeft: 40,
+				offsetTop: 150,
+			} as VisualViewport,
+		});
+		try {
+			fireEvent.mouseEnter(marker);
+			const detail = must(
+				document.body.querySelector("[data-aliyah-detail-portal]"),
+			) as HTMLElement;
+			expect(detail.style.left).toBe("48px");
+			expect(detail.style.top).toBe("375px");
+		} finally {
+			if (original) {
+				Object.defineProperty(window, "visualViewport", original);
+			} else {
+				Reflect.deleteProperty(window, "visualViewport");
+			}
+		}
+	});
+
+	it("keeps the detail open for internal press and overflow scrolling", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.mouseEnter(marker);
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		);
+		fireEvent.pointerDown(detail);
+		fireEvent.scroll(detail);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBe(
+			detail,
+		);
+		fireEvent.pointerDown(document.body);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+	});
+
+	it("scrolls an overflowing detail with arrow keys while the marker keeps focus", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		fireEvent.keyDown(marker, { key: "ArrowDown" });
+		act(() => marker.focus());
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		) as HTMLElement;
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		Object.defineProperty(detail, "clientHeight", {
+			configurable: true,
+			value: 100,
+		});
+		fireEvent.keyDown(marker, { key: "ArrowLeft" });
+		expect(detail.scrollTop).toBe(0);
+		fireEvent.keyDown(marker, { key: "ArrowDown" });
+		expect(detail.scrollTop).toBe(48);
+		fireEvent.keyDown(marker, { key: "ArrowUp" });
+		expect(detail.scrollTop).toBe(0);
+	});
+
+	it("lets arrow keys scroll the page when the detail fits without overflow", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		act(() => marker.focus());
+		const detail = must(
+			document.body.querySelector("[data-aliyah-detail-portal]"),
+		) as HTMLElement;
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 60,
+		});
+		Object.defineProperty(detail, "clientHeight", {
+			configurable: true,
+			value: 60,
+		});
+		// fireEvent returns false only when the handler cancelled the event; a
+		// fitting detail must leave the key free so the page can scroll.
+		expect(fireEvent.keyDown(marker, { key: "ArrowDown" })).toBe(true);
+		expect(detail.scrollTop).toBe(0);
+		Object.defineProperty(detail, "scrollHeight", {
+			configurable: true,
+			value: 500,
+		});
+		expect(fireEvent.keyDown(marker, { key: "ArrowDown" })).toBe(false);
+		expect(detail.scrollTop).toBe(48);
+	});
+
+	it("portals into the fullscreen host and closes when fullscreen changes", () => {
+		const { container } = renderBody({ boundaryMarkers: markers });
+		const marker = measuredMarker(container, rect(2, 100, 28, 24));
+		const fullscreenHost = document.createElement("div");
+		fullscreenHost.appendChild(container);
+		document.body.appendChild(fullscreenHost);
+		const original = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
+		Object.defineProperty(document, "fullscreenElement", {
+			configurable: true,
+			get: () => fullscreenHost,
+		});
+		try {
+			fireEvent.mouseEnter(marker);
+			const detail = must(
+				fullscreenHost.querySelector("[data-aliyah-detail-portal]"),
+			);
+			expect(detail.parentElement).toBe(fullscreenHost);
+			expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBe(
+				detail,
+			);
+			fireEvent(document, new Event("fullscreenchange"));
+			expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
+		} finally {
+			if (original) {
+				Object.defineProperty(document, "fullscreenElement", original);
+			} else {
+				Reflect.deleteProperty(document, "fullscreenElement");
+			}
+			fullscreenHost.remove();
+		}
+	});
+
+	it("keeps markers without rich detail inline-only", () => {
+		const { container } = renderBody({
+			boundaryMarkers: new Map<string, UnitBoundaryMarker[]>([
+				["1:5", [{ key: "x:shabbat", label: "שני" }]],
+			]),
+		});
+		const marker = must(container.querySelector("[data-aliyah-marker]"));
+		expect(marker).toHaveAttribute("aria-label", "שני");
+		fireEvent.mouseEnter(marker);
+		expect(document.body.querySelector("[data-aliyah-detail-portal]")).toBeNull();
 	});
 });

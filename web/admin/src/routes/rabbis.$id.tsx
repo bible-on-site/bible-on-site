@@ -64,15 +64,18 @@ function RabbiEditPage() {
 		enabled: !!authorId,
 	});
 
-	// Initialize form with author data
+	const authorName = author?.name;
+	const authorDetails = author?.details;
+
+	// Initialize and follow saved text changes only: a portrait URL refresh
+	// must not overwrite unsaved edits while autosave is still pending.
 	useEffect(() => {
-		if (author) {
-			setFormData({
-				name: author.name,
-				details: author.details,
-			});
-		}
-	}, [author]);
+		if (authorName === undefined || authorDetails === undefined) return;
+		setFormData({
+			name: authorName,
+			details: authorDetails,
+		});
+	}, [authorName, authorDetails]);
 
 	const saveMutation = useMutation({
 		mutationFn: async (data: AuthorFormData) => {
