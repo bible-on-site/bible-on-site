@@ -405,6 +405,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var deadline = DateTime.UtcNow.AddSeconds(45);
         var scrollingDown = true;
         string? lastSurface = null;
+        var surfacesSinceTurn = new HashSet<string>(StringComparer.Ordinal);
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
             try
@@ -419,11 +420,22 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 {
                     scrollingDown = down;
                     lastSurface = null;
+                    surfacesSinceTurn.Clear();
                 }
                 else
                 {
                     var surface = ScrollSurfaceSignature(driver.PageSource);
-                    scrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface);
+                    var repeatedSurface = !surfacesSinceTurn.Add(surface);
+                    var nextScrollingDown = SeekScrollsDown(scrollingDown, lastSurface, surface, repeatedSurface);
+                    if (nextScrollingDown != scrollingDown)
+                    {
+                        // The way back retraces signatures seen while probing
+                        // the edge. Only states observed after the turn can
+                        // prove that the sweep is stuck in a new edge cycle.
+                        surfacesSinceTurn.Clear();
+                        surfacesSinceTurn.Add(surface);
+                    }
+                    scrollingDown = nextScrollingDown;
                     lastSurface = surface;
                 }
                 scroll(scrollingDown);
@@ -455,7 +467,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     // resource-id/text sequence — identical while parked at an edge however
     // the bounds jitter, different as soon as a scroll moved real content
     // (run 46019602214 parked downward forever on unequal raw sources).
-    // Android identifies nodes by resource-id/text, iOS by type/name/label.
+    // Android's overscroll stretch can also alternate which edge row is
+    // attached to the tree, so consecutive signatures still differ while the
+    // scroll position cycles at the edge (run 46579946122). Treat any repeat
+    // of a signature seen since the last turn as no net progress and reverse;
+    // real scrolling through these finite settings surfaces does not return
+    // to an earlier visible-node sequence. Android identifies nodes by
+    // resource-id/text, iOS by type/name/label.
     internal static string ScrollSurfaceSignature(string surface)
     {
         var signature = new StringBuilder(surface.Length / 8);
@@ -469,8 +487,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private static readonly Regex SurfaceNodePattern =
         new("(?:resource-id|text|type|name|label)=\"([^\"]*)\"", RegexOptions.Compiled);
 
-    internal static bool SeekScrollsDown(bool scrollingDown, string? previousSurface, string surface) =>
-        surface == previousSurface ? !scrollingDown : scrollingDown;
+    internal static bool SeekScrollsDown(bool scrollingDown, string? previousSurface, string surface,
+        bool repeatedSurface = false) =>
+        repeatedSurface || surface == previousSurface ? !scrollingDown : scrollingDown;
 
     /// <summary>
     /// A long commentary hit can land several screens below its heading. Scroll

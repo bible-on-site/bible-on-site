@@ -121,6 +121,21 @@ public sealed class PageGestureBandTests
     public void SeekKeepsDirectionOnTheFirstObservation() =>
         Assert.True(PerekPage.SeekScrollsDown(true, null, "surface"));
 
+    // Run 46579946122: edge overscroll alternated two visible-node sets, so
+    // consecutive signatures never compared equal even though the scroll
+    // position made no net progress. Repeating any signature seen since the
+    // last turn is the edge signal when the immediate pair differs.
+    [Fact]
+    public void SeekReversesWhenAnEdgeSurfaceRepeatsAfterAnOscillation()
+    {
+        Assert.False(PerekPage.SeekScrollsDown(true, "edge-b", "edge-a", repeatedSurface: true));
+        Assert.True(PerekPage.SeekScrollsDown(false, "edge-b", "edge-a", repeatedSurface: true));
+    }
+
+    [Fact]
+    public void SeekKeepsDirectionForANewSurfaceEvenWhenThePreviousPairDiffers() =>
+        Assert.True(PerekPage.SeekScrollsDown(true, "edge-b", "fresh-c", repeatedSurface: false));
+
     // Run 46019602214: the seek parked at the page's bottom edge scrolled down
     // on all 12 attempts because raw page sources never compared equal — a
     // bounce read shifts bounds and a11y flags even when nothing moved. The
