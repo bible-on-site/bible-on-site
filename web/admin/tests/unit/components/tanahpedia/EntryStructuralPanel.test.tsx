@@ -749,6 +749,15 @@ describe("EntryStructuralPanel", () => {
 			expect(
 				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
 			).toBeInTheDocument();
+
+			fireEvent.click(controls.getByRole("button", { name: "הסר גבול" }));
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+			await waitFor(() =>
+				expect(replacePlaceIdentificationsMock).toHaveBeenCalled(),
+			);
+			const savedRows =
+				replacePlaceIdentificationsMock.mock.calls[0][0].data.rows;
+			expect(savedRows[0].polygon).toBeNull();
 		});
 
 		it("renders empty fields for a person and place row with null details", async () => {
