@@ -593,6 +593,9 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
         // large step overshoots it. Rewinding inside the same device-side
         // command avoids one host round-trip per viewport of the recovery sweep.
         ["fromStart"] = true,
+        // Eight partial-page swipes cover the bounded settings surface while keeping
+        // even a native miss well inside the caller's 45-second recovery deadline.
+        ["maxSwipes"] = 8,
     };
 
     private void ScrollPage(AppiumDriver driver, string direction)

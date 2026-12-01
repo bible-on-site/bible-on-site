@@ -75,6 +75,7 @@ public sealed class NativeSnapshotTests
         Assert.Equal("id", arguments["strategy"]);
         Assert.Equal("com.tanah.daily929:id/FontFactorSlider", arguments["selector"]);
         Assert.Equal(true, arguments["fromStart"]);
+        Assert.Equal(8, arguments["maxSwipes"]);
     }
 
     [Fact]
