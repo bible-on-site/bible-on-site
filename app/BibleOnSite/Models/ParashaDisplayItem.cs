@@ -28,6 +28,9 @@ public sealed class ParashaDisplayItem
     /// <summary>Canonical pasuk number of the pasuk row (0 on headers).</summary>
     public int PasukNum => Display?.PasukNum ?? 0;
 
+    /// <summary>Website anchor scope of the reading row; null for the primary Torah text.</summary>
+    public string? ReadingScope { get; set; }
+
     // Passthroughs keep the row template's bindings type-safe without
     // nullable chains — headers never render pasuk-bound views.
     public Pasuk? Pasuk => Display?.Pasuk;
@@ -45,5 +48,8 @@ public sealed class ParashaDisplayItem
         new() { IsPerekHeader = true, Text = text };
 
     public static ParashaDisplayItem PasukItem(PasukDisplayItem display, int perekId) =>
-        new() { Display = display, PerekId = perekId, Text = string.Empty };
+        PasukItem(display, perekId, null);
+
+    public static ParashaDisplayItem PasukItem(PasukDisplayItem display, int perekId, string? readingScope) =>
+        new() { Display = display, PerekId = perekId, Text = string.Empty, ReadingScope = readingScope };
 }

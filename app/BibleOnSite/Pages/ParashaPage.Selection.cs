@@ -17,7 +17,7 @@ using BibleOnSite.Services;
 public partial class ParashaPage
 #pragma warning restore S2333
 {
-    private (int PerekId, int PasukNum) _pressedPasuk = (-1, -1);
+    private (int PerekId, int PasukNum, string? AnchorScope) _pressedPasuk = (-1, -1, null);
     private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
@@ -33,7 +33,7 @@ public partial class ParashaPage
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
 #if !ANDROID
         // Android cancels the active press once its own touch moves beyond slop.
         // A scroll event from a previous fling must not cancel a new hold, and
@@ -109,7 +109,7 @@ public partial class ParashaPage
             // Don't note a long press - right-click doesn't need debounce
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdatePasukSelection();
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
@@ -141,7 +141,7 @@ public partial class ParashaPage
 
         if (sender is Border border && border.BindingContext is ParashaDisplayItem row && row.Display != null)
         {
-            _pressedPasuk = (row.PerekId, row.PasukNum);
+            _pressedPasuk = (row.PerekId, row.PasukNum, row.ReadingScope);
             _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
         }
     }
@@ -150,11 +150,11 @@ public partial class ParashaPage
     private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
     {
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
     }
 
     /// <summary>Detects long press after duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum) pasuk, CancellationToken token)
+    private async Task DetectLongPressAsync((int PerekId, int PasukNum, string? AnchorScope) pasuk, CancellationToken token)
     {
         try
         {
@@ -168,7 +168,7 @@ public partial class ParashaPage
 
                 ResetRecitationContext();
                 var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum);
+                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum, pasuk.AnchorScope);
 
                 // Must run on UI thread
                 MainThread.BeginInvokeOnMainThread(() =>
@@ -200,7 +200,7 @@ public partial class ParashaPage
         {
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdateSelectionBar();
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
@@ -309,7 +309,20 @@ public partial class ParashaPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Title });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var occurrence = _viewModel.GetFirstSelectedReadingOccurrence();
+            var linkSelection = occurrence is { } first
+                ? new List<(int PerekId, int PasukNumber)> { (first.PerekId, first.PasukNum) }
+                : selected;
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "פרשה", _viewModel.Unit?.Slug, linkSelection, occurrence?.AnchorScope);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Title,
+            });
         }
     }
 
