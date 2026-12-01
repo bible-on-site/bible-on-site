@@ -25,6 +25,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import React, {
 	memo,
+	startTransition,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -532,7 +533,9 @@ const Sefer = (props: {
 		let current = true;
 		summaryRequest.current.result
 			.then((summaries) => {
-				if (current) setBatchSummaries(summaries);
+				if (current) {
+					startTransition(() => setBatchSummaries(summaries));
+				}
 			})
 			.catch((error) => {
 				if (!current) return;

@@ -139,7 +139,9 @@ const ClientWrapper = (props: {
 		getSeferPresentationData(props.perekObj.perekId)
 			.then((data) => {
 				if (active) {
-					setBookPresentation({ sefer: props.perekObj.sefer, data });
+					startTransition(() => {
+						setBookPresentation({ sefer: props.perekObj.sefer, data });
+					});
 				}
 			})
 			.catch((error) => {
