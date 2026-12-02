@@ -66,6 +66,7 @@ import {
 	subscribeSeferBookmarks,
 } from "@/lib/sefer-bookmark-settings";
 import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
+import { setTaamimContext } from "@/lib/taamim";
 import { buildEntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import { getCurrentDate } from "@/util/date";
@@ -176,6 +177,7 @@ const SeferScriptureText = memo(function SeferScriptureText({
 								</RecitationWordControl>
 							)
 						: undefined,
+						pagePerekId,
 				);
 				return (
 					<RecitationVerse key={pasukKey} pasuk={pasukKey}>
@@ -390,6 +392,17 @@ const Sefer = (props: {
 	const [activePerekId, setActivePerekId] = useState<number | undefined>(() =>
 		initialBookPage ? undefined : perekObj.perekId,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		setTaamimContext({
+			applicable: activePerekId === 70 || activePerekId === 158,
+			source: "sefer",
+		});
+		return () => setTaamimContext(null);
+	}, [activePerekId, isVisible]);
 	const handlePageFlipped = useCallback(() => {
 		onContentPageFlipped();
 		// Fired once the new page is committed, just before the history write;

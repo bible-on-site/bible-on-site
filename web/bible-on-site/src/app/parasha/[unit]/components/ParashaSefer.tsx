@@ -35,12 +35,16 @@ import type { ArticleSummary } from "@/lib/articles";
 import { haftaraVariantVisibility } from "@/lib/minhag-preferences";
 import type { RangePerushSummary } from "@/lib/perushim";
 import { rangesPerekIds } from "@/lib/reading/ranges";
+import {
+	rangesOverlapTaamimPassage,
+	setTaamimContext,
+} from "@/lib/taamim";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import { toLetters } from "gematry";
 import type { PageSemantics } from "html-flip-book-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import unitPageStyles from "../page.module.css";
 import {
 	type BookPage,
@@ -205,8 +209,23 @@ const ParashaSefer = (props: {
 		[flatPageTitle],
 	);
 
+	const publishTaamimContext = useCallback(
+		(pageIndex: number) => {
+			const contentIndex = pageIndex - PARASHA_CONTENT_OFFSET;
+			const unitIndex = Math.floor(contentIndex / 4);
+			const pageInUnit = ((contentIndex % 4) + 4) % 4;
+			setTaamimContext({
+				applicable:
+					pageInUnit <= 1 &&
+					rangesOverlapTaamimPassage(units[unitIndex]?.ranges ?? []),
+				source: "sefer",
+			});
+		},
+		[units],
+	);
 	const handlePageFlipped = (pageIndex: number) => {
 		contentNavigation.onPageFlipped();
+		publishTaamimContext(pageIndex);
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	};
 
@@ -222,6 +241,14 @@ const ParashaSefer = (props: {
 			? parashaBookPageRoute(seferName, initialBookPage)
 			: `${PARASHA_ROOT}/${currentSlug}?book${haftara ? "&haftara" : ""}`,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		if (requestedPage != null) publishTaamimContext(requestedPage);
+		return () => setTaamimContext(null);
+	}, [isVisible, requestedPage, publishTaamimContext]);
 
 	// Keep scripture independent of async summaries and commentary selection.
 	// Those updates must not rebuild or reconcile every word in the book.

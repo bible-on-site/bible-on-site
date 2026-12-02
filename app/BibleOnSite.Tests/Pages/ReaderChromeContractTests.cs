@@ -16,6 +16,7 @@ namespace BibleOnSite.Tests.Pages;
 public class ReaderChromeContractTests
 {
     private static readonly string AppRoot = FindAppRoot();
+    private static readonly XNamespace Maui = "http://schemas.microsoft.com/dotnet/2021/maui";
     private static readonly XNamespace Controls = "clr-namespace:BibleOnSite.Controls";
 
     private static XDocument Page(string file) => XDocument.Load(Path.Join(AppRoot, "Pages", file));
@@ -120,6 +121,39 @@ public class ReaderChromeContractTests
         var maskingRow = rows.Single(row => row.Attribute("Activated")?.Value == "OnDivineNameMaskingTapped");
         maskingRow.Attribute("IsVisible").Should().BeNull(
             "הסתר שם השם is the one action that still applies to article content");
+    }
+
+    [Theory]
+    [InlineData("PerekPage.xaml")]
+    [InlineData("ParashaPage.xaml")]
+    public void Menu_readers_keep_the_width_heavy_taamim_picker_out_of_the_top_bar(string pageFile)
+    {
+        var page = Page(pageFile);
+        page.Descendants(Controls + "TaamimModePicker").Should().BeEmpty(
+            "on narrow phones the search, bookmark and menu controls must keep their top-bar width");
+        page.Descendants(Controls + "ReaderMenuPanel").Single().Attribute("IsTaamimApplicable")?.Value
+            .Should().Be("{Binding IsTaamimApplicable}",
+                "the page feeds its contextual passage applicability into the shared menu");
+
+        var menu = XDocument.Load(Path.Join(AppRoot, "Controls", "ReaderMenuPanel.xaml"));
+        var root = menu.Root!;
+        root.Element(Maui + "Grid.GestureRecognizers").Should().BeNull(
+            "dismissal must not sit on an ancestor of the menu card — iOS would otherwise deliver picker taps to both recognizers");
+        root.Elements().Select(element => element.Name.LocalName).Should().Equal(["Grid", "Border"],
+            "the full-size dismissal backdrop stays behind the menu card as its sibling");
+        var gestureContainer = root.Elements(Maui + "Grid").Single()
+            .Element(Maui + "Grid.GestureRecognizers");
+        gestureContainer.Should().NotBeNull(
+            "the sibling backdrop must own the outside-tap recognizer");
+        var dismissTap = gestureContainer!.Elements(Maui + "TapGestureRecognizer").Single();
+        dismissTap.Attribute("Tapped")?.Value.Should().Be("OnDismissed",
+            "only page taps outside the card dismiss the menu");
+
+        var picker = menu.Descendants(Controls + "TaamimModePicker").Should().ContainSingle().Subject;
+        picker.Parent?.Attribute("IsVisible")?.Value.Should().Be("{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}",
+            "the menu row appears only for an applicable scripture passage outside articles mode");
+        picker.Ancestors(Maui + "Border").Should().ContainSingle(
+            "the native picker lives inside the sibling card, outside the dismissal surface's hit-test chain");
     }
 
     private static string FindAppRoot()

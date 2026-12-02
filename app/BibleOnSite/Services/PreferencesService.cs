@@ -123,6 +123,7 @@ public class PreferencesService
     // shape: older clients keep reading and writing bookmarkedPerakim as int[].
     internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
+    internal const string TaamimModeKey = "taamimMode";
     // Deliberately NOT synced (#1095): an Android-only device override that
     // must never leak to other platforms.
     private const string InAppBackButtonKey = "inAppBackButton";
@@ -461,6 +462,22 @@ public class PreferencesService
     }
 
     private bool _masoraMenuEnabled;
+    private TaamimMode _taamimMode = TaamimMode.Meshulav;
+
+    /// <summary>עשרת הדברות cantillation display choice; display-only and persisted.</summary>
+    public TaamimMode TaamimMode
+    {
+        get => _taamimMode;
+        set
+        {
+            if (!Enum.IsDefined(value)) { value = TaamimMode.Meshulav; }
+            if (_taamimMode == value) { return; }
+            _taamimMode = value;
+            _storage.Set(TaamimModeKey, (int)value);
+            TaamimVariants.Apply(value);
+            OnPreferencesChanged();
+        }
+    }
 
     /// <summary>
     /// Whether the מסורה על הפרק flyout menu entry is shown. Opt-in only:
@@ -667,6 +684,9 @@ public class PreferencesService
         _dailyPerekPushEnabled = _storage.Get(DailyPerekPushEnabledKey, false);
         _alwaysOnTop = _storage.Get(AlwaysOnTopKey, false);
         _qriynotEnabled = _storage.Get(QriynotEnabledKey, true);
+        var storedTaamim = _storage.Get(TaamimModeKey, (int)TaamimMode.Meshulav);
+        _taamimMode = Enum.IsDefined((TaamimMode)storedTaamim) ? (TaamimMode)storedTaamim : TaamimMode.Meshulav;
+        TaamimVariants.Apply(_taamimMode);
         var storedBackButton = _storage.Get(InAppBackButtonKey, (int)InAppBackButtonPreference.PlatformDefault);
         _inAppBackButton = Enum.IsDefined((InAppBackButtonPreference)storedBackButton)
             ? (InAppBackButtonPreference)storedBackButton

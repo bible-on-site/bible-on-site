@@ -59,13 +59,13 @@ public class TikkunFlowView : GraphicsView
         });
 
     /// <summary>
-    /// הסתר שם השם revision — a change-only input bound to
-    /// PerekViewModel.DivineNameMaskingRevision. Any change bumps the content
-    /// version so EnsureWords rebuilds with the new masking options (the
-    /// options themselves live in the static DivineNameMasking state).
+    /// Text-display revision — a change-only input bound to the reader's
+    /// combined masking/cantillation revision. Any change bumps the content
+    /// version so EnsureWords rebuilds with the active display options (the
+    /// options themselves live in the static display state).
     /// </summary>
-    public static readonly BindableProperty MaskingRevisionProperty = BindableProperty.Create(
-        nameof(MaskingRevision), typeof(int), typeof(TikkunFlowView), 0,
+    public static readonly BindableProperty TextDisplayRevisionProperty = BindableProperty.Create(
+        nameof(TextDisplayRevision), typeof(int), typeof(TikkunFlowView), 0,
         propertyChanged: OnContentChanged);
 
     /// <summary>Base pasuk font size (bound to the app's scaled PasukFontSize resource).</summary>
@@ -125,10 +125,10 @@ public class TikkunFlowView : GraphicsView
         set => SetValue(HideMarksProperty, value);
     }
 
-    public int MaskingRevision
+    public int TextDisplayRevision
     {
-        get => (int)GetValue(MaskingRevisionProperty);
-        set => SetValue(MaskingRevisionProperty, value);
+        get => (int)GetValue(TextDisplayRevisionProperty);
+        set => SetValue(TextDisplayRevisionProperty, value);
     }
 
     public double TextFontSize

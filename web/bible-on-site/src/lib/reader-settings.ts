@@ -47,6 +47,16 @@ export const PEREK_WORD_SPACINGS = [0.12, 0.2, 0.28, 0.36, 0.44] as const;
  */
 export const PEREK_TANAKH_FONTS = ["", "noto", "taamey"] as const;
 
+/** עשרת הדברות cantillation display choices; meshulav is the canonical dual-marked corpus. */
+export const TAAMIM_MODES = ["meshulav", "tachton", "elyon"] as const;
+export type TaamimMode = (typeof TAAMIM_MODES)[number];
+
+export const TAAMIM_MODE_LABELS: Record<TaamimMode, string> = {
+	meshulav: "משולב",
+	tachton: "טעם תחתון",
+	elyon: "טעם עליון",
+};
+
 /**
  * Tanahpedia link-density choices. `all` is the historical behavior, so it
  * is also the default for stored preferences that predate these fields.
@@ -81,7 +91,7 @@ export const TANAKH_FONT_LABELS: Record<
  * choice list only ever appends (Noto at 1, Taamey at 2 since #3685), so
  * index 0 always means "the current default face".
  */
-export const READER_SETTINGS_VERSION = 2;
+export const READER_SETTINGS_VERSION = 3;
 
 export type ReaderSettings = {
 	/** Aliyah division custom, or all published layers. */
@@ -95,6 +105,8 @@ export type ReaderSettings = {
 	wordStep: number;
 	/** Index into PEREK_TANAKH_FONTS. */
 	fontId: number;
+	/** עשרת הדברות cantillation display mode. */
+	taamim: TaamimMode;
 	/** Tanahpedia link density in pesukim. */
 	tanahpediaPesukim: TanahpediaLinkChoice;
 	/** Tanahpedia link density in articles. */
@@ -110,6 +122,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
 	lineStep: 2,
 	wordStep: 2,
 	fontId: 0,
+	taamim: "meshulav",
 	tanahpediaPesukim: "all",
 	tanahpediaArticles: "all",
 	v: READER_SETTINGS_VERSION,
@@ -162,6 +175,9 @@ function normalizeSettings(raw: unknown): ReaderSettings {
 			candidate.fontId == null
 				? DEFAULT_READER_SETTINGS.fontId
 				: clampStep(candidate.fontId, PEREK_TANAKH_FONTS.length - 1),
+		taamim: TAAMIM_MODES.includes(candidate.taamim as TaamimMode)
+			? (candidate.taamim as TaamimMode)
+			: DEFAULT_READER_SETTINGS.taamim,
 		tanahpediaPesukim: normalizeLinkChoice(candidate.tanahpediaPesukim),
 		tanahpediaArticles: normalizeLinkChoice(candidate.tanahpediaArticles),
 		v: READER_SETTINGS_VERSION,
@@ -175,10 +191,10 @@ export function getStoredReaderSettings(): ReaderSettings {
 		const stored = JSON.parse(
 			localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null",
 		);
-		// v1 fontId semantics predate index-0-means-default; collapse to
-		// default so legacy payloads get the current face, not an opt-out.
-		const migrated =
-			stored?.v === READER_SETTINGS_VERSION ? stored : { ...stored, fontId: 0 };
+		// v1 fontId semantics predate index-0-means-default. v2 and v3 share
+		// the same font indexing; v3 only adds the taamim field, which
+		// normalizeSettings defaults to meshulav when absent.
+		const migrated = stored?.v >= 2 ? stored : { ...stored, fontId: 0 };
 		return normalizeSettings(migrated);
 	} catch {
 		return DEFAULT_READER_SETTINGS;
@@ -231,6 +247,7 @@ export function applyReaderSettings(
 	const tanakhFont = PEREK_TANAKH_FONTS[normalized.fontId];
 	if (tanakhFont) root.dataset.tanakhFont = tanakhFont;
 	else delete root.dataset.tanakhFont;
+	root.dataset.taamim = normalized.taamim;
 	if (normalized.aliyahCustom === ALL_MINHAGIM)
 		delete root.dataset.aliyahCustom;
 	else root.dataset.aliyahCustom = normalized.aliyahCustom;
@@ -250,4 +267,4 @@ export function applyReaderSettings(
  * storage key, arrays and default indices are duplicated here verbatim. The
  * reader-settings unit test asserts they stay in sync.
  */
-export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v===2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}var ac=['חב"ד','עדות המזרח','אשכנז'],hc=['sefaradi','ashkenazi','temani'];if(ac.indexOf(s.aliyahCustom)>=0){e.dataset.aliyahCustom=s.aliyahCustom}else{delete e.dataset.aliyahCustom}if(hc.indexOf(s.haftaraCustom)>=0){e.dataset.haftaraCustom=s.haftaraCustom}else{delete e.dataset.haftaraCustom}}catch(e){}})();`;
+export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v>=2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}var tm=["meshulav","tachton","elyon"];e.dataset.taamim=tm.indexOf(s.taamim)>=0?s.taamim:"meshulav";var ac=['חב"ד','עדות המזרח','אשכנז'],hc=['sefaradi','ashkenazi','temani'];if(ac.indexOf(s.aliyahCustom)>=0){e.dataset.aliyahCustom=s.aliyahCustom}else{delete e.dataset.aliyahCustom}if(hc.indexOf(s.haftaraCustom)>=0){e.dataset.haftaraCustom=s.haftaraCustom}else{delete e.dataset.haftaraCustom}}catch(e){}})();`;

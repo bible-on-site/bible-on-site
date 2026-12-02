@@ -4,7 +4,12 @@ import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
 import { containsDivineName } from "@/lib/divine-name-masking";
 import type { EntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import { getSegmentRuns } from "@/lib/tanahpedia/entity-ref-lookup";
+import { isTaamimSegment } from "@/lib/taamim";
 import { DivineNameText } from "./DivineNameText";
+import {
+	TaamimVariantSpace,
+	TaamimVariantText,
+} from "./TaamimSegmentText";
 
 type WordWrapper = (
 	pasuk: number,
@@ -14,7 +19,7 @@ type WordWrapper = (
 
 interface SegmentRangeResult {
 	content: React.ReactNode[];
-	trailingSpace: boolean;
+	trailingSpace: React.ReactNode;
 }
 
 export function renderSegmentRange(
@@ -26,6 +31,7 @@ export function renderSegmentRange(
 	stuma: () => React.ReactNode,
 	qriClassName: string,
 	wordWrapper?: WordWrapper,
+	perekId = 0,
 ): SegmentRangeResult {
 	const content: React.ReactNode[] = [];
 	for (let i = startIdx; i <= endIdx; i++) {
@@ -37,9 +43,19 @@ export function renderSegmentRange(
 		// keys, word indices, recitation alignment — stays canonical.
 		// Ordinary words never change with the preference, so they need no
 		// client component or external-store subscription.
+		const taamimSegment =
+			(segment.type === "ktiv" || segment.type === "qri") &&
+			isTaamimSegment(perekId, pasukIdx + 1, i + 1);
 		let value: React.ReactNode = null;
 		if (segment.type === "ktiv" || segment.type === "qri") {
-			value = containsDivineName(segment.value) ? (
+			value = taamimSegment ? (
+				<TaamimVariantText
+					perekId={perekId}
+					pasuk={pasukIdx + 1}
+					segmentIndex={i + 1}
+					value={segment.value}
+				/>
+			) : containsDivineName(segment.value) ? (
 				<DivineNameText value={segment.value} />
 			) : (
 				segment.value
@@ -79,22 +95,39 @@ export function renderSegmentRange(
 				),
 			);
 		}
-		const needsSpace =
-			i < segments.length - 1 &&
-			!(
-				(segment.type === "ktiv" || segment.type === "qri") &&
-				segment.value.at(segment.value.length - 1) === "־"
+		if (i < segments.length - 1 && i < endIdx) {
+			content.push(
+				taamimSegment && (segment.type === "ktiv" || segment.type === "qri") ? (
+					<TaamimVariantSpace
+						key={`space-${pasukIdx + 1}-${i + 1}`}
+						perekId={perekId}
+						pasuk={pasukIdx + 1}
+						segmentIndex={i + 1}
+						value={segment.value}
+					/>
+				) : (segment.type === "ktiv" || segment.type === "qri") &&
+					segment.value.at(-1) === "־" ? null : (
+					" "
+				),
 			);
-		if (needsSpace && i < endIdx) {
-			content.push(" ");
 		}
 	}
 	const lastSeg = segments[endIdx];
+	const lastTaamimSegment =
+		(lastSeg.type === "ktiv" || lastSeg.type === "qri") &&
+		isTaamimSegment(perekId, pasukIdx + 1, endIdx + 1);
 	const trailingSpace =
-		endIdx < segments.length - 1 &&
-		!(
-			(lastSeg.type === "ktiv" || lastSeg.type === "qri") &&
-			lastSeg.value.at(lastSeg.value.length - 1) === "־"
+		endIdx >= segments.length - 1 ? null : lastTaamimSegment &&
+			(lastSeg.type === "ktiv" || lastSeg.type === "qri") ? (
+			<TaamimVariantSpace
+				perekId={perekId}
+				pasuk={pasukIdx + 1}
+				segmentIndex={endIdx + 1}
+				value={lastSeg.value}
+			/>
+		) : (lastSeg.type === "ktiv" || lastSeg.type === "qri") &&
+			lastSeg.value.at(-1) === "־" ? null : (
+			" "
 		);
 	return { content, trailingSpace };
 }
@@ -135,6 +168,7 @@ export function renderPasukWithEntityRefs(
 		key: string,
 	) => React.ReactNode,
 	wordWrapper?: WordWrapper,
+	perekId = 0,
 ): React.ReactNode[] {
 	return renderPasukSegmentsWithEntityRefs(
 		segments,
@@ -147,6 +181,7 @@ export function renderPasukWithEntityRefs(
 		qriClassName,
 		linkWrapper,
 		wordWrapper,
+		perekId,
 	);
 }
 
@@ -172,6 +207,7 @@ export function renderPasukSegmentsWithEntityRefs(
 		key: string,
 	) => React.ReactNode,
 	wordWrapper?: WordWrapper,
+	perekId = 0,
 ): React.ReactNode[] {
 	const runs = clipSegmentRuns(
 		getSegmentRuns(entityRefLookup, pasukIdx + 1, segments.length),
@@ -188,8 +224,9 @@ export function renderPasukSegmentsWithEntityRefs(
 			stuma,
 			qriClassName,
 			wordWrapper,
+			perekId,
 		);
-		const trailSpace = trailingSpace ? " " : null;
+		const trailSpace = trailingSpace;
 		const runKey = `run-${pasukIdx + 1}-${run.startIdx}`;
 		if (run.ref?.entryUniqueName) {
 			return (

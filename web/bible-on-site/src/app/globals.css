@@ -439,3 +439,19 @@ html[data-book-view] .top-nav {
 	[data-haftara-variant]:not([data-haftara-show-temani]) {
 	display: none;
 }
+
+/* עשרת הדברות variants are pre-rendered together; the reader-settings
+   bootstrap selects one before first paint. The dual-marked corpus remains
+   the no-attribute/default rendering. */
+[data-taamim-variant="tachton"],
+[data-taamim-variant="elyon"] {
+	display: none;
+}
+html[data-taamim="tachton"] [data-taamim-variant="meshulav"],
+html[data-taamim="elyon"] [data-taamim-variant="meshulav"] {
+	display: none;
+}
+html[data-taamim="tachton"] [data-taamim-variant="tachton"],
+html[data-taamim="elyon"] [data-taamim-variant="elyon"] {
+	display: inline;
+}

@@ -100,7 +100,9 @@ public static class MasoraUnitText
         var clipped = source.Segments.Skip(start).Take(end - start + 1).ToList();
         return new Pasuk
         {
+            PerekId = source.PerekId,
             PasukNum = source.PasukNum,
+            SegmentIndexOffset = start,
             Text = BuildText(clipped),
             Segments = clipped
         };

@@ -7,6 +7,7 @@ import {
 	useId,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { usePushSubscription } from "@/app/components/PushNotificationsToggle";
@@ -46,9 +47,15 @@ import {
 	TANAHPEDIA_LINK_CHOICE_LABELS,
 	TANAHPEDIA_LINK_CHOICES,
 	TANAKH_FONT_LABELS,
+	TAAMIM_MODE_LABELS,
+	TAAMIM_MODES,
 	type TanahpediaLinkChoice,
 } from "@/lib/reader-settings";
 import { computeReaderSettingsPosition } from "@/lib/reader-settings-position";
+import {
+	getTaamimContextSnapshot,
+	subscribeTaamimContext,
+} from "@/lib/taamim";
 import {
 	DEFAULT_RECITATION_SETTINGS,
 	getRecitationSettings,
@@ -112,6 +119,31 @@ const MASK_NAMES: Record<DivineNameKey, string> = {
 	el: "אל",
 	shaddai: "שדי",
 };
+
+// Fixed reading-unit mappings: מסורה units are deterministic canonical
+// slices; these ids overlap שמות כ ב–יד / דברים ה ו–יח. Dynamic spread
+// reporting can layer on top, while flat-route visibility stays serverless.
+const MASORA_TAAMIM_UNITS = new Set([
+	149, 150, 151, 152, 153, 154, 155, 156, 157, 534, 535, 536, 537, 538, 539,
+	540, 541, 542, 543,
+]);
+
+function pathnameHasTaamimPassage(pathname: string): boolean {
+	const parts = pathname.split("/").filter(Boolean).map((part) => {
+		try {
+			return decodeURIComponent(part);
+		} catch {
+			return part;
+		}
+	});
+	if (parts[0] === "929")
+		return parts[1] === "70" || parts[1] === "158";
+	if (parts[0] === "פרשה" || parts[0] === "parasha")
+		return parts[1] === "יתרו" || parts[1] === "ואתחנן";
+	if (parts[0] === "מסורה" || parts[0] === "masora")
+		return MASORA_TAAMIM_UNITS.has(Number.parseInt(parts[1] ?? "", 10));
+	return false;
+}
 
 type DisclosureKey = "spacing" | "masking" | "references";
 
@@ -277,6 +309,15 @@ export default function ReaderSettings() {
 		}
 	};
 	const pathname = usePathname();
+	const seferTaamimContext = useSyncExternalStore(
+		subscribeTaamimContext,
+		getTaamimContextSnapshot,
+		() => null,
+	);
+	const taamimApplicable =
+		seferTaamimContext?.source === "sefer"
+			? seferTaamimContext.applicable
+			: pathnameHasTaamimPassage(pathname);
 	useEffect(() => {
 		const root = document.documentElement;
 		const syncMode = () =>
@@ -293,7 +334,9 @@ export default function ReaderSettings() {
 	}, [pathname]);
 
 	useEffect(() => {
-		setDisplay(getStoredReaderSettings());
+		const storedDisplay = getStoredReaderSettings();
+		setDisplay(storedDisplay);
+		applyReaderSettings(storedDisplay);
 		setRecitation(getRecitationSettings());
 		setMasking(getDivineNameMaskingSettings());
 		setBookmarks(getSeferBookmarkSettings());
@@ -568,6 +611,27 @@ export default function ReaderSettings() {
 									</select>
 									<small>גופני טעמים לפסוקים</small>
 								</label>
+								{taamimApplicable && (
+									<label data-testid="taamim-setting">
+										טעמי עשרת הדברות
+										<select
+											aria-label="טעמי עשרת הדברות"
+											value={display.taamim}
+											onChange={(e) =>
+												updateDisplay({
+													taamim: e.target.value as ReaderState["taamim"],
+												})
+											}
+										>
+											{TAAMIM_MODES.map((mode) => (
+												<option key={mode} value={mode}>
+													{TAAMIM_MODE_LABELS[mode]}
+												</option>
+											))}
+										</select>
+										<small>חל על עשרת הדברות בלבד; ברירת המחדל משולב</small>
+									</label>
+								)}
 								<Disclosure
 									label="הפניות"
 									open={expanded.references}
