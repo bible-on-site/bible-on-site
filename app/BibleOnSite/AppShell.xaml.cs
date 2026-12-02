@@ -149,10 +149,17 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// </summary>
 	public void ToggleNavPane()
 	{
+		if (IsCurrentPageNavHidden())
+		{
+			return;
+		}
 		LoadNavPanePinned();
 		var (state, presented) = DesktopNavPlan.Toggle(_navPane, FlyoutIsPresented);
 		ApplyNavPane(state, presented);
 	}
+
+	private bool IsCurrentPageNavHidden() =>
+		CurrentPage is { } page && GetFlyoutBehavior(page) == FlyoutBehavior.Disabled;
 
 	/// <summary>
 	/// A flyout destination was activated: close the overlay so it does not
@@ -193,6 +200,9 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 			page.ClearValue(FlyoutBehaviorProperty);
 			RestoreNavPaneVisibility();
 		}
+#if WINDOWS
+		SyncPlatformPane();
+#endif
 	}
 
 	private void ApplyNavPane(DesktopNavPaneState state, bool presented)
@@ -242,9 +252,10 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		}
 
 		ClearPlatformPaneSyncWait();
-		if (nav.IsPaneOpen != FlyoutIsPresented)
+		var nativePresented = FlyoutIsPresented && !IsCurrentPageNavHidden();
+		if (nav.IsPaneOpen != nativePresented)
 		{
-			nav.IsPaneOpen = FlyoutIsPresented;
+			nav.IsPaneOpen = nativePresented;
 		}
 	}
 

@@ -15,21 +15,20 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
     public async Task OverlayOpenAndBackClose_PreservesTheScrolledPerek()
     {
         // Put the restored window fully on the visible screen before reading
-        // UIA geometry. The shell waits for its initial navigation to settle
-        // before swapping in the reader, so this resize no longer has to avoid
-        // startup.
+        // UIA geometry; PrepareWindow waits for the first reader realization
+        // before applying this test's resize.
         await PrepareWindowAsync(720, 720);
         var source = await WaitForSourceAsync();
         var chapter = source.Name;
         var list = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("PasukimCollection"))
-                .FirstOrDefault(HasCenterInsideWindow), TimeSpan.FromSeconds(30));
+                .FirstOrDefault(fixture.HasCenterInsideWindow), TimeSpan.FromSeconds(30));
         list.Should().NotBeNull("the regular reader list must be active");
         await WaitForVisiblePasukAsync();
         ScrollReaderDown(list!);
         var scrolledPasuk = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(element => HasCenterInsideWindow(element) && element.Name.Length > 0 && !element.Name.StartsWith("א ", StringComparison.Ordinal)));
+                .FirstOrDefault(element => fixture.HasCenterInsideWindow(element) && element.Name.Length > 0 && !element.Name.StartsWith("א ", StringComparison.Ordinal)));
         scrolledPasuk.Should().NotBeNull("the reader must really scroll before the overlay opens");
         var pasukName = scrolledPasuk!.Name;
 
@@ -60,7 +59,7 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
         (await WaitForFlyoutHiddenAsync()).Should().BeTrue("Back closes the overlay before navigation");
         (await WaitForSourceAsync()).Name.Should().Be(chapter);
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-            .Where(HasCenterInsideWindow)
+            .Where(fixture.HasCenterInsideWindow)
             .Select(element => element.Name)
             .Should().Contain(pasukName, "the same scrolled position remains realized after overlay close");
         (await fixture.WaitForElementAsync(window =>
@@ -76,7 +75,6 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
         await PrepareWindowAsync(1100, 720);
         var source = await WaitForSourceAsync();
         var chapter = source.Name;
-
         var flyout = fixture.FindByAutomationId("FlyoutScrollView");
         if (flyout is null || flyout.IsOffscreen)
         {
@@ -85,27 +83,24 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
                 window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutScrollView")), TimeSpan.FromSeconds(10));
         }
         flyout.Should().NotBeNull("the wide window docks the navigation pane");
-        CaptureScreenshot("3923-debug-wide-before-wait.png");
-        DumpPasukGeometry();
         await WaitForVisiblePasukAsync();
         CaptureScreenshot("3923-wide-docked.png");
 
         // At 900 logical dips the measured 300-wide pane would leave only 600
         // for the reader, so the pane must switch to overlay mode and close
         // instead of squeezing/clipping the carousel.
-        await ResizeLogicalAsync(900, 720);
+        await fixture.ResizeLogicalAsync(900, 720);
         (await WaitForFlyoutHiddenAsync()).Should().BeTrue("the narrow crossing releases the docked pane");
         (await WaitForSourceAsync()).Name.Should().Be(chapter);
         await WaitForVisiblePasukAsync();
         CaptureScreenshot("3923-narrow-after-breakpoint.png");
 
-        await ResizeLogicalAsync(1100, 720);
+        await fixture.ResizeLogicalAsync(1100, 720);
         (await fixture.WaitForElementAsync(window =>
             window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutScrollView")) is { IsOffscreen: false } visible ? visible : null,
             TimeSpan.FromSeconds(10))).Should().NotBeNull("widening restores the pinned pane chosen before the crossing");
         (await WaitForSourceAsync()).Name.Should().Be(chapter);
         await WaitForVisiblePasukAsync();
-        DumpSourceGeometry((await WaitForSourceAsync()));
         CaptureScreenshot("3923-wide-restored.png");
     }
 
@@ -120,36 +115,23 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
             try
             {
                 // The main-window UIA attach itself can stall while the app is
-                // still booting, so the scale lookup stays inside the retried
-                // operation rather than before it.
-                var scale = WindowScale();
+                // still booting, so the move/focus stays inside the retried operation.
                 fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
-                fixture.MainWindow.Patterns.Transform.Pattern.Resize(logicalWidth * scale, logicalHeight * scale);
                 fixture.MainWindow.Focus();
-                return;
+                break;
             }
             catch (Exception ex) when ((ex is System.Runtime.InteropServices.COMException || ex is InvalidOperationException || ex is TimeoutException) && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(200);
             }
         }
-    }
 
-    private async Task ResizeLogicalAsync(double logicalWidth, double logicalHeight)
-    {
-        var scale = WindowScale();
-        fixture.MainWindow.Patterns.Transform.Pattern.Resize(logicalWidth * scale, logicalHeight * scale);
-        await Task.Delay(300);
+        // Let the nested reader list bind and realize before the test's own
+        // resize. Resizing during the first binding pass is what repeatedly
+        // reproduces the unrelated #3969 EmptyView platform flake.
+        await WaitForVisiblePasukAsync(capturePlatformDiagnostics: true);
+        await fixture.ResizeLogicalAsync(logicalWidth, logicalHeight);
     }
-
-    private double WindowScale()
-    {
-        var handle = new IntPtr(fixture.MainWindow.Properties.NativeWindowHandle.Value);
-        return handle != IntPtr.Zero ? GetDpiForWindow(handle) / 96.0 : 1.0;
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     private async Task<bool> WaitForFlyoutHiddenAsync()
     {
@@ -165,12 +147,15 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
         return false;
     }
 
-    private async Task WaitForVisiblePasukAsync()
+    private async Task WaitForVisiblePasukAsync(bool capturePlatformDiagnostics = false)
     {
-        (await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(HasCenterInsideWindow), TimeSpan.FromSeconds(30)))
-            .Should().NotBeNull("the resized reader must realize its active chapter rather than staying blank");
+        var pasuk = capturePlatformDiagnostics
+            ? await fixture.WaitForRealizedPasukAsync(() => CaptureScreenshot("3923-pasuk-timeout.png"))
+            : await fixture.WaitForElementAsync(window =>
+                window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
+                    .FirstOrDefault(element => !string.IsNullOrWhiteSpace(element.Name) && fixture.HasCenterInsideWindow(element)),
+                TimeSpan.FromSeconds(30));
+        pasuk.Should().NotBeNull("the resized reader must realize its active chapter rather than staying blank");
     }
 
     private async Task<AutomationElement> WaitForSourceAsync()
@@ -181,9 +166,9 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
         if (source is null)
         {
             CaptureScreenshot("3923-source-timeout.png");
+            throw new InvalidOperationException("the perek reader must be active");
         }
-        source.Should().NotBeNull("the perek reader must be active");
-        return source!;
+        return source;
     }
 
     private bool IsUsableSource(AutomationElement element)
@@ -195,34 +180,9 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
             // correct. The active cell is the one whose center lies inside the
             // window; adjacent cells' centers remain outside even when a thin
             // bleeding edge intersects it.
-            return !string.IsNullOrWhiteSpace(element.Name) && HasCenterInsideWindow(element);
+            return !string.IsNullOrWhiteSpace(element.Name) && fixture.HasCenterInsideWindow(element);
         }
         catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
-        {
-            return false;
-        }
-    }
-
-    private bool HasCenterInsideWindow(AutomationElement element)
-    {
-        try
-        {
-            var elementRect = element.BoundingRectangle;
-            var windowRect = fixture.MainWindow.BoundingRectangle;
-            if (elementRect.Width <= 0 || elementRect.Height <= 0)
-            {
-                return false;
-            }
-            var centerX = elementRect.Left + elementRect.Width / 2;
-            var centerY = elementRect.Top + elementRect.Height / 2;
-            return centerX >= windowRect.Left && centerX < windowRect.Right
-                && centerY >= windowRect.Top && centerY < windowRect.Bottom;
-        }
-        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
-        {
-            return false;
-        }
-        catch (System.Runtime.InteropServices.COMException)
         {
             return false;
         }
@@ -260,39 +220,6 @@ public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
         for (var i = 0; i < 6; i++)
         {
             FlaUI.Core.Input.Mouse.Scroll(-4);
-        }
-    }
-
-    private void DumpPasukGeometry()
-    {
-        Console.WriteLine("3923-GEOMETRY pasuk candidates:");
-        foreach (var element in fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PasukText")).Take(12))
-        {
-            var rect = element.BoundingRectangle;
-            Console.WriteLine(
-                $"  name={(element.Name.Length > 24 ? element.Name[..24] : element.Name)} rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
-                $"w={rect.Width:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)}");
-        }
-    }
-
-    private void DumpSourceGeometry(AutomationElement source)
-    {
-        Console.WriteLine("3923-GEOMETRY source chain:");
-        for (var node = (AutomationElement?)source; node is not null; node = node.Parent)
-        {
-            var rect = node.BoundingRectangle;
-            string name;
-            try
-            {
-                name = node.Name;
-            }
-            catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
-            {
-                name = "<unsupported>";
-            }
-            Console.WriteLine(
-                $"  type={node.ControlType} id={node.Properties.AutomationId.ValueOrDefault} class={node.Properties.ClassName.ValueOrDefault} " +
-                $"name={name} rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} w={rect.Width:0.##}");
         }
     }
 

@@ -214,9 +214,12 @@ public sealed class ReaderCarousel
     /// the visible slot stays blank. A native ScrollIntoView re-anchors the
     /// panel on the current item once the platform tree settles (#3265).
     /// </summary>
-    public void ResnapAfterLoad()
+    public void ResnapAfterLoad() => ResnapAfterLoad(allowNativeRealization: false);
+
+    public void ResnapAfterLoad(bool allowNativeRealization)
     {
 #if WINDOWS
+        _nativeRealizationAllowed = allowNativeRealization;
         _postLoadResnapPending = true;
         TryResnapAfterLoad();
 #endif
@@ -244,6 +247,8 @@ public sealed class ReaderCarousel
     private bool _postLoadResnapPending;
     private bool _readerNavigated;
     private Microsoft.UI.Xaml.Controls.ListViewBase? _resnapList;
+    private bool _nativeRealizationAllowed;
+    private object? _resnapRealizationEntry;
 
     private void HookWindowsResizeList()
     {
@@ -255,6 +260,13 @@ public sealed class ReaderCarousel
 
         UnhookWindowsResizeList();
         _windowsResizeList = list;
+        if (list.ActualWidth > 0)
+        {
+            // The hook commonly lands after the first native measure. Seed that
+            // width so the next real resize is a change rather than being
+            // swallowed as the first measurement.
+            _carouselWidth = list.ActualWidth;
+        }
         list.SizeChanged += OnWindowsListSizeChanged;
     }
 
@@ -279,6 +291,7 @@ public sealed class ReaderCarousel
             list.LayoutUpdated -= OnResnapLayout;
             _resnapList = null;
         }
+        _resnapRealizationEntry = null;
     }
 
     private void OnResnapLayout(object? sender, object e) => TryResnapAfterLoad();
@@ -313,8 +326,34 @@ public sealed class ReaderCarousel
         // projection even when a newer reader load superseded the first one.
         if (list.ContainerFromItem(entry) is not Microsoft.UI.Xaml.FrameworkElement container)
         {
+            // Virtualization can leave the verified target unrealized after a
+            // fresh search jump; one native realization request creates its
+            // container, then the measure/alignment gates below own the final
+            // anchoring. Initial-load and resize paths deliberately never make
+            // this request: forcing ScrollIntoView there re-anchors a panel
+            // WinUI would otherwise restore correctly. Once the target has
+            // materialized, search mode is over too — a later resize must use
+            // the ordinary alignment recovery only.
+            if (!_nativeRealizationAllowed || Equals(_resnapRealizationEntry, entry.Item))
+            {
+                return;
+            }
+
+            _resnapRealizationEntry = entry.Item;
+            // ScrollIntoView re-enters the same layout pass when called from
+            // LayoutUpdated and can take down the WinUI process. Queue the one
+            // realization request for immediately after that pass.
+            list.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(_resnapList, list) && Equals(_resnapRealizationEntry, entry.Item))
+                {
+                    list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Default);
+                }
+            });
             return;
         }
+
+        _nativeRealizationAllowed = false;
 
         // Measure gate: InvalidateItemSize retargets only realized containers,
         // and the retarget itself is dispatched asynchronously. Anchoring while

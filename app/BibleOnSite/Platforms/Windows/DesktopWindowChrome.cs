@@ -43,6 +43,9 @@ internal sealed class DesktopWindowChrome
 	private readonly AppShell _shell;
 	private readonly HashSet<Page> _focusHookedPages = new();
 	private Button? _titleBarNavigationButton;
+	private Microsoft.UI.Xaml.Controls.NavigationView? _measuredNavigationView;
+	private bool _navigationViewWidthEvaluationQueued;
+	private double _pendingNavigationViewWidth;
 
 	private AppWindow? _appWindow;
 	private DesktopRect _lastNormalBounds;
@@ -85,7 +88,7 @@ internal sealed class DesktopWindowChrome
 		// not a navigation — so the startup reader's focus only arrives via
 		// the CurrentPage property change.
 		shell.PropertyChanged += chrome.OnShellPropertyChanged;
-		shell.HandlerChanged += OnShellHandlerChanged;
+		shell.HandlerChanged += chrome.OnShellHandlerChanged;
 		// The always-on-top opt-in applies the moment the stored choice
 		// changes — including the bulk Load() notification that lands after
 		// the window already exists (#2766).
@@ -117,8 +120,9 @@ internal sealed class DesktopWindowChrome
 	/// is the one Windows Back, so the native arrow is collapsed
 	/// unconditionally and clamped against MAUI's toolbar-driven re-shows.
 	/// </summary>
-	private static void OnShellHandlerChanged(object? sender, EventArgs e)
+	private void OnShellHandlerChanged(object? sender, EventArgs e)
 	{
+		UnhookMeasuredNavigationView();
 		if (sender is Shell { Handler.PlatformView: Microsoft.UI.Xaml.Controls.NavigationView nav })
 		{
 			nav.IsPaneToggleButtonVisible = false;
@@ -149,6 +153,42 @@ internal sealed class DesktopWindowChrome
 						view.IsBackButtonVisible = Microsoft.UI.Xaml.Controls.NavigationViewBackButtonVisible.Collapsed;
 					}
 				});
+
+			// WinUI raises the window size event before the Shell's final client
+			// layout. The NavigationView's own size is the settled client width,
+			// so it owns breakpoint re-evaluation once measured and on every later
+			// resize (#3923).
+			_measuredNavigationView = nav;
+			nav.SizeChanged += OnNavigationViewSizeChanged;
+			ApplyNavPaneWidth(nav.ActualWidth);
+		}
+	}
+
+	private void OnNavigationViewSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
+	{
+		_pendingNavigationViewWidth = e.NewSize.Width;
+		if (_navigationViewWidthEvaluationQueued || sender is not Microsoft.UI.Xaml.Controls.NavigationView nav)
+		{
+			return;
+		}
+
+		// Mutating IsPaneOpen inside NavigationView's own layout notification can
+		// re-enter WinUI measure and crash the process. The size still comes from
+		// the native event, but the pane update runs after that layout pass.
+		_navigationViewWidthEvaluationQueued = true;
+		nav.DispatcherQueue.TryEnqueue(() =>
+		{
+			_navigationViewWidthEvaluationQueued = false;
+			ApplyNavPaneWidth(_pendingNavigationViewWidth);
+		});
+	}
+
+	private void UnhookMeasuredNavigationView()
+	{
+		if (_measuredNavigationView is { } nav)
+		{
+			nav.SizeChanged -= OnNavigationViewSizeChanged;
+			_measuredNavigationView = null;
 		}
 	}
 
@@ -285,6 +325,7 @@ internal sealed class DesktopWindowChrome
 	private void OnDestroying(object? sender, EventArgs e)
 	{
 		SavePlacement();
+		UnhookMeasuredNavigationView();
 		PreferencesService.Instance.PreferencesChanged -= OnPreferencesChanged;
 	}
 
@@ -296,11 +337,14 @@ internal sealed class DesktopWindowChrome
 	/// Measures the real Shell client width and the native open-pane width,
 	/// then lets the pure plan decide whether docking still leaves the reader
 	/// enough viewport (#3923). Window.Width includes chrome the NavigationView
-	/// never receives; Shell.Width is the client measurement once realized.
+	/// never receives; once the native view reports its own size, that settled
+	/// client measurement wins over the earlier Shell/frame fallback.
 	/// </summary>
-	private void ApplyNavPaneWidth()
+	private void ApplyNavPaneWidth(double? measuredClientWidth = null)
 	{
-		var clientWidth = _shell.Width > 0 ? _shell.Width : _window.Width;
+		var clientWidth = measuredClientWidth is > 0
+			? measuredClientWidth.Value
+			: _shell.Width > 0 ? _shell.Width : _window.Width;
 		var paneWidth = _shell.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.NavigationView nav &&
 			nav.OpenPaneLength > 0
 			? nav.OpenPaneLength
@@ -542,7 +586,7 @@ internal sealed class DesktopWindowChrome
 
 			if (_shell.FlyoutIsPresented)
 			{
-				_shell.Dispatcher.Dispatch(FocusFirstFlyoutRow);
+				_shell.Dispatcher.Dispatch(() => _ = FocusFirstFlyoutRowAsync());
 			}
 			else
 			{
@@ -551,18 +595,23 @@ internal sealed class DesktopWindowChrome
 		}
 	}
 
-	private void FocusFirstFlyoutRow()
+	private async Task FocusFirstFlyoutRowAsync()
 	{
-		var row = _shell.GetVisualTreeDescendants()
-			.OfType<Controls.FlyoutMenuRow>()
-			.FirstOrDefault(row => row is { IsVisible: true, IsEnabled: true });
-		if (row?.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Control control)
+		// The managed FlyoutIsPresented edge lands before WinUI has realized the
+		// overlay row handlers. Focus has to follow that materialization; one
+		// fire-and-forget attempt otherwise leaves keyboard focus on the title bar.
+		for (var attempt = 0; attempt < 10 && _shell.FlyoutIsPresented; attempt++)
 		{
-			control.Focus(FocusState.Keyboard);
-		}
-		else
-		{
-			row?.Focus();
+			var row = _shell.GetVisualTreeDescendants()
+				.OfType<Controls.FlyoutMenuRow>()
+				.FirstOrDefault(row => row is { IsVisible: true, IsEnabled: true });
+			if (row?.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Control control
+				? control.Focus(FocusState.Keyboard)
+				: row?.Focus() == true)
+			{
+				return;
+			}
+			await Task.Delay(50);
 		}
 	}
 
