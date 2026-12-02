@@ -20,7 +20,8 @@ public class PerekPageTests(OfflineReaderFixture fixture)
 
         await fixture.OpenDailyPerekAsync();
 
-        var openedSource = (await fixture.WaitForVisibleAsync("PerekSource"))?.Name;
+        var openedSource = (await fixture.WaitForVisibleAsync("PerekSource"))?.Name
+            ?? throw new InvalidOperationException("The reader must show the source for its opened chapter.");
         openedSource.Should().Be(dailySource, "the card opens the same chapter it presents");
     }
 

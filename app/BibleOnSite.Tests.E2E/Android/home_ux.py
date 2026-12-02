@@ -756,7 +756,7 @@ def check_home_tile_fills(device, check):
         set_home_masora(device, original)
     device.record("home_tile_fills", fills)
     # The holiday tile keeps its Hebrew day glyph.
-    device.scroll_to("HomeMoadim", upward=True)
+    device.scroll_to("HomeMoadim")
     items = device.nodes()
     check.assertIsNotNone(find(items, 'ט"ו'), "Holiday tile lost its Hebrew day glyph")
     device.scroll_to("HomeDailyPerek", upward=True)

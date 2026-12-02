@@ -2,6 +2,9 @@ using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
 using BibleOnSite.ViewModels;
+using GraphQL;
+using GraphQL.Client.Abstractions.Websocket;
+using GraphQL.Client.Http;
 
 namespace BibleOnSite.Tests.Services;
 
@@ -307,6 +310,78 @@ public class ArticleSearchServiceTests
 
         vm.SearchResults.Should().AllBeOfType<ArticleSearchResult>();
         vm.SearchResults.Should().HaveCount(2);
+        vm.IsLoading.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SearchViewModel_LateProviderResponsesDoNotReplaceNewGlobalResults()
+    {
+        var testToken = TestContext.Current.CancellationToken;
+        var articleStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var articleRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tanahpediaStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tanahpediaRelease = new TaskCompletionSource<List<TanahpediaSearchHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decoded = 0;
+        var json = BaseGraphQLService.CreateSerializer();
+        var serializer = new Mock<IGraphQLWebsocketJsonSerializer>();
+        serializer.Setup(value => value.SerializeToString(It.IsAny<GraphQLRequest>()))
+            .Returns<GraphQLRequest>(json.SerializeToString);
+        serializer.Setup(value => value.DeserializeFromUtf8StreamAsync<ArticleService.SearchArticlesResponse>(
+                It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Stream stream, CancellationToken token) =>
+            {
+                if (Interlocked.Increment(ref decoded) == 1)
+                {
+                    // The old article response was already received when cancellation arrived.
+                    articleStarted.SetResult(token);
+                    await articleRelease.Task;
+                }
+                return await json.DeserializeFromUtf8StreamAsync<ArticleService.SearchArticlesResponse>(stream, testToken);
+            });
+        using var transport = new GraphQLTransport(SearchResponse);
+        using var client = new GraphQLHttpClient(transport.Client.Options, serializer.Object,
+            new HttpClient(transport, disposeHandler: false));
+        var tanahpedia = new Mock<ITanahpediaService>();
+        tanahpedia.Setup(service => service.SearchEntriesAsync("בראשית", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, int _, CancellationToken token) =>
+            {
+                tanahpediaStarted.SetResult(token);
+                return tanahpediaRelease.Task;
+            });
+        tanahpedia.Setup(service => service.SearchEntriesAsync("calendar", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TanahpediaSearchHit { Id = "new", Title = "לוח חדש", UniqueName = "לוח-חדש", Score = 220 }]);
+        await using var storage = new TestStorage();
+        var vm = new SearchViewModel(new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object)),
+            null, new ArticleService(client), tanahpedia.Object)
+        {
+            SearchPhrase = "בראשית", NetworkProbe = () => true, Sorting = SearchSort.Generation
+        };
+        foreach (var filter in new[] { SearchFilter.Author, SearchFilter.Perek, SearchFilter.Pasuk, SearchFilter.Perush })
+        {
+            vm.SetFilterEnabled(filter, false);
+        }
+
+        var staleSearch = vm.SearchAsync(testToken);
+        try
+        {
+            var oldTokens = await Task.WhenAll(articleStarted.Task, tanahpediaStarted.Task)
+                .WaitAsync(TimeSpan.FromSeconds(5), testToken);
+            vm.SearchPhrase = "calendar";
+            await vm.SearchAsync(testToken).WaitAsync(TimeSpan.FromSeconds(5), testToken);
+            oldTokens.Should().OnlyContain(token => token.IsCancellationRequested);
+            vm.SearchResults.Select(result => result.Title).Should().Equal("לוח שנה", "לוח חדש", "מאמר ראשון", "מאמר שני");
+        }
+        finally
+        {
+            articleRelease.SetResult();
+            tanahpediaRelease.SetResult([new TanahpediaSearchHit { Id = "old", Title = "בראשית", UniqueName = "בראשית", Score = 900 }]);
+            await staleSearch;
+        }
+
+        vm.SearchResults.Select(result => result.Title).Should().Equal("לוח שנה", "לוח חדש", "מאמר ראשון", "מאמר שני");
+        vm.SearchResults.Should().OnlyContain(result => result.SearchPhrase == "calendar");
+        vm.ErrorMessage.Should().BeEmpty();
+        vm.AvailabilityMessage.Should().BeEmpty();
         vm.IsLoading.Should().BeFalse();
     }
 
