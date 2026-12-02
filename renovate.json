@@ -82,21 +82,6 @@
 			"automerge": true
 		},
 		{
-			"description": "Keep the bulletin's coupled Typst entry points together; the current chain constrains icu_locale_fallback to 2.3, with alignment deferred in https://github.com/bible-on-site/bible-on-site/issues/3952",
-			"matchManagers": [
-				"cargo"
-			],
-			"matchFileNames": [
-				"web/bulletin/Cargo.toml"
-			],
-			"matchPackageNames": [
-				"typst-as-lib",
-				"typst-pdf"
-			],
-			"groupName": "bulletin Typst chain",
-			"groupSlug": "bulletin-typst"
-		},
-		{
 			"description": "Keep AWS SDK and production Bun build updates out of Renovate auto-merge. A grouped update inherits this restriction.",
 			"matchPackageNames": [
 				"@aws-sdk/*",

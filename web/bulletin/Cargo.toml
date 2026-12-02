@@ -19,9 +19,7 @@ path = "src/main.rs"
 # AWS Lambda runtime (production)
 lambda_http = "1.3"
 
-# PDF generation via Typst engine (proper Hebrew text shaping via rustybuzz).
-# The current Typst chain keeps icu_locale_fallback on 2.3; align it with ICU
-# 2.4 when upstream permits it: https://github.com/bible-on-site/bible-on-site/issues/3952
+# PDF generation via Typst engine (proper Hebrew text shaping via rustybuzz)
 typst-as-lib = { version = "0.18", default-features = false }
 typst-pdf = "0.15"
 
