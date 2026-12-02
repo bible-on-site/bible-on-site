@@ -10,6 +10,8 @@ import {
 	type ReviewedChange,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
+import { drainAdminBackgroundWork } from "~/server/admin-shutdown.server";
+import { importLegacyArticleLinkProposals } from "~/server/tanahpedia/contribution-article-import.server";
 
 vi.mock("~/server/tanahpedia/contribution-rebase-runtime.server", () => ({
 	ensureContributionRebasesStarted: vi.fn(),
@@ -469,5 +471,34 @@ describe("pending PR API migration", () => {
 		ensureContributionMigrationsStarted();
 		expect(mocks.ensure).toHaveBeenCalledTimes(calls);
 		log.mockRestore();
+	});
+	it("waits for the active startup phase and defers the next phase on shutdown", async () => {
+		vi.resetModules();
+		const startup = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		let release: () => void = () => {};
+		vi.mocked(importLegacyArticleLinkProposals).mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = () => resolve({ articles: 0, prIds: [] });
+			}),
+		);
+		startup.ensureContributionMigrationsStarted();
+		await vi.waitFor(() =>
+			expect(importLegacyArticleLinkProposals).toHaveBeenCalledOnce(),
+		);
+		let settled = false;
+		const draining = drainAdminBackgroundWork().then(() => {
+			settled = true;
+		});
+		try {
+			await Promise.resolve();
+			expect(settled).toBe(false);
+		} finally {
+			release();
+			await draining;
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+		expect(mocks.ensure).not.toHaveBeenCalled();
 	});
 });

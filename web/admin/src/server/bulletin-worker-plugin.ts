@@ -1,5 +1,9 @@
 import { definePlugin } from "nitro";
 import { useNitroHooks as getNitroHooks } from "nitro/app";
+import {
+	drainAdminBackgroundWork,
+	onAdminShutdown,
+} from "./admin-shutdown.server";
 import { closeProductionPool } from "./db-pool.server";
 import {
 	ensureEmailWorkerStarted,
@@ -9,10 +13,11 @@ import { productionRuntime } from "./environment.server";
 
 export default definePlugin(() => {
 	if (!productionRuntime()) return;
+	onAdminShutdown(stopEmailWorkerRuntime);
 	// Nitro runs close hooks after the HTTP server has finished draining.
 	getNitroHooks().hook("close", async () => {
 		try {
-			await stopEmailWorkerRuntime();
+			await drainAdminBackgroundWork();
 		} finally {
 			await closeProductionPool();
 		}

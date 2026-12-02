@@ -8,6 +8,7 @@ vi.mock("~/server/db-config", () => ({
 vi.mock("mysql2/promise", () => ({ default: { createPool: vi.fn() } }));
 
 import mysql from "mysql2/promise";
+import { drainAdminBackgroundWork } from "~/server/admin-shutdown.server";
 import { archiveStore } from "~/server/archive/database";
 
 const connection = {
@@ -20,6 +21,7 @@ const connection = {
 const pool = {
 	execute: connection.execute,
 	getConnection: vi.fn(async () => connection),
+	end: vi.fn(async () => {}),
 };
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -62,4 +64,14 @@ it("rolls back and releases the private connection after commit failure", async 
 it("uses the private pool for metadata reads too", async () => {
 	expect((await archiveStore.settings()).quota).toBe(1000);
 	expect(pool.execute).toHaveBeenCalled();
+});
+
+it("closes the private pool when the server drains", async () => {
+	await archiveStore.settings();
+	try {
+		await drainAdminBackgroundWork();
+		expect(pool.end).toHaveBeenCalledOnce();
+	} finally {
+		Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+	}
 });

@@ -4,6 +4,7 @@ import type {
 	Contribution,
 	ContributionGeneration,
 } from "~/lib/tanahpedia/contributions";
+import { drainAdminBackgroundWork } from "~/server/admin-shutdown.server";
 
 const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
@@ -260,7 +261,7 @@ describe("serial AWS agent drain", () => {
 		await vi.advanceTimersByTimeAsync(30000);
 		expect(run).toHaveBeenCalledTimes(1);
 	});
-	it("starts the singleton once and routes subsequent notifications to it", async () => {
+	it("starts one runtime and drains its last accepted task on admin shutdown", async () => {
 		vi.resetModules();
 		const module = await import(
 			"~/server/tanahpedia/contribution-agent-runtime.server"
@@ -276,6 +277,27 @@ describe("serial AWS agent drain", () => {
 		expect(mocks.aws).toHaveBeenCalledTimes(2);
 		await vi.advanceTimersByTimeAsync(30000);
 		expect(mocks.aws).toHaveBeenCalledTimes(3);
+
+		const last = deferred<WorkResult>();
+		mocks.aws.mockReturnValueOnce(last.promise);
+		module.notifyContributionAgentWork();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(mocks.aws).toHaveBeenCalledTimes(4);
+		let settled = false;
+		const draining = drainAdminBackgroundWork().then(() => {
+			settled = true;
+		});
+		try {
+			await vi.advanceTimersByTimeAsync(30000);
+			module.notifyContributionAgentWork();
+			expect(settled).toBe(false);
+			expect(mocks.aws).toHaveBeenCalledTimes(4);
+		} finally {
+			last.resolve({ status: "completed" });
+			await draining;
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+		expect(mocks.aws).toHaveBeenCalledTimes(4);
 	});
 });
 
