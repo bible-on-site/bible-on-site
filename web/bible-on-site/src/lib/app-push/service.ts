@@ -41,6 +41,7 @@ export interface AppPushSendResult {
 	sent: number;
 	removed: number;
 	failed: number;
+	skipped?: "study-day-ended";
 }
 
 // Firebase Auth uids and Installation IDs use URL-safe alphanumeric-ish
@@ -65,9 +66,7 @@ const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 const DAILY_PEREK_TOPIC = "daily_perek";
 // Refresh a minute early: the OAuth token nominally lives an hour.
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
-// Same 12-hour ceiling as the web-push sender: a daily reminder delivered
-// after its study day ends is wrong, not late — FCM/APNs would otherwise
-// retain undelivered messages for weeks (device offline, Shabbat gate).
+// Match the web push ceiling and expire earlier when the study day ends.
 const DAILY_TTL_SECONDS = 12 * 60 * 60;
 
 interface ServiceAccount {
@@ -615,6 +614,7 @@ async function isUnregisteredToken(response: Response): Promise<boolean> {
  */
 export async function sendDailyPerekToDevices(
 	perekId: number,
+	studyDayEndsAt: Date,
 	token?: string,
 ): Promise<AppPushSendResult> {
 	const account = serviceAccount();
@@ -623,6 +623,15 @@ export async function sendDailyPerekToDevices(
 	}
 	const accessToken = await fcmAccessToken(account);
 	const payload = dailyPerekPayload(perekId);
+	const now = Date.now();
+	const ttlSeconds = Math.min(
+		DAILY_TTL_SECONDS,
+		Math.floor((studyDayEndsAt.getTime() - now) / 1000),
+	);
+	if (ttlSeconds <= 0) {
+		return { sent: 0, removed: 0, failed: 0, skipped: "study-day-ended" };
+	}
+	const expiresAt = Math.floor(now / 1000) + ttlSeconds;
 	const response = await fetch(
 		`https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send`,
 		{
@@ -637,12 +646,12 @@ export async function sendDailyPerekToDevices(
 					notification: { title: payload.title, body: payload.body },
 					data: { url: payload.url, tag: payload.tag },
 					android: {
-						ttl: `${DAILY_TTL_SECONDS}s`,
+						ttl: `${ttlSeconds}s`,
 						notification: { channel_id: DAILY_PEREK_TOPIC },
 					},
 					apns: {
 						headers: {
-							"apns-expiration": `${Math.floor(Date.now() / 1000) + DAILY_TTL_SECONDS}`,
+							"apns-expiration": String(expiresAt),
 						},
 						payload: {
 							aps: { sound: "default", "thread-id": payload.tag },

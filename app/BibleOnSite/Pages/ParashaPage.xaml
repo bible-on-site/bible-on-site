@@ -50,7 +50,7 @@
                    SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnParashaSourceClicked"/>
-                <controls:TappableView x:Name="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
                         IsVisible="False"
                         Activated="OnParashaSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"

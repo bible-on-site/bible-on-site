@@ -19,7 +19,7 @@ export function PerekText({
 }) {
 	const entityRefLookup = buildEntityRefLookup(entityRefs);
 	return (
-		<article className={styles.perekText}>
+		<article className={styles.perekText} data-tanahpedia-pesukim-scope="">
 			<Suspense>
 				<ScrollToPasuk perekId={perekObj.perekId} />
 			</Suspense>

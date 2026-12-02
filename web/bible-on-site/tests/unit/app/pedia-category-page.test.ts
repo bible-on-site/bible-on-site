@@ -19,7 +19,8 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("next/link", () => ({
 	__esModule: true,
-	default: ({ children }: { children: React.ReactNode }) => children,
+	default: ({ children, href }: { children: React.ReactNode; href: string }) =>
+		createElement("a", { href }, children),
 }));
 
 jest.mock("../../../src/lib/tanahpedia/service", () => ({
@@ -36,7 +37,7 @@ jest.mock("../../../src/lib/tanahpedia/service", () => ({
 }));
 
 import { render, screen, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { CategoryView } from "../../../src/app/pedia/[slug]/category-view";
 import PediaSlugPage, {
 	generateMetadata,
@@ -46,6 +47,7 @@ import {
 	CATEGORY_SLUGS,
 	resolveCategoryRoute,
 } from "../../../src/lib/tanahpedia/category-slug";
+import { applyTanahpediaLinkPreferences } from "../../../src/lib/tanahpedia/link-preferences";
 import {
 	getAnimalsByClassification,
 	getCategoryCounts,
@@ -161,7 +163,7 @@ describe("pedia/[slug] category route", () => {
 				entityType: "PERSON",
 				layoutType: "LIST",
 				config: null,
-				content: "<p>Intro content</p>",
+				content: '<p>Intro content <a href="/pedia/moshe">Read about Moses</a></p>',
 				updatedAt: "2026-01-01",
 			});
 
@@ -172,6 +174,24 @@ describe("pedia/[slug] category route", () => {
 				"אישים",
 			);
 			expect(screen.getByText("Intro content")).toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "Read about Moses" })).toHaveAttribute(
+				"href",
+				"/pedia/moshe",
+			);
+
+			applyTanahpediaLinkPreferences(document, {
+				tanahpediaArticles: "off",
+				tanahpediaPesukim: "all",
+			});
+
+			expect(screen.getByText("Read about Moses")).toBeVisible();
+			expect(
+				screen.queryByRole("link", { name: "Read about Moses" }),
+			).not.toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "משה רבנו" })).toHaveAttribute(
+				"href",
+				"/pedia/moshe",
+			);
 		});
 
 		it.each([

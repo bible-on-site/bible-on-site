@@ -87,6 +87,7 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 	"web/shared/bulletin-join/index.ts",
 	"web/shared/revalidate/index.ts",
 	"web/shared/tanahpedia/index.ts",
+	"web/shared/mysql",
 	"web/shared/reading-metrics",
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
@@ -514,6 +515,8 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 				// Archive tables use the separately approved selective migration;
 				// adding them must not invoke the production data populator.
 				file === "data/mysql/private_archive_upgrade.sql" ||
+				// Browser reminder claims add one column by selective migration.
+				file === "data/mysql/tanah_web_push_upgrade.sql" ||
 				// Admin initializes its additive contribution table at startup;
 				// this migration must not publish the full production data payload.
 				file === "data/mysql/tanahpedia_contribution_upgrade.sql" ||

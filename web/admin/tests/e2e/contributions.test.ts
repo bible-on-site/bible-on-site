@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import { canonicalJson } from "../../src/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "../../src/lib/tanahpedia/contribution-records";
@@ -239,9 +240,10 @@ test.describe("Issues and typed pull requests", () => {
 			isDoradsoft: false,
 		});
 		reviewerDatabase.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(
-			reviewerDatabase.toString(),
-		);
+		const connection = await mysql.createConnection({
+			uri: reviewerDatabase.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(reviewerDatabase.hostname),
+		});
 		try {
 			// Treat the fixture as a proposal from an agent so reviewer approval is required.
 			const [result] = await connection.execute<mysql.ResultSetHeader>(
@@ -439,7 +441,10 @@ test.describe("Issues and typed pull requests", () => {
 		const id = new URL(page.url()).searchParams.get("id");
 		if (!id) throw new Error("Created PR ID missing");
 		database.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(database.toString());
+		const connection = await mysql.createConnection({
+			uri: database.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(database.hostname),
+		});
 		try {
 			// Exercise a real validator error from a malformed stored before snapshot.
 			// Only the owned, loopback proposal changes. The proposed fields stay valid.
@@ -1019,7 +1024,10 @@ test.describe("Issues and typed pull requests", () => {
 				"Article-link E2E requires a disposable loopback Tanah fixture",
 			);
 		address.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(address.toString());
+		const connection = await mysql.createConnection({
+			uri: address.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(address.hostname),
+		});
 		const articleName = `מאמר קישורים לבדיקה ${randomUUID().slice(0, 8)}`;
 		const content = "<p>הפניה מפורשת לבראשית א א לצורך בדיקת קישורי המאמר.</p>";
 		let articleId: number | undefined, authorId: number | undefined;
@@ -1182,7 +1190,10 @@ test.describe("Issues and typed pull requests", () => {
 	}, testInfo) => {
 		const address = contributionReviewerDatabase();
 		address.searchParams.delete("ssl-mode");
-		const conn = await mysql.createConnection(address.toString());
+		const conn = await mysql.createConnection({
+			uri: address.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(address.hostname),
+		});
 		const entryId = randomUUID();
 		const nonce = entryId.slice(0, 8);
 		const entrySlug = `article-reference-${nonce}`;
@@ -1550,7 +1561,10 @@ test.describe("Issues and typed pull requests", () => {
 		if (!id) throw new Error("Created PR ID missing");
 		// mysql2 does not accept the Rust populator's URL-only ssl-mode option.
 		configured.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(configured.toString());
+		const connection = await mysql.createConnection({
+			uri: configured.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
+		});
 		try {
 			const [rows] = await connection.execute<RowDataPacket[]>(
 				"SELECT data FROM tanahpedia_contribution WHERE id=? AND title=?",

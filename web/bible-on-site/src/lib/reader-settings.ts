@@ -57,6 +57,23 @@ export const TAAMIM_MODE_LABELS: Record<TaamimMode, string> = {
 	elyon: "טעם עליון",
 };
 
+/**
+ * Tanahpedia link-density choices. `all` is the historical behavior, so it
+ * is also the default for stored preferences that predate these fields.
+ */
+export const TANAHPEDIA_LINK_CHOICES = ["off", "first", "all"] as const;
+export type TanahpediaLinkChoice = (typeof TANAHPEDIA_LINK_CHOICES)[number];
+
+/** Display labels for TANAHPEDIA_LINK_CHOICES — the reader settings pickers. */
+export const TANAHPEDIA_LINK_CHOICE_LABELS: Record<
+	TanahpediaLinkChoice,
+	string
+> = {
+	off: "כבוי",
+	first: "מופע ראשון בלבד",
+	all: "כל המופעים",
+};
+
 /** Display labels for PEREK_TANAKH_FONTS — the reader settings pickers. */
 export const TANAKH_FONT_LABELS: Record<
 	(typeof PEREK_TANAKH_FONTS)[number],
@@ -90,6 +107,10 @@ export type ReaderSettings = {
 	fontId: number;
 	/** עשרת הדברות cantillation display mode. */
 	taamim: TaamimMode;
+	/** Tanahpedia link density in pesukim. */
+	tanahpediaPesukim: TanahpediaLinkChoice;
+	/** Tanahpedia link density in articles. */
+	tanahpediaArticles: TanahpediaLinkChoice;
 	/** Storage schema version; see READER_SETTINGS_VERSION. */
 	v: number;
 };
@@ -102,6 +123,8 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
 	wordStep: 2,
 	fontId: 0,
 	taamim: "meshulav",
+	tanahpediaPesukim: "all",
+	tanahpediaArticles: "all",
 	v: READER_SETTINGS_VERSION,
 };
 
@@ -109,6 +132,11 @@ const clampStep = (value: number, max: number, fallback = 0) =>
 	Number.isFinite(value)
 		? Math.min(Math.max(Math.round(value), 0), max)
 		: fallback;
+
+const normalizeLinkChoice = (value: unknown): TanahpediaLinkChoice =>
+	TANAHPEDIA_LINK_CHOICES.includes(value as TanahpediaLinkChoice)
+		? (value as TanahpediaLinkChoice)
+		: DEFAULT_READER_SETTINGS.tanahpediaPesukim;
 
 function normalizeSettings(raw: unknown): ReaderSettings {
 	const candidate = (raw ?? {}) as Partial<ReaderSettings>;
@@ -150,6 +178,8 @@ function normalizeSettings(raw: unknown): ReaderSettings {
 		taamim: TAAMIM_MODES.includes(candidate.taamim as TaamimMode)
 			? (candidate.taamim as TaamimMode)
 			: DEFAULT_READER_SETTINGS.taamim,
+		tanahpediaPesukim: normalizeLinkChoice(candidate.tanahpediaPesukim),
+		tanahpediaArticles: normalizeLinkChoice(candidate.tanahpediaArticles),
 		v: READER_SETTINGS_VERSION,
 	};
 }

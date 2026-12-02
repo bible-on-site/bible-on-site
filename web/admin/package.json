@@ -1,6 +1,6 @@
 {
 	"name": "admin",
-	"version": "0.1.247",
+	"version": "0.1.248",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -38,13 +38,13 @@
 		"node": ">=26.10.0 <27"
 	},
 	"dependencies": {
-		"@aws-sdk/client-bedrock-runtime": "3.1179.0",
-		"@aws-sdk/client-cognito-identity-provider": "3.1179.0",
-		"@aws-sdk/client-lambda": "3.1179.0",
-		"@aws-sdk/client-s3": "3.1179.0",
-		"@aws-sdk/client-sesv2": "3.1179.0",
-		"@aws-sdk/client-sqs": "3.1179.0",
-		"@aws-sdk/s3-request-presigner": "3.1179.0",
+		"@aws-sdk/client-bedrock-runtime": "3.1181.0",
+		"@aws-sdk/client-cognito-identity-provider": "3.1181.0",
+		"@aws-sdk/client-lambda": "3.1181.0",
+		"@aws-sdk/client-s3": "3.1181.0",
+		"@aws-sdk/client-sesv2": "3.1181.0",
+		"@aws-sdk/client-sqs": "3.1181.0",
+		"@aws-sdk/s3-request-presigner": "3.1181.0",
 		"@tanstack/react-query": "5.108.4",
 		"@tanstack/react-router": "1.170.46",
 		"@tanstack/react-router-devtools": "1.167.4",
@@ -65,7 +65,7 @@
 		"dompurify": "3.5.0",
 		"jose": "6.2.18",
 		"lucide-react": "1.84.0",
-		"mysql2": "3.24.6",
+		"mysql2": "3.26.0",
 		"nitro": "3.0.260903-beta",
 		"parse5": "8.1.1",
 		"react": "19.3.1",
