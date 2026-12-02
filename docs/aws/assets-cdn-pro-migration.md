@@ -10,7 +10,7 @@ Migrate distribution `E1WMX9UV9D2726` in AWS account `250598594267` in place. Ke
 
 ## Stage 1. Validate on pay-as-you-go
 
-Use Bash from the repository root, Node.js, Python, and an AWS CLI v2 build that includes `pricing-plan-manager`. Use the configured AWS SSO profile. Check that `aws sts get-caller-identity --profile AdministratorAccess-250598594267` returns account `250598594267`.
+Use Bash from the repository root, Node.js, Python, and an AWS CLI v2 build that includes `pricing-plan-manager`. Use the configured AWS SSO profile. Check that `aws sts get-caller-identity --profile AdministratorAccess-250598594267` returns account `250598594267`. Confirm authorization for the live WAF and forwarding-policy writes before running any write command in this stage.
 
 1. Review the current price, usage and recent billed charges. Pro is $15 per month with monthly allowances of 10 million requests and 50 TB. Confirm the distribution is deployed on pay-as-you-go and there is no unexpected existing or pending subscription. Save `aws cloudfront get-distribution-config --id E1WMX9UV9D2726` including its `ETag`, bucket policy and CORS, and current GitHub variable values outside the repository. Run the asset checker with the same `--candidate` as in step 4 and omit `--mode`. [CloudFront plan features and eligibility](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
 2. Create or verify the dedicated WAFv2 web ACL `bible-on-site-assets-pro` with scope `CLOUDFRONT` in `us-east-1`. Use default `Allow`, zero rules and no logging. The ACL must be exclusive to this distribution. Save its ARN as `acl`. If no matching ACL exists, create it with the command below. Standalone pay-as-you-go WAF charges can apply during this stage. [AWS WAF pricing](https://aws.amazon.com/waf/pricing/)
@@ -23,14 +23,25 @@ acl=$(aws wafv2 create-web-acl --name bible-on-site-assets-pro --scope CLOUDFRON
   --query Summary.ARN --output text --profile "$cdn_profile")
 ```
 
-3. Generate the update from the current distribution. Review the diff against the saved configuration. Expect only `DefaultCacheBehavior.OriginRequestPolicyId` and `WebACLId` to change. Submit with the generator's `IfMatch` and wait for `Deployed`. If AWS rejects a stale `IfMatch`, reread the configuration and compare it with the baseline before regenerating the request.
+3. Check the ACL associations before generating the update. An existing association must reference only E1WMX9UV9D2726.
+
+```bash
+aws cloudfront list-distributions-by-web-acl-id --web-acl-id "$acl" --profile "$cdn_profile"
+```
+
+Generate the update from the current distribution.
 
 ```bash
 cdn_profile=AdministratorAccess-250598594267
 cdn_work=$(mktemp -d)
 if command -v cygpath >/dev/null; then cdn_work=$(cygpath -am "$cdn_work"); fi
-node devops/assets-cdn.mjs --kind pro-migration --web-acl-arn "$acl" --profile "$cdn_profile" > "$cdn_work/update.json" &&
-  aws cloudfront update-distribution --cli-input-json "file://$cdn_work/update.json" --profile "$cdn_profile" &&
+node devops/assets-cdn.mjs --kind pro-migration --web-acl-arn "$acl" --profile "$cdn_profile" > "$cdn_work/update.json"
+```
+
+Compare the generated `DistributionConfig` with the saved configuration. Expect only `DefaultCacheBehavior.OriginRequestPolicyId` and `WebACLId` to change. After reviewing them, submit with the generator's `IfMatch` and wait for `Deployed`. If AWS rejects a stale `IfMatch`, reread the configuration and compare it with the baseline before regenerating the request.
+
+```bash
+aws cloudfront update-distribution --cli-input-json "file://$cdn_work/update.json" --profile "$cdn_profile" &&
   aws cloudfront wait distribution-deployed --id E1WMX9UV9D2726 --profile "$cdn_profile"
 ```
 
