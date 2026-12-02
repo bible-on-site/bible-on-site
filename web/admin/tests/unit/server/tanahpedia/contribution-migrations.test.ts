@@ -501,4 +501,80 @@ describe("pending PR API migration", () => {
 		}
 		expect(mocks.ensure).not.toHaveBeenCalled();
 	});
+
+	it("does not import legacy proposals once admin shutdown starts", async () => {
+		vi.resetModules();
+		const startup = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		startup.ensureContributionMigrationsStarted();
+		try {
+			await drainAdminBackgroundWork();
+			expect(importLegacyArticleLinkProposals).not.toHaveBeenCalled();
+		} finally {
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+	});
+
+	it.each([
+		{ phase: "registry import", refreshes: 0, reconciliations: 0 },
+		{ phase: "registry refresh", refreshes: 1, reconciliations: 0 },
+		{ phase: "agent import", refreshes: 1, reconciliations: 0 },
+		{ phase: "assignment reconciliation", refreshes: 1, reconciliations: 1 },
+	])(
+		"defers later agent startup work when shutdown begins during $phase",
+		async ({ phase, refreshes, reconciliations }) => {
+			vi.resetModules();
+			mocks.ensure.mockResolvedValue(undefined);
+			mocks.query.mockResolvedValue([{ lastNumber: 0 }]);
+			let waiting = false;
+			let release: () => void = () => {};
+			const hold = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			async function pauseAt(stage: string): Promise<void> {
+				if (stage !== phase) return;
+				waiting = true;
+				await hold;
+			}
+			const refresh = vi.fn(() => pauseAt("registry refresh"));
+			const reconcile = vi.fn(() => pauseAt("assignment reconciliation"));
+			const start = vi.fn();
+			vi.doMock(
+				"~/server/tanahpedia/contribution-agent-registry.server",
+				async () => {
+					await pauseAt("registry import");
+					return { refreshRegisteredContributionAgents: refresh };
+				},
+			);
+			vi.doMock(
+				"~/server/tanahpedia/contribution-agent-runtime.server",
+				async () => {
+					await pauseAt("agent import");
+					return {
+						reconcileContributionAgentAssignments: reconcile,
+						ensureContributionAgentRuntimeStarted: start,
+					};
+				},
+			);
+			try {
+				const startup = await import(
+					"~/server/tanahpedia/contribution-migrations.server"
+				);
+				startup.ensureContributionMigrationsStarted();
+				await vi.waitFor(() => expect(waiting).toBe(true));
+				const draining = drainAdminBackgroundWork();
+				release();
+				await draining;
+				expect(refresh).toHaveBeenCalledTimes(refreshes);
+				expect(reconcile).toHaveBeenCalledTimes(reconciliations);
+				expect(start).not.toHaveBeenCalled();
+			} finally {
+				release();
+				Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+				vi.doUnmock("~/server/tanahpedia/contribution-agent-registry.server");
+				vi.doUnmock("~/server/tanahpedia/contribution-agent-runtime.server");
+			}
+		},
+	);
 });

@@ -96,7 +96,8 @@ describe("bulletin worker Nitro startup", () => {
 	it("drains the worker and detached admin work before closing MySQL", async () => {
 		vi.stubEnv("NODE_ENV", "production");
 		const contribution = deferred<void>();
-		onAdminShutdown(() => contribution.promise);
+		const drainContribution = vi.fn(() => contribution.promise);
+		onAdminShutdown(drainContribution);
 		startWorkerOnBoot(app);
 		await vi.waitFor(() => expect(mocks.worker).toHaveBeenCalledOnce());
 		expect(mocks.hook).toHaveBeenCalledOnce();
@@ -104,7 +105,9 @@ describe("bulletin worker Nitro startup", () => {
 		expect(adminIsShuttingDown()).toBe(false);
 		const closing = close();
 		expect(adminIsShuttingDown()).toBe(true);
-		await flush();
+		await vi.waitFor(() => expect(drainContribution).toHaveBeenCalledOnce());
+		const lateStop = vi.fn();
+		onAdminShutdown(lateStop);
 		expect(mocks.closePool).not.toHaveBeenCalled();
 		finish();
 		await flush();
@@ -112,6 +115,7 @@ describe("bulletin worker Nitro startup", () => {
 		contribution.resolve();
 		await closing;
 		expect(mocks.closePool).toHaveBeenCalledOnce();
+		expect(lateStop).not.toHaveBeenCalled();
 	});
 
 	it("keeps initialization failures visible to subsequent requests", async () => {
@@ -199,6 +203,18 @@ describe("email worker lifecycle", () => {
 		const starting = ensureEmailWorkerStarted();
 		const close = mocks.hook.mock.calls[0][1] as () => Promise<void>;
 		await Promise.all([starting, close()]);
+		expect(mocks.worker).not.toHaveBeenCalled();
+	});
+
+	it("cancels startup if shutdown begins after queue settings are loaded", async () => {
+		let closing: Promise<void> | undefined;
+		mocks.runtime.mockImplementationOnce(() => {
+			closing = stopEmailWorkerRuntime();
+			return { region: "il-central-1" };
+		});
+		await ensureEmailWorkerStarted();
+		await closing;
+		expect(mocks.runtime).toHaveBeenCalledOnce();
 		expect(mocks.worker).not.toHaveBeenCalled();
 	});
 	it("cancels polling on SIGTERM and the close hook waits for an in-flight attempt", async () => {

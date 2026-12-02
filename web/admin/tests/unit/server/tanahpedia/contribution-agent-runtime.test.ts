@@ -299,6 +299,19 @@ describe("serial AWS agent drain", () => {
 		}
 		expect(mocks.aws).toHaveBeenCalledTimes(4);
 	});
+	it("does not claim a task when shutdown starts while loading the worker", async () => {
+		vi.resetModules();
+		const module = await import(
+			"~/server/tanahpedia/contribution-agent-runtime.server"
+		);
+		module.ensureContributionAgentRuntimeStarted();
+		try {
+			await drainAdminBackgroundWork();
+			expect(mocks.aws).not.toHaveBeenCalled();
+		} finally {
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+	});
 });
 
 describe("deployment/config assignment reconciliation", () => {

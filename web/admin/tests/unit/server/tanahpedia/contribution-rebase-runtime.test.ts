@@ -60,3 +60,11 @@ it("does not overlap passes and waits for the active pass on shutdown", async ()
 	await vi.advanceTimersByTimeAsync(30000);
 	expect(mocks.resume).toHaveBeenCalledTimes(1);
 });
+it("does not start a refresh when shutdown begins while loading it", async () => {
+	const { ensureContributionRebasesStarted } = await import(
+		"~/server/tanahpedia/contribution-rebase-runtime.server"
+	);
+	ensureContributionRebasesStarted();
+	await drainAdminBackgroundWork();
+	expect(mocks.resume).not.toHaveBeenCalled();
+});
