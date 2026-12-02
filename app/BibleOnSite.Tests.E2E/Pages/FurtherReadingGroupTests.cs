@@ -63,7 +63,7 @@ public abstract class FurtherReadingViewProbe(AppFixture fixture)
             return;
         }
 
-        await InvokeButtonAsync("ReaderNavigationButton");
+        await InvokeButtonAsync("TitleBarNavigationButton");
         await fixture.WaitForElementAsync(_ =>
             fixture.MainWindow.FindAllDescendants(fixture.CF.ByName("העדפות"))
                 .FirstOrDefault(element => IsVisibleInTree(element)

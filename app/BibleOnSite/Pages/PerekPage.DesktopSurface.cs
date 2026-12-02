@@ -16,12 +16,14 @@ public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, 
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
+	bool IWindowsDesktopSurface.FocusInitialElement()
 	{
-		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			return false;
 		}
+		ChapterSearch.FocusInput();
+		return true;
 	}
 
 	void IWindowsSearchSurface.OpenDesktopSearch() => OnPerekSourceClicked(this, EventArgs.Empty);

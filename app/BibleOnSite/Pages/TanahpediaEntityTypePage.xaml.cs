@@ -92,15 +92,7 @@ public partial class TanahpediaEntityTypePage : ContentPage, IWindowsDesktopSurf
     /// filter sheet) before navigation (#2766).</summary>
     bool IWindowsDesktopSurface.DismissTopmostSurface() => TanahpediaSearch.HandleBack();
 
-    void IWindowsDesktopSurface.FocusInitialElement()
-    {
-        // Same guard as the readers: an open search overlay owns focus —
-        // refocused initial focus must not yank it back to the hamburger.
-        if (!TanahpediaSearch.IsSearchOpen)
-        {
-            Controls.SharedTopBar.FocusNavigationButton(this);
-        }
-    }
+    bool IWindowsDesktopSurface.FocusInitialElement() => TanahpediaSearch.IsSearchOpen;
 
     /// <summary>Ctrl+F opens the scoped Tanahpedia search (#2766).</summary>
     void IWindowsSearchSurface.OpenDesktopSearch() => _ = TanahpediaSearch.OpenAsync();

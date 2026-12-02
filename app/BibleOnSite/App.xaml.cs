@@ -58,26 +58,71 @@ public partial class App : Application
     /// </summary>
     private static TitleBar CreateTitleBar(AppShell shell, DesktopWindowChrome chrome)
     {
-        var back = new Button
+        var navigation = CreateTitleBarButton(
+            Fonts.FluentUI.navigation_24_regular, 18, "TitleBarNavigationButton", "תפריט ניווט", "תפריט ניווט");
+        var back = CreateTitleBarButton(
+            Fonts.FluentUI.arrow_right_16_regular, 14, "TitleBarBackButton", "חזור", "חזור (Alt+Left)");
+        back.IsEnabled = false;
+
+        // In the RTL title bar the first child is the far-right control: the
+        // hamburger owns the edge and Back sits beside it toward the title,
+        // matching the touch capsule's stable order without duplicating it in
+        // the reader toolbar (#3923).
+        var navigationRow = new HorizontalStackLayout
         {
-            Text = Fonts.FluentUI.arrow_right_16_regular,
+            Spacing = 0,
+            FlowDirection = FlowDirection.RightToLeft,
+            VerticalOptions = LayoutOptions.Center,
+        };
+        navigationRow.Add(navigation);
+        navigationRow.Add(back);
+
+        void RefreshBackEnabled() =>
+            back.IsEnabled = Helpers.DesktopInputPlan.IsBackActionAvailable(
+                shell.IsFlyoutOverlayOpen, shell.Navigation.NavigationStack.Count > 1);
+
+        navigation.Clicked += (_, _) => Controls.SharedTopBar.RequestNavPane(shell);
+        back.Clicked += (_, _) =>
+        {
+            chrome.RunBack();
+            back.Dispatcher.Dispatch(RefreshBackEnabled);
+        };
+        shell.Navigated += (_, _) => RefreshBackEnabled();
+        shell.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Shell.FlyoutIsPresented))
+            {
+                RefreshBackEnabled();
+            }
+        };
+        chrome.SetTitleBarNavigationButton(navigation);
+        RefreshBackEnabled();
+        return new TitleBar
+        {
+            Title = "תנ\"ך על הפרק",
+            FlowDirection = FlowDirection.RightToLeft,
+            LeadingContent = navigationRow,
+        };
+    }
+
+    private static Button CreateTitleBarButton(string glyph, double fontSize, string automationId,
+        string accessibilityLabel, string tooltip)
+    {
+        var button = new Button
+        {
+            Text = glyph,
             FontFamily = "FluentIcons",
-            FontSize = 14,
-            WidthRequest = 46,
+            FontSize = fontSize,
+            WidthRequest = 42,
             HeightRequest = 32,
             Padding = 0,
             BackgroundColor = Colors.Transparent,
-            AutomationId = "TitleBarBackButton",
-            IsEnabled = false,
+            AutomationId = automationId,
         };
-        // SemanticProperties.Description and ToolTipProperties.Text are
-        // attached properties; they cannot be assigned inside an object
-        // initializer. The tooltip advertises the keyboard equivalent that
-        // DesktopWindowChrome wires on the window (#2766).
-        // The shared Button style paints Disabled as a filled grey tile, which
-        // made the inactive root Back the heaviest glyph in the title bar.
-        back.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
-        VisualStateManager.SetVisualStateGroups(back,
+        button.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
+        SemanticProperties.SetDescription(button, accessibilityLabel);
+        ToolTipProperties.SetText(button, tooltip);
+        VisualStateManager.SetVisualStateGroups(button,
         [
             new VisualStateGroup
             {
@@ -97,12 +142,7 @@ public partial class App : Application
                 },
             },
         ]);
-        SemanticProperties.SetDescription(back, "חזור");
-        ToolTipProperties.SetText(back, "חזור (Alt+Left)");
-        shell.Navigated += (_, _) =>
-            back.IsEnabled = shell.Navigation.NavigationStack.Count > 1;
-        back.Clicked += (_, _) => chrome.RunBack();
-        return new TitleBar { Title = "תנ\"ך על הפרק", LeadingContent = back };
+        return button;
     }
 #endif
 }

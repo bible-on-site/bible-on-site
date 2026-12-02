@@ -562,6 +562,8 @@ public class AppFixture : IAsyncLifetime
     private static extern IntPtr WindowFromPoint(Point point); //NOSONAR — HWND hit-testing is Win32-only; UIA FromPoint can return a child element instead of the covering window.
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd); //NOSONAR — UIA physical-pixel resizing needs the window's exact DPI.
     /// <summary>Explicit activation before a native gesture scenario. Every
     /// gesture still verifies foreground and hit-test ownership, so a user
     /// switching applications stops input rather than clicking another app.</summary>
@@ -581,6 +583,149 @@ public class AppFixture : IAsyncLifetime
 
     public void AssertForeground() => AssertOwnedWindow(GetForegroundWindow()); //NOSONAR — foreground HWND lookup has no managed equivalent.
 
+    public double WindowScale()
+    {
+        var handle = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        return handle != IntPtr.Zero ? GetDpiForWindow(handle) / 96.0 : 1.0;
+    }
+
+    /// <summary>UIA sizes are physical pixels while layout breakpoints are logical dips.</summary>
+    public async Task ResizeLogicalAsync(double logicalWidth, double logicalHeight)
+    {
+        var scale = WindowScale();
+        var targetWidth = logicalWidth * scale;
+        var targetHeight = logicalHeight * scale;
+        MainWindow.Patterns.Transform.Pattern.Resize(targetWidth, targetHeight);
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            var bounds = MainWindow.BoundingRectangle;
+            if (Math.Abs(bounds.Width - targetWidth) <= 2 && Math.Abs(bounds.Height - targetHeight) <= 2)
+            {
+                // Let the NavigationView and carousel consume the completed size.
+                await Task.Delay(300);
+                return;
+            }
+            await Task.Delay(50);
+        }
+
+        var actual = MainWindow.BoundingRectangle;
+        throw new InvalidOperationException(
+            $"Window resize to {logicalWidth:0.##}x{logicalHeight:0.##} logical dips did not settle; " +
+            $"target={targetWidth:0.##}x{targetHeight:0.##} physical px, actual={actual.Width:0.##}x{actual.Height:0.##}.");
+    }
+
+    /// <summary>
+    /// Waits for the centered reader pasuk and captures nested-collection
+    /// geometry when the clean-master #3969 EmptyView flake leaves none.
+    /// </summary>
+    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync(null);
+
+    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout)
+    {
+        var pasuk = await FindVisiblePasukAsync();
+        if (pasuk is null)
+        {
+            captureTimeout?.Invoke();
+            DumpPasukimCollections();
+        }
+        return pasuk;
+    }
+
+    private Task<AutomationElement?> FindVisiblePasukAsync() =>
+        WaitForElementAsync(window =>
+            window.FindAllDescendants(CF.ByAutomationId("PasukText"))
+                .FirstOrDefault(element => !string.IsNullOrWhiteSpace(element.Name) && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30));
+
+    private void DumpPasukimCollections()
+    {
+        Console.WriteLine("3923-GEOMETRY pasukim collections:");
+        foreach (var element in MainWindow.FindAllDescendants(CF.ByAutomationId("PasukimCollection")).Take(12))
+        {
+            var rect = element.BoundingRectangle;
+            Console.WriteLine(
+                $"  rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
+                $"w={rect.Width:0.##} h={rect.Height:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)} children={element.FindAllDescendants().Length}");
+        }
+    }
+
+    public bool HasCenterInsideWindow(AutomationElement element)
+    {
+        try
+        {
+            var elementRect = element.BoundingRectangle;
+            var windowRect = MainWindow.BoundingRectangle;
+            if (elementRect.Width <= 0 || elementRect.Height <= 0)
+            {
+                return false;
+            }
+            var centerX = elementRect.Left + elementRect.Width / 2;
+            var centerY = elementRect.Top + elementRect.Height / 2;
+            return centerX >= windowRect.Left && centerX < windowRect.Right
+                && centerY >= windowRect.Top && centerY < windowRect.Bottom;
+        }
+        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
+        {
+            return false;
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Proves the element physically renders at its claimed center. UIA can
+    /// keep a removed Shell page enumerated with plausible last geometry; the
+    /// hit test is the live-topness check.
+    /// </summary>
+    public bool IsRenderedAtCenter(AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        if (bounds is not { Width: > 0, Height: > 0 })
+        {
+            return false;
+        }
+        return IsRenderedAtPoint(element, BoundsCenter(element));
+    }
+
+    private bool IsRenderedAtPoint(AutomationElement element, Point point)
+    {
+        AutomationElement? hit;
+        try
+        {
+            hit = Automation.FromPoint(point);
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+
+        var wanted = element.Properties.RuntimeId.ValueOrDefault;
+        for (var node = hit; node != null; node = node.Parent)
+        {
+            if (wanted is { Length: > 0 } && node.Properties.RuntimeId.ValueOrDefault is { } actual
+                && actual.SequenceEqual(wanted))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool CanClickBoundsCenter(AutomationElement element) =>
+        HasCenterInsideWindow(element) && IsRenderedAtCenter(element);
+
+    private static Point BoundsCenter(AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+    }
+
     /// <summary>Fail before synthetic input if another app covers the test window.</summary>
     public void Click(AutomationElement element) => Click(element, MouseButton.Left, false);
     public void Click(AutomationElement element, MouseButton button) => Click(element, button, false);
@@ -591,11 +736,15 @@ public class AppFixture : IAsyncLifetime
         AssertForeground();
         Point point;
         try { point = element.GetClickablePoint(); }
-        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (!element.IsOffscreen && element.BoundingRectangle.Width > 0 && element.BoundingRectangle.Height > 0)
+        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (CanClickBoundsCenter(element))
         {
-            // WinUI text inside CollectionView items may omit the clickable-point provider.
-            var bounds = element.BoundingRectangle;
-            point = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+            point = BoundsCenter(element);
+        }
+        catch (NullReferenceException) when (CanClickBoundsCenter(element))
+        {
+            // FlaUI's clickable-point provider can also null-reference inside
+            // WinUI elements while their real geometry is visible.
+            point = BoundsCenter(element);
         }
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
         if (doubleClick)

@@ -58,6 +58,15 @@ public static class BackChromePolicy
 		platform != BackChromePlatform.Windows && ShowInAppBack(platform, preference);
 
 	/// <summary>
+	/// Whether <see cref="Controls.SharedTopBar"/> carries the navigation
+	/// hamburger. Windows puts that control beside Back in the window title
+	/// bar (#3923); showing it in the reader band as well would duplicate the
+	/// same navigation affordance. Touch platforms keep it in the top bar.
+	/// </summary>
+	public static bool ShowTopBarNavigation(BackChromePlatform platform) =>
+		platform != BackChromePlatform.Windows;
+
+	/// <summary>
 	/// Whether the Shell nav-bar Back/Up arrow is shown. Up is navigation
 	/// history only: at a root destination there is no in-app arrow at all,
 	/// so it can never become an app-exit button. Same Windows carve-out as

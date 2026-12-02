@@ -52,6 +52,14 @@ public class SharedTopBar : ContentView
         BackChromePolicy.ShowCapsuleBack(BackChrome.CompileTimePlatform,
             InAppBackButtonPreference.PlatformDefault);
 
+    /// <summary>
+    /// Windows keeps navigation chrome out of the page band because its title
+    /// bar owns the single Back/hamburger row (#3923); touch platforms keep
+    /// the capsule. Compile-time only, like <see cref="CapsuleBackDefault"/>.
+    /// </summary>
+    private static readonly bool CapsuleNavigationVisible =
+        BackChromePolicy.ShowTopBarNavigation(BackChrome.CompileTimePlatform);
+
     private readonly Grid _band;
     private readonly Border _capsuleBorder;
     private readonly HorizontalStackLayout _capsule;
@@ -222,6 +230,7 @@ public class SharedTopBar : ContentView
             HeightRequest = PillHeight,
             Margin = new Thickness(4, 0),
             VerticalOptions = LayoutOptions.Center,
+            IsVisible = CapsuleNavigationVisible,
             Content = _capsule,
         };
         _capsuleBorder.SetAppThemeColor(VisualElement.BackgroundColorProperty,

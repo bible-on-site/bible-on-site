@@ -150,16 +150,27 @@
                           Position="{Binding CarouselPosition, Mode=TwoWay}"
                           CurrentItemChanged="OnCarouselItemChanged"
                           Loop="False"
-                          PeekAreaInsets="1"
                           Margin="0">
+                    <!-- Windows shows exactly one chapter in its measured
+                         viewport (#3923); touch keeps the one-dip swipe hint. -->
+                    <CarouselView.PeekAreaInsets>
+                        <OnPlatform x:TypeArguments="Thickness" Default="1">
+                            <On Platform="Windows" Value="0"/>
+                        </OnPlatform>
+                    </CarouselView.PeekAreaInsets>
                 <CarouselView.ItemTemplate>
                     <DataTemplate x:DataType="models:Perek">
                         <!-- Full perek page: header + CollectionView of pasukim.
                              On Windows the column caps at ReaderColumnMaxWidth and
                              centers (#2766) — full-bleed text on a maximized
                              monitor is unreadable; touch platforms fill. -->
-                        <Grid RowDefinitions="Auto,*"
-                              AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                        <Grid AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                            <!-- The carousel cell itself must fill the measured
+                                 viewport; only the reading column inside it is
+                                 capped/centered. Otherwise the cell shrink-wraps
+                                 to 920 dips and adjacent chapters peek into the
+                                 docked/undocked viewport on Windows (#3923). -->
+                            <Grid RowDefinitions="Auto,*">
                             <!-- Default must be PositiveInfinity — an explicit -1
                                  collapses the element on mobile (it counts as a set
                                  maximum, not as "unset"). -->
@@ -386,6 +397,7 @@
                                                  BackgroundColor="Transparent"/>
                                 </VerticalStackLayout>
                             </ScrollView>
+                            </Grid>
                         </Grid>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
