@@ -1135,4 +1135,68 @@ public class PushNotificationServiceTests
     }
 
 
+    [Fact]
+    public async Task DeferredUnsubscribe_WhenMarkerReadFails_IsContainedForNextLaunch()
+    {
+        var platform = new FakePlatformClient();
+        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        prefs.Load();
+        var store = new FaultingStateStore();
+        await store.Inner.SetAsync("push.pending_unsubscribe", PushNotificationService.SystemAlertsTopic, CancellationToken.None);
+        store.FailGetKey = "push.pending_unsubscribe";
+        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
+
+        await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
+
+        platform.Unsubscribed.Should().BeEmpty("the unreadable marker cannot prove which topic to retry");
+    }
+
+    [Fact]
+    public async Task RetireAsync_WhenLegacyTopicAlreadyPending_DoesNotDuplicateTheMarker()
+    {
+        var (service, platform, _, store, _) = CreateService();
+        await store.SetAsync("push.pending_unsubscribe", PushNotificationService.DailyPerekTopic, CancellationToken.None);
+        platform.FailUnsubscribe = true;
+
+        (await service.RetireAsync(CancellationToken.None)).Should().BeFalse();
+
+        (await store.GetAsync("push.pending_unsubscribe", CancellationToken.None))
+            .Should().Be(PushNotificationService.DailyPerekTopic);
+    }
+
+    [Fact]
+    public async Task RetireAsync_WhenRetryMarkerCannotBePersisted_StillReportsRetirementFailure()
+    {
+        var platform = new FakePlatformClient { FailUnsubscribe = true };
+        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        prefs.Load();
+        var store = new FaultingStateStore { FailSetKey = "push.pending_unsubscribe" };
+        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
+
+        (await service.RetireAsync(CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DisabledPreferenceBeforeQueuedResync_SkipsTheQueuedRegistrationPost()
+    {
+        var platform = new FakePlatformClient();
+        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        prefs.Load();
+        var store = new InMemoryPushStateStore();
+        var registry = new ControlledRegistry();
+        using var service = PushNotificationService.CreateForTesting(
+            platform, prefs, store, registry, () => "1", new FakeIdentity());
+
+        var enableTask = service.SetEnabledAsync(true, CancellationToken.None);
+        await registry.RegisterStarted.Task;
+        platform.RaiseTokenRefreshed("fcm-token-2");
+        var queuedResync = service.LastRegistrationResync;
+        prefs.SystemNotificationsEnabled = false;
+        registry.ReleaseRegister.SetResult(new PushDeviceRegistrationResult(false, false));
+
+        (await enableTask).Should().Be(PushEnableResult.Enabled);
+        await queuedResync!;
+        registry.Registrations.Should().ContainSingle();
+    }
+
 }

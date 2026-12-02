@@ -373,4 +373,38 @@ public class PerekPreferencesViewModelNotificationTests
         vm.DailyPerekReminderEnabled = true;
         daily.SetCalls.Should().Equal(true, true);
     }
+
+    [Fact]
+    public async Task SystemNotificationsWhenServiceThrows_NotifiesAndAllowsRetry()
+    {
+        var (vm, _, push, _, _) = CreateViewModel();
+        push.Fail = true;
+        var properties = new List<string?>();
+        vm.PropertyChanged += (_, e) => properties.Add(e.PropertyName);
+
+        await vm.SetSystemNotificationsAsync(true);
+
+        properties.Should().Contain(nameof(PerekPreferencesViewModel.SystemNotificationsEnabled));
+        vm.SystemNotificationsEnabled.Should().BeFalse();
+        push.Fail = false;
+        vm.SystemNotificationsEnabled = true;
+        push.SetCalls.Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task NotificationPermissionDenied_WhenUserAcceptsSystemSettings_CompletesTheSettingsPath()
+    {
+        var navigator = new FakeNavigator(true);
+        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        prefs.Load();
+        var acceptingVm = new PerekPreferencesViewModel(
+            prefs,
+            new FakePush { NextResult = PushEnableResult.PermissionDenied },
+            navigator,
+            new FakeDailyReminders());
+
+        await acceptingVm.SetSystemNotificationsAsync(true);
+
+        navigator.ChoiceCalls.Should().Be(1);
+    }
 }

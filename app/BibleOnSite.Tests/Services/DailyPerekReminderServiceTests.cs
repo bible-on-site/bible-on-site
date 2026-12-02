@@ -22,6 +22,7 @@ public class DailyPerekReminderServiceTests
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
+        public Func<Task>? BeforeScheduleReturns;
         public int CancelCalls { get; private set; }
         public int PendingCancelCalls { get; private set; }
 
@@ -46,7 +47,7 @@ public class DailyPerekReminderServiceTests
             }
             ScheduledWindows.Add(reminders);
             PendingReminders = reminders.ToList();
-            return Task.CompletedTask;
+            return BeforeScheduleReturns?.Invoke() ?? Task.CompletedTask;
         }
         public Task CancelAsync(CancellationToken ct)
         {
@@ -97,6 +98,7 @@ public class DailyPerekReminderServiceTests
             add => _systemTimeChanged += value;
             remove => _systemTimeChanged -= value;
         }
+        public void RaiseSystemTimeChanged() => _systemTimeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private sealed class FakeRetirement : ILegacyDailyPerekPushRetirement
@@ -167,12 +169,14 @@ public class DailyPerekReminderServiceTests
     private static async Task<Fixture> CreateFixtureAsync(
         DateTimeOffset? now = null,
         string? pendingLaunchUrl = null,
-        TimeZoneInfo? deviceTimeZone = null)
+        TimeZoneInfo? deviceTimeZone = null,
+        bool omitFirstPerekRow = false)
     {
         var storage = new TestStorage();
         var db = await storage.CreateDatabaseAsync(DbName, PerekDataServiceTests.Schema);
         await db.ExecuteAsync("INSERT INTO tanah_sefer VALUES (1,'בראשית','Genesis',1,929)");
-        await db.ExecuteAsync("WITH RECURSIVE chapters(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM chapters WHERE id<929) " +
+        var firstPerekRow = omitFirstPerekRow ? 2 : 1;
+        await db.ExecuteAsync($"WITH RECURSIVE chapters(id) AS (SELECT {firstPerekRow} UNION ALL SELECT id+1 FROM chapters WHERE id<929) " +
             "INSERT INTO tanah_perek SELECT id,id,'פרק' FROM chapters");
         foreach (var row in new[]
         {
@@ -701,6 +705,150 @@ public class DailyPerekReminderServiceTests
         await scheduler.ScheduleAsync([], CancellationToken.None);
         await scheduler.CancelAsync(CancellationToken.None);
         scheduler.RaiseTapped("/929/1"); // no subscriber: the no-op event path is safe
+    }
+
+    [Fact]
+    public async Task PlannerFallsBackToNumericPerekNameWhenCatalogRowIsMissing()
+    {
+        await using var fixture = await CreateFixtureAsync(
+            new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero), omitFirstPerekRow: true);
+        await fixture.Perakim.LoadAsync();
+
+        var reminders = DailyPerekReminderPlanner.Build(
+            fixture.Schedule, fixture.Perakim,
+            new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+
+        reminders[0].PerekId.Should().Be(1);
+        reminders[0].Body.Should().Contain("פרק 1");
+    }
+
+    [Fact]
+    public async Task ConstructorRejectsNullDependencies()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        Func<DateTimeOffset> now = () => DateTimeOffset.Now;
+        Func<TimeZoneInfo> zone = () => TimeZoneInfo.Utc;
+
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(null!, fixture.Prefs, fixture.State, fixture.Retirement, fixture.Schedule, fixture.Perakim, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, null!, fixture.State, fixture.Retirement, fixture.Schedule, fixture.Perakim, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, null!, fixture.Retirement, fixture.Schedule, fixture.Perakim, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, fixture.State, null!, fixture.Schedule, fixture.Perakim, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement, null!, fixture.Perakim, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement, fixture.Schedule, null!, now, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement, fixture.Schedule, fixture.Perakim, null!, zone));
+        Assert.Throws<ArgumentNullException>(() => new DailyPerekReminderService(fixture.Scheduler, fixture.Prefs, fixture.State, fixture.Retirement, fixture.Schedule, fixture.Perakim, now, (Func<TimeZoneInfo>)null!));
+    }
+
+    [Fact]
+    public async Task OptOutRecordedDuringScheduling_WinsAndRollsBackTheLosingWindow()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        Task<PushEnableResult>? optOutTask = null;
+        fixture.Scheduler.BeforeScheduleReturns = () =>
+        {
+            optOutTask = fixture.Service.SetEnabledAsync(false, CancellationToken.None);
+            return Task.CompletedTask;
+        };
+
+        var enableResult = await fixture.Service.SetEnabledAsync(true, CancellationToken.None);
+        var optOutResult = await optOutTask!;
+
+        enableResult.Should().Be(PushEnableResult.Disabled);
+        optOutResult.Should().Be(PushEnableResult.Disabled);
+        fixture.Prefs.DailyPerekReminderEnabled.Should().BeFalse();
+        fixture.Scheduler.PendingReminders.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ApplyWhenSchedulingFails_IsContainedAndKeepsOptInForRetry()
+    {
+        await using var fixture = await CreateFixtureAsync(new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero));
+        fixture.Prefs.DailyPerekReminderEnabled = true;
+        fixture.Scheduler.SetScheduleFailure(true);
+
+        await fixture.Service.ApplyEnabledPreferenceAsync(CancellationToken.None);
+
+        fixture.Prefs.DailyPerekReminderEnabled.Should().BeTrue();
+        fixture.Scheduler.PendingCancelCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task BackgroundMigrationFailure_IsContainedAfterOptOut()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        fixture.Prefs.DailyPerekReminderEnabled = true;
+        fixture.Prefs.DailyPerekReminderEnabled = false;
+        fixture.Retirement.PendingResult = Task.FromException<bool>(new IOException("Firebase offline"));
+
+        (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
+
+        fixture.Retirement.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PendingRollbackCancellationFailure_IsRetainedForTheNextLaunch()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.State.SetAsync("reminder.rollback_cancel_pending", "1", CancellationToken.None);
+        fixture.Scheduler.SetCancelFailure(true);
+
+        await fixture.Service.ApplyEnabledPreferenceAsync(CancellationToken.None);
+
+        fixture.Scheduler.PendingCancelCalls.Should().Be(1);
+        (await fixture.State.GetAsync("reminder.rollback_cancel_pending", CancellationToken.None)).Should().Be("1");
+    }
+
+    [Fact]
+    public async Task ExplicitOptOut_RetainsOnlyTheElapsedLearningDayOccurrence()
+    {
+        var now = new DateTimeOffset(2014, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        await using var fixture = await CreateFixtureAsync(now);
+        await fixture.State.SetAsync(DailyPerekReminderService.ScheduledOccurrencesKey,
+            """[{"perekId":1,"notifyAt":"2014-12-21T10:00:00+00:00","expiresAt":"2014-12-21T18:00:00+00:00"}]""",
+            CancellationToken.None);
+
+        (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
+
+        (await fixture.State.GetAsync(DailyPerekReminderService.ScheduledOccurrencesKey, CancellationToken.None))
+            .Should().Contain("2014-12-21T10:00:00");
+    }
+
+    [Fact]
+    public async Task SystemTimeChangedEvent_StartsTheRefreshBoundary()
+    {
+        var now = new DateTimeOffset(2014, 12, 21, 9, 30, 0, TimeSpan.Zero);
+        await using var fixture = await CreateFixtureAsync(now);
+        fixture.Prefs.DailyPerekReminderEnabled = true;
+        await fixture.Service.ApplyEnabledPreferenceAsync(CancellationToken.None);
+        var secondScheduleStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Scheduler.BeforeScheduleReturns = () =>
+        {
+            secondScheduleStarted.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        fixture.Scheduler.RaiseSystemTimeChanged();
+
+        await secondScheduleStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task NullScheduler_EventAccessorsAndPendingCancelAreSafe()
+    {
+        var scheduler = new NullLocalDailyPerekScheduler();
+        var taps = 0;
+        EventHandler<string> onTap = (_, _) => taps++;
+        EventHandler onTime = (_, _) => { };
+        scheduler.ReminderTapped += onTap;
+        scheduler.SystemTimeChanged += onTime;
+
+        await scheduler.CancelPendingAsync(CancellationToken.None);
+        scheduler.RaiseTapped("/929/1");
+        scheduler.ReminderTapped -= onTap;
+        scheduler.SystemTimeChanged -= onTime;
+        scheduler.RaiseTapped("/929/1");
+
+        taps.Should().Be(1);
     }
 
     [Fact]

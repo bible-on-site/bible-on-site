@@ -71,6 +71,27 @@ describe("POST /api/push/device/system", () => {
 		expect(mockSend).not.toHaveBeenCalled();
 	});
 
+	it("rejects malformed JSON before validation", async () => {
+		const response = await POST(
+			new Request("http://localhost/api/push/device/system", {
+				method: "POST",
+				headers: { authorization: "Bearer s3cret" },
+				body: "not-json",
+			}),
+		);
+		expect(response.status).toBe(400);
+		expect(mockSend).not.toHaveBeenCalled();
+	});
+
+	it("returns 500 when the sender throws unexpectedly", async () => {
+		mockSend.mockRejectedValueOnce(new Error("oauth down"));
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+
+		expect((await call("Bearer s3cret")).status).toBe(500);
+
+		error.mockRestore();
+	});
+
 	it("maps delivery failure and targeted misses to non-green statuses", async () => {
 		mockSend.mockResolvedValueOnce({ sent: 0, removed: 0, failed: 1 });
 		expect((await call("Bearer s3cret")).status).toBe(502);

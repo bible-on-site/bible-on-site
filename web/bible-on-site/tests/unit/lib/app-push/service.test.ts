@@ -987,6 +987,41 @@ describe("app-push service", () => {
 			});
 		});
 
+		it("omits the url data key for an alert without a destination", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
+
+			await service.sendSystemAlertToDevices({ title: alert.title, body: alert.body });
+
+			expect(sendBody().message.data).toEqual({
+				type: "system_alert",
+				tag: "system_alert",
+			});
+		});
+
+		it("throws before any network work when the service account is missing", async () => {
+			delete process.env.FCM_SERVICE_ACCOUNT_JSON;
+
+			await expect(service.sendSystemAlertToDevices(alert)).rejects.toThrow(
+				"not configured",
+			);
+			expect(mockFetch).not.toHaveBeenCalled();
+		});
+
+		it("reports a non-unregistered FCM failure without pruning the token", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ error: {} }, 500));
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			const result = await service.sendSystemAlertToDevices(alert, TOKEN);
+
+			expect(result).toEqual({ sent: 0, removed: 0, failed: 1 });
+			expect(mockQuery).not.toHaveBeenCalled();
+			warn.mockRestore();
+		});
+
 		it("targets one token and prunes it when FCM reports it unregistered", async () => {
 			mockFetch
 				.mockResolvedValueOnce(oauthResponse())
