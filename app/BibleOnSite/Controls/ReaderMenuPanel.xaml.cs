@@ -1,15 +1,15 @@
 namespace BibleOnSite.Controls;
 
 using BibleOnSite.Helpers;
+using BibleOnSite.ViewModels;
 
 /// <summary>
 /// The reader's ⋮ options dropdown shared by the perek and parasha readers:
 /// the contextual עשרת הדברות picker plus שניים מקרא, תיקון קוראים and
 /// הסתר שם השם toggles. Tapping a toggle row raises its event and closes the
 /// panel; tapping the dimmed page around it just
-/// dismisses it. In articles mode (<see cref="IsArticlesMode"/>) only the
-/// הסתר שם השם row is available — the scripture reading modes do not apply
-/// to an article catalogue (#3401).
+/// dismisses it. In articles mode (<see cref="IsArticlesMode"/>) the
+/// scripture reading modes do not apply to an article catalogue (#3401).
 /// </summary>
 #pragma warning disable S2333 // MAUI XAML generates the other partial declaration.
 public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
@@ -95,6 +95,15 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         panel.Content = null;
         panel.Content = new ScrollView { Content = rows, VerticalOptions = LayoutOptions.Start };
         SizeChanged += (_, _) => panel.MaximumHeightRequest = Math.Max(220, Height - ReaderSafeArea.BottomBarHeight - 40);
+    }
+
+    internal void ConfigurePreviewBookmark(PerekViewModel viewModel)
+    {
+        var bookmark = ToolAction(viewModel.BookmarkActionDescription, "ReaderToolsBookmark",
+            (_, _) => viewModel.ToggleBookmarkCommand.Execute(null));
+        bookmark.SetBinding(Button.TextProperty,
+            new Binding(nameof(PerekViewModel.BookmarkActionDescription), source: viewModel));
+        ToolRows.Insert(1, bookmark);
     }
 
     private Button ToolAction(string title, string id, EventHandler selected)

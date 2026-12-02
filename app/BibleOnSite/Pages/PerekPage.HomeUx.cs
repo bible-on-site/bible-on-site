@@ -24,10 +24,12 @@ public partial class PerekPage
         FanMenu.IsVisible = false;
         NormalNavigationTitle.FontSize = 22;
         NormalNavigationTitle.Style = AppButtonStyles.ToolbarTitle;
+        NormalNavigationTitle.Padding = new Thickness(4, 0);
+        NormalNavigationTitle.LineBreakMode = LineBreakMode.WordWrap;
         SemanticProperties.SetHint(NormalNavigationTitle, "בחירת ספר ופרק");
         ToolTipProperties.SetText(NormalNavigationTitle, "בחירת ספר ופרק");
-        ReaderMenuButton.Style = AppButtonStyles.Icon;
-        ReaderMenuButton.Text = Fonts.FluentUI.options_24_regular;
+        ReaderBookmarkButton.IsVisible = false;
+        ReaderMenuOverlay.ConfigurePreviewBookmark(_viewModel);
         SemanticProperties.SetDescription(ReaderMenuButton, "כלי הקריאה");
         FinishSearchIntroduction();
         // The content occupies one permanent viewport. Only the OVERLAY bar

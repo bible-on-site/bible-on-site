@@ -109,7 +109,11 @@
                     <Button Style="{x:Static controls:AppButtonStyles.Primary}" Text="ניסיון נוסף" Clicked="OnRetryClicked"/>
                 </VerticalStackLayout>
 
-                <Label Text="לאן הסקרנות לוקחת אותך?" Style="{StaticResource HomeHeading}" FontSize="18"/>
+                <VerticalStackLayout Spacing="3">
+                    <Label Text="גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ"
+                           Style="{StaticResource HomeHeading}" FontSize="18"/>
+                    <Label Text="תהלים קיט יח" Style="{StaticResource HomeSecondary}"/>
+                </VerticalStackLayout>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                     <controls:TappableView AutomationId="HomeIndex" Activated="OnIndexTapped" SemanticProperties.Description="ניווט בתנ&quot;ך לפי ספר ופרק">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="{AppThemeBinding Light=White, Dark=#102648}">

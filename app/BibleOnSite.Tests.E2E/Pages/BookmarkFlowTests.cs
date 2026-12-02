@@ -21,7 +21,7 @@ public sealed class BookmarksFixture : AppFixture
 public sealed class BookmarksCollection : ICollectionFixture<BookmarksFixture>;
 
 /// <summary>
-/// End-to-end bookmark evidence for #3884: phone-width RTL save feedback,
+/// End-to-end bookmark evidence for #3884: phone-width RTL reading tools,
 /// preferences management, rename, open, delete and empty state, plus a
 /// desktop-width manager capture. Screenshots land in the E2E artifacts
 /// directory and are attached to the PR rather than committed.
@@ -42,17 +42,17 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
             "Next finishes navigating before the flow bookmarks the target");
 
-        var bookmark = await WaitByAutomationIdAsync("ReaderBookmarkButton", TimeSpan.FromSeconds(20));
-        bookmark.Should().NotBeNull("the reader exposes the one-tap bookmark action");
-        bookmark!.Name.Should().Contain("שמירת סימנייה");
-        CaptureScreenshot("3884-reader-phone-outline.png");
+        var save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        CaptureScreenshot("3884-reader-tools-save.png");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
 
-        Invoke(bookmark);
-        (await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderBookmarkButton"))
-                .FirstOrDefault(element => !element.IsOffscreen && element.Name.Contains("הסרת סימנייה"))))
-            .Should().NotBeNull("saving flips the action state and accessible name immediately");
-        CaptureScreenshot("3884-reader-phone-filled.png");
+        var remove = await OpenBookmarkActionAsync("הסרת סימנייה: בראשית יא");
+        CaptureScreenshot("3884-reader-tools-remove.png");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(remove);
+
+        // Verify removal restored Save, then save again for the manager flow.
+        save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
 
         await NavigateUnitAsync(VirtualKeyShort.PRIOR);
         (await WaitForPerekSourceAsync("בראשית י")).Should().NotBeNull(
@@ -117,6 +117,26 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         fixture.ActivateWindow();
         tools!.Focus();
         Keyboard.Type(key);
+    }
+
+    private async Task<AutomationElement> OpenBookmarkActionAsync(string expectedName)
+    {
+        await ClickAsync("ReaderMenuButton");
+        var bookmark = await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderToolsBookmark"))
+                .FirstOrDefault(element => !element.IsOffscreen && element.Name == expectedName));
+        bookmark.Should().NotBeNull($"reading tools exposes {expectedName} for the current chapter");
+        return bookmark!;
+    }
+
+    private async Task ToggleBookmarkAndWaitForToolsToCloseAsync(AutomationElement bookmark)
+    {
+        Invoke(bookmark);
+        (await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderToolsBookmark"))
+                .All(element => element.IsOffscreen || element.BoundingRectangle is { Width: 0 } or { Height: 0 })
+                ? window : null))
+            .Should().NotBeNull("the bookmark action closes reading tools");
     }
 
     private async Task OpenPreferencesAsync()

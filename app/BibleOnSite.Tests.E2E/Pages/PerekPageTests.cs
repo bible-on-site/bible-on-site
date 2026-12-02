@@ -39,11 +39,17 @@ public class PerekPageTests(OfflineReaderFixture fixture)
     public async Task PerekPage_DisplaysToolbarAndDockActions()
     {
         await fixture.OpenDailyPerekAsync();
-        foreach (var id in new[] { "TopBarHomeButton", "ReaderMenuButton", "ReaderBookmarkButton",
+        foreach (var id in new[] { "TopBarHomeButton", "ReaderMenuButton",
                      "TextButton", "PerushimChevronButton", "ArticlesButton" })
         {
             (await fixture.WaitForVisibleAsync(id)).Should().NotBeNull($"{id} is reachable in the reader");
         }
+
+        var bookmarkActions = fixture.CF.ByAutomationId("ReaderBookmarkButton")
+            .Or(fixture.CF.ByAutomationId("ReaderToolsBookmark"));
+        fixture.MainWindow.FindAllDescendants(bookmarkActions)
+            .Where(action => !action.IsOffscreen && action.BoundingRectangle is { Width: > 0, Height: > 0 })
+            .Should().BeEmpty("bookmarking belongs inside the closed reading tools");
     }
 
     [Theory]

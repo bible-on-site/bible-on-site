@@ -1,15 +1,19 @@
 using BibleOnSite.Config;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
+using BibleOnSite.Models;
+using BibleOnSite.Services;
+using BibleOnSite.ViewModels;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Controls;
 
 /// <summary>
 /// Articles-mode capability contract for <see cref="ReaderMenuPanel"/> (#3401):
-/// only הסתר שם השם among the scripture settings remains available while the
-/// articles view is the active content. The XAML rows bind their visibility to
+/// הסתר שם השם remains available while the articles view is the active
+/// content. The XAML rows bind their visibility to
 /// <see cref="ReaderMenuPanel.IsArticlesMode"/>; these tests pin the surface
 /// the shared chrome drives (<see cref="IReaderMenuSurface"/>) and the
 /// stale-callback guard — a hidden scripture row must never flip its saved
@@ -19,7 +23,11 @@ namespace BibleOnSite.Tests.Controls;
 [Collection("Application state")]
 public class ReaderMenuPanelTests : IDisposable
 {
-    public void Dispose() => HomeUxPreview.TestEnabled = null;
+    public void Dispose()
+    {
+        HomeUxPreview.TestEnabled = null;
+        DispatcherProvider.SetCurrent(null);
+    }
 
     [Fact]
     public void PreviewToolsBecomeAScrollableSheetAboveTheDock()
@@ -87,6 +95,56 @@ public class ReaderMenuPanelTests : IDisposable
         menu.Toggle();
         action.SendClicked();
         calls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BookmarkTheCurrentPerekDirectlyBelowTheToolsHeading(bool articlesMode)
+    {
+        HomeUxPreview.TestEnabled = true;
+        var dispatcher = new Mock<IDispatcher>();
+        var provider = new Mock<IDispatcherProvider>();
+        provider.Setup(p => p.GetForCurrentThread()).Returns(dispatcher.Object);
+        DispatcherProvider.SetCurrent(provider.Object);
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        var perek = new Perek
+        {
+            PerekId = 10,
+            PerekNumber = 1,
+            SeferName = "ויקרא",
+            SeferTanahUsName = "Leviticus",
+            Date = "2026-01-20",
+            HebDate = "טבת",
+            Tseit = "18:00"
+        };
+        var viewModel = new PerekViewModel(preferences, _ => perek);
+        viewModel.LoadByPerekId(perek.PerekId);
+        var menu = new ReaderMenuPanel { IsArticlesMode = articlesMode };
+
+        menu.ConfigurePreviewBookmark(viewModel);
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var action = rows.Children[1].Should().BeOfType<Button>().Subject;
+        action.AutomationId.Should().Be("ReaderToolsBookmark");
+        action.IsVisible.Should().BeTrue();
+        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse();
+        preferences.IsBookmarked(perek.PerekId).Should().BeTrue();
+        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse();
+        preferences.IsBookmarked(perek.PerekId).Should().BeFalse();
+        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+
+        preferences.AddBookmark(perek.PerekId);
+        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
     }
 
     [Fact]
