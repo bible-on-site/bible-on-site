@@ -1,6 +1,6 @@
-// Keeps bundling tests fast without bypassing module resolution: webpack still
-// resolves the canonical corpus path, then this loader supplies irrelevant
-// fixture bytes instead of parsing the tracked tens-of-megabytes corpus.
-module.exports = function tinyCorpusLoader() {
+// Webpack resolves the canonical path before pitching. Supply the fixture
+// before it reads the corpus and keep the original file watchable for HMR.
+module.exports.pitch = function tinyCorpusLoader() {
+	this.addDependency(this.resourcePath);
 	return '{"fixture":true}\n';
 };
