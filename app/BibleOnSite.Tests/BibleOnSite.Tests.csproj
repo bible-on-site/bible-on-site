@@ -92,6 +92,7 @@
     <Compile Include="..\BibleOnSite\Services\PreferencesService.cs" Link="Services\PreferencesService.cs" />
     <Compile Include="..\BibleOnSite\Services\PreferencesSyncService.cs" Link="Services\PreferencesSyncService.cs" />
     <Compile Include="..\BibleOnSite\Services\SyncStampingPreferencesStorage.cs" Link="Services\SyncStampingPreferencesStorage.cs" />
+    <Compile Include="..\BibleOnSite\Services\DailyPerekReminderService.cs" Link="Services\DailyPerekReminderService.cs" />
     <Compile Include="..\BibleOnSite\Services\PushNotificationService.cs" Link="Services\PushNotificationService.cs" />
     <Compile Include="..\BibleOnSite\Services\PushWarmUpGate.cs" Link="Services\PushWarmUpGate.cs" />
     <Compile Include="..\BibleOnSite\Services\PushNotificationPlatform.cs" Link="Services\PushNotificationPlatform.cs" />

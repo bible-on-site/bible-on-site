@@ -6,6 +6,10 @@ using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
 using BibleOnSite.Controls;
 using BibleOnSite.Handlers;
+#if (ANDROID || IOS) && !DISABLE_PUSH
+using Plugin.LocalNotification;
+using Plugin.LocalNotification.Core.Models.AndroidOption;
+#endif
 #if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH || FIREBASE_EMULATOR)
 using Plugin.Firebase.Core.Platforms.iOS;
 #endif
@@ -48,6 +52,22 @@ public static class MauiProgram
             .UseMauiApp<App>()
             .UseMauiCommunityToolkit()
             .UseMauiCommunityToolkitMediaElement(false)
+#if (ANDROID || IOS) && !DISABLE_PUSH
+            .UseLocalNotification(config =>
+            {
+                config.AddAndroid(android => android.AddChannel(new AndroidNotificationChannelRequest
+                {
+                    Id = Services.PluginLocalDailyPerekScheduler.ChannelId,
+                    Name = "הפרק היומי",
+                    Description = "תזכורת יומית לפרק הלימוד",
+                    Importance = AndroidImportance.Default,
+                }));
+#if IOS
+                config.AddiOS(ios => ios.SetCustomUserNotificationCenterDelegate(
+                    new Services.CompositeNotificationCenterDelegate()));
+#endif
+            })
+#endif
 #pragma warning restore CA1416
             .ConfigureFonts(fonts =>
             {
@@ -187,6 +207,17 @@ public static class MauiProgram
         // Native crashes require a device crash report and cannot be caught here.
         builder.ConfigureLifecycleEvents(events =>
         {
+#if ANDROID && !DISABLE_PUSH
+            // Returning from system notification settings is the permission-change
+            // reconciliation point (#3937). TimeZoneInfo cache refresh is cheap and
+            // the services themselves no-op unless their stored opt-ins need work.
+            events.AddAndroid(android => android.OnResume(activity =>
+            {
+                TimeZoneInfo.ClearCachedData();
+                _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+                _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+            }));
+#endif
 #if IOS || MACCATALYST
             // Managed asset-pack downloads resume in the background; the download
             // delegate must be installed before the system replays their callbacks.
@@ -194,6 +225,15 @@ public static class MauiProgram
             {
                 PadDeliveryService.ConfigureBackgroundAssets();
                 return true;
+            }));
+#endif
+#if IOS && !DISABLE_PUSH
+            events.AddiOS(iOS => iOS.OnActivated(application =>
+            {
+                _ = application;
+                TimeZoneInfo.ClearCachedData();
+                _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+                _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
             }));
 #endif
 #if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH || FIREBASE_EMULATOR)
