@@ -10,7 +10,7 @@ namespace BibleOnSite.Tests.MobileE2E;
 [Collection("Mobile device")]
 [Trait("Category", "MobileE2E")]
 [Trait("Platform", "Shared")]
-public sealed class FlyoutReaderDestinationTests(ITestOutputHelper output, MobileDeviceSession session)
+public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileDeviceSession session)
     : MobileDeviceTest(output, session)
 {
     [Fact]
@@ -45,6 +45,7 @@ public sealed class FlyoutReaderDestinationTests(ITestOutputHelper output, Mobil
 
         // The daily chapter opens the perek division with its own toolbar.
         Page.ReturnHome();
+        Page.ScrollToVisible("HomeDailyPerek");
         Page.WaitForStartup();
 
         Page.WaitFor("PerekSource", element => !string.IsNullOrEmpty(element.Text));

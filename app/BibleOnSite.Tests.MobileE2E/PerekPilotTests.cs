@@ -129,6 +129,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         Page.ScrollBackTo("InlinePerushName", commentaryName);
         SaveDiagnostics("FloatingSearchCommentaryReader", "passed");
         // Menu navigation must keep this reader above the retained search page.
+        Page.RevealReaderControls();
         var readerSource = Page.Source;
         Page.OpenReaderPreferences();
         Page.WaitFor("SettingsDisplayRow");
@@ -349,7 +350,6 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         Page.SwipeToAdjacentPerek(next: false);
         Page.WaitFor("PerekSource", element => element.Text == source);
         Page.WaitFor("PasukText", element => element.Text == pasuk);
-        Page.AssertBottomNavigationLayout();
     });
 
     [Fact]

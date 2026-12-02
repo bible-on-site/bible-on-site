@@ -78,10 +78,15 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             // After reading, a small drag reveals the chrome again. Tap it
             // immediately so the accessibility lookup stays within the idle window.
-            var window = DriverTelemetry.WindowSize(driver);
-            Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
+            RevealReaderControls();
             Tap(automationId, _ => true, TimeSpan.FromSeconds(5));
         }
+    }
+
+    public void RevealReaderControls()
+    {
+        var window = DriverTelemetry.WindowSize(driver);
+        Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
     }
 
     private void Drag(int startX, int startY, int endX, int endY)

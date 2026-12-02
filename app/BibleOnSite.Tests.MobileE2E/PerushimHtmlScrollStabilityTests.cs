@@ -113,6 +113,7 @@ public sealed class PerushimHtmlScrollStabilityTests(ITestOutputHelper output, M
             }
         }
 
+        Page.RevealReaderControls();
         Assert.Equal(sourceBeforeStorm, Page.Source);
         // Opposite flicks need not cancel their inertia. The reader can remain
         // inside the huge note, with every verse outside the visible viewport.

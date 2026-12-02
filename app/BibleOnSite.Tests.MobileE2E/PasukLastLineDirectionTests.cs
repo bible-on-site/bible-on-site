@@ -80,6 +80,8 @@ public sealed class PasukLastLineDirectionTests(ITestOutputHelper output, Mobile
     private void AssertShortFinalLinesFlushRight(string stage, int minimumQualifying = 2)
     {
         var window = DriverTelemetry.WindowSize(Driver!);
+        var chromeBottom = Page.RenderedElements("TopBarHomeButton")
+            .Select(button => button.Frame.Location.Y + button.Frame.Size.Height).DefaultIfEmpty(0).Max();
         var chromeTop = window.Height;
         foreach (var chromeId in BottomChromeIds)
         {
@@ -100,7 +102,7 @@ public sealed class PasukLastLineDirectionTests(ITestOutputHelper output, Mobile
         var failures = new List<string>();
         foreach (var (_, text, frame) in Page.RenderedElements("PasukText"))
         {
-            if (frame.Size.Height <= 0 || frame.Location.Y < 0 ||
+            if (frame.Size.Height <= 0 || frame.Location.Y < chromeBottom ||
                 frame.Location.Y + frame.Size.Height > Math.Min(window.Height, chromeTop))
             {
                 // A viewport- or chrome-clipped cell can drop its final line's

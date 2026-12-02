@@ -228,6 +228,7 @@ async function main() {
 
   const captureSnapshot = async (phase) => {
     try {
+      await shell("rm", "-f", UI_DUMP_PATH);
       await shell("uiautomator", "dump", UI_DUMP_PATH);
       const xml = await execute(adb, ["-s", udid, "exec-out", "cat", UI_DUMP_PATH],
         { timeout: ADB_CALL_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });

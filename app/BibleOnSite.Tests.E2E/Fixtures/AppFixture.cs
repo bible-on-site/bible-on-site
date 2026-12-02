@@ -105,6 +105,19 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
+    // An isolated CI or local build can supply its own unpackaged executable.
+    private static string? GetPrebuiltAppPath()
+    {
+        var configured = Environment.GetEnvironmentVariable("BIBLE_E2E_APP_EXECUTABLE");
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return null;
+        }
+
+        var path = Path.GetFullPath(configured);
+        return File.Exists(path) ? path : throw new FileNotFoundException("Prebuilt E2E app not found.", path);
+    }
+
     /// <summary>
     /// Checks if the API server is running by checking if the port is open.
     /// </summary>
@@ -199,6 +212,8 @@ public class AppFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        var prebuiltApp = GetPrebuiltAppPath();
+        var appPath = prebuiltApp ?? AppPath;
         SetProcessDPIAware(); //NOSONAR — process DPI awareness has no managed API; synthetic-input coordinates must map to physical pixels.
         // Keep the default 2s connection timeout: a slow provider attach is
         // retried by the caller's own budget — WaitForElementAsync already
@@ -217,20 +232,22 @@ public class AppFixture : IAsyncLifetime
         {
             try
             {
-                if (string.Equals(proc.MainModule?.FileName, AppPath, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(proc.MainModule?.FileName, appPath, StringComparison.OrdinalIgnoreCase))
                 { proc.Kill(); proc.WaitForExit(2000); }
             }
             catch { /* A process that exits during enumeration needs no further cleanup. */ }
         }
         await Task.Delay(1000); // Give time for processes to fully terminate
 
-        // Start the application using dotnet run (which handles Windows App SDK properly)
-        var projectDir = Path.GetFullPath(Path.Join(AppPath, "..", "..", "..", "..", "..")); // Go up to BibleOnSite project folder
+        // Standard local builds use dotnet run for Windows App SDK activation.
+        var workingDirectory = prebuiltApp is null
+            ? Path.GetFullPath(Path.Join(appPath, "..", "..", "..", "..", ".."))
+            : Path.GetDirectoryName(appPath)!;
         var startInfo = new ProcessStartInfo
         {
-            FileName = "dotnet",
-            Arguments = "run -f net11.0-windows10.0.19041.0 --no-build",
-            WorkingDirectory = projectDir,
+            FileName = prebuiltApp ?? "dotnet",
+            Arguments = prebuiltApp is null ? "run -f net11.0-windows10.0.19041.0 --no-build" : "",
+            WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
@@ -246,7 +263,7 @@ public class AppFixture : IAsyncLifetime
             startInfo.EnvironmentVariables[pair.Key] = pair.Value;
         }
 
-        Console.WriteLine($"Starting app from {projectDir} with API_URL={launchApiUrl}");
+        Console.WriteLine($"Starting app from {workingDirectory} with API_URL={launchApiUrl}");
 
         _appProcess = Process.Start(startInfo);
 
@@ -285,7 +302,7 @@ public class AppFixture : IAsyncLifetime
                 try
                 {
                     proc.Refresh();
-                    if (!string.Equals(proc.MainModule?.FileName, AppPath, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(proc.MainModule?.FileName, appPath, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }

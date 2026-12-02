@@ -4,8 +4,8 @@ using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
-[Collection(nameof(AppCollection))]
-public class PerekPageTests(AppFixture fixture)
+[Collection("Offline reader")]
+public class PerekPageTests(OfflineReaderFixture fixture)
 {
     [Fact]
     public async Task DailyCard_OpensTheChapterShownOnHome()

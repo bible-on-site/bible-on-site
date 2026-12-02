@@ -22,9 +22,11 @@ public class ArticlesNavigationTests(AppFixture fixture)
         article.Should().NotBeNull("the selected author has an invocable article");
         fixture.Invoke(article!);
 
-        var content = await fixture.WaitForVisibleAsync("ArticleDetailContent", TimeSpan.FromSeconds(15));
-        content.Should().NotBeNull("opening an article renders its body");
-        content!.FindAllDescendants().Should().NotBeEmpty("an empty article container does not count as content");
+        var content = await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("ArticleDetailContent"))
+            .FirstOrDefault(element => !element.IsOffscreen && element.FindAllDescendants().Length > 0),
+            TimeSpan.FromSeconds(15));
+        content.Should().NotBeNull("opening an article renders actual content inside its body");
     }
 
     private Task<AutomationElement?> WaitForFirstCardAsync(string collectionId) =>
