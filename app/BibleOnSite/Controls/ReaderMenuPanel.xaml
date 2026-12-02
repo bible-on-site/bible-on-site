@@ -7,9 +7,15 @@
       AutomationId="ReaderMenuOverlay"
       IsVisible="False"
       BackgroundColor="Transparent">
-    <Grid.GestureRecognizers>
-        <TapGestureRecognizer Tapped="OnDismissed"/>
-    </Grid.GestureRecognizers>
+    <!-- Keep dismissal on a sibling backdrop, not on the overlay root: taps
+         inside the menu card (notably the native picker) are never in the
+         backdrop recognizer's ancestor chain on iOS or Android. -->
+    <Grid x:Name="ReaderMenuBackdrop"
+          BackgroundColor="Transparent">
+        <Grid.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnDismissed"/>
+        </Grid.GestureRecognizers>
+    </Grid>
     <Border HorizontalOptions="End"
             VerticalOptions="Start"
             Margin="8,4"
@@ -31,12 +37,6 @@
                  Moed/Masora (which have no options menu) keep their direct picker. -->
             <VerticalStackLayout Padding="10,6"
                                  IsVisible="{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}">
-                <!-- The native picker owns this row's tap; the row recognizer
-                     keeps the overlay's dismiss recognizer from treating that
-                     interaction as a backdrop tap before the choices open. -->
-                <VerticalStackLayout.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnTaamimPickerAreaTapped"/>
-                </VerticalStackLayout.GestureRecognizers>
                 <Label Text="טעמי עשרת הדברות"
                        FontSize="16"/>
                 <controls:TaamimModePicker HorizontalOptions="Fill"/>
