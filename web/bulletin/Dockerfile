@@ -10,7 +10,7 @@ COPY bulletin/scripts/extract-tanach-text.mjs ./bulletin/scripts/
 COPY bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json ./bible-on-site/src/data/db/
 RUN node bulletin/scripts/extract-tanach-text.mjs
 
-FROM rust:1.100.0-alpine AS build
+FROM rust:1.100.1-alpine AS build
 WORKDIR /app
 
 # Install host build dependencies.
