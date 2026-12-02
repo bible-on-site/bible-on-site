@@ -178,4 +178,126 @@ public sealed class ArticleFootnoteContentTests
             .Should().Be(1, "the endnote player and text after it never delay completion");
     }
 
+    [Fact]
+    public void Split_EmptyHtml_ReturnsOnlyTheEmptyCountedFragment()
+    {
+        var split = ArticleFootnoteContent.SplitForRendering("");
+
+        split.CountedHtml.Should().BeEmpty();
+        split.ReferenceHtml.Should().BeNull();
+    }
+
+    [Fact]
+    public void SplitMixedSegments_NoReferenceFragment_KeepsProseCounted()
+    {
+        var mixed = ArticleFootnoteContent.SplitMixedSegments("<p>גוף</p>");
+
+        mixed.Should().ContainSingle();
+        mixed[0].Counted.Should().BeTrue();
+        mixed[0].Segment.Html.Should().Contain("גוף");
+    }
+
+    [Fact]
+    public void SplitMixedSegments_WhitespaceOnlyHtml_HasNoReadableSegments()
+    {
+        ArticleFootnoteContent.SplitMixedSegments(" \t\r\n").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Split_ReferenceOnlyTailWithoutAContainer_StillLeavesProseCounted()
+    {
+        const string referenceParagraph = "<p><sup id=\"fnref:1\"><a class=\"footnote-ref\" href=\"#fn:1\">1</a></sup></p>";
+        const string html = "<p>גוף</p>" + referenceParagraph;
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().Be(referenceParagraph);
+    }
+
+    [Fact]
+    public void Split_UnterminatedComment_DoesNotHideApparatusInsideIt()
+    {
+        const string html = "<p>גוף</p><!-- <ol class=\"footnotes\"><li>טיוטה</li>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be(html);
+        split.ReferenceHtml.Should().BeNull();
+    }
+
+    [Fact]
+    public void Split_LiteralAndTrailingLessThan_RemainCountedText()
+    {
+        const string html = "<p>גוף</p>1 < 2<";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be(html);
+        split.ReferenceHtml.Should().BeNull();
+    }
+
+    [Fact]
+    public void Split_UppercaseEndnoteContainer_IsRecognizedCaseInsensitively()
+    {
+        const string html = "<p>גוף</p><OL ROLE=\"doc-endnotes\"><LI>הערה</LI></OL>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<p>גוף</p>");
+        split.ReferenceHtml.Should().Be("<OL ROLE=\"doc-endnotes\"><LI>הערה</LI></OL>");
+    }
+
+    [Fact]
+    public void Split_NonNestableHtmlConstructs_DoNotBecomeOpenWrappers()
+    {
+        const string html = "<!doctype html><p>גוף</p><div/><br><hr><ol class=\"footnotes\"><li>הערה</li></ol>";
+
+        var split = ArticleFootnoteContent.SplitForRendering(html);
+
+        split.CountedHtml.Should().Be("<!doctype html><p>גוף</p><div/><br><hr>");
+        split.ReferenceHtml.Should().Be("<ol class=\"footnotes\"><li>הערה</li></ol>");
+    }
+
+    [Fact]
+    public void Strip_AttributeSpellings_FollowHtmlAttributeParsing()
+    {
+        string[] recognizedOpenTags =
+        [
+            "<ol role=doc-endnotes>",
+            "<ol role='doc-endnotes'>",
+            "<ol role = \"doc-endnotes\">",
+            "<ol\trole=doc-endnotes>",
+            "<ol role=doc-endnotes class=extras>",
+            "<ol role = doc-endnotes >",
+            "<ol role=doc-endnotes />",
+            "<ol data-x=\"a>b\" role=doc-endnotes>",
+        ];
+
+        foreach (var openTag in recognizedOpenTags)
+        {
+            var html = "<p>גוף</p>" + openTag + "<li>הערה</li></ol>";
+            ArticleFootnoteContent.StripForCounting(html).Should().Be("<p>גוף</p>", openTag);
+        }
+    }
+
+    [Fact]
+    public void Strip_MalformedOrBooleanAttributes_DoNotInventAnEndnoteRole()
+    {
+        string[] proseOpenTags =
+        [
+            "<ol hidden>",
+            "<ol hidden >",
+            "<ol hidden/>",
+            "<ol =doc-endnotes>",
+            "<ol role = >",
+            "<ol role=doc-endnotes/>",
+        ];
+
+        foreach (var openTag in proseOpenTags)
+        {
+            var html = "<p>גוף</p>" + openTag + "<li>עוד גוף</li></ol>";
+            ArticleFootnoteContent.StripForCounting(html).Should().Be(html, openTag);
+        }
+    }
 }

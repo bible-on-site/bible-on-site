@@ -172,15 +172,13 @@ describe("readableDomSegments", () => {
 	});
 
 	it("stops at English-labelled and role-only endnote containers", () => {
-		for (const apparatus of [
-			'<section aria-label="Endnotes"><p>הערה</p></section>',
-			'<section aria-label=Endnotes><p>הערה</p></section>',
-			'<ol role="doc-endnotes"><li>הערה</li></ol>',
-		]) {
-			const doc = new DOMParser().parseFromString(
-				`<p>גוף</p>${apparatus}`,
-				"text/html",
-			);
+		const htmlFixtures = [
+			'<p>גוף</p><section aria-label="Endnotes"><p>הערה</p></section>',
+			"<p>גוף</p><section aria-label=Endnotes><p>הערה</p></section>",
+			'<p>גוף</p><ol role="doc-endnotes"><li>הערה</li></ol>',
+		];
+		for (const html of htmlFixtures) {
+			const doc = new DOMParser().parseFromString(html, "text/html");
 			expect(
 				readableDomSegments(doc.body, true).map((segment) =>
 					segment.map((t) => t.data).join(""),

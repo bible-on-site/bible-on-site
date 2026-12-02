@@ -1446,6 +1446,31 @@ INSERT INTO note (id, body) VALUES\n  (1, 'first;\nstill inside the value'),\n  
     }
 
     #[test]
+    fn split_sql_script_statements_ignores_semicolons_in_comments_and_empty_separators() {
+        let sql =
+            "/* fixture; comment */\n# hash comment;\n-- line comment;\n;\nSELECT 1;\nSELECT 2";
+
+        let statements = split_sql_script_statements(sql);
+
+        assert_eq!(statements, vec!["SELECT 1;", "SELECT 2"]);
+    }
+
+    #[test]
+    fn split_sql_script_statements_ignores_semicolons_inside_escaped_and_doubled_quotes() {
+        let sql = r#"INSERT INTO note (body) VALUES
+  ('it\'s; still one', 'don''t; split', "a \"quoted;\" value");
+SELECT 1"#;
+
+        let statements = split_sql_script_statements(sql);
+
+        assert_eq!(statements.len(), 2);
+        assert!(statements[0].contains("'it\\'s; still one'"));
+        assert!(statements[0].contains("'don''t; split'"));
+        assert!(statements[0].contains("\"a \\\"quoted;\\\" value\""));
+        assert_eq!(statements[1], "SELECT 1");
+    }
+
+    #[test]
     fn mysql_identifier_quoting_escapes_backticks() {
         assert_eq!(quote_mysql_identifier_part("plain"), "plain");
         assert_eq!(quote_mysql_identifier_part("tan`ah"), "tan``ah");

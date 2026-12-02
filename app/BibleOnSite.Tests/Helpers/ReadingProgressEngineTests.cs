@@ -140,6 +140,26 @@ public sealed class ReadingProgressEngineTests
     }
 
     [Fact]
+    public void ScrollExtent_CountedEndInsideViewport_PinsCompletionDespiteScrollableFootnotes()
+    {
+        // A short prose child ends at 400 while reference apparatus keeps the
+        // ScrollView scrollable to 2000. With the article policy the counted
+        // end already fits the 500px viewport, so completion cannot be held
+        // hostage by the uncounted tail.
+        var regions = new List<CountedProgressRegion> { new(0, 1, 0, 30) };
+        var extents = new List<(double Top, double Bottom)> { (0, 400) };
+
+        ReadingProgressEngine.Fraction(regions, 30,
+                scrollY: 0, viewportHeight: 500, scrollContentHeight: 2000, extents,
+                pinCompletionToCountedEnd: true)
+            .Should().Be(1);
+        ReadingProgressEngine.Fraction(regions, 30,
+                scrollY: 0, viewportHeight: 500, scrollContentHeight: 2000, extents,
+                pinCompletionToCountedEnd: false)
+            .Should().BeLessThan(1, "other counted readers keep the whole-scroller sweep");
+    }
+
+    [Fact]
     public void ScrollExtent_BackScrolling_LowersTheFraction()
     {
         var forward = ReadingProgressEngine.Fraction(TwoRegions(), 100,

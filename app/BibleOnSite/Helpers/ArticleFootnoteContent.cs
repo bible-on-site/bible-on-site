@@ -38,10 +38,6 @@ public static class ArticleFootnoteContent
         "meta", "param", "source", "track", "wbr",
     };
 
-    private static readonly Regex AttributePattern = new(
-        "(?:^|\\s)([a-zA-Z_:][\\w:.-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))",
-        RegexOptions.CultureInvariant);
-
     private static readonly Regex FootnoteSupPattern = new(
         "<sup(?=[\\s>])[^>]*>[\\s\\S]*?</sup>",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -155,7 +151,7 @@ public static class ArticleFootnoteContent
         while (boundary > 0)
         {
             var match = TrailingParagraphPattern.Match(html[..boundary]);
-            if (!match.Success || match.Index + match.Length != boundary)
+            if (!match.Success)
             {
                 break;
             }
@@ -192,20 +188,20 @@ public static class ArticleFootnoteContent
             }
             if (i + 3 < end && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-')
             {
-                var commentEnd = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
-                if (commentEnd < 0 || commentEnd + 3 > end)
+                var commentEnd = html.IndexOf("-->", i + 4, end - (i + 4), StringComparison.Ordinal);
+                if (commentEnd < 0)
                 {
                     break;
                 }
                 i = commentEnd + 3;
                 continue;
             }
-            if (ParseTagAt(html, i) is not { } tag)
+            if (ParseTagAt(html, i, end) is not { } tag)
             {
                 i += 1;
                 continue;
             }
-            if (!tag.Terminated || tag.End > end)
+            if (!tag.Terminated)
             {
                 break;
             }
@@ -248,7 +244,7 @@ public static class ArticleFootnoteContent
         {
             return false;
         }
-        var attributes = ParseAttributes(tag.Raw);
+        var attributes = ParseAttributes(tag.Raw, tag.Name);
         if (attributes.TryGetValue("class", out var classes) &&
             classes.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Any(value => value.Equals("footnotes", StringComparison.OrdinalIgnoreCase) ||
@@ -270,65 +266,64 @@ public static class ArticleFootnoteContent
     /// Parse attributes structurally: exact names outside quoted values, with
     /// quoted, single-quoted and unquoted values all accepted.
     /// </summary>
-    private static Dictionary<string, string> ParseAttributes(string rawTag)
+    private static Dictionary<string, string> ParseAttributes(string rawTag, string tagName)
     {
         var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
-        var i = 1;
-        while (i < rawTag.Length && IsTagNameChar(rawTag[i]))
+        // Callers pass a complete open tag, so the final '>' is outside the
+        // attribute span. Excluding it lets malformed/trailing forms terminate
+        // naturally instead of depending on the tag close as a sentinel.
+        var end = rawTag.Length - 1;
+        var i = 1 + tagName.Length;
+        while (i < end)
         {
-            i += 1;
-        }
-        while (i < rawTag.Length)
-        {
-            while (i < rawTag.Length && char.IsWhiteSpace(rawTag[i]))
+            while (i < end && char.IsWhiteSpace(rawTag[i]))
             {
                 i += 1;
             }
-            if (i >= rawTag.Length)
+            if (i >= end)
             {
                 break;
             }
-            if (rawTag[i] is '/' or '>')
+            if (rawTag[i] == '/')
             {
                 i += 1;
                 continue;
             }
             var nameStart = i;
-            while (i < rawTag.Length && !char.IsWhiteSpace(rawTag[i]) && rawTag[i] is not '=' and not '/' and not '>')
+            while (i < end && !char.IsWhiteSpace(rawTag[i]) && rawTag[i] is not '=' and not '/')
             {
                 i += 1;
             }
             var name = rawTag[nameStart..i].ToLowerInvariant();
-            while (i < rawTag.Length && char.IsWhiteSpace(rawTag[i]))
+            while (i < end && char.IsWhiteSpace(rawTag[i]))
             {
                 i += 1;
             }
             var value = string.Empty;
-            if (i < rawTag.Length && rawTag[i] == '=')
+            if (i < end && rawTag[i] == '=')
             {
                 i += 1;
-                while (i < rawTag.Length && char.IsWhiteSpace(rawTag[i]))
+                while (i < end && char.IsWhiteSpace(rawTag[i]))
                 {
                     i += 1;
                 }
-                if (i < rawTag.Length && (rawTag[i] == '"' || rawTag[i] == '\''))
+                if (i < end && (rawTag[i] == '"' || rawTag[i] == '\''))
                 {
                     var quote = rawTag[i++];
                     var valueStart = i;
-                    while (i < rawTag.Length && rawTag[i] != quote)
+                    // ParseTagAt accepts only quote-balanced complete tags, so
+                    // the matching quote is guaranteed inside this span.
+                    while (rawTag[i] != quote)
                     {
                         i += 1;
                     }
                     value = rawTag[valueStart..i];
-                    if (i < rawTag.Length)
-                    {
-                        i += 1;
-                    }
+                    i += 1;
                 }
                 else
                 {
                     var valueStart = i;
-                    while (i < rawTag.Length && !char.IsWhiteSpace(rawTag[i]) && rawTag[i] != '>')
+                    while (i < end && !char.IsWhiteSpace(rawTag[i]))
                     {
                         i += 1;
                     }
@@ -348,9 +343,9 @@ public static class ArticleFootnoteContent
     /// when the angle bracket is literal text. The scan for '&gt;' is
     /// quote-aware so an attribute value cannot truncate the tag.
     /// </summary>
-    private static TagMatch? ParseTagAt(string html, int start)
+    private static TagMatch? ParseTagAt(string html, int start, int end)
     {
-        var next = start + 1 < html.Length ? html[start + 1] : '\0';
+        var next = start + 1 < end ? html[start + 1] : '\0';
         if (next == '\0' || !(IsAsciiLetter(next) || next is '/' or '!' or '?'))
         {
             return null;
@@ -363,7 +358,7 @@ public static class ArticleFootnoteContent
             i += 1;
         }
         var name = new StringBuilder();
-        while (i < html.Length && IsTagNameChar(html[i]))
+        while (i < end && IsTagNameChar(html[i]))
         {
             name.Append(char.ToLowerInvariant(html[i]));
             i += 1;
@@ -371,7 +366,7 @@ public static class ArticleFootnoteContent
 
         var quote = '\0';
         var terminated = false;
-        while (i < html.Length)
+        while (i < end)
         {
             var c = html[i];
             if (quote != '\0')
@@ -395,7 +390,7 @@ public static class ArticleFootnoteContent
         }
 
         var raw = html[start..i];
-        var inside = raw.Length > 1 ? raw[..^1].TrimEnd() : string.Empty;
+        var inside = raw[..^1].TrimEnd();
         return new TagMatch(
             i,
             name.ToString(),

@@ -226,12 +226,11 @@ describe("countArticleHtmlBlocks", () => {
 	});
 
 	it("ignores commented-out endnotes and data attributes", () => {
-		for (const apparatus of [
-			"<!-- <ol role=doc-endnotes><li>הערה ארוכה</li></ol> -->",
-			'<section data-aria-label=Endnotes data-role=doc-endnotes class="notendnotes">',
-		]) {
-			const closing = apparatus.startsWith("<section") ? "</section>" : "";
-			const html = `<p>גוף</p>${apparatus}<p>עוד גוף</p>${closing}`;
+		const htmlFixtures = [
+			"<p>גוף</p><!-- <ol role=doc-endnotes><li>הערה ארוכה</li></ol> --><p>עוד גוף</p>",
+			'<p>גוף</p><section data-aria-label=Endnotes data-role=doc-endnotes class="notendnotes"><p>עוד גוף</p></section>',
+		];
+		for (const html of htmlFixtures) {
 			expect(countArticleHtmlBlocks(html)).toMatchObject({
 				wordCount: 3,
 				blocks: [1, 2],

@@ -136,6 +136,12 @@ public sealed class ReadableBlockCounterTests
     }
 
     [Fact]
+    public void UnterminatedComment_HidesOnlyTheDanglingCommentTail()
+    {
+        ReadableBlockCounter.Count("<p>א</p><!-- dangling").Should().Be(1);
+    }
+
+    [Fact]
     public void Hebrew_And_Digits_Count()
     {
         ReadableBlockCounter.Count("<p>בראשית</p><p>123</p>").Should().Be(2);
