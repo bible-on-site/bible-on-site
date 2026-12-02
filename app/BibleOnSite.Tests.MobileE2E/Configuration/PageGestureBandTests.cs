@@ -22,6 +22,17 @@ public sealed class PageGestureBandTests
     }
 
     [Fact]
+    public void HomeDragBandStartsBelowTheFixedSearchHeader()
+    {
+        // Android CI observed a fixed header covering y=240, the generic
+        // reverse drag start. The native scroll body began at y=319.
+        var band = AndroidPlatformAdapter.HomeScrollGestureBand(
+            new Size(540, 1200), new Rectangle(0, 319, 540, 849));
+
+        Assert.Equal(new Rectangle(0, 383, 540, 513), band);
+    }
+
+    [Fact]
     public void DragStartPrefersTheLowerFifth()
     {
         Assert.Equal(960,

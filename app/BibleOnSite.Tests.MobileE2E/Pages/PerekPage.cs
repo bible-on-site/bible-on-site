@@ -209,33 +209,51 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var locator = platform.AutomationId(automationId);
         var timeout = TimeSpan.FromSeconds(45);
-        var deadline = DateTime.UtcNow.Add(timeout);
-        var frame = Rectangle.Empty;
+        var match = ObserveStableFrame(locator, condition, DateTime.UtcNow.Add(timeout));
+        if (match is null)
+        {
+            throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
+        }
+        return (match.Frame.Location, match.Frame.Size);
+    }
+
+    private VisibleMatch? ObserveStableFrame(By locator, Func<AppiumElement, bool>? condition, DateTime deadline,
+        VisibleMatch? initial = null)
+    {
+        var frame = initial?.Frame;
+        var delay = TimeSpan.FromMilliseconds(250);
+        var nextPoll = initial is null ? DateTime.UtcNow : DateTime.UtcNow + delay;
         while (DateTime.UtcNow < deadline)
         {
+            var remainingUntilPoll = nextPoll - DateTime.UtcNow;
+            if (remainingUntilPoll > TimeSpan.Zero)
+            {
+                if (nextPoll >= deadline) { break; }
+                Thread.Sleep(remainingUntilPoll);
+            }
             try
             {
                 var match = FindVisible(locator, condition).FirstOrDefault();
-                if (match != null)
+                if (match != null && match.Frame == frame)
                 {
-                    if (match.Frame == frame)
-                    {
-                        return (match.Frame.Location, match.Frame.Size);
-                    }
-                    frame = match.Frame;
+                    return match;
                 }
+                if (match is null && initial != null) { return null; }
+                frame = match?.Frame;
             }
             catch (StaleElementReferenceException)
             {
                 // The carousel can replace its native views between lookup and inspection.
+                frame = null;
             }
             catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
             {
                 // A straggler lookup retries within the budget.
+                frame = null;
             }
-            Thread.Sleep(250);
+            nextPoll = DateTime.UtcNow + delay;
         }
-        throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
+        return null;
     }
 
     public void Tap(string automationId) => Tap(platform.AutomationId(automationId));
@@ -442,6 +460,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.AddSeconds(45);
         var seekDirection = new ScrollSeekDirection();
+        var settleHomeTile = platform is AndroidPlatformAdapter && automationId.StartsWith("Home", StringComparison.Ordinal);
         var scrollingDown = true;
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
@@ -451,7 +470,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                     .FirstOrDefault();
                 if (visible != null)
                 {
-                    return visible.Element;
+                    // Home's native scroll view can still be moving after a
+                    // drag. A click during that motion only stops the scroll.
+                    var ready = settleHomeTile ? ObserveStableFrame(locator, condition, deadline, visible) : visible;
+                    if (ready != null) { return ready.Element; }
+                    continue;
                 }
                 scrollingDown = targetDirection is bool down
                     ? seekDirection.Aim(down)
@@ -468,6 +491,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             }
         }
         var found = FindVisible(locator, condition).FirstOrDefault();
+        if (found != null && settleHomeTile)
+        {
+            found = ObserveStableFrame(locator, condition, deadline, found);
+        }
         if (found != null)
         {
             return found.Element;

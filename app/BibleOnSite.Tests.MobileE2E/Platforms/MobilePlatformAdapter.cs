@@ -569,6 +569,15 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     private void ScrollPage(AppiumDriver driver, string direction)
     {
         var window = DriverTelemetry.WindowSize(driver);
+        var down = direction == "down";
+        var home = driver.FindElements(AutomationId("HomeScrollView")).FirstOrDefault();
+        if (home is not null && HomeScrollGestureBand(window, home.Rect) is { } homeBand)
+        {
+            // Use one settled drag. A native scrollGesture can return false
+            // after reaching an edge, which would issue a second drag.
+            DragWindow(driver, window, down, homeBand);
+            return;
+        }
         // The driver-level scroll gesture drives the scrollable surface itself.
         // Constrain its swipe to the page band: the full-window probe started
         // inside the system gesture strip and gesture navigation claimed it
@@ -587,8 +596,21 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
         });
         if (scrolled is not bool ok || !ok)
         {
-            DragWindow(driver, window, direction == "down");
+            DragWindow(driver, window, down);
         }
+    }
+
+    internal static System.Drawing.Rectangle? HomeScrollGestureBand(
+        System.Drawing.Size window, System.Drawing.Rectangle home)
+    {
+        // Home's fixed search header can extend into the upper fifth of the
+        // window. Start inside the measured body in either direction.
+        var content = System.Drawing.Rectangle.Intersect(PageGestureBand(window), home);
+        if (content.Width <= 0 || content.Height < 4)
+        {
+            return null;
+        }
+        return System.Drawing.Rectangle.Inflate(content, 0, -Math.Max(1, content.Height / 10));
     }
 
     /// <summary>
@@ -599,17 +621,27 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     /// beginning on a full-width font Slider changes — and persists — the
     /// preference instead of scrolling.
     /// </summary>
-    private static void DragWindow(AppiumDriver driver, System.Drawing.Size window, bool down)
+    private static void DragWindow(AppiumDriver driver, System.Drawing.Size window, bool down,
+        System.Drawing.Rectangle? homeBand = null)
     {
+        int x, startY, endY;
+        if (homeBand is { } band)
+        {
+            x = band.Left + band.Width / 2;
+            (startY, endY) = down ? (band.Bottom - 1, band.Top) : (band.Top, band.Bottom - 1);
+        }
+        else
+        {
+            x = window.Width / 2;
+            startY = DragStartClearOfControls(driver, x, window.Height, down);
+            endY = down
+                ? Math.Max(startY - window.Height * 3 / 5, window.Height / 10)
+                : Math.Min(startY + window.Height * 3 / 5, window.Height * 9 / 10);
+        }
         var finger = new PointerInputDevice(PointerKind.Touch, "finger");
         var sequence = new ActionSequence(finger, 0);
-        var x = window.Width / 2;
-        var startY = DragStartClearOfControls(driver, x, window.Height, down);
         sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, startY, TimeSpan.Zero));
         sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
-        var endY = down
-            ? Math.Max(startY - window.Height * 3 / 5, window.Height / 10)
-            : Math.Min(startY + window.Height * 3 / 5, window.Height * 9 / 10);
         sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, endY, TimeSpan.FromMilliseconds(350)));
         // Release at rest: lifting the pointer while it still moves flings the
         // surface, which can carry the page several viewports past the gesture
