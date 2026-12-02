@@ -65,25 +65,32 @@ public partial class PerekPage
         FanMenu.Satellites.Remove(NextPerekButton);
         _viewModel.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(_viewModel.Perek) or nameof(_viewModel.SelectedPasukNums))
-            {
+            if (e.PropertyName is not (nameof(_viewModel.Perek) or nameof(_viewModel.SelectedPasukNums))) { return; }
 #if !ANDROID
-                _homeUxTikkunOffset = 0;
+            _homeUxTikkunOffset = 0;
 #endif
+            if (e.PropertyName == nameof(_viewModel.Perek))
+            {
+                ResetHomeUxControls();
+            }
+            else
+            {
                 RevealHomeUxControls();
             }
         };
         ReaderMenuOverlay.SearchRequested += async (_, _) =>
             await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
-        ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
+        ReaderMenuOverlay.ScrollToStartRequested += (_, _) =>
+        {
+            ResetHomeUxControls();
+            _chrome.JumpToReadingStart();
+        };
         ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
             await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
         Appearing += (_, _) =>
         {
             _homeUxActive = true;
-            _homeUxControls.Reset();
-            _homeUxIdleTimer?.Stop();
-            ApplyHomeUxControls(true, false);
+            ResetHomeUxControls(animate: false);
         };
         Disappearing += (_, _) =>
         {
@@ -186,5 +193,12 @@ public partial class PerekPage
         _homeUxControls.Reveal(Environment.TickCount64);
         ApplyHomeUxControls(true);
         StartHomeUxIdleTimer();
+    }
+
+    private void ResetHomeUxControls(bool animate = true)
+    {
+        _homeUxControls.Reset();
+        _homeUxIdleTimer?.Stop();
+        ApplyHomeUxControls(true, animate);
     }
 }

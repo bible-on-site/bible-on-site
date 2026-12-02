@@ -51,19 +51,27 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     public void ReaderScrollToStartAfterChapterChangeScrollsOnlyTheCurrentPerek() => Scenario(() =>
     {
         NavigateToPerek("תורה", "בראשית", "א");
+        var previousFirstPasuk = Page.FirstPasuk;
+        Assert.StartsWith("א ", previousFirstPasuk, StringComparison.Ordinal);
         ScrollReaderDown(Page.WaitForStableFrame("PasukimCollection"));
+        WaitForFirstPasukOffTop();
 
-        // Move to the neighbour — the previously scrolled list goes off screen
-        // and the swipe realizes the new perek's own list.
-        Page.SwipeToAdjacentPerek(next: true);
-        Page.WaitFor("PerekSource", element => element.Text == "בראשית ב");
+        // The picker switches chapters on this reader, leaving the previously
+        // scrolled list off screen. Wait for the new list's own text to appear.
+        Page.SelectPerek("תורה", "בראשית", "ב");
+        var currentFirstPasuk = string.Empty;
+        Page.WaitFor("PasukText", element =>
+        {
+            currentFirstPasuk = element.Text;
+            return currentFirstPasuk.StartsWith("א ", StringComparison.Ordinal) && currentFirstPasuk != previousFirstPasuk;
+        });
 
         ScrollReaderDown(Page.WaitForStableFrame("PasukimCollection"));
         WaitForFirstPasukOffTop();
 
         Page.ScrollReaderToStart();
 
-        Page.WaitFor("PasukText", element => element.Text.StartsWith("א ", StringComparison.Ordinal));
+        Page.WaitFor("PasukText", element => element.Text == currentFirstPasuk);
         Assert.Equal("בראשית ב", Page.Source);
     });
 
