@@ -141,10 +141,12 @@ public class ReaderChromeContractTests
             "dismissal must not sit on an ancestor of the menu card — iOS would otherwise deliver picker taps to both recognizers");
         root.Elements().Select(element => element.Name.LocalName).Should().Equal(["Grid", "Border"],
             "the full-size dismissal backdrop stays behind the menu card as its sibling");
-        var dismissTap = root.Elements(Maui + "Grid").Single()
-            .Element(Maui + "Grid.GestureRecognizers")?
-            .Elements(Maui + "TapGestureRecognizer").Single();
-        dismissTap?.Attribute("Tapped")?.Value.Should().Be("OnDismissed",
+        var gestureContainer = root.Elements(Maui + "Grid").Single()
+            .Element(Maui + "Grid.GestureRecognizers");
+        gestureContainer.Should().NotBeNull(
+            "the sibling backdrop must own the outside-tap recognizer");
+        var dismissTap = gestureContainer!.Elements(Maui + "TapGestureRecognizer").Single();
+        dismissTap.Attribute("Tapped")?.Value.Should().Be("OnDismissed",
             "only page taps outside the card dismiss the menu");
 
         var picker = menu.Descendants(Controls + "TaamimModePicker").Should().ContainSingle().Subject;
