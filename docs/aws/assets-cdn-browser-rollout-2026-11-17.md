@@ -42,9 +42,11 @@ DNS, nginx routing, and the distribution's disabled-caching policy.
 
 ## Activation (owner steps, after specific approval)
 
-1. Read-only recheck: distribution deployed and `InProgress=false`, the
-   `ASSETS_BASE_URL` build variable intact, website/admin task definitions
-   unchanged, and `BROWSER_ASSETS_BASE_URL` absent.
+1. Confirm that the distribution status is `Deployed`, the `ASSETS_BASE_URL`
+   build variable is intact, website/admin task definitions are unchanged,
+   and `BROWSER_ASSETS_BASE_URL` is absent. Run the managed-policy checker from
+   the [CloudFront Pro runbook](assets-cdn-pro-migration.md) before setting the
+   browser variable.
 2. Set the opt-in:
    ```bash
    gh variable set BROWSER_ASSETS_BASE_URL --repo bible-on-site/bible-on-site \
@@ -84,9 +86,12 @@ DNS, nginx routing, and the distribution's disabled-caching policy.
   `ASSETS_BASE_URL=""` entry reverts dynamic responses, but baked static
   HTML keeps emitting CDN URLs. Use only as a stopgap while a clean image
   rollback runs.
-- `devops/assets-cdn-check.mjs --candidate https://dpcnux643agl3.cloudfront.net`
-  re-runs the paired source/CDN probes at any time without touching live
-  config.
+- Run the read-only source/CDN checker after rollback to verify the
+  distribution still serves existing links under the managed origin policy.
+
+  ```bash
+  node devops/assets-cdn-check.mjs --candidate https://dpcnux643agl3.cloudfront.net --mode managed-s3-cors
+  ```
 
 ## Remaining #2576 items after this change
 
