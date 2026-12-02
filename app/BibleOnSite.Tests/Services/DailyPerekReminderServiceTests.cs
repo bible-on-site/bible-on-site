@@ -23,7 +23,7 @@ public class DailyPerekReminderServiceTests
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
-        public Func<Task>? BeforeScheduleReturns { get; set; }
+        public Func<Task> BeforeScheduleReturns { get; set; } = static () => Task.CompletedTask;
         public int CancelCalls { get; private set; }
         public int PendingCancelCalls { get; private set; }
 
@@ -48,7 +48,7 @@ public class DailyPerekReminderServiceTests
             }
             ScheduledWindows.Add(reminders);
             PendingReminders = reminders.ToList();
-            return BeforeScheduleReturns?.Invoke() ?? Task.CompletedTask;
+            return BeforeScheduleReturns();
         }
         public Task CancelAsync(CancellationToken ct)
         {
