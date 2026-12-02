@@ -315,6 +315,19 @@ public sealed class ArticleFootnoteContentTests
     }
 
     [Fact]
+    public void Strip_QuoteInsideUnquotedValue_DoesNotThrowOrInventEndnotes()
+    {
+        // ParseTagAt's context-free scan pairs the two quote characters, so it
+        // accepts the tag as complete. Attribute parsing disagrees: the first
+        // quote is literal inside the unquoted class value, and the second
+        // opens a role value that never closes inside the tag. The scan must
+        // degrade to plain prose instead of reading past the tag end.
+        const string html = "<p>גוף</p><ol class=x\" role=\"doc-endnotes><li>עוד גוף</li></ol>";
+
+        ArticleFootnoteContent.StripForCounting(html).Should().Be(html);
+    }
+
+    [Fact]
     public void Strip_NonBreakingSpaceInsideTag_DoesNotSeparateAttributes()
     {
         // HTML tag whitespace is ASCII-only. A nonbreaking space becomes part

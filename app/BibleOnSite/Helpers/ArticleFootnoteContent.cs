@@ -322,11 +322,22 @@ public static class ArticleFootnoteContent
                 {
                     var quote = rawTag[i++];
                     var valueStart = i;
-                    // ParseTagAt accepts only quote-balanced complete tags, so
-                    // the matching quote is guaranteed inside this span.
-                    while (rawTag[i] != quote)
+                    // The attribute scan can disagree with ParseTagAt's
+                    // context-free quote pairing: a quote character inside an
+                    // unquoted value is literal for attribute parsing but
+                    // opened or closed a quote in the tag scan. The closing
+                    // quote is therefore not guaranteed inside this tag, and
+                    // an unterminated value simply runs to the tag end.
+                    while (i < end && rawTag[i] != quote)
                     {
                         i += 1;
+                    }
+                    if (i >= end)
+                    {
+                        // Browsers swallow the rest of the tag into an
+                        // unterminated quoted value, so the attribute never
+                        // yields a clean value and nothing after it can parse.
+                        break;
                     }
                     value = rawTag[valueStart..i];
                     i += 1;
