@@ -3,15 +3,14 @@ import test from "node:test";
 import { ACCOUNT, DISABLED_CACHE, ERROR_CODES, assertOriginPolicy, distributionRequest, main, originPolicyConfig, parseArgs } from "./assets-cdn.mjs";
 
 const id = "11111111-2222-3333-4444-555555555555";
-function fixture(overrides = {}) {
+function fixture(overrides = {}, handleOperation = () => undefined) {
 	const calls = [];
 	return { calls, aws(args) {
 		calls.push(args);
 		const operation = args[1];
-		if (Object.hasOwn(overrides, operation)) {
-			const response = overrides[operation];
-			return typeof response === "function" ? response(args) : response;
-		}
+		if (Object.hasOwn(overrides, operation)) return overrides[operation];
+		const response = handleOperation(args);
+		if (response !== undefined) return response;
 		if (operation === "get-caller-identity") return { Account: ACCOUNT };
 		if (operation === "get-bucket-location") return { LocationConstraint: "il-central-1" };
 		if (operation === "get-bucket-policy-status") return { PolicyStatus: { IsPublic: true } };
@@ -146,30 +145,30 @@ function pricingFixture({
 		},
 		...acl,
 	};
-	const io = fixture({
-		"get-distribution": (args) => {
+	const io = fixture({}, (args) => {
+		if (args[1] === "get-distribution") {
 			assert.equal(awsOption(args, "--id"), liveId);
 			return {
 				ETag: liveEtag,
 				Distribution: { Id: liveId, ARN: liveArn, DomainName: liveDomain, Status: status, DistributionConfig: config },
 			};
-		},
-		"get-origin-request-policy": (args) => {
+		}
+		if (args[1] === "get-origin-request-policy") {
 			const requestedPolicy = awsOption(args, "--id");
 			assert.ok([legacyPolicy, managedPolicy].includes(requestedPolicy));
 			return { OriginRequestPolicy: {
 				Id: requestedPolicy,
 				OriginRequestPolicyConfig: requestedPolicy === managedPolicy ? managed : originPolicyConfig(),
 			} };
-		},
-		"get-web-acl": (args) => {
+		}
+		if (args[1] === "get-web-acl") {
 			assert.equal(awsOption(args, "--scope"), "CLOUDFRONT");
 			assert.equal(awsOption(args, "--name"), aclName);
 			assert.equal(awsOption(args, "--id"), aclId);
 			assert.equal(awsOption(args, "--region"), "us-east-1");
 			return { WebACL: webAcl };
-		},
-		"create-subscription": (args) => {
+		}
+		if (args[1] === "create-subscription") {
 			assert.equal(awsOption(args, "--region"), "us-east-1");
 			const { planFamily, planTier, resourceArns, approvalMode } = JSON.parse(awsOption(args, "--cli-input-json"));
 			if (planFamily !== "CloudFront" || resourceArns?.length !== 2 ||
@@ -196,7 +195,7 @@ function pricingFixture({
 				resourceArns,
 				status: approvalMode === "MANUAL" && planTier !== "FREE" ? "PENDING_APPROVAL" : "ACTIVE",
 			} };
-		},
+		}
 	});
 	return { ...io, config };
 }
