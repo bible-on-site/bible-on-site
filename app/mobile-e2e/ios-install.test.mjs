@@ -261,14 +261,16 @@ test("the source digest overlaps the simctl device lookup", async t => {
   assert.equal(result.bundleSha256, await bundleDigest(appPath));
 });
 
-test("the post-install source re-read overlaps install registration", async t => {
+test("the post-install source re-read overlaps the installed-bundle verification", async t => {
   const { config, calls, appPath } = await fixture(t);
   const gate = deferred();
   let digests = 0;
   const digest = (path, check) => ++digests === 2 ? gate.promise : bundleDigest(path, check);
   const pending = prepareIosApp({ ...config, digest });
   assert(await until(() => calls.some(call => call.args[1] === "install")));
-  assert(await until(() => calls.filter(call => call.args[1] === "listapps").length >= 3 && digests >= 3));
+  // The installed-bundle digest (call 3) must start while the source re-read
+  // (call 2, gated) is still pending — the two reads run concurrently.
+  assert(await until(() => digests >= 3));
   gate.resolve(await bundleDigest(appPath));
   const result = await pending;
   assert.equal(result.bundleSha256, await bundleDigest(appPath));

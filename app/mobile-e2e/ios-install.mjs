@@ -261,11 +261,6 @@ export async function prepareIosApp({
     const installStarted = now();
     await run("xcrun", ["simctl", "install", udid, appPath]);
     const installMs = now() - installStarted;
-    // The source re-read for mutation detection overlaps the listapps
-    // registration instead of serializing behind it; any source bytes written
-    // during or after the install still differ from the verified digest.
-    const sourceRedigest = digest(appPath, checkDeadline);
-    sourceRedigest.catch(() => {});
     const postInstallApps = await installedApps();
     const installedRecord = postInstallApps[bundleId];
     if (!installedRecord || typeof installedRecord !== "object" || Array.isArray(installedRecord)) {
@@ -284,6 +279,12 @@ export async function prepareIosApp({
         !uuid.test(containerId) || containerApp !== "BibleOnSite.app") {
       throw new Error("iOS install did not identify this simulator's exact AUT container.");
     }
+    // The source re-read for mutation detection overlaps the installed-bundle
+    // verification (identical work, finishing together) instead of serializing
+    // after it; any source bytes written during or after the install still
+    // differ from the verified digest.
+    const sourceRedigest = digest(appPath, checkDeadline);
+    sourceRedigest.catch(() => {});
     if (await digest(installedPath, checkDeadline) !== expectedDigest ||
         await sourceRedigest !== expectedDigest) {
       throw new Error("Installed iOS AUT bytes differ from the exact input bundle.");
