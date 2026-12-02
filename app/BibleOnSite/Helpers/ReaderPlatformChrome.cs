@@ -314,8 +314,8 @@ public sealed class ReaderPlatformChrome
     {
         if (Config.HomeUxPreview.Enabled)
         {
-            _ui.Page.SetAppThemeColor(VisualElement.BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
-            _ui.StatusBarColorSource?.SetAppThemeColor(VisualElement.BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
+            _ui.Page.SetAppThemeColor(VisualElement.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
+            _ui.StatusBarColorSource?.SetAppThemeColor(VisualElement.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
         }
 #if ANDROID || IOS
         if (_ui.StatusBarColorSource is { } colorSource &&

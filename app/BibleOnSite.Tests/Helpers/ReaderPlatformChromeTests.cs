@@ -125,6 +125,9 @@ public class ReaderPlatformChromeTests : IDisposable
 
         _ = rig.CreateChrome();
 
+        // Reader state changes reapply the shared band to the toolbar and Shell.
+        SharedTopBar.BandLight.Should().Be(preview ? Colors.White : Color.FromArgb("#F2F7FE"));
+        SharedTopBar.BandDark.Should().Be(Color.FromArgb(preview ? "#111C2C" : "#20304A"));
         rig.Page.BackgroundColor.Should().Be(preview ? Colors.White : Colors.Bisque);
         rig.StatusBarSource.BackgroundColor.Should().Be(preview ? Colors.White : Colors.Azure);
     }

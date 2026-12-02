@@ -353,6 +353,13 @@ def check_home_and_daily(device, check):
                                  "top_bounds": top_bounds, "dock_bounds": dock_bounds,
                                  "viewport": viewport})
     device.capture("daily-reader")
+    with Image.open(device.artifacts / "daily-reader.png") as screenshot:
+        image = screenshot.convert("RGB")
+    status_fill = image.getpixel((4, 4))
+    toolbar_fill = image.getpixel((4, (top_bounds[1] + top_bounds[3]) // 2))
+    check.assertTrue(is_color(status_fill, toolbar_fill, tolerance=3),
+                     f"Status area {status_fill} does not match the toolbar {toolbar_fill}")
+    device.record("reader_status_area_rgb", status_fill)
     device.back()
     device.home()
 

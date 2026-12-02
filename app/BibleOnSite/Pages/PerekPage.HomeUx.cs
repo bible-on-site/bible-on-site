@@ -22,7 +22,6 @@ public partial class PerekPage
     {
         if (!HomeUxPreview.Enabled) { return; }
         FanMenu.IsVisible = false;
-        ReaderToolbar.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
         NormalNavigationTitle.FontSize = 22;
         NormalNavigationTitle.Style = AppButtonStyles.ToolbarTitle;
         SemanticProperties.SetHint(NormalNavigationTitle, "בחירת ספר ופרק");

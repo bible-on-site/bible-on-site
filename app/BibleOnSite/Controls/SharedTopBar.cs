@@ -35,8 +35,11 @@ public class SharedTopBar : ContentView
     /// </summary>
     public static double CapsuleSegmentWidth => EdgeWidth + 2;
 
-    internal static readonly Color BandLight = Color.FromArgb("#F2F7FE");
-    internal static readonly Color BandDark = Color.FromArgb("#20304A");
+    private static readonly Color RegularBandLight = Color.FromArgb("#F2F7FE");
+    private static readonly Color RegularBandDark = Color.FromArgb("#20304A");
+    private static readonly Color PreviewBandDark = Color.FromArgb("#111C2C");
+    internal static Color BandLight => HomeUxPreview.Enabled ? Colors.White : RegularBandLight;
+    internal static Color BandDark => HomeUxPreview.Enabled ? PreviewBandDark : RegularBandDark;
     internal static readonly Color SeparatorLight = Color.FromArgb("#DBE8F8");
     internal static readonly Color SeparatorDark = Color.FromArgb("#47658E");
     internal static readonly Color DisabledGlyphLight = Color.FromArgb("#8A97A8");
@@ -320,7 +323,6 @@ public class SharedTopBar : ContentView
         _capsuleBorder.Margin = 0;
         _capsuleBorder.BackgroundColor = Colors.Transparent;
         _capsule.Spacing = 6;
-        _band.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
         foreach (var button in new[] { NavigationButton, BackButton })
         {
             AppButtonStyles.Apply(button, AppButtonStyles.Icon);
