@@ -122,6 +122,24 @@ public class ReaderChromeContractTests
             "הסתר שם השם is the one action that still applies to article content");
     }
 
+    [Theory]
+    [InlineData("PerekPage.xaml")]
+    [InlineData("ParashaPage.xaml")]
+    public void Menu_readers_keep_the_width_heavy_taamim_picker_out_of_the_top_bar(string pageFile)
+    {
+        var page = Page(pageFile);
+        page.Descendants(Controls + "TaamimModePicker").Should().BeEmpty(
+            "on narrow phones the search, bookmark and menu controls must keep their top-bar width");
+        page.Descendants(Controls + "ReaderMenuPanel").Single().Attribute("IsTaamimApplicable")?.Value
+            .Should().Be("{Binding IsTaamimApplicable}",
+                "the page feeds its contextual passage applicability into the shared menu");
+
+        var menu = XDocument.Load(Path.Join(AppRoot, "Controls", "ReaderMenuPanel.xaml"));
+        var picker = menu.Descendants(Controls + "TaamimModePicker").Should().ContainSingle().Subject;
+        picker.Parent?.Attribute("IsVisible")?.Value.Should().Be("{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}",
+            "the menu row appears only for an applicable scripture passage outside articles mode");
+    }
+
     private static string FindAppRoot()
     {
         var dir = AppContext.BaseDirectory;

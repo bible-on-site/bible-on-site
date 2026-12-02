@@ -65,7 +65,7 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
-                <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                 <Button x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
                         Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontFamily="FluentIcons" FontSize="20"
                         WidthRequest="48" HeightRequest="44" Padding="0" BackgroundColor="Transparent"
@@ -359,6 +359,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>

@@ -26,6 +26,21 @@ public class ReaderMenuPanelTests
     }
 
     [Fact]
+    public void TaamimPickerVisibility_RequiresAnApplicablePassageAndScriptureMode()
+    {
+        var menu = new ReaderMenuPanel();
+
+        menu.IsTaamimPickerVisible.Should().BeFalse();
+        menu.IsTaamimApplicable = true;
+        menu.IsTaamimPickerVisible.Should().BeTrue();
+        menu.IsArticlesMode = true;
+        menu.IsTaamimPickerVisible.Should().BeFalse(
+            "the cantillation choice is scripture-only, like the other reading modes");
+        menu.IsArticlesMode = false;
+        menu.IsTaamimPickerVisible.Should().BeTrue();
+    }
+
+    [Fact]
     public void ScriptureActivation_InScriptureMode_RaisesToggledAndCloses()
     {
         var menu = new ReaderMenuPanel();

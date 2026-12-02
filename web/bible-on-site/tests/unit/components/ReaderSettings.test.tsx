@@ -251,14 +251,25 @@ test("taamim preference persists and the active sefer spread overrides the flat 
 	expect(screen.queryByTestId("taamim-setting")).toBeNull();
 
 	act(() => setTaamimContext({ applicable: true, source: "sefer" }));
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג חלוקת העליות" }),
+		{ target: { value: 'חב"ד' } },
+	);
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג קריאת ההפטרה" }),
+		{ target: { value: "temani" } },
+	);
 	const select = await screen.findByRole("combobox", {
 		name: "טעמי עשרת הדברות",
 	});
 	fireEvent.change(select, { target: { value: "tachton" } });
 	expect(
-		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null")
-			.taamim,
-	).toBe("tachton");
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
+	).toMatchObject({
+		aliyahCustom: 'חב"ד',
+		haftaraCustom: "temani",
+		taamim: "tachton",
+	});
 	expect(document.documentElement.dataset.taamim).toBe("tachton");
 });
 

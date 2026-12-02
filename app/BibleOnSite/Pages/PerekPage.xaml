@@ -65,7 +65,7 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
-                <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                     <!-- Fluent outlined/filled bookmark vectors: state must be visible
                          before and after the one-tap command, not only in preferences. -->
                     <controls:TappableView x:Name="ReaderBookmarkButton"
@@ -406,6 +406,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>
