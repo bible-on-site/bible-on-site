@@ -109,6 +109,13 @@ class QualificationTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "fallback pipeline changed"):
             worker.qualify(Path("suite"), Path("final"), Path("held"), Path("recordings"))
 
+    def test_unreviewed_memory_source_change_still_blocks_activation(self):
+        changed = benchmark.source_hashes(recite.ROOT)
+        changed["whisper_memory.py"] = "changed"
+        with patch.object(benchmark, "source_hashes", return_value=changed), \
+                self.assertRaisesRegex(ValueError, "fallback pipeline changed"):
+            worker.qualify(Path("suite"), Path("final"), Path("held"), Path("recordings"))
+
     def test_stale_final_source_blocks_activation(self):
         result = self.result(Path("final"), 338, worker.PROFILE)
         result["runnerHashes"]["experiment"] = "old"

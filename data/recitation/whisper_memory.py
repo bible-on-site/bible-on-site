@@ -1,5 +1,6 @@
-"""Keep full FP32 Whisper timestamp decoding within GPU memory."""
+"""Keep full FP32 Whisper timestamp decoding within GPU and system memory."""
 
+from collections import OrderedDict
 from contextlib import contextmanager
 
 
@@ -17,6 +18,20 @@ def _save_attention_on_cpu(module, args, output):
     # diagnostic weights before Transformers' capture hook retains them.
     hidden, weights = output
     return hidden, weights.detach().cpu() if weights is not None else None
+
+
+def _drop_retained_attention_maps(outputs):
+    # Long-form generation embeds every seek output in the returned segments. Once
+    # upstream DTW has produced token timestamps, nothing reads the multi-GiB
+    # diagnostic attention tensors again. ModelOutput intentionally forbids normal
+    # key deletion, so remove the already-copied dictionary entry through its
+    # OrderedDict base while clearing the dataclass attribute reference as well.
+    for key in ("cross_attentions", "decoder_attentions"):
+        if getattr(outputs, key, None) is None:
+            continue
+        setattr(outputs, key, None)
+        if key in outputs:
+            OrderedDict.__delitem__(outputs, key)
 
 
 def _cache_layer(module, kwargs):
@@ -61,6 +76,7 @@ def bounded_whisper_memory(model):
         if hasattr(frames, "cpu"):
             kwargs["num_frames"] = frames.cpu()
         result = original_timestamps(type(outputs)(**fields), *args, **kwargs)
+        _drop_retained_attention_maps(outputs)
         return result.to(outputs.sequences.device)
 
     try:

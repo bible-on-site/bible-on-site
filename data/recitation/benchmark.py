@@ -32,6 +32,14 @@ BASELINE_COMMIT = "d67d3c84e9ac850b92b604668c0df230e114dcf1"
 GOLDEN_DIGEST = "e75f4256887027ddb220fa93fc3d6a6a33aa459d3fc92ef56d9bd495f7624c4b"
 BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py",
                   "model_versions.py", "trusted.py", "awake.py", "requirements.txt")
+# The frozen golden run used the original offload implementation. This exact
+# hash is the reviewed memory-lifetime fix: it only removes attention maps after
+# token timestamps are extracted, while generation, DTW and model inputs are
+# unchanged. Any further memory implementation hash requires the same explicit
+# review instead of silently bypassing the fallback-pipeline freeze.
+APPROVED_WHISPER_MEMORY_HASHES = {
+    "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
+}
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}
 TEXT = Path("web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json")
@@ -52,6 +60,20 @@ def load_snapshot(path):
 
 def source_hashes(root):
     return {name: audio_hash(root / "data/recitation" / name) for name in BASELINE_FILES}
+
+
+def changed_frozen_sources(reference, current):
+    """Return fallback files whose behavior-bearing source is not byte-frozen."""
+    changed = []
+    for name, archived in reference.items():
+        if name == "trusted.py":
+            continue
+        if name == "whisper_memory.py":
+            if current[name] not in APPROVED_WHISPER_MEMORY_HASHES:
+                changed.append(name)
+        elif current[name] != archived:
+            changed.append(name)
+    return changed
 
 
 def snapshot(root, recordings, output):

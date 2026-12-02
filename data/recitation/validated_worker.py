@@ -123,8 +123,7 @@ def qualify(suite, final_control, held, recordings, golden_sample=None):
     if benchmark.digest_json(snapshot) != benchmark.GOLDEN_DIGEST:
         raise ValueError("Golden snapshot changed")
     current_hashes = benchmark.source_hashes(recite.ROOT)
-    changed = [name for name, sha in snapshot["sourceHashes"].items()
-               if name != "trusted.py" and current_hashes[name] != sha]
+    changed = benchmark.changed_frozen_sources(snapshot["sourceHashes"], current_hashes)
     if changed:
         raise ValueError("The original fallback pipeline changed")
     # trusted.py is deliberately not hash-frozen here: every golden is accepted

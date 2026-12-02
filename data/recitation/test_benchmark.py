@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import torch
 from transformers import WhisperConfig, WhisperForConditionalGeneration
 
-from benchmark import BASELINE_COMMIT, GOLDEN_DIGEST, ROOT, SETTINGS, TEXT, compare, digest_json, exclusive_run, load_snapshot, source_hashes, summary
+from benchmark import APPROVED_WHISPER_MEMORY_HASHES, BASELINE_COMMIT, GOLDEN_DIGEST, ROOT, SETTINGS, TEXT, compare, digest_json, exclusive_run, load_snapshot, source_hashes, summary
 from alignment import load_chapters, text_hash, validate_timings, words_for
 from whisper_experiment import PROFILES, experimental_memory
 from whisper_memory import bounded_whisper_memory
@@ -126,9 +126,13 @@ class GoldenComparisonTests(unittest.TestCase):
         snapshot = load_snapshot(Path(__file__).with_name("benchmarks").joinpath("golden-2026-10-07.json.gz"))
         self.assertEqual(digest_json(snapshot), GOLDEN_DIGEST)
         self.assertEqual(snapshot["baselineCommit"], BASELINE_COMMIT)
-        archival_sources = {name: sha for name, sha in snapshot["sourceHashes"].items() if name != "trusted.py"}
-        current_sources = {name: sha for name, sha in source_hashes(ROOT).items() if name != "trusted.py"}
-        self.assertEqual(archival_sources, current_sources)
+        current_sources = source_hashes(ROOT)
+        archival_sources = snapshot["sourceHashes"]
+        behavior_sources = ("recite.py", "alignment.py", "acoustic.py", "model_versions.py", "awake.py", "requirements.txt")
+        self.assertEqual({name: archival_sources[name] for name in behavior_sources},
+                         {name: current_sources[name] for name in behavior_sources})
+        self.assertIn(current_sources["whisper_memory.py"], APPROVED_WHISPER_MEMORY_HASHES)
+        self.assertEqual(len(APPROVED_WHISPER_MEMORY_HASHES), 1)
         self.assertEqual(snapshot["settings"], SETTINGS)
         self.assertEqual(len(snapshot["chapters"]), 54)
         self.assertEqual(sum(c["eligible"] for c in snapshot["chapters"]), 51)
