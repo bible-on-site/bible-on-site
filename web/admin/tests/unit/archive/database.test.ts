@@ -8,8 +8,12 @@ vi.mock("~/server/db-config", () => ({
 vi.mock("mysql2/promise", () => ({ default: { createPool: vi.fn() } }));
 
 import mysql from "mysql2/promise";
-import { drainAdminBackgroundWork } from "~/server/admin-shutdown.server";
+import {
+	drainAdminBackgroundWork,
+	trackAdminRequest,
+} from "~/server/admin-shutdown.server";
 import { archiveStore } from "~/server/archive/database";
+import { deferred } from "../../util/deferred";
 
 const connection = {
 	execute: vi.fn(),
@@ -66,12 +70,38 @@ it("uses the private pool for metadata reads too", async () => {
 	expect(pool.execute).toHaveBeenCalled();
 });
 
-it("closes the private pool when the server drains", async () => {
-	await archiveStore.settings();
+it("keeps the private pool open while a disconnected upload saves its result", async () => {
+	const s3 = deferred<void>();
+	const request = trackAdminRequest(async () => {
+		await archiveStore.locked(
+			"11111111-1111-1111-1111-111111111111",
+			async (tx) => {
+				await s3.promise;
+				await tx.execute("SAVE UPLOAD ID", []);
+			},
+		);
+		return new Response(null, { status: 201 });
+	});
 	try {
-		await drainAdminBackgroundWork();
+		await vi.waitFor(() =>
+			expect(connection.beginTransaction).toHaveBeenCalled(),
+		);
+		const closed = drainAdminBackgroundWork();
+		const lateRequest = vi.fn(async () => new Response());
+		expect((await trackAdminRequest(lateRequest)).status).toBe(503);
+		expect(lateRequest).not.toHaveBeenCalled();
+		expect(pool.end).not.toHaveBeenCalled();
+		s3.resolve();
+		expect((await request).status).toBe(201);
+		await closed;
+		expect(connection.execute).toHaveBeenCalledWith("SAVE UPLOAD ID", []);
 		expect(pool.end).toHaveBeenCalledOnce();
+		expect(pool.end.mock.invocationCallOrder[0]).toBeGreaterThan(
+			connection.commit.mock.invocationCallOrder[0],
+		);
 	} finally {
+		s3.resolve();
+		await Promise.allSettled([request]);
 		Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
 	}
 });
