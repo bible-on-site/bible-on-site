@@ -31,6 +31,12 @@
                  Moed/Masora (which have no options menu) keep their direct picker. -->
             <VerticalStackLayout Padding="10,6"
                                  IsVisible="{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}">
+                <!-- The native picker owns this row's tap; the row recognizer
+                     keeps the overlay's dismiss recognizer from treating that
+                     interaction as a backdrop tap before the choices open. -->
+                <VerticalStackLayout.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTaamimPickerAreaTapped"/>
+                </VerticalStackLayout.GestureRecognizers>
                 <Label Text="טעמי עשרת הדברות"
                        FontSize="16"/>
                 <controls:TaamimModePicker HorizontalOptions="Fill"/>

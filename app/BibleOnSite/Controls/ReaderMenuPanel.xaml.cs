@@ -72,6 +72,13 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
 
     private void OnDismissed(object? sender, TappedEventArgs e) => Close();
 
+    // The picker's native interaction owns this row. This recognizer exists
+    // only to keep the overlay backdrop recognizer from racing it; the row
+    // itself has no extra action.
+    private void OnTaamimPickerAreaTapped(object? sender, TappedEventArgs e)
+    {
+    }
+
     // Internal so unit tests drive the same activation the XAML's
     // Activated="…" wiring raises (the TappableView.SendActivated contract).
     internal void OnShnayimMikraTapped(object? sender, TappedEventArgs e)

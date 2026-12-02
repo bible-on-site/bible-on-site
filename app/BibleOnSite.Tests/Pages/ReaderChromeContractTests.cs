@@ -138,6 +138,10 @@ public class ReaderChromeContractTests
         var picker = menu.Descendants(Controls + "TaamimModePicker").Should().ContainSingle().Subject;
         picker.Parent?.Attribute("IsVisible")?.Value.Should().Be("{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}",
             "the menu row appears only for an applicable scripture passage outside articles mode");
+        picker.Parent?.Elements().Single(element => element.Name.LocalName == "VerticalStackLayout.GestureRecognizers")
+            .Descendants().Single(element => element.Name.LocalName == "TapGestureRecognizer")
+            .Attribute("Tapped")?.Value.Should().Be("OnTaamimPickerAreaTapped",
+                "the native picker's row owns its tap instead of racing the overlay dismissal recognizer");
     }
 
     private static string FindAppRoot()
