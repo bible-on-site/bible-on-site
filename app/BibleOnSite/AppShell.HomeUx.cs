@@ -54,10 +54,9 @@ public partial class AppShell
         {
             await ShellAppNavigator.Instance.GoToQueuedAsync(AppRoutes.CalendarReader);
         }
-        #pragma warning disable S2221 // UI failure boundary: preserve the pending link when navigation is temporarily unavailable.
-        catch (Exception ex) //NOSONAR - keep the target available for the next home appearance.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            #pragma warning restore S2221
+            // If Shell cannot resolve or run the transition, keep the target for the next appearance.
             Console.Error.WriteLine($"[Home] Pending app link could not open: {ex}");
         }
         finally { _homeUxLinkNavigationPending = false; }

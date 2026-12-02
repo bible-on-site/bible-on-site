@@ -67,19 +67,24 @@ public class AppButtonStyleContractTests
     [Fact]
     public void Buttons_never_shrink_below_the_compact_floor()
     {
-        foreach (var (file, button) in AppButtons())
+        var sizes = from entry in AppButtons()
+                    from attribute in entry.Button.Attributes()
+                    where attribute.Name.Namespace == XNamespace.None
+                        && attribute.Name.LocalName is "WidthRequest" or "HeightRequest"
+                            or "MinimumWidthRequest" or "MinimumHeightRequest"
+                    let size = ParseLiteralSize(attribute.Value)
+                    where size.HasValue
+                    select (entry.File, entry.Button, attribute.Name.LocalName, Size: size.GetValueOrDefault());
+
+        foreach (var (file, button, name, size) in sizes)
         {
-            foreach (var name in new[] { "WidthRequest", "HeightRequest", "MinimumWidthRequest", "MinimumHeightRequest" })
-            {
-                if (button.Attribute(name) is { } attribute
-                    && double.TryParse(attribute.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size))
-                {
-                    size.Should().BeGreaterThanOrEqualTo(44,
-                        $"{Describe(file, button)} sets {name} below the shared touch floor");
-                }
-            }
+            size.Should().BeGreaterThanOrEqualTo(44,
+                $"{Describe(file, button)} sets {name} below the shared touch floor");
         }
     }
+
+    private static double? ParseLiteralSize(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size) ? size : null;
 
     [Fact]
     public void Buttons_do_not_clear_the_shared_font()
@@ -147,9 +152,8 @@ public class AppButtonStyleContractTests
             .ToList();
 
         selectedStates.Should().NotBeEmpty("every picker row needs a visible selected state");
-        foreach (var state in selectedStates)
+        foreach (var setters in selectedStates.Select(state => state.Descendants(Maui + "Setter").ToList()))
         {
-            var setters = state.Descendants(Maui + "Setter").ToList();
             setters.Should().Contain(setter =>
                     (string?)setter.Attribute("Property") == "BackgroundColor"
                     && ((string?)setter.Attribute("Value") ?? "").Contains("Primary"),

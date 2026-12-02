@@ -126,14 +126,14 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
 
     private void ConfigurePreviewDock()
     {
-        HeightRequest = TotalHeight;
+        HeightRequest = ReaderSafeArea.BottomBarHeight;
         Loaded += (_, _) =>
         {
             for (Element? ancestor = Parent; ancestor is not null; ancestor = ancestor.Parent)
             {
                 if (ancestor is ContentPage page)
                 {
-                    page.Resources["BottomBarTotalHeight"] = Math.Max(TotalHeight, HeightRequest);
+                    page.Resources["BottomBarTotalHeight"] = Math.Max(ReaderSafeArea.BottomBarHeight, HeightRequest);
                     break;
                 }
             }

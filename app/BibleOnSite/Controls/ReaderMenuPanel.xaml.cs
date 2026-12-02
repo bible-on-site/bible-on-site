@@ -69,7 +69,7 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         if (Children.OfType<Border>().FirstOrDefault() is not { Content: VerticalStackLayout rows } panel) { return; }
         panel.HorizontalOptions = LayoutOptions.Fill;
         panel.VerticalOptions = LayoutOptions.End;
-        panel.Margin = new Thickness(16, 0, 16, ReaderBottomBar.TotalHeight + 14);
+        panel.Margin = new Thickness(16, 0, 16, ReaderSafeArea.BottomBarHeight + 14);
         panel.Padding = 16;
         panel.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 };
         rows.Spacing = 4;
@@ -89,7 +89,7 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         rows.Add(ToolAction("חיפוש", "ReaderGlobalSearch", (_, _) => SearchRequested?.Invoke(this, EventArgs.Empty)));
         panel.Content = null;
         panel.Content = new ScrollView { Content = rows, VerticalOptions = LayoutOptions.Start };
-        SizeChanged += (_, _) => panel.MaximumHeightRequest = Math.Max(220, Height - ReaderBottomBar.TotalHeight - 40);
+        SizeChanged += (_, _) => panel.MaximumHeightRequest = Math.Max(220, Height - ReaderSafeArea.BottomBarHeight - 40);
     }
 
     private Button ToolAction(string title, string id, EventHandler selected)

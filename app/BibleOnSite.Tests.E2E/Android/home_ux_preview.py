@@ -370,8 +370,19 @@ def check_index(device, check):
         device.tap(label)
     items = device.wait(lambda ns: source(ns) == "בראשית א" and device.verses(ns),
                         "Index reader")
-    check.assertIsNotNone(find(items, "ReaderMenuButton"), "Reader menu clipped")
-    check.assertIsNotNone(find(items, "TopBarHomeButton"), "Home action clipped")
+    menu = find(items, "ReaderMenuButton")
+    bookmark = find(items, "ReaderBookmarkButton")
+    home = find(items, "TopBarHomeButton")
+    check.assertIsNotNone(menu, "Reader menu clipped")
+    check.assertIsNotNone(bookmark, "Bookmark action clipped")
+    check.assertIsNotNone(home, "Home action clipped")
+    menu_bounds, bookmark_bounds, home_bounds = bounds(menu), bounds(bookmark), bounds(home)
+    check.assertLessEqual(min(menu_bounds[2], bookmark_bounds[2]),
+                          max(menu_bounds[0], bookmark_bounds[0]),
+                          "The menu and bookmark must have separate tap targets")
+    check.assertGreaterEqual(bookmark_bounds[2] - bookmark_bounds[0],
+                             0.75 * (home_bounds[2] - home_bounds[0]),
+                             "Bookmark tap target is clipped by the action slot")
 
 
 def check_scroll_and_swipe(device, check):

@@ -1,6 +1,8 @@
-using BibleOnSite.Services;
-using BibleOnSite.Helpers;
 using System.Globalization;
+using System.Text.Json;
+using BibleOnSite.Helpers;
+using BibleOnSite.Services;
+using SQLite;
 
 namespace BibleOnSite.Pages;
 
@@ -34,12 +36,19 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
         if (AppLinkHelper.PendingTarget is not null && Shell.Current is AppShell shell)
         {
             await shell.OpenHomeUxAppLinkAsync();
             if (shell.CurrentPage != this) { return; }
         }
         await LoadDailyPerekAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
+        base.OnDisappearing();
     }
 
     private async Task LoadDailyPerekAsync()
@@ -51,31 +60,45 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName
         {
             var catalog = PerekDataService.Instance;
             await catalog.LoadAsync();
-            _dailyPerekId = catalog.GetTodaysPerekId();
-            var perek = catalog.GetPerek(_dailyPerekId)
+            var perekId = catalog.GetTodaysPerekId();
+            var perek = catalog.GetPerek(perekId)
                 ?? throw new InvalidOperationException("The daily chapter is absent from the catalog.");
-            var verses = await catalog.LoadPasukimAsync(_dailyPerekId);
-            DailySource.Text = catalog.GetPerekSource(_dailyPerekId);
+            var verses = await catalog.LoadPasukimAsync(perekId);
+            _dailyPerekId = perekId;
+            DailySource.Text = catalog.GetPerekSource(perekId);
             DailyGlyph.Text = perek.PerekNumber.ToHebrewLetters();
             DailyTitle.Text = perek.Header;
             DailyTitle.IsVisible = !string.IsNullOrWhiteSpace(perek.Header);
             VerseCount.Text = $"{verses.Count} פסוקים";
-            var starter = StarterService.Instance;
-            ArticleCount.Text = starter.IsLoaded
-                ? $"{starter.GetDailyPerekArticlesCount(_dailyPerekId)} מאמרים היום"
-                : "מאמרים בחיבור לרשת";
+            UpdateDailyArticleCount();
             DailyPerekCard.IsEnabled = true;
         }
-        #pragma warning disable S2221 // UI failure boundary: a catalog failure keeps other destinations available and offers retry.
-        catch (Exception ex) //NOSONAR — a catalog failure leaves the other home destinations available and offers a retry.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or SQLiteException or JsonException or InvalidOperationException)
         {
-            #pragma warning restore S2221
             Console.Error.WriteLine($"[Home] Daily chapter load failed: {ex}");
+            _dailyPerekId = 0;
             DailySource.Text = "הפרק היומי";
+            DailyGlyph.Text = string.Empty;
+            DailyTitle.IsVisible = false;
+            VerseCount.Text = "פסוקים";
+            ArticleCount.Text = "מאמרים";
             DailyPerekCard.IsEnabled = false;
             HomeError.IsVisible = true;
         }
         finally { _loading = false; }
+    }
+
+    private void OnStarterDataChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(UpdateDailyArticleCount);
+
+    private void UpdateDailyArticleCount()
+    {
+        if (_dailyPerekId == 0) { return; }
+        var starter = StarterService.Instance;
+        ArticleCount.Text = starter.IsLoaded
+            ? $"{starter.GetDailyPerekArticlesCount(_dailyPerekId)} מאמרים היום"
+            : "מאמרים בחיבור לרשת";
     }
 
     protected override bool OnBackButtonPressed()

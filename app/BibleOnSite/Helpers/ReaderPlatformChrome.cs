@@ -347,7 +347,7 @@ public sealed class ReaderPlatformChrome
     {
         var bottom = ReaderSafeArea.CurrentBottomInset();
         ReaderSafeArea.ApplyBottomBarInset(
-            _ui.Page, _ui.BottomBar, _ui.FanMenu, bottom, ReaderBottomBar.TotalHeight);
+            _ui.Page, _ui.BottomBar, _ui.FanMenu, bottom, ReaderSafeArea.BottomBarHeight);
     }
 
     /// <summary>

@@ -56,11 +56,11 @@ public class SharedTopBarTests : IDisposable
         title.WidthRequest.Should().Be(200, "the shared treatment must preserve the title width");
         band.ColumnDefinitions[2].Width.Value.Should().Be(0, "an empty action slot must not steal search width");
         bar.TrailingContent = new Button();
-        band.ColumnDefinitions[2].Width.Value.Should().Be(52);
+        band.ColumnDefinitions[2].Width.Should().Be(GridLength.Auto);
         bar.TrailingContent.IsVisible = false;
         band.ColumnDefinitions[2].Width.Value.Should().Be(0, "a hidden clear action must not reserve width either");
         bar.TrailingContent.IsVisible = true;
-        band.ColumnDefinitions[2].Width.Value.Should().Be(52);
+        band.ColumnDefinitions[2].Width.Should().Be(GridLength.Auto);
         bar.TrailingContent = null;
         band.ColumnDefinitions[2].Width.Value.Should().Be(0);
         foreach (var button in new[] { bar.NavigationButton, bar.BackButton })

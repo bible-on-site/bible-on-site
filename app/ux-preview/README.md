@@ -1,18 +1,15 @@
 # Native home UX preview
 
-This is a long-lived UX review branch. Keep PR #3385 in draft. Do not merge it,
-mark it ready, or enable auto-merge without Dorad's explicit instruction.
+The native UX review is tracked in [draft PR #3546](https://github.com/bible-on-site/bible-on-site/pull/3546).
 
 Review the real emulator captures in [the GitHub comparison](review/REVIEW.md)
 or open [the static HTML gallery](review/index.html) locally. Both contain seventeen
 screen comparisons against the actual default branch (`master`), plus a
 before/after continuous-scroll recording. Before is always on the right and
 After on the left, including the GitHub-rendered Markdown tables.
-Keep the baseline images fixed and update the same `assets/after/` filenames in
-each iteration so GitHub can compare images between commits. Never use a prior
-UX iteration as the Before baseline. The default-branch commit is documented in
-`review/comparisons.json`. Update descriptions there and run
-`python review/generate.py` from this directory to rebuild both review formats.
+The master baseline is pinned in `review/comparisons.json`. For new review
+evidence, attach real native captures to the PR or link to CI artifacts. Run
+`python review/generate.py` from this directory to reproduce the existing gallery.
 The daily chapter card remains the home centerpiece. Parasha and holiday cards
 also span both columns, interspersed with pairs of single-column destinations.
 All destinations open directly from home; there is no separate library page.
@@ -23,13 +20,13 @@ Debug builds and every Release build keep the existing reader startup.
 From `app/`, using the repository's pinned .NET SDK and MAUI Android workload:
 
 ```powershell
-dotnet build BibleOnSite/BibleOnSite.csproj -f net10.0-android -c Debug `
-  -p:TargetFrameworks=net10.0-android -p:RuntimeIdentifier=android-x64 `
+dotnet build BibleOnSite/BibleOnSite.csproj -f net11.0-android -c Debug `
+  -p:TargetFrameworks=net11.0-android -p:RuntimeIdentifier=android-x64 `
   -p:RuntimeIdentifiers=android-x64 `
   -p:EmbedAssembliesIntoApk=true -p:HomeUxPreview=true
 ```
 
-Install the signed APK from `BibleOnSite/bin/Debug/net10.0-android/android-x64/`
+Install the signed APK from `BibleOnSite/bin/Debug/net11.0-android/android-x64/`
 with `adb -s <emulator-serial> install -r <apk>`, then launch
 `com.tanah.daily929`. Scope every ADB command to the intended emulator.
 For live article counters, point the app at the production API with the Mono
@@ -46,16 +43,16 @@ starter fetches wait on timeouts and adds main-thread load.
 The home screen uses the packaged scripture and the existing daily schedule.
 Verse counts are loaded from the database; article counters come from the live
 or cached starter response, with an explicit offline label when unavailable.
-The chapter index, calendar, authors, other learning sections and settings reuse
+The chapter index, calendar, authors, other learning sections and settings open
 their existing native screens. No demonstration content is added to the database.
 
 The daily chapter and index open a reader above home. All pages use the same
 large Back and Home controls. The preview disables the side drawer and removes
 the reader fan. Its dock keeps `ניווט בתנ"ך` available in both text and articles,
 opening the reader's existing picker. `בחירת פירושים` opens inline commentary
-selection. `מאמרי הפרק` opens articles with a separate count badge; that same
-action becomes `חזרה לפרק` in articles mode. Its chapter title also opens the picker;
-the tools sheet opens search and other reading options. Secondary destinations
+selection. `מאמרי הפרק` opens articles and can show a count for the chapter.
+In articles mode the same action shows `חזרה לפרק` without the count. The chapter
+title opens the picker, and the tools sheet opens search and other reading options. Secondary destinations
 have full-surface, single-column tiles within the same scrolling home page.
 
 The reading viewport keeps fixed geometry throughout the controls' animations.
@@ -88,13 +85,13 @@ After the first installation, iterate with `-t:Install`,
 `-p:EmbedAssembliesIntoApk=false` and `-p:Device=<emulator-serial>` to deploy
 updated assemblies to that emulator. Restart the app after deploying.
 
-Run the native smoke checks against the installed preview (Python, defusedxml
-and ADB):
+Run the native smoke checks against the installed preview with Python 3.11 or
+later and ADB. Write artifacts to a directory outside the checkout.
 
 ```powershell
 python -m pip install -r BibleOnSite.Tests.E2E/Android/requirements-home-ux.txt
 python BibleOnSite.Tests.E2E/Android/home_ux_preview.py `
-  --serial emulator-5564 --artifacts <output-directory>
+  --serial <emulator-serial> --artifacts <output-directory>
 ```
 
 `--checks a,b` reruns only the named scenarios (each run anchors at the home
@@ -114,11 +111,3 @@ Bible navigation selection, and return through the articles action. The explicit
 action is absent from the preview. Title surfaces and buttons share a 52dp height;
 hidden trailing actions do not reserve horizontal space.
 Keep that emulator free of manual input during the run.
-
-Latest run (2026-11-16, emulator-5554, production API): all eleven scenarios
-except `check_scroll_and_swipe` passed. Its toolbar-hide and fixed-viewport
-assertions passed, but the scroll-advance assertion was environment-blocked:
-the host's sustained skipped-frame and GC storms cancelled the injected drag,
-while identical manual swipes in quiet windows behaved correctly. Validated on
-a degraded emulator; needs one clean-CI/quiet-host run. See
-`review/verification.json` → `latest_native_run` for the full record.
