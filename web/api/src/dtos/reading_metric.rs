@@ -5,6 +5,12 @@ use entities::{
     tanahpedia::{entry_metric, entry_metric_block},
 };
 
+/// MEDIUMINT UNSIGNED tops out at 16,777,215, so every persisted count fits
+/// GraphQL's signed 32-bit Int.
+fn unsigned_count_to_i32(value: u32) -> i32 {
+    value as i32
+}
+
 /// Shared persisted reading metrics for one content item (issue #2607):
 /// the decoration every GUI consumes — website badges, the app's offline
 /// packs, and JSON-LD all read this same contract.
@@ -29,10 +35,10 @@ pub struct ReadingMetric {
 impl From<tanah_perek_metric::Model> for ReadingMetric {
     fn from(value: tanah_perek_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(unsigned_count_to_i32),
+            estimated_seconds: value.estimated_seconds.map(unsigned_count_to_i32),
+            words_per_minute: value.words_per_minute.into(),
+            calc_version: value.calc_version.into(),
             source_hash: value.source_hash,
         }
     }
@@ -41,10 +47,10 @@ impl From<tanah_perek_metric::Model> for ReadingMetric {
 impl From<tanah_article_metric::Model> for ReadingMetric {
     fn from(value: tanah_article_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(unsigned_count_to_i32),
+            estimated_seconds: value.estimated_seconds.map(unsigned_count_to_i32),
+            words_per_minute: value.words_per_minute.into(),
+            calc_version: value.calc_version.into(),
             source_hash: value.source_hash,
         }
     }
@@ -53,10 +59,10 @@ impl From<tanah_article_metric::Model> for ReadingMetric {
 impl From<entry_metric::Model> for ReadingMetric {
     fn from(value: entry_metric::Model) -> Self {
         Self {
-            word_count: value.word_count,
-            estimated_seconds: value.estimated_seconds,
-            words_per_minute: value.words_per_minute,
-            calc_version: value.calc_version,
+            word_count: value.word_count.map(unsigned_count_to_i32),
+            estimated_seconds: value.estimated_seconds.map(unsigned_count_to_i32),
+            words_per_minute: value.words_per_minute.into(),
+            calc_version: value.calc_version.into(),
             source_hash: value.source_hash,
         }
     }
@@ -79,8 +85,8 @@ impl From<tanah_perek_pasuk_metric::Model> for ReadingProgressUnit {
     fn from(value: tanah_perek_pasuk_metric::Model) -> Self {
         Self {
             key: value.pasuk.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: value.word_count.into(),
+            cumulative_words: unsigned_count_to_i32(value.cumulative_words),
         }
     }
 }
@@ -89,8 +95,8 @@ impl From<tanah_article_metric_block::Model> for ReadingProgressUnit {
     fn from(value: tanah_article_metric_block::Model) -> Self {
         Self {
             key: value.block_idx.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: value.word_count.into(),
+            cumulative_words: unsigned_count_to_i32(value.cumulative_words),
         }
     }
 }
@@ -99,8 +105,8 @@ impl From<entry_metric_block::Model> for ReadingProgressUnit {
     fn from(value: entry_metric_block::Model) -> Self {
         Self {
             key: value.block_idx.to_string(),
-            word_count: value.word_count,
-            cumulative_words: value.cumulative_words,
+            word_count: value.word_count.into(),
+            cumulative_words: unsigned_count_to_i32(value.cumulative_words),
         }
     }
 }
@@ -117,10 +123,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "a".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(12, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         }
     }
 
