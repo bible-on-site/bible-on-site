@@ -47,7 +47,11 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
 
     bool IWindowsDesktopSurface.DismissTopmostSurface() => UnifiedSearch.TryDismissOverlay();
 
-    void IWindowsDesktopSurface.FocusInitialElement() => UnifiedSearch.FocusInput();
+    bool IWindowsDesktopSurface.FocusInitialElement()
+    {
+        UnifiedSearch.FocusInput();
+        return true;
+    }
 
     Task IWindowsSearchSurface.OpenDesktopSearchAsync()
     {

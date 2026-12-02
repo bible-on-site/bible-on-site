@@ -1,4 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { onAdminShutdown } from "~/server/admin-shutdown.server";
+import { deferred } from "../../util/deferred";
+
+type ShutdownHandler = Parameters<typeof onAdminShutdown>[0];
+
+const shutdown = vi.hoisted(() => ({
+	started: false,
+	drain: undefined as ShutdownHandler | undefined,
+}));
+vi.mock("~/server/admin-shutdown.server", () => ({
+	adminIsShuttingDown: () => shutdown.started,
+	onAdminShutdown: (drain: ShutdownHandler) => {
+		shutdown.drain = drain;
+	},
+}));
 
 const mocks = vi.hoisted(() => {
 	const conn = { marker: "tx-conn" };
@@ -147,7 +162,15 @@ async function flush(): Promise<void> {
 	await new Promise((resolve) => setImmediate(resolve));
 }
 
+async function drainDedicationExpiry(): Promise<void> {
+	if (!shutdown.drain)
+		throw new Error("Missing dedication expiry shutdown hook");
+	shutdown.started = true;
+	await shutdown.drain();
+}
+
 beforeEach(() => {
+	shutdown.started = false;
 	for (const mock of [mocks.query, mocks.queryOne, mocks.txExecute])
 		mock.mockReset();
 	mocks.txExecute.mockResolvedValue({ insertId: 42, affectedRows: 1 });
@@ -575,6 +598,30 @@ describe("expiry scheduling regression cases", () => {
 		expect(mocks.revalidateWebsite).not.toHaveBeenCalled();
 	});
 
+	it("drains a running expiry sync, cancels timers and rejects new work on shutdown", async () => {
+		const next = "2030-01-01 00:00:10";
+		stubQueries({ state: [{ next_expiry: next, has_elapsed: 0 }] });
+		await syncDedicationExpiry(9);
+		expect(vi.getTimerCount()).toBe(1);
+
+		const expiryState = deferred<unknown[]>();
+		mocks.query.mockReturnValueOnce(expiryState.promise);
+		const inFlight = syncDedicationExpiry(10);
+		const drained = vi.fn();
+		const drain = drainDedicationExpiry().then(drained);
+		await syncDedicationExpiry(11);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(mocks.query).toHaveBeenCalledTimes(2);
+		expect(drained).not.toHaveBeenCalled();
+
+		expiryState.resolve([{ next_expiry: next, has_elapsed: 1 }]);
+		await Promise.all([inFlight, drain]);
+		expect(mocks.dedicationChange).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 10 }),
+		);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it("logs a state-query failure without rejecting the save path", async () => {
 		const error = new Error("database unavailable");
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -811,6 +858,20 @@ describe("deleteDedication", () => {
 });
 
 describe("rescanDedicationExpiries", () => {
+	it("waits for a running boot scan without starting more syncs on shutdown", async () => {
+		const rows = deferred<unknown[]>();
+		mocks.query.mockReturnValueOnce(rows.promise);
+		const rescan = rescanDedicationExpiries();
+		const drained = vi.fn();
+		const drain = drainDedicationExpiry().then(drained);
+		await rescanDedicationExpiries();
+		expect(drained).not.toHaveBeenCalled();
+
+		rows.resolve([{ id: 9 }]);
+		await Promise.all([rescan, drain]);
+		expect(mocks.query).toHaveBeenCalledTimes(1);
+	});
+
 	it("flushes the scope invalidation for an expiry that elapsed while down", async () => {
 		stubQueries({
 			ids: [{ id: 9 }],

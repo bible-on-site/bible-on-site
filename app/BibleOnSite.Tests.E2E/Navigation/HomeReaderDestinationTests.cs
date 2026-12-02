@@ -1,6 +1,5 @@
 using BibleOnSite.Tests.E2E.Fixtures;
 using BibleOnSite.Tests.E2E.Pages;
-using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 
 namespace BibleOnSite.Tests.E2E.Navigation;

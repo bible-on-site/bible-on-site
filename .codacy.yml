@@ -49,6 +49,9 @@ engines:
       # adapter emits JUnit XML through escaped interpolations (escapeXml) —
       # markup output, never rendered HTML.
       - "app/mobile-e2e/xharness-results.mjs"
+      # Polygon popup markup is assembled only after every dynamic label/URL
+      # fragment passes escapeHtml; interpolation itself is not unescaped HTML.
+      - "web/bible-on-site/src/app/pedia/components/PlacesMapClient.tsx"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors
@@ -94,6 +97,9 @@ exclude_paths:
   - "data/mysql/tanahpedia_alter_child_birth_order.sql"
   - "data/mysql/tanahpedia_alter_entry_entity_unique.sql"
   - "data/mysql/tanahpedia_alter_entry_synonym.sql"
+  # Same guarded MySQL prepared-DDL idiom; exercised twice locally and by the
+  # Lambda parser tests, not parseable as T-SQL.
+  - "data/mysql/tanahpedia_alter_place_polygon.sql"
   - "data/mysql/tanahpedia_alter_today_anniversary_month_day.sql"
   # Same MySQL @-variable/PREPARE idiom plus COMMENT ''...'' DDL strings;
   # exercised by test_lambda_parser.py and the MySQL rehearsal jobs.

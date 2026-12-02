@@ -121,7 +121,7 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     protected override bool OnBackButtonPressed() => DismissIndex() || base.OnBackButtonPressed();
 
     bool IWindowsDesktopSurface.DismissTopmostSurface() => DismissIndex();
-    void IWindowsDesktopSurface.FocusInitialElement() => GlobalSearch.Focus();
+    bool IWindowsDesktopSurface.FocusInitialElement() => GlobalSearch.Focus();
     Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenAsync(nameof(HomeSearchPage));
 
     private bool DismissIndex()

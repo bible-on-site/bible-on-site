@@ -1,4 +1,5 @@
 using BibleOnSite.Tests.E2E.Fixtures;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Input;
 
@@ -63,17 +64,18 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private async Task VerifyOfflineSearchAsync()
     {
         await fixture.OpenDailyPerekAsync();
-        (await fixture.WaitForElementAsync(window =>
-        {
-            return window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(verse => !string.IsNullOrWhiteSpace(verse.Name) && !verse.IsOffscreen);
-        }, TimeSpan.FromSeconds(30))).Should().NotBeNull("the reader finishes startup before search interactions");
-        (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderMenuButton"))))
+        (await fixture.WaitForRealizedPasukAsync(() => CapturePreview("floating-search-pasuk-timeout.png")))
+            .Should().NotBeNull("the reader finishes startup before search interactions");
+        (await fixture.WaitForVisibleAsync("ReaderMenuButton"))
             .Should().NotBeNull("the reader toolbar finishes loading before resizing the window");
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
-        fixture.MainWindow.Patterns.Transform.Pattern.Resize(860, 900);
+        await fixture.ResizeLogicalAsync(860, 900);
         await AssertRegularReaderAsync();
         await OpenSearchAsync();
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("TitleBarNavigationButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "standalone search uses the Home navigation");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("FlyoutScrollView"))
+            .Should().NotContain(row => !row.IsOffscreen, "the search page has no navigation drawer");
         var bar = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSearchInput")), TimeSpan.FromSeconds(30));
         bar.Should().NotBeNull();
         var input = bar;
@@ -94,76 +96,127 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         await AssertRegularReaderAsync();
         CapturePreview("floating-search-dismissed.png");
         await OpenSearchAsync();
-        var settings = fixture.FindByAutomationId("SearchKindsTab")!;
+        var settings = await WaitForVisibleSearchElementAsync("SearchKindsTab");
         navigation = fixture.FindByAutomationId("SearchNavigationButton")!;
         fixture.Click(settings);
-        (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchKindPerek"))))
-            .Should().NotBeNull("settings are accessible before typing a query");
-        fixture.Click(fixture.FindByAutomationId("SearchSheetDismissButton")!);
-        fixture.Click(fixture.FindByAutomationId("SearchBooksTab")!);
-        var torah = (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchGroup1"))))!;
-        var neviim = fixture.FindByAutomationId("SearchGroup2")!;
-        var ketuvim = fixture.FindByAutomationId("SearchGroup3")!;
+        _ = await WaitForVisibleSearchElementAsync("SearchKindPerek");
+        await DismissFilterSheetAsync();
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchBooksTab"));
+        var torah = await WaitForVisibleSearchElementAsync("SearchGroup1");
+        var neviim = await WaitForVisibleSearchElementAsync("SearchGroup2");
+        var ketuvim = await WaitForVisibleSearchElementAsync("SearchGroup3");
         torah.BoundingRectangle.Left.Should().BeGreaterThan(neviim.BoundingRectangle.Left);
         neviim.BoundingRectangle.Left.Should().BeGreaterThan(ketuvim.BoundingRectangle.Left);
         torah.AsCheckBox().IsChecked = false;
-        fixture.FindByAutomationId("SearchBook1")!.AsCheckBox().IsChecked.Should().BeFalse();
-        fixture.FindByAutomationId("SearchBook2")!.AsCheckBox().IsChecked.Should().BeFalse();
+        (await WaitForVisibleSearchElementAsync("SearchBook1")).AsCheckBox().IsChecked.Should().BeFalse();
+        (await WaitForVisibleSearchElementAsync("SearchBook2")).AsCheckBox().IsChecked.Should().BeFalse();
         neviim.AsCheckBox().IsChecked.Should().BeTrue();
         torah.AsCheckBox().IsChecked = true;
-        fixture.FindByAutomationId("SearchBook2")!.AsCheckBox().IsChecked.Should().BeTrue();
+        (await WaitForVisibleSearchElementAsync("SearchBook2")).AsCheckBox().IsChecked.Should().BeTrue();
         CapturePreview("floating-search-book-columns.png");
-        fixture.Click(fixture.FindByAutomationId("SearchSheetDismissButton")!);
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchSheetDismissButton"));
         fixture.Click(navigation);
         await OpenSearchAsync();
         input = fixture.FindByAutomationId("PerekSearchInput")!;
         fixture.Click(input);
         await EnterQueryAsync("בראשיט 1");
         await WaitForFinishedSearchAsync();
-        var chapter = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchResults"))
-            ?.FindFirstDescendant(fixture.CF.ByName("בראשית א")), TimeSpan.FromSeconds(45));
-        chapter.Should().NotBeNull("chapter references accept spelling mistakes and Arabic numerals");
-        chapter!.IsOffscreen.Should().BeFalse($"the result should be visible at {chapter.BoundingRectangle}");
+        var chapter = await WaitForVisibleSearchResultAsync("בראשית א");
+        chapter.IsOffscreen.Should().BeFalse($"the result should be visible at {chapter.BoundingRectangle}");
         CapturePreview("floating-search-chapter.png");
         fixture.MainWindow.Focus();
-        fixture.Click(chapter!);
+        fixture.Click(chapter);
         (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName("בראשית א"))))).Should().NotBeNull();
         await AssertRegularReaderAsync();
         await GoBackToSearchAsync("בראשיט 1");
 
         bar = fixture.FindByAutomationId("PerekSearchInput");
         input = bar;
-        fixture.Click(input!);
+        // GoBackToSearchAsync already proved this restored input owns keyboard
+        // focus; clicking it again only risks moving focus away before typing.
         await EnterQueryAsync("ויעש אלהים את הרקיע");
         await WaitForFinishedSearchAsync("בראשית א ז");
-        var filters = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchKindsTab")));
-        fixture.Click(filters!);
+        var filters = await WaitForVisibleSearchElementAsync("SearchKindsTab");
+        fixture.Click(filters);
         CapturePreview("floating-search-filters.png");
-        var chapterFilter = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchKindPerek")));
-        chapterFilter.Should().NotBeNull("the settings panel opens after the verse query finishes");
-        chapterFilter!.AsCheckBox().IsChecked = false;
-        fixture.Click(fixture.FindByAutomationId("SearchSheetDismissButton")!);
+        var chapterFilter = await WaitForVisibleSearchElementAsync("SearchKindPerek");
+        chapterFilter.AsCheckBox().IsChecked = false;
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchSheetDismissButton"));
         await WaitForFinishedSearchAsync();
-        var verse = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchResults"))
-            ?.FindFirstDescendant(fixture.CF.ByName("בראשית א ז")), TimeSpan.FromSeconds(45));
+        var verse = await WaitForVisibleSearchResultAsync("בראשית א ז");
         CapturePreview("floating-search.png");
-        verse.Should().NotBeNull("unpointed text must match the packaged pointed scripture");
-        fixture.Click(verse!);
+        fixture.Click(verse);
         await AssertRegularReaderAsync();
         (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
             .FirstOrDefault(verse => !verse.IsOffscreen && verse.Name != null && verse.Name.StartsWith("ז "))))
             .Should().NotBeNull("the ordinary reader scrolls to the selected verse");
         await GoBackToSearchAsync("ויעש אלהים את הרקיע");
 
-        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("SearchResultTitle"))
-            .FirstOrDefault(result => !result.IsOffscreen && result.Name == "בראשית א ז")))
-            .Should().NotBeNull("Back keeps the result available without typing again");
+        _ = await WaitForVisibleSearchResultAsync("בראשית א ז");
         CapturePreview("search-restored-after-back.png");
 
+        // A far search jump starts with the target outside the realized
+        // carousel window. It must still materialize instead of leaving the
+        // pushed Windows reader blank (#3923).
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchKindsTab"));
+        var perekKind = await WaitForVisibleSearchElementAsync("SearchKindPerek");
+        perekKind.AsCheckBox().IsChecked = true;
+        await DismissFilterSheetAsync();
+        input = fixture.FindByAutomationId("PerekSearchInput")!;
+        fixture.Click(input);
+        const string farQuery = "ירמיה 52";
+        await EnterQueryAsync(farQuery);
+        await WaitForFinishedSearchAsync("ירמיהו נב");
+        var farChapter = await WaitForVisibleSearchResultAsync("ירמיהו נב");
+        fixture.Click(farChapter);
+        (await fixture.WaitForElementAsync(window =>
+            window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName("ירמיהו נב"))),
+            TimeSpan.FromSeconds(30))).Should().NotBeNull("the far search jump opens ירמיהו נב");
+        (await fixture.WaitForRealizedPasukAsync(() => CapturePreview("floating-search-far-pasuk-timeout.png")))
+            .Should().NotBeNull("the far target perek realizes rather than staying blank");
+        await GoBackToSearchAsync(farQuery);
         var close = await fixture.WaitForVisibleAsync("SearchNavigationButton");
         close.Should().NotBeNull();
         fixture.Invoke(close!);
         await AssertRegularReaderAsync();
+    }
+
+    private bool IsLiveSearchElement(AutomationElement candidate) =>
+        fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate);
+
+    private async Task<AutomationElement> WaitForVisibleSearchElementAsync(string automationId)
+    {
+        // Shell can keep a just-popped reader in the UIA tree with the same
+        // search automation ids. Pick the chip whose real geometry is centered
+        // in the window; a zero-sized/hidden twin must not receive the click.
+        var element = await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
+                .FirstOrDefault(IsLiveSearchElement), TimeSpan.FromSeconds(10));
+        element.Should().NotBeNull($"the visible {automationId} belongs to the restored search page");
+        return element!;
+    }
+
+    private async Task<AutomationElement> WaitForVisibleSearchResultAsync(string title)
+    {
+        var element = await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByName(title))
+                .FirstOrDefault(IsLiveSearchElement), TimeSpan.FromSeconds(45));
+        element.Should().NotBeNull($"the live search results show {title}");
+        return element!;
+    }
+
+    private async Task DismissFilterSheetAsync()
+    {
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchSheetDismissButton"));
+        // The closing sheet overlay covers the filter chips until its short
+        // animation finishes; wait for it to leave instead of clicking through it.
+        (await fixture.WaitForElementAsync(window =>
+        {
+            var sheetOpen = window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheet")).Any(IsLiveSearchElement);
+            return !sheetOpen
+                ? window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput")).FirstOrDefault(IsLiveSearchElement)
+                : null;
+        }, TimeSpan.FromSeconds(10))).Should().NotBeNull("the filter sheet finishes closing");
     }
 
     private async Task AssertRegularReaderAsync()
@@ -203,25 +256,33 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private async Task GoBackToSearchAsync(string query)
     {
         fixture.AssertForeground();
-        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
-        tools.Should().NotBeNull("the reader's normal toolbar is active before Back");
-        tools!.Focus();
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("TopBarHomeButton"))
+            .FirstOrDefault(button => !button.IsOffscreen && button.FrameworkAutomationElement.HasKeyboardFocus)))
+            .Should().NotBeNull("reader navigation gives keyboard focus to Home");
         Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.ALT, FlaUI.Core.WindowsAPI.VirtualKeyShort.LEFT);
+        // Shell keeps the outgoing reader in the UIA tree while the pop
+        // transition is still settling, and that hidden page can carry the same
+        // search automation ids with plausible bounds. Keyboard focus is the
+        // honest activation signal: Windows only focuses the restored input
+        // after the returning page really owns the window.
         (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
-            .FirstOrDefault(field => !field.IsOffscreen && field.AsTextBox().Text == query)))
-            .Should().NotBeNull("Back restores the original search phrase");
+            .FirstOrDefault(field => !field.IsOffscreen && field.AsTextBox().Text == query
+                && field.FrameworkAutomationElement.HasKeyboardFocus), TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("Back restores the original search phrase and focuses its input");
     }
 
     private async Task WaitForFinishedSearchAsync(string? expectedTitle = null)
     {
         // Query completion can replace the initially published chapter rows.
-        (await fixture.WaitForElementAsync(window =>
+        var finished = await fixture.WaitForElementAsync(window =>
         {
-            var status = window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchStatus"));
-            var results = window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchResults"));
+            var status = window.FindAllDescendants(fixture.CF.ByAutomationId("SearchStatus"))
+                .FirstOrDefault(IsLiveSearchElement);
+            var expectedVisible = expectedTitle == null || window.FindAllDescendants(fixture.CF.ByName(expectedTitle)).Any(IsLiveSearchElement);
             return status != null && System.Text.RegularExpressions.Regex.IsMatch(status.Name, @"^\d+ תוצאות$")
-                && (expectedTitle == null || results?.FindFirstDescendant(fixture.CF.ByName(expectedTitle)) != null) ? status : null;
-        }, TimeSpan.FromSeconds(90))).Should().NotBeNull("search must finish before selecting a result");
+                && expectedVisible ? status : null;
+        }, TimeSpan.FromSeconds(90));
+        finished.Should().NotBeNull("search must finish before selecting a result");
     }
 
     private void CapturePreview(string name)

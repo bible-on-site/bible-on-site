@@ -21,17 +21,19 @@
 		<meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
 		<!-- #1097/#3932: FCM system-tray notifications (shown while the app is in
 		     the background) use a dedicated monochrome small icon on the
-		     daily-perek channel that PushNotificationService creates at startup.
+		     system-alerts channel that PushNotificationService creates at startup.
 		     Foreground receipts are posted by Plugin.Firebase.CloudMessaging on
 		     the same channel and the same small icon. -->
 		<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/notification_book" />
-		<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="daily_perek" />
+		<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="system_alerts" />
 	</application>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.VIBRATE" />
 	<!-- Android 13+ runtime notification permission; requested on opt-in (#1097). -->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- Local reminders are restored by Plugin.LocalNotification after reboot. -->
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<!-- Explicitly opt out of advertising ID - this app does not use ads -->
 	<uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 </manifest>

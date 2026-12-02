@@ -1,3 +1,4 @@
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Pages;
@@ -16,13 +17,9 @@ public partial class MoedPage : IWindowsDesktopSurface, IWindowsFullscreenSurfac
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
-	{
-		if (Shell.Current?.CurrentPage == this)
-		{
-			NormalNavigationBar.NavigationFocusTarget.Focus();
-		}
-	}
+	bool IWindowsDesktopSurface.FocusInitialElement() =>
+		HomeUxPreview.Enabled && Shell.Current?.CurrentPage == this
+			&& NormalNavigationBar.NavigationFocusTarget.Focus();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{

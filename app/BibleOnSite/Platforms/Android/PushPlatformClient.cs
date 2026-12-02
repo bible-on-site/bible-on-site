@@ -9,7 +9,7 @@ namespace BibleOnSite.Services;
 
 /// <summary>
 /// Android push client (#1097) over Plugin.Firebase.CloudMessaging: topic
-/// subscription, the Android 13+ runtime permission, the daily-perek
+/// subscription, the Android 13+ runtime permission, the system-alerts
 /// notification channel and FCM token/FID capture. Notification taps reach it
 /// two ways — foreground receipts the plugin reposts as a local notification
 /// with its own extra, and system-tray deliveries whose launch intent carries
@@ -20,7 +20,7 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
 {
     /// <summary>Channel id — must match the manifest's
     /// com.google.firebase.messaging.default_notification_channel_id.</summary>
-    internal static string ChannelId => PushNotificationService.DailyPerekTopic;
+    internal static string ChannelId => PushNotificationService.SystemAlertsTopic;
 
     public bool IsSupported => true;
 
@@ -63,9 +63,9 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
         {
             return;
         }
-        var channel = new NotificationChannel(ChannelId, "הפרק היומי", NotificationImportance.Default)
+        var channel = new NotificationChannel(ChannelId, "התראות מערכת", NotificationImportance.Default)
         {
-            Description = "התראה על פרק התנ\"ך היומי",
+            Description = "הודעות מערכת של תנ\"ך על הפרק",
         };
         manager?.CreateNotificationChannel(channel);
     }
@@ -74,7 +74,7 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
     {
         // Effective delivery is narrower than the runtime permission: the
         // app-level notifications toggle (any API level) and, on O+, the
-        // daily-perek channel's importance can each silence pushes on their
+        // system-alerts channel's importance can each silence pushes on their
         // own. AreNotificationsEnabled covers the runtime grant on 33+ as
         // well as settings blocks, but cannot distinguish never-asked from
         // denied — report NotDetermined and let RequestPermissionAsync

@@ -517,7 +517,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         // Windows: a carousel realized mid Shell push can keep its items panel
         // anchored at a stale offset — re-anchor natively once settled.
         DebugLog.Write("[PerekLoad] stage=initial-resnap-start");
-        _carousel.ResnapAfterLoad();
+        _carousel.ResnapAfterLoad(_searchReaderResult != null);
         DebugLog.Write("[PerekLoad] stage=initial-resnap-complete");
 
         DebugLog.Write("[PerekLoad] stage=initial-search-landing-start");

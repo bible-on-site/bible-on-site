@@ -154,7 +154,26 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         await HideKeyboardAsync();
     }
 
+#if WINDOWS
+    public void FocusInput() => Dispatcher.Dispatch(() => _ = FocusInputWhenReadyAsync());
+
+    private async Task FocusInputWhenReadyAsync()
+    {
+        // Windows can report the search page open before the input's native
+        // presenter accepts focus (notably when Back restores an existing
+        // search surface). Retry briefly, but stop if the surface closes.
+        for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
+        {
+            if (SearchInput.IsFocused || SearchInput.Focus())
+            {
+                return;
+            }
+            await Task.Delay(50);
+        }
+    }
+#else
     public void FocusInput() => Dispatcher.Dispatch(() => SearchInput.Focus());
+#endif
 
     private async void OnSearchFocused(object? sender, FocusEventArgs e)
     {

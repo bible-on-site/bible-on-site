@@ -124,6 +124,18 @@ partial class Build
         .DependsOn(CompileWindows)
         .Executes(() =>
         {
+            // The legacy pane scenarios exercise the rollback build in its
+            // own output tree so the default Home build remains available.
+            DotNetBuild(s => s
+                .SetProjectFile(MainProject)
+                .SetConfiguration(Configuration)
+                .SetRuntime("win-x64")
+                .SetProperty("TargetFrameworks", "net11.0-windows10.0.19041.0")
+                .SetProperty("WindowsPackageType", "None")
+                .SetProperty("WindowsAppSDKSelfContained", "true")
+                .SetProperty("UseHomeNavigation", "false")
+                .SetProperty("ArtifactsPath", RootDirectory / ".artifacts" / "windows-e2e-legacy"));
+
             DotNetRestore(s => s.SetProjectFile(E2ETestProject));
             DotNetBuild(s => s
                 .SetProjectFile(E2ETestProject)

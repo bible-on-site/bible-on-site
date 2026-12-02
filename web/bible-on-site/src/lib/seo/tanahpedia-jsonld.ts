@@ -1,6 +1,7 @@
 import type { Graph, Thing } from "schema-dts";
 import { isoDurationSeconds } from "@/lib/reading-metrics";
 import { categoryHref } from "@/lib/tanahpedia/category-slug";
+import { selectedPediaImageLink } from "@/lib/tanahpedia/image-selection";
 import { normalizeFootnoteHtml } from "@/lib/tanahpedia/normalize-footnotes";
 import type {
 	EntityType,
@@ -131,19 +132,6 @@ export function pediaImageObject(image: PediaImage): Record<string, unknown> {
 	return node;
 }
 
-/** The "selected" link of a scope — its `is_primary` row, else the first
- * image the gallery displays. */
-function selectedLink(
-	links: PediaImageLink[],
-	ownerId?: string,
-): PediaImageLink | null {
-	const scoped =
-		ownerId === undefined
-			? links
-			: links.filter((link) => link.ownerId === ownerId);
-	return scoped.find((link) => link.isPrimary) ?? scoped[0] ?? null;
-}
-
 export interface EntryGraphInput {
 	entry: EntryWithEntities;
 	personFamily: PersonFamilySummary | null;
@@ -197,7 +185,7 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 
 		// The entity's selected public image (#3769) — the same primary the
 		// rendered gallery surfaces.
-		const entityImage = selectedLink(entityImages, ee.entityId);
+		const entityImage = selectedPediaImageLink(entityImages, ee.entityId);
 		if (entityImage) {
 			node.image = pediaImageObject(entityImage.image);
 		}
@@ -205,11 +193,13 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 		if (ee.entityType === "PLACE") {
 			const marker = placeMarkers.find((m) => m.placeName === ee.entityName);
 			if (marker) {
-				node.geo = {
-					"@type": "GeoCoordinates",
-					latitude: marker.lat,
-					longitude: marker.lng,
-				};
+				if (marker.lat !== null && marker.lng !== null) {
+					node.geo = {
+						"@type": "GeoCoordinates",
+						latitude: marker.lat,
+						longitude: marker.lng,
+					};
+				}
 				if (marker.modernName) {
 					node.alternateName = marker.modernName;
 				}
@@ -321,9 +311,9 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 	// only when the entry has an unambiguous single subject — that entity's
 	// selected image (#3769). Every emitted image is one the page renders.
 	const pageLink =
-		selectedLink(entryImages) ??
+		selectedPediaImageLink(entryImages) ??
 		(entry.entities.length === 1
-			? selectedLink(entityImages, entry.entities[0].entityId)
+			? selectedPediaImageLink(entityImages, entry.entities[0].entityId)
 			: null);
 	if (pageLink) {
 		webPage.image = pediaImageObject(pageLink.image);

@@ -2,6 +2,7 @@ using FlaUI.Core.Conditions;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text.Json;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -19,6 +20,7 @@ namespace BibleOnSite.Tests.E2E.Fixtures;
 public class AppFixture : IAsyncLifetime
 {
     protected virtual bool RequiresApi => true;
+    protected virtual bool UseLegacyNavigation => false;
 
     /// <summary>Extra environment variables passed to the launched app —
     /// e2e mode presets the app reads at boot (e.g. BIBLE_E2E_TIKKUN).</summary>
@@ -37,6 +39,8 @@ public class AppFixture : IAsyncLifetime
     private DateTime _apiStartedAt;
 
     private const string ApiUrl = "http://localhost:3003";
+    private const string WindowsFramework = "net11.0-windows10.0.19041.0";
+    private const string WindowsRuntime = "win-x64";
 
     /// <summary>
     /// The FlaUI Application instance for UI automation.
@@ -78,32 +82,8 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// Path to the built MAUI Windows executable.
-    /// From: app\BibleOnSite.Tests.E2E\bin\Debug\net11.0-windows10.0.19041.0\win-x64\
-    /// To:   app\BibleOnSite\bin\Debug\net11.0-windows10.0.19041.0\win-x64\
-    /// </summary>
-    private static string AppPath
-    {
-        get
-        {
-            var baseDir = Path.GetDirectoryName(typeof(AppFixture).Assembly.Location)
-                ?? throw new InvalidOperationException("Cannot determine assembly location");
-
-            // Navigate from test output to app output (go up to app/, then into BibleOnSite/bin/...)
-            var appDir = Path.GetFullPath(Path.Join(baseDir, "..", "..", "..", "..", "..", "BibleOnSite", "bin", "Debug", "net11.0-windows10.0.19041.0", "win-x64"));
-            var exePath = Path.Join(appDir, "BibleOnSite.exe");
-
-            if (!File.Exists(exePath))
-            {
-                throw new FileNotFoundException(
-                    $"App executable not found at {exePath}. " +
-                    "Make sure to build the app first: dotnet build BibleOnSite/BibleOnSite.csproj -f net11.0-windows10.0.19041.0");
-            }
-
-            return exePath;
-        }
-    }
+    private static string AppDirectory =>
+        Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
     /// <summary>
     /// Checks if the API server is running by checking if the port is open.
@@ -199,7 +179,18 @@ public class AppFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var appPath = AppPath;
+        var projectDirectory = Path.Join(AppDirectory, "BibleOnSite");
+        var legacyArtifacts = Path.Join(AppDirectory, ".artifacts", "windows-e2e-legacy");
+        var configuration = typeof(AppFixture).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
+        var appOutput = UseLegacyNavigation
+            ? Path.Join(legacyArtifacts, "bin", "BibleOnSite", $"{configuration.ToLowerInvariant()}_{WindowsFramework}_{WindowsRuntime}")
+            : Path.Join(projectDirectory, "bin", configuration, WindowsFramework, WindowsRuntime);
+        var appPath = Path.Join(appOutput, "BibleOnSite.exe");
+        if (!File.Exists(appPath))
+        {
+            throw new FileNotFoundException($"App executable not found at {appPath}. Run the CompileE2E build target first.");
+        }
+
         SetProcessDPIAware(); //NOSONAR — process DPI awareness has no managed API; synthetic-input coordinates must map to physical pixels.
         // Keep the default 2s connection timeout: a slow provider attach is
         // retried by the caller's own budget — WaitForElementAsync already
@@ -225,19 +216,28 @@ public class AppFixture : IAsyncLifetime
         }
         await Task.Delay(1000); // Give time for processes to fully terminate
 
-        // Standard local builds use dotnet run for Windows App SDK activation.
-        var workingDirectory = Path.GetFullPath(Path.Join(appPath, "..", "..", "..", "..", ".."));
+        // Both build outputs use dotnet run for Windows App SDK activation.
         var startInfo = new ProcessStartInfo
         {
             FileName = "dotnet",
-            Arguments = "run -f net11.0-windows10.0.19041.0 --no-build",
-            WorkingDirectory = workingDirectory,
+            WorkingDirectory = projectDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        foreach (var argument in new[] { "run", "--framework", WindowsFramework, "--configuration", configuration, "--no-build" })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+        if (UseLegacyNavigation)
+        {
+            startInfo.ArgumentList.Add("--runtime");
+            startInfo.ArgumentList.Add(WindowsRuntime);
+            startInfo.ArgumentList.Add("--artifacts-path");
+            startInfo.ArgumentList.Add(legacyArtifacts);
+        }
 
         // Offline fixtures use a closed endpoint even when a development API is running.
         var launchApiUrl = RequiresApi ? ApiUrl : "http://127.0.0.1:1";
@@ -247,7 +247,7 @@ public class AppFixture : IAsyncLifetime
             startInfo.EnvironmentVariables[pair.Key] = pair.Value;
         }
 
-        Console.WriteLine($"Starting app from {workingDirectory} with API_URL={launchApiUrl}");
+        Console.WriteLine($"Starting {appPath} with API_URL={launchApiUrl}");
 
         _appProcess = Process.Start(startInfo);
 
@@ -263,7 +263,7 @@ public class AppFixture : IAsyncLifetime
         // sink. Collection fixtures initialize in parallel, so each fixture
         // type gets its own file instead of racing one shared path.
         var appLogName = $"app-log-{GetType().Name}.txt";
-        var appLogPath = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts", appLogName));
+        var appLogPath = Path.Join(AppDirectory, ".artifacts", appLogName);
         Directory.CreateDirectory(Path.GetDirectoryName(appLogPath)!);
         var appLog = new StreamWriter(appLogPath, append: false) { AutoFlush = true };
         _appLog = appLog;
@@ -431,9 +431,11 @@ public class AppFixture : IAsyncLifetime
         Interlocked.Exchange(ref _isDisposing, 1);
         try
         {
-            // Pull the app-process coverage snapshot while the instrumented
-            // app is still running (#1232); the endpoint dies with the process.
-            await CollectAppCoverageAsync();
+            if (!UseLegacyNavigation)
+            {
+                // The coverage template describes the instrumented Home build.
+                await CollectAppCoverageAsync();
+            }
             _app?.Close();
             await Task.Delay(500);
 
@@ -526,7 +528,7 @@ public class AppFixture : IAsyncLifetime
         try
         {
             var artifacts = Environment.GetEnvironmentVariable("E2E_ARTIFACTS")
-                ?? Path.GetFullPath(Path.Join(AppPath, "..", "..", "..", "..", "..", "..", ".artifacts", "e2e"));
+                ?? Path.Join(AppDirectory, ".artifacts", "e2e");
             var directory = Path.Join(artifacts, "app-coverage");
             Directory.CreateDirectory(directory);
             path = Path.Join(directory, $"windows-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
@@ -564,6 +566,8 @@ public class AppFixture : IAsyncLifetime
     private static extern IntPtr WindowFromPoint(Point point); //NOSONAR — HWND hit-testing is Win32-only; UIA FromPoint can return a child element instead of the covering window.
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd); //NOSONAR — UIA physical-pixel resizing needs the window's exact DPI.
     /// <summary>Explicit activation before a native gesture scenario. Every
     /// gesture still verifies foreground and hit-test ownership, so a user
     /// switching applications stops input rather than clicking another app.</summary>
@@ -583,6 +587,149 @@ public class AppFixture : IAsyncLifetime
 
     public void AssertForeground() => AssertOwnedWindow(GetForegroundWindow()); //NOSONAR — foreground HWND lookup has no managed equivalent.
 
+    public double WindowScale()
+    {
+        var handle = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        return handle != IntPtr.Zero ? GetDpiForWindow(handle) / 96.0 : 1.0;
+    }
+
+    /// <summary>UIA sizes are physical pixels while layout breakpoints are logical dips.</summary>
+    public async Task ResizeLogicalAsync(double logicalWidth, double logicalHeight)
+    {
+        var scale = WindowScale();
+        var targetWidth = logicalWidth * scale;
+        var targetHeight = logicalHeight * scale;
+        MainWindow.Patterns.Transform.Pattern.Resize(targetWidth, targetHeight);
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            var bounds = MainWindow.BoundingRectangle;
+            if (Math.Abs(bounds.Width - targetWidth) <= 2 && Math.Abs(bounds.Height - targetHeight) <= 2)
+            {
+                // Let the NavigationView and carousel consume the completed size.
+                await Task.Delay(300);
+                return;
+            }
+            await Task.Delay(50);
+        }
+
+        var actual = MainWindow.BoundingRectangle;
+        throw new InvalidOperationException(
+            $"Window resize to {logicalWidth:0.##}x{logicalHeight:0.##} logical dips did not settle; " +
+            $"target={targetWidth:0.##}x{targetHeight:0.##} physical px, actual={actual.Width:0.##}x{actual.Height:0.##}.");
+    }
+
+    /// <summary>
+    /// Waits for the centered reader pasuk and captures nested-collection
+    /// geometry when the clean-master #3969 EmptyView flake leaves none.
+    /// </summary>
+    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync(null);
+
+    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout)
+    {
+        var pasuk = await FindVisiblePasukAsync();
+        if (pasuk is null)
+        {
+            captureTimeout?.Invoke();
+            DumpPasukimCollections();
+        }
+        return pasuk;
+    }
+
+    private Task<AutomationElement?> FindVisiblePasukAsync() =>
+        WaitForElementAsync(window =>
+            window.FindAllDescendants(CF.ByAutomationId("PasukText"))
+                .FirstOrDefault(element => !string.IsNullOrWhiteSpace(element.Name) && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30));
+
+    private void DumpPasukimCollections()
+    {
+        Console.WriteLine("3923-GEOMETRY pasukim collections:");
+        foreach (var element in MainWindow.FindAllDescendants(CF.ByAutomationId("PasukimCollection")).Take(12))
+        {
+            var rect = element.BoundingRectangle;
+            Console.WriteLine(
+                $"  rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
+                $"w={rect.Width:0.##} h={rect.Height:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)} children={element.FindAllDescendants().Length}");
+        }
+    }
+
+    public bool HasCenterInsideWindow(AutomationElement element)
+    {
+        try
+        {
+            var elementRect = element.BoundingRectangle;
+            var windowRect = MainWindow.BoundingRectangle;
+            if (elementRect.Width <= 0 || elementRect.Height <= 0)
+            {
+                return false;
+            }
+            var centerX = elementRect.Left + elementRect.Width / 2;
+            var centerY = elementRect.Top + elementRect.Height / 2;
+            return centerX >= windowRect.Left && centerX < windowRect.Right
+                && centerY >= windowRect.Top && centerY < windowRect.Bottom;
+        }
+        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
+        {
+            return false;
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Proves the element physically renders at its claimed center. UIA can
+    /// keep a removed Shell page enumerated with plausible last geometry; the
+    /// hit test is the live-topness check.
+    /// </summary>
+    public bool IsRenderedAtCenter(AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        if (bounds is not { Width: > 0, Height: > 0 })
+        {
+            return false;
+        }
+        return IsRenderedAtPoint(element, BoundsCenter(element));
+    }
+
+    private bool IsRenderedAtPoint(AutomationElement element, Point point)
+    {
+        AutomationElement? hit;
+        try
+        {
+            hit = Automation.FromPoint(point);
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+
+        var wanted = element.Properties.RuntimeId.ValueOrDefault;
+        for (var node = hit; node != null; node = node.Parent)
+        {
+            if (wanted is { Length: > 0 } && node.Properties.RuntimeId.ValueOrDefault is { } actual
+                && actual.SequenceEqual(wanted))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool CanClickBoundsCenter(AutomationElement element) =>
+        HasCenterInsideWindow(element) && IsRenderedAtCenter(element);
+
+    private static Point BoundsCenter(AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+    }
+
     /// <summary>Fail before synthetic input if another app covers the test window.</summary>
     public void Click(AutomationElement element) => Click(element, MouseButton.Left, false);
     public void Click(AutomationElement element, MouseButton button) => Click(element, button, false);
@@ -593,11 +740,15 @@ public class AppFixture : IAsyncLifetime
         AssertForeground();
         Point point;
         try { point = element.GetClickablePoint(); }
-        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (!element.IsOffscreen && element.BoundingRectangle.Width > 0 && element.BoundingRectangle.Height > 0)
+        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (CanClickBoundsCenter(element))
         {
-            // WinUI text inside CollectionView items may omit the clickable-point provider.
-            var bounds = element.BoundingRectangle;
-            point = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+            point = BoundsCenter(element);
+        }
+        catch (NullReferenceException) when (CanClickBoundsCenter(element))
+        {
+            // FlaUI's clickable-point provider can also null-reference inside
+            // WinUI elements while their real geometry is visible.
+            point = BoundsCenter(element);
         }
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
         if (doubleClick)

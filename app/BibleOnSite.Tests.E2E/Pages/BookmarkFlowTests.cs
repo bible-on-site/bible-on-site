@@ -159,8 +159,6 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
                 .FirstOrDefault(element => !element.IsOffscreen),
             timeout ?? TimeSpan.FromSeconds(10));
-
-
     private static void Invoke(AutomationElement element) => element.AsButton().Invoke();
 
     private async Task ClickAsync(string automationId)

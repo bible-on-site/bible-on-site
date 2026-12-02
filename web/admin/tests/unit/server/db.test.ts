@@ -1,8 +1,8 @@
 import type { PoolConnection } from "mysql2/promise";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executeMock, getConnectionMock, createPoolMock, conn } = vi.hoisted(
-	() => {
+const { executeMock, getConnectionMock, createPoolMock, endMock, conn } =
+	vi.hoisted(() => {
 		const conn = {
 			execute: vi.fn(),
 			beginTransaction: vi.fn(),
@@ -15,15 +15,16 @@ const { executeMock, getConnectionMock, createPoolMock, conn } = vi.hoisted(
 			executeMock: vi.fn(),
 			getConnectionMock: vi.fn(() => Promise.resolve(conn)),
 			createPoolMock: vi.fn(),
+			endMock: vi.fn(),
 		};
-	},
-);
+	});
 
 vi.mock("mysql2/promise", () => ({
 	default: {
 		createPool: createPoolMock.mockImplementation(() => ({
 			execute: executeMock,
 			getConnection: getConnectionMock,
+			end: endMock,
 		})),
 	},
 }));
@@ -42,6 +43,7 @@ import {
 	txQuery,
 	txQueryOne,
 } from "~/server/db";
+import { closeProductionPool } from "~/server/db-pool.server";
 
 const poolConn = conn as unknown as PoolConnection;
 
@@ -59,6 +61,25 @@ describe("db", () => {
 	it("builds the pool from the resolved MySQL URL", async () => {
 		const { pool } = await import("~/server/db");
 		expect(pool).toBeDefined();
+	});
+
+	it("shares the production pool across separately loaded bundles", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		try {
+			const callsBefore = createPoolMock.mock.calls.length;
+			vi.resetModules();
+			const { pool } = await import("~/server/db");
+			vi.resetModules();
+			expect((await import("~/server/db")).pool).toBe(pool);
+			expect(createPoolMock).toHaveBeenCalledTimes(callsBefore + 1);
+			await closeProductionPool();
+			await closeProductionPool();
+			expect(endMock).toHaveBeenCalledOnce();
+		} finally {
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.mysql.pool"));
+			vi.unstubAllEnvs();
+			vi.resetModules();
+		}
 	});
 
 	it("query returns the rows from pool.execute", async () => {

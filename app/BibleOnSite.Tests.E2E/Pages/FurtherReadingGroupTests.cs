@@ -80,6 +80,10 @@ public abstract class FurtherReadingViewProbe(AppFixture fixture)
     {
         fixture.MainWindow.SetForeground();
         await Task.Delay(600);
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("FlyoutScrollView"))
+            .Where(element => IsVisibleInTree(element)
+                && element.BoundingRectangle is { Width: > 0, Height: > 0 })
+            .Should().BeEmpty("the Home navigation leaves the articles view unobstructed");
         var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
         Directory.CreateDirectory(artifacts);
         using var capture = Capture.Element(fixture.MainWindow);

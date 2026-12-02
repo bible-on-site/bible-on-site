@@ -1,3 +1,4 @@
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Pages;
@@ -16,12 +17,15 @@ public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, 
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
+	bool IWindowsDesktopSurface.FocusInitialElement()
 	{
-		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen)
 		{
-			NormalNavigationBar.NavigationFocusTarget.Focus();
+			return HomeUxPreview.Enabled && Shell.Current?.CurrentPage == this
+				&& NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
+		ChapterSearch.FocusInput();
+		return true;
 	}
 
 	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenReaderSearchAsync();

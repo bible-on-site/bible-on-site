@@ -175,6 +175,11 @@ export default defineConfig({
 				: undefined,
 		),
 		nitro({
+			plugins: [
+				fileURLToPath(
+					new URL("./src/server/bulletin-worker-plugin.ts", import.meta.url),
+				),
+			],
 			// Nitro serves existing files before this fallback for missing build assets.
 			routes: {
 				"/assets/**": fileURLToPath(

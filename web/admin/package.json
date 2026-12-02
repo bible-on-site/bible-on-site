@@ -1,13 +1,13 @@
 {
 	"name": "admin",
-	"version": "0.1.252",
+	"version": "0.1.253",
 	"private": true,
 	"type": "module",
 	"scripts": {
 		"predev": "bun run docker:up && node ../../devops/ensure-dev-db.mts && node scripts/ensure-s3-seeded.mjs",
 		"dev": "dotenv -e .dev.env -- bun run dev:app",
 		"dev:app": "vite --port 3101 --strictPort",
-		"build": "vite build && node --test scripts/check-build-asset-cache.mjs",
+		"build": "vite build && node --test scripts/check-build-asset-cache.mjs scripts/check-build-bulletin-worker.mjs",
 		"start": "node .output/server/index.mjs",
 		"lint": "biome lint",
 		"format": "biome format --write",

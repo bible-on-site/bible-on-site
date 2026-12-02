@@ -15,6 +15,13 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	{
 		InitializeComponent();
 
+#if WINDOWS
+		// The first pane decision commonly precedes the native NavigationView.
+		// HandlerChanged is the one-shot point that replays it; SyncPlatformPane
+		// then waits for Loaded without requeueing itself on the dispatcher.
+		HandlerChanged += (_, _) => SyncPlatformPane();
+#endif
+
 #if IOS || MACCATALYST
 		// On iOS/MacCatalyst, Shell flyout is always presented from the left. Force RTL on the native
 		// root so the flyout opens from the right and is triggered by a right-edge swipe (like Android).
@@ -134,10 +141,10 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// breakpoint and releases it below, preserving the collapse choice and
 	/// never popping an overlay on a narrow transition.
 	/// </summary>
-	internal void ApplyNavPaneWidth(double contentWidth)
+	internal void ApplyNavPaneWidth(double contentWidth, double paneWidth)
 	{
 		LoadNavPanePinned();
-		var (state, presented) = DesktopNavPlan.ForWidth(_navPane, FlyoutIsPresented, contentWidth);
+		var (state, presented) = DesktopNavPlan.ForWidth(_navPane, FlyoutIsPresented, contentWidth, paneWidth);
 		ApplyNavPane(state, presented);
 	}
 
@@ -148,10 +155,17 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// </summary>
 	public void ToggleNavPane()
 	{
+		if (IsCurrentPageNavHidden())
+		{
+			return;
+		}
 		LoadNavPanePinned();
 		var (state, presented) = DesktopNavPlan.Toggle(_navPane, FlyoutIsPresented);
 		ApplyNavPane(state, presented);
 	}
+
+	private bool IsCurrentPageNavHidden() =>
+		CurrentPage is { } page && GetFlyoutBehavior(page) == FlyoutBehavior.Disabled;
 
 	/// <summary>
 	/// A flyout destination was activated: close the overlay so it does not
@@ -192,6 +206,9 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 			page.ClearValue(FlyoutBehaviorProperty);
 			RestoreNavPaneVisibility();
 		}
+#if WINDOWS
+		SyncPlatformPane();
+#endif
 	}
 
 	private void ApplyNavPane(DesktopNavPaneState state, bool presented)
@@ -206,11 +223,77 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		_navPane = state;
 		FlyoutBehavior = state.Locked ? FlyoutBehavior.Locked : FlyoutBehavior.Flyout;
 		FlyoutIsPresented = presented;
+#if WINDOWS
+		SyncPlatformPane();
+#endif
 		if (pinChanged)
 		{
 			PersistNavPanePinned();
 		}
 	}
+
+#if WINDOWS
+	private Microsoft.UI.Xaml.Controls.NavigationView? _platformPaneSyncWaiting;
+
+	/// <summary>
+	/// MAUI propagates FlyoutIsPresented onto the native NavigationView only
+	/// while the control reports loaded, and nothing replays a missed sync —
+	/// in minimal (overlay) mode the managed property then reverts without
+	/// the pane ever appearing (#3923). The Shell owns the platform view, so
+	/// the pane state is re-asserted once the native control finishes loading.
+	/// A dispatcher self-requeue here repeats for every resize before Loaded
+	/// and can starve the startup layout pass; the one-shot Loaded hook lands
+	/// exactly when the missing replay becomes possible.
+	/// </summary>
+	private void SyncPlatformPane()
+	{
+		if (Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.NavigationView nav)
+		{
+			ClearPlatformPaneSyncWait();
+			return;
+		}
+		if (!nav.IsLoaded)
+		{
+			if (!ReferenceEquals(_platformPaneSyncWaiting, nav))
+			{
+				ClearPlatformPaneSyncWait();
+				_platformPaneSyncWaiting = nav;
+				nav.Loaded += OnPlatformPaneSyncLoaded;
+			}
+			return;
+		}
+
+		ClearPlatformPaneSyncWait();
+		var nativePresented = FlyoutIsPresented && !IsCurrentPageNavHidden();
+		if (nav.IsPaneOpen != nativePresented)
+		{
+			nav.IsPaneOpen = nativePresented;
+		}
+	}
+
+	private void OnPlatformPaneSyncLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+	{
+		if (sender is Microsoft.UI.Xaml.Controls.NavigationView nav)
+		{
+			nav.Loaded -= OnPlatformPaneSyncLoaded;
+			if (ReferenceEquals(_platformPaneSyncWaiting, nav))
+			{
+				_platformPaneSyncWaiting = null;
+			}
+		}
+		SyncPlatformPane();
+	}
+
+	private void ClearPlatformPaneSyncWait()
+	{
+		if (_platformPaneSyncWaiting is { } waiting)
+		{
+			waiting.Loaded -= OnPlatformPaneSyncLoaded;
+			_platformPaneSyncWaiting = null;
+		}
+	}
+
+#endif
 
 	private void LoadNavPanePinned()
 	{
@@ -251,6 +334,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// and the flyout's העדפות entry targets that same location (#2926).
 	/// </summary>
 	private readonly NavigationSettleWatch _settleWatch = new();
+	private bool _startupContentSwapPending;
 
 	private void OnShellNavigating(object? sender, ShellNavigatingEventArgs e) =>
 		_settleWatch.Begin(e.Current?.Location, e.Target?.Location, DateTimeOffset.UtcNow);
@@ -262,24 +346,48 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 			return;
 		}
 
-        if (HomeUxPreview.Enabled)
+		// Windows ignores a ShellContent.Content replacement while the initial
+		// root navigation is still materializing: ShellSectionHandler drops the
+		// change behind PendingNavigationTask and nothing replays it, leaving the
+		// loading page composited even though the reader finishes loading (#3923).
+		// Shell.Navigated is raised before that native pending navigation has
+		// necessarily completed. The loading page's Loaded event is the public
+		// signal tied to the native page actually reaching the frame.
+		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { IsLoaded: false } startupPage)
 		{
-			ReaderContent.ContentTemplate = null;
-			ReaderContent.Content = new HomePage();
+			if (!_startupContentSwapPending)
+			{
+				_startupContentSwapPending = true;
+				startupPage.Loaded += OnStartupPageLoaded;
+			}
 			return;
 		}
 
 		// Reuse the startup ShellContent instead of creating a second native root.
 		// Clear the template first so MAUI replaces its cached loading page too.
-		var reader = new PerekPage();
+		ContentPage destination = HomeUxPreview.Enabled ? new HomePage() : new PerekPage();
 		ReaderContent.ContentTemplate = null;
-		ReaderContent.Content = reader;
 
 		// The content swap never passes through OnNavigated, so the startup
-		// reader would otherwise keep the capsule's platform default until the
+		// page would otherwise keep the capsule's platform default until the
 		// first navigation — the persisted Back preference must hold from the
 		// first frame (#2467). Loaded waits for the swapped visual tree.
-		reader.Loaded += (_, _) => BackChrome.Apply(reader);
+		destination.Loaded += (_, _) => BackChrome.Apply(destination);
+		ReaderContent.Content = destination;
+	}
+
+	private void OnStartupPageLoaded(object? sender, EventArgs e)
+	{
+		if (sender is Page page)
+		{
+			page.Loaded -= OnStartupPageLoaded;
+		}
+		if (!_startupContentSwapPending)
+		{
+			return;
+		}
+		_startupContentSwapPending = false;
+		Dispatcher.Dispatch(CompleteStartup);
 	}
 
 #if IOS || MACCATALYST

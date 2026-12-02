@@ -23,6 +23,7 @@ const { DefinePlugin } = webpack;
 
 interface WebpackStatsLike {
 	hasErrors: () => boolean;
+	compilation: { fileDependencies: ReadonlySet<string> };
 	toJson: (opts: Record<string, unknown>) => {
 		errors?: { message?: string }[];
 		modules?: { name?: string; moduleType?: string }[];
@@ -173,5 +174,10 @@ describe("instrumentation bundling", () => {
 				)
 				.map((m) => m.moduleType),
 		).toEqual(["asset/source"]);
+		const corpusPath = path.join(
+			srcDir,
+			"data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+		);
+		expect(stats.compilation.fileDependencies.has(corpusPath)).toBe(true);
 	});
 });

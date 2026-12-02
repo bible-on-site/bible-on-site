@@ -17,10 +17,11 @@ public interface IWindowsDesktopSurface
 
     /// <summary>
     /// Moves keyboard focus to the page's sensible entry point after
-    /// arriving at the page, so a keyboard-only session lands somewhere
-    /// useful instead of nowhere.
+    /// arriving at the page. Returns true when the page owns the focus
+    /// hand-off (for example an open search surface); false lets the window
+    /// chrome use its navigation row as the keyboard entry point (#3923).
     /// </summary>
-    void FocusInitialElement();
+    bool FocusInitialElement();
 }
 
 /// <summary>
@@ -96,6 +97,14 @@ public static class DesktopInputPlan
             : surfaceDismissed
                 ? DesktopBackRoute.Consume
                 : hasInAppHistory ? DesktopBackRoute.NavigateBack : DesktopBackRoute.Consume;
+
+    /// <summary>
+    /// Whether the visible Windows title-bar Back has real work. At a root
+    /// page it stays disabled — except while the transient navigation overlay
+    /// is open, when the same Back pipeline peels that overlay first (#3923).
+    /// </summary>
+    public static bool IsBackActionAvailable(bool flyoutOpen, bool hasInAppHistory) =>
+        flyoutOpen || hasInAppHistory;
 
     /// <summary>
     /// Decides where an Escape press goes. Escape never navigates and

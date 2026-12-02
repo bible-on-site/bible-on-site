@@ -8,9 +8,14 @@ namespace BibleOnSite.Tests.E2E.Pages;
 public class SharedToolbarTests(AppFixture fixture)
 {
     [Fact]
-    public async Task AuthorsToolbar_MatchesReaderToolbarGeometry()
+    public async Task WindowsTitleBarBack_IsNotDuplicatedInReaderOrAuthorsToolbars()
     {
         await fixture.OpenDailyPerekAsync();
+        (await fixture.WaitForVisibleAsync("TitleBarBackButton")).Should().NotBeNull("Windows exposes Back in the title bar");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("ReaderNavigationButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "the reader uses the shared desktop navigation");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("TopBarBackButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "Back has one visible location");
         var readerHome = await fixture.WaitForVisibleAsync("TopBarHomeButton");
         readerHome.Should().NotBeNull("the reader toolbar exposes Home");
         var readerPill = await fixture.WaitForVisibleAsync("PerekSource");
@@ -20,6 +25,11 @@ public class SharedToolbarTests(AppFixture fixture)
 
         await fixture.OpenHomeTileAsync("HomeAuthors");
 
+        (await fixture.WaitForVisibleAsync("TitleBarBackButton")).Should().NotBeNull();
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("AuthorsNavigationButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "the authors page uses the shared desktop navigation");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("TopBarBackButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "Back has one visible location");
         var authorsHome = await fixture.WaitForVisibleAsync("TopBarHomeButton");
         authorsHome.Should().NotBeNull("the authors page exposes the same Home action");
         var authorsPill = await fixture.WaitForVisibleAsync("AuthorsSearchPill");

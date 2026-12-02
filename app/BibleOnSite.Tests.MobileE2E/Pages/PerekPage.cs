@@ -478,6 +478,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var seekDirection = new ScrollSeekDirection();
         var settleHomeTile = automationId.StartsWith("Home", StringComparison.Ordinal);
         var scrollingDown = true;
+        var nativeSeek = condition == null;
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {
             try
@@ -491,6 +492,14 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                     var ready = settleHomeTile ? ObserveStableFrame(locator, condition, deadline, visible) : visible;
                     if (ready != null) { return ready.Element; }
                     continue;
+                }
+                if (nativeSeek)
+                {
+                    nativeSeek = false;
+                    if (platform.TryScrollToVisible(driver, automationId))
+                    {
+                        continue;
+                    }
                 }
                 scrollingDown = targetDirection is bool down
                     ? seekDirection.Aim(down)
