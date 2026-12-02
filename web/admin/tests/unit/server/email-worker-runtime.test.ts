@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	worker: vi.fn(),
 	hook: vi.fn(),
 	unhook: vi.fn(),
+	closePool: vi.fn(),
 }));
 vi.mock("~/server/ses-settings.server", () => ({
 	loadEmailRuntime: mocks.runtime,
@@ -13,6 +14,9 @@ vi.mock("~/server/ses-delivery.server", () => ({
 	startEmailWorker: mocks.worker,
 }));
 vi.mock("nitro/app", () => ({ useNitroHooks: () => ({ hook: mocks.hook }) }));
+vi.mock("~/server/db-pool.server", () => ({
+	closeProductionPool: mocks.closePool,
+}));
 
 import startWorkerOnBoot from "~/server/bulletin-worker-plugin";
 import {
@@ -81,6 +85,20 @@ describe("bulletin worker Nitro startup", () => {
 		expect(mocks.runtime).not.toHaveBeenCalled();
 	});
 
+	it("drains the worker before closing the production pool", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		startWorkerOnBoot(app);
+		await vi.waitFor(() => expect(mocks.worker).toHaveBeenCalledOnce());
+		expect(mocks.hook).toHaveBeenCalledOnce();
+		const close = mocks.hook.mock.calls[0][1] as () => Promise<void>;
+		const closing = close();
+		await flush();
+		expect(mocks.closePool).not.toHaveBeenCalled();
+		finish();
+		await closing;
+		expect(mocks.closePool).toHaveBeenCalledOnce();
+	});
+
 	it("keeps initialization failures visible to subsequent requests", async () => {
 		vi.stubEnv("NODE_ENV", "production");
 		mocks.runtime.mockImplementationOnce(() => {
@@ -91,6 +109,10 @@ describe("bulletin worker Nitro startup", () => {
 		await expect(ensureEmailWorkerStarted()).rejects.toThrow(
 			"worker stopped unexpectedly",
 		);
+		expect(mocks.closePool).not.toHaveBeenCalled();
+		const close = mocks.hook.mock.calls[0][1] as () => Promise<void>;
+		await expect(close()).rejects.toThrow("worker stopped unexpectedly");
+		expect(mocks.closePool).toHaveBeenCalledOnce();
 	});
 });
 

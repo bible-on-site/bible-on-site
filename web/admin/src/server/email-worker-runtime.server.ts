@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
-import { useNitroHooks } from "nitro/app";
+import { useNitroHooks as getNitroHooks } from "nitro/app";
+import { productionRuntime } from "./environment.server";
 
 const FAILURE = "Daily bulletin email worker stopped unexpectedly";
 const SLOT = Symbol.for("tanah.daily-bulletin.email-worker.v1");
@@ -36,13 +37,14 @@ async function initialize(state: WorkerState): Promise<void> {
 		state.stopping = true;
 		state.controller.abort();
 	};
-	// Register shutdown before loading the worker so close can cancel initialization.
-	// biome-ignore lint/correctness/useHookAtTopLevel: Nitro lifecycle API is not a React hook.
-	const unhook = useNitroHooks().hook("close", () => stop(state));
+	// The production plugin owns shutdown so it can close the pool after the worker.
+	const unhook = productionRuntime()
+		? undefined
+		: getNitroHooks().hook("close", () => stop(state));
 	process.once("SIGTERM", requestStop);
 	process.once("SIGINT", requestStop);
 	state.cleanup = () => {
-		unhook();
+		unhook?.();
 		process.removeListener("SIGTERM", requestStop);
 		process.removeListener("SIGINT", requestStop);
 	};
