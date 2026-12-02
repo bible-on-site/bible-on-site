@@ -326,7 +326,17 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
-#if !ANDROID
+#if IOS
+        // Search landings also emit Scrolled. Only a finger drag or its
+        // momentum should arm the reader's idle hide.
+        if (sender is CollectionView { BindingContext: Perek current } list
+            && current.PerekId == _viewModel.PerekId
+            && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
+            && (nativeList.Dragging || nativeList.Decelerating))
+        {
+            UpdateHomeUxScroll(e.VerticalDelta);
+        }
+#elif !ANDROID
         if (sender is BindableObject { BindingContext: Perek current } && current.PerekId == _viewModel.PerekId)
         {
             UpdateHomeUxScroll(e.VerticalDelta);

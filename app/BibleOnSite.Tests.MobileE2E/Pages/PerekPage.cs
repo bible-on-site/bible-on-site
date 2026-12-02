@@ -38,8 +38,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void ScrollReaderToStart()
     {
-        TapReaderControl("ReaderMenuButton");
-        Tap("ReaderScrollToStart");
+        const string scrollToStart = "ReaderScrollToStart";
+        TapReaderControl("ReaderMenuButton", scrollToStart);
+        Tap(scrollToStart);
     }
 
     public void OpenPerekPicker()
@@ -68,14 +69,26 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         Drag(next ? left : right, middle, next ? right : left, middle);
     }
 
-    public void TapReaderControl(string automationId)
+    public void TapReaderControl(string automationId) => TapReaderControl(automationId, null);
+
+    private void TapReaderControl(string automationId, string? openedAutomationId)
     {
+        var openedLocator = openedAutomationId is null ? null : platform.AutomationId(openedAutomationId);
+        var quickTap = TimeSpan.FromSeconds(2);
+        var deadline = DateTime.UtcNow.Add(quickTap);
         try
         {
-            Tap(automationId, _ => true, TimeSpan.FromSeconds(2));
+            Tap(automationId, _ => true, quickTap);
+            if (openedLocator is not null)
+            {
+                WaitFor(openedLocator, _ => true, deadline - DateTime.UtcNow);
+            }
         }
         catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
         {
+            // WDA can report a successful tap as the toolbar hides. Check
+            // again before toggling so a late opening leaves Tools open.
+            if (openedLocator is not null && FindVisible(openedLocator).Any()) { return; }
             // After reading, a small drag reveals the chrome again. Tap it
             // immediately so the accessibility lookup stays within the idle window.
             RevealReaderControls();
@@ -275,8 +288,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             platform.AutomationId("PerushimEmptyState")
         ];
         var deadline = DateTime.UtcNow.AddSeconds(45);
-        // A row tap may have hit the chevron. Allow the 250ms closing
-        // animation to finish before deciding that the sheet needs a tap.
+        // Let a closing sheet finish its animation before choosing a
+        // dismissal action, since another tap could leave the reader.
         // Transient lookup failures can use the rest of the observation window.
         var initialTimeout = RemainingTime(hiddenTimeout);
         var settleTime = TimeSpan.FromMilliseconds(Math.Min(350, initialTimeout.TotalMilliseconds));
@@ -284,9 +297,12 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             return;
         }
+        // On iOS the sheet covers the dock. The reader's Back button
+        // dismisses the active sheet before navigating away.
+        var dismissButton = platform is IosPlatformAdapter ? "TopBarBackButton" : "PerushimChevronButton";
         for (var taps = 0; taps < 3 && DateTime.UtcNow < deadline; taps++)
         {
-            Tap("PerushimChevronButton", _ => true, RemainingTime(TimeSpan.FromSeconds(10)));
+            Tap(dismissButton, _ => true, RemainingTime(TimeSpan.FromSeconds(10)));
             var timeout = RemainingTime(hiddenTimeout);
             if (WaitForDetached(markers, timeout, timeout))
             {
@@ -460,7 +476,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.AddSeconds(45);
         var seekDirection = new ScrollSeekDirection();
-        var settleHomeTile = platform is AndroidPlatformAdapter && automationId.StartsWith("Home", StringComparison.Ordinal);
+        var settleHomeTile = automationId.StartsWith("Home", StringComparison.Ordinal);
         var scrollingDown = true;
         for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
         {

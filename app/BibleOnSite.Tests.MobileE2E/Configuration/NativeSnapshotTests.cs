@@ -453,6 +453,27 @@ public sealed class NativeSnapshotTests
         Assert.Equal(1, executor.Lookups);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 4)]
+    public void ScrollToStartOpensToolsBeforeTappingTheAction(bool firstTapMisses, int expectedGestures)
+    {
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "ReaderMenuButton" => new object[] { Entry("tools") },
+                "ReaderScrollToStart" when executor!.Commands.Count(command => command == "actions") >= (firstTapMisses ? 3 : 1)
+                    => new object[] { Entry("scroll to start") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).ScrollReaderToStart();
+        Assert.Equal(expectedGestures, executor.Commands.Count(command => command == "actions"));
+    }
+
     [Fact]
     public void TapReresolvesATargetRecycledBeforeTheGesture()
     {
@@ -518,14 +539,15 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
-    public void DismissPerushimSheetRetapsAfterTheFirstTapMisses()
+    public void DismissPerushimSheetUsesBackWhenTheDockIsCoveredAndRetriesAfterTheFirstTapMisses()
     {
         SnapshotExecutor? executor = null;
         executor = new SnapshotExecutor([])
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
+                "PerushimChevronButton" => throw new InvalidOperationException("The sheet covers the dock."),
                 "PerushimEmptyState" => executor!.Commands.Count(command => command == "actions") < 2
                     ? new object[] { Entry("empty state", displayed: false, x: 200) }
                     : Array.Empty<object>(),
@@ -544,7 +566,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" => new object[] { Entry("sheet") },
                 _ => Array.Empty<object>()
             }
@@ -564,7 +586,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" when !executor!.Commands.Contains("actions") =>
                     new object[] { Entry("sheet") },
                 _ => throw new WebDriverTimeoutException("The element observation timed out.")

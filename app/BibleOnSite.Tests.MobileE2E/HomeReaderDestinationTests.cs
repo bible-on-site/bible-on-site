@@ -1,6 +1,4 @@
 using BibleOnSite.Tests.MobileE2E.Platforms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Appium;
 using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E;
@@ -21,26 +19,13 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
         // פרשה על הפרק → בראשית — a foreign-division reader is now active.
         Page.ReturnHome();
         Platform.Tap(Driver!, Page.ScrollToVisible("HomeParasha"));
-        // iOS exposes the row as one accessible element and folds its child
-        // labels into the announced heading. Target that actual tap surface,
-        // retaining a single snapshot lookup and the existing tap deadline.
-        // The gesture re-resolves when the row recycles between lookup and tap.
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                var bereshit = Page.RenderedElements("ParashaRow",
-                    element => Platform.SemanticDescription(element) ?? element.Text)
-                    .First(element => element.Text == "בראשית");
-                Platform.Tap(Driver!, bereshit.Element);
-                break;
-            }
-            catch (StaleElementReferenceException) when (attempt < 2)
-            {
-                // The list recycled the row between lookup and tap; rescan.
-            }
-        }
-        Page.WaitFor("ParashaSource", element => !string.IsNullOrEmpty(element.Text));
+        // A row can appear after the page transition. The iOS snapshot's Text
+        // is the announced label, while Android puts it in the description.
+        var parashaDeadline = DateTime.UtcNow.AddSeconds(45);
+        Page.Tap("ParashaRow", element => (Platform is AndroidPlatformAdapter
+            ? Platform.SemanticDescription(element) ?? element.Text
+            : element.Text) == "בראשית", parashaDeadline - DateTime.UtcNow);
+        Page.WaitFor("ParashaSource", element => !string.IsNullOrEmpty(element.Text), parashaDeadline - DateTime.UtcNow);
         SaveDiagnostics("ParashaReaderOpen", "passed");
 
         // The daily chapter opens the perek division with its own toolbar.

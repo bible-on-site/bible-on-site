@@ -162,6 +162,11 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
             sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, bottomY, TimeSpan.Zero));
             sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
             sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, topY, TimeSpan.FromMilliseconds(350)));
+            if (Configuration.Platform == MobilePlatform.IOS)
+            {
+                // Release after coming to rest so the next gesture can reach the carousel.
+                sequence.AddAction(finger.CreatePause(TimeSpan.FromMilliseconds(300)));
+            }
             sequence.AddAction(finger.CreatePointerUp(MouseButton.Left));
             if (i + 1 < 3)
             {
