@@ -16,13 +16,7 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
-	{
-		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
-		{
-			NormalNavigationBar.NavigationButton.Focus();
-		}
-	}
+	bool IWindowsDesktopSurface.FocusInitialElement() => ChapterSearch.IsSearchOpen;
 
 	void IWindowsSearchSurface.OpenDesktopSearch() => OnParashaSourceClicked(this, EventArgs.Empty);
 

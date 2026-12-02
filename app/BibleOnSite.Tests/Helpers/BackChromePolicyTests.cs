@@ -108,4 +108,16 @@ public class BackChromePolicyTests
         BackChromePolicy.ShowNavBarBack(true, BackChromePlatform.Android,
             InAppBackButtonPreference.Hide).Should().BeFalse();
     }
+	[Theory]
+	[InlineData(BackChromePlatform.Android, true)]
+	[InlineData(BackChromePlatform.Apple, true)]
+	[InlineData(BackChromePlatform.Other, true)]
+	[InlineData(BackChromePlatform.Windows, false)]
+	public void ShowTopBarNavigation_WindowsMovesTheHamburgerToTheTitleBar(
+		BackChromePlatform platform, bool expected)
+	{
+		BackChromePolicy.ShowTopBarNavigation(platform).Should().Be(expected,
+			"Windows has one navigation row in the window title bar (#3923)");
+	}
+
 }

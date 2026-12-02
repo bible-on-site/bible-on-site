@@ -42,6 +42,7 @@ internal sealed class DesktopWindowChrome
 	private readonly MauiWindow _window;
 	private readonly AppShell _shell;
 	private readonly HashSet<Page> _focusHookedPages = new();
+	private Button? _titleBarNavigationButton;
 
 	private AppWindow? _appWindow;
 	private DesktopRect _lastNormalBounds;
@@ -78,7 +79,7 @@ internal sealed class DesktopWindowChrome
 		// it; the width set by ApplyInitialPlacement is already the first data
 		// point, so evaluate immediately, not only on later resizes.
 		window.SizeChanged += chrome.OnWindowSizeChanged;
-		shell.ApplyNavPaneWidth(window.Width);
+		chrome.ApplyNavPaneWidth();
 		shell.Navigated += chrome.OnNavigated;
 		// CompleteStartup swaps the loading ShellContent's page in place —
 		// not a navigation — so the startup reader's focus only arrives via
@@ -91,6 +92,15 @@ internal sealed class DesktopWindowChrome
 		PreferencesService.Instance.PreferencesChanged += chrome.OnPreferencesChanged;
 		return chrome;
 	}
+
+	/// <summary>
+	/// Connects the title-bar hamburger so the window chrome can move focus
+	/// into an opening overlay and return it there when the overlay dismisses
+	/// (#3923). App.xaml.cs creates the button after Attach because the title
+	/// bar itself needs this chrome instance for Back.
+	/// </summary>
+	internal void SetTitleBarNavigationButton(Button navigationButton) =>
+		_titleBarNavigationButton = navigationButton;
 
 	/// <summary>
 	/// Every Shell page draws the shared top-bar hamburger, so the native
@@ -280,7 +290,23 @@ internal sealed class DesktopWindowChrome
 
 	private void OnPreferencesChanged(object? sender, EventArgs e) => ApplyTopmost();
 
-	private void OnWindowSizeChanged(object? sender, EventArgs e) => _shell.ApplyNavPaneWidth(_window.Width);
+	private void OnWindowSizeChanged(object? sender, EventArgs e) => ApplyNavPaneWidth();
+
+	/// <summary>
+	/// Measures the real Shell client width and the native open-pane width,
+	/// then lets the pure plan decide whether docking still leaves the reader
+	/// enough viewport (#3923). Window.Width includes chrome the NavigationView
+	/// never receives; Shell.Width is the client measurement once realized.
+	/// </summary>
+	private void ApplyNavPaneWidth()
+	{
+		var clientWidth = _shell.Width > 0 ? _shell.Width : _window.Width;
+		var paneWidth = _shell.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.NavigationView nav &&
+			nav.OpenPaneLength > 0
+			? nav.OpenPaneLength
+			: _shell.FlyoutWidth;
+		_shell.ApplyNavPaneWidth(clientWidth, paneWidth);
+	}
 
 	#endregion
 
@@ -503,6 +529,53 @@ internal sealed class DesktopWindowChrome
 		{
 			FocusCurrentPage();
 		}
+		else if (e.PropertyName == nameof(Shell.FlyoutIsPresented))
+		{
+			// Only the transient overlay owns focus. A docked pane is persistent
+			// chrome and must not yank focus whenever it pins or unpins. The close
+			// transition itself already reads FlyoutIsPresented=false, so overlay
+			// mode — not IsFlyoutOverlayOpen — is the gate (#3923).
+			if (_shell.IsNavPaneLocked)
+			{
+				return;
+			}
+
+			if (_shell.FlyoutIsPresented)
+			{
+				_shell.Dispatcher.Dispatch(FocusFirstFlyoutRow);
+			}
+			else
+			{
+				_shell.Dispatcher.Dispatch(FocusTitleBarNavigation);
+			}
+		}
+	}
+
+	private void FocusFirstFlyoutRow()
+	{
+		var row = _shell.GetVisualTreeDescendants()
+			.OfType<Controls.FlyoutMenuRow>()
+			.FirstOrDefault(row => row is { IsVisible: true, IsEnabled: true });
+		if (row?.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Control control)
+		{
+			control.Focus(FocusState.Keyboard);
+		}
+		else
+		{
+			row?.Focus();
+		}
+	}
+
+	private void FocusTitleBarNavigation()
+	{
+		if (_titleBarNavigationButton?.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Control control)
+		{
+			control.Focus(FocusState.Keyboard);
+		}
+		else
+		{
+			_titleBarNavigationButton?.Focus();
+		}
 	}
 
 	private void FocusCurrentPage()
@@ -527,15 +600,14 @@ internal sealed class DesktopWindowChrome
 	/// the readers take — so a keyboard-only session always lands somewhere
 	/// real instead of nowhere (#2766).
 	/// </summary>
-	private static void FocusPageInitialElement(Page page)
+	private void FocusPageInitialElement(Page page)
 	{
-		if (page is IWindowsDesktopSurface surface)
+		if (page is IWindowsDesktopSurface surface && surface.FocusInitialElement())
 		{
-			surface.FocusInitialElement();
 			return;
 		}
 
-		Controls.SharedTopBar.FocusNavigationButton(page);
+		FocusTitleBarNavigation();
 	}
 
 	private void OnPageHandlerChanged(object? sender, EventArgs e)

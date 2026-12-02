@@ -46,7 +46,14 @@ public static class DesktopNavPlan
 {
 	/// <summary>Whether the window's content width supports a pinned nav pane.</summary>
 	public static bool UseLockedPane(double contentWidth) =>
-		contentWidth >= DesktopLayout.NavPaneBreakpoint;
+		UseLockedPane(contentWidth, DesktopLayout.NavPaneWidth);
+
+	/// <summary>
+	/// Whether docking leaves the reader its minimum real viewport after the
+	/// measured open pane is deducted from the measured client width (#3923).
+	/// </summary>
+	public static bool UseLockedPane(double contentWidth, double paneWidth) =>
+		contentWidth - Math.Max(0, paneWidth) >= DesktopLayout.ReaderViewportMinWidth;
 
 	/// <summary>
 	/// Re-evaluates the pane for a new window width.
@@ -56,9 +63,14 @@ public static class DesktopNavPlan
 	/// <param name="contentWidth">Window content width in dips.</param>
 	/// <returns>The new state and the FlyoutIsPresented value to apply.</returns>
 	public static (DesktopNavPaneState State, bool Presented) ForWidth(
-		DesktopNavPaneState current, bool presented, double contentWidth)
+		DesktopNavPaneState current, bool presented, double contentWidth) =>
+		ForWidth(current, presented, contentWidth, DesktopLayout.NavPaneWidth);
+
+	/// <inheritdoc cref="ForWidth(DesktopNavPaneState, bool, double)"/>
+	public static (DesktopNavPaneState State, bool Presented) ForWidth(
+		DesktopNavPaneState current, bool presented, double contentWidth, double paneWidth)
 	{
-		var locked = UseLockedPane(contentWidth);
+		var locked = UseLockedPane(contentWidth, paneWidth);
 		if (locked == current.Locked)
 		{
 			return (current, presented);

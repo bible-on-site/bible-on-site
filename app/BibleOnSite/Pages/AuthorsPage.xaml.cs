@@ -64,13 +64,7 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
         return true;
     }
 
-    void IWindowsDesktopSurface.FocusInitialElement()
-    {
-        if (!AuthorsSearchInput.IsFocused)
-        {
-            Controls.SharedTopBar.FocusNavigationButton(this);
-        }
-    }
+    bool IWindowsDesktopSurface.FocusInitialElement() => AuthorsSearchInput.IsFocused;
 
     private async void OnAuthorTapped(object? sender, TappedEventArgs e)
     {

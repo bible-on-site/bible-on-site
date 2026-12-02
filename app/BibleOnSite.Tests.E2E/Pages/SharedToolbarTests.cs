@@ -11,41 +11,36 @@ namespace BibleOnSite.Tests.E2E.Pages;
 public class SharedToolbarTests(AppFixture fixture)
 {
     [Fact]
-    public async Task AuthorsToolbar_MatchesReaderToolbarGeometry()
+    public async Task WindowsTitleBarNavigation_IsNotDuplicatedInReaderOrAuthorsToolbars()
     {
-        var readerMenu = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderNavigationButton")), TimeSpan.FromSeconds(30));
-        readerMenu.Should().NotBeNull("the reader toolbar finishes loading");
+        var navigation = await fixture.WaitForElementAsync(window =>
+            window.FindFirstDescendant(fixture.CF.ByAutomationId("TitleBarNavigationButton")), TimeSpan.FromSeconds(30));
+        navigation.Should().NotBeNull("Windows navigation lives in the window title bar");
         var readerPill = await fixture.WaitForElementAsync(window =>
             window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource")));
         readerPill.Should().NotBeNull("the reader center pill is present");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("ReaderNavigationButton"))
+            .Where(button => !button.IsOffscreen)
+            .Should().BeEmpty("the reader band must not duplicate the title-bar hamburger (#3923)");
 
-        var menuBounds = readerMenu!.BoundingRectangle;
         var pillBounds = readerPill!.BoundingRectangle;
-
-        fixture.Click(readerMenu);
+        fixture.Click(navigation!);
         var authorsItem = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByName("רבנים"))
                 .FirstOrDefault(item => !item.IsOffscreen), TimeSpan.FromSeconds(10));
         authorsItem.Should().NotBeNull("the flyout lists רבנים");
         fixture.Click(authorsItem!);
 
-        var authorsMenu = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsNavigationButton")), TimeSpan.FromSeconds(15));
-        authorsMenu.Should().NotBeNull("רבנים renders the shared hamburger, not a Back arrow");
         var authorsPill = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsSearchPill")));
+            window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsSearchPill")), TimeSpan.FromSeconds(15));
         authorsPill.Should().NotBeNull("רבנים renders the shared pill-shaped control");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("AuthorsNavigationButton"))
+            .Where(button => !button.IsOffscreen)
+            .Should().BeEmpty("רבנים must not duplicate the title-bar hamburger (#3923)");
         var searchField = await fixture.WaitForElementAsync(window =>
             window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsSearchInput")));
         searchField.Should().NotBeNull("the pill hosts the רבנים search field");
 
-        authorsMenu!.BoundingRectangle.Top.Should().BeInRange(menuBounds.Top - 4, menuBounds.Top + 4,
-            "the hamburger sits at the same height as on על הפרק");
-        authorsMenu.BoundingRectangle.Right.Should().BeInRange(menuBounds.Right - 4, menuBounds.Right + 4,
-            "the hamburger hugs the same edge as on על הפרק");
-        authorsMenu.BoundingRectangle.Height.Should().BeInRange(menuBounds.Height - 4, menuBounds.Height + 4,
-            "the shared bar keeps the reader's 56px height");
         authorsPill!.BoundingRectangle.Top.Should().BeInRange(pillBounds.Top - 4, pillBounds.Top + 4,
             "the search pill aligns with the reader's title pill");
         authorsPill.BoundingRectangle.Height.Should().BeInRange(pillBounds.Height - 4, pillBounds.Height + 4,

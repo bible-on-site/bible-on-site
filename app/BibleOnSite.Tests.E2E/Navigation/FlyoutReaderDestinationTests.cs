@@ -28,7 +28,7 @@ public sealed class FlyoutReaderDestinationTests(OfflineReaderFixture fixture)
         }
 
         var hamburger = await fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderNavigationButton")),
+            window => window.FindFirstDescendant(fixture.CF.ByAutomationId("TitleBarNavigationButton")),
             TimeSpan.FromSeconds(5));
         hamburger.Should().NotBeNull("the reader hamburger must be available to open the flyout");
         fixture.Click(hamburger!);

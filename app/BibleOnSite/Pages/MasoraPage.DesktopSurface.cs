@@ -16,13 +16,7 @@ public partial class MasoraPage : IWindowsDesktopSurface, IWindowsFullscreenSurf
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
-	{
-		if (Shell.Current?.CurrentPage == this)
-		{
-			NormalNavigationBar.NavigationButton.Focus();
-		}
-	}
+	bool IWindowsDesktopSurface.FocusInitialElement() => false;
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{

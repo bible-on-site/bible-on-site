@@ -124,7 +124,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         var preferences = await WaitForFlyoutPreferencesAsync(TimeSpan.FromSeconds(3));
         if (preferences == null)
         {
-            var hamburger = await WaitByAutomationIdAsync("ReaderNavigationButton");
+            var hamburger = await WaitByAutomationIdAsync("TitleBarNavigationButton");
             hamburger.Should().NotBeNull("the reader hamburger must be available");
             fixture.ActivateWindow();
             fixture.Click(hamburger!);

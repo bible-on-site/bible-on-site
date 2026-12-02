@@ -99,6 +99,9 @@ public sealed class ReaderCarousel
     private readonly ReaderCarouselActions _actions;
     private double _carouselWidth;
     private bool _pendingResnap;
+#if WINDOWS
+    private Microsoft.UI.Xaml.Controls.ListViewBase? _windowsResizeList;
+#endif
 
     // Guard: ignore CurrentItemChanged events fired by the CarouselView while
     // the reader itself assigns collections or scrolls — the ViewModel already
@@ -112,8 +115,20 @@ public sealed class ReaderCarousel
         _actions = actions;
         _ui.Carousel.SizeChanged += OnCarouselSizeChanged;
 #if WINDOWS
-        _ui.Carousel.Loaded += (_, _) => TryResnapAfterLoad();
-        _ui.Carousel.HandlerChanged += (_, _) => TryResnapAfterLoad();
+        // The property-element OnPlatform override in reader XAML falls back
+        // to the touch hint on Windows. Exactly one reader page fills a
+        // Windows viewport; the hint belongs only to touch carousels.
+        _ui.Carousel.PeekAreaInsets = new Thickness(0);
+        _ui.Carousel.Loaded += (_, _) =>
+        {
+            HookWindowsResizeList();
+            TryResnapAfterLoad();
+        };
+        _ui.Carousel.HandlerChanged += (_, _) =>
+        {
+            HookWindowsResizeList();
+            TryResnapAfterLoad();
+        };
 #endif
     }
 
@@ -221,6 +236,7 @@ public sealed class ReaderCarousel
         _readerNavigated = false;
         _postLoadResnapPending = false;
         DetachResnapLayout();
+        UnhookWindowsResizeList();
 #endif
     }
 
@@ -228,6 +244,33 @@ public sealed class ReaderCarousel
     private bool _postLoadResnapPending;
     private bool _readerNavigated;
     private Microsoft.UI.Xaml.Controls.ListViewBase? _resnapList;
+
+    private void HookWindowsResizeList()
+    {
+        if (_ui.Carousel.Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.ListViewBase list ||
+            ReferenceEquals(_windowsResizeList, list))
+        {
+            return;
+        }
+
+        UnhookWindowsResizeList();
+        _windowsResizeList = list;
+        list.SizeChanged += OnWindowsListSizeChanged;
+    }
+
+    private void UnhookWindowsResizeList()
+    {
+        if (_windowsResizeList is { } list)
+        {
+            list.SizeChanged -= OnWindowsListSizeChanged;
+            _windowsResizeList = null;
+        }
+    }
+
+    private void OnWindowsListSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
+    {
+        NoteCarouselWidth(e.NewSize.Width);
+    }
 
     private void DetachResnapLayout()
     {
@@ -255,21 +298,95 @@ public sealed class ReaderCarousel
         }
 
         var position = _ui.Carousel.Position;
+        object? itemAtPosition = position >= 0 && position < list.Items.Count ? list.Items[position] : null;
         if (!list.IsLoaded || list.ActualWidth <= 0 || list.ActualHeight <= 0 ||
             list.ItemsPanelRoot is null || position < 0 || position >= list.Items.Count ||
             _ui.Carousel.CurrentItem is not { } current ||
-            list.Items[position] is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry ||
+            itemAtPosition is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry ||
             !Equals(entry.Item, current))
         {
             return;
         }
 
-        _postLoadResnapPending = false;
-        DetachResnapLayout();
         // The native list contains ItemTemplateContext, not the managed model.
         // Resolve after navigation, attach and layout, so this is the current
         // projection even when a newer reader load superseded the first one.
-        list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Leading);
+        if (list.ContainerFromItem(entry) is not Microsoft.UI.Xaml.FrameworkElement container)
+        {
+            return;
+        }
+
+        // Measure gate: InvalidateItemSize retargets only realized containers,
+        // and the retarget itself is dispatched asynchronously. Anchoring while
+        // the current container still carries the pre-resize width re-centers a
+        // stale rectangle, so wait for the layout pass that applies the new width.
+        var targetWidth = WindowsCarouselContainerWidth(list);
+        if (targetWidth <= 0 || Math.Abs(container.ActualWidth - targetWidth) > 1)
+        {
+            return;
+        }
+
+        // Alignment gate: once the current item already sits centered, touching
+        // the scroll viewer at all can only harm — WinUI's own anchoring often
+        // keeps the position correct across a resize and no re-snap is needed.
+        if (FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list) is not { } scrollViewer)
+        {
+            return;
+        }
+        var visualX = container.TransformToVisual(scrollViewer).TransformPoint(new Windows.Foundation.Point()).X;
+        var expectedX = (scrollViewer.ViewportWidth - container.ActualWidth) / 2;
+        if (Math.Abs(visualX - expectedX) <= 1)
+        {
+            _postLoadResnapPending = false;
+            DetachResnapLayout();
+            return;
+        }
+
+        // The item is realized, correctly measured and visibly off-center. The
+        // managed Center scroll reads the live container transform and adjusts
+        // the offset itself, which keeps RTL arithmetic inside WinUI/MAUI
+        // instead of manual content coordinates (#3923). Stay subscribed: if a
+        // later virtualization pass re-misaligns the item, the next
+        // LayoutUpdated re-centers it until the alignment gate passes.
+        var wasInitializing = IsInitializing;
+        IsInitializing = true;
+        try
+        {
+            _ui.Carousel.ScrollTo(position, position: ScrollToPosition.Center, animate: false);
+        }
+        finally
+        {
+            IsInitializing = wasInitializing;
+        }
+    }
+
+    /// <summary>
+    /// Outer width a fully measured carousel container must have: the list
+    /// viewport minus the peek insets. ItemSpacing lives inside this width as
+    /// container padding, so it is not subtracted for the outer ListViewItem.
+    /// </summary>
+    private double WindowsCarouselContainerWidth(Microsoft.UI.Xaml.Controls.ListViewBase list)
+    {
+        var peek = _ui.Carousel.PeekAreaInsets;
+        return list.ActualWidth - peek.Left - peek.Right;
+    }
+
+    private static T? FindNativeDescendant<T>(Microsoft.UI.Xaml.DependencyObject root)
+        where T : Microsoft.UI.Xaml.DependencyObject
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                return match;
+            }
+            if (FindNativeDescendant<T>(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+        return null;
     }
 #endif
 
@@ -279,6 +396,13 @@ public sealed class ReaderCarousel
     /// </summary>
     private void ResnapCarousel()
     {
+#if WINDOWS
+        // Item resizing and ScrollTo both need the resized native layout. The
+        // layout-updated re-anchor retries until the ListView's current item is
+        // realized at its new width, instead of trusting this first synchronous pass.
+        _postLoadResnapPending = true;
+        TryResnapAfterLoad();
+#endif
 #if IOS
         var collectionView = _ui.Carousel.Handler?.PlatformView switch
         {
@@ -294,15 +418,20 @@ public sealed class ReaderCarousel
         }
 #endif
         _ui.Carousel.InvalidateMeasure();
+#if !WINDOWS
         IsInitializing = true;
         try
         {
-            _ui.Carousel.ScrollTo(_actions.CurrentPosition(), animate: false);
+            _ui.Carousel.ScrollTo(_actions.CurrentPosition(), position: ScrollToPosition.Center, animate: false);
         }
         finally
         {
             IsInitializing = false;
         }
+#endif
+        // On Windows the center scroll must wait for the resized native layout;
+        // TryResnapAfterLoad fires it once the current container is measured at
+        // the new width, and repeats until the alignment check passes (#3923).
     }
 
 #if IOS || MACCATALYST
@@ -350,6 +479,15 @@ public sealed class ReaderCarousel
     /// </summary>
     public void Appearing()
     {
+#if WINDOWS
+        // The startup ShellContent swap never raises NavigatedTo on Windows,
+        // while OnAppearing does run. Treat either lifecycle signal as reader
+        // activation; otherwise the deferred native re-anchor never arms for
+        // the first reader (#3923).
+        _readerNavigated = true;
+        HookWindowsResizeList();
+        TryResnapAfterLoad();
+#endif
 #if ANDROID
         MainActivity.TouchStarted += OnTouchStarted;
         if (_actions.ArmUnreceivedPress != null)
@@ -368,6 +506,12 @@ public sealed class ReaderCarousel
     /// </summary>
     public void Disappearing()
     {
+#if WINDOWS
+        _readerNavigated = false;
+        _postLoadResnapPending = false;
+        DetachResnapLayout();
+        UnhookWindowsResizeList();
+#endif
 #if ANDROID
         MainActivity.TouchStarted -= OnTouchStarted;
         if (_actions.ArmUnreceivedPress != null)

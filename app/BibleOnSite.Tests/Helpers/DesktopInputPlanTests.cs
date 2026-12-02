@@ -64,4 +64,15 @@ public class DesktopInputPlanTests
         // Even with in-app history available, Esc never navigates.
         DesktopInputPlan.EvaluateEscape(flyoutOpen: false, surfaceDismissed: false).Should().BeFalse();
     }
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, true)]
+	public void IsBackActionAvailable_OnlyForOverlayOrRealHistory(bool overlay, bool history, bool expected)
+	{
+		DesktopInputPlan.IsBackActionAvailable(overlay, history).Should().Be(expected,
+			"the title-bar Back must be genuinely disabled when it has no work (#3923)");
+	}
+
 }

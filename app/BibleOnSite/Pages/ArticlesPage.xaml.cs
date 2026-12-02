@@ -124,11 +124,5 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
         return true;
     }
 
-    void IWindowsDesktopSurface.FocusInitialElement()
-    {
-        if (!ArticlesSearchInput.IsFocused)
-        {
-            Controls.SharedTopBar.FocusNavigationButton(this);
-        }
-    }
+    bool IWindowsDesktopSurface.FocusInitialElement() => ArticlesSearchInput.IsFocused;
 }
