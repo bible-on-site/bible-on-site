@@ -148,6 +148,7 @@ export async function prepareIosApp({
   appPath, udid, nonce, keepData = false, deadlineMs,
   execute = executeIosCommand, now = Date.now, platform = process.platform,
   devicesRoot = join(homedir(), "Library/Developer/CoreSimulator/Devices"),
+  digest = bundleDigest,
   reserveTransition, confirmReady, report = () => {}, bootOutput, startResources,
 }) {
   const started = now();
@@ -207,7 +208,10 @@ export async function prepareIosApp({
     throw new Error("The iOS AUT has an unexpected bundle/platform/executable identity.");
   }
   await verifySimulatorExecutable(join(appPath, info.CFBundleExecutable));
-  const expectedDigest = await bundleDigest(appPath, checkDeadline);
+  // The whole-bundle digest and the simctl device lookup are independent:
+  // overlapping them keeps hosted-runner simctl latency off the digest path.
+  const sourceDigest = digest(appPath, checkDeadline);
+  sourceDigest.catch(() => {});
   const currentDevice = async () => {
     const devices = JSON.parse(await run("xcrun", ["simctl", "list", "devices", "--json"])).devices;
     const matching = Object.entries(devices).flatMap(([runtime, list]) =>
@@ -220,6 +224,7 @@ export async function prepareIosApp({
     return matching[0];
   };
   const initial = await currentDevice();
+  const expectedDigest = await sourceDigest;
   const identity = { udid, nonce, bundleId, bundleSha256: expectedDigest, deadlineMs };
   const reservation = await reserveTransition({ ...identity, state: initial.state });
   checkDeadline();
@@ -256,6 +261,11 @@ export async function prepareIosApp({
     const installStarted = now();
     await run("xcrun", ["simctl", "install", udid, appPath]);
     const installMs = now() - installStarted;
+    // The source re-read for mutation detection overlaps the listapps
+    // registration instead of serializing behind it; any source bytes written
+    // during or after the install still differ from the verified digest.
+    const sourceRedigest = digest(appPath, checkDeadline);
+    sourceRedigest.catch(() => {});
     const postInstallApps = await installedApps();
     const installedRecord = postInstallApps[bundleId];
     if (!installedRecord || typeof installedRecord !== "object" || Array.isArray(installedRecord)) {
@@ -274,8 +284,8 @@ export async function prepareIosApp({
         !uuid.test(containerId) || containerApp !== "BibleOnSite.app") {
       throw new Error("iOS install did not identify this simulator's exact AUT container.");
     }
-    if (await bundleDigest(installedPath, checkDeadline) !== expectedDigest ||
-        await bundleDigest(appPath, checkDeadline) !== expectedDigest) {
+    if (await digest(installedPath, checkDeadline) !== expectedDigest ||
+        await sourceRedigest !== expectedDigest) {
       throw new Error("Installed iOS AUT bytes differ from the exact input bundle.");
     }
     // A persisted Booted plist is not a current SimLaunchHost session. This
