@@ -1,5 +1,6 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { SESSION_EXPIRED_PREFIX } from "./lib/server-fn-errors";
+import { trackAdminRequest } from "./server/admin-shutdown.server";
 import {
 	buildClearSessionCookie,
 	buildSessionCookie,
@@ -67,8 +68,8 @@ function resolveRequestOrigin(request: Request): {
 	};
 }
 
-export default createServerEntry({
-	async fetch(request) {
+const server = {
+	async fetch(request: Request) {
 		// A transient database failure clears the startup guard. Health checks
 		// and later requests can restart the pass without another deployment.
 		if (productionRuntime()) ensureContributionMigrationsStarted();
@@ -165,6 +166,14 @@ export default createServerEntry({
 		}
 
 		return handler.fetch(request);
+	},
+};
+
+export default createServerEntry({
+	fetch(request) {
+		return productionRuntime()
+			? trackAdminRequest(() => server.fetch(request))
+			: server.fetch(request);
 	},
 });
 

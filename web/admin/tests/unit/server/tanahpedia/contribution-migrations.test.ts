@@ -10,6 +10,8 @@ import {
 	type ReviewedChange,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
+import { drainAdminBackgroundWork } from "~/server/admin-shutdown.server";
+import { importLegacyArticleLinkProposals } from "~/server/tanahpedia/contribution-article-import.server";
 
 vi.mock("~/server/tanahpedia/contribution-rebase-runtime.server", () => ({
 	ensureContributionRebasesStarted: vi.fn(),
@@ -470,4 +472,109 @@ describe("pending PR API migration", () => {
 		expect(mocks.ensure).toHaveBeenCalledTimes(calls);
 		log.mockRestore();
 	});
+	it("waits for the active startup phase and defers the next phase on shutdown", async () => {
+		vi.resetModules();
+		const startup = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		let release: () => void = () => {};
+		vi.mocked(importLegacyArticleLinkProposals).mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = () => resolve({ articles: 0, prIds: [] });
+			}),
+		);
+		startup.ensureContributionMigrationsStarted();
+		await vi.waitFor(() =>
+			expect(importLegacyArticleLinkProposals).toHaveBeenCalledOnce(),
+		);
+		let settled = false;
+		const draining = drainAdminBackgroundWork().then(() => {
+			settled = true;
+		});
+		try {
+			await Promise.resolve();
+			expect(settled).toBe(false);
+		} finally {
+			release();
+			await draining;
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+		expect(mocks.ensure).not.toHaveBeenCalled();
+	});
+
+	it("does not import legacy proposals once admin shutdown starts", async () => {
+		vi.resetModules();
+		const startup = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		startup.ensureContributionMigrationsStarted();
+		try {
+			await drainAdminBackgroundWork();
+			expect(importLegacyArticleLinkProposals).not.toHaveBeenCalled();
+		} finally {
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+		}
+	});
+
+	it.each([
+		{ phase: "registry import", refreshes: 0, reconciliations: 0 },
+		{ phase: "registry refresh", refreshes: 1, reconciliations: 0 },
+		{ phase: "agent import", refreshes: 1, reconciliations: 0 },
+		{ phase: "assignment reconciliation", refreshes: 1, reconciliations: 1 },
+	])(
+		"defers later agent startup work when shutdown begins during $phase",
+		async ({ phase, refreshes, reconciliations }) => {
+			vi.resetModules();
+			mocks.ensure.mockResolvedValue(undefined);
+			mocks.query.mockResolvedValue([{ lastNumber: 0 }]);
+			let waiting = false;
+			let release: () => void = () => {};
+			const hold = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			async function pauseAt(stage: string): Promise<void> {
+				if (stage !== phase) return;
+				waiting = true;
+				await hold;
+			}
+			const refresh = vi.fn(() => pauseAt("registry refresh"));
+			const reconcile = vi.fn(() => pauseAt("assignment reconciliation"));
+			const start = vi.fn();
+			vi.doMock(
+				"~/server/tanahpedia/contribution-agent-registry.server",
+				async () => {
+					await pauseAt("registry import");
+					return { refreshRegisteredContributionAgents: refresh };
+				},
+			);
+			vi.doMock(
+				"~/server/tanahpedia/contribution-agent-runtime.server",
+				async () => {
+					await pauseAt("agent import");
+					return {
+						reconcileContributionAgentAssignments: reconcile,
+						ensureContributionAgentRuntimeStarted: start,
+					};
+				},
+			);
+			try {
+				const startup = await import(
+					"~/server/tanahpedia/contribution-migrations.server"
+				);
+				startup.ensureContributionMigrationsStarted();
+				await vi.waitFor(() => expect(waiting).toBe(true));
+				const draining = drainAdminBackgroundWork();
+				release();
+				await draining;
+				expect(refresh).toHaveBeenCalledTimes(refreshes);
+				expect(reconcile).toHaveBeenCalledTimes(reconciliations);
+				expect(start).not.toHaveBeenCalled();
+			} finally {
+				release();
+				Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.shutdown"));
+				vi.doUnmock("~/server/tanahpedia/contribution-agent-registry.server");
+				vi.doUnmock("~/server/tanahpedia/contribution-agent-runtime.server");
+			}
+		},
+	);
 });

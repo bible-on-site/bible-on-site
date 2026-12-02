@@ -1,9 +1,13 @@
+import { adminIsShuttingDown, onAdminShutdown } from "../admin-shutdown.server";
+
 let timer: ReturnType<typeof setInterval> | undefined;
 let running: Promise<void> | undefined;
-function drain(): Promise<void> {
-	if (running) return running;
+function drain(): void {
+	if (running || adminIsShuttingDown()) return;
 	running = import("./contribution-rebases.server")
-		.then((m) => m.resumePendingContributionRebases())
+		.then((m) => {
+			if (!adminIsShuttingDown()) return m.resumePendingContributionRebases();
+		})
 		.catch((error) => {
 			console.error(
 				"Pending contribution comparison refresh failed",
@@ -13,14 +17,16 @@ function drain(): Promise<void> {
 		.finally(() => {
 			running = undefined;
 		});
-	return running;
 }
 /** Repair interrupted post-merge refreshes without losing their durable marker. */
 export function ensureContributionRebasesStarted(): void {
-	if (timer) return;
-	timer = setInterval(() => {
-		void drain();
-	}, 30000);
-	timer.unref?.();
-	void drain();
+	if (timer || adminIsShuttingDown()) return;
+	const started = setInterval(drain, 30000);
+	started.unref?.();
+	timer = started;
+	onAdminShutdown(() => {
+		clearInterval(started);
+		return running;
+	});
+	drain();
 }

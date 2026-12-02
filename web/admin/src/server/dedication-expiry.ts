@@ -1,3 +1,4 @@
+import { adminIsShuttingDown, onAdminShutdown } from "./admin-shutdown.server";
 import { query } from "./db";
 import type { AdminTarget, DedicationTargetInput } from "./dedications";
 import { dedicationChange, revalidateWebsite } from "./website-revalidate";
@@ -33,6 +34,23 @@ import { dedicationChange, revalidateWebsite } from "./website-revalidate";
 /** Longest single `setTimeout` arm (~24.8 days); farther instants re-arm. */
 const MAX_TIMER_MS = 2_147_483_647;
 const expiryTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const activeExpiryWork = new Set<Promise<void>>();
+
+onAdminShutdown(async () => {
+	clearExpiryTimers();
+	await Promise.allSettled(activeExpiryWork);
+});
+
+async function trackExpiryWork(run: () => Promise<void>): Promise<void> {
+	if (adminIsShuttingDown()) return;
+	const work = run();
+	activeExpiryWork.add(work);
+	try {
+		await work;
+	} finally {
+		activeExpiryWork.delete(work);
+	}
+}
 
 interface ExpiryState {
 	/** Earliest still-future expiry instant across the row + its links (UTC). */
@@ -200,12 +218,12 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
  * arms the next wake-up. Fire-and-forget from the mutation path — errors
  * are logged, never thrown into the editor's save response.
  */
-export async function syncDedicationExpiry(id: number): Promise<void> {
-	const existing = expiryTimers.get(id);
-	if (existing) {
-		clearTimeout(existing);
-		expiryTimers.delete(id);
-	}
+export function syncDedicationExpiry(id: number): Promise<void> {
+	return trackExpiryWork(() => syncExpiry(id));
+}
+
+async function syncExpiry(id: number): Promise<void> {
+	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	try {
 		state = await dedicationExpiryState(id);
@@ -223,7 +241,7 @@ export async function syncDedicationExpiry(id: number): Promise<void> {
 			console.error(`dedication expiry flush failed for ${id}:`, error);
 		}
 	}
-	if (state.next !== null) {
+	if (state.next !== null && !adminIsShuttingDown()) {
 		const delay = Math.min(state.next.getTime() - Date.now(), MAX_TIMER_MS);
 		const timer = setTimeout(() => {
 			expiryTimers.delete(id);
@@ -241,12 +259,14 @@ export function clearDedicationExpiry(id: number): void {
 	expiryTimers.delete(id);
 }
 
-/** Test hook: drops every armed expiry wake-up (same convention as
- * `__resetRevalidateForTests` in website-revalidate.ts). */
-export function __resetDedicationExpiryForTests(): void {
+function clearExpiryTimers(): void {
 	for (const timer of expiryTimers.values()) clearTimeout(timer);
 	expiryTimers.clear();
 }
+
+/** Test hook: drops every armed expiry wake-up (same convention as
+ * `__resetRevalidateForTests` in website-revalidate.ts). */
+export const __resetDedicationExpiryForTests = clearExpiryTimers;
 
 /**
  * Boot catch-up: re-derives every dedication that stores any expiry —
@@ -255,7 +275,11 @@ export function __resetDedicationExpiryForTests(): void {
  * dedication). Called once from the server entry when website
  * revalidation is configured; the flushes ride the same debounced queue.
  */
-export async function rescanDedicationExpiries(): Promise<void> {
+export function rescanDedicationExpiries(): Promise<void> {
+	return trackExpiryWork(rescanExpiries);
+}
+
+async function rescanExpiries(): Promise<void> {
 	const rows = await query<{ id: number }>(
 		`SELECT DISTINCT dedication_id AS id FROM (
 		     SELECT id AS dedication_id, expires_at FROM tanah_dedication
