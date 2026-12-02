@@ -79,7 +79,7 @@
               <!-- Articles Grid with CollectionView for lazy loading/virtualization.
                    Windows: two cards stretched to monitor width are
                    unscannable — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="2"
+              <CollectionView Grid.Row="2" AutomationId="ArticlesCollectionView"
                               ItemsSource="{Binding Articles}"
                               Margin="8,8,8,0">
                      <CollectionView.MaximumWidthRequest>

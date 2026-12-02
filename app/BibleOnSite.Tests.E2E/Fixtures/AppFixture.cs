@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using FlaUI.Core.Input;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Fixtures;
@@ -658,6 +659,99 @@ public class AppFixture : IAsyncLifetime
         }
 
         return null;
+    }
+
+    public Task<AutomationElement?> WaitForVisibleAsync(string id) =>
+        WaitForVisibleAsync(id, TimeSpan.FromSeconds(10));
+
+    public Task<AutomationElement?> WaitForVisibleAsync(string id, TimeSpan timeout) =>
+        WaitForElementAsync(window => window.FindAllDescendants(CF.ByAutomationId(id))
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled), timeout);
+
+    public void Invoke(AutomationElement element)
+    {
+        if (element.Patterns.Invoke.TryGetPattern(out var invoke))
+        {
+            invoke.Invoke();
+        }
+        else
+        {
+            ActivateWindow();
+            Click(element);
+        }
+    }
+
+    public async Task OpenHomeAsync()
+    {
+        if (MainWindow.FindAllDescendants(CF.ByAutomationId("HomeGlobalSearch"))
+            .Any(element => !element.IsOffscreen))
+        {
+            return;
+        }
+
+        var home = await WaitForVisibleAsync("TopBarHomeButton");
+        home.Should().NotBeNull("the page must expose its Home action");
+        Invoke(home!);
+        (await WaitForVisibleAsync("HomeGlobalSearch")).Should().NotBeNull("Home returns to the dashboard");
+    }
+
+    public async Task OpenHomeTileAsync(string id)
+    {
+        await OpenHomeAsync();
+        var scrollView = FindByAutomationId("HomeScrollView");
+        var scroll = scrollView?.Patterns.Scroll.TryGetPattern(out var pattern) == true ? pattern : null;
+        if (scroll?.VerticallyScrollable.Value == true)
+        {
+            scroll.SetScrollPercent(-1, 0);
+        }
+
+        var tile = await WaitForElementAsync(window =>
+        {
+            var candidate = window.FindFirstDescendant(CF.ByAutomationId(id));
+            if (candidate is { IsOffscreen: false })
+            {
+                return candidate.IsEnabled ? candidate : null;
+            }
+
+            if (scroll?.VerticallyScrollable.Value == true && scroll.VerticalScrollPercent.Value < 100)
+            {
+                scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.LargeIncrement);
+            }
+            return null;
+        }, TimeSpan.FromSeconds(30));
+        tile.Should().NotBeNull($"{id} must be reachable on Home");
+        Invoke(tile!);
+    }
+
+    public async Task OpenDailyPerekAsync()
+    {
+        await OpenHomeTileAsync("HomeDailyPerek");
+        (await WaitForVisibleAsync("PerekSource", TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("the daily card opens the reader");
+    }
+
+    public async Task OpenChapterFromHomeAsync(string query, string chapterSource)
+    {
+        await OpenHomeTileAsync("HomeGlobalSearch");
+        var input = await WaitForVisibleAsync("PerekSearchInput");
+        input.Should().NotBeNull("Home opens the shared search");
+        ActivateWindow();
+        Click(input!);
+        (await WaitForElementAsync(window => window.FindAllDescendants(CF.ByAutomationId("PerekSearchInput"))
+            .FirstOrDefault(field => field.FrameworkAutomationElement.HasKeyboardFocus)))
+            .Should().NotBeNull("the search field receives keyboard input");
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
+        Keyboard.Type(query);
+
+        var result = await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("SearchResultTitle").And(CF.ByName(chapterSource)))
+            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(45));
+        result.Should().NotBeNull("the packaged index resolves the requested chapter");
+        Click(result!);
+        (await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
+            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("selecting the search result opens the requested chapter");
     }
 
     /// <summary>

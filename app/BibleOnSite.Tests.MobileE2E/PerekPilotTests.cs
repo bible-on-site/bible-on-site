@@ -25,21 +25,14 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     });
 
     [Fact]
-    public void SearchReplacesTheSourceAndGroupsBooksInThreeColumns() => Scenario(() =>
+    public void ReaderSearchOpensFullWidthAndGroupsBooksInThreeColumns() => Scenario(() =>
     {
         Assert.NotEmpty(Page.FirstPasuk);
         AssertRegularReader();
-        // RenderedElements returns text and frame inside one lookup response —
-        // on iOS that spares a Location+Size round-trip pair per element.
-        var source = Page.RenderedElements("PerekSource").First();
-        var sourceTop = source.Frame.Location.Y;
-        var sourceBottom = sourceTop + source.Frame.Size.Height;
-        Page.Tap("PerekSource");
+        Page.OpenReaderSearch();
         Page.WaitFor("SearchStatus", element => element.Text == "חיפושים אחרונים");
         Page.WaitFor("RecentSearches");
-        // The search bar slides in over several layout passes; measure its settled frame.
-        var (inputLocation, inputSize) = Page.WaitForStableFrame("PerekSearchInput");
-        Assert.InRange(inputLocation.Y + inputSize.Height / 2, sourceTop, sourceBottom);
+        Page.WaitForStableFrame("PerekSearchInput");
         Assert.Empty(Page.RenderedElements("PerekHeader"));
         var searchPage = Page.RenderedElements("SearchPanel").First();
         var windowWidth = DriverTelemetry.WindowSize(Driver!).Width;
@@ -82,7 +75,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     {
         Assert.NotEmpty(Page.FirstPasuk);
         AssertRegularReader();
-        Page.Tap("PerekSource");
+        Page.OpenReaderSearch();
         Page.Tap("SearchKindsTab");
         if (Page.WaitForObservation("SearchKindPerush", element => Platform.IsChecked(element)))
         {
@@ -119,7 +112,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         var driver = Driver!;
         Assert.NotEmpty(Page.FirstPasuk);
         AssertRegularReader();
-        Page.Tap("PerekSource");
+        Page.OpenReaderSearch();
         Page.Tap("SearchKindsTab");
         if (!Page.WaitForObservation("SearchKindPerush", element => Platform.IsChecked(element)))
         {
@@ -137,8 +130,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         SaveDiagnostics("FloatingSearchCommentaryReader", "passed");
         // Menu navigation must keep this reader above the retained search page.
         var readerSource = Page.Source;
-        Page.Tap(Platform.FlyoutButton);
-        Platform.Tap(driver, Page.ScrollFlyoutTo("FlyoutPreferences"));
+        Page.OpenReaderPreferences();
         Page.WaitFor("SettingsDisplayRow");
         Page.Tap("SettingsDisplayRow");
         Page.WaitFor("FontFactorSlider");
@@ -170,7 +162,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     private void AssertRegularReader()
     {
         Page.WaitFor("PerekSource", element => !string.IsNullOrEmpty(element.Text));
-        Page.WaitFor("ReaderNavigationButton", element => element.Enabled);
+        Page.WaitFor("TopBarHomeButton", element => element.Enabled);
         Assert.Empty(Page.RenderedElements(
             Platform.AnyOfAutomationIds("PerekSearchInput", "SearchPanel", "SelectionBackButton", "FocusedPasukText")));
     }
@@ -179,7 +171,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     {
         if (Page.RenderedElements("PerekSearchInput").Count == 0)
         {
-            Page.Tap("PerekSource");
+            Page.OpenReaderSearch();
         }
         // The bar is a gesture/typing target, so it re-resolves and retries on
         // staleness inside the same 45-second budget; its tag name is captured
@@ -348,37 +340,23 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     [Fact]
     public void AdjacentPerekNavigationChangesTheTextAndReturnsToTheOriginal() => Scenario(() =>
     {
+        Page.SelectPerek("תורה", "בראשית", "א");
         var source = Page.Source;
         var pasuk = Page.FirstPasuk;
-        Page.OpenCircularMenu();
-        var nextEnabled = Page.WaitForObservation("NextPerekButton", element => element.Enabled);
-        var forward = nextEnabled ? "NextPerekButton" : "PrevPerekButton";
-        var backward = nextEnabled ? "PrevPerekButton" : "NextPerekButton";
-        Page.Tap(forward);
-        Page.WaitFor("PerekSource", element => element.Text != source);
-        // The open menu's scrim covers the reader; XCTest marks covered text
-        // invisible, so close the menu before asserting pasuk content.
-        Page.Tap("CircularMenuButton");
+        Page.SwipeToAdjacentPerek(next: true);
+        Page.WaitFor("PerekSource", element => element.Text == "בראשית ב");
         Page.WaitFor("PasukText", element => !string.IsNullOrWhiteSpace(element.Text) && element.Text != pasuk);
-        Page.OpenCircularMenu();
-        // Satellite navigation keeps the menu open for further chapter changes.
-        Page.Tap(backward);
+        Page.SwipeToAdjacentPerek(next: false);
         Page.WaitFor("PerekSource", element => element.Text == source);
-        Page.Tap("CircularMenuButton");
         Page.WaitFor("PasukText", element => element.Text == pasuk);
         Page.AssertBottomNavigationLayout();
     });
 
     [Fact]
-    public void NativeFlyoutOpensPreferencesAndBackReturnsToThePerek() => Scenario(() =>
+    public void ReaderToolsOpenPreferencesAndBackReturnsToThePerek() => Scenario(() =>
     {
         var source = Page.Source;
-        Page.Tap(Platform.FlyoutButton);
-        Page.WaitFor("FlyoutAlHaperek", element => element.Enabled);
-        SaveDiagnostics("GroupedFlyoutTop", "passed");
-        Page.ScrollFlyoutTo("FlyoutPreferences");
-        SaveDiagnostics("GroupedFlyoutBottom", "passed");
-        Page.Tap("FlyoutPreferences");
+        Page.OpenReaderPreferences();
         Page.WaitFor("SettingsDisplayRow", element => element.Enabled);
         Page.WaitFor("SettingsPerekRow", element => element.Enabled);
         Page.WaitFor("SettingsPacksRow", element => element.Enabled);

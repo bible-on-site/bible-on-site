@@ -13,10 +13,87 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 {
     public void WaitForStartup() => WaitForStartup(TimeSpan.FromSeconds(45));
 
-    // Instrumented iOS startup spends part of the same budget waiting for the
-    // reader's non-accessibility readiness signal before its first snapshot.
-    public void WaitForStartup(TimeSpan remaining) => WaitFor("PerekSource",
-        element => !string.IsNullOrWhiteSpace(element.Text), remaining);
+    public void WaitForHome(TimeSpan timeout) => WaitFor("HomeDailyPerek", element => element.Enabled, timeout);
+
+    public void WaitForStartup(TimeSpan remaining)
+    {
+        var deadline = DateTime.UtcNow.Add(remaining);
+        Tap("HomeDailyPerek", _ => true, remaining);
+        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - DateTime.UtcNow);
+    }
+
+    public void ReturnHome() => TapReaderControl("TopBarHomeButton");
+
+    public void OpenReaderSearch()
+    {
+        TapReaderControl("ReaderMenuButton");
+        Tap("ReaderGlobalSearch");
+    }
+
+    public void OpenReaderPreferences()
+    {
+        TapReaderControl("ReaderMenuButton");
+        Tap("ReaderPreferences");
+    }
+
+    public void ScrollReaderToStart()
+    {
+        TapReaderControl("ReaderMenuButton");
+        Tap("ReaderScrollToStart");
+    }
+
+    public void OpenPerekPicker()
+    {
+        TapReaderControl("TextButton");
+        WaitFor("PerekPickerPopup");
+    }
+
+    public void SelectPerek(string group, string sefer, string perek)
+    {
+        OpenPerekPicker();
+        Tap("PickerGroupItem", element => element.Text == group);
+        Tap("PickerSeferItem", element => element.Text == sefer);
+        Tap("PickerPerekItem", element => element.Text == perek);
+        Tap("PerekPickerConfirm");
+        WaitForHidden("PerekPickerPopup");
+        WaitFor("PerekSource", element => element.Text == $"{sefer} {perek}");
+    }
+
+    public void SwipeToAdjacentPerek(bool next)
+    {
+        var window = DriverTelemetry.WindowSize(driver);
+        var left = window.Width / 5;
+        var right = window.Width * 4 / 5;
+        var middle = window.Height / 2;
+        Drag(next ? left : right, middle, next ? right : left, middle);
+    }
+
+    public void TapReaderControl(string automationId)
+    {
+        try
+        {
+            Tap(automationId, _ => true, TimeSpan.FromSeconds(2));
+        }
+        catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            // After reading, a small drag reveals the chrome again. Tap it
+            // immediately so the accessibility lookup stays within the idle window.
+            var window = DriverTelemetry.WindowSize(driver);
+            Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
+            Tap(automationId, _ => true, TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private void Drag(int startX, int startY, int endX, int endY)
+    {
+        var finger = new PointerInputDevice(PointerKind.Touch, "reader-drag");
+        var gesture = new ActionSequence(finger, 0);
+        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
+        gesture.AddAction(finger.CreatePointerDown(MouseButton.Left));
+        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(600)));
+        gesture.AddAction(finger.CreatePointerUp(MouseButton.Left));
+        driver.PerformActions([gesture]);
+    }
 
     public AppiumElement WaitFor(string automationId) => WaitFor(automationId, _ => true);
 
@@ -355,50 +432,6 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             }
         });
 
-    public AppiumElement ScrollFlyoutTo(string automationId)
-    {
-        var viewport = FlyoutViewport();
-        return ScrollToVisible(automationId, down => DragFlyout(viewport, down),
-            element => viewport.Contains(element.Location.X + element.Size.Width / 2,
-                element.Location.Y + element.Size.Height / 2) && platform.CanTap(element));
-    }
-
-    /// <summary>
-    /// One drawer drag on <see cref="ScrollFlyoutTo"/>'s surface. Tests drive
-    /// it to force an overshot drawer item.
-    /// </summary>
-    public void DragFlyoutSurface(bool down) => DragFlyout(FlyoutViewport(), down);
-
-    private Rectangle FlyoutViewport()
-    {
-        Rectangle drawer = default;
-        // Read the frame inside the poll: a replaced drawer view throws
-        // StaleElementReference on the read, which WaitFor retries.
-        WaitFor(platform.FlyoutScroller, element =>
-        {
-            drawer = new Rectangle(element.Location, element.Size);
-            return true;
-        });
-        return Rectangle.Intersect(drawer, new Rectangle(Point.Empty, DriverTelemetry.WindowSize(driver)));
-    }
-
-    private void DragFlyout(Rectangle viewport, bool down)
-    {
-        // Start inside the RTL drawer so the underlying reader cannot receive the drag.
-        var x = viewport.Left + viewport.Width / 2;
-        var finger = new PointerInputDevice(PointerKind.Touch, "flyout-scroll");
-        var gesture = new ActionSequence(finger, 0);
-        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport,
-            x, down ? viewport.Top + viewport.Height * 4 / 5 : viewport.Top + viewport.Height / 5,
-            TimeSpan.Zero));
-        gesture.AddAction(finger.CreatePointerDown(MouseButton.Left));
-        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport,
-            x, down ? viewport.Top + viewport.Height / 5 : viewport.Top + viewport.Height * 4 / 5,
-            TimeSpan.FromMilliseconds(350)));
-        gesture.AddAction(finger.CreatePointerUp(MouseButton.Left));
-        driver.PerformActions([gesture]);
-    }
-
     private AppiumElement ScrollToVisible(string automationId, Action<bool> scroll, Func<AppiumElement, bool>? condition = null)
     {
         var locator = platform.AutomationId(automationId);
@@ -528,21 +561,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         throw new WebDriverTimeoutException($"The selected heading {automationId} was not found within the reader's 45-second return budget; last frame: {lastHeading}.");
     }
 
-    public void OpenCircularMenu()
-    {
-        Tap("CircularMenuButton");
-        WaitFor("TodayButton", element => element.Enabled);
-    }
-
     public void AssertBottomNavigationLayout()
     {
         var window = DriverTelemetry.WindowSize(driver);
-        // The accepting poll's snapshot supplies each button's frame and the
-        // enabled condition — no live property read follows the waits.
-        var buttons = new[] { "CircularMenuButton", "TextButton", "FullScreenButton" }
-            .Select(id => WaitForStableFrame(id, element => element.Enabled))
-            .ToArray();
-        foreach (var (location, size) in buttons)
+        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
+        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
+        var commentary = WaitForStableFrame("PerushimChevronButton", element => element.Enabled);
+        foreach (var (location, size) in new[] { picker, articles, commentary })
         {
             Assert.True(size.Width >= platform.Layout.MinimumButtonExtent);
             Assert.True(size.Height >= platform.Layout.MinimumButtonExtent);
@@ -550,8 +575,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             Assert.InRange(location.X, 0, window.Width - size.Width);
             Assert.InRange(location.Y, 0, window.Height - size.Height);
         }
-        var menuCenter = (buttons[0].Location.X + buttons[0].Size.Width / 2.0) / window.Width;
-        Assert.InRange(menuCenter, 0.5 - platform.Layout.MenuCenterTolerance, 0.5 + platform.Layout.MenuCenterTolerance);
+        Assert.True(articles.Location.X + articles.Size.Width <= picker.Location.X,
+            "The articles and chapter-picker actions have separate tap targets in RTL order.");
     }
 
     // Every element read is a WDA round-trip on iOS; hundreds of displayed/

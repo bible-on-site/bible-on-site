@@ -1,6 +1,8 @@
+using BibleOnSite.Config;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Controls;
 
@@ -14,8 +16,79 @@ namespace BibleOnSite.Tests.Controls;
 /// preference even if its activation somehow still fires. The row-hiding
 /// binding itself is device-rendered (FlaUI) plus the XAML contract checks.
 /// </summary>
-public class ReaderMenuPanelTests
+[Collection("Application state")]
+public class ReaderMenuPanelTests : IDisposable
 {
+    public void Dispose() => HomeUxPreview.TestEnabled = null;
+
+    [Fact]
+    public void PreviewToolsBecomeAScrollableSheetAboveTheDock()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel { IsVisible = true };
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var target = rows.Children.OfType<TappableView>().Single();
+        var row = target.Content.Should().BeOfType<Grid>().Subject;
+
+        card.HorizontalOptions.Should().Be(LayoutOptions.Fill);
+        card.VerticalOptions.Should().Be(LayoutOptions.End);
+        card.Margin.Bottom.Should().Be(122, "the drawer clears the 108dp dock and its 14dp gap");
+        rows.Children.First().Should().BeOfType<Label>().Which.Text.Should().Be("כלי הקריאה");
+        target.MinimumHeightRequest.Should().Be(60);
+        row.Children.OfType<Grid>().Single().Children.OfType<Label>().Single().FontSize.Should().Be(18);
+
+        menu.Arrange(new Rect(0, 0, 400, 800));
+        card.MaximumHeightRequest.Should().Be(652);
+        menu.Arrange(new Rect(0, 0, 600, 330));
+        card.MaximumHeightRequest.Should().Be(220, "shorter layouts retain a usable scroll viewport");
+    }
+
+    [Theory]
+    [InlineData("ReaderGlobalSearch")]
+    [InlineData("ReaderScrollToStart")]
+    [InlineData("ReaderPreferences")]
+    public void ReaderActionClosesTheSheetBeforeRequestingItsOperation(string automationId)
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel();
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var action = rows.Children.OfType<Button>().Single(button => button.AutomationId == automationId);
+        var calls = 0;
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse("the button still dismisses when the reader has no listener");
+
+        void ObserveRequest(object? sender, EventArgs args)
+        {
+            sender.Should().BeSameAs(menu);
+            menu.IsOpen.Should().BeFalse("the operation must start after the tools no longer cover the reader");
+            calls++;
+        }
+        switch (automationId)
+        {
+            case "ReaderGlobalSearch":
+                menu.SearchRequested += ObserveRequest;
+                break;
+            case "ReaderScrollToStart":
+                menu.ScrollToStartRequested += ObserveRequest;
+                break;
+            case "ReaderPreferences":
+                menu.PreferencesRequested += ObserveRequest;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(automationId));
+        }
+
+        menu.Toggle();
+        action.SendClicked();
+        calls.Should().Be(1);
+    }
+
     [Fact]
     public void IsArticlesMode_DefaultsToScriptureMenu()
     {

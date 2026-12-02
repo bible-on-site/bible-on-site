@@ -1,6 +1,6 @@
 // Android Release startup smoke (#2373): installs the Release-configuration
-// APK and proves the production startup path reaches a usable reader without
-// crashing. Debug/e2e builds define DISABLE_ANALYTICS, so only this leg can
+// APK and proves the production startup path reaches Home and opens its
+// daily reader without crashing. Debug/e2e builds define DISABLE_ANALYTICS, so only this leg can
 // execute the Firebase Analytics initialization that killed #2247 store
 // builds while every green test kept passing.
 //
@@ -24,7 +24,7 @@ import { startNativeLog } from "./native-logs.mjs";
 
 export const APP_PACKAGE = "com.tanah.daily929";
 // Matches the mobile suite's standard first-screen wait (PerekPage.WaitForStartup).
-const READER_DEADLINE_MS = 45000;
+const STARTUP_DEADLINE_MS = 45000;
 // #2247's NRE fired inside OnCreate; the post-ready hold keeps watching for
 // late managed/native deaths and ANRs beyond that original crash window.
 const LIVENESS_HOLD_MS = 10000;
@@ -107,12 +107,29 @@ export function startReleaseLog(command, args, destination) {
 
 // MAUI maps AutomationId to resource-id under the app package namespace.
 const READER_NODE = /<node\b[^>]*\bresource-id="com\.tanah\.daily929:id\/PerekSource"[^>]*>/;
+const HOME_SOURCE_NODE = /<node\b[^>]*\bresource-id="com\.tanah\.daily929:id\/HomeDailySource"[^>]*>/;
+const HOME_CARD_NODE = /<node\b[^>]*\bresource-id="com\.tanah\.daily929:id\/HomeDailyPerek"[^>]*>/;
+const NODE_TEXT = /\stext="([^"]*)"/;
+const NODE_BOUNDS = /\sbounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/;
 
-export function readerReady(uiXml) {
-  const node = READER_NODE.exec(uiXml);
-  if (!node) return false;
-  const text = /\btext="([^"]*)"/.exec(node[0]);
-  return !!text && text[1].trim().length > 0;
+function nodeText(uiXml, nodePattern) {
+  return NODE_TEXT.exec(nodePattern.exec(uiXml)?.[0] ?? "")?.[1].trim() ?? "";
+}
+
+export function readerReady(uiXml, expectedSource) {
+  const source = nodeText(uiXml, READER_NODE);
+  return source !== "" && (expectedSource === undefined || source === expectedSource);
+}
+
+export function homeDailyTarget(uiXml) {
+  const source = nodeText(uiXml, HOME_SOURCE_NODE);
+  const card = HOME_CARD_NODE.exec(uiXml)?.[0];
+  if (!source || !card || !card.includes(' enabled="true"')) return null;
+  const bounds = NODE_BOUNDS.exec(card);
+  if (!bounds) return null;
+  const [left, top, right, bottom] = bounds.slice(1).map(Number);
+  if (left >= right || top >= bottom) return null;
+  return { source, x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2) };
 }
 
 export function launcherComponent(resolveOutput) {
@@ -277,10 +294,11 @@ async function main() {
       if (/Error|does not exist/i.test(startOut)) return fail(`am start failed: ${startOut}`);
       log(`${name}: launched ${component}${e2eMarker ? " (BIBLE_E2E marker)" : ""}`);
 
-      // Wait for a genuinely usable reader, watching the process and the log
-      // the whole way so a crash fails fast instead of timing out blind.
-      const deadline = Date.now() + READER_DEADLINE_MS;
+      // Require a usable Home and the specific reader reached from its daily
+      // card. Keep watching the process for both parts of the same launch.
+      const deadline = Date.now() + STARTUP_DEADLINE_MS;
       let ready = false;
+      let homeSource;
       let seenProcess = false;
       let lastLogcat = "";
       while (Date.now() < deadline && !ready) {
@@ -297,10 +315,24 @@ async function main() {
         if (crashes.length > 0) return fail(`crash signature in logcat: ${crashes.join("; ")}`);
         const focused = appComponentFocused(await shell("dumpsys", "window").catch(() => ""), APP_PACKAGE);
         const uiXml = focused ? await captureSnapshot(name) : "";
-        ready = focused && readerReady(uiXml);
+        if (homeSource === undefined) {
+          const target = homeDailyTarget(uiXml);
+          if (target) {
+            homeSource = target.source;
+            phase.homeSource = homeSource;
+            writeFileSync(resolve(smokeArtifacts, `ui-${name}-home.xml`), uiXml);
+            await captureScreen(`${name}-home`);
+            await shell("input", "tap", String(target.x), String(target.y));
+          }
+        } else {
+          ready = readerReady(uiXml, homeSource);
+        }
         if (!ready) await delay(POLL_MS);
       }
-      if (!ready) return fail(`usable reader (PerekSource) never appeared within ${READER_DEADLINE_MS}ms`);
+      if (!ready) {
+        const missing = homeSource === undefined ? "usable Home daily card" : `daily reader (${homeSource})`;
+        return fail(`${missing} never appeared within ${STARTUP_DEADLINE_MS}ms`);
+      }
 
       // Hold past the original crash window: late managed/native deaths and
       // ANRs still count even after the reader is on screen.
@@ -326,7 +358,7 @@ async function main() {
       phase.ok = true;
       phase.elapsedMs = Date.now() - new Date(phase.startedUtc).getTime();
       summary.phases.push(phase);
-      log(`${name}: usable reader verified, analytics isolated`);
+      log(`${name}: Home and its daily reader verified, analytics isolated`);
     } catch (error) {
       return fail(String(error?.message ?? error));
     } finally {

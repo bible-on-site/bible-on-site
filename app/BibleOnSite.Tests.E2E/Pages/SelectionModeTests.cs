@@ -24,6 +24,7 @@ public class SelectionModeTests
     /// </summary>
     private async Task WaitForPasukimLoadedAsync()
     {
+        await _fixture.OpenDailyPerekAsync();
         _fixture.MainWindow.Focus();
         var timeout = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < timeout)

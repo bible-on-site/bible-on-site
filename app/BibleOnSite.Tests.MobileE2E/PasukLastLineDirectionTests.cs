@@ -38,11 +38,8 @@ public sealed class PasukLastLineDirectionTests(ITestOutputHelper output, Mobile
         Platform.ScrollPageDown(Driver!);
         AssertShortFinalLinesFlushRight("after scrolling", 1);
 
-        Page.OpenCircularMenu();
-        Page.Tap(Page.WaitFor("NextPerekButton").Enabled ? "NextPerekButton" : "PrevPerekButton");
+        Page.SwipeToAdjacentPerek(next: source != "דברי הימים ב לו");
         Page.WaitFor("PerekSource", element => element.Text != source);
-        // The menu scrim marks reader elements covered on iOS; close it first.
-        Page.Tap("CircularMenuButton");
         Page.WaitFor("PasukText", element => !string.IsNullOrWhiteSpace(element.Text));
         AssertShortFinalLinesFlushRight("after switching perek");
     });
@@ -65,13 +62,11 @@ public sealed class PasukLastLineDirectionTests(ITestOutputHelper output, Mobile
     });
 
     // Floating bottom chrome that can cover a PasukText element's tail. The
-    // captured frame contains the overlay's ink — the circular menu FAB
-    // and nav icons are indistinguishable from text by luminance — so an
+    // captured frame contains the dock's ink, indistinguishable from text by luminance — so an
     // element dipping into the strip cannot be measured honestly.
     private static readonly string[] BottomChromeIds =
     [
-        "CircularMenuButton", "TextButton", "FullScreenButton",
-        "ArticlesButton", "PerushimChevronButton",
+        "TextButton", "ArticlesButton", "PerushimChevronButton",
     ];
 
     // Analyzes every fully visible PasukText element: the last line band's

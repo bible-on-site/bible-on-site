@@ -71,7 +71,7 @@
               <!-- Authors Grid with CollectionView for virtualization/lazy loading.
                    Windows: two giant cards stretched to monitor width read
                    badly — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="1"
+              <CollectionView Grid.Row="1" AutomationId="AuthorsCollectionView"
                               ItemsSource="{Binding FilteredAuthors}"
                               Margin="8,8,8,0"
                               ItemsLayout="VerticalGrid, 2"

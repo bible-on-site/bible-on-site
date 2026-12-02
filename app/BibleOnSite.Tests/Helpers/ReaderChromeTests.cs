@@ -105,6 +105,32 @@ public class ReaderChromeTests
         calls.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JumpToReadingStart_RevealsTheCurrentReadingBeforeScrolling(bool articles)
+    {
+        using var seams = new Seams();
+        var rig = new Rig();
+        var chrome = rig.CreateChrome();
+        if (articles) { rig.BottomBar.RaiseArticles(); }
+        chrome.IsShowingArticles.Should().Be(articles);
+        var scrolls = 0;
+        ReaderChrome.ScrollToStart = (root, unit) =>
+        {
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            root.Should().BeSameAs(rig.Content);
+            unit.Should().BeSameAs(rig.Unit);
+            scrolls++;
+            return true;
+        };
+
+        chrome.JumpToReadingStart();
+
+        scrolls.Should().Be(1);
+    }
+
     /// <summary>
     /// Attaches a mocked MAUI context to a view tree so <c>FadeToAsync</c>
     /// resolves an animation manager; <see cref="TickAll"/> lands every queued

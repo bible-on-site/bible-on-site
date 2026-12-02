@@ -50,6 +50,9 @@ public class SharedTopBarTests : IDisposable
         pill.HeightRequest.Should().Be(bar.BackButton.HeightRequest);
         pill.BackgroundColor.Should().Be(bar.BackButton.BackgroundColor);
         pill.BackgroundColor.Should().Be(Colors.White);
+        var search = new Entry();
+        bar.CenterContent = search;
+        bar.CenterContent.Should().BeSameAs(search, "the search entry keeps its own styling");
         var title = new Button { WidthRequest = 200, BackgroundColor = Colors.Blue };
         bar.CenterContent = title;
         title.BackgroundColor.Should().Be(Colors.White);
@@ -68,6 +71,41 @@ public class SharedTopBarTests : IDisposable
             button.WidthRequest.Should().BeGreaterThanOrEqualTo(48);
             button.HeightRequest.Should().BeGreaterThanOrEqualTo(48);
         }
+    }
+
+    [Fact]
+    public void Preview_BackWithoutAnInjectedHandlerKeepsAnUnattachedBarUsable()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar { BackStateProvider = () => true };
+        bar.RefreshBackState();
+
+        bar.NavigationButton.SendClicked();
+
+        bar.NavigationButton.IsEnabled.Should().BeTrue();
+        bar.BackButton.IsEnabled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(InAppBackButtonPreference.PlatformDefault, true)]
+    [InlineData(InAppBackButtonPreference.Hide, false)]
+    [InlineData(InAppBackButtonPreference.Show, true)]
+    public void HomeNavigation_RespectsAndroidBackVisibilityBeforeAndAfterNavigation(
+        InAppBackButtonPreference preference, bool showBack)
+    {
+        HomeUxPreview.TestEnabled = true;
+        BackChrome.TestPlatform = BackChromePlatform.Android;
+        PreferencesService.Instance.InAppBackButton = preference;
+        var bar = new SharedTopBar();
+        var page = new ContentPage { Content = bar };
+
+        bar.NavigationButton.IsVisible.Should().Be(showBack);
+        bar.BackButton.IsVisible.Should().BeTrue("Home stays visible independently of the Back preference");
+
+        BackChrome.Apply(page);
+
+        bar.NavigationButton.IsVisible.Should().Be(showBack, "navigation must not reflow the band");
+        bar.BackButton.IsVisible.Should().BeTrue();
     }
 
     [Fact]

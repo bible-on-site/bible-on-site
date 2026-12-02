@@ -31,12 +31,13 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 
     private async Task VerifyOfflineSearchAsync()
     {
+        await fixture.OpenDailyPerekAsync();
         (await fixture.WaitForElementAsync(window =>
         {
             return window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
                 .FirstOrDefault(verse => !string.IsNullOrWhiteSpace(verse.Name) && !verse.IsOffscreen);
         }, TimeSpan.FromSeconds(30))).Should().NotBeNull("the reader finishes startup before search interactions");
-        (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderNavigationButton"))))
+        (await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderMenuButton"))))
             .Should().NotBeNull("the reader toolbar finishes loading before resizing the window");
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
         fixture.MainWindow.Patterns.Transform.Pattern.Resize(860, 900);
@@ -134,9 +135,9 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
             .FirstOrDefault(source => !source.IsOffscreen)))
             .Should().NotBeNull("the ordinary reader shows its chapter source");
-        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderNavigationButton"))
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderMenuButton"))
             .FirstOrDefault(button => !button.IsOffscreen)))
-            .Should().NotBeNull("reader jumps keep the usual hamburger");
+            .Should().NotBeNull("reader jumps keep the reading tools available");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
             .Should().NotContain(field => !field.IsOffscreen, "search replaces the source only when opened");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("SelectionBackButton"))
@@ -145,16 +146,13 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 
     private async Task OpenSearchAsync()
     {
-        var source = await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
-            .FirstOrDefault(title => !title.IsOffscreen));
-        source.Should().NotBeNull();
-        var bounds = source!.BoundingRectangle;
-        fixture.MainWindow.Focus();
-        fixture.Click(source);
-        var input = await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
-            .FirstOrDefault(field => !field.IsOffscreen && field.IsEnabled));
-        input.Should().NotBeNull();
-        input!.BoundingRectangle.Y.Should().BeLessThanOrEqualTo(bounds.Bottom, "search occupies the source toolbar");
+        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
+        tools.Should().NotBeNull("the reader exposes its tools");
+        fixture.Invoke(tools!);
+        var search = await fixture.WaitForVisibleAsync("ReaderGlobalSearch");
+        search.Should().NotBeNull("the reading tools expose shared search");
+        fixture.Invoke(search!);
+        (await fixture.WaitForVisibleAsync("PerekSearchInput")).Should().NotBeNull();
     }
 
     private async Task EnterQueryAsync(string query)
@@ -169,9 +167,9 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private async Task GoBackToSearchAsync(string query)
     {
         fixture.AssertForeground();
-        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderNavigationButton"))
-            .FirstOrDefault(button => button.FrameworkAutomationElement.HasKeyboardFocus)))
-            .Should().NotBeNull("reader navigation gives keyboard focus to its toolbar");
+        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
+        tools.Should().NotBeNull("the reader's normal toolbar is active before Back");
+        tools!.Focus();
         Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.ALT, FlaUI.Core.WindowsAPI.VirtualKeyShort.LEFT);
         (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
             .FirstOrDefault(field => !field.IsOffscreen && field.AsTextBox().Text == query)))

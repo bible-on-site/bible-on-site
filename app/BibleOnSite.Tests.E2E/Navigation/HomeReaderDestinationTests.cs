@@ -5,46 +5,15 @@ using FlaUI.Core.Capturing;
 
 namespace BibleOnSite.Tests.E2E.Navigation;
 
-/// <summary>
-/// #3263 device-level regression: the reported four-step flow —
-/// על הפרק → פרשה על הפרק → בראשית → על הפרק — must activate the perek
-/// reader, not reselect the parasha reader the location ended on. The two
-/// captures (parasha reader active, then perek reader active) are the
-/// visual evidence the transition actually switched divisions.
-/// </summary>
+/// <summary>#3263 regression: Home must switch from a parasha reader to
+/// the daily perek, even when a parasha is the last reader on the stack.</summary>
 [Collection("Offline reader")]
-public sealed class FlyoutReaderDestinationTests(OfflineReaderFixture fixture)
+public sealed class HomeReaderDestinationTests(OfflineReaderFixture fixture)
 {
-    /// <summary>The pinned nav pane shows the flyout rows directly; a narrow
-    /// window needs one hamburger press first.</summary>
-    private async Task<AutomationElement> FlyoutRowAsync(string automationId)
-    {
-        var row = await fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(fixture.CF.ByAutomationId(automationId)),
-            TimeSpan.FromSeconds(5));
-        if (row != null)
-        {
-            return row;
-        }
-
-        var hamburger = await fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ReaderNavigationButton")),
-            TimeSpan.FromSeconds(5));
-        hamburger.Should().NotBeNull("the reader hamburger must be available to open the flyout");
-        fixture.Click(hamburger!);
-
-        row = await fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(fixture.CF.ByAutomationId(automationId)),
-            TimeSpan.FromSeconds(5));
-        row.Should().NotBeNull($"flyout row {automationId} must be reachable");
-        return row!;
-    }
-
     [Fact]
-    public async Task AlHaperekFromTheParashaReader_ActivatesThePerekReader()
+    public async Task DailyPerekFromTheParashaReader_ActivatesThePerekReader()
     {
-        fixture.MainWindow.Focus();
-        fixture.Click(await FlyoutRowAsync("FlyoutParasha"));
+        await fixture.OpenHomeTileAsync("HomeParasha");
 
         // בראשית — the first unit in the פרשה על הפרק listing.
         var bereshit = await fixture.WaitForElementAsync(
@@ -52,23 +21,24 @@ public sealed class FlyoutReaderDestinationTests(OfflineReaderFixture fixture)
                 .FirstOrDefault(element => element.Name == "בראשית"),
             TimeSpan.FromSeconds(10));
         bereshit.Should().NotBeNull("the בראשית row must be listed");
-        fixture.Click(bereshit!);
+        fixture.Invoke(bereshit!);
 
         var parashaSource = await fixture.WaitForElementAsync(
             window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ParashaSource")),
             TimeSpan.FromSeconds(10));
         parashaSource.Should().NotBeNull("the parasha reader must be active after opening בראשית");
-        CaptureScreenshot("flyout-parasha-reader.png");
+        CaptureScreenshot("home-parasha-reader.png");
 
-        fixture.MainWindow.Focus();
-        fixture.Click(await FlyoutRowAsync("FlyoutAlHaperek"));
+        await fixture.OpenDailyPerekAsync();
 
         var perekSource = await fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource")),
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
+                .FirstOrDefault(element => !element.IsOffscreen),
             TimeSpan.FromSeconds(10));
-        perekSource.Should().NotBeNull("choosing על הפרק must activate the perek reader");
-        fixture.FindByAutomationId("ParashaSource").Should().BeNull(
-            "the parasha reader must not stay active after choosing על הפרק");
+        perekSource.Should().NotBeNull("opening the daily card must activate the perek reader");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("ParashaSource"))
+            .Should().NotContain(element => !element.IsOffscreen,
+            "the parasha reader must not stay active after opening the daily card");
 
         // The shared fixture may leave the reader in either display mode,
         // and the two containers are mutually exclusive: list mode shows
@@ -90,7 +60,7 @@ public sealed class FlyoutReaderDestinationTests(OfflineReaderFixture fixture)
                         && element.BoundingRectangle.Height > realizedFlowHeight),
             TimeSpan.FromSeconds(60)))
             .Should().NotBeNull("pasuk content must render in whichever reader mode is active");
-        CaptureScreenshot("flyout-back-on-perek-reader.png");
+        CaptureScreenshot("home-back-on-perek-reader.png");
     }
 
     private void CaptureScreenshot(string name)

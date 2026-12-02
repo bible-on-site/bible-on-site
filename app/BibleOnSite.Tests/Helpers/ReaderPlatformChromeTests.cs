@@ -77,14 +77,14 @@ public class ReaderPlatformChromeTests : IDisposable
         public bool OwnsSurface;
         public int TryHandleCalls;
 
-        public ReaderPlatformChrome CreateChrome(bool withSearchTriggers = true)
+        public ReaderPlatformChrome CreateChrome(bool withSearchTriggers = true, bool withStatusBarSource = true)
         {
             return new ReaderPlatformChrome(
                 new ReaderPlatformChromeSurfaces
                 {
                     Page = Page,
                     Root = Root,
-                    StatusBarColorSource = StatusBarSource,
+                    StatusBarColorSource = withStatusBarSource ? StatusBarSource : null,
                     NavigationBar = NavigationBar,
                     BottomBar = BottomBar,
                     FanMenu = Fan,
@@ -100,6 +100,18 @@ public class ReaderPlatformChromeTests : IDisposable
                     TryHandleBack = () => { TryHandleCalls++; return false; },
                 });
         }
+    }
+
+    [Fact]
+    public void Preview_UsesTheReaderBackgroundWithoutAnOptionalStatusBarSource()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var rig = new Rig();
+        rig.Page.BackgroundColor = Colors.Bisque;
+
+        _ = rig.CreateChrome(withStatusBarSource: false);
+
+        rig.Page.BackgroundColor.Should().Be(Colors.White);
     }
 
     public ReaderPlatformChromeTests()

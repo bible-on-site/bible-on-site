@@ -119,7 +119,7 @@
                        HorizontalOptions="Center"/>
 
                 <!-- Article Content (dynamic: HtmlView + MediaElement segments) -->
-                <VerticalStackLayout x:Name="ArticleContentContainer"
+                <VerticalStackLayout x:Name="ArticleContentContainer" AutomationId="ArticleDetailContent"
                                      IsVisible="{Binding HasContent}"
                                      Spacing="8"
                                      Margin="0,0,0,32"

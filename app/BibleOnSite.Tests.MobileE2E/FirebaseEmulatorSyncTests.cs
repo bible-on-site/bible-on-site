@@ -189,13 +189,12 @@ public sealed class FirebaseEmulatorSyncTests(ITestOutputHelper output, MobileDe
         AssertNoBlockingDialog();
     }
 
-    /// <summary>A preference toggle through the real flyout navigation, ending
+    /// <summary>A preference toggle through the reader tools, ending
     /// back on the reader. Returns the value the switch now holds — what the
     /// cloud document must eventually mirror.</summary>
     private bool ToggleDivineNameMasking()
     {
-        Page.Tap(Platform.FlyoutButton);
-        Platform.Tap(Driver!, Page.ScrollFlyoutTo("FlyoutPreferences"));
+        Page.OpenReaderPreferences();
         Page.Tap("SettingsDisplayRow");
         // The switch sits near the bottom of the display-preferences
         // ScrollView — a plain wait cannot reach it on a short viewport.

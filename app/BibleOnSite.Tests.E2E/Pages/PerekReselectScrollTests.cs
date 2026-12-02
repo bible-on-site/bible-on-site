@@ -15,83 +15,51 @@ public sealed class OfflineReaderFixture : AppFixture
 public sealed class OfflineReaderCollection : ICollectionFixture<OfflineReaderFixture>;
 
 /// <summary>
-/// #2624: while scripture is already active, tapping the bottom bar's text
-/// tab animates the visible perek's vertical content back to its start — the
-/// same perek, same reader, no reload. Captures native before/after frames.
+/// #2624: the reading-tools action scrolls the active chapter back to its
+/// first verse without changing chapters or recreating the reader.
 /// </summary>
 [Collection("Offline reader")]
 public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
 {
     [Fact]
-    public async Task TextTabReselect_ReturnsScrolledPerekToItsFirstPasuk()
+    public async Task ScrollToStart_ReturnsScrolledPerekToItsFirstPasuk()
     {
         // A deterministic long perek (31 pesukim) regardless of today's reading.
-        await NavigateToBereshitAlephAsync();
+        await fixture.OpenChapterFromHomeAsync("בראשית 1", "בראשית א");
         var list = fixture.FindByAutomationId("PasukimCollection");
         list.Should().NotBeNull("the regular reader's pasuk list is on screen");
-        var listTop = list!.BoundingRectangle.Top;
-
-        FirstVisiblePasuk().Name.Should().StartWith("א ", "the perek opens at its first pasuk");
+        var initial = await fixture.WaitForElementAsync(_ => FirstVisiblePasuk());
+        initial.Should().NotBeNull("the reader realizes its first verse");
+        initial!.Name.Should().StartWith("א ", "the perek opens at its first pasuk");
+        var initialOffset = initial.BoundingRectangle.Top - list!.BoundingRectangle.Top;
 
         ScrollReaderDown(list);
         var scrolled = await WaitForFirstPasukNotAsync("א ");
         scrolled.Should().BeTrue("the wheel gestures must actually move the list before the reselect");
         CaptureScreenshot("reselect-scrolled.png");
 
-        var button = fixture.FindByAutomationId("TextButton");
-        button.Should().NotBeNull("the bottom bar's text tab is the reselect trigger");
-        fixture.Click(button!);
+        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
+        tools.Should().NotBeNull("the reader toolbar returns during scrolling");
+        fixture.Invoke(tools!);
+        var action = await fixture.WaitForVisibleAsync("ReaderScrollToStart");
+        action.Should().NotBeNull("the reading tools expose the scroll-to-start action");
+        fixture.Invoke(action!);
 
         var backAtTop = await WaitForFirstPasukAsync("א ");
-        backAtTop.Should().BeTrue("reselecting the text tab scrolls the active list back to its first pasuk");
-        var first = FirstVisiblePasuk();
-        (first.BoundingRectangle.Top - listTop).Should().BeLessThanOrEqualTo(120,
-            "the first pasuk lands at the top of the list, beneath the perek header");
+        backAtTop.Should().BeTrue("the reading tool scrolls the active list back to its first pasuk");
+        var first = FirstVisiblePasuk()!;
+        (first.BoundingRectangle.Top - list.BoundingRectangle.Top).Should()
+            .BeInRange(initialOffset - 4, initialOffset + 4,
+                "the first pasuk returns to its original position beneath the perek header");
         fixture.FindByAutomationId("PerekSource")!.Name.Should().Be("בראשית א",
-            "the reselect keeps the same perek — no navigation or reload");
+            "the action keeps the same perek — no navigation or reload");
         CaptureScreenshot("reselect-top.png");
-    }
-
-    private async Task NavigateToBereshitAlephAsync()
-    {
-        // Reuse the offline search path: query the perek and open its result —
-        // the same sequence FloatingSearchBarTests drives, on the packaged index.
-        var source = await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
-                .FirstOrDefault(title => !title.IsOffscreen), TimeSpan.FromSeconds(30));
-        source.Should().NotBeNull("the reader must finish startup before search opens");
-        fixture.MainWindow.Focus();
-        fixture.Click(source!);
-        var input = await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
-                .FirstOrDefault(field => !field.IsOffscreen && field.IsEnabled), TimeSpan.FromSeconds(30));
-        input.Should().NotBeNull();
-        fixture.Click(input!);
-        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
-            .FirstOrDefault(field => field.FrameworkAutomationElement.HasKeyboardFocus)))
-            .Should().NotBeNull("typing starts after the native field receives focus");
-        Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
-        Keyboard.Type("בראשית 1");
-        (await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchStatus")) is { } status
-                && System.Text.RegularExpressions.Regex.IsMatch(status.Name, @"^\d+ תוצאות$") ? status : null,
-            TimeSpan.FromSeconds(90))).Should().NotBeNull("search must finish before selecting a result");
-        var result = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("SearchResults"))
-                ?.FindFirstDescendant(fixture.CF.ByName("בראשית א")), TimeSpan.FromSeconds(45));
-        result.Should().NotBeNull("the chapter result must appear for the query");
-        fixture.MainWindow.Focus();
-        fixture.Click(result!);
-        var landed = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName("בראשית א"))),
-            TimeSpan.FromSeconds(30));
-        landed.Should().NotBeNull("the reader opens בראשית א after the search result tap");
     }
 
     /// <summary>Wheel-scrolls the reader down a few screens.</summary>
     private void ScrollReaderDown(AutomationElement list)
     {
-        fixture.MainWindow.Focus();
+        fixture.ActivateWindow();
         var bounds = list.BoundingRectangle;
         var point = new System.Drawing.Point(
             (int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
@@ -99,21 +67,22 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         for (var i = 0; i < 6; i++)
         {
             // Negative wheel delta scrolls the content down, revealing later pesukim.
+            fixture.AssertForeground();
             Mouse.Scroll(-4);
         }
     }
 
     /// <summary>The topmost rendered pasuk row — document order tracks the list top.</summary>
-    private AutomationElement FirstVisiblePasuk() =>
+    private AutomationElement? FirstVisiblePasuk() =>
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-            .First(element => !element.IsOffscreen && !string.IsNullOrWhiteSpace(element.Name));
+            .FirstOrDefault(element => !element.IsOffscreen && !string.IsNullOrWhiteSpace(element.Name));
 
     private async Task<bool> WaitForFirstPasukNotAsync(string prefix)
     {
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
-            if (!FirstVisiblePasuk().Name.StartsWith(prefix, StringComparison.Ordinal))
+            if (FirstVisiblePasuk() is { } verse && !verse.Name.StartsWith(prefix, StringComparison.Ordinal))
             {
                 return true;
             }
@@ -127,7 +96,7 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
-            if (FirstVisiblePasuk().Name.StartsWith(prefix, StringComparison.Ordinal))
+            if (FirstVisiblePasuk()?.Name.StartsWith(prefix, StringComparison.Ordinal) == true)
             {
                 return true;
             }

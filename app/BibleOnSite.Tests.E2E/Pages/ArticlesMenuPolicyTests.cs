@@ -10,9 +10,6 @@ namespace BibleOnSite.Tests.E2E.Pages;
 public sealed class ArticlesMenuFixture : AppFixture
 {
     protected override bool RequiresApi => false;
-
-    protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_PEREK", "10")];
 }
 
 [CollectionDefinition("Articles menu", DisableParallelization = true)]
@@ -33,6 +30,7 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
     [Fact]
     public async Task ArticlesMode_ShowsOnlyMaskingAction_ThenRestoresScriptureMenu()
     {
+        await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
         await WaitForReaderAsync();
 
         // Scripture mode: all three actions render; toggle שניים מקרא on so
@@ -73,7 +71,7 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
         // Close the menu, then back to the text: the full scripture menu is
         // restored and the saved שניים מקרא value survived the round-trip.
         await CloseMenuAsync();
-        await InvokeButtonAsync("TextButton");
+        await InvokeButtonAsync("ArticlesButton");
         await WaitForReaderAsync();
 
         await OpenMenuAsync();

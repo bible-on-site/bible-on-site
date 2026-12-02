@@ -1,12 +1,21 @@
+using Microsoft.Maui.Controls;
+
 namespace BibleOnSite.Controls;
 
-// The real code-behind runs against MAUI Controls; XAML visuals belong to device tests.
+// The host exercises the real menu code against the part of its XAML tree it transforms.
 #pragma warning disable S2333 // Paired with the real view code-behind linked by the test project.
 public partial class ReaderMenuPanel
 #pragma warning restore S2333
 {
     private void InitializeComponent()
     {
-        // XAML visuals are intentionally omitted from this lifecycle test shell.
+        IsVisible = false;
+        var caption = new Grid { Children = { new Label { Text = "שניים מקרא", FontSize = 16 } } };
+        var row = new Grid { Children = { caption } };
+        var rows = new VerticalStackLayout
+        {
+            Children = { new TappableView { Content = row } }
+        };
+        Children.Add(new Border { Content = rows });
     }
 }

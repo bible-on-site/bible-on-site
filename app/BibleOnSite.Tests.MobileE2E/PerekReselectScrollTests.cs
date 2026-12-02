@@ -11,8 +11,8 @@ using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E;
 
-// #2624: while scripture is already active, tapping the bottom bar's text
-// tab animates the currently visible reading unit's vertical content
+// #2624: the scroll-to-start reader tool animates the currently visible
+// reading unit's vertical content
 // back to its start — same perek, same reader, no horizontal jump. The
 // resolved surface must be the realized one of the unit on screen, both in
 // the regular pasuk list and in תיקון קוראים.
@@ -23,7 +23,7 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     : MobileDeviceTest(output, session)
 {
     [Fact]
-    public void ReselectingTextTabReturnsTheActivePerekToItsFirstPasuk() => Scenario(() =>
+    public void ReaderScrollToStartReturnsTheActivePerekToItsFirstPasuk() => Scenario(() =>
     {
         // בראשית א is a long, deterministic perek — several screens of pesukim.
         NavigateToPerek("תורה", "בראשית", "א");
@@ -35,7 +35,7 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
         ScrollReaderDown(listFrame);
         WaitForFirstPasukOffTop();
 
-        Page.Tap("TextButton");
+        Page.ScrollReaderToStart();
 
         // The accepted poll's snapshot supplies the first pasuk's settled
         // frame — a live ReadFrame after the wait raced cell recycling (#3421).
@@ -48,46 +48,44 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     });
 
     [Fact]
-    public void ReselectingTextTabAfterChapterChangeScrollsOnlyTheCurrentPerek() => Scenario(() =>
+    public void ReaderScrollToStartAfterChapterChangeScrollsOnlyTheCurrentPerek() => Scenario(() =>
     {
         NavigateToPerek("תורה", "בראשית", "א");
         ScrollReaderDown(Page.WaitForStableFrame("PasukimCollection"));
 
         // Move to the neighbour — the previously scrolled list goes off screen
         // and the swipe realizes the new perek's own list.
-        Page.OpenCircularMenu();
-        Page.Tap("NextPerekButton");
+        Page.SwipeToAdjacentPerek(next: true);
         Page.WaitFor("PerekSource", element => element.Text == "בראשית ב");
-        Page.Tap("CircularMenuButton");
 
         ScrollReaderDown(Page.WaitForStableFrame("PasukimCollection"));
         WaitForFirstPasukOffTop();
 
-        Page.Tap("TextButton");
+        Page.ScrollReaderToStart();
 
         Page.WaitFor("PasukText", element => element.Text.StartsWith("א ", StringComparison.Ordinal));
         Assert.Equal("בראשית ב", Page.Source);
     });
 
     [Fact]
-    public void ReselectingTextTabInTikkunViewReturnsToTheStart() => Scenario(() =>
+    public void ReaderScrollToStartInTikkunViewReturnsToTheStart() => Scenario(() =>
     {
         NavigateToPerek("תורה", "בראשית", "א");
         // The checkbox itself is input-transparent; its tap lands on the row's
         // gesture recognizer, which flips the flag and closes the dropdown.
-        Page.Tap("ReaderMenuButton");
+        Page.TapReaderControl("ReaderMenuButton");
         Page.Tap("TikkunKorimCheckBox");
         var topFrame = TikkunFrame();
 
         ScrollTikkunDown(topFrame);
 
-        Page.Tap("TextButton");
+        Page.ScrollReaderToStart();
 
         // The Debug build mirrors the live תיקון offset into the view's
         // accessibility description ("tsy:{dips}") — an exact position signal
         // instead of pixel equality, which a fading scrollbar can defeat.
         WaitForTikkun(() => TikkunReturnedToStart(topFrame),
-            "reselecting the text tab must return the תיקון קוראים flow to its start");
+            "the scroll-to-start action must return the תיקון קוראים flow to its start");
         Assert.Equal("בראשית א", Page.Source);
     });
 
@@ -99,7 +97,7 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     public void TogglingMarksKeepsTheTikkunScrollOffset() => Scenario(() =>
     {
         NavigateToPerek("תורה", "בראשית", "א");
-        Page.Tap("ReaderMenuButton");
+        Page.TapReaderControl("ReaderMenuButton");
         Page.Tap("TikkunKorimCheckBox");
         var topFrame = TikkunFrame();
 
@@ -141,26 +139,11 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
         }
     });
 
-    /// <summary>
-    /// Opens בחירת פרק from the radial menu and confirms the requested unit —
-    /// deterministic long-perek setup regardless of which perek the day opens on.
-    /// </summary>
     private void NavigateToPerek(string group, string sefer, string perek)
     {
-        Page.OpenCircularMenu();
-        Page.Tap("PerekPickerButton");
-        Page.WaitFor("PerekPickerPopup");
-        TapItem("PickerGroupItem", group);
-        TapItem("PickerSeferItem", sefer);
-        TapItem("PickerPerekItem", perek);
-        Page.Tap("PerekPickerConfirm");
-        Page.WaitForHidden("PerekPickerPopup");
-        Page.WaitFor("PerekSource", element => element.Text == $"{sefer} {perek}");
+        Page.SelectPerek(group, sefer, perek);
         Assert.NotEmpty(Page.FirstPasuk);
     }
-
-    private void TapItem(string automationId, string text) =>
-        Page.Tap(automationId, element => element.Text == text);
 
     /// <summary>
     /// Three deliberate drags move the content several screens in one command
