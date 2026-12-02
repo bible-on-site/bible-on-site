@@ -309,22 +309,28 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
             https://truststore.pki.rds.amazonaws.com/il-central-1/il-central-1-bundle.pem \
             --output "$RDS_CA_BUNDLE"
-          MASKED_COLUMNS=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+          # Probe RDS with the same compression options as the data dump.
+          DUMP_PREFLIGHT=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --batch --skip-column-names --database="$DB_NAME" \
-            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'")
-          if [[ "$MASKED_COLUMNS" != 0 ]]; then
+            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'; SHOW SESSION STATUS LIKE 'Compression_algorithm'")
+          mapfile -t PREFLIGHT_ROWS <<<"$DUMP_PREFLIGHT"
+          if [[ "${PREFLIGHT_ROWS[0]}" != 0 ]]; then
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
+          DUMP_COMPRESSION=${PREFLIGHT_ROWS[1]:-unavailable}
+          DUMP_COMPRESSION=${DUMP_COMPRESSION#*$'\t'}
+          printf 'RDS dump preflight compression is %s\n' "${DUMP_COMPRESSION:-uncompressed}"
           # Operational/admin rows are not reading-surface content. Do not copy
           # user registrations, delivery artifacts or review-pipeline payloads
           # into every build database. The reading catalogs themselves
-          # (parshan/perush/note included) always copy. Production zstd
-          # negotiation measured slower in wall-clock CI than the plain stream,
-          # so speed-critical packaging deliberately stays uncompressed.
+          # (parshan/perush/note included) always copy. Prefer Zstandard level 1
+          # on the data connection, with an uncompressed fallback.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
             --set-gtid-purged=OFF --default-character-set=utf8mb4 \
             --databases "$DB_NAME" \
