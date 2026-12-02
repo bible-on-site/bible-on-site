@@ -300,4 +300,37 @@ public sealed class ArticleFootnoteContentTests
             ArticleFootnoteContent.StripForCounting(html).Should().Be(html, openTag);
         }
     }
+
+    [Theory]
+    [InlineData(' ')]
+    [InlineData('\t')]
+    [InlineData('\n')]
+    [InlineData('\f')]
+    [InlineData('\r')]
+    public void Strip_AsciiWhitespaceSeparatesAttributes_LikeHtml(char whitespace)
+    {
+        var html = "<p>גוף</p><ol" + whitespace + "role=doc-endnotes><li>הערה</li></ol>";
+
+        ArticleFootnoteContent.StripForCounting(html).Should().Be("<p>גוף</p>");
+    }
+
+    [Fact]
+    public void Strip_NonBreakingSpaceInsideTag_DoesNotSeparateAttributes()
+    {
+        // HTML tag whitespace is ASCII-only. A nonbreaking space becomes part
+        // of the attribute name or unquoted value in browsers, so neither the
+        // TS scanner nor a DOM parser recognizes these as endnote containers.
+        string[] proseOpenTags =
+        [
+            "<ol\u00A0role=doc-endnotes>",
+            "<ol role=doc-endnotes\u00A0>",
+            "<ol role\u00A0=doc-endnotes>",
+        ];
+
+        foreach (var openTag in proseOpenTags)
+        {
+            var html = "<p>גוף</p>" + openTag + "<li>עוד גוף</li></ol>";
+            ArticleFootnoteContent.StripForCounting(html).Should().Be(html, openTag);
+        }
+    }
 }

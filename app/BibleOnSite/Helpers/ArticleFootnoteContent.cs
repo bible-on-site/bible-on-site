@@ -263,6 +263,17 @@ public static class ArticleFootnoteContent
     }
 
     /// <summary>
+    /// HTML tag whitespace is ASCII-only (HTML Standard 13.1.1): space, tab,
+    /// LF, FF and CR. A nonbreaking space inside a tag belongs to the nearest
+    /// attribute name or value rather than separating tokens, so
+    /// <c>char.IsWhiteSpace</c> must not be used here.
+    /// </summary>
+    private static bool IsHtmlWhitespace(char c)
+    {
+        return c is ' ' or '\t' or '\n' or '\f' or '\r';
+    }
+
+    /// <summary>
     /// Parse attributes structurally: exact names outside quoted values, with
     /// quoted, single-quoted and unquoted values all accepted.
     /// </summary>
@@ -276,7 +287,7 @@ public static class ArticleFootnoteContent
         var i = 1 + tagName.Length;
         while (i < end)
         {
-            while (i < end && char.IsWhiteSpace(rawTag[i]))
+            while (i < end && IsHtmlWhitespace(rawTag[i]))
             {
                 i += 1;
             }
@@ -290,12 +301,12 @@ public static class ArticleFootnoteContent
                 continue;
             }
             var nameStart = i;
-            while (i < end && !char.IsWhiteSpace(rawTag[i]) && rawTag[i] is not '=' and not '/')
+            while (i < end && !IsHtmlWhitespace(rawTag[i]) && rawTag[i] is not '=' and not '/')
             {
                 i += 1;
             }
             var name = rawTag[nameStart..i].ToLowerInvariant();
-            while (i < end && char.IsWhiteSpace(rawTag[i]))
+            while (i < end && IsHtmlWhitespace(rawTag[i]))
             {
                 i += 1;
             }
@@ -303,7 +314,7 @@ public static class ArticleFootnoteContent
             if (i < end && rawTag[i] == '=')
             {
                 i += 1;
-                while (i < end && char.IsWhiteSpace(rawTag[i]))
+                while (i < end && IsHtmlWhitespace(rawTag[i]))
                 {
                     i += 1;
                 }
@@ -323,7 +334,7 @@ public static class ArticleFootnoteContent
                 else
                 {
                     var valueStart = i;
-                    while (i < end && !char.IsWhiteSpace(rawTag[i]))
+                    while (i < end && !IsHtmlWhitespace(rawTag[i]))
                     {
                         i += 1;
                     }
