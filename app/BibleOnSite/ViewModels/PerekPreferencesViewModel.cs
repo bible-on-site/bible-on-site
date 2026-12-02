@@ -15,6 +15,7 @@ public partial class PerekPreferencesViewModel : ObservableObject
     private readonly IPushNotificationService? _push;
     private readonly IDailyPerekReminderService? _dailyReminders;
     private readonly IAppNavigator? _navigator;
+    private readonly Action _openSystemNotificationSettings;
     private bool _dailyReminderChangeInFlight;
     private bool _systemNotificationChangeInFlight;
 
@@ -33,13 +34,18 @@ public partial class PerekPreferencesViewModel : ObservableObject
     {
     }
 
-    internal PerekPreferencesViewModel(PreferencesService preferencesService,
-        IPushNotificationService? push, IAppNavigator? navigator, IDailyPerekReminderService? dailyReminders = null)
+    internal PerekPreferencesViewModel(
+        PreferencesService preferencesService,
+        IPushNotificationService? push,
+        IAppNavigator? navigator,
+        IDailyPerekReminderService? dailyReminders = null,
+        Action? openSystemNotificationSettings = null)
     {
         _preferencesService = preferencesService;
         _push = push;
         _navigator = navigator;
         _dailyReminders = dailyReminders;
+        _openSystemNotificationSettings = openSystemNotificationSettings ?? OpenSystemNotificationSettings;
         BibleOnSite.Helpers.WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.OnPreferencesChanged(null, EventArgs.Empty));
     }
 
@@ -233,7 +239,7 @@ public partial class PerekPreferencesViewModel : ObservableObject
                 "ביטול");
             if (open)
             {
-                OpenSystemNotificationSettings();
+                _openSystemNotificationSettings();
             }
         }
         else if (enabled && result == PushEnableResult.Failed)

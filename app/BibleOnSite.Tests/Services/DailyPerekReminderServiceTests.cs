@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
@@ -22,7 +23,7 @@ public class DailyPerekReminderServiceTests
         public int PermissionRequests { get; private set; }
         public List<IReadOnlyList<PlannedDailyPerekReminder>> ScheduledWindows { get; } = [];
         public List<PlannedDailyPerekReminder> PendingReminders { get; private set; } = [];
-        public Func<Task>? BeforeScheduleReturns;
+        public Func<Task>? BeforeScheduleReturns { get; set; }
         public int CancelCalls { get; private set; }
         public int PendingCancelCalls { get; private set; }
 
@@ -804,13 +805,20 @@ public class DailyPerekReminderServiceTests
         var now = new DateTimeOffset(2014, 12, 21, 12, 0, 0, TimeSpan.Zero);
         await using var fixture = await CreateFixtureAsync(now);
         await fixture.State.SetAsync(DailyPerekReminderService.ScheduledOccurrencesKey,
-            """[{"perekId":1,"notifyAt":"2014-12-21T10:00:00+00:00","expiresAt":"2014-12-21T18:00:00+00:00"}]""",
+            """[{"perekId":1,"notifyAt":"2014-12-21T10:00:00+00:00","expiresAt":"2014-12-21T18:00:00+00:00"},{"perekId":2,"notifyAt":"2014-12-22T10:00:00+00:00","expiresAt":"2014-12-22T18:00:00+00:00"},{"perekId":3,"notifyAt":"2014-12-20T10:00:00+00:00","expiresAt":"2014-12-20T18:00:00+00:00"}]""",
             CancellationToken.None);
 
         (await fixture.Service.SetEnabledAsync(false, CancellationToken.None)).Should().Be(PushEnableResult.Disabled);
 
-        (await fixture.State.GetAsync(DailyPerekReminderService.ScheduledOccurrencesKey, CancellationToken.None))
-            .Should().Contain("2014-12-21T10:00:00");
+        var json = await fixture.State.GetAsync(DailyPerekReminderService.ScheduledOccurrencesKey, CancellationToken.None);
+        var occurrences = JsonSerializer.Deserialize(json!, DailyPerekReminderJsonContext.Default.DailyPerekReminderOccurrences);
+        occurrences.Should().Equal(new[]
+        {
+            new DailyPerekReminderOccurrence(
+                1,
+                new DateTimeOffset(2014, 12, 21, 10, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2014, 12, 21, 18, 0, 0, TimeSpan.Zero)),
+        });
     }
 
     [Fact]

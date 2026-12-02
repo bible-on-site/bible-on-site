@@ -397,14 +397,17 @@ public class PerekPreferencesViewModelNotificationTests
         var navigator = new FakeNavigator(true);
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
+        var settingsOpens = 0;
         var acceptingVm = new PerekPreferencesViewModel(
             prefs,
             new FakePush { NextResult = PushEnableResult.PermissionDenied },
             navigator,
-            new FakeDailyReminders());
+            new FakeDailyReminders(),
+            () => settingsOpens++);
 
         await acceptingVm.SetSystemNotificationsAsync(true);
 
         navigator.ChoiceCalls.Should().Be(1);
+        settingsOpens.Should().Be(1);
     }
 }
