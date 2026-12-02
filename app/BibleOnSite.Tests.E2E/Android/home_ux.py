@@ -14,7 +14,7 @@ import time
 import unittest
 
 from defusedxml import ElementTree
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 # Shared palette sampled on device (AppButtonStyles.cs, HomePage.xaml).
@@ -58,6 +58,48 @@ def count_pixels(image, rect, predicate):
     x1, y1, x2, y2 = rect
     return sum(1 for pixel in image.crop((x1, y1, x2, y2)).get_flattened_data()
                if predicate(pixel))
+
+
+def title_ink(image, rect):
+    """Isolate the painted blue text without the separate button outline."""
+    crop = image.crop(rect)
+    mask = Image.frombytes("L", crop.size, bytes(
+        255 if is_color(pixel, PRIMARY_BLUE) else 0 for pixel in crop.get_flattened_data()))
+    ink = mask.getbbox()
+    if ink is None:
+        raise AssertionError("No visible chapter title text inside its native bounds")
+    return mask.crop(ink), ink
+
+
+def title_ink_difference(reference, actual):
+    """Compare one line, or each complete RTL fragment of a wrapped title."""
+    ink_rows = [y for y in range(actual.height) if actual.crop((0, y, actual.width, y + 1)).getbbox()]
+    starts = [row for i, row in enumerate(ink_rows) if i == 0 or row > ink_rows[i - 1] + 1]
+
+    def difference(expected, observed):
+        normalized = observed.resize(expected.size, Image.Resampling.NEAREST)
+        mismatched = sum(ImageChops.difference(expected, normalized).histogram()[1:])
+        return mismatched / (expected.width * expected.height)
+
+    if len(starts) == 1:
+        return difference(reference, actual), 1
+    if len(starts) != 2:
+        raise AssertionError(f"Expected one or two painted title lines, got {len(starts)}")
+
+    top = actual.crop((0, 0, actual.width, starts[1]))
+    bottom = actual.crop((0, starts[1], actual.width, actual.height))
+    top, bottom = top.crop(top.getbbox()), bottom.crop(bottom.getbbox())
+    # The first logical line appears on the right of the unwrapped Hebrew
+    # reference. Try glyph gaps as wrap points and require both segments.
+    errors = []
+    for x in range(1, reference.width - 1):
+        if reference.crop((x, 0, x + 1, reference.height)).getbbox():
+            continue
+        left = reference.crop((0, 0, x, reference.height))
+        right = reference.crop((x, 0, reference.width, reference.height))
+        errors.append(max(difference(right.crop(right.getbbox()), top),
+                          difference(left.crop(left.getbbox()), bottom)))
+    return min(errors, default=1), 2
 
 
 class NativeDevice:
@@ -332,6 +374,13 @@ def check_home_and_daily(device, check):
     check.assertIsNotNone(find(items, "HomeGlobalSearch"), "Global search missing at top")
     check.assertIn("פסוקים", find(items, "HomeVerseCount").get("text", ""))
     device.capture("home")
+    verse = "גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ"
+    citation = "תהלים קיט יח"
+    device.scroll_to("HomeIndex")
+    device.wait(lambda ns: find(ns, verse) is not None and find(ns, citation) is not None,
+                "Home verse and citation")
+    device.capture("home-verse")
+    device.home()
     device.tap("HomeDailyPerek")
     items = device.wait(lambda ns: source(ns) == daily_source and device.verses(ns),
                         "Daily reader")
@@ -377,18 +426,122 @@ def check_index(device, check):
     items = device.wait(lambda ns: source(ns) == "בראשית א" and device.verses(ns),
                         "Index reader")
     menu = find(items, "ReaderMenuButton")
-    bookmark = find(items, "ReaderBookmarkButton")
     home = find(items, "TopBarHomeButton")
     check.assertIsNotNone(menu, "Reader menu clipped")
-    check.assertIsNotNone(bookmark, "Bookmark action clipped")
     check.assertIsNotNone(home, "Home action clipped")
-    menu_bounds, bookmark_bounds, home_bounds = bounds(menu), bounds(bookmark), bounds(home)
-    check.assertLessEqual(min(menu_bounds[2], bookmark_bounds[2]),
-                          max(menu_bounds[0], bookmark_bounds[0]),
-                          "The menu and bookmark must have separate tap targets")
-    check.assertGreaterEqual(bookmark_bounds[2] - bookmark_bounds[0],
-                             0.75 * (home_bounds[2] - home_bounds[0]),
-                             "Bookmark tap target is clipped by the action slot")
+    menu_bounds, home_bounds = bounds(menu), bounds(home)
+    check.assertIsNone(find(items, "ReaderBookmarkButton"), "Bookmark still uses a toolbar slot")
+    check.assertEqual(menu.get("text"), "\uf557", "Reader Tools lost the vertical ellipsis")
+    check.assertTrue(is_color(dominant(device.screen_image(), menu_bounds), WHITE),
+                     "Reader Tools lost its white button fill")
+    check.assertGreaterEqual(menu_bounds[2] - menu_bounds[0],
+                             0.9 * (home_bounds[2] - home_bounds[0]),
+                             "Reader Tools tap target is clipped")
+
+    device.tap_node(menu)
+    items = device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is not None, "Bookmark in Reader Tools")
+    bookmark = find(items, "ReaderToolsBookmark")
+    original = bookmark.get("text") or bookmark.get("content-desc")
+    save, remove = "שמירת סימנייה: בראשית א", "הסרת סימנייה: בראשית א"
+    check.assertIn(original, (save, remove), "Bookmark action must name its state and chapter")
+    updated = remove if original == save else save
+    device.capture("reader-tools-bookmark")
+    device.tap_node(bookmark)
+    device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is None, "Reader Tools closed after bookmarking")
+    device.tap("ReaderMenuButton")
+    items = device.wait(lambda ns: find(ns, updated) is not None, "Bookmark action changed state")
+    device.tap_node(find(items, updated))
+    device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is None, "Reader Tools closed after restoring bookmark")
+    device.tap("ReaderMenuButton")
+    device.wait(lambda ns: find(ns, original) is not None, "Original bookmark state restored")
+    device.back()
+
+
+def tap_picker_item(device, text, list_id):
+    for _ in range(10):
+        items = device.wait(lambda ns: find(ns, list_id) is not None, list_id)
+        row, column = find(items, text), find(items, list_id)
+        left, top, right, bottom = bounds(column)
+        if row is not None and bounds(row)[3] - bounds(row)[1] >= 12:
+            device.tap_node(row)
+            return
+        x = (left + right) / (2 * device.width)
+        y = (bottom - top) / device.height
+        device.swipe(x, top / device.height + 0.8 * y, x, top / device.height + 0.2 * y)
+    raise AssertionError(f"{text} is not reachable in {list_id}")
+
+
+def check_narrow_reader_title(device, check):
+    chapter = "דברי הימים ב כב"
+    previous_size = device.adb("shell", "wm", "size").decode()
+    override = re.search(r"Override size: (\d+x\d+)", previous_size)
+    original_width, height = device.width, device.height
+    density = int(re.findall(r"density: (\d+)", device.adb("shell", "wm", "density").decode())[-1])
+    wide = max(original_width, round(500 * density / 160))
+    narrow = round(320 * density / 160)
+
+    def resize(width):
+        device.adb("shell", "wm", "size", f"{width}x{height}")
+        device.width = width
+
+    def reader_frames(width, name):
+        items = device.wait(lambda ns: source(ns) == chapter and device.verses(ns)
+                            and (window := find(ns, "navigation_layout")) is not None
+                            and bounds(window)[2] == width,
+                            f"{chapter} reader at {width}px")
+        ids = ["ReaderMenuButton", "PerekSource", "TopBarHomeButton"]
+        for selector in ids:
+            check.assertIsNotNone(find(items, selector), f"Missing narrow reader control {selector}")
+        if find(items, "TopBarBackButton") is not None:
+            ids.append("TopBarBackButton")
+        frames = {selector: bounds(find(items, selector)) for selector in ids}
+        for left, right in zip(ids, ids[1:]):
+            check.assertLessEqual(frames[left][2], frames[right][0], f"{left} overlaps {right}")
+        device.capture(name)
+        with Image.open(device.artifacts / f"{name}.png") as image:
+            check.assertEqual(image.width, width)
+            ink, painted = title_ink(image, frames["PerekSource"])
+        rect = frames["PerekSource"]
+        check.assertGreater(painted[0], 0, "Chapter title touches its left edge")
+        check.assertLess(painted[2], rect[2] - rect[0], "Chapter title touches its right edge")
+        check.assertGreater(painted[1], 0, "Chapter title touches its top edge")
+        bottom_clearance = rect[3] - rect[1] - painted[3]
+        check.assertGreaterEqual(bottom_clearance, (density + 159) // 160,
+                                 "Chapter title needs at least 1dp of bottom clearance")
+        return frames, ink, bottom_clearance
+
+    try:
+        resize(wide)
+        device.home()
+        device.tap("HomeIndex")
+        device.tap("כתובים")
+        tap_picker_item(device, "דברי הימים", "PerekPickerSeferList")
+        tap_picker_item(device, "ב כב", "PerekPickerPerekList")
+        device.tap("PerekPickerConfirm")
+        _, reference, _ = reader_frames(wide, "reader-title-wide")
+        resize(narrow)
+        frames, actual, clearance = reader_frames(narrow, "reader-title-narrow")
+        # The full accessible label can remain even when Android cuts or
+        # ellipsizes its painted text. Compare actual glyphs with the same
+        # device's wide reference, allowing a proportionally smaller title.
+        difference, lines = title_ink_difference(reference, actual)
+        check.assertLess(difference, 0.13, f"The narrow reader title lost visible glyphs (difference {difference:.1%})")
+        device.tap("PerekSource")
+        device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None,
+                    "Narrow chapter title opens the reader index")
+        device.back()
+        device.wait(lambda ns: source(ns) == chapter and find(ns, "PerekPickerConfirm") is None,
+                    "Return to the same chapter from its index")
+        device.record("narrow_reader_title", {"width_dp": 320, "width_px": narrow,
+                                              "source": chapter, "frames": frames,
+                                              "wide_ink_size": reference.size,
+                                              "narrow_ink_size": actual.size,
+                                              "painted_lines": lines,
+                                              "bottom_clearance_dp": clearance * 160 / density,
+                                              "ink_difference": difference})
+    finally:
+        device.adb("shell", "wm", "size", override.group(1) if override else "reset")
+        device.width = original_width
 
 
 def check_scroll_and_swipe(device, check):
@@ -910,7 +1063,7 @@ def main():
                  check_stacked_reader_links, check_destinations,
                  check_home_tile_fills, check_global_search,
                  check_search_layout, check_screen_navigation,
-                 check_reading_options, check_shared_button_styles]
+                 check_reading_options, check_shared_button_styles, check_narrow_reader_title]
     if args.checks:
         wanted = {name.strip() for name in args.checks.split(",") if name.strip()}
         unknown = wanted - {scenario.__name__ for scenario in scenarios}

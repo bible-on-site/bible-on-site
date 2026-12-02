@@ -384,7 +384,10 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
     public void ReaderToolsOpenPreferencesAndBackReturnsToThePerek() => Scenario(() =>
     {
         var source = Page.Source;
-        Page.OpenReaderPreferences();
+        Page.TapReaderControl("ReaderMenuButton");
+        Page.WaitFor("ReaderToolsBookmark", element => element.Enabled);
+        SaveDiagnostics("ReaderToolsBookmark", "passed");
+        Page.Tap("ReaderPreferences");
         Page.WaitFor("SettingsDisplayRow", element => element.Enabled);
         Page.WaitFor("SettingsPerekRow", element => element.Enabled);
         Page.WaitFor("SettingsPacksRow", element => element.Enabled);
