@@ -456,6 +456,10 @@ describe("preview focus order helpers", () => {
 			"span",
 		]);
 
+		container.tabIndex = 0;
+		expect(previewFocusableElements(container)[0]).toBe(container);
+		container.removeAttribute("tabindex");
+
 		container.innerHTML =
 			'<details><summary>toggle</summary><a href="/hidden">hidden</a></details><details open><summary>open</summary><a href="/shown">shown</a></details>';
 		expect(previewFocusableElements(container).map((el) => el.textContent)).toEqual([
@@ -834,7 +838,7 @@ describe("TanahpediaEntryPreview", () => {
 		expect(container.querySelector("[role=dialog]")).toContainElement(tooltip);
 	});
 
-	it("makes an overflowing linkless preview keyboard scrollable", async () => {
+	it("moves keyboard focus through an overflowing linkless preview", async () => {
 		mockFetchJson({
 			title: "Overflow",
 			snippet: "Snippet",
@@ -844,15 +848,38 @@ describe("TanahpediaEntryPreview", () => {
 			<>
 				<TanahpediaEntryPreview />
 				{entityAnchor("overflow-entry", "מקום")}
+				<button type="button">הפקד הבא</button>
 			</>,
 		);
-		await focus(screen.getByRole("link", { name: "מקום" }));
+		const link = screen.getByRole("link", { name: "מקום" });
+		const following = screen.getByRole("button", { name: "הפקד הבא" });
+		await focus(link);
 		const tooltip = await screen.findByRole("tooltip");
 		expect(tooltip).not.toHaveAttribute("tabindex");
 		Object.defineProperty(tooltip, "scrollHeight", { configurable: true, value: 200 });
 		Object.defineProperty(tooltip, "clientHeight", { configurable: true, value: 100 });
 		fireEvent(window, new Event("resize"));
 		await waitFor(() => expect(tooltip).toHaveAttribute("tabindex", "0"));
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(tooltip);
+		expect(screen.getByRole("tooltip")).toBeInTheDocument();
+
+		await act(async () => {
+			fireEvent.keyDown(tooltip, { key: "Tab", shiftKey: true });
+		});
+		expect(document.activeElement).toBe(link);
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(tooltip);
+		await act(async () => {
+			fireEvent.keyDown(tooltip, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(following);
 	});
 
 	it("restores focus to the trigger on Escape without reopening the preview", async () => {

@@ -246,7 +246,7 @@ function keyboardFocusable(element: Element): element is HTMLElement {
 	);
 }
 
-/** Visible interactive controls in a preview container, in document order. */
+/** Visible keyboard focus points in a preview container, in document order. */
 export function previewFocusableElements(container: ParentNode): HTMLElement[] {
 	if (
 		container instanceof HTMLElement &&
@@ -254,9 +254,14 @@ export function previewFocusableElements(container: ParentNode): HTMLElement[] {
 	) {
 		return [];
 	}
-	return Array.from(
-		container.querySelectorAll(PREVIEW_FOCUSABLE_SELECTOR),
-	).filter(keyboardFocusable);
+	const elements = [
+		...(container instanceof HTMLElement &&
+		container.matches(PREVIEW_FOCUSABLE_SELECTOR)
+			? [container]
+			: []),
+		...Array.from(container.querySelectorAll(PREVIEW_FOCUSABLE_SELECTOR)),
+	];
+	return elements.filter(keyboardFocusable);
 }
 
 /**
