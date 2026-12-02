@@ -297,11 +297,21 @@ public class AsyncCommandsTests
         await vm.LoadAuthorsAsync();
 
         vm.AttachStarterUpdates();
+        // A duplicated subscription would apply every snapshot twice; count the
+        // collection resets so the test actually observes the application count.
+        var resets = 0;
+        vm.Authors.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                resets++;
+            }
+        };
         http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
         await starter.LoadAsync(forceReload: true);
 
-        vm.Authors.Single().Name.Should().Be("הרב משה המעודכן",
-            "a repeated attach must not drop or duplicate the existing subscription");
+        vm.Authors.Single().Name.Should().Be("הרב משה המעודכן");
+        resets.Should().Be(1, "a repeated attach must keep exactly one snapshot application per event");
     }
 
     [Fact]
@@ -348,11 +358,20 @@ public class AsyncCommandsTests
         await vm.LoadAuthorsAsync();
         http.Requests.Count.Should().Be(1);
 
+        var showedBlockingSpinner = false;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AuthorsViewModel.IsLoading) && vm.IsLoading)
+            {
+                showedBlockingSpinner = true;
+            }
+        };
         await vm.RetryLoadAuthorsAsync();
 
         http.Requests.Count.Should().Be(2, "retry is the user's explicit refresh and always hits the network");
         vm.Authors.Single().Name.Should().Be("הרב משה");
-        vm.IsLoading.Should().BeFalse("the list was already populated, so retry never shows the blocking spinner");
+        showedBlockingSpinner.Should().BeFalse("the list was already populated, so retry never shows the blocking spinner");
+        vm.IsLoading.Should().BeFalse();
     }
 
     [Fact]
@@ -365,11 +384,12 @@ public class AsyncCommandsTests
         var vm = new AuthorsViewModel(starter, marshaller);
         await vm.LoadAuthorsAsync();
 
+        var marshalledBefore = marshaller.BeginInvokeCount;
         http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(Response.Replace("הרב משה", "הרב משה המעודכן")));
         await starter.LoadAsync(forceReload: true);
 
-        marshaller.BeginInvokeCount.Should().BeGreaterThan(0,
-            "a snapshot observed off the main thread must be marshalled onto it");
+        marshaller.BeginInvokeCount.Should().BeGreaterThan(marshalledBefore,
+            "the background snapshot observed off the main thread must be marshalled onto it");
         vm.Authors.Single().Name.Should().Be("הרב משה המעודכן");
     }
 
