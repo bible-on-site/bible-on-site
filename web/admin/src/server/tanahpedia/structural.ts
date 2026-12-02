@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import {
+	type GeoJsonPolygon,
+	validateGeoJsonPolygon,
+} from "../../../../shared/tanahpedia/geojson";
 import { createServerFn } from "@tanstack/react-start";
 import type { PoolConnection } from "mysql2/promise";
 import type { EntityType } from "~/lib/tanahpedia/labels";
@@ -185,6 +189,8 @@ export interface PlaceIdentificationInput {
 	modern_name: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	/** Omitted by older clients; the stored boundary is preserved. */
+	polygon?: GeoJsonPolygon | null;
 }
 
 export const replacePlaceIdentifications = createServerFn({ method: "POST" })
@@ -211,25 +217,53 @@ export const replacePlaceIdentifications = createServerFn({ method: "POST" })
 				}
 			}
 			for (const r of data.rows) {
+				let polygon: string | null | undefined;
+				if (r.polygon !== undefined) {
+					if (r.polygon === null) polygon = null;
+					else {
+						const validation = validateGeoJsonPolygon(r.polygon);
+						if (!validation.valid)
+							throw new Error(`פוליגון הזיהוי אינו תקין: ${validation.error}`);
+						polygon = JSON.stringify(validation.polygon);
+					}
+				}
 				if (r.id) {
-					await txExecute(
-						conn,
-						`UPDATE tanahpedia_place_identification
-						 SET modern_name = ?, latitude = ?, longitude = ?
-						 WHERE id = ? AND place_id = ?`,
-						[r.modern_name, r.latitude, r.longitude, r.id, data.placeId],
-					);
+					if (polygon === undefined) {
+						await txExecute(
+							conn,
+							`UPDATE tanahpedia_place_identification
+							 SET modern_name = ?, latitude = ?, longitude = ?
+							 WHERE id = ? AND place_id = ?`,
+							[r.modern_name, r.latitude, r.longitude, r.id, data.placeId],
+						);
+					} else {
+						await txExecute(
+							conn,
+							`UPDATE tanahpedia_place_identification
+							 SET modern_name = ?, latitude = ?, longitude = ?, polygon = ?
+							 WHERE id = ? AND place_id = ?`,
+							[
+								r.modern_name,
+								r.latitude,
+								r.longitude,
+								polygon,
+								r.id,
+								data.placeId,
+							],
+						);
+					}
 				} else {
 					await txExecute(
 						conn,
-						`INSERT INTO tanahpedia_place_identification (id, place_id, modern_name, latitude, longitude, alt_group_id)
-						 VALUES (?, ?, ?, ?, ?, NULL)`,
+						`INSERT INTO tanahpedia_place_identification (id, place_id, modern_name, latitude, longitude, polygon, alt_group_id)
+						 VALUES (?, ?, ?, ?, ?, ?, NULL)`,
 						[
 							randomUUID(),
 							data.placeId,
 							r.modern_name,
 							r.latitude,
 							r.longitude,
+							polygon ?? null,
 						],
 					);
 				}

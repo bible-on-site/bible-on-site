@@ -271,13 +271,13 @@ public class GraphQLSerializationTests
         }
 
         [Fact]
-        public async Task ReadsPlaceMarkersWithNullModernName()
+        public async Task ReadsPlaceGeometriesWithNullModernName()
         {
             var response = await Deserialize<TanahpediaService.PlaceMarkersResponse>("""
-                {"data":{"tanahpediaPlaceMarkers":[{"placeId":"pi500000-0000-4000-8000-000000000001","placeName":"ירושלים","modernName":null,"lat":31.7780132,"lng":35.2351364,"entryUniqueName":"ירושלים"}]}}
+                {"data":{"tanahpediaPlaceGeometries":[{"placeId":"pi500000-0000-4000-8000-000000000001","placeName":"ירושלים","modernName":null,"lat":31.7780132,"lng":35.2351364,"entryUniqueName":"ירושלים"}]}}
                 """);
 
-            var marker = response.Data!.TanahpediaPlaceMarkers.Should().ContainSingle().Subject;
+            var marker = response.Data!.TanahpediaPlaceGeometries.Should().ContainSingle().Subject;
             (marker.PlaceId, marker.PlaceName, marker.ModernName, marker.Lat, marker.Lng, marker.EntryUniqueName).Should().Be(
                 ("pi500000-0000-4000-8000-000000000001", "ירושלים", (string?)null, 31.7780132, 35.2351364, "ירושלים"));
         }

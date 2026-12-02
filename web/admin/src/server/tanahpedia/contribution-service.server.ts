@@ -21,6 +21,7 @@ import {
 import {
 	assertMergeAllowed,
 	assigneeLabel,
+	type ChangeState,
 	type Contribution,
 	type ContributionEvent,
 	type ContributionGeneration,
@@ -1106,6 +1107,51 @@ export async function updateContribution(
 	}).then(wakeAgent);
 }
 
+function normalizeLegacyPlaceCoordinateStrings(
+	state: ChangeState | null,
+): ChangeState | null {
+	if (!state) return state;
+	let normalized: ChangeState | null = null;
+	for (const key of ["latitude", "longitude"]) {
+		const value = state[key];
+		// mysql2 surfaced DECIMAL columns as strings when older snapshots were
+		// captured. Only well-formed decimal notation is normalized; every other
+		// value keeps its strict canonical comparison.
+		if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value))
+			continue;
+		normalized ??= { ...state };
+		normalized[key] = Number(value);
+	}
+	return normalized ?? state;
+}
+
+function sameStateAfterPlacePolygonUpgrade(
+	kind: string,
+	current: ChangeState | null,
+	reviewed: ChangeState | null,
+): boolean {
+	const placeKind = kind === "place" || kind === "place_identification";
+	const normalizedCurrent = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(current)
+		: current;
+	const normalizedReviewed = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(reviewed)
+		: reviewed;
+	const comparableCurrent =
+		placeKind &&
+		normalizedCurrent &&
+		normalizedCurrent.polygon === null &&
+		normalizedReviewed &&
+		!Object.hasOwn(normalizedReviewed, "polygon")
+			? Object.fromEntries(
+					Object.entries(normalizedCurrent).filter(
+						([key]) => key !== "polygon",
+					),
+				)
+			: normalizedCurrent;
+	return sameState(comparableCurrent, normalizedReviewed);
+}
+
 async function applyReviewedChanges(
 	conn: PoolConnection,
 	item: Contribution,
@@ -1127,7 +1173,8 @@ async function applyReviewedChanges(
 		await assertMetadataNames(conn, change);
 		if (
 			change.sourceTarget &&
-			!sameState(
+			!sameStateAfterPlacePolygonUpgrade(
+				change.sourceTarget.kind,
 				await readContributionSourceFact(
 					conn,
 					change.sourceTarget.kind,
@@ -1139,7 +1186,7 @@ async function applyReviewedChanges(
 			throw new Error(
 				"Conflict: the cited fact changed. Refresh the source proposal before merging.",
 			);
-		if (!sameState(current, change.before))
+		if (!sameStateAfterPlacePolygonUpgrade(change.kind, current, change.before))
 			throw new Error(
 				`Conflict: ${change.kind} changed since this PR was prepared. Edit the PR to review a fresh diff.`,
 			);

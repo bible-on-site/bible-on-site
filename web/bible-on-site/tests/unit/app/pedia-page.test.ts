@@ -579,6 +579,7 @@ describe("pedia/[uniqueName] page", () => {
 					placeId: "place-1",
 					placeName: "Jerusalem",
 					modernName: null,
+					polygon: null,
 					lat: 31.778,
 					lng: 35.235,
 					entryUniqueName: "jerusalem",

@@ -13,6 +13,8 @@ pub struct Model {
     #[sea_orm(nullable)]
     pub longitude: Option<Decimal>,
     #[sea_orm(nullable)]
+    pub polygon: Option<Json>,
+    #[sea_orm(nullable)]
     pub alt_group_id: Option<String>,
 }
 

@@ -15,6 +15,7 @@ import type {
 	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import {
 	loadContributionReference,
@@ -23,6 +24,7 @@ import {
 	structuredReferenceLabels,
 	validateScriptureVerse,
 } from "./contribution-records.server";
+import { isMissingMysqlSchemaOrColumn } from "./sql-helpers";
 
 export async function readContributionSourceFact(
 	conn: PoolConnection,
@@ -41,11 +43,34 @@ export async function readContributionSourceFact(
 			"place_id AS placeId,modern_name AS modernName,latitude,longitude,alt_group_id AS altGroupId",
 	};
 	if (!Object.hasOwn(fields, kind)) throw new Error("Unsupported source fact");
-	return txQueryOne<ChangeState>(
-		conn,
-		`SELECT ${fields[kind]} FROM ${SOURCE_TARGETS[kind]} WHERE id=?${current ? " FOR UPDATE" : ""}`,
-		[id],
-	);
+	if (kind !== "place_identification")
+		return txQueryOne<ChangeState>(
+			conn,
+			`SELECT ${fields[kind]} FROM ${SOURCE_TARGETS[kind]} WHERE id=?${current ? " FOR UPDATE" : ""}`,
+			[id],
+		);
+	const lock = current ? " FOR UPDATE" : "";
+	let row: ChangeState | null;
+	try {
+		row = await txQueryOne<ChangeState>(
+			conn,
+			`SELECT place_id AS placeId,modern_name AS modernName,latitude,longitude,polygon,alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} WHERE id=?${lock}`,
+			[id],
+		);
+	} catch (error) {
+		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
+		row = await txQueryOne<ChangeState>(
+			conn,
+			`SELECT place_id AS placeId,modern_name AS modernName,latitude,longitude,NULL AS polygon,alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} WHERE id=?${lock}`,
+			[id],
+		);
+	}
+	if (!row) return null;
+	for (const key of ["latitude", "longitude"])
+		if (row[key] !== null && row[key] !== undefined)
+			row[key] = Number(row[key]);
+	row.polygon = parseGeoJsonPolygonColumn(row.polygon);
+	return row;
 }
 export async function captureContributionSourceTarget(
 	conn: PoolConnection,

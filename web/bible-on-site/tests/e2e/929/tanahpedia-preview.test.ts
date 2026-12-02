@@ -1,4 +1,5 @@
 import { expect, test } from "../../util/playwright/test-fixture";
+import { SeferPage } from "../../util/playwright/page-objects/sefer-page";
 
 /**
  * E2E regression for entity-preview clipping (#3712): a keyboard-focused
@@ -119,5 +120,44 @@ test.describe("Tanahpedia entity preview", () => {
 		await expect(tooltip).toBeVisible({ timeout: 10_000 });
 		await expect(tooltip).toContainText("אלהים");
 		expect(calls).toBe(2);
+	});
+
+	test("keeps the preview interactive inside the article fullscreen modal", async ({
+		page,
+	}) => {
+		const previewEnabled = await page.evaluate(() =>
+			window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+		);
+		test.skip(
+			!previewEnabled,
+			"entity previews are disabled on coarse-pointer devices",
+		);
+
+		const seferPage = new SeferPage(page);
+		await seferPage.openSeferViewForPerek(1);
+		const blank = page.locator('.he-book .page[data-page-index="4"]');
+		await blank.getByRole("tab", { name: "מאמרים" }).click();
+		await blank
+			.locator("a#article-1")
+			.locator('[class*="articleCardAbstract"]')
+			.click();
+		await blank.getByRole("button", { name: "מסך מלא" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toBeVisible();
+
+		const link = dialog.locator(
+			`a.tanahpedia-mention[href="/pedia/${encodeURIComponent("ישראל")}"]`,
+		);
+		await expect(link).toBeVisible({ timeout: 10_000 });
+		await link.focus();
+		const tooltip = page.locator(TOOLTIP);
+		await expect(tooltip).toBeVisible({ timeout: 10_000 });
+		await expect(tooltip).toContainText("ישראל");
+		// The fullscreen modal makes the underlying reader inert. The tooltip is
+		// portalled into the dialog rather than body, so keyboard users can still
+		// inspect and scroll rich preview content inside the real modal.
+		await expect(tooltip).not.toHaveAttribute("inert", "");
+		expect(await tooltip.evaluate((node) => node.closest('[role="dialog"]') != null)).toBe(true);
+		await expect(dialog).toBeVisible();
 	});
 });
