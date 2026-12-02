@@ -101,6 +101,7 @@ async function legacyCommand(conn: PoolConnection, row: LegacyRow) {
 export async function promoteLegacyArticleLinkProposals(
 	conn: PoolConnection,
 	articleId: number,
+	options: { historical?: boolean } = {},
 ): Promise<string[]> {
 	await txExecute(
 		conn,
@@ -323,7 +324,7 @@ export async function promoteLegacyArticleLinkProposals(
 					state === "merged" ? "merged" : "closed",
 					"מצב היסטורי בלבד; הייבוא לא הפעיל אף קריאת API ולא החיל תוכן מחדש.",
 				);
-			const stored = await insertContribution(conn, item);
+			const stored = await insertContribution(conn, item, options);
 			for (const row of batch) {
 				await txExecute(
 					conn,
@@ -353,7 +354,9 @@ export async function importLegacyArticleLinkProposals(): Promise<{
 		for (const row of rows) {
 			result.prIds.push(
 				...(await withContributions((conn) =>
-					promoteLegacyArticleLinkProposals(conn, Number(row.articleId)),
+					promoteLegacyArticleLinkProposals(conn, Number(row.articleId), {
+						historical: true,
+					}),
 				)),
 			);
 			result.articles++;

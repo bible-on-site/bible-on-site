@@ -2,7 +2,7 @@
 
 import { toLetters } from "gematry";
 import type { PageSemantics } from "html-flip-book-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import seferStyles from "@/app/929/[number]/components/sefer.module.css";
 import {
 	releaseSeferDocumentTitle,
@@ -32,7 +32,12 @@ import type { Perek } from "@/data/db/tanah-view-types";
 import type { ArticleSummary } from "@/lib/articles";
 import type { RangePerushSummary } from "@/lib/perushim";
 import { rangesPerekIds } from "@/lib/reading/ranges";
+import {
+	rangesOverlapTaamimPassage,
+	setTaamimContext,
+} from "@/lib/taamim";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
+import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import unitPageStyles from "../page.module.css";
 import {
@@ -168,13 +173,26 @@ const MasoraSefer = (props: {
 		[flatPageTitle],
 	);
 
+	const publishTaamimContext = useCallback(
+		(pageIndex: number) => {
+			const unitIndex = Math.floor((pageIndex - MASORA_CONTENT_OFFSET) / 2);
+			setTaamimContext({
+				applicable: rangesOverlapTaamimPassage(
+					units[unitIndex]?.ranges ?? [],
+				),
+				source: "sefer",
+			});
+		},
+		[units],
+	);
 	const handlePageFlipped = (pageIndex: number) => {
 		contentNavigation.onPageFlipped();
+		publishTaamimContext(pageIndex);
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	};
 
 	const hebrewDateStr = useMemo(
-		() => constructTsetAwareHDate(new Date()).toTraditionalHebrewString(),
+		() => constructTsetAwareHDate(getCurrentDate()).toTraditionalHebrewString(),
 		[],
 	);
 
@@ -185,6 +203,14 @@ const MasoraSefer = (props: {
 			? masoraBookPageRoute(units[0]?.unitId ?? 0, initialBookPage)
 			: `${MASORA_ROOT}/${currentUnitId}?book`,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		if (requestedPage != null) publishTaamimContext(requestedPage);
+		return () => setTaamimContext(null);
+	}, [isVisible, requestedPage, publishTaamimContext]);
 
 	// Keep scripture independent of async summaries and commentary selection.
 	// Those updates must not rebuild or reconcile every word in the book.
@@ -260,7 +286,10 @@ const MasoraSefer = (props: {
 										handleUnitTextPasukClick(bookKey, event.target)
 									}
 								>
-									<article className={seferStyles.perekText}>
+									<article
+										className={seferStyles.perekText}
+										data-tanahpedia-pesukim-scope=""
+									>
 										<UnitTextBody
 											ranges={unit.ranges}
 											entityRefsByPerek={entityRefsByPerek}

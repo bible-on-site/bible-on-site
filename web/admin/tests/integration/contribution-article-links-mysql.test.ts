@@ -24,6 +24,11 @@ import {
 	type ArticleReviewSource,
 	articleReviewToken,
 } from "~/server/article-review-token.server";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
+import {
+	backfillContributionSubjects,
+	insertLegacyOpenContribution,
+} from "../util/legacy-contribution-fixture";
 
 const api = vi.hoisted(() => ({ write: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
@@ -105,6 +110,7 @@ function scopedConnection() {
 		throw new Error("Fence probes require this disposable loopback database");
 	return mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -122,6 +128,15 @@ async function proposed(commands: unknown[] = [command], actor = human) {
 		},
 		actor,
 	);
+}
+async function legacyProposed(commands: unknown[], actor = human) {
+	const item = await insertLegacyOpenContribution(
+		[{ kind: "article_links", targetId: "1", after: { commands } }],
+		actor,
+		evidence,
+	);
+	await backfillContributionSubjects();
+	return item;
 }
 async function approved(item: Contribution) {
 	return service.updateContribution(action(item, "approve"), owner);
@@ -181,6 +196,7 @@ beforeAll(async () => {
 		);
 	conn = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -191,8 +207,9 @@ beforeAll(async () => {
 	);
 	created = true;
 	await conn.query(`USE \`${schema}\``);
-	await conn.query(`CREATE TABLE tanah_article (id MEDIUMINT NOT NULL PRIMARY KEY,name TEXT NOT NULL,abstract TEXT NULL,content MEDIUMTEXT NULL,perek_id INT NOT NULL,author_id INT NOT NULL,coverage_verified BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB;
+	await conn.query(`CREATE TABLE tanah_article (id MEDIUMINT NOT NULL PRIMARY KEY,name TEXT NOT NULL,abstract TEXT NULL,content MEDIUMTEXT NULL,perek_id INT NOT NULL,author_id INT NOT NULL,priority SMALLINT NOT NULL DEFAULT 1,distributable BOOLEAN NOT NULL DEFAULT FALSE,coverage_verified BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB;
  CREATE TABLE tanah_article_covering_source (article_id MEDIUMINT NOT NULL,perek_id INT NOT NULL,pasuk INT NOT NULL,PRIMARY KEY(article_id,perek_id,pasuk),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
+ CREATE TABLE tanah_article_hebrew_date (article_id MEDIUMINT NOT NULL,hebrew_month TINYINT NOT NULL,hebrew_day TINYINT NOT NULL,PRIMARY KEY(article_id,hebrew_month,hebrew_day),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_dedication (id INT NOT NULL PRIMARY KEY,subject VARCHAR(255) NOT NULL) ENGINE=InnoDB;
  CREATE TABLE tanah_article_dedication (article_id MEDIUMINT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(article_id,dedication_id),FOREIGN KEY(article_id) REFERENCES tanah_article(id),FOREIGN KEY(dedication_id) REFERENCES tanah_dedication(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_sefer_dedication (sefer_id INT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(sefer_id,dedication_id)) ENGINE=InnoDB;
@@ -246,7 +263,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await conn.query(
-		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
+		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
 	);
 	loseResponse = false;
 	api.write.mockReset();
@@ -280,31 +297,39 @@ beforeEach(async () => {
 				expect(moadim.map((m) => m.moed_id)).toEqual(input.expectedMoedIds);
 				await db.txExecute(
 					connection,
-					"UPDATE tanah_article SET perek_id=?,coverage_verified=? WHERE id=?",
-					[input.perekId, input.coverageVerified, articleId],
+					"UPDATE tanah_article SET perek_id=COALESCE(?,perek_id),coverage_verified=COALESCE(?,coverage_verified) WHERE id=?",
+					[
+						input.perekId ?? null,
+						input.coverageVerified ?? (input.coveringSources ? false : null),
+						articleId,
+					],
 				);
-				await db.txExecute(
-					connection,
-					"DELETE FROM tanah_article_covering_source WHERE article_id=?",
-					[articleId],
-				);
-				for (const c of input.coveringSources ?? [])
+				if (input.coveringSources) {
 					await db.txExecute(
 						connection,
-						"INSERT INTO tanah_article_covering_source VALUES (?,?,?)",
-						[articleId, c.perekId, c.pasuk],
+						"DELETE FROM tanah_article_covering_source WHERE article_id=?",
+						[articleId],
 					);
-				await db.txExecute(
-					connection,
-					"DELETE FROM tanah_article_moed WHERE article_id=?",
-					[articleId],
-				);
-				for (const id of input.moedIds ?? [])
+					for (const c of input.coveringSources)
+						await db.txExecute(
+							connection,
+							"INSERT INTO tanah_article_covering_source VALUES (?,?,?)",
+							[articleId, c.perekId, c.pasuk],
+						);
+				}
+				if (input.moedIds) {
 					await db.txExecute(
 						connection,
-						"INSERT INTO tanah_article_moed VALUES (?,?)",
-						[articleId, id],
+						"DELETE FROM tanah_article_moed WHERE article_id=?",
+						[articleId],
 					);
+					for (const id of input.moedIds)
+						await db.txExecute(
+							connection,
+							"INSERT INTO tanah_article_moed VALUES (?,?)",
+							[articleId, id],
+						);
+				}
 			});
 			if (loseResponse) {
 				loseResponse = false;
@@ -322,6 +347,135 @@ afterAll(async () => {
 });
 
 describe("Article link contribution transactions", () => {
+	it("reads the article and all editor associations from one MySQL snapshot", async () => {
+		const { getArticle } = await import("~/server/articles");
+		await conn.query(
+			"INSERT INTO tanah_article_covering_source VALUES (1,1,3); INSERT INTO tanah_article_hebrew_date VALUES (1,1,2); INSERT INTO tanah_article_moed VALUES (1,3)",
+		);
+		const before = await getArticle({ data: 1 });
+		expect(before).toMatchObject({
+			content: "<p>מקור בדיקה</p>",
+			coveringSources: [{ perek_id: 1, pasuk: 3 }],
+			hebrewDates: [{ hebrew_month: 1, hebrew_day: 2 }],
+			moedIds: [3],
+			editFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+		});
+
+		const writer = await scopedConnection();
+		const readRow = db.txQueryOne;
+		let writerCommitted = false;
+		// Only pause after the native row read has established the snapshot.
+		// The remaining statements and both connections use real MySQL.
+		const checkpoint = vi
+			.spyOn(db, "txQueryOne")
+			.mockImplementation(async (connection, sql, params) => {
+				const row = await readRow(connection, sql, params);
+				if (
+					!writerCommitted &&
+					sql.includes("FROM tanah_article WHERE id = ?")
+				) {
+					await writer.beginTransaction();
+					await writer.execute(
+						"UPDATE tanah_article SET content=?, name=?, coverage_verified=1 WHERE id=1",
+						["<p>מקור מעודכן</p>", "מאמר מעודכן"],
+					);
+					await writer.execute(
+						"UPDATE tanah_article_covering_source SET perek_id=2,pasuk=4 WHERE article_id=1",
+					);
+					await writer.execute(
+						"UPDATE tanah_article_hebrew_date SET hebrew_month=2,hebrew_day=5 WHERE article_id=1",
+					);
+					await writer.execute(
+						"DELETE FROM tanah_article_moed WHERE article_id=1",
+					);
+					await writer.commit();
+					writerCommitted = true;
+				}
+				return row;
+			});
+		try {
+			const snapshot = await getArticle({ data: 1 });
+			expect(writerCommitted).toBe(true);
+			expect(snapshot).toEqual(before);
+		} finally {
+			checkpoint.mockRestore();
+			await writer.end();
+		}
+
+		const after = await getArticle({ data: 1 });
+		expect(after).toMatchObject({
+			name: "מאמר מעודכן",
+			content: "<p>מקור מעודכן</p>",
+			coveringSources: [{ perek_id: 2, pasuk: 4 }],
+			hebrewDates: [{ hebrew_month: 2, hebrew_day: 5 }],
+			moedIds: [],
+		});
+		expect(after.editFingerprint).not.toBe(before.editFingerprint);
+	});
+
+	it("merges verification after dismissing a proposed Pasuk and rebasing over another addition", async () => {
+		const existing = { perekId: 1, pasuk: 2 };
+		const dismissed = { perekId: 2, pasuk: 3 };
+		const concurrent = { perekId: 2, pasuk: 4 };
+		await db.execute("INSERT INTO tanah_article_covering_source VALUES(1,1,2)");
+		const item = await approved(
+			await proposed([
+				{
+					relationshipKey: "coveringSources",
+					action: "add",
+					target: { pasukCoordinates: [dismissed], coverageVerified: true },
+				},
+			]),
+		);
+		const revised = await service.updateContribution(
+			{
+				...action(item, "dismiss_changes"),
+				revision: item.revision,
+				dismissals: [
+					{
+						kind: "set_member",
+						changeIndex: 0,
+						property: "coveringSources",
+						memberKey: "2:3",
+					},
+				],
+			},
+			owner,
+		);
+		expect(reviewStatus(revised)).toBe("required");
+		expect(api.write).not.toHaveBeenCalled();
+		await merge(
+			await legacyProposed(
+				[
+					{
+						relationshipKey: "coveringSources",
+						action: "add",
+						target: { pasukCoordinates: [concurrent] },
+					},
+				],
+				owner,
+			),
+		);
+		const rebased = await fresh(revised);
+		expect(rebased.revision).toBeGreaterThan(revised.revision);
+		const merged = await merge(await approved(rebased));
+		expect(merged.state).toBe("merged");
+		expect(api.write.mock.lastCall?.[1]).toMatchObject({
+			expectedCoveringSources: [existing, concurrent],
+			expectedCoverageVerified: false,
+			coverageVerified: true,
+		});
+		expect(api.write.mock.lastCall?.[1]).not.toHaveProperty("coveringSources");
+		expect(
+			await db.query(
+				"SELECT perek_id AS perekId,pasuk FROM tanah_article_covering_source WHERE article_id=1 ORDER BY perek_id,pasuk",
+			),
+		).toEqual([existing, concurrent]);
+		expect(
+			await db.query("SELECT coverage_verified FROM tanah_article WHERE id=1"),
+		).toEqual([{ coverage_verified: 1 }]);
+	});
+
 	it("finds articles by title with perek and author context and escapes wildcards", async () => {
 		const { searchArticleLinkTargets } = await import(
 			"~/server/tanahpedia/contribution-article-links.server"
@@ -1463,9 +1617,13 @@ describe("Article link contribution transactions", () => {
 	});
 	it("fences old approval from an older repeatable-read snapshot", async () => {
 		const id = await legacy();
-		const old = await mysql.createConnection(
-			process.env.DB_URL?.replace("?ssl-mode=DISABLED", "") as string,
+		const oldUrl = new URL(
+			(process.env.DB_URL ?? "").replace("?ssl-mode=DISABLED", ""),
 		);
+		const old = await mysql.createConnection({
+			uri: oldUrl.href,
+			...allowLoopbackMysqlPublicKeyRetrieval(oldUrl.hostname),
+		});
 		try {
 			await old.beginTransaction();
 			await old.execute(
@@ -1591,7 +1749,7 @@ describe("Article link contribution transactions", () => {
 			]),
 		);
 		const item = await approved(
-			await proposed([
+			await legacyProposed([
 				command,
 				{
 					relationshipKey: "primaryPerek",
@@ -1814,6 +1972,46 @@ describe("Article link contribution transactions", () => {
 			target_json: command.target,
 			review_patch_json: { pasukCoordinates: [{ perekId: 2, pasuk: 4 }] },
 		});
+		expect(api.write).not.toHaveBeenCalled();
+	});
+	it("preserves 41 pending legacy origins in two indexed open PRs", async () => {
+		for (let index = 0; index < 41; index++) await legacy();
+		const rows = await db.query<{ id: string }>(
+			"SELECT p.*,p.legacy_status AS status FROM tanah_article_link_proposal p WHERE p.article_id=1 ORDER BY p.id",
+		);
+		const result = await importer.importLegacyArticleLinkProposals();
+		expect(result.articles).toBe(1);
+		expect(result.prIds).toHaveLength(2);
+		const items = await Promise.all(
+			result.prIds.map((id) =>
+				store.withContributions((c) => store.readContribution(c, id)),
+			),
+		);
+		expect(items.map((item) => item.state)).toEqual(["open", "open"]);
+		expect(
+			items.map((item) => item.legacyArticleLinks?.proposalIds.length),
+		).toEqual([40, 1]);
+		const claims = await db.query<{ openNumbers: number[] }>(
+			"SELECT open_numbers AS openNumbers FROM tanahpedia_contribution_subject_lock WHERE subject_kind='article' AND subject_id='1'",
+		);
+		expect(claims[0]?.openNumbers).toEqual(items.map((item) => item.number));
+		const snapshots = await db.query<{ original: unknown }>(
+			"SELECT original FROM tanahpedia_article_link_import WHERE article_id=1 ORDER BY proposal_id",
+		);
+		expect(snapshots.map(({ original }) => original)).toEqual(
+			JSON.parse(JSON.stringify(rows)),
+		);
+		expect(await importer.importLegacyArticleLinkProposals()).toEqual({
+			articles: 0,
+			prIds: [],
+		});
+		await legacy();
+		await expect(
+			store.withContributions((c) =>
+				importer.promoteLegacyArticleLinkProposals(c, 1),
+			),
+		).rejects.toThrow(`PR #${items[0].number}`);
+		expect(await importer.articleLinkContributionIds([1])).toHaveLength(2);
 		expect(api.write).not.toHaveBeenCalled();
 	});
 	it("rolls back a newly created PR when persisting an origin marker fails and retries without a hole", async () => {

@@ -24,6 +24,7 @@ import {
 	uuidField,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
+import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
 import { buildContributionAgentBundle } from "./contribution-agent-bundle.server";
 import {
 	type AgentCatalogue,
@@ -413,19 +414,15 @@ export async function readContributionWorkerContext(raw: unknown) {
 		if (!prepared.agent.bundle.tools.some((tool) => tool.name === name))
 			throw new ContributionWorkerConflict("Unsupported agent tool");
 		let args: Record<string, unknown>;
+		let result: Awaited<ReturnType<typeof readContributionAgentTool>>;
 		try {
 			args = validateContributionAgentToolArguments(name, input.arguments);
+			result = await readContributionAgentTool(conn, prepared.item, name, args);
 		} catch (error) {
 			if (error instanceof ContributionAgentToolInputError)
 				return contributionAgentToolErrorResult(error);
 			throw error;
 		}
-		const result = await readContributionAgentTool(
-			conn,
-			prepared.item,
-			name,
-			args,
-		);
 		const receipt = { name, arguments: args, hash: receiptHash(result) };
 		const catalogue = mergeAgentCatalogues(
 			prepared.catalogue,
@@ -513,6 +510,7 @@ export async function completeContributionAgentWork(
 				schema: contributionOutputSchema(
 					context.catalogue,
 					context.item.evidence.length,
+					context.item.scope,
 				),
 				system: context.agent.bundle.system,
 				user: "",
@@ -527,6 +525,7 @@ export async function completeContributionAgentWork(
 					provenanceProvider: "contribution_agent",
 					actor,
 					promptVersion: context.agent.installedVersion,
+					relatedIds: context.relatedIds,
 					beforeCreate: async (conn) => {
 						await lockContributionAgentContext(
 							conn,
@@ -571,12 +570,18 @@ export async function completeContributionAgentWork(
 				!preserved.some(({ field }) => field === "evidence")
 			) {
 				const selected = result.draft.evidence ?? item.evidence;
-				const supplemented = await appendAgentArticleEvidence(
+				let supplemented = await appendAgentArticleEvidence(
 					conn,
 					result.draft.changes ?? item.changes,
 					context.catalogue,
 					selected,
 				);
+				if (result.draft.changes)
+					supplemented = await appendAgentArticleMentionEvidence(
+						conn,
+						result.draft.changes,
+						supplemented,
+					);
 				if (supplemented !== selected) result.draft.evidence = supplemented;
 			}
 			const changed = result.draft
@@ -738,6 +743,7 @@ function requireRunningLease(item: Contribution, lease: Lease): void {
 		!job ||
 		job.status !== "running" ||
 		item.state !== "open" ||
+		item.reviewDraft ||
 		!["local_llm", "aws_llm"].includes(item.assignee.kind)
 	)
 		throw new ContributionWorkerConflict(

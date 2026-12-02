@@ -38,6 +38,7 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnitId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Heading))]
     [NotifyPropertyChangedFor(nameof(ContextText))]
     [NotifyPropertyChangedFor(nameof(HasContext))]
@@ -178,6 +179,9 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
 
     /// <summary>The current moed's DB id (0 while none is loaded).</summary>
     public int UnitId => Unit?.Id ?? 0;
+
+    /// <summary>Whether the displayed unit overlaps either עשרת הדברות passage.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.RangesOverlapPassage((Unit?.Sections ?? []).SelectMany(s => s.Ranges));
 
     /// <summary>The moed's Hebrew display name.</summary>
     public string Heading => Unit?.Name ?? string.Empty;
@@ -380,22 +384,45 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
     private List<(int PerekId, int PasukNum)> _selectedPasukim = new();
 #pragma warning restore MVVMTK0045
 
+    /// <summary>Rendered reading occurrence chosen for each selected canonical pasuk.</summary>
+    private readonly Dictionary<(int PerekId, int PasukNum), string?> _selectedAnchorScopes = new();
+
     /// <summary>Selected-pasuk count — drives the reader's selection bar.</summary>
     public int SelectedPasukCount => SelectedPasukim.Count;
 
     /// <summary>Toggles selection of a rendered pasuk (keyed canonically so a
     /// pasuk repeated across sections toggles once).</summary>
-    public void ToggleSelectedPasuk(int perekId, int pasukNum)
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, null, false);
+
+    /// <summary>Toggles selection of a rendered pasuk at a known reading occurrence.</summary>
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    /// <param name="anchorScope">Website anchor scope of the rendered occurrence, when known.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum, string? anchorScope) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, anchorScope, true);
+
+    private void ToggleSelectedPasukCore(int perekId, int pasukNum, string? anchorScope, bool hasAnchorScope)
     {
         var list = new List<(int PerekId, int PasukNum)>(SelectedPasukim);
         var key = (perekId, pasukNum);
         if (list.Contains(key))
         {
             list.Remove(key);
+            _selectedAnchorScopes.Remove(key);
         }
         else
         {
             list.Add(key);
+            if (hasAnchorScope)
+            {
+                // A null value is meaningful here: it is the pressed primary
+                // reading occurrence. A missing key instead means the caller
+                // had no occurrence identity and keeps reader-order fallback.
+                _selectedAnchorScopes[key] = anchorScope;
+            }
         }
         SelectedPasukim = list;
 
@@ -418,6 +445,7 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
             pasuk.IsSelected = false;
         }
         SelectedPasukim = new List<(int PerekId, int PasukNum)>();
+        _selectedAnchorScopes.Clear();
         OnPropertyChanged(nameof(SelectedPasukCount));
     }
 
@@ -449,6 +477,42 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
         }
         return result;
     }
+
+    /// <summary>Website anchor scope of one rendered row in the current moed.</summary>
+    public string? GetAnchorScope(MoedDisplayRow row) =>
+        row.SectionId > 0 && Unit != null ? $"moed-{Unit.Id}-s{row.SectionId}" : null;
+
+    /// <summary>First pressed reading occurrence in display order, with its canonical coordinates.</summary>
+    public (int PerekId, int PasukNum, string? AnchorScope)? GetFirstSelectedReadingOccurrence()
+    {
+        if (Unit == null || SelectedPasukim.Count == 0)
+        {
+            return null;
+        }
+        var selected = new HashSet<(int, int)>(SelectedPasukim);
+        foreach (var row in Rows)
+        {
+            var key = (row.PerekId, row.PasukNum);
+            if (row.Pasuk == null || !selected.Contains(key))
+            {
+                continue;
+            }
+            var rowScope = GetAnchorScope(row);
+            if (!_selectedAnchorScopes.TryGetValue(key, out var anchorScope))
+            {
+                return (key.PerekId, key.PasukNum, rowScope);
+            }
+            if (anchorScope == rowScope)
+            {
+                return (key.PerekId, key.PasukNum, anchorScope);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Website anchor scope of the first pressed reading occurrence in display order.</summary>
+    public string? GetFirstSelectedAnchorScope() =>
+        GetFirstSelectedReadingOccurrence()?.AnchorScope;
 
     #endregion
 

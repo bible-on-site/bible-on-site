@@ -57,7 +57,7 @@ public class PerekPageTests
         articlesButton.Should().NotBeNull("Articles button should be visible");
 
         var bookmarkButton = await _fixture.WaitForElementAsync(
-            window => window.FindFirstDescendant(_fixture.CF.ByName("⭐")));
+            window => window.FindFirstDescendant(_fixture.CF.ByAutomationId("ReaderBookmarkButton")));
         bookmarkButton.Should().NotBeNull("Bookmark button should be visible");
 
         var prevButton = await _fixture.WaitForElementAsync(

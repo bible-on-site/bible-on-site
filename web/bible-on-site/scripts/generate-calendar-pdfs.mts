@@ -18,6 +18,8 @@
  * Flags:
  *   --include a,b,c   extra canonical keys (out-of-band months/cycles)
  *   --sample N        artifacts to re-render and verify in --check (default 3)
+ *   --render-key KEY  render a specific canonical key in --check instead of
+ *                     the strided sample; repeatable, for bounded smoke checks
  *   --dir PATH        artifacts directory (default .cache/calendar-pdf)
  */
 
@@ -42,7 +44,6 @@ import {
 	parseCalendarArtifactKey,
 } from "../src/lib/download/calendar-artifacts";
 import { generateCalendarPdf } from "../src/lib/download/calendar-pdf";
-import { stageBrandAssets } from "./stage-brand-assets.mjs";
 import {
 	buildCalendarPdfManifest,
 	type CalendarPdfCacheArtifact,
@@ -57,6 +58,7 @@ import {
 	computeCalendarPdfFingerprint,
 	computeCalendarPdfRenderFingerprint,
 } from "./calendar-pdf-inputs.mjs";
+import { stageBrandAssets } from "./stage-brand-assets.mjs";
 
 const WEBSITE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_DIR = join(WEBSITE_ROOT, ".cache", "calendar-pdf");
@@ -66,6 +68,7 @@ interface Args {
 	sample: number;
 	dir: string;
 	includes: string[];
+	renderKeys: string[];
 }
 
 function parseArgs(argv: string[]): Args {
@@ -74,6 +77,7 @@ function parseArgs(argv: string[]): Args {
 		sample: 3,
 		dir: DEFAULT_DIR,
 		includes: [],
+		renderKeys: [],
 	};
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
@@ -90,12 +94,22 @@ function parseArgs(argv: string[]): Args {
 					.map((k) => k.trim())
 					.filter(Boolean),
 			);
+		} else if (arg === "--render-key") {
+			args.renderKeys.push(argv[++i] ?? "");
 		} else {
 			throw new Error(`Unknown argument: ${arg}`);
 		}
 	}
 	if (!Number.isInteger(args.sample) || args.sample < 0) {
 		throw new Error("--sample must be a non-negative integer");
+	}
+	for (const key of args.renderKeys) {
+		const parsed = parseCalendarArtifactKey(key);
+		if (!parsed || !isGeneratableArtifactKey(parsed)) {
+			throw new Error(
+				`--render-key "${key}" is not a valid month:YYYYMM|year:YYYY|cycle:N`,
+			);
+		}
 	}
 	return args;
 }
@@ -266,11 +280,13 @@ async function main(): Promise<void> {
 		const mismatches: string[] = [];
 		const freshSet = new Set(fresh);
 		// Strided render sample: a cycle, years and months — not just the
-		// heaviest keys at the front of the list.
+		// heaviest keys at the front of the list. Explicit keys are for bounded
+		// smoke checks that must not render an entire multi-year cycle.
 		const renderStride = Math.max(1, Math.floor(keys.length / args.sample));
-		const renderSample = keys
-			.filter((_, i) => i % renderStride === 0)
-			.slice(0, args.sample);
+		const renderSample =
+			args.renderKeys.length > 0
+				? args.renderKeys
+				: keys.filter((_, i) => i % renderStride === 0).slice(0, args.sample);
 		for (const key of renderSample) {
 			const expected = cache?.artifacts[key];
 			const rendered = await renderKey(

@@ -9,14 +9,19 @@ import {
 } from "@testing-library/react";
 import { StrictMode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 
 const server = vi.hoisted(() => ({
 	navigate: vi.fn(),
+	blocker: null as null | {
+		shouldBlockFn: () => Promise<boolean>;
+		enableBeforeUnload: () => boolean;
+	},
 	getArticle: vi.fn(),
 	createArticle: vi.fn(),
 	updateArticle: vi.fn(),
 	deleteArticle: vi.fn(),
-	getAuthors: vi.fn(),
+	getAuthorOptions: vi.fn(),
 	getPerakim: vi.fn(),
 	listMoadim: vi.fn(),
 	hebrewDatesEditor: vi.fn((_props: { dates: unknown; onChange: unknown }) => (
@@ -29,6 +34,7 @@ const server = vi.hoisted(() => ({
 	pendingContent: null as string | null,
 	flushCalls: 0,
 	editorOnChange: null as ((content: string) => void) | null,
+	coverageOnChange: null as ((sources: unknown[]) => void) | null,
 }));
 
 vi.mock("~/server/articles", () => ({
@@ -37,7 +43,9 @@ vi.mock("~/server/articles", () => ({
 	updateArticle: server.updateArticle,
 	deleteArticle: server.deleteArticle,
 }));
-vi.mock("~/server/authors", () => ({ getAuthors: server.getAuthors }));
+vi.mock("~/server/authors", () => ({
+	getAuthorOptions: server.getAuthorOptions,
+}));
 vi.mock("~/server/moadim", () => ({ listMoadim: server.listMoadim }));
 vi.mock("~/server/perakim", () => ({ getPerakim: server.getPerakim }));
 vi.mock("~/components/WysiwygEditor", () => ({
@@ -74,7 +82,12 @@ vi.mock("~/components/HebrewDatesEditor", () => ({
 		server.hebrewDatesEditor(props),
 }));
 vi.mock("~/components/CoveringSourcesEditor", () => ({
-	CoveringSourcesEditor: () => <div data-testid="covering-sources" />,
+	CoveringSourcesEditor: (props: {
+		onChange: (sources: unknown[]) => void;
+	}) => {
+		server.coverageOnChange = props.onChange;
+		return <div data-testid="covering-sources" />;
+	},
 }));
 vi.mock("~/components/AutoSaveIndicator", () => ({
 	AutoSaveIndicator: () => <div data-testid="autosave" />,
@@ -95,6 +108,9 @@ vi.mock("@tanstack/react-router", () => ({
 	}),
 	useSearch: () => ({ perekId: undefined }),
 	useNavigate: () => server.navigate,
+	useBlocker: (options: typeof server.blocker) => {
+		server.blocker = options;
+	},
 	Link: (props: {
 		children?: React.ReactNode;
 		to?: string;
@@ -129,11 +145,14 @@ function renderPage() {
 	const { component: Page } = Route as unknown as {
 		component: () => React.ReactElement;
 	};
-	return render(
-		<QueryClientProvider client={client}>
-			<Page />
-		</QueryClientProvider>,
-	);
+	return {
+		...render(
+			<QueryClientProvider client={client}>
+				<Page />
+			</QueryClientProvider>,
+		),
+		client,
+	};
 }
 
 describe("ArticleEditPage", () => {
@@ -144,13 +163,13 @@ describe("ArticleEditPage", () => {
 		server.pendingContent = null;
 		server.flushCalls = 0;
 		server.editorOnChange = null;
+		server.blocker = null;
+		server.coverageOnChange = null;
 		for (const mock of Object.values(server)) {
 			if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
 		}
 		server.getArticle.mockResolvedValue(article);
-		server.getAuthors.mockResolvedValue([
-			{ id: 2, name: "הרב קוק", details: "", imageUrl: "" },
-		]);
+		server.getAuthorOptions.mockResolvedValue([{ id: 2, name: "הרב קוק" }]);
 		server.getPerakim.mockResolvedValue([
 			{
 				id: 1,
@@ -198,9 +217,7 @@ describe("ArticleEditPage", () => {
 			expect(screen.getByTestId("wysiwyg")).toBeInTheDocument(),
 		);
 
-		expect(
-			screen.queryByText("PRs לקישורי מאמר זה"),
-		).not.toBeInTheDocument();
+		expect(screen.queryByText("PRs לקישורי מאמר זה")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("relationships-panel")).not.toBeInTheDocument();
 		expect(server.links.some((link) => link.to === "/link-proposals")).toBe(
 			false,
@@ -212,17 +229,13 @@ describe("ArticleEditPage", () => {
 		server.updateArticle.mockReturnValue(new Promise(() => {}));
 		renderPage();
 		await waitFor(() =>
-			expect(
-				screen.getByRole("button", { name: "שמור עכשיו" }),
-			).toBeEnabled(),
+			expect(screen.getByRole("button", { name: "שמור עכשיו" })).toBeEnabled(),
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
 
 		await waitFor(() =>
-			expect(
-				screen.getByRole("button", { name: "שומר..." }),
-			).toBeDisabled(),
+			expect(screen.getByRole("button", { name: "שומר..." })).toBeDisabled(),
 		);
 		expect(
 			screen
@@ -264,9 +277,7 @@ describe("ArticleEditPage", () => {
 		server.pendingContent = "<p>עריכה חדשה</p>";
 		renderPage();
 		await waitFor(() =>
-			expect(
-				screen.getByRole("button", { name: "שמור עכשיו" }),
-			).toBeEnabled(),
+			expect(screen.getByRole("button", { name: "שמור עכשיו" })).toBeEnabled(),
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
@@ -302,6 +313,32 @@ describe("ArticleEditPage", () => {
 		);
 	});
 
+	it("blocks autosave while a covering source is invalid and resumes once fixed", {
+		timeout: 15_000,
+	}, async () => {
+		server.updateArticle.mockResolvedValue(article);
+		renderPage();
+		await waitFor(() =>
+			expect(screen.getByTestId("covering-sources")).toBeInTheDocument(),
+		);
+
+		// A cleared pasuk sits in draft state as NaN: it must never be sent.
+		act(() => server.coverageOnChange?.([{ perek_id: 1, pasuk: Number.NaN }]));
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+		expect(server.updateArticle).not.toHaveBeenCalled();
+
+		act(() => server.coverageOnChange?.([{ perek_id: 1, pasuk: 3 }]));
+		await waitFor(
+			() =>
+				expect(server.updateArticle).toHaveBeenCalledWith({
+					data: expect.objectContaining({
+						coveringSources: [{ perek_id: 1, pasuk: 3 }],
+					}),
+				}),
+			{ timeout: 4000 },
+		);
+	});
+
 	it("auto-saves pending edits after the debounce delay", async () => {
 		server.updateArticle.mockResolvedValue(article);
 		renderPage();
@@ -321,6 +358,131 @@ describe("ArticleEditPage", () => {
 			{ timeout: 4000 },
 		);
 		expect(server.flushCalls).toBe(1);
+	});
+
+	it("keeps a draft visible and offers the newest version after a body conflict", async () => {
+		const fingerprint = "ab".repeat(32);
+		server.getArticle.mockResolvedValue({
+			...article,
+			editFingerprint: fingerprint,
+		});
+		server.updateArticle.mockRejectedValue(new Error(ARTICLE_CONTENT_CONFLICT));
+		const { client } = renderPage();
+		await waitFor(() =>
+			expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+				"data-value",
+				article.content,
+			),
+		);
+		act(() => {
+			client.setQueryData(["article", article.id], {
+				...article,
+				content: '<p><a href="/pedia/example">תוכן</a></p>',
+				editFingerprint: "cd".repeat(32),
+			});
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+			"data-value",
+			article.content,
+		);
+		server.pendingContent = "<p>טיוטה שלא נשמרה</p>";
+		await act(async () => {
+			expect(await server.blocker?.shouldBlockFn()).toBe(true);
+		});
+		server.pendingContent = null;
+		expect(server.blocker?.enableBeforeUnload()).toBe(true);
+
+		await waitFor(() =>
+			expect(server.links).toContainEqual(
+				expect.objectContaining({ to: "/articles/$id", target: "_blank" }),
+			),
+		);
+		expect(server.updateArticle).toHaveBeenCalledWith({
+			data: expect.objectContaining({
+				content: "<p>טיוטה שלא נשמרה</p>",
+				expectedEditFingerprint: fingerprint,
+			}),
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+			"data-value",
+			"<p>טיוטה שלא נשמרה</p>",
+		);
+		const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+		try {
+			await act(async () => {
+				expect(await server.blocker?.shouldBlockFn()).toBe(true);
+			});
+			expect(confirm).toHaveBeenCalledOnce();
+			expect(server.updateArticle).toHaveBeenCalledOnce();
+		} finally {
+			confirm.mockRestore();
+		}
+	});
+
+	it.each([article.content, null])("refreshes clean metadata when the article body is unchanged (%s)", async (content) => {
+		server.getArticle.mockResolvedValue({ ...article, content });
+		const { client } = renderPage();
+		await screen.findByDisplayValue(article.name);
+		act(() =>
+			client.setQueryData(["article", article.id], {
+				...article,
+				name: "כותרת מעודכנת",
+				content,
+				editFingerprint: "cd".repeat(32),
+			}),
+		);
+		expect(
+			await screen.findByDisplayValue("כותרת מעודכנת"),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+			"data-value",
+			content ?? "",
+		);
+	});
+
+	it("lets a clean editor navigate without making a save", async () => {
+		renderPage();
+		await screen.findByDisplayValue(article.name);
+		await act(async () => {
+			expect(await server.blocker?.shouldBlockFn()).toBe(false);
+		});
+		expect(server.blocker?.enableBeforeUnload()).toBe(false);
+		expect(server.updateArticle).not.toHaveBeenCalled();
+	});
+
+	it("asks before discarding a draft with a missing title", async () => {
+		const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+		try {
+			renderPage();
+			const title = await screen.findByDisplayValue(article.name);
+			fireEvent.change(title, { target: { value: "" } });
+			await act(async () => {
+				expect(await server.blocker?.shouldBlockFn()).toBe(true);
+				expect(await server.blocker?.shouldBlockFn()).toBe(false);
+			});
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(server.updateArticle).not.toHaveBeenCalled();
+		} finally {
+			confirm.mockRestore();
+		}
+	});
+
+	it.each([false, true])("awaits navigation save and preserves newer edits (%s)", async (newerEdit) => {
+		let resolve: (saved: typeof article) => void = () => {
+			throw new Error("Expected the navigation save to start");
+		};
+		server.updateArticle.mockImplementation(() => new Promise((done) => { resolve = done; }));
+		renderPage();
+		const title = await screen.findByDisplayValue(article.name);
+		fireEvent.change(title, { target: { value: "עריכה לפני יציאה" } });
+		let navigation: Promise<boolean> | undefined;
+		act(() => { navigation = server.blocker?.shouldBlockFn(); });
+		await waitFor(() => expect(server.updateArticle).toHaveBeenCalledTimes(1));
+		if (newerEdit) fireEvent.change(title, { target: { value: "עריכה נוספת" } });
+		await act(async () => {
+			resolve({ ...article, name: "עריכה לפני יציאה" });
+			expect(await navigation).toBe(newerEdit);
+		});
 	});
 
 	it("saves a non-content edit on unmount", async () => {
@@ -371,10 +533,9 @@ describe("ArticleEditPage", () => {
 		});
 
 		act(() => server.editorOnChange?.("<p>גרסה ראשונה</p>"));
-		await waitFor(
-			() => expect(server.createArticle).toHaveBeenCalled(),
-			{ timeout: 4000 },
-		);
+		await waitFor(() => expect(server.createArticle).toHaveBeenCalled(), {
+			timeout: 4000,
+		});
 		expect(server.navigate).toHaveBeenCalled();
 
 		// The next auto-save must update the persisted article, not re-create.
@@ -389,6 +550,102 @@ describe("ArticleEditPage", () => {
 				}),
 			{ timeout: 4000 },
 		);
+	});
+
+	it("keeps newer edits mounted if the first create finishes before their title is ready", async () => {
+		server.params.id = "new";
+		let finishCreate: ((value: unknown) => void) | undefined;
+		server.createArticle.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishCreate = resolve;
+				}),
+		);
+		server.updateArticle.mockResolvedValue({ ...article, id: 42 });
+		renderPage();
+		const title = await screen.findByLabelText(/שם המאמר/);
+		fireEvent.change(title, { target: { value: "מאמר חדש" } });
+		act(() => server.editorOnChange?.("<p>גרסה ראשונה</p>"));
+		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
+		await waitFor(() => expect(server.createArticle).toHaveBeenCalledTimes(1));
+
+		fireEvent.change(title, { target: { value: "" } });
+		server.pendingContent = "<p>עריכה ממתינה</p>";
+		await act(async () =>
+			finishCreate?.({ ...article, id: 42, editFingerprint: "saved" }),
+		);
+		expect(server.navigate).not.toHaveBeenCalled();
+		expect(title).toHaveValue("");
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute(
+			"data-value",
+			"<p>עריכה ממתינה</p>",
+		);
+
+		server.pendingContent = null;
+		fireEvent.change(title, { target: { value: "הכותרת החדשה" } });
+		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
+		await waitFor(() =>
+			expect(server.updateArticle).toHaveBeenCalledWith({
+				data: expect.objectContaining({
+					id: 42,
+					name: "הכותרת החדשה",
+					content: "<p>עריכה ממתינה</p>",
+					expectedEditFingerprint: "saved",
+				}),
+			}),
+		);
+		await waitFor(() =>
+			expect(server.navigate).toHaveBeenCalledWith(
+				expect.objectContaining({ params: { id: "42" } }),
+			),
+		);
+		expect(server.createArticle).toHaveBeenCalledTimes(1);
+	});
+
+	it("links a conflicted follow-up save to the article already created on the new route", async () => {
+		server.params.id = "new";
+		let finishCreate: ((value: unknown) => void) | undefined;
+		server.createArticle.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishCreate = resolve;
+				}),
+		);
+		server.updateArticle.mockRejectedValue(new Error(ARTICLE_CONTENT_CONFLICT));
+		renderPage();
+		const title = await screen.findByLabelText(/שם המאמר/);
+		const save = screen.getByRole("button", { name: "שמור עכשיו" });
+		fireEvent.change(title, { target: { value: "מאמר חדש" } });
+		fireEvent.click(save);
+		await waitFor(() => expect(server.createArticle).toHaveBeenCalledOnce());
+
+		const draft = "<p>טיוטה שנכתבה אחרי תחילת השמירה</p>";
+		act(() => server.editorOnChange?.(draft));
+		await act(async () =>
+			finishCreate?.({ ...article, id: 42, editFingerprint: "first-revision" }),
+		);
+		expect(server.navigate).not.toHaveBeenCalled();
+		await waitFor(() => expect(save).toBeEnabled());
+		fireEvent.click(save);
+		expect(
+			await screen.findByText(/פתח את הגרסה העדכנית בכרטיסייה חדשה/),
+		).toBeVisible();
+		expect(server.links).toContainEqual(
+			expect.objectContaining({
+				to: "/articles/$id",
+				params: { id: "42" },
+				target: "_blank",
+			}),
+		);
+		expect(server.updateArticle).toHaveBeenCalledWith({
+			data: expect.objectContaining({
+				id: 42,
+				content: draft,
+				expectedEditFingerprint: "first-revision",
+			}),
+		});
+		expect(screen.getByTestId("wysiwyg")).toHaveAttribute("data-value", draft);
+		expect(server.navigate).not.toHaveBeenCalled();
 	});
 
 	it("renders an article with no stored content", async () => {
@@ -447,6 +704,51 @@ describe("ArticleEditPage", () => {
 		expect(server.updateArticle).not.toHaveBeenCalled();
 	});
 
+	it("keeps edits typed while a save is in flight", {
+		timeout: 15_000,
+	}, async () => {
+		let resolveSave: ((value: unknown) => void) | undefined;
+		server.updateArticle.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					resolveSave = resolve;
+				}),
+		);
+		// The post-save refetch returns the persisted snapshot, which
+		// differs from the value typed while the save was in flight.
+		server.getArticle
+			.mockResolvedValueOnce(article)
+			.mockResolvedValue({ ...article, name: "השם השמור" });
+		renderPage();
+		const nameInput = (await screen.findByLabelText(
+			/שם המאמר/,
+		)) as HTMLInputElement;
+
+		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
+		await waitFor(() => expect(server.updateArticle).toHaveBeenCalledTimes(1));
+
+		fireEvent.change(nameInput, {
+			target: { value: "נערך תוך כדי שמירה" },
+		});
+		expect(nameInput.value).toBe("נערך תוך כדי שמירה");
+
+		await act(async () => resolveSave?.({ ...article, name: "השם השמור" }));
+		await waitFor(() => expect(server.getArticle).toHaveBeenCalledTimes(2));
+
+		// The refetch must not revert the field, and the next autosave
+		// must persist the value the user actually typed.
+		await waitFor(() => expect(nameInput.value).toBe("נערך תוך כדי שמירה"));
+		await waitFor(
+			() =>
+				expect(server.updateArticle).toHaveBeenLastCalledWith({
+					data: expect.objectContaining({
+						name: "נערך תוך כדי שמירה",
+					}),
+				}),
+			{ timeout: 5000 },
+		);
+	});
+
 	it("queues the unmount save behind a save still in flight", async () => {
 		const resolvers: Array<(value: unknown) => void> = [];
 		server.updateArticle.mockImplementation(
@@ -457,16 +759,12 @@ describe("ArticleEditPage", () => {
 		);
 		const utils = renderPage();
 		await waitFor(() =>
-			expect(
-				screen.getByRole("button", { name: "שמור עכשיו" }),
-			).toBeEnabled(),
+			expect(screen.getByRole("button", { name: "שמור עכשיו" })).toBeEnabled(),
 		);
 
 		act(() => server.editorOnChange?.("<p>גרסה ראשונה</p>"));
 		fireEvent.click(screen.getByRole("button", { name: "שמור עכשיו" }));
-		await waitFor(() =>
-			expect(server.updateArticle).toHaveBeenCalledTimes(1),
-		);
+		await waitFor(() => expect(server.updateArticle).toHaveBeenCalledTimes(1));
 
 		server.pendingContent = "<p>גרסה שנייה</p>";
 		utils.unmount();
@@ -490,7 +788,7 @@ describe("Article edit Hebrew dates (#3098)", () => {
 		for (const mock of [
 			server.navigate,
 			server.getArticle,
-			server.getAuthors,
+			server.getAuthorOptions,
 			server.getPerakim,
 			server.createArticle,
 			server.updateArticle,
@@ -503,7 +801,7 @@ describe("Article edit Hebrew dates (#3098)", () => {
 		));
 		server.listMoadim.mockResolvedValue([]);
 		server.getArticle.mockResolvedValue(article);
-		server.getAuthors.mockResolvedValue([]);
+		server.getAuthorOptions.mockResolvedValue([]);
 		server.getPerakim.mockResolvedValue([]);
 	});
 
@@ -525,9 +823,7 @@ describe("Article edit Hebrew dates (#3098)", () => {
 		server.getArticle.mockResolvedValue({ ...article, hebrewDates: undefined });
 		renderPage();
 		await waitFor(() =>
-			expect(
-				screen.getByRole("heading", { name: "עריכת מאמר" }),
-			).toBeTruthy(),
+			expect(screen.getByRole("heading", { name: "עריכת מאמר" })).toBeTruthy(),
 		);
 		expect(screen.queryByTestId("hebrew-dates-editor")).toBeNull();
 	});

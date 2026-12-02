@@ -29,6 +29,19 @@ const swcCoverageConfig = [
 	},
 ];
 
+function jestMaxWorkers() {
+	if (shouldMeasureCov && isCI) {
+		return 2;
+	}
+	// Local Windows runs otherwise oversubscribe strict timer-sensitive jsdom tests.
+	if (!isCI) {
+		return 2;
+	}
+	return undefined;
+}
+
+const maxWorkers = jestMaxWorkers();
+
 // TODO: transform into TS
 /** @type {import('jest').Config} */
 const config = {
@@ -38,9 +51,11 @@ const config = {
 	// The coverage is collected via the SWC plugin and processed by our custom reporter
 	collectCoverage: false,
 
-	// Run tests sequentially when measuring coverage to avoid race conditions
-	// in jest.coverage-setup.js where multiple workers write to the same file
-	...(shouldMeasureCov ? { maxWorkers: 1 } : {}),
+	// Coverage suites write isolated shard files, so coverage measurement can use
+	// worker parallelism without write races. CI overlaps this track with the
+	// browser suite on a 4-vCPU runner; two workers leave scheduling headroom for
+	// the dev-server compile and browser critical path while remaining parallel.
+	...(maxWorkers === undefined ? {} : { maxWorkers }),
 	setupFiles: ["./jest.setup.js"],
 	// Use setupFilesAfterEnv for jest-dom matchers and to collect coverage after tests complete
 	setupFilesAfterEnv: [

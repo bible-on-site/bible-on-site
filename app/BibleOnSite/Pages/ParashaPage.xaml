@@ -45,7 +45,7 @@
                    SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnParashaSourceClicked"/>
-                <controls:TappableView x:Name="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
                         IsVisible="False"
                         Activated="OnParashaSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"
@@ -59,6 +59,7 @@
                     </Grid>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                 <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
                         Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontSize="20"
                         VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
@@ -313,7 +314,7 @@
                                                              Pasukim="{Binding TikkunPasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference ParashaPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference ParashaPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference ParashaPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference ParashaPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
@@ -343,6 +344,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>

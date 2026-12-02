@@ -9,6 +9,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+	TANAHPEDIA_LINK_DISABLED_ATTR,
+	TANAHPEDIA_LINKS_APPLIED_EVENT,
+} from "@/lib/tanahpedia/link-preferences";
+import {
 	anchorFullyClipped,
 	computePreviewPosition,
 	entityPreviewLink,
@@ -36,16 +40,14 @@ async function fetchPreview(uniqueName: string): Promise<PreviewData | null> {
 		const res = await fetch(
 			`/api/tanahpedia/preview/${encodeURIComponent(uniqueName)}`,
 		);
-		if (!res.ok) {
-			previewCache.set(uniqueName, null);
-			return null;
-		}
+		// Failures are not cached: a transient error must not disable the
+		// preview for the rest of the session - the next hover retries.
+		if (!res.ok) return null;
 		const data: PreviewData = await res.json();
 		previewCache.set(uniqueName, data);
 		return data;
 	} catch (error) {
 		console.warn("Tanahpedia preview fetch failed", { uniqueName, error });
-		previewCache.set(uniqueName, null);
 		return null;
 	}
 }
@@ -131,8 +133,14 @@ export function TanahpediaEntryPreview() {
 				return;
 			}
 			fetchPreview(uniqueName).then((data) => {
-				if (data && activeAnchor.current === anchor) {
+				if (activeAnchor.current !== anchor) return;
+				if (data) {
 					setOpen({ anchor, data });
+				} else {
+					// A failed fetch shows nothing: release the anchor so the
+					// next hover refetches instead of early-returning on the
+					// same-anchor guard.
+					activeAnchor.current = null;
 				}
 			});
 		},
@@ -201,6 +209,17 @@ export function TanahpediaEntryPreview() {
 			}
 			close();
 		};
+		// Density preference/content updates can unlink or remove the active
+		// anchor. A tooltip must never survive the visible link it describes.
+		const onLinksApplied = () => {
+			const anchor = activeAnchor.current;
+			if (
+				anchor &&
+				(!anchor.isConnected ||
+					anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR))
+			)
+				close();
+		};
 
 		document.addEventListener("mouseover", onPointerOver);
 		document.addEventListener("mouseout", onPointerOut);
@@ -209,6 +228,7 @@ export function TanahpediaEntryPreview() {
 		document.addEventListener("keydown", onKeyDown);
 		document.addEventListener("click", onClick);
 		document.addEventListener("scroll", onScrollOrResize, true);
+		document.addEventListener(TANAHPEDIA_LINKS_APPLIED_EVENT, onLinksApplied);
 		window.addEventListener("resize", onScrollOrResize);
 		// Listeners attach only after hydration: an entity anchor that holds
 		// focus already was focused before they existed and never fires
@@ -223,6 +243,10 @@ export function TanahpediaEntryPreview() {
 			document.removeEventListener("keydown", onKeyDown);
 			document.removeEventListener("click", onClick);
 			document.removeEventListener("scroll", onScrollOrResize, true);
+			document.removeEventListener(
+				TANAHPEDIA_LINKS_APPLIED_EVENT,
+				onLinksApplied,
+			);
 			window.removeEventListener("resize", onScrollOrResize);
 		};
 	}, [show, scheduleHide, clearHideTimer, close, place]);

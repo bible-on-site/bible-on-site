@@ -177,7 +177,7 @@ public partial class PerekPage
         // off-screen — play, resume or seek — bring it into view. Suppressed
         // while the user is scrolling, and a no-op while it is already
         // visible.
-        if (nextPasuk != null && !ReferenceEquals(nextPasuk, _recitingPasuk) && !IsScrolling)
+        if (nextPasuk != null && !ReferenceEquals(nextPasuk, _recitingPasuk) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             var list = FindReaderPasukList();
             var item = list?.ItemsSource?.OfType<PasukDisplayItem>()
@@ -499,7 +499,8 @@ public partial class PerekPage
                     // Display masking only — word/segment indices stay canonical
                     // so tapped-word recitation keeps its timing alignment.
                     // MaskText (not MaskValue): a bracketed qri holds several words.
-                    _ => DivineNameMasking.MaskText(segment.Value)
+                    _ => DivineNameMasking.MaskText(
+                        TaamimVariants.SegmentDisplayValue(pasuk, i))
                 }
             };
             var word = track!.GetWord(pasuk.PasukNum, i + 1);
@@ -520,7 +521,9 @@ public partial class PerekPage
                 formatted.Spans.Add(new Span { Text = ")", TextColor = Pasuk.QriTextColor });
             }
 
-            if (i < pasuk.Segments.Count - 1 && segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) && !segment.EndsWithMaqaf)
+            if (i < pasuk.Segments.Count - 1 &&
+                segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
+                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }

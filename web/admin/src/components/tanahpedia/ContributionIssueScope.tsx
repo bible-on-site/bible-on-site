@@ -23,6 +23,8 @@ export function ContributionIssueScopeFields({
 		(target) => target.kind === value?.kind,
 	);
 	const selected = targets.find((target) => target.id === value?.targetId);
+	const articleScope =
+		value?.kind === "article_links" || value?.kind === "article_mentions";
 	return (
 		<details
 			className="contribution-card contribution-card-body"
@@ -58,23 +60,26 @@ export function ContributionIssueScopeFields({
 						))}
 					</select>
 				</div>
-				{value && value.kind !== "entry" && (
+				{value?.kind === "place_profile" && (
+					<p className="contribution-muted">
+						לכל מקום ייפתח PR נפרד עם המופעים המדויקים שלו במקרא.
+					</p>
+				)}
+				{value && value.kind !== "entry" && value.kind !== "place_profile" && (
 					<div className="contribution-source-fields">
 						<label htmlFor={`${id}-target`}>
-							{value.kind === "article_links"
-								? "מספר מאמר (רשות)"
-								: "יעד השינוי (רשות)"}
+							{articleScope ? "מספר מאמר (רשות)" : "יעד השינוי (רשות)"}
 						</label>
 						<input
 							id={`${id}-target`}
 							className="contribution-input"
 							list={`${id}-targets`}
 							value={value.targetId ?? ""}
-							inputMode={value.kind === "article_links" ? "numeric" : "text"}
+							inputMode={articleScope ? "numeric" : "text"}
 							maxLength={200}
 							disabled={disabled}
 							placeholder={
-								value.kind === "article_links"
+								articleScope
 									? "מספר המאמר"
 									: "בחירת רשומה קיימת או הזנת המזהה שלה"
 							}
@@ -115,7 +120,9 @@ export function ContributionIssueScopeSummary({
 			<strong>סוג השינוי המבוקש: {CHANGE_LABELS[scope.kind]}</strong>
 			{scope.targetId && (
 				<p>
-					{scope.kind === "article_links" ? "מאמר" : "יעד"}{" "}
+					{scope.kind === "article_links" || scope.kind === "article_mentions"
+						? "מאמר"
+						: "יעד"}{" "}
 					<bdi>{scope.targetId}</bdi>
 				</p>
 			)}

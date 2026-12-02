@@ -14,6 +14,28 @@ namespace BibleOnSite.Tests.ViewModels;
 public class MoedViewModelTests
 {
     [Fact]
+    public async Task IsTaamimApplicable_ReflectsEverySectionRange()
+    {
+        await using var fixture = new Fixture();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+        fixture.Model.Unit = new MoedUnit
+        {
+            Slug = "taamim",
+            Name = "מועד",
+            Sections =
+            [
+                new MoedSection { Label = "א", Ranges = [new MoedRange { StartPerekId = 1, StartPasuk = 1, EndPerekId = 1, EndPasuk = 2 }] },
+                new MoedSection { Label = "ב", Ranges = [new MoedRange { StartPerekId = 158, StartPasuk = 6, EndPerekId = 158, EndPasuk = 6 }] },
+            ],
+        };
+
+        fixture.Model.IsTaamimApplicable.Should().BeTrue();
+
+        fixture.Model.Unit.Sections[1].Ranges = [new MoedRange { StartPerekId = 2, StartPasuk = 1, EndPerekId = 2, EndPasuk = 2 }];
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ReopenedUnit_StillLoadsCanonicalTextAndOffersInstalledRecitation()
     {
         RecitationTrack Pending(int id) => new(id, $"u{id}", "h", "t", 5000, "pending", []);
@@ -255,11 +277,133 @@ public class MoedViewModelTests
         fixture.Model.IsPasukSelected(1, 2).Should().BeTrue();
         fixture.Model.GetSelectedPesukim().Should().ContainSingle()
             .Which.Pasuk.Text.Should().Be("ג ד");
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-1-s11");
 
         fixture.Model.ClearSelected();
         fixture.Model.SelectedPasukCount.Should().Be(0);
         fixture.Model.Rows.Where(r => r.Pasuk != null)
             .Should().OnlyContain(r => r.Pasuk!.IsSelected == false);
+    }
+
+
+    [Fact]
+    public async Task ToggleSelectedPasuk_UsesThePressedSectionOccurrenceForShareAnchors()
+    {
+        const string overlappingCatalogue = """
+            {"data":{"moadim":[
+                {"id":5,"slug":"overlap","name":"מועד חופף","summary":null,"hebrewMonth":"אב",
+                 "dateLabel":null,"annualOrder":1,"published":true,
+                 "sections":[
+                    {"id":41,"label":"ראשון","position":1,"ranges":[
+                        {"id":51,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]},
+                    {"id":42,"label":"שני","position":2,"ranges":[
+                        {"id":52,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]}
+                 ],
+                 "explicitArticleIds":[],"articles":[]}
+            ]}}
+            """;
+
+        await using var fixture = new Fixture(catalogue: overlappingCatalogue);
+        fixture.Model.GetAnchorScope(new MoedDisplayRow { Text = string.Empty, SectionId = 41 })
+            .Should().BeNull("a row cannot be scoped before its moed is loaded");
+        fixture.Model.GetAnchorScope(new MoedDisplayRow { Text = string.Empty })
+            .Should().BeNull("a row outside a section carries no share scope");
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("overlap");
+
+        var overlapping = fixture.Model.Rows
+            .Where(row => row.Pasuk != null && row.PerekId == 1 && row.PasukNum == 1)
+            .ToList();
+        overlapping.Select(row => row.SectionId).Should().Equal(41, 42);
+        fixture.Model.GetAnchorScope(overlapping[1]).Should().Be("moed-5-s42");
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(overlapping[1]));
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-5-s42",
+            "the share link must target the section copy the reader pressed, not the first canonical match");
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(overlapping[1]));
+        fixture.Model.ToggleSelectedPasuk(1, 1);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("moed-5-s41",
+            "removing the selection forgets its occurrence, so a caller without row identity keeps reader-order fallback");
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_MultiSelection_KeepsCoordinateAndScopeTogether()
+    {
+        const string overlappingCatalogue = """
+            {"data":{"moadim":[
+                {"id":5,"slug":"overlap","name":"מועד חופף","summary":null,"hebrewMonth":"אב",
+                 "dateLabel":null,"annualOrder":1,"published":true,
+                 "sections":[
+                    {"id":41,"label":"ראשון","position":1,"ranges":[
+                        {"id":51,"position":1,"perekIdStart":1,"pasukStart":2,"perekIdEnd":1,"pasukEnd":2}
+                    ]},
+                    {"id":42,"label":"שני","position":2,"ranges":[
+                        {"id":52,"position":1,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":2}
+                    ]}
+                 ],
+                 "explicitArticleIds":[],"articles":[]}
+            ]}}
+            """;
+
+        await using var fixture = new Fixture(catalogue: overlappingCatalogue);
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("overlap");
+        var laterSectionRows = fixture.Model.Rows
+            .Where(row => row.Pasuk != null && row.SectionId == 42 && row.PerekId == 1)
+            .OrderBy(row => row.PasukNum)
+            .ToList();
+        laterSectionRows.Select(row => row.PasukNum).Should().Equal(1, 2);
+
+        fixture.Model.ToggleSelectedPasuk(1, 1, fixture.Model.GetAnchorScope(laterSectionRows[0]));
+        fixture.Model.ToggleSelectedPasuk(1, 2, fixture.Model.GetAnchorScope(laterSectionRows[1]));
+
+        fixture.Model.GetSelectedPesukim()
+            .Select(item => (item.PerekId, item.Pasuk.PasukNum))
+            .Should().Equal(new[] { (1, 2), (1, 1) },
+                "the regression setup ranks the overlapping pasuk by its earlier section copy");
+        var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
+        occurrence.Should().NotBeNull();
+        var selected = occurrence!.Value;
+        selected.PerekId.Should().Be(1);
+        selected.PasukNum.Should().Be(1,
+            "the first selected occurrence inside the pressed section precedes the overlap");
+        selected.AnchorScope.Should().Be("moed-5-s42");
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_WithoutUnitOrSelection_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+
+        // Before any load there is no unit to scan at all.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("first");
+
+        // A loaded moed with no selection has no occurrence either.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_PressedOccurrenceMissingFromRows_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadBySlugAsync("first");
+
+        // The recorded pressed scope belongs to no rendered row — e.g. the
+        // section it was pressed in no longer renders after the catalogue
+        // rearranged. The lookup must not invent a different occurrence.
+        fixture.Model.ToggleSelectedPasuk(1, 1, "moed-1-s999");
+
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
     }
 
     [Fact]

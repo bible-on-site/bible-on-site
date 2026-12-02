@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
 import ReadModeToggler from "@/app/929/[number]/components/ReadModeToggler";
 import seferStyles from "@/app/929/[number]/components/sefer-composite.module.css";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
@@ -59,6 +60,17 @@ export const ParashaSeferComposite = (props: {
 			withBookQuery: pathnameWithParashaBookQuery,
 			exitPath: parashaBookExitPath,
 		});
+
+	// Mobile renders no persistent flipbook DOM, so expose the boundary's own
+	// viewport measurement for tests that otherwise cannot distinguish a phone
+	// fallback from a Suspense boundary that has not rendered yet.
+	useEffect(() => {
+		if (isWideEnough === undefined) return;
+		document.documentElement.dataset.parashaSeferBoundaryReady = "";
+		return () => {
+			delete document.documentElement.dataset.parashaSeferBoundaryReady;
+		};
+	}, [isWideEnough]);
 
 	if (isWideEnough === false) {
 		return null;

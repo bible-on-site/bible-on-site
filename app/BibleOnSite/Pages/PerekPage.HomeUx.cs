@@ -21,7 +21,6 @@ public partial class PerekPage
     private void ConfigureHomeUxPreview()
     {
         if (!HomeUxPreview.Enabled) { return; }
-        HomePreviewButton.IsVisible = false;
         FanMenu.IsVisible = false;
         ReaderToolbar.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
         NormalNavigationTitle.FontSize = 22;
@@ -185,7 +184,4 @@ public partial class PerekPage
         ApplyHomeUxControls(true);
         StartHomeUxIdleTimer();
     }
-
-    private async void OnHomePreviewClicked(object? sender, EventArgs e) =>
-        await ShellAppNavigator.Instance.GoToAsync($"//{AppRoutes.Perek}");
 }

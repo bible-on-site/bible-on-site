@@ -36,6 +36,10 @@ const srcDir = path.resolve(__dirname, "../../src");
 const localModules = path.resolve(__dirname, "../../node_modules");
 const tsLoader = path.resolve(__dirname, "../util/webpack-swc-ts-loader.cjs");
 const bundleOutputDirs: string[] = [];
+const tinyCorpusLoader = path.resolve(
+	__dirname,
+	"../util/webpack-tiny-corpus-loader.cjs",
+);
 
 function makeBundleOutputDir(): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instr-bundle-"));
@@ -86,6 +90,7 @@ function compileBundle(
 				{
 					test: /sefaria-dump-5784-sivan-4\.tanah_view\.json$/,
 					type: "asset/source",
+					use: [tinyCorpusLoader],
 				},
 			],
 		},
@@ -130,6 +135,7 @@ describe("instrumentation bundling", () => {
 			names.filter(
 				(n) =>
 					n.includes("event-loop-diagnostics") ||
+					n.includes("health-request-diagnostics") ||
 					n.includes("perf_hooks") ||
 					n.includes("/data/db/"),
 			),
@@ -141,6 +147,9 @@ describe("instrumentation bundling", () => {
 		expect(stats.hasErrors()).toBe(false);
 		const names = moduleNames(stats);
 		expect(names.some((n) => n.includes("event-loop-diagnostics"))).toBe(true);
+		expect(names.some((n) => n.includes("health-request-diagnostics"))).toBe(
+			true,
+		);
 		expect(names.some((n) => n.includes("/data/db/sefarim.ts"))).toBe(true);
 		expect(
 			names.filter((n) =>

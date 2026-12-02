@@ -37,6 +37,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PerekId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Additional))]
     [NotifyPropertyChangedFor(nameof(AdditionalHeb))]
     [NotifyPropertyChangedFor(nameof(Header))]
@@ -49,6 +50,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     [NotifyPropertyChangedFor(nameof(SeferTanahUsName))]
     [NotifyPropertyChangedFor(nameof(Source))]
     [NotifyPropertyChangedFor(nameof(IsBookmarked))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkOutlineVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkFilledVisible))]
+    [NotifyPropertyChangedFor(nameof(BookmarkActionDescription))]
     [NotifyPropertyChangedFor(nameof(NextPerekId))]
     [NotifyPropertyChangedFor(nameof(PreviousPerekId))]
     [NotifyPropertyChangedFor(nameof(CanGoToNextPerek))]
@@ -394,7 +398,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
         // Sync FontFactor from preferences and listen for changes
         _fontFactor = _preferencesService.PasukFontFactor;
-        _divineNameMaskingRevision = DivineNameMasking.Revision;
+        _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
 
         // E2E-only mode preset: the Windows suite cannot reliably reach the
@@ -413,12 +417,13 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private double _fontFactor = 1.0;
 
     /// <summary>
-    /// Bumped whenever הסתר שם השם settings change. Bound into the pasukim
-    /// ItemsSource MultiBinding and TikkunFlowView.MaskingRevision so every
-    /// realized or recycled text row re-renders with the new masking.
+    /// Bumped whenever הסתר שם השם or עשרת הדברות display settings change.
+    /// Bound into the pasukim ItemsSource MultiBinding and
+    /// TikkunFlowView.TextDisplayRevision so every realized or recycled text
+    /// row re-renders with the active display text.
     /// </summary>
     [ObservableProperty]
-    private int _divineNameMaskingRevision;
+    private int _textDisplayRevision;
 
     /// <summary>הסתר שם השם toggle — persisted through PreferencesService.</summary>
     public bool DivineNameMaskingEnabled
@@ -442,6 +447,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
     public int PerekId => Perek?.PerekId ?? 0;
 
+    /// <summary>Whether the displayed perek contains עשרת הדברות variant text.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.IsPassagePerek(PerekId);
+
     public int? Additional => Perek?.Additional;
 
     public string AdditionalHeb => Additional?.ToHebrewLetters() ?? string.Empty;
@@ -453,6 +461,20 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public string HebDate => Perek?.HebDate ?? string.Empty;
 
     public bool IsBookmarked => Perek != null && _preferencesService.IsBookmarked(PerekId);
+
+    public bool IsBookmarkOutlineVisible => !IsBookmarked;
+
+    public bool IsBookmarkFilledVisible => IsBookmarked;
+
+    /// <summary>Screen-reader action for the current one-tap bookmark state.</summary>
+    public string BookmarkActionDescription
+    {
+        get
+        {
+            var source = string.IsNullOrWhiteSpace(Source) ? "הפרק" : Source;
+            return IsBookmarked ? $"הסרת סימנייה: {source}" : $"שמירת סימנייה: {source}";
+        }
+    }
 
     public int NextPerekId => Perek == null ? 0 : Math.Min(929, PerekId + 1);
 
@@ -1397,7 +1419,15 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         }
 
         _preferencesService.ToggleBookmark(PerekId);
+        NotifyBookmarkState();
+    }
+
+    private void NotifyBookmarkState()
+    {
         OnPropertyChanged(nameof(IsBookmarked));
+        OnPropertyChanged(nameof(IsBookmarkOutlineVisible));
+        OnPropertyChanged(nameof(IsBookmarkFilledVisible));
+        OnPropertyChanged(nameof(BookmarkActionDescription));
     }
 
     #endregion
@@ -1543,9 +1573,10 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             FontFactor = _preferencesService.PasukFontFactor;
         }
-        if (_divineNameMaskingRevision != DivineNameMasking.Revision)
+        var textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
+        if (_textDisplayRevision != textDisplayRevision)
         {
-            DivineNameMaskingRevision = DivineNameMasking.Revision;
+            TextDisplayRevision = textDisplayRevision;
         }
         OnPropertyChanged(nameof(DivineNameMaskingEnabled));
         OnPropertyChanged(nameof(IsQriynotEnabled));
@@ -1556,7 +1587,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         OnPropertyChanged(nameof(PerushimSelectionStatus));
         OnPropertyChanged(nameof(PerushimLimitReached));
         // A remote sync can replace the bookmark set — refresh the reader icon.
-        OnPropertyChanged(nameof(IsBookmarked));
+        NotifyBookmarkState();
         if (CheckedPerushim.Count > _preferencesService.InlineCommentaryLimit)
         {
             CheckedPerushim = CheckedPerushim.Take(_preferencesService.InlineCommentaryLimit).ToList();

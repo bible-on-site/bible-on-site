@@ -23,12 +23,20 @@ const scrollIntoView = jest.fn();
 const TORAH_KEY = unitBookKey(7, "torah");
 const HAFTARA_KEY = unitBookKey(7, "haftara");
 
+function mockRenderedBox(element: Element, rendered = true) {
+	Object.defineProperty(element, "getClientRects", {
+		configurable: true,
+		value: () => (rendered ? [{}] : []) as unknown as DOMRectList,
+	});
+}
+
 function textPage(bookKey: string, anchors: string[]): HTMLElement {
 	const page = document.createElement("section");
 	page.setAttribute("data-sefer-unit-text", bookKey);
 	for (const id of anchors) {
 		const pasuk = document.createElement("span");
 		pasuk.id = id;
+		mockRenderedBox(pasuk);
 		page.append(pasuk);
 	}
 	document.body.append(page);
@@ -74,6 +82,33 @@ describe("findUnitTextPasuk", () => {
 		expect(findUnitTextPasuk(HAFTARA_KEY, 335, 5)?.id).toBe(
 			"pasuk-335-5-haftara-ashkenazi",
 		);
+	});
+
+	it("skips a filtered-out earlier copy for a rendered matching anchor", () => {
+		textPage(HAFTARA_KEY, [
+			"pasuk-335-5-haftara-sefaradi",
+			"pasuk-335-5-haftara-ashkenazi",
+		]);
+		mockRenderedBox(
+			// biome-ignore lint/style/noNonNullAssertion: created by textPage above
+			document.getElementById("pasuk-335-5-haftara-sefaradi")!,
+			false,
+		);
+		expect(findUnitTextPasuk(HAFTARA_KEY, 335, 5)?.id).toBe(
+			"pasuk-335-5-haftara-ashkenazi",
+		);
+	});
+
+	it("returns no destination when every matching copy is filtered out", () => {
+		const page = textPage(HAFTARA_KEY, [
+			"pasuk-335-5-haftara-sefaradi",
+			"pasuk-335-5-haftara-temani",
+		]);
+		for (const anchor of page.querySelectorAll('[id^="pasuk-335-5-"]')) {
+			mockRenderedBox(anchor, false);
+		}
+		expect(findUnitTextPasuk(HAFTARA_KEY, 335, 5)).toBeNull();
+		expect(scrollToUnitTextPasuk(HAFTARA_KEY, 335, 5)).toBe(false);
 	});
 
 	it("scopes the lookup to its own pane", () => {

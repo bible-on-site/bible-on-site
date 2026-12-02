@@ -113,6 +113,9 @@ public abstract class MauiTestActivity : AndroidX.AppCompat.App.AppCompatActivit
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        // Publish the activity before the pass starts: tests can run before
+        // StartActivitySync returns on the instrumentation thread.
+        MauiTestInstrumentation.Current.CurrentExecutionContext = this;
         _ = CompleteWhenThePassEndsAsync(EnsureTestPass());
     }
 
@@ -164,7 +167,7 @@ public abstract class MauiTestInstrumentation : Instrumentation
     public IServiceProvider Services { get; private set; } = null!;
     public TestOptions Options { get; private set; } = null!;
     public HeadlessRunnerOptions RunnerOptions { get; private set; } = null!;
-    public Context? CurrentExecutionContext { get; private set; }
+    public Context? CurrentExecutionContext { get; internal set; }
 
     public override void OnCreate(Bundle? arguments)
     {

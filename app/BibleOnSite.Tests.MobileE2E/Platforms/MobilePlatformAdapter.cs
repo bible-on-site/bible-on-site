@@ -77,6 +77,13 @@ public abstract class MobilePlatformAdapter
     // label on iOS; drivers reject an unknown attribute instead of returning
     // null, so each platform asks for only its own name.
     public abstract string? SemanticDescription(AppiumElement element);
+    /// <summary>
+    /// The element's widget type ("android.widget.EditText",
+    /// "XCUIElementTypeSearchField"). <c>TagName</c> cannot serve cross-platform:
+    /// UiAutomator2's /name endpoint answers content-desc, and since server 11.6
+    /// it returns null there, which the Selenium client rejects.
+    /// </summary>
+    public abstract string? ElementType(AppiumElement element);
     public virtual void Tap(AppiumDriver driver, AppiumElement element) => element.Click();
 
     public static (System.Drawing.Point Location, System.Drawing.Size Size) ReadFrame(AppiumElement element)
@@ -231,13 +238,20 @@ public abstract class MobilePlatformAdapter
         IReadOnlyDictionary<string, string>? environment)
     {
         var android = configuration.Platform == MobilePlatform.Android;
+        configuration.VerifiedIosApp?.VerifyIdentity(configuration);
+        var verifiedIos = !android && configuration.VerifiedIosApp != null;
         var options = new AppiumOptions
         {
             PlatformName = android ? "Android" : "iOS",
             AutomationName = android ? "UiAutomator2" : "XCUITest",
-            DeviceName = configuration.DeviceId,
-            App = configuration.AppPath
+            DeviceName = configuration.DeviceId
         };
+        // An owned, verified iOS install avoids Appium's redundant executable
+        // metadata subprocesses and reinstall. Android keeps its existing path.
+        if (!verifiedIos)
+        {
+            options.App = configuration.AppPath;
+        }
         options.AddAdditionalAppiumOption("udid", configuration.DeviceId);
         if (!string.IsNullOrWhiteSpace(configuration.PlatformVersion))
         {
@@ -248,10 +262,10 @@ public abstract class MobilePlatformAdapter
         // must reuse it under noReset — a driver-initiated reinstall has
         // no incremental opt-out and would reintroduce the libmonodroid
         // open_from_bundles SIGSEGV (#2773).
-        var reuseInstalledApp = configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
+        var reuseInstalledApp = verifiedIos || configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
         options.AddAdditionalAppiumOption("noReset", reuseInstalledApp);
-        // Android fully uninstalls the app. iOS resets and reinstalls it through
-        // noReset=false and enforceAppInstall=true while the device stays booted.
+        // Verified iOS preparation owns the fresh install of this exact AUT.
+        // Keep Appium from repeating it or performing a warning-only scrub.
         options.AddAdditionalAppiumOption("fullReset", android && !reuseInstalledApp);
         // noReset keeps a leftover app process alive across sessions, and
         // UiAutomator2's session-start short-circuits the launch when the
@@ -260,7 +274,7 @@ public abstract class MobilePlatformAdapter
         // start on the deterministic fresh launch the suite relies on.
         // iOS must apply the scenario environment even if a prior process is
         // still alive (for example after session recovery or review reuse).
-        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : environment != null);
+        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : verifiedIos || environment != null);
         options.AddAdditionalAppiumOption("newCommandTimeout", 120);
         if (android)
         {
@@ -278,6 +292,21 @@ public abstract class MobilePlatformAdapter
             // restarts whose adb activateApp calls drop extras.
             options.AddAdditionalAppiumOption("optionalIntentArguments",
                 $"--ez BIBLE_E2E true --es BIBLE_E2E_COVERAGE_TOKEN {AppCoverage.Token}");
+            // UiAutomator2 resets its accessibility cache before every element
+            // lookup, and that reset opens with UiDevice.waitForIdle: a ~500ms
+            // accessibility quiet window (10s cap) paid per lookup whether the
+            // UI ever settles or not. The master run that hit the 15-minute
+            // pilot deadline spent 517s in 789 findElements calls (515ms
+            // average on hits, 952ms on misses — elements are absent precisely
+            // while the UI churns, so misses idle longer) plus the same wait
+            // after every click. The page objects already poll explicit element
+            // state instead of relying on implicit synchronization — the same
+            // argument as the iOS settings below — so the idle gate is dead
+            // time and the quiet window never gates a lookup again.
+            options.AddAdditionalAppiumOption("settings", new Dictionary<string, object>
+            {
+                ["waitForIdleTimeout"] = 0
+            });
         }
         else
         {
@@ -287,7 +316,10 @@ public abstract class MobilePlatformAdapter
             // Coverage scenarios handle any alerts explicitly for the whole
             // session: re-enabling requires a selector that changes acceptance.
             options.AddAdditionalAppiumOption("autoAcceptAlerts", !coverageEnabled);
-            options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            if (!verifiedIos)
+            {
+                options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            }
             options.AddAdditionalAppiumOption("isHeadless", true);
             // run.mjs exports device/lifecycle/crash logs independently. Appium's
             // duplicate live stream can stall cold simulator session startup.
@@ -400,6 +432,19 @@ public sealed record LayoutExpectations(double MinimumButtonExtent = 44, double 
 
 public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 {
+    private readonly TimeProvider _backClock;
+    private readonly Action<TimeSpan> _backDelay;
+
+    public AndroidPlatformAdapter() : this(TimeProvider.System, Thread.Sleep)
+    {
+    }
+
+    internal AndroidPlatformAdapter(TimeProvider backClock, Action<TimeSpan> backDelay)
+    {
+        _backClock = backClock;
+        _backDelay = backDelay;
+    }
+
     public override string AppId => "com.tanah.daily929";
 
     public override void RestartApp(AppiumDriver driver,
@@ -412,6 +457,7 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("checked") == "true";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("content-desc");
+    public override string? ElementType(AppiumElement element) => element.GetAttribute("className");
     // MAUI maps AutomationId to Android resource-id, preserving screen-reader text.
     protected override By LocateAutomationId(string id) => By.Id($"com.tanah.daily929:id/{id}");
     protected override By LocateAnyOfAutomationIds(string[] ids) =>
@@ -420,7 +466,103 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     // The drawer's ScrollView carries no AutomationId; it is the scrollable one
     // (the outer shell container is a non-scrollable ScrollView).
     public override By FlyoutScroller => By.XPath("//android.widget.ScrollView[@scrollable='true']");
-    public override void GoBack(AppiumDriver driver) => driver.Navigate().Back();
+    public override void GoBack(AppiumDriver driver)
+    {
+        // The shell consumes every Back that lands inside the Navigating to
+        // Navigated settle window (NavigationSettleWatch) — re-entering the
+        // pipeline there can pop the page beneath the transitioning one, so
+        // a press in that window is dropped by design and pressBack still
+        // reports success. The idle-quiet lookups used to hide this because
+        // every wait ended only after transitions settled; with the idle
+        // wait disabled the waits accept a pushed page mid-animation, the
+        // press is consumed, and the flyout/preferences tests sit one page
+        // deep until their wait expires. Press only into a quiet tree — a
+        // change observed afterwards is then the press's own pop, not the
+        // tail of the push it raced — confirm the turn, and reissue once,
+        // the same one-retry idiom the iOS back gesture uses for dropped
+        // navigation input.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var before = SettledTree(driver);
+            driver.Navigate().Back();
+            if (PageTurned(driver, before))
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The tree once it has stayed unchanged for <see cref="BackQuietWindow"/>,
+    /// bounded by the shell's own 2s consume bound (NavigationSettleWatch):
+    /// past it no transition owns Back, so a perpetually churning page gets
+    /// its press without waiting longer than the guard could. A quiet
+    /// tree is the only state a Back press can be attributed to: pressing
+    /// into an animating transition leaves no way to tell its pop from the
+    /// transition's own rewrite. Two equal samples are not enough — a push
+    /// can hold one frame between animation steps while its settle window
+    /// still owns Back until Navigated.
+    /// </summary>
+    private string SettledTree(AppiumDriver driver)
+    {
+        var deadline = _backClock.GetUtcNow().AddSeconds(2);
+        var last = driver.PageSource;
+        var quietSince = _backClock.GetUtcNow();
+        while (_backClock.GetUtcNow() < deadline && _backClock.GetUtcNow() - quietSince < BackQuietWindow)
+        {
+            // Each sample is a full tree dump on the device; the poll cadence
+            // keeps the dump loop from saturating the accessibility server.
+            _backDelay(TimeSpan.FromMilliseconds(100));
+            var current = driver.PageSource;
+            if (!string.Equals(current, last, StringComparison.Ordinal))
+            {
+                last = current;
+                quietSince = _backClock.GetUtcNow();
+            }
+        }
+        return last;
+    }
+
+    /// <summary>
+    /// The quiet span androidx's waitForIdle requires before it calls the
+    /// device idle — paid here once per Back instead of once per lookup.
+    /// </summary>
+    private static readonly TimeSpan BackQuietWindow = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Whether a back press became a navigation: the tree changed and then
+    /// went quiet again. The pop animation rewrites the tree for a few
+    /// hundred milliseconds, and a press landing inside it is consumed the
+    /// same way, so the press is confirmed only once consecutive snapshots
+    /// agree. A tree that changed without settling still proves the press
+    /// landed — nothing else mutates a tree that was quiet at press time —
+    /// one that never changed does not.
+    /// </summary>
+    private bool PageTurned(AppiumDriver driver, string before)
+    {
+        var deadline = _backClock.GetUtcNow().AddSeconds(3);
+        var changed = false;
+        var last = before;
+        while (_backClock.GetUtcNow() < deadline)
+        {
+            var current = driver.PageSource;
+            if (string.Equals(current, last, StringComparison.Ordinal))
+            {
+                if (changed)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                changed = true;
+                last = current;
+            }
+            _backDelay(TimeSpan.FromMilliseconds(100));
+        }
+        return changed;
+    }
+
     public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
     public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
 
@@ -618,6 +760,7 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     public override void DismissSearchSheet(AppiumDriver driver) => Tap(driver, driver.FindElement(AutomationId("SearchSheetDismissButton")));
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("value") == "1";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("label");
+    public override string? ElementType(AppiumElement element) => element.TagName;
     protected override By LocateAutomationId(string id) => MobileBy.AccessibilityId(id);
     // WDA re-snapshots every match to build a findElements response, so a
     // lookup costs matches x tree size; filter natively to return only targets.

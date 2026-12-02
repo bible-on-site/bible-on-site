@@ -18,6 +18,7 @@ use crate::resolvers::tanahpedia_aliases_resolver;
 use crate::resolvers::tanahpedia_entity_resolver;
 use crate::resolvers::tanahpedia_entries_resolver;
 use crate::resolvers::tanahpedia_family_resolver;
+use crate::resolvers::tanahpedia_images_resolver;
 use crate::resolvers::tanahpedia_revisions_resolver;
 use crate::services::article_search::ArticleSearchIndex;
 
@@ -34,6 +35,7 @@ pub struct QueryRoot(
     tanahpedia_entries_resolver::TanahpediaEntriesQuery,
     tanahpedia_entity_resolver::TanahpediaEntityQuery,
     tanahpedia_family_resolver::TanahpediaFamilyQuery,
+    tanahpedia_images_resolver::TanahpediaImagesQuery,
     tanahpedia_revisions_resolver::TanahpediaRevisionsQuery,
 );
 
@@ -44,6 +46,7 @@ pub struct MutationRoot(
     moed_resolver::MoedMutation,
     tanahpedia_aliases_resolver::TanahpediaAliasesMutation,
     tanahpedia_family_resolver::TanahpediaFamilyMutation,
+    tanahpedia_images_resolver::TanahpediaImagesMutation,
     tanahpedia_revisions_resolver::TanahpediaRevisionsMutation,
 );
 
@@ -186,10 +189,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "c".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         }
     }
 
@@ -543,10 +549,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "d".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         };
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)

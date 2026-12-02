@@ -4,13 +4,13 @@
 # Perek text stage: the embedded corpus is generated from the pinned website
 # dump at build time instead of being vendored (#3709). The Rust stage
 # consumes only the generated file, so Node stays out of it.
-FROM node:26.13.1-alpine AS extract
+FROM node:26.14.0-alpine AS extract
 WORKDIR /app
 COPY bulletin/scripts/extract-tanach-text.mjs ./bulletin/scripts/
 COPY bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json ./bible-on-site/src/data/db/
 RUN node bulletin/scripts/extract-tanach-text.mjs
 
-FROM rust:1.100.0-alpine AS build
+FROM rust:1.100.1-alpine AS build
 WORKDIR /app
 
 # Install host build dependencies.

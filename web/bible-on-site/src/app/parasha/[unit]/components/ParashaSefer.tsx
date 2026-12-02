@@ -32,13 +32,19 @@ import {
 	resolveParashaSegment,
 } from "@/data/parasha/parasha-slugs";
 import type { ArticleSummary } from "@/lib/articles";
+import { haftaraVariantVisibility } from "@/lib/minhag-preferences";
 import type { RangePerushSummary } from "@/lib/perushim";
 import { rangesPerekIds } from "@/lib/reading/ranges";
+import {
+	rangesOverlapTaamimPassage,
+	setTaamimContext,
+} from "@/lib/taamim";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
+import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import { toLetters } from "gematry";
 import type { PageSemantics } from "html-flip-book-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import unitPageStyles from "../page.module.css";
 import {
 	type BookPage,
@@ -203,13 +209,28 @@ const ParashaSefer = (props: {
 		[flatPageTitle],
 	);
 
+	const publishTaamimContext = useCallback(
+		(pageIndex: number) => {
+			const contentIndex = pageIndex - PARASHA_CONTENT_OFFSET;
+			const unitIndex = Math.floor(contentIndex / 4);
+			const pageInUnit = ((contentIndex % 4) + 4) % 4;
+			setTaamimContext({
+				applicable:
+					pageInUnit <= 1 &&
+					rangesOverlapTaamimPassage(units[unitIndex]?.ranges ?? []),
+				source: "sefer",
+			});
+		},
+		[units],
+	);
 	const handlePageFlipped = (pageIndex: number) => {
 		contentNavigation.onPageFlipped();
+		publishTaamimContext(pageIndex);
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	};
 
 	const hebrewDateStr = useMemo(
-		() => constructTsetAwareHDate(new Date()).toTraditionalHebrewString(),
+		() => constructTsetAwareHDate(getCurrentDate()).toTraditionalHebrewString(),
 		[],
 	);
 
@@ -220,6 +241,14 @@ const ParashaSefer = (props: {
 			? parashaBookPageRoute(seferName, initialBookPage)
 			: `${PARASHA_ROOT}/${currentSlug}?book${haftara ? "&haftara" : ""}`,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		if (requestedPage != null) publishTaamimContext(requestedPage);
+		return () => setTaamimContext(null);
+	}, [isVisible, requestedPage, publishTaamimContext]);
 
 	// Keep scripture independent of async summaries and commentary selection.
 	// Those updates must not rebuild or reconcile every word in the book.
@@ -238,6 +267,7 @@ const ParashaSefer = (props: {
 				};
 				const torahKey = unitBookKey(unit.unitId, "torah");
 				const haftaraKey = unitBookKey(unit.unitId, "haftara");
+				const haftaraVisibility = haftaraVariantVisibility(unit.haftarot);
 				// Every perek a reading's ranges touch — range playback loads
 				// and validates each one's manifest (issue #3259).
 				const recitationPerakim = (
@@ -303,7 +333,10 @@ const ParashaSefer = (props: {
 										handleUnitTextPasukClick(torahKey, event.target)
 									}
 								>
-									<article className={seferStyles.perekText}>
+									<article
+										className={seferStyles.perekText}
+										data-tanahpedia-pesukim-scope=""
+									>
 										<UnitTextBody
 											ranges={unit.ranges}
 											entityRefsByPerek={entityRefsByPerek}
@@ -352,6 +385,22 @@ const ParashaSefer = (props: {
 									<div
 										key={haftaraReading.id}
 										className={unitPageStyles.haftaraVariant}
+										data-haftara-variant=""
+										data-haftara-show-sefaradi={
+											haftaraVisibility.sefaradi.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
+										data-haftara-show-ashkenazi={
+											haftaraVisibility.ashkenazi.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
+										data-haftara-show-temani={
+											haftaraVisibility.temani.has(haftaraReading.id)
+												? ""
+												: undefined
+										}
 									>
 										<RangeRecitationPlayer
 											ranges={haftaraReading.ranges}
@@ -366,7 +415,10 @@ const ParashaSefer = (props: {
 											<p className={unitPageStyles.haftaraRef}>
 												{haftaraReading.refSpan}
 											</p>
-											<article className={seferStyles.perekText}>
+											<article
+												className={seferStyles.perekText}
+												data-tanahpedia-pesukim-scope=""
+											>
 												<UnitTextBody
 													ranges={haftaraReading.ranges}
 													entityRefsByPerek={entityRefsByPerek}

@@ -14,12 +14,12 @@ receive public traffic.
 ## Native build and release contract
 
 Since the amd64 retirement (#3794), a single `package_website` job on the
-native ARM runner builds the website Dockerfile and source version. The
-ARM64 dependency-cache artifact (`website-deps-cache.master.arm64`) keeps the
-native cache isolated. The final standalone runner executes an actual
-sharp/libvips JPEG encode, resize and decode before the image can be
-published. Its Node architecture must match the build target. This
-supplements the existing native SWC/libvips dependency check.
+native ARM runner builds the website Dockerfile and source version. The build
+uses the daemon's docker driver, loading the large image directly without an
+export/import round trip; no remote dependency cache is maintained. The final
+standalone runner executes an actual sharp/libvips JPEG encode, resize and
+decode before the image can be published. Its Node architecture must match the
+build target. This supplements the existing native SWC/libvips dependency check.
 
 Trusted repository PRs and merge groups run the full SSG release build,
 including the existing production-content and recitation/playback verifiers at

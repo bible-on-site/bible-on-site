@@ -4,12 +4,16 @@ import { contributionArticleId } from "./contribution-article-links";
 import { contributionRecordId } from "./contribution-identifiers";
 
 const FIELDS: Record<string, readonly string[]> = {
-	discussion: ["source", "filter", "cursor", "limit"],
+	discussion: ["source", "issueId", "filter", "cursor", "limit"],
 	history: ["cursor", "limit"],
 	search: ["kind", "query", "cursor", "limit"],
 	record: ["kind", "id"],
 	related: ["cursor", "limit", "id", "section"],
 	article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
+	article_mention_candidates: ["id", "quote", "cursor", "limit"],
+	scripture_occurrences: ["spellings", "book", "cursor", "limit"],
+	scripture_chapter: ["perekId", "cursor", "limit"],
+	place_profile_words: ["id", "cursor", "limit"],
 };
 const ARTICLE_REFERENCES = new Set([
 	"article",
@@ -56,6 +60,45 @@ export function validateContributionAgentToolArguments(
 			articleId(args.id);
 			page(args.cursor ?? 0, args.limit ?? 4000, 16000);
 			page(args.citationCursor ?? 0, args.citationLimit ?? 25, 50);
+		} else if (name === "article_mention_candidates") {
+			articleId(args.id);
+			if (
+				typeof args.quote !== "string" ||
+				!args.quote.trim() ||
+				args.quote.length > 255
+			)
+				throw new Error("Invalid article mention quote");
+			page(args.cursor ?? 0, args.limit ?? 8, 25);
+		} else if (name === "scripture_occurrences") {
+			const { spellings, book, cursor = 0, limit = 20 } = args;
+			if (
+				!Array.isArray(spellings) ||
+				spellings.length < 1 ||
+				spellings.length > 12 ||
+				spellings.some(
+					(spelling) =>
+						typeof spelling !== "string" ||
+						spelling.length > 160 ||
+						!spelling.trim(),
+				) ||
+				(book !== undefined &&
+					(typeof book !== "string" || book.length > 255 || !book.trim()))
+			)
+				throw new Error("Invalid scripture occurrence search");
+			page(cursor, limit, 100);
+		} else if (name === "scripture_chapter") {
+			const { perekId, cursor = 0, limit = 10 } = args;
+			if (
+				typeof perekId !== "number" ||
+				!Number.isSafeInteger(perekId) ||
+				perekId < 1
+			)
+				throw new Error("Invalid scripture chapter");
+			page(cursor, limit, 25);
+		} else if (name === "place_profile_words") {
+			const { id, cursor = 0, limit = 25 } = args;
+			if (id !== undefined) contributionRecordId(id, "id");
+			page(cursor, limit, 50);
 		} else if (name === "related") {
 			page(args.cursor ?? 0, args.limit ?? 25, 50);
 			const section = args.section ?? "items";
@@ -74,6 +117,11 @@ export function validateContributionAgentToolArguments(
 			if (name === "discussion") {
 				if (args.source !== "item" && args.source !== "issue")
 					throw new Error("Invalid discussion source");
+				if (args.issueId !== undefined) {
+					if (args.source !== "issue")
+						throw new Error("Unexpected issue identifier");
+					contributionRecordId(args.issueId, "issueId");
+				}
 				if (
 					args.filter !== undefined &&
 					args.filter !== "all" &&
@@ -93,6 +141,7 @@ export function validateContributionAgentToolArguments(
 					throw new Error("Invalid read identifier");
 				if (
 					args.kind === "target:article_links" ||
+					args.kind === "target:article_mentions" ||
 					ARTICLE_REFERENCES.has(args.kind)
 				)
 					articleId(typeof id === "number" ? String(id) : id);

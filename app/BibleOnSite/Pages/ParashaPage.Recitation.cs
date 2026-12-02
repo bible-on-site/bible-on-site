@@ -159,7 +159,7 @@ public partial class ParashaPage
         // off-screen — play, resume, seek or a perek boundary — bring it into
         // view. Suppressed while the user is scrolling, and a no-op while the
         // row is already visible.
-        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling)
+        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             ReaderScrollTop.ScrollToItem(FindReaderPasukList(), nextRow);
         }
@@ -271,7 +271,7 @@ public partial class ParashaPage
             // Toggling a pasuk in selection mode must not stop playback or the
             // moving word marker (#2473); the selection bar stays the pause surface.
             _doubleTap.Reset();
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdatePasukSelection();
             return;
         }
@@ -445,7 +445,8 @@ public partial class ParashaPage
                     // Display masking only — word/segment indices stay canonical
                     // so tapped-word recitation keeps its timing alignment.
                     // MaskText (not MaskValue): a bracketed qri holds several words.
-                    _ => DivineNameMasking.MaskText(segment.Value)
+                    _ => DivineNameMasking.MaskText(
+                        TaamimVariants.SegmentDisplayValue(pasuk, i))
                 }
             };
             var word = track!.GetWord(pasuk.PasukNum, i + 1);
@@ -469,7 +470,9 @@ public partial class ParashaPage
                 formatted.Spans.Add(new Span { Text = ")", TextColor = Pasuk.QriTextColor });
             }
 
-            if (i < pasuk.Segments.Count - 1 && segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) && !segment.EndsWithMaqaf)
+            if (i < pasuk.Segments.Count - 1 &&
+                segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
+                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }

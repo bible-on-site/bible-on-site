@@ -679,6 +679,39 @@ public class PreferencesViewModelTests : IDisposable
 
     #endregion
 
+    [Fact]
+    public void TaamimModeIndex_SetValidValue_PersistsAndNotifies()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.TaamimModeIndex = 2;
+
+        display.TaamimModeIndex.Should().Be(2);
+        _service.TaamimMode.Should().Be(TaamimMode.Elyon);
+        changed.Should().Contain(nameof(DisplayPreferencesViewModel.TaamimModeIndex));
+        display.TaamimModeLabels.Should().Equal("משולב", "טעם תחתון", "טעם עליון");
+    }
+
+    [Fact]
+    public void TaamimModeIndex_InvalidAndSameValues_NormalizeOrNoOp()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        display.TaamimModeIndex = 2;
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.TaamimModeIndex = 99;
+        display.TaamimModeIndex.Should().Be(0);
+        _service.TaamimMode.Should().Be(TaamimMode.Meshulav);
+        changed.Should().Contain(nameof(DisplayPreferencesViewModel.TaamimModeIndex));
+
+        changed.Clear();
+        display.TaamimModeIndex = 0;
+        changed.Should().BeEmpty("rewriting the effective choice is a no-op");
+    }
+
     #region In-app Back button preference (DisplayPreferencesViewModel)
 
     [Fact]
@@ -884,6 +917,7 @@ public class PreferencesViewModelTests : IDisposable
 
         await viewModel.OpenDisplayCommand.ExecuteAsync(null);
         await viewModel.OpenPerekCommand.ExecuteAsync(null);
+        await viewModel.OpenBookmarksCommand.ExecuteAsync(null);
         await viewModel.OpenExtensionPacksCommand.ExecuteAsync(null);
         await viewModel.OpenRecitationCommand.ExecuteAsync(null);
         await viewModel.OpenSoundCommand.ExecuteAsync(null);
@@ -891,10 +925,26 @@ public class PreferencesViewModelTests : IDisposable
 
         navigator.Verify(n => n.GoToAsync("DisplayPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("PerekPreferencesPage"), Times.Once);
+        navigator.Verify(n => n.GoToAsync("BookmarksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("ExtensionPacksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("RecitationPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("SupportPreferencesPage"), Times.Once);
+    }
+
+    [Fact]
+    public async Task OpenBookmarks_WhenNavigationFails_DoesNotCrash()
+    {
+        var navigator = new Mock<IAppNavigator>();
+        navigator.Setup(n => n.GoToAsync("BookmarksPage"))
+            .ThrowsAsync(new InvalidOperationException("navigation failed"));
+        var viewModel = new PreferencesViewModel(_service,
+            PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), Path.Join(Path.GetTempPath(), Path.GetRandomFileName())),
+            new RecitationService(new Mock<IFileSystem>().Object, new Mock<IPadDeliveryService>().Object), navigator.Object);
+
+        var act = () => viewModel.OpenBookmarksCommand.ExecuteAsync(null);
+
+        await act.Should().NotThrowAsync("a navigation failure is logged, never surfaced as a crash");
     }
 
     [Fact]
@@ -913,6 +963,12 @@ public class PreferencesViewModelTests : IDisposable
 
         recitation.Volume = 0.7;
         sound.RecitationVolume.Should().Be(0.7);
+
+        recitation.AutoScroll.Should().BeTrue("the playback-follow preference defaults on");
+        recitation.AutoScroll = false;
+        _service.RecitationAutoScroll.Should().BeFalse();
+        _service.RecitationAutoScroll = true;
+        recitation.AutoScroll.Should().BeTrue();
 
         await recitation.OpenSoundCommand.ExecuteAsync(null);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage?focus=recitation"), Times.Once);
@@ -949,6 +1005,18 @@ public class PreferencesViewModelTests : IDisposable
         _viewModel.IsPerekToLoadLastLearnt = true;
         _service.PerekToLoad.Should().Be(PerekToLoad.LastLearnt);
         _viewModel.PerekToLoadSummary.Should().Be("האחרון שלמדתי");
+    }
+
+    [Fact]
+    public void OverviewBookmarksSummary_TracksPreferenceChanges()
+    {
+        _viewModel.BookmarksSummaryText.Should().Be("אין סימניות");
+
+        _service.AddBookmark(2);
+        _viewModel.BookmarksSummaryText.Should().Be("סימנייה אחת");
+
+        _service.AddBookmark(4);
+        _viewModel.BookmarksSummaryText.Should().Be("2 סימניות");
     }
 
     [Fact]

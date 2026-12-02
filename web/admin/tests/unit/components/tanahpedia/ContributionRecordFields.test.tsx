@@ -6,6 +6,7 @@ import {
 } from "~/components/tanahpedia/ContributionComposer";
 import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
 import { CONTRIBUTION_RECORDS } from "~/lib/tanahpedia/contribution-records";
+import { WEBSITE_BASE } from "~/lib/website-base";
 
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
@@ -178,9 +179,16 @@ describe("category forms and domain diffs", () => {
 		);
 		expect(screen.getByText("2 תשרי 5784")).toBeInTheDocument();
 		expect(screen.getByText("פורענות")).toBeInTheDocument();
-		expect(screen.getByText("אברהם (האב); יצחק (הבן)")).toBeInTheDocument();
+		expect(screen.getByText("אברהם (האב)")).toBeInTheDocument();
+		expect(screen.getByText("יצחק (הבן)")).toBeInTheDocument();
 		expect(screen.getByText("בראשית א")).toBeInTheDocument();
-		expect(screen.getByRole("cell", { name: "פירוש" })).toBeInTheDocument();
+		expect(
+			screen.getByRole("cell", { name: "פירוש פתיחת הפסוק" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "פתיחת הפסוק" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/1#pasuk-2`,
+		);
 		expect(screen.queryByText("[object Object]")).not.toBeInTheDocument();
 	});
 });

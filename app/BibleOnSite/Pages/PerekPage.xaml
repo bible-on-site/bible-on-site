@@ -33,12 +33,8 @@
               BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
             <controls:SharedTopBar x:Name="NormalNavigationBar" NavigationAutomationId="ReaderNavigationButton">
                 <controls:SharedTopBar.CenterContent>
-                    <Grid ColumnDefinitions="Auto,*">
-                <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="HomePreviewButton" AutomationId="ReaderHomeButton" Text="בית" IsVisible="False"
-                        FontSize="15" FontAttributes="Bold" Padding="12,0"
-                        Clicked="OnHomePreviewClicked"/>
+                    <Grid>
                 <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="NormalNavigationTitle"
-                   Grid.Column="1"
                    AutomationId="PerekSource"
                    Text="{Binding Source}"
                    FontSize="20"
@@ -50,7 +46,7 @@
                    SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnPerekSourceClicked"/>
-                <controls:TappableView x:Name="SearchIntroduction" Grid.Column="1" HorizontalOptions="Fill" VerticalOptions="Center"
+                <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
                         Activated="OnPerekSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                         ToolTipProperties.Text="חיפוש (Ctrl+F)">
@@ -63,10 +59,31 @@
                     </Grid>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
-                <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
-                        Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontSize="20"
-                        VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
-                        Clicked="OnReaderMenuButtonClicked"/>
+                <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
+                    <!-- Fluent outlined/filled bookmark vectors: state must be visible
+                         before and after the one-tap command, not only in preferences. -->
+                    <controls:TappableView x:Name="ReaderBookmarkButton"
+                                           AutomationId="ReaderBookmarkButton"
+                                           WidthRequest="44" HeightRequest="44"
+                                           VerticalOptions="Center"
+                                           Command="{Binding ToggleBookmarkCommand}"
+                                           SemanticProperties.Description="{Binding BookmarkActionDescription}"
+                                           ToolTipProperties.Text="{Binding BookmarkActionDescription}">
+                        <Grid WidthRequest="24" HeightRequest="24" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Path IsVisible="{Binding IsBookmarkOutlineVisible}"
+                                  Fill="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                  Data="M6.19094 21.8547C5.6948 22.2117 5.00293 21.8571 5.00293 21.2459V6.25C5.00293 4.45507 6.458 3 8.25293 3H15.7513C17.5462 3 19.0013 4.45507 19.0013 6.25V21.2459C19.0013 21.8571 18.3094 22.2117 17.8133 21.8547L12.0021 17.6738L6.19094 21.8547ZM17.5013 6.25C17.5013 5.2835 16.7178 4.5 15.7513 4.5H8.25293C7.28643 4.5 6.50293 5.2835 6.50293 6.25V19.7824L11.5641 16.141C11.8258 15.9528 12.1785 15.9528 12.4401 16.141L17.5013 19.7824V6.25Z"/>
+                            <Path IsVisible="{Binding IsBookmarkFilledVisible}"
+                                  Fill="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                  Data="M6.19094 21.8547C5.6948 22.2117 5.00293 21.8571 5.00293 21.2459V6.25C5.00293 4.45507 6.458 3 8.25293 3H15.7513C17.5462 3 19.0013 4.45507 19.0013 6.25V21.2459C19.0013 21.8571 18.3094 22.2117 17.8133 21.8547L12.0021 17.6738L6.19094 21.8547Z"/>
+                        </Grid>
+                    </controls:TappableView>
+                    <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
+                            Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontSize="20"
+                            VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
+                            Clicked="OnReaderMenuButtonClicked"/>
+                </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <ContentView x:Name="SearchTitleHost" IsVisible="False" Margin="0" VerticalOptions="Center"/>
@@ -241,9 +258,9 @@
                                         <Binding Path="Pasukim"/>
                                         <Binding Path="BindingContext.IsShnayimMikraEnabled" Source="{x:Reference PerekPageRoot}"/>
                                         <Binding Path="BindingContext.FontFactor" Source="{x:Reference PerekPageRoot}"/>
-                                        <!-- Re-evaluates the items when הסתר שם השם changes so every
-                                             realized/recycled row re-reads Pasuk.FormattedText. -->
-                                        <Binding Path="BindingContext.DivineNameMaskingRevision" Source="{x:Reference PerekPageRoot}"/>
+                                        <!-- Re-evaluates the items when display-affecting text preferences change
+                                             so every realized/recycled row re-reads Pasuk.FormattedText. -->
+                                        <Binding Path="BindingContext.TextDisplayRevision" Source="{x:Reference PerekPageRoot}"/>
                                     </MultiBinding>
                                 </CollectionView.ItemsSource>
                                 <CollectionView.Footer>
@@ -343,7 +360,7 @@
                                                              Pasukim="{Binding Pasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference PerekPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference PerekPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference PerekPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference PerekPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
@@ -376,6 +393,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>

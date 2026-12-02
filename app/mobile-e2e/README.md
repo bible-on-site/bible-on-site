@@ -7,8 +7,8 @@ on an individual device run sequentially. On Android the pilot installs the
 app itself with a deterministic `adb install --no-incremental` — IncFS
 incremental installs can crash Xamarin in libmonodroid's open_from_bundles
 (#2773) — and sessions reuse that install under noReset; a driver-initiated
-install has no incremental opt-out. On iOS the first session installs and
-resets the app. Later scenarios restart the app's process with their launch
+install has no incremental opt-out. The iOS suite starts with a clean app.
+Later scenarios restart the app's process with their launch
 environment. The install and built search index survive these restarts.
 Appium operates the simulator headlessly.
 
@@ -28,7 +28,15 @@ The existing 15-second session-delete limit and the pilot deadline (below) remai
 
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
-(#2263). Before the matrix expands, the `plan_ios` job discovers the suite
+(#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
+bundle identity and Mach-O headers, then installs it on its exact simulator
+within the existing pilot budget. Successful completion of the synchronous
+install supplies the bundle ID to Appium, and the first session launch verifies
+that the installed app is available. Session recovery
+reinstalls the selected bundle to guarantee a clean replacement. Local review
+runs retain their existing app and data behavior.
+
+Before the matrix expands, the `plan_ios` job discovers the suite
 statically, resolves the diff against the published coverage baseline, and
 partitions the selected cases with a deterministic longest-processing-time
 assignment balanced by the baseline's rolling per-case runtimes — unmeasured
@@ -289,6 +297,10 @@ post-hoc `log show` sweep. See
 [`docs/devops/ios-host-lifecycle-evidence.md`](../../docs/devops/ios-host-lifecycle-evidence.md)
 for the capture inventory, measurement fields, reproduction command and the
 measured macOS/Xcode findings.
+
+## iOS verified installation
+
+CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
 
 ## Running locally
 

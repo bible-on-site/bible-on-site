@@ -25,6 +25,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import React, {
 	memo,
+	startTransition,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -42,6 +43,7 @@ import { BookshelfModal } from "@/app/components/Bookshelf";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
 import { FlipBook } from "@/app/components/reading/FlipBook";
+import { FullscreenReaderSettingsButton } from "@/app/components/reading/FullscreenReaderSettingsButton";
 import { SeferCoverContent } from "@/app/components/reading/SeferCoverContent";
 import type { Perek, SefarimItem } from "@/data/db/tanah-view-types";
 import { getActiveLearningCycle } from "@/data/learning-calendar-policy";
@@ -64,6 +66,7 @@ import {
 	subscribeSeferBookmarks,
 } from "@/lib/sefer-bookmark-settings";
 import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
+import { setTaamimContext } from "@/lib/taamim";
 import { buildEntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import { getCurrentDate } from "@/util/date";
@@ -107,6 +110,7 @@ import {
 	runDownload,
 	toHebrewChapterNumber,
 } from "./sefer-page-utils";
+import { SeferScrollSync } from "./sefer-scroll-sync";
 import { TanahpediaLink } from "./TanahpediaLink";
 import { useDailyArticleOverride } from "./use-daily-article-override";
 import { useSeferContentNavigation } from "./useSeferContentNavigation";
@@ -132,7 +136,7 @@ const SeferScriptureText = memo(function SeferScriptureText({
 }) {
 	const recitationEnabled = useRecitationEnabled();
 	return (
-		<article className={styles.perekText}>
+		<article className={styles.perekText} data-tanahpedia-pesukim-scope="">
 			{perek.pesukim.map((pasuk, pasukIdx) => {
 				const pasukKey = pasukIdx + 1;
 				const pasukNumElement = (
@@ -173,6 +177,7 @@ const SeferScriptureText = memo(function SeferScriptureText({
 								</RecitationWordControl>
 							)
 						: undefined,
+						pagePerekId,
 				);
 				return (
 					<RecitationVerse key={pasukKey} pasuk={pasukKey}>
@@ -387,6 +392,17 @@ const Sefer = (props: {
 	const [activePerekId, setActivePerekId] = useState<number | undefined>(() =>
 		initialBookPage ? undefined : perekObj.perekId,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		setTaamimContext({
+			applicable: activePerekId === 70 || activePerekId === 158,
+			source: "sefer",
+		});
+		return () => setTaamimContext(null);
+	}, [activePerekId, isVisible]);
 	const handlePageFlipped = useCallback(() => {
 		onContentPageFlipped();
 		// Fired once the new page is committed, just before the history write;
@@ -437,11 +453,16 @@ const Sefer = (props: {
 	useEffect(() => {
 		if (!isVisible) {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 			return;
 		}
 		document.documentElement.dataset.seferView = "";
+		// Parasha and Masora share the scroll-lock marker through UnitSeferBook;
+		// only the canonical-perek Sefer mounts the commentary sync engine.
+		document.documentElement.dataset.seferScrollSyncCapable = "";
 		return () => {
 			delete document.documentElement.dataset.seferView;
+			delete document.documentElement.dataset.seferScrollSyncCapable;
 		};
 	}, [isVisible]);
 
@@ -532,7 +553,9 @@ const Sefer = (props: {
 		let current = true;
 		summaryRequest.current.result
 			.then((summaries) => {
-				if (current) setBatchSummaries(summaries);
+				if (current) {
+					startTransition(() => setBatchSummaries(summaries));
+				}
 			})
 			.catch((error) => {
 				if (!current) return;
@@ -599,7 +622,10 @@ const Sefer = (props: {
 									)}
 									<RecitationHeader title={perek.header} />
 								</div>
-								<div className={styles.perekTextScrollWrapper}>
+								<div
+									className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}
+									data-sefer-scripture-scroll
+								>
 									<ReadingProgress
 										units={
 											perekIdx === currentPerekIdx
@@ -712,6 +738,7 @@ const Sefer = (props: {
 							}
 							perekId={perekIds?.[perekIdx] ?? 0}
 							seferName={perekObj.sefer}
+							coverColor={seferColor}
 							hebrewDateStr={panelDateLabels[perekIdx]}
 							initialSlug={
 								contentNavigation.content &&
@@ -735,6 +762,7 @@ const Sefer = (props: {
 			perakim,
 			perekIds,
 			perekObj.sefer,
+			seferColor,
 			currentPerekIdx,
 			activePerekId,
 			isVisible,
@@ -801,6 +829,11 @@ const Sefer = (props: {
 				ref={bookWrapperRef}
 				style={{ "--cover-color": seferColor } as React.CSSProperties}
 			>
+				<SeferScrollSync
+					rootRef={bookWrapperRef}
+					perekId={activePerekId}
+					isVisible={isVisible}
+				/>
 				<div className={styles.bookArea}>
 					<FlipBook
 						handlers={{
@@ -886,6 +919,7 @@ const Sefer = (props: {
 						<LastPageButton />
 					</div>
 					<div className="flipbook-toolbar-end">
+						<FullscreenReaderSettingsButton targetRef={bookWrapperRef} />
 						<DownloadDropdown ariaLabel="הורדה">
 							<DownloadMaskingHint />
 						</DownloadDropdown>

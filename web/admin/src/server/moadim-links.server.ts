@@ -23,12 +23,14 @@ export function isMoedSchemaMissing(error: unknown): boolean {
  * schema is not deployed (never "the article links to nothing"). */
 export async function loadArticleMoedIds(
 	articleId: number,
+	conn?: mysql.PoolConnection,
 ): Promise<number[] | undefined> {
 	try {
-		const rows = await query<{ moed_id: number }>(
-			"SELECT moed_id FROM tanah_article_moed WHERE article_id = ? ORDER BY moed_id",
-			[articleId],
-		);
+		const sql =
+			"SELECT moed_id FROM tanah_article_moed WHERE article_id = ? ORDER BY moed_id";
+		const rows = conn
+			? await txQuery<{ moed_id: number }>(conn, sql, [articleId])
+			: await query<{ moed_id: number }>(sql, [articleId]);
 		return (rows ?? []).map((row) => row.moed_id);
 	} catch (error) {
 		if (!isMoedSchemaMissing(error)) throw error;

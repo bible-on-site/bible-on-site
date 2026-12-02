@@ -42,7 +42,10 @@ jest.mock("../../../src/lib/tanahpedia/service", () => ({
 	getEntityTypeEntrySummaries: jest.fn(),
 	getEntryByUniqueName: jest.fn(),
 	getEntryOccurrences: jest.fn().mockResolvedValue([]),
+	getEntryImages: jest.fn().mockResolvedValue([]),
+	getEntityImagesForEntry: jest.fn().mockResolvedValue([]),
 	getPersonFamilySummary: jest.fn().mockResolvedValue(null),
+	getPersonPlaceFacts: jest.fn().mockResolvedValue(null),
 	getPlaceMapMarkersForEntry: jest.fn().mockResolvedValue([]),
 	ENTITY_TYPE_LABELS: {
 		PERSON: "אישים",
@@ -50,7 +53,7 @@ jest.mock("../../../src/lib/tanahpedia/service", () => ({
 	},
 }));
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { EntryView } from "../../../src/app/pedia/[slug]/entry-view";
 import {
@@ -58,14 +61,16 @@ import {
 	generateStaticParams,
 } from "../../../src/app/pedia/[slug]/page";
 import { NOT_FOUND_METADATA } from "../../../src/lib/seo/missing-page";
+import { applyTanahpediaLinkPreferences } from "../../../src/lib/tanahpedia/link-preferences";
 import {
 	getAllEntrySummaries,
 	getAllEntryUniqueNames,
-	getEntriesBySynonym,
 	getEntityTypeEntrySummaries,
+	getEntriesBySynonym,
 	getEntryByUniqueName,
 	getEntryOccurrences,
 	getPersonFamilySummary,
+	getPersonPlaceFacts,
 	getPlaceMapMarkersForEntry,
 } from "../../../src/lib/tanahpedia/service";
 
@@ -77,8 +82,9 @@ const mockGetEntryByUniqueName = getEntryByUniqueName as jest.MockedFunction<
 const mockGetEntryOccurrences = getEntryOccurrences as jest.MockedFunction<
 	typeof getEntryOccurrences
 >;
-const mockGetAllEntrySummaries =
-	getAllEntrySummaries as jest.MockedFunction<typeof getAllEntrySummaries>;
+const mockGetAllEntrySummaries = getAllEntrySummaries as jest.MockedFunction<
+	typeof getAllEntrySummaries
+>;
 const mockGetEntityTypeEntrySummaries =
 	getEntityTypeEntrySummaries as jest.MockedFunction<
 		typeof getEntityTypeEntrySummaries
@@ -88,6 +94,9 @@ const mockGetEntriesBySynonym = getEntriesBySynonym as jest.MockedFunction<
 >;
 const mockGetPersonFamilySummary =
 	getPersonFamilySummary as jest.MockedFunction<typeof getPersonFamilySummary>;
+const mockGetPersonPlaceFacts = getPersonPlaceFacts as jest.MockedFunction<
+	typeof getPersonPlaceFacts
+>;
 const mockGetPlaceMapMarkersForEntry =
 	getPlaceMapMarkersForEntry as jest.MockedFunction<
 		typeof getPlaceMapMarkersForEntry
@@ -268,6 +277,49 @@ describe("pedia/[uniqueName] page", () => {
 	describe("EntryView", () => {
 		afterEach(() => {
 			jest.restoreAllMocks();
+		});
+
+		it("applies article link density to entry prose and preserves local navigation", async () => {
+			mockGetAllEntrySummaries.mockResolvedValue([]);
+			mockGetPlaceMapMarkersForEntry.mockResolvedValue([]);
+			mockGetEntryByUniqueName.mockResolvedValue({
+				id: "entry-with-links",
+				uniqueName: "entry-with-links",
+				title: "Entry with links",
+				content: [
+					'<p><a href="/pedia/joshua">First mention</a></p>',
+					'<p><a href="/tanahpedia/entry/joshua"><em>Repeated mention</em></a></p>',
+					'<p><a href="#sources">Sources</a> <a href="/929/1">פרק</a></p>',
+					'<h2 id="sources">Source notes</h2>',
+				].join(""),
+				createdAt: "",
+				updatedAt: "",
+				entities: [],
+			});
+			render((await EntryView({ slug: "entry-with-links" })) as ReactElement);
+
+			applyTanahpediaLinkPreferences(
+				document,
+				{ tanahpediaArticles: "first", tanahpediaPesukim: "off" },
+				"http://localhost/pedia/entry-with-links",
+			);
+
+			const prose = within(screen.getByRole("article"));
+			expect(
+				prose.getByRole("link", { name: "First mention" }),
+			).toHaveAttribute("href", "/pedia/joshua");
+			expect(
+				prose.queryByRole("link", { name: "Repeated mention" }),
+			).not.toBeInTheDocument();
+			expect(prose.getByText("Repeated mention")).toBeVisible();
+			expect(prose.getByRole("link", { name: "Sources" })).toHaveAttribute(
+				"href",
+				"#sources",
+			);
+			expect(prose.getByRole("link", { name: "פרק" })).toHaveAttribute(
+				"href",
+				"/929/1",
+			);
 		});
 
 		it.each(["PERSON", "PLACE", "OBJECT"] as const)(
@@ -578,6 +630,48 @@ describe("pedia/[uniqueName] page", () => {
 			expect(mockGetPlaceMapMarkersForEntry).toHaveBeenCalledWith(
 				"entry-map-family",
 			);
+		});
+
+		it("renders the person places section with linked and free-text facts", async () => {
+			mockGetEntityTypeEntrySummaries.mockResolvedValue([]);
+			mockGetPlaceMapMarkersForEntry.mockResolvedValue([]);
+			mockGetPersonPlaceFacts.mockResolvedValue({
+				birth: { label: "דבינסק", entryUniqueName: null },
+				activity: [
+					{ label: "ירושלים", entryUniqueName: "jerusalem" },
+					{ label: "שושן הבירה", entryUniqueName: null },
+				],
+				death: { label: "טבריה", entryUniqueName: "tiberias" },
+			});
+			mockGetEntryByUniqueName.mockResolvedValue({
+				id: "entry-person-places",
+				uniqueName: "person-places",
+				title: "Person Places",
+				content: null,
+				createdAt: "",
+				updatedAt: "",
+				entities: [
+					{
+						id: "ee-person",
+						entryId: "entry-person-places",
+						entityId: "person-entity",
+						entityType: "PERSON",
+						entityName: "דמות",
+					},
+				],
+			});
+
+			render((await EntryView({ slug: "person-places" })) as ReactElement);
+
+			expect(
+				screen.getByRole("heading", { level: 2, name: "מקומות" }),
+			).toBeInTheDocument();
+			expect(screen.getByText("מקום לידה")).toBeInTheDocument();
+			expect(screen.getByText("דבינסק")).toBeInTheDocument();
+			expect(screen.getByText("מקומות פעילות")).toBeInTheDocument();
+			expect(screen.getByText("שושן הבירה")).toBeInTheDocument();
+			expect(screen.getByText("מקום פטירה")).toBeInTheDocument();
+			expect(mockGetPersonPlaceFacts).toHaveBeenCalledWith("person-entity");
 		});
 	});
 });

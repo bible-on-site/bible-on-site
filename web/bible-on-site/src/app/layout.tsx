@@ -19,6 +19,7 @@ import { GoogleAnalytics } from "./components/GoogleAnalytics";
 import { JsonLd } from "./components/JsonLd";
 import { NavBar } from "./components/NavBar";
 import { TanahpediaEntryPreview } from "./components/TanahpediaEntryPreview";
+import { TanahpediaLinkPreferences } from "./components/TanahpediaLinkPreferences";
 import { TopNav } from "./components/TopNav";
 
 export const metadata: Metadata = {
@@ -68,6 +69,17 @@ export default function RootLayout({
 				{/* Site-wide accessibility preferences (contrast/links) - same
 				    pre-paint contract for the root data attributes (#2767). */}
 				<script>{SITE_A11Y_BOOTSTRAP}</script>
+				{/* Without JavaScript the over-content scroll listener never
+				    runs, so an overlay bar would keep white controls transparent
+				    over light sections (#3872). The no-JS fallback keeps the brand
+				    fill everywhere — slightly flatter over the hero, always readable. */}
+				<noscript>
+					<style>
+						{
+							'html body:has(> [data-page-header="overlay"]) > .top-nav { background-color: var(--accent-600); }'
+						}
+					</style>
+				</noscript>
 				<AhrefsAnalytics />
 				<GoogleAnalytics />
 				<JsonLd data={siteJsonLd} />
@@ -77,7 +89,9 @@ export default function RootLayout({
 
 				<NavBar version={packageJson.version} />
 				{children}
-				{/* Site-wide entity-link preview delegate (#3712). */}
+				{/* Reader-controlled entity-link density (#3877) and the shared
+				    hover/focus preview delegate (#3712). */}
+				<TanahpediaLinkPreferences />
 				<TanahpediaEntryPreview />
 			</body>
 		</html>

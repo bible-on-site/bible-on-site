@@ -87,9 +87,6 @@
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: var(--scrollbarBG) var(--scrollbarBG);
-	--scrollbarBG: #cfd8dc;
 }
 
 .perekTextScrollWrapper > * {
@@ -101,20 +98,6 @@
    original full width and long chapters keep the same visible scrollbar. */
 :global(.flipbook-layout-dormant) .perekTextScrollWrapper {
 	overflow-y: scroll;
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar {
-	width: 11px;
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar-track {
-	background: var(--scrollbarBG);
-}
-
-.perekTextScrollWrapper::-webkit-scrollbar-thumb {
-	background-color: #90a4ae;
-	border-radius: var(--radius-sm);
-	border: 3px solid var(--scrollbarBG);
 }
 
 .pageHeaderRow {
@@ -247,13 +230,36 @@
 	height: 100%;
 }
 
+/* Long articles in Masora/Parasha unit books scroll with their containing
+   book leaf (#3875) — the same continuous-flow contract the 929 panel
+   carries through .panelArticleOpen: the leaf scrollport measures the
+   article flow instead of the article scrolling inside a bounded box.
+   Applied only while an article is open; perush full views keep their
+   bounded internal scrolling. */
+.unitArticleOpen {
+	height: auto;
+	min-height: 100%;
+	overflow: visible;
+}
+
+.unitArticleOpen .blankPageArticles,
+.unitArticleOpen .blankPageArticlesFullArticle {
+	overflow: visible;
+	min-height: 0;
+}
+
+.unitArticleOpen .blankPageArticleFullWrapper {
+	flex: 0 0 auto;
+	height: auto;
+	overflow: visible;
+}
+
 /* Article full view in book: fill container, title fixed, body scrolls.
    This is the ONLY in-book root class — the standalone .expandedArticle
    card (margin/border/shadow) must not leak in regardless of stylesheet
    order (#2994). */
 .articleFullViewInBook {
 	flex: 1;
-	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	margin: 0;
@@ -262,8 +268,11 @@
 	box-shadow: none;
 	border-radius: 0;
 	background: transparent;
-	height: 100%;
-	overflow: hidden;
+	/* Continuous reading flow (#3875): the article always fills at least
+	   its reading surface so short articles keep the command row at the
+	   top of the leaf/fullscreen viewport. */
+	min-height: 100%;
+	overflow: visible;
 	/* The article command row sizes against this box, not the viewport
 	   (#2786) — the standalone card carries the same container. */
 	container-type: inline-size;
@@ -272,13 +281,10 @@
 .articleFullViewInBook .articleBodyWrapper {
 	flex: 1;
 	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	/* Spine-side scrollbar (#2994): inner edge on whichever leaf hosts
-	   the article; the prose below keeps its own direction:rtl. */
-	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: #c4b896 transparent;
+	overflow: visible;
+	/* The containing leaf/fullscreen reading surface owns vertical scroll
+	   (#3875); the article body itself stays a continuous flow. */
+	direction: rtl;
 }
 
 .articleFullViewInBook .articleBodyWrapper > * {
@@ -341,8 +347,6 @@
 	max-height: none;
 	/* Spine-side scrollbar (#2994) on the hosting leaf's inner edge. */
 	direction: var(--flipbook-page-scroll-direction, rtl);
-	scrollbar-width: thin;
-	scrollbar-color: #c4b896 transparent;
 	/* Justified like .perekText even if the notes' own module style has not
 	   applied yet (inherited by .noteContent descendants). */
 	text-align: justify;
@@ -598,8 +602,14 @@
 	border-bottom: 1px dashed var(--link-accent, #1a73e8);
 	transition: border-color 0.2s ease;
 }
+
+/* Density preferences reversibly remove href; without this override the
+   module class would keep the disabled occurrence visually linked. */
+.tanahpediaLink[data-tanahpedia-link-disabled] {
+	border-bottom: none;
+}
 @media (hover: hover) {
-	.tanahpediaLink:hover {
+	.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 		border-bottom-style: solid;
 		border-bottom-color: var(--link-accent-hover);
 	}
@@ -610,10 +620,6 @@
 	.pageContentPage,
 	.pageBlank {
 		background-color: var(--surface-elevated, #1a1f2e);
-	}
-
-	.perekTextScrollWrapper {
-		--scrollbarBG: var(--border-subtle, #2d3548);
 	}
 
 	.pageHeaderRow,
@@ -672,7 +678,7 @@
 	}
 
 	@media (hover: hover) {
-		.tanahpediaLink:hover {
+		.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 			border-bottom-color: var(--link-accent-hover);
 		}
 	}

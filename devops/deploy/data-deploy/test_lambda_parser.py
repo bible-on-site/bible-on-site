@@ -77,6 +77,32 @@ class LocalConnection:
 
 
 class LambdaParserSafetyTests(unittest.TestCase):
+    def test_canonical_preparer_rejects_inputs_outside_its_repo_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            foreign = Path(directory) / "tanah_static_structure.sql"
+            foreign.write_text("SELECT 1;", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "canonical reference input"):
+                VALIDATOR.prepare_reference_file(foreign)
+
+    def test_canonical_preparer_explains_a_missing_node_runtime(self):
+        source = ROOT / "data" / "mysql" / "tanah_static_structure.sql"
+        with patch.object(VALIDATOR, "which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "Node.js is required"):
+                VALIDATOR.prepare_reference_file(source)
+
+    @unittest.skipIf(sys.platform == "win32", "Unix tool-manager symlinks")
+    def test_canonical_preparer_preserves_the_node_shim_name(self):
+        source = ROOT / "data" / "mysql" / "tanah_static_structure.sql"
+        with tempfile.TemporaryDirectory() as directory:
+            shim = Path(directory) / "node"
+            shim.symlink_to(sys.executable)
+            with (
+                patch.object(VALIDATOR, "which", return_value=str(shim)),
+                patch.object(VALIDATOR.subprocess, "check_output", return_value="SELECT 1;") as run,
+            ):
+                self.assertEqual(VALIDATOR.prepare_reference_file(source), "SELECT 1;")
+            self.assertEqual(run.call_args.args[0][0], str(shim.absolute()))
+
     def execute_sql(self, connection, sql, streaming):
         if streaming:
             LAMBDA.execute_sql_streaming(ChunkedBody(sql), connection)
@@ -144,8 +170,12 @@ class LambdaParserSafetyTests(unittest.TestCase):
         VALIDATOR.validate_lambda_safe_comments(path)
         source = path.read_text(encoding="utf-8")
         processed = LAMBDA.preprocess_sql(source)
-        # Two session settings plus one SET/PREPARE/EXECUTE/DEALLOCATE block.
-        self.assertEqual(len(LAMBDA.parse_statements(processed)), 6)
+        # Two session settings plus two SET/PREPARE/EXECUTE/DEALLOCATE blocks.
+        self.assertEqual(len(LAMBDA.parse_statements(processed)), 10)
+        self.assertIn(
+            "ADD COLUMN last_daily_reminder_date CHAR(10) NULL DEFAULT NULL, ALGORITHM=INSTANT",
+            processed,
+        )
         self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE|UPDATE|REPLACE)\b")
         self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
 
@@ -158,8 +188,9 @@ class LambdaParserSafetyTests(unittest.TestCase):
         VALIDATOR.validate_lambda_safe_comments(path)
         source = path.read_text(encoding="utf-8")
         processed = LAMBDA.preprocess_sql(source)
-        # Two session settings plus one SET/PREPARE/EXECUTE/DEALLOCATE block.
-        self.assertEqual(len(LAMBDA.parse_statements(processed)), 6)
+        # Two session settings plus two SET/PREPARE/EXECUTE/DEALLOCATE blocks
+        # (table bootstrap and guarded verified-identity column).
+        self.assertEqual(len(LAMBDA.parse_statements(processed)), 10)
         self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE|UPDATE|REPLACE)\b")
         self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
 
@@ -286,6 +317,28 @@ class LambdaParserSafetyTests(unittest.TestCase):
             self.assertEqual(sum(statement.startswith(operation) for statement in statements), 3)
         self.assertEqual(sum("INSERT IGNORE INTO tanah_daily_bulletin_whatsapp_settings" in statement for statement in statements), 1)
         self.assertIn("DEFAULT ''test''", processed)
+
+    def test_commentator_seed_uses_the_issue_3770_people_and_aliases(self):
+        source = (ROOT / "data/mysql/tanahpedia_commentator_data.sql").read_text(encoding="utf-8")
+        people = [
+            "הרב חיים יוסף דוד אזולאי",
+            "הרב מאיר שמחה הכהן מדבינסק",
+            "הרב יעקב צבי מקלנבורג",
+            "הרב ברוך הלוי אפשטיין",
+            "הרב אשר וסרטיל",
+            "הרב משה איסרליש",
+            "הרב נפתלי צבי יהודה ברלין",
+            "הרב אליהו בן שלמה זלמן",
+            "הרב מאיר ליבוש בן יחיאל מיכל וייזר",
+            "הרב יוסף רוזין",
+        ]
+        for name in people:
+            with self.subTest(person=name):
+                self.assertIn(name, source)
+        self.assertEqual(source.count("INSERT INTO tanahpedia_person_role_commentator"), 10)
+        self.assertEqual(source.count("INSERT INTO tanahpedia_entry_synonym"), 28)
+        for alias in ("החיד\"א", "רמ\"א", "נצי\"ב", "הגר\"א", "מלבי\"ם", "הרוגצ''ובר"):
+            self.assertIn(alias, source)
 
 
 class CommentScannerTests(unittest.TestCase):

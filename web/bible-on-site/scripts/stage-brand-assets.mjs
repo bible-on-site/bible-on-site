@@ -10,7 +10,7 @@
  * hook, and generate-calendar-pdfs.mts.
  */
 
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,15 +52,21 @@ export function stageBrandAssets({ check = false } = {}) {
 	for (const [source, destination] of STAGED_ASSETS) {
 		const target = resolve(website, destination);
 		const canonical = resolve(branding, source);
+		const canonicalBytes = readFileSync(canonical);
 		// --check (e.g. the calendar-PDF verifier) must stay fully read-only:
 		// it proves the staged copy is byte-identical without any write.
 		if (check) {
 			const staged = readFileSync(target);
-			if (!staged.equals(readFileSync(canonical))) {
+			if (!staged.equals(canonicalBytes)) {
 				throw new Error(
 					`Staged brand asset differs from web/shared/branding/${source}: ${destination}`,
 				);
 			}
+			continue;
+		}
+		// next.config is imported by many concurrent test probes; rewriting an
+		// identical file on every import repeats IO and races readers on Windows.
+		if (existsSync(target) && readFileSync(target).equals(canonicalBytes)) {
 			continue;
 		}
 		mkdirSync(dirname(target), { recursive: true });

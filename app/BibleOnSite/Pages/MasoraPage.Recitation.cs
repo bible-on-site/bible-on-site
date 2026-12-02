@@ -148,7 +148,7 @@ public partial class MasoraPage
         // off-screen — play, resume or seek — bring it into view. Suppressed
         // while the user is scrolling, and a no-op while the row is already
         // visible.
-        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling)
+        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             ReaderScrollTop.ScrollToItem(FindReaderPasukList(), nextRow);
         }
@@ -595,7 +595,8 @@ public partial class MasoraPage
                     SegmentType.Stuma => " {ס} ",
                     // Display masking only — word/segment indexes stay canonical
                     // so tapped-word recitation keeps its timing alignment.
-                    _ => DivineNameMasking.MaskText(segment.Value)
+                    _ => DivineNameMasking.MaskText(
+                        TaamimVariants.SegmentDisplayValue(pasuk, i))
                 }
             };
             // The focused pasuk is the row's clipped segment list — a word's
@@ -621,7 +622,9 @@ public partial class MasoraPage
                 formatted.Spans.Add(new Span { Text = ")", TextColor = Pasuk.QriTextColor });
             }
 
-            if (i < pasuk.Segments.Count - 1 && segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) && !segment.EndsWithMaqaf)
+            if (i < pasuk.Segments.Count - 1 &&
+                segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
+                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }
@@ -834,7 +837,16 @@ public partial class MasoraPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Heading });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "מסורה", _viewModel.Unit?.Slug, selected);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Heading,
+            });
         }
     }
 

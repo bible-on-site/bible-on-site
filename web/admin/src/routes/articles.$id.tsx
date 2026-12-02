@@ -2,16 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Link,
+	useBlocker,
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
-import {
-	type MouseEvent as ReactMouseEvent,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
 import {
 	ArrowLeft,
 	ArrowRight,
@@ -27,6 +21,13 @@ import {
 	Trash2,
 	UserRound,
 } from "lucide-react";
+import {
+	type MouseEvent as ReactMouseEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ArticleRelationshipsPanel } from "~/components/ArticleRelationshipsPanel";
 import { AutoSaveIndicator } from "~/components/AutoSaveIndicator";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
@@ -34,9 +35,10 @@ import { CoveringSourcesEditor } from "~/components/CoveringSourcesEditor";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
 import { HebrewDatesEditor } from "~/components/HebrewDatesEditor";
 import {
-	type WysiwygEditorHandle,
 	WysiwygEditor,
+	type WysiwygEditorHandle,
 } from "~/components/WysiwygEditor";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
 import {
 	coverageFieldsForSave,
 	perekSourceLabel,
@@ -49,7 +51,7 @@ import {
 	getArticle,
 	updateArticle,
 } from "~/server/articles";
-import { type Author, getAuthors } from "~/server/authors";
+import { type AuthorOption, getAuthorOptions } from "~/server/authors";
 import { listMoadim } from "~/server/moadim";
 import { getPerakim } from "~/server/perakim";
 
@@ -64,6 +66,7 @@ export const Route = createFileRoute("/articles/$id")({
 		};
 	},
 	component: ArticleEditPage,
+	remountDeps: ({ params }) => params.id,
 });
 
 function ArticleEditPage() {
@@ -106,19 +109,30 @@ function ArticleEditPage() {
 	/* The editor debounces onChange, so formData.content can lag the editor by
 	   up to autoSaveDelay; contentRef always holds the newest content. */
 	const contentRef = useRef("");
-	const latestRef = useRef({ formData, hasChanges });
+	const editFingerprintRef = useRef<string | undefined>(undefined);
+	const loadedArticleIdRef = useRef<number | null>(null);
+	const latestRef = useRef(formData);
+	const leavingRef = useRef(false);
+	const discardDraftRef = useRef(false);
 	const mountedRef = useRef(true);
 	/* Saves serialize through this promise so a second write never overtakes
 	   an in-flight one (an older save landing last would overwrite newer
 	   edits, and a second create would duplicate a new article). */
-	const inFlightSaveRef = useRef<Promise<unknown> | null>(null);
+	const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
 	/* Once an article exists, later saves update it — even ones queued while
 	   the create was still in flight. */
 	const savedIdRef = useRef<number | null>(null);
+	/* Every user edit bumps editVersionRef; a save records the version it
+	   carried. Unsaved edits exist while the two differ — a query refetch
+	   must not reset form state over them, and a save that lands behind
+	   newer edits must not mark the form clean. */
+	const editVersionRef = useRef(0);
+	const savedVersionRef = useRef(0);
 
-	useEffect(() => {
-		latestRef.current = { formData, hasChanges };
-	});
+	/* Mirrors the latest committed form so pendingDraft can read it
+	   synchronously inside shouldBlockFn; a passive effect would lag the
+	   commit, which once made a draft look nameless and skip the save. */
+	latestRef.current = formData;
 	/* StrictMode replays mount/unmount in dev; the setup must restore
 	   mountedRef or the deferred unmount save and the isNew navigation are
 	   permanently disabled after the replayed cleanup. */
@@ -139,8 +153,8 @@ function ArticleEditPage() {
 	});
 
 	const { data: authors } = useQuery({
-		queryKey: ["authors"],
-		queryFn: () => getAuthors(),
+		queryKey: ["authors", "options"],
+		queryFn: () => getAuthorOptions(),
 	});
 
 	const { data: perakim } = useQuery({
@@ -173,10 +187,18 @@ function ArticleEditPage() {
 		(author) => author.id === formData.author_id,
 	);
 
-	// Initialize form with article data
+	// A clean form can pick up metadata updates. A different saved body stays
+	// guarded until the editor is reopened, including source-mode drafts.
 	useEffect(() => {
-		if (article) {
+		if (!article) return;
+		if (loadedArticleIdRef.current === article.id) {
+			if (contentRef.current !== (article.content ?? "")) return;
+			editorRef.current?.flush();
+		}
+		if (editVersionRef.current === savedVersionRef.current) {
+			loadedArticleIdRef.current = article.id;
 			contentRef.current = article.content ?? "";
+			editFingerprintRef.current = article.editFingerprint;
 			setFormData({
 				perek_id: article.perek_id,
 				author_id: article.author_id,
@@ -202,31 +224,29 @@ function ArticleEditPage() {
 					data.coverageVerified === true,
 				),
 			};
-			const targetId = savedIdRef.current ?? articleId;
+			const targetId = articleId ?? savedIdRef.current;
 			if (targetId === null) {
 				return createArticle({ data: payload });
 			}
-			return updateArticle({ data: { id: targetId, ...payload } });
+			return updateArticle({
+				data: {
+					id: targetId,
+					...payload,
+					expectedEditFingerprint: editFingerprintRef.current,
+				},
+			});
 		},
 		onSuccess: async (savedArticle: Article) => {
 			savedIdRef.current = savedArticle.id;
-			queryClient.invalidateQueries({ queryKey: ["article", savedArticle.id] });
+			editFingerprintRef.current = savedArticle.editFingerprint;
+			const savedQueryKey = ["article", savedArticle.id];
+			await queryClient.cancelQueries({ queryKey: savedQueryKey });
+			queryClient.setQueryData(savedQueryKey, savedArticle);
+			void queryClient.invalidateQueries({ queryKey: savedQueryKey });
 			queryClient.invalidateQueries({
 				queryKey: ["articles", "perek", savedArticle.perek_id],
 			});
 			setLastSaved(new Date());
-			setHasChanges(false);
-
-			/* A save fired while unmounting (leaving the page inside the
-			   debounce window) must not hijack the user's navigation. */
-			if (isNew && mountedRef.current) {
-				navigate({
-					to: "/articles/$id",
-					params: { id: String(savedArticle.id) },
-					search: {},
-					replace: true,
-				});
-			}
 		},
 	});
 
@@ -236,15 +256,18 @@ function ArticleEditPage() {
 			return deleteArticle({ data: articleId });
 		},
 		onSuccess: async () => {
+			discardDraftRef.current = true;
 			navigate({
 				to: "/articles/perek/$perekId",
 				params: { perekId: String(article?.perek_id ?? 1) },
+				ignoreBlocker: true,
 			});
 		},
 	});
 
 	const handleFieldChange = useCallback(
 		<K extends keyof ArticleFormData>(field: K, value: ArticleFormData[K]) => {
+			editVersionRef.current += 1;
 			setFormData((prev) => ({ ...prev, [field]: value }));
 			setHasChanges(true);
 		},
@@ -252,6 +275,7 @@ function ArticleEditPage() {
 	);
 
 	const handleContentChange = useCallback((content: string) => {
+		editVersionRef.current += 1;
 		contentRef.current = content;
 		setFormData((prev) => ({ ...prev, content }));
 		setHasChanges(true);
@@ -260,20 +284,73 @@ function ArticleEditPage() {
 	/* FIFO queue on the tail promise: saves run strictly one at a time, so
 	   several queued writes can't overtake or interleave. */
 	const saveLatest = (data: ArticleFormData) => {
+		const version = editVersionRef.current;
 		const tail = inFlightSaveRef.current ?? Promise.resolve();
 		inFlightSaveRef.current = tail.then(() =>
 			saveMutation.mutateAsync(data).then(
-				() => true,
+				(savedArticle) => {
+					const followSavedArticle =
+						isNew && mountedRef.current && !leavingRef.current;
+					if (followSavedArticle) editorRef.current?.flush();
+					savedVersionRef.current = version;
+					// Only the newest edit's save clears the dirty flag — edits
+					// typed while it was in flight still need their own save.
+					if (editVersionRef.current === version) {
+						setHasChanges(false);
+						if (followSavedArticle) {
+							void navigate({
+								to: "/articles/$id",
+								params: { id: String(savedArticle.id) },
+								search: {},
+								replace: true,
+								ignoreBlocker: true,
+							});
+						}
+					}
+					return true;
+				},
 				() => false,
 			),
 		);
+		return inFlightSaveRef.current;
 	};
 	const saveLatestRef = useRef(saveLatest);
 	saveLatestRef.current = saveLatest;
 
+	const contentConflict =
+		saveMutation.error?.message === ARTICLE_CONTENT_CONFLICT;
+	const recoveryArticleId = articleId ?? savedIdRef.current;
+
+	function pendingDraft(): ArticleFormData | null {
+		editorRef.current?.flush();
+		if (editVersionRef.current === savedVersionRef.current) return null;
+		return { ...latestRef.current, content: contentRef.current };
+	}
+
+	useBlocker({
+		shouldBlockFn: async () => {
+			const draft = pendingDraft();
+			if (!draft) return false;
+			if (saveMutation.isError || !draft.name.trim()) {
+				discardDraftRef.current = window.confirm(
+					"יש שינויים שלא נשמרו. לצאת מהעריכה?",
+				);
+				return !discardDraftRef.current;
+			}
+			leavingRef.current = true;
+			try {
+				const saved = await saveLatestRef.current(draft);
+				return !saved || pendingDraft() !== null;
+			} finally {
+				leavingRef.current = false;
+			}
+		},
+		enableBeforeUnload: () => pendingDraft() !== null,
+	});
+
 	// Auto-save effect
 	useEffect(() => {
-		if (!hasChanges || saveMutation.isPending) return;
+		if (!hasChanges || saveMutation.isPending || contentConflict) return;
 
 		const timer = setTimeout(() => {
 			editorRef.current?.flush();
@@ -284,7 +361,13 @@ function ArticleEditPage() {
 		}, 2000);
 
 		return () => clearTimeout(timer);
-	}, [formData, hasChanges, saveMutation.isPending, saveMutation]);
+	}, [
+		formData,
+		hasChanges,
+		saveMutation.isPending,
+		saveMutation,
+		contentConflict,
+	]);
 
 	/* Leaving the page inside the editor's debounce window used to drop the
 	   last edit. React detaches the editor's imperative handle before this
@@ -295,18 +378,15 @@ function ArticleEditPage() {
 	useEffect(() => {
 		return () => {
 			setTimeout(() => {
-				if (mountedRef.current) return;
-				const { formData: fd, hasChanges: dirty } = latestRef.current;
-				if (
-					(dirty || contentRef.current !== fd.content) &&
-					fd.name.trim()
-				) {
+				if (mountedRef.current || discardDraftRef.current) return;
+				const fd = latestRef.current;
+				const dirty = editVersionRef.current !== savedVersionRef.current;
+				if ((dirty || contentRef.current !== fd.content) && fd.name.trim()) {
 					saveLatestRef.current({ ...fd, content: contentRef.current });
 				}
 			}, 0);
 		};
 	}, []);
-
 
 	const handleDelete = (event: ReactMouseEvent<HTMLElement>) => {
 		setDeleteOpener(event.currentTarget);
@@ -405,7 +485,7 @@ function ArticleEditPage() {
 								}
 								className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all bg-white"
 							>
-								{authors?.map((author: Author) => (
+								{authors?.map((author: AuthorOption) => (
 									<option key={author.id} value={author.id}>
 										{author.name}
 									</option>
@@ -595,6 +675,18 @@ function ArticleEditPage() {
 				{saveMutation.isError && (
 					<div className="px-8 py-3 bg-red-50 border-t border-red-100 text-sm text-red-700">
 						שמירה נכשלה: {saveMutation.error.message}
+						{contentConflict && recoveryArticleId !== null && (
+							<Link
+								to="/articles/$id"
+								params={{ id: String(recoveryArticleId) }}
+								search={{}}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="block mt-1 underline"
+							>
+								פתח את הגרסה העדכנית בכרטיסייה חדשה
+							</Link>
+						)}
 					</div>
 				)}
 

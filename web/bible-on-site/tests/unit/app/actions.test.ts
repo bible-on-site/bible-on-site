@@ -44,7 +44,27 @@ jest.mock("../../../src/lib/dedications/loaders", () => ({
 		byHelek: {},
 		bySefer: {},
 	})),
+	getSeferDedications: jest.fn(async () => []),
+	getSeferPerekDedicationLines: jest.fn(async () => ({})),
 }));
+jest.mock("../../../src/lib/seo/perek-images-data", () => ({
+	getPerekImagesByChapter: jest.fn(async () => ({})),
+}));
+jest.mock("../../../src/lib/seo/perek-illustrations", () => ({
+	selectPerekImages: jest.fn(() => ({ 1: [{ id: 7 }] })),
+}));
+jest.mock("../../../src/lib/tanahpedia/perek-entity-refs", () => ({
+	fetchAllEntityRefs: jest.fn(async () => ({ 1: [{ entityId: "e1" }] })),
+}));
+jest.mock("../../../src/lib/dedications/service", () => {
+	const actual = jest.requireActual<
+		typeof import("../../../src/lib/dedications/service")
+	>("../../../src/lib/dedications/service");
+	return {
+		...actual,
+		seferIdByName: jest.fn(actual.seferIdByName),
+	};
+});
 
 import {
 	downloadPageRanges,
@@ -57,6 +77,7 @@ import {
 	getPerushimSummariesForPerek,
 	getPerushNotesForPage,
 	getPerushNotesForPerekBatch,
+	getSeferPresentationData,
 } from "../../../src/app/929/[number]/actions";
 import {
 	getArticleById,
@@ -64,8 +85,12 @@ import {
 	getArticleSummariesByPerekIds,
 	getFurtherReadingSummariesByPerekIds,
 } from "../../../src/lib/articles";
-import { decorateArticleContent } from "../../../src/lib/tanahpedia/article-mention-refs";
-import { getArticleDedications } from "../../../src/lib/dedications/loaders";
+import {
+	getArticleDedications,
+	getSeferDedications,
+	getSeferPerekDedicationLines,
+} from "../../../src/lib/dedications/loaders";
+import { seferIdByName } from "../../../src/lib/dedications/service";
 import {
 	getPageRangesDownloadHandler,
 	getSeferDownloadHandler,
@@ -82,12 +107,19 @@ import {
 	getPerekProgressUnitsBatch,
 	getPerushProgressUnitsBatch,
 } from "../../../src/lib/reading-metrics";
+import { selectPerekImages } from "../../../src/lib/seo/perek-illustrations";
+import { getPerekImagesByChapter } from "../../../src/lib/seo/perek-images-data";
+import { decorateArticleContent } from "../../../src/lib/tanahpedia/article-mention-refs";
+import { fetchAllEntityRefs } from "../../../src/lib/tanahpedia/perek-entity-refs";
 
 const mockGetArticleById = getArticleById as jest.MockedFunction<
 	typeof getArticleById
 >;
 const mockGetArticleDedications = getArticleDedications as jest.MockedFunction<
 	typeof getArticleDedications
+>;
+const mockSeferIdByName = seferIdByName as jest.MockedFunction<
+	typeof seferIdByName
 >;
 const mockGetPerushNotes = getPerushNotes as jest.MockedFunction<
 	typeof getPerushNotes
@@ -136,6 +168,47 @@ const mockGetPerushProgressUnitsBatch =
 	getPerushProgressUnitsBatch as jest.MockedFunction<
 		typeof getPerushProgressUnitsBatch
 	>;
+
+describe("getSeferPresentationData", () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+	});
+
+	it("loads sefer-wide book data only for the perek's sefer", async () => {
+		const result = await getSeferPresentationData(1);
+
+		expect(fetchAllEntityRefs).toHaveBeenCalledWith(
+			expect.arrayContaining([1, 50]),
+		);
+		expect(getPerekImagesByChapter).toHaveBeenCalled();
+		expect(selectPerekImages).toHaveBeenCalledWith(
+			{},
+			expect.arrayContaining([1, 50]),
+		);
+		expect(getSeferDedications).toHaveBeenCalled();
+		expect(getSeferPerekDedicationLines).toHaveBeenCalled();
+		expect(result.entityRefsByPerek).toEqual({ 1: [{ entityId: "e1" }] });
+		expect(result.imagesByPerek).toEqual({ 1: [{ id: 7 }] });
+	});
+
+	it("rejects an out-of-range perek before querying", async () => {
+		await expect(getSeferPresentationData(930)).rejects.toThrow(
+			"Invalid perek id 930",
+		);
+		expect(fetchAllEntityRefs).not.toHaveBeenCalled();
+	});
+
+	it("uses empty dedications when the sefer has no dedication identity", async () => {
+		mockSeferIdByName.mockReturnValueOnce(undefined);
+
+		const result = await getSeferPresentationData(1);
+
+		expect(getSeferDedications).not.toHaveBeenCalled();
+		expect(getSeferPerekDedicationLines).not.toHaveBeenCalled();
+		expect(result.seferDedications).toEqual([]);
+		expect(result.perekDedications).toEqual({});
+	});
+});
 
 describe("getArticleForBook", () => {
 	beforeEach(() => {
@@ -339,9 +412,7 @@ describe("getPerekSummariesBatch", () => {
 				],
 			],
 		]);
-		mockGetFurtherReadingSummariesByPerekIds.mockResolvedValue(
-			furtherReading,
-		);
+		mockGetFurtherReadingSummariesByPerekIds.mockResolvedValue(furtherReading);
 		mockGetPerushimByPerekIds.mockResolvedValue(perushSummaries);
 		const pasukUnits5 = [
 			{ key: "1", wordCount: 10, cumulativeWords: 10 },

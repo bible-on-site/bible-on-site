@@ -43,6 +43,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnitId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Heading))]
     [NotifyPropertyChangedFor(nameof(Title))]
     [NotifyPropertyChangedFor(nameof(Source))]
@@ -153,15 +154,18 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     private bool _tikkunMarksHidden;
 
     /// <summary>
-    /// Bumped whenever הסתר שם השם settings change so every realized or
-    /// recycled text row re-renders with the new masking.
+    /// Bumped whenever הסתר שם השם or עשרת הדברות display settings change so
+    /// every realized or recycled text row re-renders with the active display text.
     /// </summary>
     [ObservableProperty]
-    private int _divineNameMaskingRevision;
+    private int _textDisplayRevision;
 
     /// <summary>Canonical positions of the selected pesukim — (perekId, pasukNum).</summary>
     [ObservableProperty]
     private List<(int PerekId, int PasukNum)> _selectedPasukim = new();
+
+    /// <summary>Rendered reading occurrence chosen for each selected canonical pasuk.</summary>
+    private readonly Dictionary<(int PerekId, int PasukNum), string?> _selectedAnchorScopes = new();
 
     /// <summary>Formatted dedication lines applying to the displayed parasha (#2731).</summary>
     [ObservableProperty]
@@ -359,7 +363,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         // category percent) applies here like on the perek and masora
         // readers (#2461) — not the bare master.
         _fontFactor = _preferencesService.PasukFontFactor;
-        _divineNameMaskingRevision = DivineNameMasking.Revision;
+        _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
     }
 
@@ -368,6 +372,9 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     public bool HasDedications => DedicationLines.Count > 0;
 
     public int UnitId => Unit?.UnitId ?? 0;
+
+    /// <summary>Whether the displayed unit overlaps either עשרת הדברות passage.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.RangesOverlapPassage(Unit?.AllRanges() ?? []);
 
     /// <summary>The parasha name, e.g. "בראשית".</summary>
     public string Heading => Unit?.Heading ?? string.Empty;
@@ -457,17 +464,37 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
     /// <summary>Toggles selection of a rendered pasuk (keyed canonically so a
     /// repeated or שניים מקרא pasuk toggles once).</summary>
-    public void ToggleSelectedPasuk(int perekId, int pasukNum)
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, null, false);
+
+    /// <summary>Toggles selection of a rendered pasuk at a known reading occurrence.</summary>
+    /// <param name="perekId">Canonical perek id.</param>
+    /// <param name="pasukNum">Canonical pasuk number.</param>
+    /// <param name="anchorScope">Website anchor scope of the rendered occurrence, when known.</param>
+    public void ToggleSelectedPasuk(int perekId, int pasukNum, string? anchorScope) =>
+        ToggleSelectedPasukCore(perekId, pasukNum, anchorScope, true);
+
+    private void ToggleSelectedPasukCore(int perekId, int pasukNum, string? anchorScope, bool hasAnchorScope)
     {
         var list = new List<(int PerekId, int PasukNum)>(SelectedPasukim);
         var key = (perekId, pasukNum);
         if (list.Contains(key))
         {
             list.Remove(key);
+            _selectedAnchorScopes.Remove(key);
         }
         else
         {
             list.Add(key);
+            if (hasAnchorScope)
+            {
+                // A null value is meaningful here: it is the pressed primary
+                // reading occurrence. A missing key instead means the caller
+                // had no occurrence identity and keeps reader-order fallback.
+                _selectedAnchorScopes[key] = anchorScope;
+            }
         }
         SelectedPasukim = list;
 
@@ -498,6 +525,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             }
         }
         SelectedPasukim = new List<(int PerekId, int PasukNum)>();
+        _selectedAnchorScopes.Clear();
         OnPropertyChanged(nameof(SelectedPasukCount));
     }
 
@@ -525,6 +553,37 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         }
         return result;
     }
+
+    /// <summary>First pressed reading occurrence in display order, with its canonical coordinates.</summary>
+    public (int PerekId, int PasukNum, string? AnchorScope)? GetFirstSelectedReadingOccurrence()
+    {
+        if (Unit == null || SelectedPasukim.Count == 0)
+        {
+            return null;
+        }
+        var selected = new HashSet<(int, int)>(SelectedPasukim);
+        foreach (var row in Unit.Rows)
+        {
+            var key = (row.PerekId, row.PasukNum);
+            if (row.Display == null || !selected.Contains(key))
+            {
+                continue;
+            }
+            if (!_selectedAnchorScopes.TryGetValue(key, out var anchorScope))
+            {
+                return (key.PerekId, key.PasukNum, row.ReadingScope);
+            }
+            if (anchorScope == row.ReadingScope)
+            {
+                return (key.PerekId, key.PasukNum, anchorScope);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Website anchor scope of the first pressed reading occurrence in display order.</summary>
+    public string? GetFirstSelectedAnchorScope() =>
+        GetFirstSelectedReadingOccurrence()?.AnchorScope;
 
     #endregion
 
@@ -950,9 +1009,10 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         {
             FontFactor = _preferencesService.PasukFontFactor;
         }
-        if (_divineNameMaskingRevision != DivineNameMasking.Revision)
+        var textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
+        if (_textDisplayRevision != textDisplayRevision)
         {
-            DivineNameMaskingRevision = DivineNameMasking.Revision;
+            TextDisplayRevision = textDisplayRevision;
             rebuild = true;
         }
         OnPropertyChanged(nameof(DivineNameMaskingEnabled));

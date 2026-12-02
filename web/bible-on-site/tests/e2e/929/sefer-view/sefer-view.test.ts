@@ -143,6 +143,34 @@ test.describe("Sefer view", () => {
 			),
 		).toBe(true);
 	});
+	test("resting spread leaves paint text without a composited layer (#3927)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/929/125?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		// A composited leaf rasterizes once and is then offset as a bitmap, so
+		// the left leaf's fractional translateX lands between device pixels and
+		// softens its text. The resting spread must stay flat with no composited
+		// scrollport underneath.
+		const styles = await page
+			.locator(".he-book .page--paper.current-page")
+			.evaluateAll((leaves) =>
+				leaves.map((leaf) => ({
+					transformStyle: getComputedStyle(leaf).transformStyle,
+					scrollportWillChange: getComputedStyle(
+						// Safe to assert non-null: the library always mounts a
+						// scrollport inside a paper leaf.
+						leaf.querySelector(".flipbook-page-scrollport")!,
+					).willChange,
+				})),
+			);
+		expect(styles.length).toBeGreaterThan(0);
+		for (const style of styles) {
+			expect(style.transformStyle).toBe("flat");
+			expect(style.scrollportWillChange).toBe("auto");
+		}
+	});
 	for (const mode of ["leaf", "pinned", "hidden"] as const) {
 		test(`inactive listening controls preserve held page pixels with ${mode} bookmarks`, async ({
 			page,

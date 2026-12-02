@@ -170,6 +170,19 @@ describe("isolatedDatabaseUrl", () => {
 		expect(first).not.toBe(other);
 	});
 
+	it("is idempotent when a Playwright worker reloads the config", () => {
+		const once = isolatedDatabaseUrl(DB_URL, {
+			env: {},
+			seedDir: "/worktrees/a",
+		});
+		expect(
+			isolatedDatabaseUrl(once, {
+				env: {},
+				seedDir: "/worktrees/a",
+			}),
+		).toBe(once);
+	});
+
 	it("keeps a non-default database base name", () => {
 		const result = isolatedDatabaseUrl("mysql://u:p@h:3306/custom_db", {
 			env: {},

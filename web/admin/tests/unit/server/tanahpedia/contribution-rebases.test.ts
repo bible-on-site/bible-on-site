@@ -1,3 +1,4 @@
+import type { PoolConnection } from "mysql2/promise";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import {
@@ -7,32 +8,37 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
+	conn: { query: vi.fn() },
+	save: vi.fn<(conn: object, item: Contribution) => Promise<Contribution>>(),
 	prepare: vi.fn(),
+	articleComparison: vi.fn(),
 	items: new Map<string, Contribution>(),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
+vi.mock("~/server/tanahpedia/contribution-article-mentions.server", () => ({
+	readArticleMentionComparison: mocks.articleComparison,
+}));
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	prepareChanges: mocks.prepare,
 }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
-	withContributions: async (fn: (c: object) => unknown) => fn({}),
+	withContributions: async (fn: (c: object) => unknown) => fn(mocks.conn),
 	readContribution: async (_c: object, id: string) =>
 		structuredClone(mocks.items.get(id)),
-	saveContribution: async (_c: object, item: Contribution) => {
-		item.version++;
-		mocks.items.set(item.id, structuredClone(item));
-		return item;
-	},
+	saveContribution: mocks.save,
 }));
 
 import {
+	refreshCurrentArticleMentionBase,
 	refreshDeferredContributionBase,
 	refreshPendingContributionBases,
 	resumePendingContributionRebases,
 } from "~/server/tanahpedia/contribution-rebases.server";
+import { ContributionSubjectConflict } from "~/server/tanahpedia/contribution-subjects-store.server";
 
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
+const conn = mocks.conn as unknown as PoolConnection;
 let pending: Contribution, trigger: Contribution;
 function item(id: string) {
 	const value = mocks.items.get(id);
@@ -42,6 +48,11 @@ function item(id: string) {
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.items.clear();
+	mocks.save.mockImplementation(async (_conn, item) => {
+		item.version++;
+		mocks.items.set(item.id, structuredClone(item));
+		return item;
+	});
 	const owner = {
 		id: "owner",
 		name: "doradsoft",
@@ -101,6 +112,129 @@ beforeEach(() => {
 			return params[0] === 0 ? [{ id: OTHER, number: 2 }] : [];
 		return [];
 	});
+});
+
+describe("article reference comparison outside a content merge", () => {
+	function articleProposal() {
+		const contentHash = "a".repeat(64);
+		const change = {
+			kind: "article_mentions" as const,
+			targetId: "42",
+			before: { contentHash, perekId: 12, authorId: 7, existing: [] },
+			labels: { articleTitle: "המאמר", [`entryTitle:${ID}`]: "ירושלים" },
+			after: {
+				contentHash,
+				links: [
+					{
+						entryId: ID,
+						quote: "ירושלים",
+						spanStart: 8,
+						spanEnd: 15,
+						prefix: "העיר ",
+						suffix: ".",
+					},
+				],
+			},
+		};
+		pending.changes = [change];
+		mocks.items.set(ID, structuredClone(pending));
+		mocks.articleComparison.mockResolvedValue(change);
+		mocks.prepare.mockResolvedValue([change]);
+		return change;
+	}
+
+	it("skips unrelated PRs and preserves review when the article and destination still match", async () => {
+		await refreshCurrentArticleMentionBase(conn, pending);
+		expect(mocks.articleComparison).not.toHaveBeenCalled();
+		const original = articleProposal();
+		await refreshCurrentArticleMentionBase(conn, pending);
+		expect(mocks.articleComparison).toHaveBeenCalledWith(
+			conn,
+			"42",
+			original.after,
+		);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		expect(item(ID).revision).toBe(1);
+		expect(reviewStatus(item(ID))).toBe(reviewStatus(pending));
+	});
+
+	it.each(["article body", "destination label", "recovered conflict"])(
+		"refreshes the reviewed comparison after a changed %s",
+		async (changed) => {
+			const original = articleProposal();
+			const before =
+				changed === "article body"
+					? { ...original.before, contentHash: "b".repeat(64) }
+					: original.before;
+			const labels =
+				changed === "destination label"
+					? { ...original.labels, [`entryTitle:${ID}`]: "ירושלים הקדומה" }
+					: original.labels;
+			if (changed === "recovered conflict") pending.domainConflict = "מופע חסר";
+			const refreshed = {
+				...original,
+				before,
+				labels,
+				after: { ...original.after, contentHash: before.contentHash },
+			};
+			mocks.articleComparison.mockResolvedValue({ before, labels });
+			mocks.prepare.mockResolvedValue([refreshed]);
+			await refreshCurrentArticleMentionBase(conn, pending);
+			const stored = item(ID);
+			expect(stored.changes).toEqual([refreshed]);
+			expect(stored.evidence).toEqual(pending.evidence);
+			expect(stored.domainConflict).toBeUndefined();
+			expect(reviewStatus(stored)).toBe("required");
+			expect(stored.events[0]).toMatchObject({
+				kind: "rebased",
+				body: expect.stringContaining("נדרשת סקירה מחודשת"),
+				snapshot: { changes: [original] },
+			});
+		},
+	);
+
+	it("keeps the original sequence for manual repair after a missing occurrence", async () => {
+		const original = articleProposal();
+		const conflict = "המופע אינו מזוהה";
+		mocks.articleComparison.mockRejectedValue(new Error("היעד נמחק"));
+		mocks.prepare.mockRejectedValue(new Error(conflict));
+		await refreshCurrentArticleMentionBase(conn, pending);
+		expect(item(ID).changes).toEqual([original]);
+		expect(item(ID).domainConflict).toBe(conflict);
+		expect(item(ID).events[0].body).toContain("יש לבחור מחדש את המופע במאמר");
+	});
+
+	it("propagates transient storage errors without changing the review", async () => {
+		const original = articleProposal();
+		const storageError = Object.assign(new Error("Lost row lock"), {
+			code: "ER_LOCK_DEADLOCK",
+		});
+		mocks.articleComparison.mockRejectedValue(storageError);
+		await expect(refreshCurrentArticleMentionBase(conn, pending)).rejects.toBe(
+			storageError,
+		);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		expect(item(ID).changes).toEqual([original]);
+		expect(item(ID).revision).toBe(1);
+	});
+
+	it.each(["article_links", "article_mentions"] as const)(
+		"finds a pending proposal for the same article after merging %s",
+		async (kind) => {
+			const original = articleProposal();
+			trigger.changes = [
+				{
+					...original,
+					kind,
+					after: { contentHash: "b".repeat(64), links: [] },
+				},
+			];
+			mocks.items.set(OTHER, structuredClone(trigger));
+			await refreshPendingContributionBases(trigger);
+			expect(mocks.prepare).toHaveBeenCalledOnce();
+			expect(item(ID).revision).toBe(1);
+		},
+	);
 });
 describe("pending proposal base refresh", () => {
 	it("reads JSON-encoded queue snapshots and handles non-Error refresh failures", async () => {
@@ -228,6 +362,97 @@ describe("pending proposal base refresh", () => {
 		expect(mocks.items.get(OTHER)?.rebasePending).toBe(true);
 		expect(mocks.items.get(ID)?.version).toBe(1);
 	});
+	it("keeps a collided revision unchanged, acknowledges its merge, and refreshes the following proposal", async () => {
+		const followingId = "00000000-0000-4000-8000-000000000003";
+		const subject = { kind: "entity", id: OTHER } as const;
+		const conflict = new ContributionSubjectConflict(subject, 27);
+		const following = {
+			...structuredClone(pending),
+			id: followingId,
+			number: 3,
+		};
+		mocks.items.set(followingId, following);
+		mocks.query.mockImplementation(async (sql: string, params: unknown[]) => {
+			if (sql.includes("MAX(number)")) return [{ lastNumber: 3 }];
+			if (sql.includes("SELECT id,number,data"))
+				return params[0] === 0
+					? [ID, followingId].map((id) => ({
+							id,
+							number: item(id).number,
+							data: item(id),
+						}))
+					: [];
+			if (sql.includes("rebasePending"))
+				return params[0] === 0 ? [{ id: OTHER, number: 2 }] : [];
+			return [];
+		});
+		mocks.save.mockImplementationOnce(async (_conn, draft) => {
+			// The real save increments the candidate version before indexing.
+			draft.version++;
+			throw conflict;
+		});
+
+		await resumePendingContributionRebases();
+
+		expect(item(ID)).toMatchObject({
+			version: pending.version + 1,
+			revision: pending.revision + 1,
+			changes: pending.changes,
+			evidence: pending.evidence,
+			domainConflict: conflict.message,
+			subjectConflict: { subject, contributionNumber: 27 },
+		});
+		expect(item(ID).events).toHaveLength(1);
+		expect(item(ID).events[0].snapshot?.changes).toEqual(pending.changes);
+		expect(item(followingId).changes[0].before).toEqual({
+			displayName: "current",
+		});
+		expect(item(OTHER).rebasePending).toBeUndefined();
+		expect(mocks.conn.query.mock.calls.map(([sql]) => sql)).toEqual([
+			"SAVEPOINT contribution_rebase",
+			"ROLLBACK TO SAVEPOINT contribution_rebase",
+			"RELEASE SAVEPOINT contribution_rebase",
+			"SAVEPOINT contribution_rebase",
+			"RELEASE SAVEPOINT contribution_rebase",
+		]);
+	});
+
+	it("retries a subject collision when its blocker merges and skips unrelated merges", async () => {
+		const subject = { kind: "article", id: "42" } as const;
+		const conflict = new ContributionSubjectConflict(subject, 27);
+		mocks.items.set(ID, {
+			...pending,
+			domainConflict: conflict.message,
+			subjectConflict: { subject, contributionNumber: 27 },
+		});
+		const unrelatedId = "00000000-0000-4000-8000-000000000004";
+		const unrelated = {
+			...trigger,
+			number: 26,
+			changes: [{ ...trigger.changes[0], targetId: unrelatedId }],
+		};
+		await refreshPendingContributionBases(unrelated);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		expect(item(ID).domainConflict).toBe(conflict.message);
+
+		await refreshPendingContributionBases({ ...unrelated, number: 27 });
+		expect(mocks.prepare).toHaveBeenCalledOnce();
+		expect(item(ID).domainConflict).toBeUndefined();
+		expect(item(ID).subjectConflict).toBeUndefined();
+		expect(item(ID).changes[0].before).toEqual({ displayName: "current" });
+	});
+
+	it("leaves the durable merge queued when persisting a new comparison hits a storage error", async () => {
+		const unavailable = new Error("database unavailable");
+		mocks.save.mockRejectedValueOnce(unavailable);
+		await expect(resumePendingContributionRebases()).rejects.toBe(unavailable);
+		expect(item(ID)).toEqual(pending);
+		expect(item(OTHER).rebasePending).toBe(true);
+		expect(mocks.conn.query).toHaveBeenCalledExactlyOnceWith(
+			"SAVEPOINT contribution_rebase",
+		);
+	});
+
 	it("acknowledges the durable marker only after the pending sequence has refreshed", async () => {
 		await resumePendingContributionRebases();
 		expect(mocks.items.get(OTHER)?.rebasePending).toBeUndefined();
@@ -258,6 +483,73 @@ describe("pending proposal base refresh", () => {
 		expect(item(ID).version).toBe(waiting.version);
 		expect(item(ID).deferredContentMerge).toEqual(waiting.deferredContentMerge);
 	});
+	it("durably defers an overlapping merge until a held review draft becomes executable", async () => {
+		const original = {
+			placeId: ID,
+			modernName: "old",
+			latitude: null,
+			longitude: null,
+			altGroupId: null,
+		};
+		const place: Contribution["changes"][number] = {
+			kind: "place",
+			targetId: ID,
+			before: original,
+			after: {
+				...original,
+				modernName: "proposed",
+				latitude: 33,
+				longitude: 35,
+			},
+			labels: {},
+		};
+		const live = { ...original, latitude: 34, longitude: 36 };
+		trigger.changes = [{ ...place, after: live }];
+		const reviewDraft = {
+			changes: [place],
+			replacements: [{ kind: place.kind, targetId: ID, property: "latitude" }],
+		};
+		mocks.items.set(ID, { ...pending, changes: [], reviewDraft });
+		expect(await refreshPendingContributionBases(trigger)).toMatchObject({
+			refreshed: 0,
+			blocked: 0,
+		});
+		const held = item(ID);
+		expect(held.reviewDraft).toEqual(reviewDraft);
+		expect(held.revision).toBe(pending.revision);
+		expect(held.deferredContentMerge).toEqual({
+			id: trigger.id,
+			number: trigger.number,
+		});
+		await refreshDeferredContributionBase(conn, held);
+		await refreshPendingContributionBases(trigger);
+		expect(item(ID).version).toBe(held.version);
+		expect(mocks.prepare).not.toHaveBeenCalled();
+
+		const narrowed = [
+			{ ...place, after: { ...original, modernName: "proposed" } },
+		];
+		const refreshed = [
+			{ ...place, before: live, after: { ...live, modernName: "proposed" } },
+		];
+		delete held.reviewDraft;
+		held.changes = narrowed;
+		mocks.prepare.mockResolvedValue(refreshed);
+		await refreshDeferredContributionBase(conn, held);
+		expect(held.deferredContentMerge).toBeUndefined();
+		expect(held.changes).toEqual(refreshed);
+		expect(held.events[0].snapshot?.changes).toEqual(narrowed);
+		expect(held.revision).toBe(pending.revision + 1);
+		expect(reviewStatus(held)).toBe("required");
+		expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.anything(),
+			{
+				refresh: true,
+				previous: narrowed,
+			},
+		);
+	});
 	it.each([true, false])(
 		"reconciles a recovered sequence and renews review only for changed content: %s",
 		async (changed) => {
@@ -266,7 +558,7 @@ describe("pending proposal base refresh", () => {
 				deferredContentMerge: { id: trigger.id, number: trigger.number },
 			};
 			if (!changed) mocks.prepare.mockResolvedValue(pending.changes);
-			await refreshDeferredContributionBase({} as never, recovered);
+			await refreshDeferredContributionBase(conn, recovered);
 			expect(recovered.deferredContentMerge).toBeUndefined();
 			expect(recovered.changes[0].after).toEqual(pending.changes[0].after);
 			expect(recovered.evidence).toEqual(pending.evidence);
@@ -283,7 +575,7 @@ describe("pending proposal base refresh", () => {
 			deferredContentMerge: { id: trigger.id, number: trigger.number },
 		};
 		mocks.prepare.mockRejectedValue(new Error("Target missing"));
-		await refreshDeferredContributionBase({} as never, recovered);
+		await refreshDeferredContributionBase(conn, recovered);
 		expect(recovered.deferredContentMerge).toBeUndefined();
 		expect(recovered.revision).toBe(pending.revision);
 		expect(recovered.events).toEqual(pending.events);
@@ -295,7 +587,7 @@ describe("pending proposal base refresh", () => {
 			deferredContentMerge: { id: trigger.id, number: trigger.number },
 		};
 		mocks.prepare.mockResolvedValue([]);
-		await refreshDeferredContributionBase({} as never, recovered);
+		await refreshDeferredContributionBase(conn, recovered);
 		expect(recovered.deferredContentMerge).toBeUndefined();
 		expect(recovered.changes).toEqual([]);
 		expect(recovered.revision).toBe(pending.revision);
@@ -309,7 +601,7 @@ describe("pending proposal base refresh", () => {
 			{ kind: "issue" as const, deferredContentMerge: marker },
 			{ apiVersion: 999, deferredContentMerge: marker },
 		]) {
-			await refreshDeferredContributionBase({} as never, {
+			await refreshDeferredContributionBase(conn, {
 				...structuredClone(pending),
 				...fields,
 			});

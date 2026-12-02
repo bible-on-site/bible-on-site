@@ -183,6 +183,82 @@
 		linear-gradient(155deg, #f0f4fd 0%, #dbe5f8 55%, #e9effb 100%);
 }
 
+/* Browser palettes (#3913) stay pastel washes: the familiar colors are
+   present as tint only, while the text, bell and action keep the same
+   high-contrast site colors in either color scheme. */
+.cardPushChrome {
+	background-color: #f5f7fb;
+	background-image:
+		radial-gradient(
+			circle at 85% 8%,
+			rgba(255, 255, 255, 0.85) 0,
+			rgba(255, 255, 255, 0) 45%
+		),
+		radial-gradient(
+			circle at 0% 0%,
+			rgba(234, 67, 53, 0.14) 0,
+			rgba(234, 67, 53, 0) 52%
+		),
+		radial-gradient(
+			circle at 100% 0%,
+			rgba(251, 188, 5, 0.17) 0,
+			rgba(251, 188, 5, 0) 52%
+		),
+		radial-gradient(
+			circle at 100% 100%,
+			rgba(66, 133, 244, 0.14) 0,
+			rgba(66, 133, 244, 0) 54%
+		),
+		radial-gradient(
+			circle at 0% 100%,
+			rgba(52, 168, 83, 0.14) 0,
+			rgba(52, 168, 83, 0) 54%
+		),
+		linear-gradient(155deg, #fbfcfe 0%, #eef3fa 58%, #f7f9fd 100%);
+}
+
+.cardPushEdge {
+	background-color: #eff8fa;
+	background-image:
+		radial-gradient(
+			circle at 85% 8%,
+			rgba(255, 255, 255, 0.85) 0,
+			rgba(255, 255, 255, 0) 45%
+		),
+		radial-gradient(
+			circle at 0% 0%,
+			rgba(0, 120, 212, 0.15) 0,
+			rgba(0, 120, 212, 0) 56%
+		),
+		radial-gradient(
+			circle at 100% 100%,
+			rgba(0, 178, 148, 0.17) 0,
+			rgba(0, 178, 148, 0) 58%
+		),
+		linear-gradient(155deg, #f7fcfd 0%, #e4f3fa 56%, #eaf8f5 100%);
+}
+
+.cardPushFirefox {
+	background-color: #fbf7f4;
+	background-image:
+		radial-gradient(
+			circle at 85% 8%,
+			rgba(255, 255, 255, 0.85) 0,
+			rgba(255, 255, 255, 0) 45%
+		),
+		radial-gradient(
+			circle at 0% 0%,
+			rgba(255, 149, 0, 0.16) 0,
+			rgba(255, 149, 0, 0) 54%
+		),
+		radial-gradient(
+			circle at 100% 100%,
+			rgba(144, 89, 255, 0.15) 0,
+			rgba(144, 89, 255, 0) 58%
+		),
+		linear-gradient(155deg, #fffaf7 0%, #f9efe8 56%, #f4effa 100%);
+}
+
 .cardPush:focus-visible {
 	outline: 2px solid var(--accent-600, #1552ac);
 	outline-offset: 2px;

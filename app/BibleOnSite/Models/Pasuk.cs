@@ -15,6 +15,16 @@ public partial class Pasuk : ObservableObject
     /// </summary>
     public int PasukNum { get; set; }
 
+    /// <summary>Canonical perek identity used only to resolve display variants.</summary>
+    public int PerekId { get; set; }
+
+    /// <summary>
+    /// Zero-based index of <see cref="Segments"/>[0] in the canonical pasuk.
+    /// Reading-unit clips rebase the list but keep this offset so display-only
+    /// variant lookup still uses canonical segment coordinates.
+    /// </summary>
+    public int SegmentIndexOffset { get; set; }
+
     /// <summary>
     /// Whether this pasuk is currently selected.
     /// </summary>
@@ -125,7 +135,7 @@ public partial class Pasuk : ObservableObject
             lock (_formattedCacheLock)
             {
                 if (_formattedCache.TryGetValue(this, out var entry) &&
-                    _formattedRevision == DivineNameMasking.Revision &&
+                    _formattedRevision == DivineNameMasking.Revision + TaamimVariants.Revision &&
                     _formattedDark == IsDarkTheme)
                 {
                     _formattedMru.Remove(entry.Node);
@@ -137,7 +147,7 @@ public partial class Pasuk : ObservableObject
             // Snapshot the ambient inputs BEFORE building: a masking-settings
             // or theme flip mid-build must tag the entry with the pre-build
             // state so the next pull rebuilds instead of trusting mixed spans.
-            var revision = DivineNameMasking.Revision;
+            var revision = DivineNameMasking.Revision + TaamimVariants.Revision;
             var dark = IsDarkTheme;
             var formatted = BuildFormattedText();
             lock (_formattedCacheLock)
@@ -168,6 +178,21 @@ public partial class Pasuk : ObservableObject
                 _formattedMru.Remove(entry.Node);
             }
             _formattedRevision = -1;
+        }
+    }
+
+    /// <summary>Invalidates the bounded display cache after an ambient display-only variant change.</summary>
+    internal static void RefreshFormattedCache()
+    {
+        List<Pasuk> cached;
+        lock (_formattedCacheLock)
+        {
+            cached = [.. _formattedCache.Keys];
+        }
+        foreach (var pasuk in cached)
+        {
+            pasuk.InvalidateFormatted();
+            pasuk.OnPropertyChanged(nameof(FormattedText));
         }
     }
 
@@ -237,6 +262,9 @@ public partial class Pasuk : ObservableObject
         {
             var segment = Segments[i];
             bool isLast = i == Segments.Count - 1;
+            var displayValue = segment.Type is SegmentType.Ktiv or SegmentType.Qri
+                ? TaamimVariants.DisplayValue(PerekId, PasukNum, SegmentIndexOffset + i + 1, segment.Value)
+                : segment.Value;
 
             switch (segment.Type)
             {
@@ -245,7 +273,7 @@ public partial class Pasuk : ObservableObject
                     // only — segment.Value stays canonical)
                     if (!string.IsNullOrEmpty(segment.Value))
                     {
-                        plain.Append(DivineNameMasking.MaskText(segment.Value));
+                        plain.Append(DivineNameMasking.MaskText(displayValue));
                     }
                     break;
 
@@ -264,7 +292,7 @@ public partial class Pasuk : ObservableObject
                         var variantReciting = RecitingSegment == i + 1;
                         formatted.Spans.Add(new Span
                         {
-                            Text = DivineNameMasking.MaskText(segment.Value),
+                            Text = DivineNameMasking.MaskText(displayValue),
                             TextColor = variantReciting ? RecitingText : QriTextColor,
                             BackgroundColor = variantReciting ? RecitingBackground() : null,
                             FontAttributes = variantReciting && IsSelected ? FontAttributes.Bold : FontAttributes.None
@@ -286,7 +314,7 @@ public partial class Pasuk : ObservableObject
                                 FlushPlain();
                                 formatted.Spans.Add(new Span
                                 {
-                                    Text = DivineNameMasking.MaskText(segment.Value),
+                                    Text = DivineNameMasking.MaskText(displayValue),
                                     TextColor = RecitingText,
                                     BackgroundColor = RecitingBackground(),
                                     FontAttributes = IsSelected ? FontAttributes.Bold : FontAttributes.None
@@ -294,7 +322,7 @@ public partial class Pasuk : ObservableObject
                             }
                             else
                             {
-                                plain.Append(DivineNameMasking.MaskText(segment.Value));
+                                plain.Append(DivineNameMasking.MaskText(displayValue));
                             }
                         }
                     }
@@ -332,7 +360,7 @@ public partial class Pasuk : ObservableObject
             if (!isLast &&
                 segment.Type != SegmentType.Ptuha &&
                 segment.Type != SegmentType.Stuma &&
-                !segment.EndsWithMaqaf &&
+                !displayValue.EndsWith('־') &&
                 !string.IsNullOrEmpty(segment.Value))
             {
                 plain.Append(' ');

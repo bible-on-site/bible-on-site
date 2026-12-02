@@ -4,8 +4,9 @@ using BibleOnSite.Helpers;
 
 /// <summary>
 /// The reader's ⋮ options dropdown shared by the perek and parasha readers:
-/// שניים מקרא, תיקון קוראים and הסתר שם השם toggles. Tapping an item raises
-/// its event and closes the panel; tapping the dimmed page around it just
+/// the contextual עשרת הדברות picker plus שניים מקרא, תיקון קוראים and
+/// הסתר שם השם toggles. Tapping a toggle row raises its event and closes the
+/// panel; tapping the dimmed page around it just
 /// dismisses it. In articles mode (<see cref="IsArticlesMode"/>) only the
 /// הסתר שם השם row is available — the scripture reading modes do not apply
 /// to an article catalogue (#3401).
@@ -27,7 +28,22 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
 #pragma warning restore S3264
 
     public static readonly BindableProperty IsArticlesModeProperty =
-        BindableProperty.Create(nameof(IsArticlesMode), typeof(bool), typeof(ReaderMenuPanel), false);
+        BindableProperty.Create(nameof(IsArticlesMode), typeof(bool), typeof(ReaderMenuPanel), false,
+            propertyChanged: (bindable, _, _) => ((ReaderMenuPanel)bindable).OnPropertyChanged(nameof(IsTaamimPickerVisible)));
+
+    public static readonly BindableProperty IsTaamimApplicableProperty =
+        BindableProperty.Create(nameof(IsTaamimApplicable), typeof(bool), typeof(ReaderMenuPanel), false,
+            propertyChanged: (bindable, _, _) => ((ReaderMenuPanel)bindable).OnPropertyChanged(nameof(IsTaamimPickerVisible)));
+
+    /// <summary>Whether the active scripture range overlaps עשרת הדברות.</summary>
+    public bool IsTaamimApplicable
+    {
+        get => (bool)GetValue(IsTaamimApplicableProperty);
+        set => SetValue(IsTaamimApplicableProperty, value);
+    }
+
+    /// <summary>Whether the picker row should be visible for the active content.</summary>
+    public bool IsTaamimPickerVisible => IsTaamimApplicable && !IsArticlesMode;
 
     /// <summary>
     /// Whether the active content is the articles view. The shared reader

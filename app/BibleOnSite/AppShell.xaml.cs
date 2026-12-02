@@ -44,6 +44,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		Routing.RegisterRoute(AppRoutes.RecitationPreferences, typeof(RecitationPreferencesPage));
 		Routing.RegisterRoute(AppRoutes.DisplayPreferences, typeof(DisplayPreferencesPage));
 		Routing.RegisterRoute(AppRoutes.PerekPreferences, typeof(PerekPreferencesPage));
+		Routing.RegisterRoute(AppRoutes.Bookmarks, typeof(BookmarksPage));
 		Routing.RegisterRoute(AppRoutes.ExtensionPacks, typeof(ExtensionPacksPage));
 		Routing.RegisterRoute(AppRoutes.SoundPreferences, typeof(SoundPreferencesPage));
 		Routing.RegisterRoute(AppRoutes.SupportPreferences, typeof(SupportPreferencesPage));

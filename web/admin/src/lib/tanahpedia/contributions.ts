@@ -28,19 +28,40 @@ import {
 	validateArticleLinkState,
 } from "./contribution-article-links";
 import {
+	type ArticleMentionBase,
+	type ArticleMentionChange,
+	type ArticleMentionChangeInput,
+	articleMentionsHaveEffect,
+	validateArticleMentionChange,
+} from "./contribution-article-mentions";
+import type { ContributionDismissal } from "./contribution-dismissals";
+import {
 	contributionIdentifierKey,
 	contributionRecordId,
 } from "./contribution-identifiers";
+import {
+	type PlaceOccurrenceContext,
+	type PlaceProfileBase,
+	type PlaceProfileChange,
+	type PlaceProfileInput,
+	placeProfileHasEffect,
+	validatePlaceProfile,
+} from "./contribution-place-profile";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordInput,
 	isContributionRecordKind,
 	validateContributionRecord,
 } from "./contribution-records";
+import type { RequiredReplacement } from "./contribution-review-properties";
 import {
 	type SpecialChangeInput,
 	validateSpecialChange,
 } from "./contribution-specials";
+import {
+	type ContributionSubjectKey,
+	validateContributionSubjectKey,
+} from "./contribution-subjects";
 import type { EntityType } from "./labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "./schema-registry";
 
@@ -130,6 +151,8 @@ export type ChangeInput =
 	| ContributionRecordInput
 	| SpecialChangeInput
 	| ArticleLinkChangeInput
+	| ArticleMentionChangeInput
+	| PlaceProfileInput
 	| { kind: "parent_child"; targetId?: string; after: ParentChildChange | null }
 	| { kind: "union"; targetId?: string; after: UnionChange | null }
 	| { kind: "place"; targetId?: string; after: PlaceChange | null }
@@ -143,6 +166,7 @@ export interface IssueScope {
 
 export const CONTRIBUTION_ISSUE_SCOPE_KINDS: readonly ChangeInput["kind"][] = [
 	...CONTRIBUTION_AGENT_TARGET_KINDS,
+	"place_profile",
 ];
 
 export function validateIssueScope(value: unknown): IssueScope | undefined {
@@ -151,10 +175,14 @@ export function validateIssueScope(value: unknown): IssueScope | undefined {
 	rejectUnknown(input, ["kind", "targetId"]);
 	const kind = oneOf(input.kind, CONTRIBUTION_ISSUE_SCOPE_KINDS, "scope.kind");
 	if (input.targetId === undefined) return { kind };
-	if (kind === "entry")
-		throw new Error("Entry creation cannot select an existing target");
+	if (kind === "entry" || kind === "place_profile")
+		throw new Error(
+			kind === "entry"
+				? "Entry creation cannot select an existing target"
+				: "Choose a place in each proposed profile",
+		);
 	const targetId =
-		kind === "article_links"
+		kind === "article_links" || kind === "article_mentions"
 			? contributionArticleId(input.targetId)
 			: contributionRecordId(input.targetId, "scope.targetId");
 	return { kind, targetId };
@@ -195,6 +223,8 @@ export interface ReviewedChange {
 	before: ChangeState | null;
 	after: ChangeState | null;
 	labels: Record<string, string>;
+	/** Display-only context attached to place changes when reading a PR. */
+	occurrenceContexts?: Record<string, PlaceOccurrenceContext>;
 	personNames?: { id: string; name: string }[];
 	sourceTarget?: {
 		kind: string;
@@ -212,6 +242,7 @@ export interface ContributionEvent {
 		| "assigned"
 		| "approved"
 		| "changes_requested"
+		| "changes_dismissed"
 		| "closed"
 		| "reopened"
 		| "merged"
@@ -224,6 +255,10 @@ export interface ContributionEvent {
 	at: string;
 	revision: number;
 	snapshot?: ContributionRevisionSnapshot;
+	dismissal?: {
+		fromRevision: number;
+		dismissals: ContributionDismissal[];
+	};
 	responses?: ContributionAgentResponse[];
 	run?: {
 		jobId: string;
@@ -231,6 +266,18 @@ export interface ContributionEvent {
 		bundleVersion: string;
 		model: string;
 	};
+}
+
+export interface ContributionReviewDraft {
+	changes: ReviewedChange[];
+	replacements: RequiredReplacement[];
+}
+
+export function reviewedContributionChanges(item: {
+	changes: ReviewedChange[];
+	reviewDraft?: ContributionReviewDraft;
+}) {
+	return item.reviewDraft?.changes ?? item.changes;
 }
 
 export interface ContributionRevisionSnapshot {
@@ -243,8 +290,10 @@ export interface ContributionRevisionSnapshot {
 	evidence: Evidence[];
 	changes: ReviewedChange[];
 	issueId: string | null;
+	issueLinks?: ContributionIssueLink[];
 	closeIssue: boolean;
 	scope?: IssueScope;
+	reviewDraft?: ContributionReviewDraft;
 	at: string;
 }
 
@@ -261,8 +310,10 @@ export function contributionSnapshot(
 		evidence: item.evidence,
 		changes: item.changes,
 		issueId: item.issueId,
+		...(item.issueLinks ? { issueLinks: item.issueLinks } : {}),
 		closeIssue: item.closeIssue,
 		scope: item.scope,
+		...(item.reviewDraft ? { reviewDraft: item.reviewDraft } : {}),
 		at: new Date().toISOString(),
 	});
 }
@@ -307,6 +358,11 @@ export interface ContributionGeneration {
 	};
 }
 
+export interface ContributionIssueLink {
+	issueId: string;
+	closeOnMerge: boolean;
+}
+
 export interface Contribution {
 	id: string;
 	number: number;
@@ -321,6 +377,7 @@ export interface Contribution {
 	evidence: Evidence[];
 	changes: ReviewedChange[];
 	issueId: string | null;
+	issueLinks?: ContributionIssueLink[];
 	revision: number;
 	version: number;
 	events: ContributionEvent[];
@@ -333,13 +390,68 @@ export interface Contribution {
 	apiMigrationHistory?: ContributionApiMigration[];
 	generation?: ContributionGeneration;
 	revisionHistory?: ContributionRevisionSnapshot[];
+	/** Held proposal with required values dismissed. Never part of the executable sequence. */
+	reviewDraft?: ContributionReviewDraft;
 	domainConflict?: string;
+	/** The open claim that prevented a refreshed comparison from replacing this proposal. */
+	subjectConflict?: {
+		subject: ContributionSubjectKey;
+		contributionNumber: number;
+	};
 	rebasePending?: boolean;
 	deferredContentMerge?: { id: string; number: number };
 	/** Durable intent precedes external API writes. Retries use the same reviewed
 	 * revision; authored edits cannot race an unresolved external write. */
 	articleLinkMerge?: { id: string; revision: number; startedAt: string };
 	legacyArticleLinks?: { articleId: number; proposalIds: string[] };
+}
+
+export function contributionIssueLinks(
+	item: Pick<Contribution, "issueId" | "issueLinks" | "closeIssue">,
+): ContributionIssueLink[] {
+	const additional = item.issueLinks ?? [];
+	return item.issueId
+		? [{ issueId: item.issueId, closeOnMerge: item.closeIssue }, ...additional]
+		: additional;
+}
+
+export interface ContributionDetail extends Contribution {
+	/** A failed current-version sequence still has inputs the visual editor can load. */
+	canEditMigrationSequence?: boolean;
+	/** Current public article routes for display, independent of stored revisions. */
+	articlePerekIds?: Readonly<Record<string, number>>;
+	/** Names of published commentary anchors for the proposal's cited locations. */
+	commentarySourceNames?: Readonly<Record<string, string>>;
+}
+
+export function contributionCommentaryLocation(state: ChangeState | null) {
+	const { perekId, perushId, pasukNumber } = state ?? {};
+	if (
+		typeof perekId !== "number" ||
+		typeof perushId !== "number" ||
+		!Number.isInteger(perekId) ||
+		!Number.isInteger(perushId) ||
+		perekId < 1 ||
+		perekId > 929 ||
+		perushId < 1 ||
+		perushId > 32767
+	)
+		return undefined;
+	const pasuk = pasukNumber ?? null;
+	if (
+		pasuk !== null &&
+		(typeof pasuk !== "number" ||
+			!Number.isInteger(pasuk) ||
+			pasuk < 1 ||
+			pasuk > 176)
+	)
+		return undefined;
+	return {
+		key: `${perekId}:${perushId}:${pasuk ?? 0}`,
+		perekId,
+		perushId,
+		pasuk,
+	};
 }
 
 export interface ContributionListRequest {
@@ -349,6 +461,7 @@ export interface ContributionListRequest {
 	assignee?: Assignee["kind"];
 	before?: number;
 	relatedTo?: string;
+	subject?: ContributionSubjectKey;
 }
 export interface ContributionPage {
 	items: Contribution[];
@@ -387,8 +500,15 @@ export function validateContributionList(
 		(!Number.isSafeInteger(input.before) || Number(input.before) < 1)
 	)
 		throw new Error("Invalid discussion cursor");
+	const subject =
+		input.subject === undefined
+			? undefined
+			: validateContributionSubjectKey(input.subject);
+	if (subject && input.kind === "issue")
+		throw new Error("Subject filters apply to PRs");
 	return {
-		kind: input.kind as ContributionListRequest["kind"],
+		kind: subject ? "pr" : (input.kind as ContributionListRequest["kind"]),
+		...(subject ? { subject } : {}),
 		state: input.state as ContributionListRequest["state"],
 		assignee: input.assignee as ContributionListRequest["assignee"],
 		q:
@@ -418,6 +538,8 @@ export const CHANGE_LABELS: Record<ChangeInput["kind"], string> = {
 	metadata: "מטא-נתונים",
 	entry: "ערך חדש",
 	article_links: "קישורי מאמר",
+	article_mentions: "קישורים לתנכפדיה במאמר",
+	place_profile: "מקום ומופעים במקרא",
 };
 
 /** Proper names and the canonical migration status requested for both queues. */
@@ -532,7 +654,10 @@ function coordinate(
 	return Math.round(value * 1e8) / 1e8;
 }
 
-function rejectUnknown(input: Record<string, unknown>, fields: string[]): void {
+export function rejectUnknown(
+	input: Record<string, unknown>,
+	fields: string[],
+): void {
 	for (const key of Object.keys(input))
 		if (!fields.includes(key)) throw new Error(`Unsupported field: ${key}`);
 }
@@ -619,6 +744,11 @@ export function validateChange(value: unknown): ChangeInput {
 	const input = record(value, "change");
 	rejectUnknown(input, ["kind", "targetId", "after"]);
 	if (input.kind === "article_links") return validateArticleLinkChange(input);
+	if (input.kind === "article_mentions")
+		return validateArticleMentionChange(input, {
+			allowUnresolvedOverlap: true,
+		});
+	if (input.kind === "place_profile") return validatePlaceProfile(input);
 	if (isContributionRecordKind(input.kind))
 		return validateContributionRecord(input);
 	if (input.kind === "alias_mapping" || input.kind === "source_reference")
@@ -778,12 +908,20 @@ export function validateChanges(value: unknown): ChangeInput[] {
 		throw new Error("A PR requires 1-40 typed changes");
 	const changes = value.map(validateChange);
 	if (
-		changes.some((change) => change.kind === "article_links") &&
+		changes.some(
+			(change) =>
+				change.kind === "article_links" || change.kind === "article_mentions",
+		) &&
 		changes.length !== 1
 	)
 		throw new Error(
 			"An article-link PR contains one article aggregate; create separate PRs for other targets",
 		);
+	if (
+		changes.length !== 1 &&
+		changes.some((change) => change.kind === "place_profile")
+	)
+		throw new Error("A place profile PR covers one place");
 	const targets = changes
 		.filter((c) => c.targetId)
 		.map((c) => `${c.kind}:${contributionIdentifierKey(c.targetId as string)}`);
@@ -795,6 +933,7 @@ export function validateChanges(value: unknown): ChangeInput[] {
 export function reviewStatus(
 	pr: Contribution,
 ): "exempt" | "approved" | "changes_requested" | "required" {
+	if (pr.reviewDraft) return "changes_requested";
 	const revisionAuthor = pr.revisionAuthor ?? pr.author;
 	if (revisionAuthor.kind === "human" && revisionAuthor.isDoradsoft)
 		return "exempt";
@@ -817,6 +956,10 @@ export function reviewStatus(
 export function assertMergeAllowed(pr: Contribution): void {
 	if (pr.kind !== "pr" || pr.state !== "open")
 		throw new Error("Only an open PR can be merged");
+	if (pr.reviewDraft)
+		throw new Error(
+			"Supply replacements for the dismissed required values before merging",
+		);
 	if (
 		["local_llm", "aws_llm"].includes(pr.assignee.kind) &&
 		pr.generation &&
@@ -840,16 +983,42 @@ export function assertMergeAllowed(pr: Contribution): void {
 		throw new Error("A PR requires changes and evidence");
 	if (!["exempt", "approved"].includes(reviewStatus(pr)))
 		throw new Error("Approval from doradsoft is required for this revision");
+	for (const change of pr.changes) {
+		if (change.kind !== "place_profile") continue;
+		const point = validatePlaceProfile(
+			change as unknown as Record<string, unknown>,
+		).after.identification;
+		if (
+			point &&
+			[point.citation, point.coordinateCitation].some(
+				(citation) =>
+					!pr.evidence.some((evidence) => evidence.citation === citation),
+			)
+		)
+			throw new Error(
+				"Every place identification and coordinate citation must be in the reviewed evidence",
+			);
+	}
 }
 
 export function sameState(a: unknown, b: unknown): boolean {
 	return canonicalJson(a) === canonicalJson(b);
 }
 export function contributionHasEffect(change: ReviewedChange): boolean {
+	if (change.kind === "article_mentions")
+		return articleMentionsHaveEffect(
+			change.before as unknown as ArticleMentionBase,
+			change.after as unknown as ArticleMentionChange,
+		);
 	if (change.kind === "article_links")
 		return articleLinksHaveEffect(
 			validateArticleLinkState(change.before),
 			change.after as unknown as ArticleLinkChange,
+		);
+	if (change.kind === "place_profile")
+		return placeProfileHasEffect(
+			change.before as unknown as PlaceProfileBase | null,
+			change.after as unknown as PlaceProfileChange,
 		);
 	return (
 		!sameState(change.before, change.after) ||

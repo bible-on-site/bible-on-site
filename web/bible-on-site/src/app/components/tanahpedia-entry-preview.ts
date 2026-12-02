@@ -16,7 +16,7 @@ import { createElement, type ReactNode } from "react";
  * the global `tanahpedia-mention` class (see decorate-article-html.ts).
  */
 export const ENTITY_PREVIEW_LINK_SELECTOR =
-	"a.tanahpedia-mention, a[data-tanahpedia-entry]";
+	"a.tanahpedia-mention:not([data-tanahpedia-link-disabled]), a[data-tanahpedia-entry]:not([data-tanahpedia-link-disabled])";
 
 /** The entity anchor an event target belongs to, if any. */
 export function entityPreviewLink(
@@ -29,7 +29,7 @@ export function entityPreviewLink(
 	) as HTMLAnchorElement | null;
 }
 
-/** The unique entry name a `/pedia/<name>` href points at, else null. */
+/** The unique entry name a `/pedia/<name>` or legacy `/tanahpedia/<name>` href points at, else null. */
 export function previewUniqueNameFromHref(href: string): string | null {
 	let pathname: string;
 	try {
@@ -38,7 +38,7 @@ export function previewUniqueNameFromHref(href: string): string | null {
 		console.warn("Tanahpedia preview: unparseable href", { href, error });
 		return null;
 	}
-	const match = /^\/pedia\/([^/]+)\/?$/.exec(pathname);
+	const match = /^\/(?:pedia|tanahpedia)\/([^/]+)\/?$/.exec(pathname);
 	if (!match) return null;
 	try {
 		return decodeURIComponent(match[1]);

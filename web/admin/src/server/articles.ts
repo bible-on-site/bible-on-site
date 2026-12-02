@@ -1,5 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import type mysql from "mysql2/promise";
+import { ARTICLE_CONTENT_CONFLICT } from "~/lib/article-content-conflict";
+import { canonicalJson } from "~/lib/canonical-json";
+import {
+	ARTICLE_LINK_ORIGIN,
+	articleContentFingerprint,
+	enqueueArticleSearch,
+	ensureArticleSearchQueue,
+	syncArticleContentWrite,
+} from "./article-content-write.server";
 import {
 	type CoveringSource,
 	isCoveringSourceSchemaMissing,
@@ -11,7 +20,6 @@ import {
 	updateCoverageVerified,
 } from "./covering-sources-store.server";
 import {
-	execute,
 	query,
 	queryOne,
 	transaction,
@@ -32,53 +40,13 @@ import {
 	loadArticleMoedIds,
 	txReplaceArticleMoadim,
 } from "./moadim-links.server";
-import { recomputeArticleMetrics } from "./reading-metrics";
+
 import {
 	articleChange,
 	mergeCoveringSpans,
 	moedChange,
 	revalidateWebsite,
 } from "./website-revalidate";
-
-/**
- * Derived article-search index sync. Every article write enqueues the article
- * id into `article_search_queue` (same DDL as the Rust API's ensure_schema) in
- * the SAME transaction, so the enqueue commits atomically with the content
- * write — never silently lost, never pointing at a rolled-back row. The API
- * worker drains the queue; its periodic reconcile sweep catches even missed
- * enqueues via content hashes, so this is the fast path, not the only path.
- */
-const ENSURE_SEARCH_QUEUE_SQL = `CREATE TABLE IF NOT EXISTS article_search_queue (
-	article_id MEDIUMINT NOT NULL PRIMARY KEY,
-	queued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-	attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-	last_error VARCHAR(240) NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
-
-const ENQUEUE_SEARCH_SQL = `INSERT INTO article_search_queue (article_id) VALUES (?)
-	ON DUPLICATE KEY UPDATE queued_at = CURRENT_TIMESTAMP(6), attempts = 0, last_error = NULL`;
-
-let searchQueueReady: Promise<void> | null = null;
-
-/**
- * Creates the queue table lazily (once per process) — outside transactions,
- * because MySQL DDL implicitly commits. A failed ensure clears the cache so
- * the next write retries.
- */
-function ensureArticleSearchQueue(): Promise<void> {
-	searchQueueReady ??= execute(ENSURE_SEARCH_QUEUE_SQL)
-		.then(() => undefined)
-		.catch((err: unknown) => {
-			searchQueueReady = null;
-			throw err;
-		});
-	return searchQueueReady;
-}
-
-/** Test hook: resets the memoized ensure so tests re-run it. */
-export function _resetArticleSearchQueueCache(): void {
-	searchQueueReady = null;
-}
 
 export interface Article {
 	id: number;
@@ -121,6 +89,8 @@ export interface Article {
 	 */
 	moedIds?: number[];
 	content?: string | null;
+	/** Returned with detail/write responses for guarded editor saves. */
+	editFingerprint?: string;
 	author_name?: string; // Populated when joined with authors table
 }
 
@@ -262,21 +232,43 @@ type ArticleQueryOne = (
 async function queryArticleRow(
 	queryOneFn: ArticleQueryOne,
 	id: number,
+	lock = false,
 ): Promise<ArticleRow | null> {
+	const suffix = lock ? " FOR UPDATE" : "";
 	try {
 		const row = await queryOneFn(
-			`SELECT ${ARTICLE_COVERAGE_COLUMNS}, content FROM tanah_article WHERE id = ?`,
+			`SELECT ${ARTICLE_COVERAGE_COLUMNS}, content FROM tanah_article WHERE id = ?${suffix}`,
 			[id],
 		);
 		return row;
 	} catch (error) {
 		if (!isCoveringSourceSchemaMissing(error)) throw error;
 		const row = await queryOneFn(
-			`SELECT ${ARTICLE_COLUMNS}, content FROM tanah_article WHERE id = ?`,
+			`SELECT ${ARTICLE_COLUMNS}, content FROM tanah_article WHERE id = ?${suffix}`,
 			[id],
 		);
 		return row ? { ...row, coverage_verified: false } : null;
 	}
+}
+
+function withArticleEditFingerprint(article: Article) {
+	const version = [
+		article.perek_id,
+		article.author_id,
+		article.name,
+		article.abstract ?? "",
+		article.priority,
+		Boolean(article.distributable),
+		article.content ?? "",
+		Boolean(article.coverage_verified),
+		article.coveringSources ?? null,
+		article.hebrewDates ?? null,
+		article.moedIds ?? null,
+	];
+	return {
+		...article,
+		editFingerprint: articleContentFingerprint(canonicalJson(version)),
+	};
 }
 
 // Get all articles (without content for performance)
@@ -325,20 +317,22 @@ export const getArticlesByPerek = createServerFn({ method: "GET" })
 // Get article by ID (with content)
 export const getArticle = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
-	.handler(async ({ data: id }) => {
-		const article = await queryArticleRow(queryOne, id);
-
-		if (!article) {
-			throw new Error("Article not found");
-		}
-
-		return {
-			...article,
-			coveringSources: await loadCoveringSources(id),
-			hebrewDates: await loadHebrewDates(id),
-			moedIds: await loadArticleMoedIds(id),
-		};
-	});
+	.handler(async ({ data: id }) =>
+		transaction(async (conn) => {
+			// The editor's fingerprint must describe one database snapshot.
+			const article = await queryArticleRow(
+				(sql, params) => txQueryOne<ArticleRow>(conn, sql, params),
+				id,
+			);
+			if (!article) throw new Error("Article not found");
+			return withArticleEditFingerprint({
+				...article,
+				coveringSources: await txLoadCoveringSources(conn, id),
+				hebrewDates: await txLoadHebrewDates(conn, id),
+				moedIds: await loadArticleMoedIds(id, conn),
+			});
+		}),
+	);
 
 // Create article
 export const createArticle = createServerFn({ method: "POST" })
@@ -414,16 +408,11 @@ export const createArticle = createServerFn({ method: "POST" })
 			if (!newArticle) {
 				throw new Error("Failed to retrieve created article");
 			}
-			// Same-transaction reading metrics (#2607): the stored decoration
-			// commits atomically with the content it describes.
-			await recomputeArticleMetrics(
+			await syncArticleContentWrite(
 				conn,
 				newArticle.id,
 				newArticle.content ?? null,
 			);
-			// Same-transaction enqueue: the index update request commits atomically
-			// with the article row.
-			await txExecute(conn, ENQUEUE_SEARCH_SQL, [newArticle.id]);
 			const hebrewDates = await txLoadHebrewDates(conn, newArticle.id);
 			// Post-write eligibility (#3098): an article left holding recurring
 			// dates must stay distributable with a body — the bulletin treats
@@ -438,11 +427,12 @@ export const createArticle = createServerFn({ method: "POST" })
 				},
 				hebrewDates,
 			);
-			return {
+			return withArticleEditFingerprint({
 				...newArticle,
 				coveringSources: await txLoadCoveringSources(conn, newArticle.id),
 				hebrewDates,
-			};
+				moedIds: await loadArticleMoedIds(newArticle.id, conn),
+			});
 		});
 		// Post-commit: expire the website's article caches so the new article
 		// becomes public without a redeploy (see server/website-revalidate.ts).
@@ -466,7 +456,14 @@ export const createArticle = createServerFn({ method: "POST" })
 
 // Update article
 export const updateArticle = createServerFn({ method: "POST" })
-	.validator((data: { id: number } & ArticleFormData) => data)
+	.validator(
+		(
+			data: {
+				id: number;
+				expectedEditFingerprint?: string;
+			} & ArticleFormData,
+		) => data,
+	)
 	.handler(async ({ data }) => {
 		if (!data.name || !data.perek_id || !data.author_id) {
 			throw new Error("Name, perek_id, and author_id are required");
@@ -491,22 +488,43 @@ export const updateArticle = createServerFn({ method: "POST" })
 		let previousHebrewDates: HebrewDateAssignment[] = [];
 		const affectedMoadim: { id: number; slug: string }[] = [];
 		const updatedArticle = await transaction(async (conn) => {
+			const current = await queryArticleRow(
+				(sql, params) => txQueryOne<ArticleRow>(conn, sql, params),
+				data.id,
+				true,
+			);
+			const coveringSources = await txLoadCoveringSources(conn, data.id);
+			const currentHebrewDates = await txLoadHebrewDates(conn, data.id);
+			if (data.expectedEditFingerprint !== undefined) {
+				if (
+					!current ||
+					withArticleEditFingerprint({
+						...current,
+						coveringSources,
+						hebrewDates: currentHebrewDates,
+						moedIds: await loadArticleMoedIds(data.id, conn),
+					}).editFingerprint !== data.expectedEditFingerprint
+				)
+					throw new Error(ARTICLE_CONTENT_CONFLICT);
+			} else if (
+				current?.content !== data.content &&
+				current?.content?.includes(
+					['<a href="', ARTICLE_LINK_ORIGIN, "/pedia/"].join(""),
+				)
+			) {
+				// A tab loaded during an earlier release can still call this RPC
+				// without a fingerprint. Preserve any links merged since it loaded.
+				throw new Error(ARTICLE_CONTENT_CONFLICT);
+			}
+			// Capture the old associations under the same lock as the guard.
+			previousPerekId = current?.perek_id ?? null;
+			previousAuthorId = current?.author_id ?? null;
+			previousCovering = coveringSources ?? [];
+			previousHebrewDates = currentHebrewDates ?? [];
+
 			if (coveringRows !== undefined) {
 				await assertCoveringSourcesExist(conn, coveringRows);
 			}
-			// A perek/author move changes which surfaces list the article —
-			// the old associations are unresolvable after the commit.
-			const prev = await txQueryOne<{
-				perek_id: number;
-				author_id: number;
-			}>(conn, "SELECT perek_id, author_id FROM tanah_article WHERE id = ?", [
-				data.id,
-			]);
-			previousPerekId = prev?.perek_id ?? null;
-			previousAuthorId = prev?.author_id ?? null;
-			// Captured unconditionally: a coverage replace OR a verified→false
-			// flip both destroy the previously-effective coverage surfaces.
-			previousCovering = (await txLoadCoveringSources(conn, data.id)) ?? [];
 			await txExecute(
 				conn,
 				"UPDATE tanah_article SET perek_id = ?, author_id = ?, abstract = ?, name = ?, priority = ?, distributable = ?, content = ? WHERE id = ?",
@@ -533,7 +551,6 @@ export const updateArticle = createServerFn({ method: "POST" })
 				await updateCoverageVerified(conn, data.id, data.coverageVerified);
 			}
 			if (hebrewRows !== undefined) {
-				previousHebrewDates = (await txLoadHebrewDates(conn, data.id)) ?? [];
 				await assertHebrewDatesAvailable(conn, data.id, hebrewRows);
 				await replaceHebrewDates(conn, data.id, hebrewRows);
 			}
@@ -553,8 +570,7 @@ export const updateArticle = createServerFn({ method: "POST" })
 			if (!updated) {
 				throw new Error("Failed to retrieve updated article");
 			}
-			await recomputeArticleMetrics(conn, updated.id, updated.content ?? null);
-			await txExecute(conn, ENQUEUE_SEARCH_SQL, [data.id]);
+			await syncArticleContentWrite(conn, data.id, updated.content ?? null);
 			const hebrewDates = await txLoadHebrewDates(conn, data.id);
 			// Post-write eligibility (#3098): whether the assignments were just
 			// replaced or pre-existed, an article left holding recurring dates
@@ -570,11 +586,12 @@ export const updateArticle = createServerFn({ method: "POST" })
 				},
 				hebrewDates,
 			);
-			return {
+			return withArticleEditFingerprint({
 				...updated,
 				coveringSources: await txLoadCoveringSources(conn, data.id),
 				hebrewDates,
-			};
+				moedIds: await loadArticleMoedIds(data.id, conn),
+			});
 		});
 		// Old ∪ new associations: a perek/author move or a coverage replace
 		// leaves the old surfaces stale — the change carries both sides.
@@ -648,7 +665,7 @@ export const deleteArticle = createServerFn({ method: "POST" })
 			await txExecute(conn, "DELETE FROM tanah_article WHERE id = ?", [data]);
 			// Enqueue the deleted id too: the worker observes the missing row and
 			// purges it from the index — deleted articles must stop matching.
-			await txExecute(conn, ENQUEUE_SEARCH_SQL, [data]);
+			await enqueueArticleSearch(conn, data);
 		});
 		// The deleted row's perek/author/coverage surfaces expire; the
 		// destroyed associations ride along so no stale surface remains.

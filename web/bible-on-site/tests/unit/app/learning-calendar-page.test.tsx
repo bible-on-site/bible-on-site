@@ -9,6 +9,14 @@ jest.mock("next/navigation", () => ({
 	useSearchParams: jest.fn(),
 }));
 
+// Unit-test the calendar behavior, not Next's asynchronous code-splitting
+// boundary. Resolving the already-mocked flip module synchronously removes
+// worker-scheduling noise without weakening the rendered contract assertions.
+jest.mock("next/dynamic", () => () => {
+	const mod = jest.requireMock("@/app/calendar/components/CalendarFlipBook");
+	return mod.CalendarFlipBook;
+});
+
 // The flip book is code-split; unit tests stub it and drive its props
 // directly instead of loading the engine.
 const mockFlipBookProps: {
@@ -853,9 +861,7 @@ describe("LearningCalendar", () => {
 					"578512",
 					view === "cycle" ? { view, cycle: "4" } : { view },
 				);
-				const { container } = render(
-					<LearningCalendar {...cycleStartProps} />,
-				);
+				const { container } = render(<LearningCalendar {...cycleStartProps} />);
 
 				// י"א אלול תשפ"ה = בראשית ה (perek 5), a Thursday study day.
 				// Yearly titles are plain month names; cycle titles add the year.
@@ -865,7 +871,7 @@ describe("LearningCalendar", () => {
 				);
 				const cell = elul.querySelector("button[aria-label*='י\"א אלול']");
 				if (cell === null) {
-					throw new Error("study cell for י\"א אלול not rendered");
+					throw new Error('study cell for י"א אלול not rendered');
 				}
 				// The date stays; the canonical source is a visible text node,
 				// not only the aria-label — jsdom renders fail this on the old
@@ -889,9 +895,7 @@ describe("LearningCalendar", () => {
 					"578512",
 					view === "cycle" ? { view, cycle: "4" } : { view },
 				);
-				const { container } = render(
-					<LearningCalendar {...cycleStartProps} />,
-				);
+				const { container } = render(<LearningCalendar {...cycleStartProps} />);
 
 				const elul = miniMonth(
 					container,
@@ -925,8 +929,7 @@ describe("LearningCalendar", () => {
 					.map((cell) => cell.day)
 					.find(
 						(d) =>
-							d?.status === "review" &&
-							getDaySourceLabel(d).includes(" - "),
+							d?.status === "review" && getDaySourceLabel(d).includes(" - "),
 					);
 				if (hit) {
 					range = getDaySourceLabel(hit);
@@ -952,9 +955,7 @@ describe("LearningCalendar", () => {
 			const source = getDaySourceLabel(adar2);
 
 			setSearchParam("578414", { view: "year" });
-			const { container } = render(
-				<LearningCalendar {...cycleStartProps} />,
-			);
+			const { container } = render(<LearningCalendar {...cycleStartProps} />);
 
 			const section = miniMonth(container, /אדר ב/);
 			const cells = [...section.querySelectorAll("button")].filter(
@@ -994,12 +995,8 @@ describe("LearningCalendar", () => {
 
 			setSearchParam("578609", { view: "year" });
 			render(<LearningCalendar {...cycleStartProps} />);
-			expect(
-				screen.getByRole("button", { name: "דפדוף" }),
-			).toBeInTheDocument();
-			expect(
-				screen.getByRole("button", { name: "סקירה" }),
-			).toBeInTheDocument();
+			expect(screen.getByRole("button", { name: "דפדוף" })).toBeInTheDocument();
+			expect(screen.getByRole("button", { name: "סקירה" })).toBeInTheDocument();
 		});
 
 		it("mounts the flip book and syncs ?flip=1 when דפדוף is selected", async () => {
@@ -1033,9 +1030,7 @@ describe("LearningCalendar", () => {
 				await screen.findByTestId("calendar-flip-book"),
 			).toBeInTheDocument();
 			// The overview grid stays unmounted while flipping.
-			expect(
-				document.querySelector("[class*='yearGrid']"),
-			).toBeNull();
+			expect(document.querySelector("[class*='yearGrid']")).toBeNull();
 		});
 
 		it("honours the persisted flip preference on year view", async () => {
@@ -1092,13 +1087,10 @@ describe("LearningCalendar", () => {
 				mockFlipBookProps.current?.onShowOverview();
 			});
 
-			expect(mockReplace).toHaveBeenCalledWith(
-				"?month=578609&view=year",
-				{ scroll: false },
-			);
-			expect(window.localStorage.getItem("calendarFlipView")).toBe(
-				"overview",
-			);
+			expect(mockReplace).toHaveBeenCalledWith("?month=578609&view=year", {
+				scroll: false,
+			});
+			expect(window.localStorage.getItem("calendarFlipView")).toBe("overview");
 			// The mocked router does not feed the new query back; emulate the
 			// committed navigation so ?flip=1 is actually gone.
 			setSearchParam("578609", { view: "year" });
@@ -1107,9 +1099,7 @@ describe("LearningCalendar", () => {
 			expect(
 				screen.queryByTestId("calendar-flip-book"),
 			).not.toBeInTheDocument();
-			expect(
-				container.querySelector("[class*='yearGrid']"),
-			).not.toBeNull();
+			expect(container.querySelector("[class*='yearGrid']")).not.toBeNull();
 		});
 
 		it("builds cycle books with boundary months inside the window", async () => {
@@ -1197,5 +1187,4 @@ describe("LearningCalendar", () => {
 			});
 		});
 	});
-
 });

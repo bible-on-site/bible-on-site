@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine AS base
+FROM node:26.14.0-alpine AS base
 # Bun ships as a standalone binary — copy the pinned release matching
 # packageManager rather than installing a package manager.
 COPY --from=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b /usr/local/bin/bun /usr/local/bin/bun
@@ -91,14 +91,11 @@ RUN apk add --no-cache curl~=8
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/bible-on-site/public ./public
-
 # Automatically leverage output traces to reduce image size
 # https://nextjs.org/docs/advanced-features/output-file-tracing
 # The shared contract imports (#3710) widen turbopack.root to web/, so the
 # traced app nests under standalone/bible-on-site/.
 COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/standalone/bible-on-site/ ./
-COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/static ./.next/static
 COPY --chown=nextjs:nodejs bible-on-site/scripts/start-server.mjs ./start-server.mjs
 
 # Validate the traced runtime, rather than only the build-stage dependencies.

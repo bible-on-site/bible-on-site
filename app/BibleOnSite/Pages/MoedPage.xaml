@@ -41,6 +41,9 @@
                    SemanticProperties.Hint="הקישו לפתיחת בחירת מועד"
                    Clicked="OnMoedSourceClicked"/>
                 </controls:SharedTopBar.CenterContent>
+                <controls:SharedTopBar.TrailingContent>
+                    <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
+                </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <controls:ReaderSelectionBar x:Name="SelectionBar"
                   IsVisible="False"
