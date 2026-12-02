@@ -859,7 +859,10 @@ describe("immutable durable enqueue and legacy preservation", () => {
 		expect(result.status).toBe("queued");
 		expect(row.pdf_sha256).toBe(createHash("sha256").update(pdf).digest("hex"));
 		expect(row.target_group_id).toBe(config().testGroupId);
-		expect(row.caption).toContain("https://xn--febl3a.co.il/929/502");
+		expect(row.caption).toBe(
+			'הושע ב\nיז חשוון תשפז\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/502',
+		);
+		expect(row.caption).not.toContain(`(${date})`);
 		expect(mocks.sqs.mock.calls[0][0].input.Entries[0].MessageBody).toBe(
 			JSON.stringify({ kind: "whatsapp.send", jobId: row.id }),
 		);

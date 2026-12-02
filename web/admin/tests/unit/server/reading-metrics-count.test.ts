@@ -231,7 +231,7 @@ describe("countArticleHtmlBlocks", () => {
 			'<section data-aria-label=Endnotes data-role=doc-endnotes class="notendnotes">',
 		]) {
 			const closing = apparatus.startsWith("<section") ? "</section>" : "";
-			const html = "<p>גוף</p>" + apparatus + "<p>עוד גוף</p>" + closing;
+			const html = `<p>גוף</p>${apparatus}<p>עוד גוף</p>${closing}`;
 			expect(countArticleHtmlBlocks(html)).toMatchObject({
 				wordCount: 3,
 				blocks: [1, 2],

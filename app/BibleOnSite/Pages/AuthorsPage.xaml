@@ -53,12 +53,32 @@
                      </controls:SharedTopBar.TrailingContent>
               </controls:SharedTopBar>
 
-              <Grid Grid.Row="1" BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource OffBlack}}">
+              <Grid Grid.Row="1" RowDefinitions="Auto,*" BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource OffBlack}}">
+
+              <Border Grid.Row="0"
+                      IsVisible="{Binding HasRefreshError}"
+                      Margin="12,8"
+                      Padding="10"
+                      StrokeShape="RoundRectangle 10"
+                      BackgroundColor="{AppThemeBinding Light=#FFF3CD, Dark=#4A3A18}">
+                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Label Grid.Column="0"
+                                   Text="לא ניתן לרענן כעת. מוצגת הרשימה האחרונה שנשמרה."
+                                   VerticalOptions="Center"
+                                   FontSize="13"/>
+                            <Button Grid.Column="1"
+                                    Text="נסה שוב"
+                                    Command="{Binding RetryLoadAuthorsCommand}"
+                                    AutomationId="RetryAuthorsRefreshButton"
+                                    Padding="12,6"
+                                    FontSize="13"/>
+                     </Grid>
+              </Border>
 
               <!-- Authors Grid with CollectionView for virtualization/lazy loading.
                    Windows: two giant cards stretched to monitor width read
                    badly — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="0"
+              <CollectionView Grid.Row="1"
                               ItemsSource="{Binding FilteredAuthors}"
                               Margin="8,8,8,0"
                               ItemsLayout="VerticalGrid, 2"
@@ -138,11 +158,12 @@
                      </CollectionView.ItemTemplate>
               </CollectionView>
 
-              <!-- Empty/Loading State Overlay -->
-              <VerticalStackLayout Grid.Row="0"
+              <!-- Loading, retryable failure and genuine empty states are distinct. -->
+              <VerticalStackLayout Grid.Row="1"
                                    VerticalOptions="Center"
                                    HorizontalOptions="Center"
                                    Padding="20"
+                                   Spacing="10"
                                    IsVisible="{Binding FilteredAuthors.Count, Converter={StaticResource ZeroToTrueConverter}}">
                      <Image Source="loading_book_anim.gif"
                             IsAnimationPlaying="{Binding IsLoading}"
@@ -154,10 +175,18 @@
                             FontSize="16"
                             HorizontalTextAlignment="Center"
                             IsVisible="{Binding IsLoading}"/>
-                     <Label Text="לא נמצאו רבנים"
+                     <Label Text="{Binding ErrorMessage}"
                             FontSize="16"
                             HorizontalTextAlignment="Center"
-                            IsVisible="{Binding IsLoading, Converter={StaticResource InvertedBoolConverter}}"/>
+                            IsVisible="{Binding HasBlockingError}"/>
+                     <Button Text="נסה שוב"
+                             Command="{Binding RetryLoadAuthorsCommand}"
+                             AutomationId="RetryAuthorsLoadButton"
+                             IsVisible="{Binding HasBlockingError}"/>
+                     <Label Text="{Binding EmptyStateMessage}"
+                            FontSize="16"
+                            HorizontalTextAlignment="Center"
+                            IsVisible="{Binding ShowEmptyState}"/>
               </VerticalStackLayout>
               </Grid>
        </Grid>

@@ -274,15 +274,29 @@ export enum DateUnits {
 	DAYS = "d",
 }
 
+function jerusalemCivilDate(date: Date): Temporal.PlainDate {
+	return Temporal.Instant.fromEpochMilliseconds(date.getTime())
+		.toZonedDateTimeISO(JERUSALEM_TIMEZONE)
+		.toPlainDate();
+}
+
 /**
  * Calculate tzeit hakochavim (nightfall) for Jerusalem
  * Uses civil twilight (sun at -6°) as a reasonable approximation for tzeit
  * Halachic tzeit is typically at sun -7.083° to -8.5° depending on opinion
  */
-function calculateTset(date: Date): Date {
-	const twilight = getTwilight(JERUSALEM_LAT, JERUSALEM_LON, date, {
-		timezoneId: JERUSALEM_TIMEZONE,
+function calculateTset(date: Temporal.PlainDate): Date {
+	// Use the same input instant for every calculation on this civil date.
+	const noon = date.toZonedDateTime({
+		timeZone: JERUSALEM_TIMEZONE,
+		plainTime: "12:00",
 	});
+	const twilight = getTwilight(
+		JERUSALEM_LAT,
+		JERUSALEM_LON,
+		new Date(noon.epochMilliseconds),
+		{ timezoneId: JERUSALEM_TIMEZONE },
+	);
 
 	/* istanbul ignore next: only happens in polar region, which Jerusalem is not */
 	if (!twilight?.civilDusk) {
@@ -292,15 +306,22 @@ function calculateTset(date: Date): Date {
 	return twilight.civilDusk;
 }
 
+/** Returns the Jerusalem nightfall that ends the current study day. */
+export function getNextJerusalemNightfall(date: Date): Date {
+	const civilDate = jerusalemCivilDate(date);
+	const today = calculateTset(civilDate);
+	if (date.getTime() <= today.getTime()) return today;
+
+	return calculateTset(civilDate.add({ days: 1 }));
+}
+
 /**
  * Constructs a Hebrew date that is aware of tzeit (nightfall)
  * If the current time is after tzeit, returns the next Hebrew day
  */
 export function constructTsetAwareHDate(date: Date): HebrewDate {
-	const tset = calculateTset(date);
-	const jerusalemDate = Temporal.Instant.fromEpochMilliseconds(date.getTime())
-		.toZonedDateTimeISO(JERUSALEM_TIMEZONE)
-		.toPlainDate();
+	const jerusalemDate = jerusalemCivilDate(date);
+	const tset = calculateTset(jerusalemDate);
 	const initialHDate = new HebrewDate(jerusalemDate);
 
 	if (date.getTime() > tset.getTime()) {

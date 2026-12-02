@@ -12,9 +12,13 @@ pub struct Model {
     pub perek_id: i32,
     /// 1-based pasuk index within the perek.
     #[sea_orm(primary_key, auto_increment = false)]
+    /// SMALLINT UNSIGNED.
     pub pasuk: u16,
+    /// SMALLINT UNSIGNED.
     pub word_count: u16,
+    /// MEDIUMINT UNSIGNED.
     pub cumulative_words: u32,
+    /// SMALLINT UNSIGNED.
     pub calc_version: u16,
 }
 

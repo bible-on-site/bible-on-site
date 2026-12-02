@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { ResultSetHeader } from "mysql2";
 import mysql from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../shared/mysql/loopback-auth";
 import {
 	READING_METRICS_CALC_VERSION,
 	READING_WORDS_PER_MINUTE,
@@ -87,9 +88,13 @@ function executor(conn: mysql.PoolConnection | mysql.Pool): Executor {
 	return { execute: exec };
 }
 
-const dbUrl =
-	process.env.DB_URL ?? "mysql://root:test_123@localhost:3306/tanah-dev";
-const pool = mysql.createPool(dbUrl);
+const dbUrl = new URL(
+	process.env.DB_URL ?? "mysql://root:test_123@localhost:3306/tanah-dev",
+);
+const pool = mysql.createPool({
+	uri: dbUrl.href,
+	...allowLoopbackMysqlPublicKeyRetrieval(dbUrl.hostname),
+});
 const db = executor(pool);
 
 function sha256(text: string): string {

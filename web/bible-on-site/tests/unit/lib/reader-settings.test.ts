@@ -29,6 +29,8 @@ describe("reader-settings", () => {
 		document.documentElement.style.removeProperty("--perek-line-height");
 		document.documentElement.style.removeProperty("--perek-word-spacing");
 		delete document.documentElement.dataset.tanakhFont;
+		delete document.documentElement.dataset.aliyahCustom;
+		delete document.documentElement.dataset.haftaraCustom;
 	});
 
 	afterEach(() => jest.restoreAllMocks());
@@ -92,10 +94,14 @@ describe("reader-settings", () => {
 	it("roundtrips settings through localStorage", () => {
 		setStoredReaderSettings({ fontStep: 4, lineStep: 2, wordStep: 0 });
 		expect(getStoredReaderSettings()).toEqual({
+			aliyahCustom: "all",
+			haftaraCustom: "all",
 			fontStep: 4,
 			lineStep: 2,
 			wordStep: 0,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -106,10 +112,14 @@ describe("reader-settings", () => {
 			JSON.stringify({ fontStep: 3, lineStep: 1 }),
 		);
 		expect(getStoredReaderSettings()).toEqual({
+			aliyahCustom: "all",
+			haftaraCustom: "all",
 			fontStep: 3,
 			lineStep: 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 		setStoredReaderSettings({ fontStep: 3, lineStep: 1, wordStep: 4 });
@@ -119,6 +129,28 @@ describe("reader-settings", () => {
 		).toBe(`${PEREK_WORD_SPACINGS[4]}em`);
 		expect(READER_SETTINGS_BOOTSTRAP).toContain(
 			JSON.stringify(PEREK_WORD_SPACINGS),
+		);
+	});
+
+	it("normalizes independent Tanahpedia link choices with all as the legacy default", () => {
+		expect(DEFAULT_READER_SETTINGS.tanahpediaPesukim).toBe("all");
+		expect(DEFAULT_READER_SETTINGS.tanahpediaArticles).toBe("all");
+		localStorage.setItem(
+			READER_SETTINGS_STORAGE_KEY,
+			JSON.stringify({ tanahpediaPesukim: "first" }),
+		);
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "first",
+				tanahpediaArticles: "all",
+			}),
+		);
+		setStoredReaderSettings({ tanahpediaArticles: "off" });
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "all",
+				tanahpediaArticles: "off",
+			}),
 		);
 	});
 
@@ -133,10 +165,14 @@ describe("reader-settings", () => {
 			JSON.stringify({ fontStep: 99, lineStep: -3 }),
 		);
 		expect(getStoredReaderSettings()).toEqual({
+			aliyahCustom: "all",
+			haftaraCustom: "all",
 			fontStep: PEREK_FONT_SCALES.length - 1,
 			lineStep: 0,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -146,10 +182,14 @@ describe("reader-settings", () => {
 		const stored = localStorage.getItem(READER_SETTINGS_STORAGE_KEY);
 		// biome-ignore lint/style/noNonNullAssertion: written by setStoredReaderSettings above
 		expect(JSON.parse(stored!)).toEqual({
+			aliyahCustom: "all",
+			haftaraCustom: "all",
 			fontStep: 0,
 			lineStep: PEREK_LINE_HEIGHTS.length - 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -175,6 +215,46 @@ describe("reader-settings", () => {
 		expect(
 			document.documentElement.style.getPropertyValue("--perek-line-height"),
 		).toBe(String(PEREK_LINE_HEIGHTS[1]));
+	});
+
+	it("roundtrips independent minhag preferences and applies them before paint", () => {
+		setStoredReaderSettings({
+			aliyahCustom: 'חב"ד',
+			haftaraCustom: "ashkenazi",
+			fontStep: 4,
+		});
+		const stored = getStoredReaderSettings();
+		expect(stored.aliyahCustom).toBe('חב"ד');
+		expect(stored.haftaraCustom).toBe("ashkenazi");
+		expect(stored.fontStep).toBe(4);
+
+		runBootstrap();
+		expect(document.documentElement.dataset.aliyahCustom).toBe('חב"ד');
+		expect(document.documentElement.dataset.haftaraCustom).toBe("ashkenazi");
+		applyReaderSettings(getStoredReaderSettings());
+		expect(document.documentElement.dataset.aliyahCustom).toBe('חב"ד');
+		expect(document.documentElement.dataset.haftaraCustom).toBe("ashkenazi");
+
+		setStoredReaderSettings({ aliyahCustom: "all", haftaraCustom: "all" });
+		applyReaderSettings(getStoredReaderSettings());
+		expect(document.documentElement.dataset.aliyahCustom).toBeUndefined();
+		expect(document.documentElement.dataset.haftaraCustom).toBeUndefined();
+	});
+
+	it("rejects unknown stored minhag values without discarding display settings", () => {
+		localStorage.setItem(
+			READER_SETTINGS_STORAGE_KEY,
+			JSON.stringify({
+				v: READER_SETTINGS_VERSION,
+				aliyahCustom: "alt-hebcal",
+				haftaraCustom: "chabad",
+				fontStep: 3,
+			}),
+		);
+		const stored = getStoredReaderSettings();
+		expect(stored.aliyahCustom).toBe("all");
+		expect(stored.haftaraCustom).toBe("all");
+		expect(stored.fontStep).toBe(3);
 	});
 
 	it("bootstrap literal stays in sync with the exported constants", () => {

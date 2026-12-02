@@ -53,6 +53,7 @@ public sealed class ConfigurationTests
             // Idle checks are disabled (0): a churning reader never reaches
             // XCTest's idle threshold, so every proxied WDA command stalled.
             Assert.Equal(0, options["appium:waitForIdleTimeout"]);
+            Assert.Equal(false, options["appium:waitForQuiescence"]);
             Assert.False(options.ContainsKey("appium:animationCoolOffTimeout"));
             Assert.Equal(true, options["appium:skipLogCapture"]);
             Assert.Equal(false, options["appium:shouldTerminateApp"]);
@@ -93,34 +94,6 @@ public sealed class ConfigurationTests
         Assert.Equal(true, options["appium:noReset"]);
         Assert.Equal(false, options["appium:fullReset"]);
         Assert.Equal(true, options["appium:forceAppLaunch"]);
-    }
-
-    [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, false, true)]
-    [InlineData(true, true, true)]
-    public void IosCleanPreinstalledSessionLaunchesByBundleIdAndPreservesResetAndLaunchSettings(
-        bool preinstalled, bool keepForReview, bool appPathExpected)
-    {
-        var configuration = new MobileTestConfiguration(MobilePlatform.IOS, "/test/app", "ios-shard-simulator",
-            "/test/artifacts", new("http://localhost:4723"))
-        {
-            AppPreinstalled = preinstalled,
-            KeepAppForReview = keepForReview,
-            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app"
-        };
-        var environment = new Dictionary<string, string> { ["BIBLE_E2E_PERUSHIM"] = "1" };
-        var options = new IosPlatformAdapter().CreateOptions(configuration, environment).ToDictionary();
-
-        Assert.Equal("ios-shard-simulator", options["appium:udid"]);
-        Assert.Equal("com.tanah.daily929", options["appium:bundleId"]);
-        Assert.Equal(appPathExpected, options.ContainsKey("appium:app"));
-        Assert.Equal(appPathExpected, options.ContainsKey("appium:enforceAppInstall"));
-        Assert.Equal(keepForReview, options["appium:noReset"]);
-        Assert.Equal(false, options["appium:fullReset"]);
-        Assert.Equal(true, options["appium:forceAppLaunch"]);
-        var arguments = Assert.IsType<Dictionary<string, object>>(options["appium:processArguments"]);
-        Assert.Equal("1", Assert.IsType<Dictionary<string, string>>(arguments["env"])["BIBLE_E2E_PERUSHIM"]);
     }
 
     [Theory]

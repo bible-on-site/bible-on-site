@@ -884,6 +884,7 @@ public class PreferencesViewModelTests : IDisposable
 
         await viewModel.OpenDisplayCommand.ExecuteAsync(null);
         await viewModel.OpenPerekCommand.ExecuteAsync(null);
+        await viewModel.OpenBookmarksCommand.ExecuteAsync(null);
         await viewModel.OpenExtensionPacksCommand.ExecuteAsync(null);
         await viewModel.OpenRecitationCommand.ExecuteAsync(null);
         await viewModel.OpenSoundCommand.ExecuteAsync(null);
@@ -891,10 +892,26 @@ public class PreferencesViewModelTests : IDisposable
 
         navigator.Verify(n => n.GoToAsync("DisplayPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("PerekPreferencesPage"), Times.Once);
+        navigator.Verify(n => n.GoToAsync("BookmarksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("ExtensionPacksPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("RecitationPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage"), Times.Once);
         navigator.Verify(n => n.GoToAsync("SupportPreferencesPage"), Times.Once);
+    }
+
+    [Fact]
+    public async Task OpenBookmarks_WhenNavigationFails_DoesNotCrash()
+    {
+        var navigator = new Mock<IAppNavigator>();
+        navigator.Setup(n => n.GoToAsync("BookmarksPage"))
+            .ThrowsAsync(new InvalidOperationException("navigation failed"));
+        var viewModel = new PreferencesViewModel(_service,
+            PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), Path.Join(Path.GetTempPath(), Path.GetRandomFileName())),
+            new RecitationService(new Mock<IFileSystem>().Object, new Mock<IPadDeliveryService>().Object), navigator.Object);
+
+        var act = () => viewModel.OpenBookmarksCommand.ExecuteAsync(null);
+
+        await act.Should().NotThrowAsync("a navigation failure is logged, never surfaced as a crash");
     }
 
     [Fact]
@@ -913,6 +930,12 @@ public class PreferencesViewModelTests : IDisposable
 
         recitation.Volume = 0.7;
         sound.RecitationVolume.Should().Be(0.7);
+
+        recitation.AutoScroll.Should().BeTrue("the playback-follow preference defaults on");
+        recitation.AutoScroll = false;
+        _service.RecitationAutoScroll.Should().BeFalse();
+        _service.RecitationAutoScroll = true;
+        recitation.AutoScroll.Should().BeTrue();
 
         await recitation.OpenSoundCommand.ExecuteAsync(null);
         navigator.Verify(n => n.GoToAsync("SoundPreferencesPage?focus=recitation"), Times.Once);
@@ -949,6 +972,18 @@ public class PreferencesViewModelTests : IDisposable
         _viewModel.IsPerekToLoadLastLearnt = true;
         _service.PerekToLoad.Should().Be(PerekToLoad.LastLearnt);
         _viewModel.PerekToLoadSummary.Should().Be("האחרון שלמדתי");
+    }
+
+    [Fact]
+    public void OverviewBookmarksSummary_TracksPreferenceChanges()
+    {
+        _viewModel.BookmarksSummaryText.Should().Be("אין סימניות");
+
+        _service.AddBookmark(2);
+        _viewModel.BookmarksSummaryText.Should().Be("סימנייה אחת");
+
+        _service.AddBookmark(4);
+        _viewModel.BookmarksSummaryText.Should().Be("2 סימניות");
     }
 
     [Fact]

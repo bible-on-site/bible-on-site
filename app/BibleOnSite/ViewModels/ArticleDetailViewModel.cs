@@ -165,6 +165,22 @@ public partial class ArticleDetailViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Resolves missing author metadata onto the already displayed article.
+    /// The model itself is mutable, while the bindings still need explicit
+    /// change notifications for the dependent author properties (#3886).
+    /// </summary>
+    public void ResolveAuthor(Author? author)
+    {
+        if (Article == null || Article.Author != null || author == null || author.Id != Article.AuthorId)
+        {
+            return;
+        }
+        Article.Author = author;
+        OnPropertyChanged(nameof(AuthorName));
+        OnPropertyChanged(nameof(AuthorImageUrl));
+    }
+
+    /// <summary>
     /// Registers the attributed progress regions after the page builds the
     /// article body children (issue #2607). Resets the bar to the top —
     /// a freshly opened article reads 0% even while the previous scroll

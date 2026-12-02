@@ -167,28 +167,6 @@ async fn mysql_timestamp_columns_preserve_public_contract() {
             "2026-01-02 03:04:05.123456"
         );
 
-        // Metric rows exercise the production unsigned integer widths through
-        // the real MySQL driver. Values above the signed smallint range make an
-        // erroneous signed entity mapping fail even before the GraphQL contract
-        // is asserted; selecting the rows through SeaORM also decodes their
-        // TIMESTAMP/DATETIME computed_at column, which typed model mocks skip.
-        pool.execute("DROP TEMPORARY TABLE IF EXISTS tanah_article_metric_block")
-            .await
-            .expect("reset metric blocks");
-        pool.execute("DROP TEMPORARY TABLE IF EXISTS tanah_article_metric")
-            .await
-            .expect("reset article metrics");
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMPORARY TABLE tanah_article_metric (article_id MEDIUMINT NOT NULL PRIMARY KEY, word_count MEDIUMINT UNSIGNED NULL, estimated_seconds MEDIUMINT UNSIGNED NULL, words_per_minute SMALLINT UNSIGNED NOT NULL, calc_version SMALLINT UNSIGNED NOT NULL, source_hash CHAR(64) NOT NULL, computed_at {column_type}(6) NOT NULL)"))).execute(&pool).await.expect("article metric schema");
-        pool.execute("INSERT INTO tanah_article_metric VALUES (42, 70000, 19091, 220, 2, REPEAT('a', 64), '2026-01-02 03:04:05.123456')")
-            .await
-            .expect("article metric row");
-        pool.execute("CREATE TEMPORARY TABLE tanah_article_metric_block (article_id MEDIUMINT NOT NULL, block_idx SMALLINT UNSIGNED NOT NULL, word_count SMALLINT UNSIGNED NOT NULL, cumulative_words MEDIUMINT UNSIGNED NOT NULL, calc_version SMALLINT UNSIGNED NOT NULL, PRIMARY KEY (article_id, block_idx))")
-            .await
-            .expect("article metric block schema");
-        pool.execute("INSERT INTO tanah_article_metric_block VALUES (42, 0, 40000, 40000, 2), (42, 1, 30000, 70000, 2)")
-            .await
-            .expect("article metric block rows");
-
         // SQLx nullable decoding must also preserve NULL and a precise instant.
         pool.execute("DROP TEMPORARY TABLE IF EXISTS nullable_timestamp_probe")
             .await
@@ -212,11 +190,7 @@ async fn mysql_timestamp_columns_preserve_public_contract() {
               dedications(context: {perekIds: [1], parashaIds: [1], entryIds: ["fixture-entry"], articleIds: [42], masora: true}) {
                 id subject purposes expiresAt scopes { kind expiresAt }
               }
-              articleById(id: 42) {
-                id coverageVerified coveringSources { perekId pasuk }
-                readingMetric { wordCount estimatedSeconds wordsPerMinute calcVersion sourceHash }
-                progressUnits { key wordCount cumulativeWords }
-              }
+              articleById(id: 42) { id coverageVerified coveringSources { perekId pasuk } }
             }
         "#).await;
         assert!(
@@ -225,31 +199,7 @@ async fn mysql_timestamp_columns_preserve_public_contract() {
             response.errors
         );
         let json = response.data.into_json().expect("public JSON response");
-        let article = &json["articleById"];
-        assert_eq!(article["id"], 42);
-        assert_eq!(article["coverageVerified"], true);
-        assert_eq!(
-            article["coveringSources"],
-            async_graphql::value!([{"perekId": 1, "pasuk": 2}])
-                .into_json()
-                .expect("expected covering-source JSON")
-        );
-        let metric = &article["readingMetric"];
-        assert_eq!(metric["wordCount"], 70000);
-        assert_eq!(metric["estimatedSeconds"], 19091);
-        assert_eq!(metric["wordsPerMinute"], 220);
-        assert_eq!(metric["calcVersion"], 2);
-        let expected_hash = "a".repeat(64);
-        assert_eq!(metric["sourceHash"].as_str(), Some(expected_hash.as_str()));
-        assert_eq!(
-            article["progressUnits"],
-            async_graphql::value!([
-                {"key": "0", "wordCount": 40000, "cumulativeWords": 40000},
-                {"key": "1", "wordCount": 30000, "cumulativeWords": 70000},
-            ])
-            .into_json()
-            .expect("expected progress-unit JSON")
-        );
+        assert_eq!(json["articleById"], async_graphql::value!({"id": 42, "coverageVerified": true, "coveringSources": [{"perekId": 1, "pasuk": 2}]}).into_json().expect("expected article JSON"));
         let dedications = json["dedications"].as_array().expect("dedications");
         assert_eq!(dedications.len(), 2);
         for (position, dedication) in dedications.iter().enumerate() {

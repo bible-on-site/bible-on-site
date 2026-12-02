@@ -163,11 +163,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "b".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         }
     }
 
@@ -419,5 +421,154 @@ mod tests {
         let result = block_units_by_entry_id(&db, "entry-x").await;
 
         assert!(matches!(result, Err(ServiceError::InternalServerError(_))));
+    }
+
+    /// Real-driver regression for the production failure behind #3935: the
+    /// reading-metrics DDL declares UNSIGNED integer columns, and sqlx rejects
+    /// signed Rust decodes for any returned row. MockDatabase cannot reproduce
+    /// that wire-level type check.
+    #[tokio::test]
+    #[ignore = "requires isolated MySQL and ARTICLE_SEARCH_LOCK_TEST_DB_URL; API coverage CI runs it"]
+    async fn mysql_unsigned_metric_columns_decode() {
+        use sea_orm::SqlxMySqlConnector;
+        use sea_orm::sqlx;
+        use sea_orm::sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
+
+        let url = std::env::var("ARTICLE_SEARCH_LOCK_TEST_DB_URL")
+            .expect("isolated fixture URL");
+        let options: MySqlConnectOptions = url.parse().expect("valid fixture URL");
+        assert_eq!(options.get_database(), Some("article_search_lock_test"));
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("isolated MySQL fixture");
+
+        for statement in [
+            "CREATE TEMPORARY TABLE tanah_article_metric (
+                article_id mediumint NOT NULL,
+                word_count mediumint unsigned DEFAULT NULL,
+                estimated_seconds mediumint unsigned DEFAULT NULL,
+                words_per_minute smallint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                source_hash char(64) NOT NULL,
+                computed_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (article_id)
+            )",
+            "INSERT INTO tanah_article_metric VALUES (
+                3355, 16777215, 16777215, 65535, 65535,
+                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                '2026-01-02 03:04:05'
+            )",
+            "CREATE TEMPORARY TABLE tanah_article_metric_block (
+                article_id mediumint NOT NULL,
+                block_idx smallint unsigned NOT NULL,
+                word_count smallint unsigned NOT NULL,
+                cumulative_words mediumint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                PRIMARY KEY (article_id, block_idx)
+            )",
+            "INSERT INTO tanah_article_metric_block VALUES (3355, 1, 65535, 16777215, 65535)",
+            "CREATE TEMPORARY TABLE tanah_perek_metric (
+                perek_id int NOT NULL,
+                word_count mediumint unsigned DEFAULT NULL,
+                estimated_seconds mediumint unsigned DEFAULT NULL,
+                words_per_minute smallint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                source_hash char(64) NOT NULL,
+                computed_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (perek_id)
+            )",
+            "INSERT INTO tanah_perek_metric VALUES (
+                657, 16777215, 16777215, 65535, 65535,
+                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                '2026-01-02 03:04:05'
+            )",
+            "CREATE TEMPORARY TABLE tanah_perek_pasuk_metric (
+                perek_id int NOT NULL,
+                pasuk smallint unsigned NOT NULL,
+                word_count smallint unsigned NOT NULL,
+                cumulative_words mediumint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                PRIMARY KEY (perek_id, pasuk)
+            )",
+            "INSERT INTO tanah_perek_pasuk_metric VALUES (657, 1, 65535, 16777215, 65535)",
+            "CREATE TEMPORARY TABLE tanahpedia_entry_metric (
+                entry_id char(36) NOT NULL,
+                word_count mediumint unsigned DEFAULT NULL,
+                estimated_seconds mediumint unsigned DEFAULT NULL,
+                words_per_minute smallint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                source_hash char(64) NOT NULL,
+                computed_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (entry_id)
+            )",
+            "INSERT INTO tanahpedia_entry_metric VALUES (
+                'fixture-entry', 16777215, 16777215, 65535, 65535,
+                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                '2026-01-02 03:04:05'
+            )",
+            "CREATE TEMPORARY TABLE tanahpedia_entry_metric_block (
+                entry_id char(36) NOT NULL,
+                block_idx smallint unsigned NOT NULL,
+                word_count smallint unsigned NOT NULL,
+                cumulative_words mediumint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                PRIMARY KEY (entry_id, block_idx)
+            )",
+            "INSERT INTO tanahpedia_entry_metric_block VALUES ('fixture-entry', 1, 65535, 16777215, 65535)",
+        ] {
+            sqlx::query(statement)
+                .execute(&pool)
+                .await
+                .expect("metric fixture statement");
+        }
+
+        let db = Database::from_connection(SqlxMySqlConnector::from_sqlx_mysql_pool(pool.clone()));
+
+        tanah_article_metric::Entity::find()
+            .all(db.get_connection())
+            .await
+            .unwrap_or_else(|err| panic!("direct article metric decode failed: {err:?}"));
+
+        let article_metrics = metrics_by_article_ids(&db, &[3355])
+            .await
+            .expect("article metric unsigned decoding");
+        let article_metric = article_metrics.get(&3355).expect("article metric row");
+        assert_eq!(article_metric.word_count, Some(16_777_215));
+        assert_eq!(article_metric.words_per_minute, 65_535);
+
+        let article_blocks = block_units_by_article_id(&db, 3355)
+            .await
+            .expect("article block unsigned decoding");
+        assert_eq!(article_blocks[0].block_idx, 1);
+        assert_eq!(article_blocks[0].cumulative_words, 16_777_215);
+
+        let perek_metrics = metrics_by_perek_ids(&db, &[657])
+            .await
+            .expect("perek metric unsigned decoding");
+        assert_eq!(
+            perek_metrics.get(&657).expect("perek metric row").calc_version,
+            65_535
+        );
+
+        let pasuk_units = pasuk_units_by_perek_id(&db, 657)
+            .await
+            .expect("pasuk metric unsigned decoding");
+        assert_eq!(pasuk_units[0].pasuk, 1);
+        assert_eq!(pasuk_units[0].word_count, 65_535);
+
+        let entry_metric = metric_by_entry_id(&db, "fixture-entry")
+            .await
+            .expect("entry metric unsigned decoding")
+            .expect("entry metric row");
+        assert_eq!(entry_metric.estimated_seconds, Some(16_777_215));
+
+        let entry_blocks = block_units_by_entry_id(&db, "fixture-entry")
+            .await
+            .expect("entry block unsigned decoding");
+        assert_eq!(entry_blocks[0].calc_version, 65_535);
+
+        pool.close().await;
     }
 }

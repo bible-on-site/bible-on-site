@@ -9,9 +9,13 @@ pub struct Model {
     pub entry_id: String,
     /// 0-based ordinal over the entry readable blocks.
     #[sea_orm(primary_key, auto_increment = false)]
+    /// SMALLINT UNSIGNED.
     pub block_idx: u16,
+    /// SMALLINT UNSIGNED.
     pub word_count: u16,
+    /// MEDIUMINT UNSIGNED.
     pub cumulative_words: u32,
+    /// SMALLINT UNSIGNED.
     pub calc_version: u16,
 }
 

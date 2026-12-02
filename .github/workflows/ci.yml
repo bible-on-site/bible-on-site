@@ -1432,7 +1432,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.WEBSITE_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -1837,7 +1838,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.ADMIN_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -2138,7 +2140,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.API_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -2755,7 +2758,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
 
       # The generated bulletin text contract lives here, not in
       # recitation_ci: bulletin-only extractor edits and native SQLite
@@ -2848,7 +2851,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
       - name: Install CI policy and storage test dependencies
         run: bun install --cwd devops --frozen-lockfile
       - name: Test alignment invariants without downloading GPU models
@@ -4201,7 +4204,7 @@ jobs:
       module_name: website
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       # Keep in sync with website extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/reading-metrics", "web/shared/branding"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding"]'
       module_version: ${{ needs.package_website.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.
@@ -4297,7 +4300,7 @@ jobs:
       module_directory: web/admin
       # Keep in sync with admin extraModulePaths and the floating corpus
       # pattern in devops/github/ci/determine-changes.ts.
-      extra_module_paths: '["web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/reading-metrics", "web/shared/article-relationships", "web/shared/branding", "web/bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json"]'
+      extra_module_paths: '["web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/article-relationships", "web/shared/branding", "web/bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json"]'
       module_version: ${{ needs.package_admin.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.

@@ -34,6 +34,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../shared/mysql/loopback-auth.ts";
 import { standaloneAppDir } from "./scripts/standalone-app-dir.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -207,6 +208,7 @@ async function connectTestDatabase(dbUrl: string) {
 	const { default: mysql } = await import("mysql2/promise");
 	return mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: Number.parseInt(url.port || "3306", 10),
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),

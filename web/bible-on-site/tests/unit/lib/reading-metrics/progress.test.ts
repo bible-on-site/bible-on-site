@@ -178,7 +178,7 @@ describe("readableDomSegments", () => {
 			'<ol role="doc-endnotes"><li>הערה</li></ol>',
 		]) {
 			const doc = new DOMParser().parseFromString(
-				"<p>גוף</p>" + apparatus,
+				`<p>גוף</p>${apparatus}`,
 				"text/html",
 			);
 			expect(

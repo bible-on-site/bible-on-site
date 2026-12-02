@@ -1,3 +1,11 @@
+import {
+	ALL_MINHAGIM,
+	type AliyahMinhagPreference,
+	type HaftaraMinhagPreference,
+	isAliyahMinhagPreference,
+	isHaftaraMinhagPreference,
+} from "./minhag-preferences";
+
 /**
  * Perek reader settings (font size, horizontal and vertical spacing).
  *
@@ -39,6 +47,23 @@ export const PEREK_WORD_SPACINGS = [0.12, 0.2, 0.28, 0.36, 0.44] as const;
  */
 export const PEREK_TANAKH_FONTS = ["", "noto", "taamey"] as const;
 
+/**
+ * Tanahpedia link-density choices. `all` is the historical behavior, so it
+ * is also the default for stored preferences that predate these fields.
+ */
+export const TANAHPEDIA_LINK_CHOICES = ["off", "first", "all"] as const;
+export type TanahpediaLinkChoice = (typeof TANAHPEDIA_LINK_CHOICES)[number];
+
+/** Display labels for TANAHPEDIA_LINK_CHOICES — the reader settings pickers. */
+export const TANAHPEDIA_LINK_CHOICE_LABELS: Record<
+	TanahpediaLinkChoice,
+	string
+> = {
+	off: "כבוי",
+	first: "מופע ראשון בלבד",
+	all: "כל המופעים",
+};
+
 /** Display labels for PEREK_TANAKH_FONTS — the reader settings pickers. */
 export const TANAKH_FONT_LABELS: Record<
 	(typeof PEREK_TANAKH_FONTS)[number],
@@ -59,6 +84,10 @@ export const TANAKH_FONT_LABELS: Record<
 export const READER_SETTINGS_VERSION = 2;
 
 export type ReaderSettings = {
+	/** Aliyah division custom, or all published layers. */
+	aliyahCustom: AliyahMinhagPreference;
+	/** Haftarah reading custom, or all published variants. */
+	haftaraCustom: HaftaraMinhagPreference;
 	/** Index into PEREK_FONT_SCALES. */
 	fontStep: number;
 	/** Index into PEREK_LINE_HEIGHTS. */
@@ -66,15 +95,23 @@ export type ReaderSettings = {
 	wordStep: number;
 	/** Index into PEREK_TANAKH_FONTS. */
 	fontId: number;
+	/** Tanahpedia link density in pesukim. */
+	tanahpediaPesukim: TanahpediaLinkChoice;
+	/** Tanahpedia link density in articles. */
+	tanahpediaArticles: TanahpediaLinkChoice;
 	/** Storage schema version; see READER_SETTINGS_VERSION. */
 	v: number;
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
+	aliyahCustom: ALL_MINHAGIM,
+	haftaraCustom: ALL_MINHAGIM,
 	fontStep: PEREK_FONT_SCALES.indexOf(1),
 	lineStep: 2,
 	wordStep: 2,
 	fontId: 0,
+	tanahpediaPesukim: "all",
+	tanahpediaArticles: "all",
 	v: READER_SETTINGS_VERSION,
 };
 
@@ -83,9 +120,20 @@ const clampStep = (value: number, max: number, fallback = 0) =>
 		? Math.min(Math.max(Math.round(value), 0), max)
 		: fallback;
 
+const normalizeLinkChoice = (value: unknown): TanahpediaLinkChoice =>
+	TANAHPEDIA_LINK_CHOICES.includes(value as TanahpediaLinkChoice)
+		? (value as TanahpediaLinkChoice)
+		: DEFAULT_READER_SETTINGS.tanahpediaPesukim;
+
 function normalizeSettings(raw: unknown): ReaderSettings {
 	const candidate = (raw ?? {}) as Partial<ReaderSettings>;
 	return {
+		aliyahCustom: isAliyahMinhagPreference(candidate.aliyahCustom)
+			? candidate.aliyahCustom
+			: DEFAULT_READER_SETTINGS.aliyahCustom,
+		haftaraCustom: isHaftaraMinhagPreference(candidate.haftaraCustom)
+			? candidate.haftaraCustom
+			: DEFAULT_READER_SETTINGS.haftaraCustom,
 		fontStep:
 			candidate.fontStep == null
 				? DEFAULT_READER_SETTINGS.fontStep
@@ -114,6 +162,8 @@ function normalizeSettings(raw: unknown): ReaderSettings {
 			candidate.fontId == null
 				? DEFAULT_READER_SETTINGS.fontId
 				: clampStep(candidate.fontId, PEREK_TANAKH_FONTS.length - 1),
+		tanahpediaPesukim: normalizeLinkChoice(candidate.tanahpediaPesukim),
+		tanahpediaArticles: normalizeLinkChoice(candidate.tanahpediaArticles),
 		v: READER_SETTINGS_VERSION,
 	};
 }
@@ -181,6 +231,12 @@ export function applyReaderSettings(
 	const tanakhFont = PEREK_TANAKH_FONTS[normalized.fontId];
 	if (tanakhFont) root.dataset.tanakhFont = tanakhFont;
 	else delete root.dataset.tanakhFont;
+	if (normalized.aliyahCustom === ALL_MINHAGIM)
+		delete root.dataset.aliyahCustom;
+	else root.dataset.aliyahCustom = normalized.aliyahCustom;
+	if (normalized.haftaraCustom === ALL_MINHAGIM)
+		delete root.dataset.haftaraCustom;
+	else root.dataset.haftaraCustom = normalized.haftaraCustom;
 }
 
 /**
@@ -194,4 +250,4 @@ export function applyReaderSettings(
  * storage key, arrays and default indices are duplicated here verbatim. The
  * reader-settings unit test asserts they stay in sync.
  */
-export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v===2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}}catch(e){}})();`;
+export const READER_SETTINGS_BOOTSTRAP = `(function(){try{var s=JSON.parse(localStorage.getItem("perekReaderSettings")||"null")||{};var f=[0.85,0.92,1,1.15,1.3,1.5,1.7,2],l=[1.5,1.75,2,2.25,2.5],w=[0.12,0.2,0.28,0.36,0.44],tf=["","noto","taamey"];function c(v,m,d){return typeof v==="number"&&isFinite(v)?Math.min(Math.max(Math.round(v),0),m):d}var e=document.documentElement;e.style.setProperty("--perek-font-scale",String(f[c(s.fontStep,f.length-1,2)]));e.style.setProperty("--perek-line-height",String(l[c(s.lineStep,l.length-1,2)]));e.style.setProperty("--perek-word-spacing",String(w[c(s.wordStep,w.length-1,2)])+"em");var t=tf[s.v===2&&s.fontId!=null?c(s.fontId,tf.length-1,0):0];if(t){e.dataset.tanakhFont=t}else{delete e.dataset.tanakhFont}var ac=['חב"ד','עדות המזרח','אשכנז'],hc=['sefaradi','ashkenazi','temani'];if(ac.indexOf(s.aliyahCustom)>=0){e.dataset.aliyahCustom=s.aliyahCustom}else{delete e.dataset.aliyahCustom}if(hc.indexOf(s.haftaraCustom)>=0){e.dataset.haftaraCustom=s.haftaraCustom}else{delete e.dataset.haftaraCustom}}catch(e){}})();`;

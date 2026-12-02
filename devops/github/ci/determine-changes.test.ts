@@ -440,7 +440,9 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
-			// Directory-level entry: every runtime file under reading-metrics counts.
+			// Directory-level entries: every runtime file under these contracts counts.
+			"web/shared/mysql/loopback-auth.ts",
+			"web/shared/mysql/rds-ca.ts",
 			"web/shared/reading-metrics/text.ts",
 			"web/shared/reading-metrics/policy.ts",
 		]) {
@@ -1721,6 +1723,27 @@ describe("main", () => {
 		assert.deepEqual(changes.data, { module_changed: true, ci_changed: false });
 		assert.match(output, /^data_schema_only_changed=true$/m);
 		assert.match(output, /^data_deploy_changed=false$/m);
+	});
+
+	test("browser reminder schema and website changes release the website only", () => {
+		const { changes, output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"data/mysql/tanah_web_push_upgrade.sql",
+			"write",
+			undefined,
+			{
+				extraPaths: [
+					"web/bible-on-site/src/lib/web-push/service.ts",
+					"devops/deploy/data-deploy/test_lambda_parser.py",
+				],
+			},
+		);
+		assert.equal(changes.website.module_changed, true);
+		assert.equal(changes.data.module_changed, true);
+		assert.match(output, /^data_schema_only_changed=true$/m);
+		assert.match(output, /^data_deploy_changed=false$/m);
+		assert.match(output, /^data_deploy_ci_changed=true$/m);
 	});
 
 	test("a contribution migration push cannot publish the full data payload", () => {

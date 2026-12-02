@@ -456,6 +456,7 @@ export default async function ArticlePage({
 					{article.content && (
 						<div
 							className={styles.articleBody}
+							data-tanahpedia-article-scope=""
 							// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 							dangerouslySetInnerHTML={{
 								__html: DOMPurify.sanitize(demoteHeadings(article.content)),

@@ -159,7 +159,7 @@ public partial class ParashaPage
         // off-screen — play, resume, seek or a perek boundary — bring it into
         // view. Suppressed while the user is scrolling, and a no-op while the
         // row is already visible.
-        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling)
+        if (nextRow != null && !ReferenceEquals(nextRow, _recitingRow) && !IsScrolling && PreferencesService.Instance.RecitationAutoScroll)
         {
             ReaderScrollTop.ScrollToItem(FindReaderPasukList(), nextRow);
         }
@@ -271,7 +271,7 @@ public partial class ParashaPage
             // Toggling a pasuk in selection mode must not stop playback or the
             // moving word marker (#2473); the selection bar stays the pause surface.
             _doubleTap.Reset();
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdatePasukSelection();
             return;
         }

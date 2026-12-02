@@ -189,11 +189,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "c".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         }
     }
 
@@ -547,11 +549,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "d".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         };
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)

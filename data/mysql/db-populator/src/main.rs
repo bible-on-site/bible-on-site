@@ -2003,7 +2003,7 @@ INSERT INTO note (id, body) VALUES\n  (1, 'first;\nstill inside the value'),\n  
             assert!(tanahpedia_entry_exists(&mut conn, "ישראל").await?);
             assert_eq!(
                 table_count(&mut conn, "tanahpedia_mention_decoration").await?,
-                3
+                6
             );
 
             // The skip flag must short-circuit before touching the database.
@@ -2015,7 +2015,7 @@ INSERT INTO note (id, body) VALUES\n  (1, 'first;\nstill inside the value'),\n  
             .await?;
             assert_eq!(
                 table_count(&mut conn, "tanahpedia_mention_decoration").await?,
-                3
+                6
             );
 
             // The reading-metrics upgrade is idempotent and must survive
