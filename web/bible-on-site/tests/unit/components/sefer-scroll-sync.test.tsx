@@ -179,6 +179,37 @@ describe("pasukAtScrollAnchor", () => {
 		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(3);
 	});
 
+	it("measures only a logarithmic pasuk path on ordinary scroll frames", () => {
+		const scripture = document.createElement("div");
+		scripture.setAttribute("data-sefer-scripture-scroll", "");
+		for (let pasuk = 1; pasuk <= 100; pasuk++) {
+			const element = document.createElement("span");
+			element.setAttribute(SEFER_PASUK_ATTR, String(pasuk));
+			element.textContent = "pasuk";
+			scripture.append(element);
+		}
+		document.body.replaceChildren(scripture);
+		const container = document.querySelector<HTMLElement>(
+			"[data-sefer-scripture-scroll]",
+		) as HTMLElement;
+		const targets = new Map<Element, number>();
+		let index = 0;
+		for (const element of container.querySelectorAll(`[${SEFER_PASUK_ATTR}]`))
+			targets.set(element, index++ * 50);
+		mockPaneLayout(container, targets, 300, 6000);
+		let measurements = 0;
+		for (const target of targets.keys()) {
+			const measure = target.getBoundingClientRect;
+			target.getBoundingClientRect = () => {
+				measurements++;
+				return measure();
+			};
+		}
+
+		expect(pasukAtScrollAnchor(container, SEFER_PASUK_ATTR)).toBe(7);
+		expect(measurements).toBeLessThanOrEqual(12);
+	});
+
 	it("returns null before the first pasuk and ignores malformed numbers", () => {
 		document.body.innerHTML = `
 			<div data-sefer-scripture-scroll>

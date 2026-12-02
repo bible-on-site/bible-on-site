@@ -22,6 +22,26 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
   const readers = [], sockets = new Set(), seen = new Set(), installations = new Set(), handlers = new Set();
   const lifetime = new AbortController();
   const readerState = observeIosHostLog(udid, { startupSources: readerFactories.map((_, index) => String(index)) });
+  // The exact-source digest starts with the observer so a reservation only
+  // waits for an already-running read instead of serializing a whole-bundle
+  // hash behind the client's own identical digest. It is owned by the run,
+  // not one request: a disconnecting client cannot poison it for a retry,
+  // and its timing is reported on its own phase.
+  const digestStarted = Date.now();
+  const digestTask = (async () => {
+    report({ phase: "digest", event: "start", udid, at: new Date().toISOString() });
+    try {
+      const value = await expectedBundleSha256(lifetime.signal);
+      report({ phase: "digest", event: "end", udid, elapsedMs: Date.now() - digestStarted,
+        at: new Date().toISOString() });
+      return value;
+    } catch (error) {
+      report({ phase: "digest", event: "end", udid, elapsedMs: Date.now() - digestStarted,
+        error: String(error?.message ?? error), at: new Date().toISOString() });
+      throw error;
+    }
+  })();
+  digestTask.catch(() => {});
   let closing = false, failure, cleanupUncertainty, stopped, readerStop, startup, bundleHash, claimed = false, reserved, installing, ready;
   const killFailures = [];
   const stopReaders = () => readerStop ??= stopNativeLogStreams(readers);
@@ -108,7 +128,7 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
         const transitionAllowed = !claimed;
         claimed = true;
         reserved = { nonce: value.nonce, deadline, hash: value.bundleSha256 };
-        bundleHash ??= await expectedBundleSha256(signal);
+        bundleHash ??= await digestTask;
         signal.throwIfAborted();
         if (bundleHash !== value.bundleSha256) throw new Error("Installer bundle differs from the parent's exact source.");
         report({ phase: "reserved", udid, nonce: value.nonce, state: value.state, transitionAllowed, at: new Date().toISOString() });

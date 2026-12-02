@@ -1,13 +1,56 @@
 /**
  * @jest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+
+const mockLinkNavigation = jest.fn();
+
+jest.mock("next/link", () => ({
+	__esModule: true,
+	default: ({
+		children,
+		href,
+		...rest
+	}: {
+		children: ReactNode;
+		href: string;
+	}) => (
+		<a
+			{...rest}
+			href={href}
+			onClick={(event) => {
+				event.preventDefault();
+				mockLinkNavigation(href);
+			}}
+		>
+			{children}
+		</a>
+	),
+}));
+
+jest.mock("../../../src/app/components/TanahpediaPreviewMiniMap", () => ({
+	TanahpediaPreviewMiniMap: ({ markers }: { markers: unknown[] }) => (
+		<output data-testid="preview-mini-map">{markers.length}</output>
+	),
+}));
+
 import { TanahpediaEntryPreview } from "../../../src/app/components/TanahpediaEntryPreview";
 import {
 	anchorFullyClipped,
 	computePreviewPosition,
 	entityPreviewLink,
 	entityPreviewPointerEnabled,
+	nextFocusableAfter,
+	preferredPreviewSide,
+	previewFocusableElements,
 	previewSnippetChildren,
 	previewUniqueNameFromHref,
 } from "../../../src/app/components/tanahpedia-entry-preview";
@@ -21,7 +64,9 @@ function setPointerCapable(matches: boolean) {
 	});
 }
 
-function mockFetchJson(data: { title: string; snippet: string }) {
+function mockFetchJson(
+	data: { title: string; snippet: string } & Record<string, unknown>,
+) {
 	const fetchMock = jest.fn().mockResolvedValue({
 		ok: true,
 		json: async () => data,
@@ -39,6 +84,21 @@ function entityAnchor(uniqueName: string, label = "entity") {
 			{label}
 		</a>
 	);
+}
+
+async function hoverImagePreview(
+	uniqueName: string,
+	image: Record<string, unknown>,
+) {
+	mockFetchJson({ title: "Image", snippet: "Snippet", image });
+	render(
+		<>
+			<TanahpediaEntryPreview />
+			{entityAnchor(uniqueName, "Image link")}
+		</>,
+	);
+	await hover(screen.getByRole("link", { name: "Image link" }));
+	return screen.findByRole("tooltip");
 }
 
 async function hover(element: Element) {
@@ -106,15 +166,27 @@ describe("previewUniqueNameFromHref", () => {
 		expect(previewUniqueNameFromHref("http://localhost/pedia/name/")).toBe(
 			"name",
 		);
-		expect(previewUniqueNameFromHref("/tanahpedia/%D7%99%D7%A2%D7%A7%D7%91")).toBe(
-			"יעקב",
-		);
+		expect(
+			previewUniqueNameFromHref(
+				"http://localhost/tanahpedia/entry/%D7%99%D7%A2%D7%A7%D7%91",
+			),
+		).toBe("יעקב");
+		expect(previewUniqueNameFromHref("/tanahpedia/jerusalem")).toBe("ירושלים");
 	});
 
 	it("returns null for non-entry paths and malformed hrefs", () => {
 		expect(previewUniqueNameFromHref("http://localhost/929/1")).toBeNull();
 		expect(previewUniqueNameFromHref("http://localhost/pedia/")).toBeNull();
 		expect(previewUniqueNameFromHref("http://localhost/pedia/a/b")).toBeNull();
+		// Other bare legacy slugs are category aliases or index redirects, not entry URLs.
+		expect(
+			previewUniqueNameFromHref("http://localhost/tanahpedia/a"),
+		).toBeNull();
+		expect(
+			previewUniqueNameFromHref(
+				"http://localhost/tanahpedia/%D7%99%D7%A2%D7%A7%D7%91",
+			),
+		).toBeNull();
 	});
 
 	it("warns and returns null for unparseable and malformed hrefs", () => {
@@ -177,9 +249,7 @@ describe("previewSnippetChildren", () => {
 		const snippet = toPreviewHtml(
 			"<p>Intro<sup>1</sup> text</p><h2>שמו</h2><h3>משנה</h3><h4>קטן</h4><hr><p>More words</p>",
 		);
-		const { container } = render(
-			<div>{previewSnippetChildren(snippet)}</div>,
-		);
+		const { container } = render(<div>{previewSnippetChildren(snippet)}</div>);
 
 		expect(container.firstElementChild?.innerHTML).toBe(snippet);
 	});
@@ -365,6 +435,78 @@ describe("computePreviewPosition", () => {
 		);
 		expect(pos).toEqual({ x: 20, y: 110 });
 	});
+
+	it("pins a height-capped popover to the roomier side of its anchor", () => {
+		const below = preferredPreviewSide(
+			{ top: 280, bottom: 300 },
+			{ height: 600 },
+		);
+		expect(below).toEqual({ side: "below", maxHeight: 282 });
+		expect(
+			computePreviewPosition(
+				{ top: 280, bottom: 300, left: 100, width: 20 },
+				{ width: 320, height: below.maxHeight },
+				{ width: 500, height: 600 },
+				{ preferredSide: below.side },
+			).y,
+		).toBe(310);
+
+		const above = preferredPreviewSide(
+			{ top: 320, bottom: 340 },
+			{ height: 600 },
+		);
+		expect(above).toEqual({ side: "above", maxHeight: 302 });
+		expect(
+			computePreviewPosition(
+				{ top: 320, bottom: 340, left: 100, width: 20 },
+				{ width: 320, height: above.maxHeight },
+				{ width: 500, height: 600 },
+				{ preferredSide: above.side },
+			).y,
+		).toBe(8);
+	});
+});
+
+describe("preview focus order helpers", () => {
+	it("finds keyboard-focusable controls and skips disabled or hidden ones", () => {
+		const container = document.createElement("div");
+		container.innerHTML =
+			'<a href="/x">link</a><button disabled>disabled</button><input type="hidden"><button>button</button><span tabindex="-1">negative</span><span tabindex="0">span</span>';
+		expect(
+			previewFocusableElements(container).map((el) => el.textContent),
+		).toEqual(["link", "button", "span"]);
+
+		container.tabIndex = 0;
+		expect(previewFocusableElements(container)[0]).toBe(container);
+		container.removeAttribute("tabindex");
+
+		container.innerHTML =
+			'<details><summary>toggle</summary><a href="/hidden">hidden</a></details><details open><summary>open</summary><a href="/shown">shown</a></details>';
+		expect(
+			previewFocusableElements(container).map((el) => el.textContent),
+		).toEqual(["toggle", "open", "shown"]);
+
+		container.style.visibility = "hidden";
+		expect(previewFocusableElements(container)).toEqual([]);
+	});
+
+	it("finds the next document control after the trigger outside the portal", () => {
+		const trigger = document.createElement("a");
+		trigger.href = "/pedia/trigger";
+		const following = document.createElement("button");
+		following.textContent = "following";
+		const portal = document.createElement("div");
+		const portalLink = document.createElement("a");
+		portalLink.href = "/pedia/inside";
+		portal.appendChild(portalLink);
+		document.body.append(trigger, following, portal);
+
+		expect(nextFocusableAfter(trigger, portal)).toBe(following);
+		following.remove();
+		expect(nextFocusableAfter(trigger, portal)).toBeNull();
+		trigger.remove();
+		portal.remove();
+	});
 });
 
 describe("TanahpediaEntryPreview", () => {
@@ -401,6 +543,278 @@ describe("TanahpediaEntryPreview", () => {
 		expect(link).toHaveAttribute("aria-describedby", tip.id);
 		// jsdom rects are all zero - the position is the clamped default.
 		expect(tip).toHaveStyle({ left: "8px", top: "10px" });
+	});
+
+	it("renders supplemental facts, image, model thumbnail and mini map after the excerpt", async () => {
+		mockFetchJson({
+			title: "צרעה",
+			snippet: "<p>opening excerpt</p>",
+			facts: [{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" }],
+			image: {
+				url: "https://images.example/entry.jpg",
+				altText: "תיאור התמונה",
+				caption: "כיתוב",
+				credit: "קרדיט",
+				width: 800,
+				height: 450,
+				creator: "צלם",
+				sourceName: "ויקימדיה",
+				sourceUrl: "https://source.example/item",
+				licenseName: "CC BY-SA 4.0",
+				licenseUrl: "https://license.example/cc",
+				isPublicDomain: false,
+				modifications: "נחתך לתצוגה",
+			},
+			model: {
+				label: "משוכה",
+				format: "glb",
+				thumbnailUrl: "/api/tanahpedia/model-thumbnail/model-1",
+			},
+			markers: [
+				{
+					placeId: "pi1",
+					placeName: "צרעה",
+					modernName: "Zorah",
+					lat: 31.7,
+					lng: 35,
+					entryUniqueName: "צרעה",
+				},
+			],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("rich-entry", "Rich link")}
+			</>,
+		);
+
+		await hover(screen.getByRole("link", { name: "Rich link" }));
+
+		const tip = await screen.findByRole("tooltip");
+		expect(tip).toHaveTextContent("opening excerpt");
+		expect(tip).toHaveTextContent("מקום לידה");
+		expect(tip).toHaveTextContent("צרעה");
+		expect(screen.getByAltText("תיאור התמונה")).toHaveAttribute(
+			"src",
+			"https://images.example/entry.jpg",
+		);
+		expect(tip).toHaveTextContent("כיתוב · קרדיט");
+		const attributionToggle = within(tip).getByLabelText("פרטי התמונה והקרדיט");
+		attributionToggle.click();
+		expect(tip).toHaveTextContent("יוצר/צלם");
+		expect(tip).toHaveTextContent("צלם");
+		expect(within(tip).getByRole("link", { name: "ויקימדיה" })).toHaveAttribute(
+			"href",
+			"https://source.example/item",
+		);
+		expect(
+			within(tip).getByRole("link", { name: "CC BY-SA 4.0" }),
+		).toHaveAttribute("href", "https://license.example/cc");
+		expect(tip).toHaveTextContent("שינויים");
+		expect(tip).toHaveTextContent("נחתך לתצוגה");
+		expect(screen.getByAltText("תצוגה מקדימה של משוכה")).toHaveAttribute(
+			"src",
+			"/api/tanahpedia/model-thumbnail/model-1",
+		);
+		expect(screen.getByTestId("preview-mini-map")).toHaveTextContent("1");
+		const factLink = within(tip).getByRole("link", { name: "צרעה" });
+		expect(factLink).toHaveAttribute(
+			"href",
+			`/pedia/${encodeURIComponent("צרעה")}`,
+		);
+		fireEvent.click(factLink);
+		expect(mockLinkNavigation).toHaveBeenCalledWith(
+			`/pedia/${encodeURIComponent("צרעה")}`,
+		);
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+	});
+
+	it("exposes attribution for an uncaptioned public-domain image", async () => {
+		mockFetchJson({
+			title: "Public domain",
+			snippet: "Snippet",
+			image: {
+				url: "https://images.example/public.jpg",
+				altText: "תיאור",
+				caption: null,
+				credit: null,
+				width: null,
+				height: null,
+				creator: null,
+				sourceName: null,
+				sourceUrl: "https://source.example/item",
+				licenseName: null,
+				licenseUrl: null,
+				isPublicDomain: true,
+				modifications: null,
+			},
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("public-domain-image", "Image link")}
+			</>,
+		);
+		await hover(screen.getByRole("link", { name: "Image link" }));
+		const tip = await screen.findByRole("tooltip");
+		within(tip).getByLabelText("פרטי התמונה והקרדיט").click();
+		expect(tip).toHaveTextContent("נחלת הכלל");
+		expect(
+			within(tip).getByRole("link", { name: "פריט המקור" }),
+		).toHaveAttribute("href", "https://source.example/item");
+	});
+
+	it("renders text-only source and license attribution without links", async () => {
+		const tip = await hoverImagePreview("text-attribution-image", {
+			url: "https://images.example/text-attribution.jpg",
+			altText: "תיאור",
+			caption: null,
+			credit: null,
+			width: null,
+			height: null,
+			creator: null,
+			sourceName: "אוסף התצלומים",
+			sourceUrl: null,
+			licenseName: "רישיון חופשי",
+			licenseUrl: null,
+			isPublicDomain: false,
+			modifications: null,
+		});
+
+		within(tip).getByLabelText("פרטי התמונה והקרדיט").click();
+		expect(tip).toHaveTextContent("אוסף התצלומים");
+		expect(
+			within(tip).queryByRole("link", { name: "אוסף התצלומים" }),
+		).not.toBeInTheDocument();
+		expect(tip).toHaveTextContent("רישיון חופשי");
+		expect(
+			within(tip).queryByRole("link", { name: "רישיון חופשי" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("links a license URL even when the license has no name", async () => {
+		const tip = await hoverImagePreview("license-url-image", {
+			url: "https://images.example/license-url.jpg",
+			altText: "תיאור",
+			caption: null,
+			credit: null,
+			width: null,
+			height: null,
+			creator: null,
+			sourceName: null,
+			sourceUrl: null,
+			licenseName: null,
+			licenseUrl: "https://license.example/terms",
+			isPublicDomain: false,
+			modifications: null,
+		});
+
+		within(tip).getByLabelText("פרטי התמונה והקרדיט").click();
+		expect(
+			within(tip).getByRole("link", { name: "קישור לרישיון" }),
+		).toHaveAttribute("href", "https://license.example/terms");
+	});
+
+	it("omits the attribution disclosure when the image has no attribution metadata", async () => {
+		const tip = await hoverImagePreview("plain-image", {
+			url: "https://images.example/plain.jpg",
+			altText: "תיאור",
+			caption: null,
+			credit: null,
+			width: null,
+			height: null,
+			creator: null,
+			sourceName: null,
+			sourceUrl: null,
+			licenseName: null,
+			licenseUrl: null,
+			isPublicDomain: false,
+			modifications: null,
+		});
+
+		expect(
+			within(tip).queryByLabelText("פרטי התמונה והקרדיט"),
+		).not.toBeInTheDocument();
+	});
+
+	it("caps height to the roomier side and re-anchors when the card resizes", async () => {
+		const originalInnerHeight = window.innerHeight;
+		const originalResizeObserver = globalThis.ResizeObserver;
+		let resizeCallback: ResizeObserverCallback | null = null;
+		class MockResizeObserver {
+			constructor(callback: ResizeObserverCallback) {
+				resizeCallback = callback;
+			}
+			observe = jest.fn();
+			unobserve = jest.fn();
+			disconnect = jest.fn();
+		}
+		Object.defineProperty(window, "innerHeight", {
+			configurable: true,
+			writable: true,
+			value: 600,
+		});
+		Object.defineProperty(globalThis, "ResizeObserver", {
+			configurable: true,
+			writable: true,
+			value: MockResizeObserver,
+		});
+		try {
+			mockFetchJson({
+				title: "Resizing",
+				snippet: "s",
+				markers: [
+					{
+						placeId: "pi1",
+						placeName: "צרעה",
+						modernName: null,
+						lat: 31.7,
+						lng: 35,
+						entryUniqueName: "צרעה",
+					},
+				],
+			});
+			render(
+				<>
+					<TanahpediaEntryPreview />
+					{entityAnchor("resizing-entry", "Resizing")}
+				</>,
+			);
+			const link = screen.getByRole("link", { name: "Resizing" });
+			const rect = jest.spyOn(link, "getBoundingClientRect").mockReturnValue({
+				top: 280,
+				bottom: 300,
+				left: 50,
+				width: 20,
+			} as DOMRect);
+
+			await hover(link);
+			const tip = await screen.findByRole("tooltip");
+			expect(tip).toHaveStyle({ top: "310px", maxHeight: "282px" });
+
+			rect.mockReturnValue({
+				top: 100,
+				bottom: 120,
+				left: 50,
+				width: 20,
+			} as DOMRect);
+			await act(async () => {
+				resizeCallback?.([], {} as ResizeObserver);
+			});
+			expect(tip).toHaveStyle({ maxHeight: "462px" });
+			expect(resizeCallback).not.toBeNull();
+		} finally {
+			Object.defineProperty(window, "innerHeight", {
+				configurable: true,
+				writable: true,
+				value: originalInnerHeight,
+			});
+			Object.defineProperty(globalThis, "ResizeObserver", {
+				configurable: true,
+				writable: true,
+				value: originalResizeObserver,
+			});
+		}
 	});
 
 	it("previews a pipeline-injected mention anchor from its href", async () => {
@@ -453,6 +867,217 @@ describe("TanahpediaEntryPreview", () => {
 		});
 		expect(screen.getByRole("tooltip")).toBeInTheDocument();
 		act(() => jest.advanceTimersByTime(200));
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+	});
+
+	it("moves keyboard focus through interactive preview content in trigger order", async () => {
+		mockFetchJson({
+			title: "Focus rich",
+			snippet: "Snippet",
+			facts: [{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" }],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("focus-rich-entry", "Rich focus")}
+				<button type="button">הפקד הבא</button>
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Rich focus" });
+		const following = screen.getByRole("button", { name: "הפקד הבא" });
+
+		await focus(link);
+		const tip = await screen.findByRole("tooltip");
+		const factLink = within(tip).getByRole("link", { name: "צרעה" });
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(factLink);
+		expect(screen.getByRole("tooltip")).toBeInTheDocument();
+
+		await act(async () => {
+			fireEvent.keyDown(factLink, { key: "Tab", shiftKey: true });
+		});
+		expect(document.activeElement).toBe(link);
+		expect(screen.getByRole("tooltip")).toBeInTheDocument();
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(factLink);
+		await act(async () => {
+			fireEvent.keyDown(factLink, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(following);
+	});
+
+	it("keeps focus in the preview when no following control exists and falls back to image credit", async () => {
+		mockFetchJson({
+			title: "Focus terminal",
+			snippet: "Snippet",
+			facts: [{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" }],
+			image: {
+				url: "https://images.example/credit-only.jpg",
+				altText: "תיאור",
+				caption: null,
+				credit: "קרדיט בלבד",
+				width: null,
+				height: null,
+				creator: null,
+				sourceName: null,
+				sourceUrl: null,
+				licenseName: null,
+				licenseUrl: null,
+				isPublicDomain: false,
+				modifications: null,
+			},
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("terminal-focus-entry", "Terminal focus")}
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Terminal focus" });
+
+		await focus(link);
+		const tip = await screen.findByRole("tooltip");
+		const factLink = within(tip).getByRole("link", { name: "צרעה" });
+		expect(tip).toHaveTextContent("קרדיט בלבד");
+		expect(tip).not.toHaveTextContent(" · קרדיט בלבד");
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(factLink);
+		await act(async () => {
+			fireEvent.keyDown(factLink, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(factLink);
+	});
+
+	it("lets reverse tab navigation leave the last of several preview controls", async () => {
+		mockFetchJson({
+			title: "Several controls",
+			snippet: "Snippet",
+			facts: [
+				{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" },
+				{ label: "מקום פעילות", value: "תמנה", entryUniqueName: "תמנה" },
+			],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("several-controls-entry", "Several controls")}
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Several controls" });
+		await focus(link);
+		const tip = await screen.findByRole("tooltip");
+		const first = within(tip).getByRole("link", { name: "צרעה" });
+		const last = within(tip).getByRole("link", { name: "תמנה" });
+		expect(first).not.toBe(last);
+
+		await act(async () => {
+			last.focus();
+			fireEvent.keyDown(last, { key: "Tab", shiftKey: true });
+		});
+		expect(document.activeElement).toBe(last);
+	});
+
+	it("keeps the interactive preview inside the trigger's modal", async () => {
+		mockFetchJson({ title: "Modal rich", snippet: "Snippet" });
+		const { container } = render(
+			<>
+				<TanahpediaEntryPreview />
+				<div role="dialog">{entityAnchor("modal-rich", "Rich mention")}</div>
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Rich mention" });
+		await focus(link);
+		const tooltip = await screen.findByRole("tooltip");
+		expect(container.querySelector("[role=dialog]")).toContainElement(tooltip);
+	});
+
+	it("moves keyboard focus through an overflowing linkless preview", async () => {
+		mockFetchJson({
+			title: "Overflow",
+			snippet: "Snippet",
+			facts: [{ label: "ביאור", value: "תוכן ארוך" }],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("overflow-entry", "מקום")}
+				<button type="button">הפקד הבא</button>
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "מקום" });
+		const following = screen.getByRole("button", { name: "הפקד הבא" });
+		await focus(link);
+		const tooltip = await screen.findByRole("tooltip");
+		expect(tooltip).not.toHaveAttribute("tabindex");
+		Object.defineProperty(tooltip, "scrollHeight", {
+			configurable: true,
+			value: 200,
+		});
+		Object.defineProperty(tooltip, "clientHeight", {
+			configurable: true,
+			value: 100,
+		});
+		fireEvent(window, new Event("resize"));
+		await waitFor(() => expect(tooltip).toHaveAttribute("tabindex", "0"));
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(tooltip);
+		expect(screen.getByRole("tooltip")).toBeInTheDocument();
+
+		await act(async () => {
+			fireEvent.keyDown(tooltip, { key: "Tab", shiftKey: true });
+		});
+		expect(document.activeElement).toBe(link);
+
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(tooltip);
+		await act(async () => {
+			fireEvent.keyDown(tooltip, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(following);
+	});
+
+	it("restores focus to the trigger on Escape without reopening the preview", async () => {
+		mockFetchJson({
+			title: "Escape rich",
+			snippet: "Snippet",
+			facts: [{ label: "מקום לידה", value: "צרעה", entryUniqueName: "צרעה" }],
+		});
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("escape-rich-entry", "Escape focus")}
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Escape focus" });
+
+		await focus(link);
+		const tip = await screen.findByRole("tooltip");
+		const factLink = within(tip).getByRole("link", { name: "צרעה" });
+		await act(async () => {
+			fireEvent.keyDown(link, { key: "Tab" });
+		});
+		expect(document.activeElement).toBe(factLink);
+
+		await act(async () => {
+			fireEvent.keyDown(factLink, { key: "Escape" });
+		});
+		expect(document.activeElement).toBe(link);
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+		await act(async () => {});
 		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 	});
 
@@ -573,9 +1198,7 @@ describe("TanahpediaEntryPreview", () => {
 		// while the preview fetch is still in flight.
 		await focus(link);
 		fireEvent.scroll(document);
-		const resolve = resolvers.get(
-			"/api/tanahpedia/preview/scroll-focus-entry",
-		);
+		const resolve = resolvers.get("/api/tanahpedia/preview/scroll-focus-entry");
 		if (!resolve) throw new Error("preview fetch was not issued");
 		await act(async () =>
 			resolve({
@@ -588,9 +1211,12 @@ describe("TanahpediaEntryPreview", () => {
 		// A later manual scroll re-anchors the still-focused preview: the
 		// popover follows the link's new rect rather than keeping stale
 		// coordinates.
-		const rect = jest
-			.spyOn(link, "getBoundingClientRect")
-			.mockReturnValue({ top: 200, bottom: 210, left: 50, width: 20 } as DOMRect);
+		const rect = jest.spyOn(link, "getBoundingClientRect").mockReturnValue({
+			top: 200,
+			bottom: 210,
+			left: 50,
+			width: 20,
+		} as DOMRect);
 		fireEvent.scroll(document);
 		const tip = screen.getByRole("tooltip");
 		expect(tip).toHaveStyle({ top: "220px" });
@@ -638,15 +1264,13 @@ describe("TanahpediaEntryPreview", () => {
 			left: 0,
 			right: 500,
 		} as DOMRect);
-		const rect = jest
-			.spyOn(link, "getBoundingClientRect")
-			.mockReturnValue({
-				top: 60,
-				bottom: 70,
-				left: 50,
-				right: 70,
-				width: 20,
-			} as DOMRect);
+		const rect = jest.spyOn(link, "getBoundingClientRect").mockReturnValue({
+			top: 60,
+			bottom: 70,
+			left: 50,
+			right: 70,
+			width: 20,
+		} as DOMRect);
 
 		await focus(link);
 		expect(await screen.findByRole("tooltip")).toBeInTheDocument();
@@ -732,7 +1356,11 @@ describe("TanahpediaEntryPreview", () => {
 		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
 		await hover(scrollLink);
-		expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+		const scrollTip = await screen.findByRole("tooltip");
+		await act(async () => {
+			fireEvent.scroll(scrollTip);
+		});
+		expect(screen.getByRole("tooltip")).toBeInTheDocument();
 		await act(async () => {
 			fireEvent.scroll(document);
 		});
@@ -842,6 +1470,42 @@ describe("TanahpediaEntryPreview", () => {
 		await hover(screen.getByRole("link", { name: "Two" }));
 		expect(await screen.findByRole("tooltip")).toHaveTextContent("Cached");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("renders but does not cache an incomplete enrichment payload", async () => {
+		preventLinkNavigation();
+		const fetchMock = jest
+			.fn()
+			.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({
+					title: "Partial",
+					snippet: "s",
+					enrichmentIncomplete: true,
+				}),
+			})
+			.mockResolvedValue({
+				ok: true,
+				json: async () => ({ title: "Complete", snippet: "s" }),
+			});
+		global.fetch = fetchMock as unknown as typeof fetch;
+		render(
+			<>
+				<TanahpediaEntryPreview />
+				{entityAnchor("partial-enrichment-entry", "Partial")}
+			</>,
+		);
+		const link = screen.getByRole("link", { name: "Partial" });
+
+		await hover(link);
+		expect(await screen.findByRole("tooltip")).toHaveTextContent("Partial");
+		await act(async () => {
+			fireEvent.click(link);
+		});
+
+		await hover(link);
+		expect(await screen.findByRole("tooltip")).toHaveTextContent("Complete");
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not render a preview when the fetch fails, and retries on the next hover", async () => {

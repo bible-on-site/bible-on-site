@@ -129,9 +129,10 @@ function ArticleEditPage() {
 	const editVersionRef = useRef(0);
 	const savedVersionRef = useRef(0);
 
-	useEffect(() => {
-		latestRef.current = formData;
-	});
+	/* Mirrors the latest committed form so pendingDraft can read it
+	   synchronously inside shouldBlockFn; a passive effect would lag the
+	   commit, which once made a draft look nameless and skip the save. */
+	latestRef.current = formData;
 	/* StrictMode replays mount/unmount in dev; the setup must restore
 	   mountedRef or the deferred unmount save and the isNew navigation are
 	   permanently disabled after the replayed cleanup. */

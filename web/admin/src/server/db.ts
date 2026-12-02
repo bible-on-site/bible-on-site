@@ -1,13 +1,21 @@
 import mysql from "mysql2/promise";
 import { resolveMysqlUrl } from "./db-config";
+import { shareProductionPool } from "./db-pool.server";
 import { databaseConnectionOptions } from "./db-tls.server";
+import { productionRuntime } from "./environment.server";
 
-export const pool = mysql.createPool({
-	...databaseConnectionOptions(new URL(resolveMysqlUrl())),
-	waitForConnections: true,
-	connectionLimit: 10,
-	queueLimit: 0,
-});
+function createPool(): mysql.Pool {
+	return mysql.createPool({
+		...databaseConnectionOptions(new URL(resolveMysqlUrl())),
+		waitForConnections: true,
+		connectionLimit: 10,
+		queueLimit: 0,
+	});
+}
+
+export const pool = productionRuntime()
+	? shareProductionPool(createPool)
+	: createPool();
 
 export async function query<T>(sql: string, params?: unknown[]): Promise<T[]> {
 	// nosemgrep: javascript.lang.security.audit.db.formatted-sql-string -- sql is always a parameterized literal from callers

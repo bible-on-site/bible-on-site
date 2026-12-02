@@ -515,8 +515,15 @@ public class TanahpediaPersonFamily
     public List<TanahpediaFamilySibling> Siblings { get; set; } = new();
 }
 
+/// <summary>GeoJSON Polygon geometry in longitude/latitude coordinate order.</summary>
+public class TanahpediaGeoJsonPolygon
+{
+    public string Type { get; set; } = "Polygon";
+    public List<List<List<double>>> Coordinates { get; set; } = new();
+}
+
 /// <summary>
-/// A place identification pin for the places map, with the place's first
+/// A place identification pin and/or polygon for the places map, with the place's first
 /// linked entry for in-app navigation.
 /// </summary>
 public class TanahpediaPlaceMarker
@@ -530,8 +537,13 @@ public class TanahpediaPlaceMarker
     /// <summary>Modern identification name, when recorded.</summary>
     public string? ModernName { get; set; }
 
-    public double Lat { get; set; }
-    public double Lng { get; set; }
+    /// <summary>Optional polygon geometry for this identification.</summary>
+    public TanahpediaGeoJsonPolygon? Polygon { get; set; }
+
+    /// <summary>Pin latitude; null for a polygon-only identification.</summary>
+    public double? Lat { get; set; }
+    /// <summary>Pin longitude; null for a polygon-only identification.</summary>
+    public double? Lng { get; set; }
 
     /// <summary>Canonical entry slug of the place's first linked entry;
     /// null when the place has no entry.</summary>

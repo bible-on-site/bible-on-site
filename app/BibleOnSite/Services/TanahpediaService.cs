@@ -468,25 +468,30 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
     public async Task<List<TanahpediaPlaceMarker>> GetPlaceMarkersAsync(string? entryId, CancellationToken cancellationToken)
     {
         var data = await QueryAsync<PlaceMarkersResponse>(@"
-            query TanahpediaPlaceMarkers($entryId: String) {
-                tanahpediaPlaceMarkers(entryId: $entryId) {
+            query TanahpediaPlaceGeometries($entryId: String) {
+                tanahpediaPlaceGeometries(entryId: $entryId) {
                     placeId
                     placeName
                     modernName
+                    polygon {
+                        type
+                        coordinates
+                    }
                     lat
                     lng
                     entryUniqueName
                 }
             }",
-            "TanahpediaPlaceMarkers",
+            "TanahpediaPlaceGeometries",
             new Dictionary<string, object?> { ["entryId"] = entryId },
             cancellationToken);
 
-        return (data?.TanahpediaPlaceMarkers ?? []).Select(dto => new TanahpediaPlaceMarker
+        return (data?.TanahpediaPlaceGeometries ?? []).Select(dto => new TanahpediaPlaceMarker
         {
             PlaceId = dto.PlaceId ?? string.Empty,
             PlaceName = dto.PlaceName ?? string.Empty,
             ModernName = dto.ModernName,
+            Polygon = dto.Polygon,
             Lat = dto.Lat,
             Lng = dto.Lng,
             EntryUniqueName = dto.EntryUniqueName,
@@ -917,8 +922,8 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
 
     internal class PlaceMarkersResponse
     {
-        [JsonPropertyName("tanahpediaPlaceMarkers")]
-        public List<PlaceMarkerDto>? TanahpediaPlaceMarkers { get; set; }
+        [JsonPropertyName("tanahpediaPlaceGeometries")]
+        public List<PlaceMarkerDto>? TanahpediaPlaceGeometries { get; set; }
     }
 
     internal class PlaceMarkerDto
@@ -929,10 +934,12 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
         public string? PlaceName { get; set; }
         [JsonPropertyName("modernName")]
         public string? ModernName { get; set; }
+        [JsonPropertyName("polygon")]
+        public TanahpediaGeoJsonPolygon? Polygon { get; set; }
         [JsonPropertyName("lat")]
-        public double Lat { get; set; }
+        public double? Lat { get; set; }
         [JsonPropertyName("lng")]
-        public double Lng { get; set; }
+        public double? Lng { get; set; }
         [JsonPropertyName("entryUniqueName")]
         public string? EntryUniqueName { get; set; }
     }

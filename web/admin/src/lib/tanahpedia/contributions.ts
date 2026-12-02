@@ -1,3 +1,7 @@
+import {
+	type GeoJsonPolygon,
+	validateGeoJsonPolygon,
+} from "../../../../shared/tanahpedia/geojson";
 import { canonicalJson } from "~/lib/canonical-json";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
@@ -137,6 +141,8 @@ export interface PlaceChange {
 	modernName: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	/** Omitted preserves a stored polygon; null explicitly removes it. */
+	polygon?: GeoJsonPolygon | null;
 	altGroupId: string | null;
 }
 
@@ -229,7 +235,7 @@ export interface ReviewedChange {
 	sourceTarget?: {
 		kind: string;
 		id: string;
-		state: Record<string, string | number | boolean | null>;
+		state: ChangeState;
 	};
 }
 
@@ -570,6 +576,7 @@ export const FIELD_LABELS: Record<string, string> = {
 	modernName: "שם מודרני",
 	latitude: "קו רוחב",
 	longitude: "קו אורך",
+	polygon: "גבול שטח",
 	displayName: "שם תצוגה",
 	title: "כותרת",
 	uniqueName: "שם ייחודי",
@@ -856,12 +863,25 @@ export function validateChange(value: unknown): ChangeInput {
 			"modernName",
 			"latitude",
 			"longitude",
+			"polygon",
 			"altGroupId",
 		]);
 		const latitude = coordinate(after.latitude, "latitude", 90),
 			longitude = coordinate(after.longitude, "longitude", 180);
 		if ((latitude === null) !== (longitude === null))
 			throw new Error("Latitude and longitude must be supplied together");
+		let polygon: GeoJsonPolygon | null | undefined;
+		if (after.polygon !== undefined) {
+			if (after.polygon === null) polygon = null;
+			else {
+				const validation = validateGeoJsonPolygon(after.polygon);
+				if (!validation.valid)
+					throw new Error(
+						`Invalid identification polygon: ${validation.error}`,
+					);
+				polygon = validation.polygon;
+			}
+		}
 		return {
 			kind,
 			targetId,
@@ -870,6 +890,7 @@ export function validateChange(value: unknown): ChangeInput {
 				modernName: optionalText(after.modernName, "modernName", 255),
 				latitude,
 				longitude,
+				...(polygon !== undefined ? { polygon } : {}),
 				altGroupId: alt(),
 			},
 		};
@@ -1004,6 +1025,25 @@ export function assertMergeAllowed(pr: Contribution): void {
 export function sameState(a: unknown, b: unknown): boolean {
 	return canonicalJson(a) === canonicalJson(b);
 }
+
+/** Compare complete record states while honoring the place polygon tri-state:
+ * when the proposal omits the additive field, applying it preserves the stored
+ * value, so the field cannot make the proposal a diff by itself. */
+export function changeStatesEqual(
+	kind: ChangeInput["kind"],
+	before: ChangeState | null,
+	after: ChangeState | null,
+): boolean {
+	if (kind === "place" && before && after && !Object.hasOwn(after, "polygon")) {
+		const compareBefore = { ...before };
+		const compareAfter = { ...after };
+		delete compareBefore.polygon;
+		delete compareAfter.polygon;
+		return sameState(compareBefore, compareAfter);
+	}
+	return sameState(before, after);
+}
+
 export function contributionHasEffect(change: ReviewedChange): boolean {
 	if (change.kind === "article_mentions")
 		return articleMentionsHaveEffect(
@@ -1021,7 +1061,7 @@ export function contributionHasEffect(change: ReviewedChange): boolean {
 			change.after as unknown as PlaceProfileChange,
 		);
 	return (
-		!sameState(change.before, change.after) ||
+		!changeStatesEqual(change.kind, change.before, change.after) ||
 		(change.kind === "metadata" &&
 			Boolean(
 				change.personNames?.some((n) => n.name !== change.after?.displayName),
@@ -1035,8 +1075,17 @@ export function changedFields(change: ReviewedChange): string[] {
 			...Object.keys(change.before ?? {}),
 			...Object.keys(change.after ?? {}),
 		]),
-	].filter(
-		(key) =>
-			!sameState(change.before?.[key] ?? null, change.after?.[key] ?? null),
-	);
+	].filter((key) => {
+		if (
+			change.kind === "place" &&
+			key === "polygon" &&
+			change.after &&
+			!Object.hasOwn(change.after, "polygon")
+		)
+			return false;
+		return !sameState(
+			change.before?.[key] ?? null,
+			change.after?.[key] ?? null,
+		);
+	});
 }

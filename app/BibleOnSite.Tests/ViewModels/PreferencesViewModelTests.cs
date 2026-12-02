@@ -679,6 +679,39 @@ public class PreferencesViewModelTests : IDisposable
 
     #endregion
 
+    [Fact]
+    public void TaamimModeIndex_SetValidValue_PersistsAndNotifies()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.TaamimModeIndex = 2;
+
+        display.TaamimModeIndex.Should().Be(2);
+        _service.TaamimMode.Should().Be(TaamimMode.Elyon);
+        changed.Should().Contain(nameof(DisplayPreferencesViewModel.TaamimModeIndex));
+        display.TaamimModeLabels.Should().Equal("משולב", "טעם תחתון", "טעם עליון");
+    }
+
+    [Fact]
+    public void TaamimModeIndex_InvalidAndSameValues_NormalizeOrNoOp()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        display.TaamimModeIndex = 2;
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.TaamimModeIndex = 99;
+        display.TaamimModeIndex.Should().Be(0);
+        _service.TaamimMode.Should().Be(TaamimMode.Meshulav);
+        changed.Should().Contain(nameof(DisplayPreferencesViewModel.TaamimModeIndex));
+
+        changed.Clear();
+        display.TaamimModeIndex = 0;
+        changed.Should().BeEmpty("rewriting the effective choice is a no-op");
+    }
+
     #region In-app Back button preference (DisplayPreferencesViewModel)
 
     [Fact]

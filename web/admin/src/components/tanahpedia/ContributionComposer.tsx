@@ -168,6 +168,8 @@ type DraftChange = {
 	targetId: string;
 	deleting: boolean;
 	fields: Record<string, string>;
+	/** False only for a legacy place draft whose omitted polygon must stay omitted. */
+	polygonTouched?: boolean;
 	placeProfile?: PlaceProfileDraft;
 	articleMentions?: ArticleMentionChangeInput["after"];
 	articleMentionLabels?: Record<string, string>;
@@ -235,6 +237,7 @@ const DEFAULTS: Record<ChangeInput["kind"], Record<string, string>> = {
 		modernName: "",
 		latitude: "",
 		longitude: "",
+		polygon: "",
 		altGroupId: "",
 	},
 	metadata: { displayName: "" },
@@ -293,16 +296,25 @@ function draftAfter(change: DraftChange) {
 		change.kind === "alias_mapping" ||
 		change.kind === "source_reference";
 	return Object.fromEntries(
-		Object.entries(change.fields).map(([key, value]) => [
-			key,
-			structuredFields
-				? recordFieldValue(change.kind, key, value)
-				: NUMBERS.has(key)
-					? value === ""
-						? null
-						: Number(value)
-					: value,
-		]),
+		Object.entries(change.fields)
+			.filter(
+				([key]) =>
+					!(
+						change.kind === "place" &&
+						key === "polygon" &&
+						change.polygonTouched === false
+					),
+			)
+			.map(([key, value]) => [
+				key,
+				structuredFields || (change.kind === "place" && key === "polygon")
+					? recordFieldValue(change.kind, key, value)
+					: NUMBERS.has(key)
+						? value === ""
+							? null
+							: Number(value)
+						: value,
+			]),
 	);
 }
 
@@ -352,16 +364,25 @@ function fromReviewed(change: Contribution["changes"][number]): DraftChange {
 			),
 		};
 	}
+	const fields = Object.fromEntries(
+		Object.entries(change.after ?? change.before ?? {}).map(([key, value]) => [
+			key,
+			draftField(value),
+		]),
+	);
+	const legacyOmittedPolygon =
+		change.kind === "place" &&
+		change.after !== null &&
+		change.after !== undefined &&
+		!Object.hasOwn(change.after, "polygon");
+	if (legacyOmittedPolygon) fields.polygon = draftField(change.before?.polygon);
 	return {
 		key: crypto.randomUUID(),
 		kind: change.kind,
 		targetId: change.targetId,
 		deleting: change.after === null,
-		fields: Object.fromEntries(
-			Object.entries(change.after ?? change.before ?? {}).map(
-				([key, value]) => [key, draftField(value)],
-			),
-		),
+		fields,
+		...(legacyOmittedPolygon ? { polygonTouched: false } : {}),
 	};
 }
 
@@ -565,6 +586,7 @@ function ChangeFields({
 										? {
 												...value,
 												targetId: target.id,
+												polygonTouched: undefined,
 												fields: Object.fromEntries(
 													Object.entries(target.after).map(([key, item]) => [
 														key,
@@ -664,7 +686,40 @@ function ChangeFields({
 									onChange({
 										...value,
 										fields: { ...value.fields, [field]: next },
+										...(field === "polygon" ? { polygonTouched: true } : {}),
 									});
+								const polygonControl =
+									field === "polygon" ? (
+										<textarea
+											id={`${value.key}-${field}`}
+											className="contribution-input font-mono text-xs"
+											dir="ltr"
+											rows={4}
+											value={current}
+											placeholder='{"type":"Polygon","coordinates":[[[35.2,31.7],[35.3,31.7],[35.3,31.8],[35.2,31.8],[35.2,31.7]]]}'
+											onChange={(event) => update(event.target.value)}
+										/>
+									) : (
+										<input
+											id={`${value.key}-${field}`}
+											className="contribution-input"
+											value={current}
+											type={NUMBERS.has(field) ? "number" : "text"}
+											step={
+												["latitude", "longitude"].includes(field) ? "any" : "1"
+											}
+											maxLength={
+												field === "sourceCitation" ||
+												field === "personSourceCitation"
+													? 400
+													: 255
+											}
+											required={["displayName", "title", "uniqueName"].includes(
+												field,
+											)}
+											onChange={(event) => update(event.target.value)}
+										/>
+									);
 								if (field === "startDate" || field === "endDate")
 									return (
 										<HebrewDateField
@@ -706,29 +761,7 @@ function ChangeFields({
 												))}
 											</select>
 										) : (
-											<input
-												id={`${value.key}-${field}`}
-												className="contribution-input"
-												value={current}
-												type={NUMBERS.has(field) ? "number" : "text"}
-												step={
-													["latitude", "longitude"].includes(field)
-														? "any"
-														: "1"
-												}
-												maxLength={
-													field === "sourceCitation" ||
-													field === "personSourceCitation"
-														? 400
-														: 255
-												}
-												required={[
-													"displayName",
-													"title",
-													"uniqueName",
-												].includes(field)}
-												onChange={(event) => update(event.target.value)}
-											/>
+											polygonControl
 										)}
 									</label>
 								);

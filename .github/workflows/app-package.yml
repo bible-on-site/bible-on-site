@@ -82,6 +82,7 @@ permissions:
 
 env:
   APP_DIRECTORY: app
+  RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
   PERUSHIM_NOTES_SQLITE_ARTIFACT_NAME_MASTER: perushim-sqlite-v2-indexed.master
   PERUSHIM_NOTES_ANDROID_ASSET_RELDIR: Platforms/Android/AssetPacks/perushim_notes
   PERUSHIM_NOTES_IOS_ASSETPACK_RELDIR: Platforms/iOS/AssetPacks/perushim-notes-slim
@@ -217,7 +218,7 @@ jobs:
 
       - name: Prepare lossless recitation book extension packages
         if: ${{ !inputs.compile_only }}
-        run: python app/devops/prepare_recitation_assets.py --platform Windows
+        run: python app/devops/prepare_recitation_assets.py --platform Windows --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 
@@ -431,7 +432,7 @@ jobs:
           restore-keys: recitation-audio-v2-opus-
 
       - name: Prepare lossless recitation book extension packages
-        run: python app/devops/prepare_recitation_assets.py --platform Android
+        run: python app/devops/prepare_recitation_assets.py --platform Android --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 
@@ -794,7 +795,7 @@ jobs:
           restore-keys: recitation-audio-v2-opus-
 
       - name: Prepare lossless recitation book extension packages
-        run: python app/devops/prepare_recitation_assets.py --platform iOS
+        run: python app/devops/prepare_recitation_assets.py --platform iOS --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 

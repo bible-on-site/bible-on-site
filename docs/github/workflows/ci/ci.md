@@ -239,14 +239,12 @@ PRs and merge-queue events, without publishing release artifacts. Its SSG build
 uses the production DB through SSM and temporary RDS access. Fork PRs cannot
 run this privileged packaging path. Master pushes package website releases
 when website content changes; Website Performance validates the app pre-merge.
-Its `deps` stage layers cache through the `website-deps-cache.master.<arch>`
-baseline artifacts — trusted master pushes export the stage's BuildKit cache
-(`type=local`) and each packaging run restores the matching architecture's
-latest unexpired artifact; a missing or stale cache just builds cold.
-Artifact names are attacker-controlled, so only artifacts produced by a run on
-this repository's `master` branch are eligible — the restore filters the
-producing `workflow_run`'s repository and branch, never the name alone. The
-database-backed `builder` stage always runs fresh (`--no-cache-filter`).
+The website build uses the daemon's docker driver, so the large image lands
+directly in the local image store instead of making an export/import round
+trip through a docker-container builder. No remote dependency cache is
+maintained: native dependency installation is cheaper than the cache transfer
+and builder cleanup. The database-backed `builder` stage always runs fresh
+(`--no-cache-filter`).
 
 The shared package job normally removes its temporary database ingress in an
 `always()` step. If its hosted runner disappears, that step cannot run.
@@ -261,6 +259,30 @@ build before using AWS credentials on its rules, then rechecks each rule's
 ownership before revoking its exact ID and confirming absence. Active attempts
 and foreign rules are preserved. No new IAM permission, database credential,
 service setting or public URL is needed.
+
+Shared website packaging also uses the dedicated
+`ci-rds-build-access-lock` branch as its strongly serialized holder registry.
+The branch head's commit message records the mutex owner, each shared security
+group rule ID, and the builds holding that rule. Joining and leaving packaging
+jobs update that registry inside the same compare-and-swap lock transaction;
+EC2 holder tags are only backup/recovery metadata, so a stale tag read never
+decides whether the final holder may revoke access. Before reusing a registered
+rule, a packaging grant rechecks that rule ID under the same lock. A confirmed
+missing rule is replaced through the ordinary grant path while the registered
+holder set is carried onto the replacement; an inconclusive AWS read fails
+before any mutation instead of discarding those holders. Both
+`shared-dockerize.yml` and `rds-build-access-cleanup.yml` therefore require
+`contents: write` for the GitHub token even though the registry holds no
+source content. If the branch is absent, the first mutually exclusive registry
+operation bootstraps it with an empty tree and root state commit. Do not delete
+or rewrite the branch while any CI run can still package the website: doing so
+discards the authoritative holder set. If the branch becomes corrupted, first
+cancel or drain website packaging, then delete only that branch and dispatch
+the cleanup sweep; the sweep bootstraps an empty registry and uses the EC2
+backup tags conservatively while recovering completed leases. Restoring
+`contents: read` prevents new shared packaging grants before their first AWS
+mutation and must be treated as a CI access outage until the write permission
+is restored.
 
 For an older completed run, manually dispatch **Clean completed CI database
 access** with its exact `run_id` and `run_attempt` — or leave both empty to

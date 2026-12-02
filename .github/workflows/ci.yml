@@ -1345,9 +1345,15 @@ jobs:
         id: bun-lint
         run: bun run lint
 
+      # Unit coverage is independent of the browser/database track. Run it in
+      # parallel with MySQL setup and the Playwright suite; the explicit wait
+      # after E2E remains the failure gate and keeps the JUnit artifact upload.
+      # It is not the critical path, so yield CPU priority to the dev-server
+      # compile and browser suite while still using otherwise-idle cores.
       - name: Unit Test
         id: bun-unit-test
-        run: bun run coverage:unit
+        background: true
+        run: nice -n 10 bun run coverage:unit
 
       - name: Local flip-book workflow guards
         run: >-
@@ -1355,14 +1361,6 @@ jobs:
           tests/scripts/copy-local-flip-book-inputs.test.mjs
           tests/scripts/copy-local-flip-book-registry.test.mjs
           scripts/copy-local-flip-book-windows.test.mjs
-
-      - name: Store Website Unit JUnit Report
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.WEBSITE_UNIT_JUNIT_REPORT_ARTIFACT_NAME }}
-          path: ${{ env.WEBSITE_DIRECTORY }}/.jest-report/unit-results.xml
-          retention-days: 1
-          overwrite: true
 
       # ============ MySQL Setup for Articles ============
       - name: Install and start MySQL
@@ -1497,6 +1495,21 @@ jobs:
             bun run coverage:e2e
           fi
 
+      # The unit track started before MySQL setup and normally finishes long
+      # before the browser suite. Gate here rather than before E2E so its
+      # serialized coverage writer does not add nine minutes to the critical path.
+      - name: Wait for unit tests
+        wait: bun-unit-test
+
+      - name: Store Website Unit JUnit Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.WEBSITE_UNIT_JUNIT_REPORT_ARTIFACT_NAME }}
+          path: ${{ env.WEBSITE_DIRECTORY }}/.jest-report/unit-results.xml
+          retention-days: 1
+          overwrite: true
+
       # Evidence is collected even after a failed run — passed tests keep
       # their coverage — but the tree marks incomplete so a partial run can
       # never shrink the trusted baseline.
@@ -1554,7 +1567,7 @@ jobs:
       # successful default-branch run; PR and merge-queue evidence stays
       # provisional inside the run's diagnostics artifact.
       - name: Publish e2e-impact coverage baseline
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.bun-e2e-test.outcome == 'success' && steps.impact-collect.outcome == 'success' && steps.impact-collect.outputs.complete == 'true'
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.bun-e2e-test.outcome == 'success' && steps.bun-unit-test.outcome == 'success' && steps.impact-collect.outcome == 'success' && steps.impact-collect.outputs.complete == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.WEBSITE_E2E_IMPACT_ARTIFACT_NAME_MASTER }}
@@ -2361,6 +2374,7 @@ jobs:
 
     env:
       RUSTC_WRAPPER: sccache
+      RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
     steps:
       - name: Checkout
         id: checkout
@@ -2423,7 +2437,7 @@ jobs:
           restore-keys: recitation-audio-v2-opus-
 
       - name: Prepare release recitation book packs
-        run: python3 devops/prepare_recitation_assets.py --platform Android
+        run: python3 devops/prepare_recitation_assets.py --platform Android --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 
@@ -2516,9 +2530,6 @@ jobs:
           done
           dotnet build-server shutdown
           rm -rf -- "$product/bin" "$product/obj"
-          audio_cache=$(realpath -e "$workspace/.cache/recitation-assets")
-          test "$audio_cache" = "$workspace/.cache/recitation-assets"
-          rm -f -- "$audio_cache"/*.zip
           df -h "$workspace"
 
       - name: Test recitation extension packaging
@@ -3957,7 +3968,7 @@ jobs:
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
         run: |
           bun run test:version
-          node --test github/release/api-image-assets.test.mjs github/ci/api-image-gates.test.mjs github/ci/admin-image-gates.test.mjs github/ci/free-large-packages.test.mjs github/ci/browser-assets-gate.test.mjs github/ci/website-deps-cache.test.mjs
+          node --test github/release/api-image-assets.test.mjs github/ci/api-image-gates.test.mjs github/ci/admin-image-gates.test.mjs github/ci/free-large-packages.test.mjs github/ci/browser-assets-gate.test.mjs github/ci/website-docker-builder.test.mjs
           bun run test:review-audit
           node --test edge-compat-check.test.mjs latency-baseline.test.mjs
           bun run test:coverage-gaps
@@ -4384,6 +4395,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
+          filter: blob:none
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Configure Git

@@ -6,6 +6,7 @@ import { describe, test } from "@jest/globals";
 
 import E2eImpactReporter, {
 	dumpImpactCoverage,
+	dumpSharedImpactCoverage,
 } from "../../../../shared/tests-util/e2e-impact";
 
 const coverage = {
@@ -88,7 +89,8 @@ describe("Playwright reporter and fixture coverage identity", () => {
 				for (const key of ["id", "project", "file", "titlePath"] as const) {
 					assert.deepEqual(event[key], discovered[key]);
 				}
-				assert.deepEqual(event.coverage, coverage);
+				assert.deepEqual(event.coverageFiles, Object.keys(coverage).sort());
+				assert.equal(event.coverage, undefined);
 				realms.add(event.realm);
 			}
 			assert.deepEqual(realms, new Set(["browser", "server"]));
@@ -128,6 +130,20 @@ describe("Playwright reporter and fixture coverage identity", () => {
 		});
 	});
 
+	test("writes teardown-level shared server evidence without per-test identity", () => {
+		withEvidence((dir) => {
+			dumpSharedImpactCoverage("server", coverage);
+			assert.deepEqual(readJson(join(dir, "coverage", "shared-server.json")), {
+				id: "shared-server-coverage",
+				project: "shared",
+				file: "",
+				titlePath: [],
+				realm: "server",
+				coverageFiles: Object.keys(coverage).sort(),
+			});
+		});
+	});
+
 	test("keeps disabled and empty coverage runs free of evidence files", () => {
 		withEvidence((dir) => {
 			const info = {
@@ -137,8 +153,10 @@ describe("Playwright reporter and fixture coverage identity", () => {
 				retry: 0,
 			};
 			dumpImpactCoverage(info, "browser", {});
+			dumpSharedImpactCoverage("server", {});
 			delete process.env.E2E_IMPACT_DIR;
 			dumpImpactCoverage(info, "browser", coverage);
+			dumpSharedImpactCoverage("server", coverage);
 			const reporter = new E2eImpactReporter();
 			reporter.onBegin({ rootDir: "/site/tests" }, { allTests: () => [] });
 			reporter.onEnd();

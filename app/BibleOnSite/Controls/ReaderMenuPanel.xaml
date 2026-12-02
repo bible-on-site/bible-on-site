@@ -7,9 +7,15 @@
       AutomationId="ReaderMenuOverlay"
       IsVisible="False"
       BackgroundColor="Transparent">
-    <Grid.GestureRecognizers>
-        <TapGestureRecognizer Tapped="OnDismissed"/>
-    </Grid.GestureRecognizers>
+    <!-- Keep dismissal on a sibling backdrop, not on the overlay root: taps
+         inside the menu card (notably the native picker) are never in the
+         backdrop recognizer's ancestor chain on iOS or Android. -->
+    <Grid x:Name="ReaderMenuBackdrop"
+          BackgroundColor="Transparent">
+        <Grid.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnDismissed"/>
+        </Grid.GestureRecognizers>
+    </Grid>
     <Border HorizontalOptions="End"
             VerticalOptions="Start"
             Margin="8,4"
@@ -26,6 +32,15 @@
                     Opacity="0.25"/>
         </Border.Shadow>
         <VerticalStackLayout Spacing="0">
+            <!-- Contextual עשרת הדברות display. Keeping this width-heavy choice
+                 in the menu leaves the narrow-phone top bar searchable while
+                 Moed/Masora (which have no options menu) keep their direct picker. -->
+            <VerticalStackLayout Padding="10,6"
+                                 IsVisible="{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}">
+                <Label Text="טעמי עשרת הדברות"
+                       FontSize="16"/>
+                <controls:TaamimModePicker HorizontalOptions="Fill"/>
+            </VerticalStackLayout>
             <!-- קריינות is a global setting under העדפות → על הפרק (#2472),
                  not a per-page menu mode. -->
             <!-- Rows keep the inner CheckBox + Label as separate accessibility

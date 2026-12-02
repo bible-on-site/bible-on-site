@@ -15,6 +15,33 @@ namespace BibleOnSite.Tests.ViewModels;
 /// </summary>
 public class ParashaViewModelTests
 {
+    [Fact]
+    public async Task IsTaamimApplicable_IncludesTorahAndHaftaraRanges()
+    {
+        await using var fixture = new Fixture();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+        fixture.Model.Unit = new ParashaUnit
+        {
+            Slug = "יתרו",
+            SeferName = "שמות",
+            Heading = "יתרו",
+            TorahRange = new ScriptureRange { StartPerekId = 69, StartPasuk = 1, EndPerekId = 69, EndPasuk = 2 },
+            Haftarot =
+            [
+                new AuxiliaryReading
+                {
+                    Id = "haftara",
+                    Label = "ספרדים",
+                    Ranges = [new ScriptureRange { StartPerekId = 70, StartPasuk = 2, EndPerekId = 70, EndPasuk = 2 }],
+                },
+            ],
+        };
+
+        fixture.Model.IsTaamimApplicable.Should().BeTrue();
+        fixture.Model.Unit.Haftarot.Clear();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public TestStorage Storage { get; } = new();

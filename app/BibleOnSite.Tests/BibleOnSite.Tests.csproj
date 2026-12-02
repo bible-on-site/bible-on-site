@@ -144,6 +144,7 @@
     <None Include="Fixtures\sedra-schedule.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../web/shared/branding/fonts/AlHeperekUI-*.ttf" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../BibleOnSite/Resources/Fonts/AlHeperekUI-outlines.json" LogicalName="AlHeperekUI-outlines.json" />
+    <EmbeddedResource Include="../../web/shared/taamim/aseret-hadibrot.json" LogicalName="aseret-hadibrot.json" />
   </ItemGroup>
 
 </Project>

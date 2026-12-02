@@ -202,6 +202,28 @@ test("one run reserves normal boot once and attaches both readers before acknowl
   assert(f.readers.every(reader => reader.stops === 1));
 });
 
+test("the parent digest starts before the first reservation and reports its own timing", async t => {
+  const f = await fixture(t);
+  assert.equal(f.hashReads(), 1);
+  await tick();
+  assert.deepEqual(f.reports.filter(report => report.phase === "digest").map(report => report.event),
+    ["start", "end"]);
+  assert.equal(typeof f.reports.find(report => report.phase === "digest" && report.event === "end").elapsedMs, "number");
+  const value = f.identity();
+  assert.equal((await f.call("reserve", value)).transitionAllowed, true);
+  assert.equal(f.hashReads(), 1);
+});
+
+test("a failed source digest latches and reports the failure on its own phase", async t => {
+  const failure = new Error("controlled digest failure");
+  const f = await fixture(t, { hash: async () => { throw failure; } });
+  await assert.rejects(f.call("reserve", f.identity()), /rejected \(500\)/);
+  await assert.rejects(f.call("reserve", f.identity({ nonce: nextNonce })), /rejected \(500\)/);
+  const end = f.reports.find(report => report.phase === "digest" && report.event === "end");
+  assert.match(end.error, /controlled digest failure/);
+  assert.equal(f.readers.length, 0);
+});
+
 test("reader spawn alone and one pipe's marker cannot acknowledge the session", async t => {
   const f = await fixture(t, { markers: false });
   const value = f.identity();
@@ -318,7 +340,7 @@ test("the original deadline cancels reader startup and joins both owned readers"
   assert(f.readers.every(reader => reader.stops === 1));
 });
 
-test("client disconnection aborts the source verification and cannot obtain a boot reservation", async t => {
+test("client disconnection loses the reservation while the run-scoped digest stays observer-owned", async t => {
   const entered = deferred(), cancelled = deferred(), client = new AbortController();
   const f = await fixture(t, { hash: signal => new Promise((resolve, reject) => {
     entered.resolve();
@@ -334,8 +356,10 @@ test("client disconnection aborts the source verification and cannot obtain a bo
   await entered.promise;
   client.abort();
   await rejected;
-  await cancelled.promise;
+  // The shared digest is not aborted by a disconnecting client; observer
+  // teardown owns its cancellation.
   await f.observer.stop();
+  await cancelled.promise;
   assert.equal(f.readers.length, 0);
 });
 

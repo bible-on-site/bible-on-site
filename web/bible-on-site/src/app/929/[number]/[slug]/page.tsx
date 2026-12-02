@@ -19,12 +19,7 @@ import {
 } from "../../../../lib/articles";
 import { authorNameToSlug } from "../../../../lib/authors";
 import { authorPortraitCacheKey } from "../../../../lib/authors/portrait-snapshot";
-import {
-	getArticleDedications,
-	getSeferDedications,
-	getSeferPerekDedicationLines,
-} from "../../../../lib/dedications/loaders";
-import { seferIdByName } from "../../../../lib/dedications/service";
+import { getArticleDedications } from "../../../../lib/dedications/loaders";
 import { demoteHeadings } from "../../../../lib/html-headings";
 import {
 	getAllPerushPerekNamePairs,
@@ -56,7 +51,6 @@ import {
 import { absUrl, plainText, SITE_NAME } from "../../../../lib/seo/jsonld";
 import { NOT_FOUND_METADATA } from "../../../../lib/seo/missing-page";
 import { pageMetadata } from "../../../../lib/seo/opengraph";
-import { selectPerekImages } from "../../../../lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../../../../lib/seo/perek-images-data";
 import { sameAsFor } from "../../../../lib/seo/same-as";
 import { decorateArticleContent } from "../../../../lib/tanahpedia/article-mention-refs";
@@ -357,9 +351,11 @@ export default async function ArticlePage({
 
 	const sefer = getSeferByName(perekObj.sefer);
 	const perekIds = getPerekIdsForSefer(sefer);
-	const entityRefsByPerek = await fetchAllEntityRefs(perekIds);
+	const entityRefs = (await fetchAllEntityRefs([perekId]))[perekId] ?? [];
 	const imagesByPerek = await getPerekImagesByChapter();
-	const seferImages = selectPerekImages(imagesByPerek, perekIds);
+	// The flipbook reads chapter text from its lazily loaded sefer payload;
+	// do not serialize another copy into every route's client props.
+	const bookPerekObj = { ...perekObj, pesukim: [], recitation: undefined };
 	const perekPasukUnits = await metricOrFallback(
 		`perek ${perekId} progress`,
 		[],
@@ -370,17 +366,6 @@ export default async function ArticlePage({
 		null,
 		() => getCachedPerekMetric(perekId),
 	);
-
-	// Dedications (#2731): the book keeps the sefer+helek cover set and the
-	// perek-scoped spread lines regardless of the route it opens from — the
-	// article/perush routes share the same `SeferComposite` mount contract
-	// as the flat perek page.
-	const seferId = seferIdByName(perekObj.sefer);
-	const seferDedicationLines = dedicationLines(
-		seferId === undefined ? [] : await getSeferDedications(seferId),
-	);
-	const perekDedications =
-		seferId === undefined ? {} : await getSeferPerekDedicationLines(seferId);
 
 	if (isArticle) {
 		// Handle article view; mention decorations (#2516) resolve against
@@ -476,15 +461,13 @@ export default async function ArticlePage({
 				</main>
 				<Suspense>
 					<SeferComposite
-						perekObj={perekObj}
+						perekObj={bookPerekObj}
 						articles={articles}
 						furtherArticles={furtherArticles}
 						perushim={perushim}
 						perekIds={perekIds}
-						entityRefsByPerek={entityRefsByPerek}
-						imagesByPerek={seferImages}
-						seferDedications={seferDedicationLines}
-						perekDedications={perekDedications}
+						entityRefsByPerek={{ [perekId]: entityRefs }}
+						imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
 						initialSlug={slug}
 						perekPasukUnits={perekPasukUnits}
 						perekMetric={perekMetric}
@@ -494,10 +477,7 @@ export default async function ArticlePage({
 					<Breadcrumb perekObj={perekObj} />
 					<PerekHeading perekObj={perekObj} level={2} />
 
-					<PerekText
-						perekObj={perekObj}
-						entityRefs={entityRefsByPerek[perekId] ?? []}
-					/>
+					<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 
 					{/* Perushim section - commentaries carousel */}
 					<PerushimSection
@@ -559,10 +539,7 @@ export default async function ArticlePage({
 			<Suspense fallback={null}>
 				<ScrollToPerushPasukNote />
 			</Suspense>
-			<main
-				id="perush-view"
-				className={`${styles.expandedPerush} seo-content`}
-			>
+			<main id="perush-view" className={`${styles.expandedPerush} seo-content`}>
 				<ReadingProgress
 					units={perushProgressUnits}
 					scope={`.${styles.expandedPerush}`}
@@ -625,15 +602,13 @@ export default async function ArticlePage({
 			</main>
 			<Suspense>
 				<SeferComposite
-					perekObj={perekObj}
+					perekObj={bookPerekObj}
 					articles={articles}
 					furtherArticles={furtherArticles}
 					perushim={perushim}
 					perekIds={perekIds}
-					entityRefsByPerek={entityRefsByPerek}
-					imagesByPerek={seferImages}
-					seferDedications={seferDedicationLines}
-					perekDedications={perekDedications}
+					entityRefsByPerek={{ [perekId]: entityRefs }}
+					imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
 					initialSlug={slug}
 					perekPasukUnits={perekPasukUnits}
 					perekMetric={perekMetric}
@@ -643,10 +618,7 @@ export default async function ArticlePage({
 				<Breadcrumb perekObj={perekObj} />
 				<PerekHeading perekObj={perekObj} level={2} />
 
-				<PerekText
-					perekObj={perekObj}
-					entityRefs={entityRefsByPerek[perekId] ?? []}
-				/>
+				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 
 				{/* Perushim section - commentaries carousel */}
 				<PerushimSection

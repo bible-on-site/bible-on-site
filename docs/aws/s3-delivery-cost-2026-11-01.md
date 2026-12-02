@@ -16,6 +16,8 @@ templates.
 
 ## Accepted rollout state
 
+The [CloudFront Pro runbook](assets-cdn-pro-migration.md) covers the staged in-place migration from this pay-as-you-go setup.
+
 The additive distribution is deployed. All 19 paired source/CDN checks passed:
 metadata, CORS/preflight, exact ranges, query rejection and repeated uncached
 errors. A separate short-lived signed response-override query also returned

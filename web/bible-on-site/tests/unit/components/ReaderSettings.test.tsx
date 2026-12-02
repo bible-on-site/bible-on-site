@@ -48,6 +48,7 @@ import {
 	getSeferScrollSyncSettings,
 	SEFER_SCROLL_SYNC_KEY,
 } from "@/lib/sefer-scroll-sync-settings";
+import { setTaamimContext } from "@/lib/taamim";
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -60,7 +61,9 @@ beforeAll(() => {
 beforeEach(() => {
 	localStorage.clear();
 	mockPathname("/929/1");
+	setTaamimContext(null);
 	document.documentElement.removeAttribute("style");
+	delete document.documentElement.dataset.taamim;
 	document.documentElement.removeAttribute("data-sefer-view");
 	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
 	document.documentElement.removeAttribute("data-book-view");
@@ -196,8 +199,80 @@ test("one settings button opens display controls and preserves existing preferen
 		tanahpediaPesukim: "all",
 		tanahpediaArticles: "all",
 		haftaraCustom: "all",
+		taamim: "meshulav",
 		v: READER_SETTINGS_VERSION,
 	});
+});
+
+test("mount applies a cantillation choice stored by another tab", () => {
+	localStorage.setItem(
+		READER_SETTINGS_STORAGE_KEY,
+		JSON.stringify({ taamim: "elyon", v: READER_SETTINGS_VERSION }),
+	);
+	render(<ReaderSettings />);
+	expect(document.documentElement.dataset.taamim).toBe("elyon");
+});
+
+test.each([
+	"/929/70",
+	"/929/158",
+	"/מסורה/150",
+	"/masora/534",
+	"/פרשה/יתרו",
+	"/parasha/ואתחנן",
+])(
+	"taamim preference appears inside the applicable reading context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.getByTestId("taamim-setting")).toBeInTheDocument();
+	},
+);
+
+test.each([
+	"/",
+	"/929/71",
+	"/929/157",
+	"/מסורה/148",
+	"/masora/544",
+	"/פרשה/שמות",
+	"/parasha/נצבים",
+])(
+	"taamim preference stays hidden outside the passage context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.queryByTestId("taamim-setting")).toBeNull();
+	},
+);
+
+test("taamim preference persists and the active sefer spread overrides the flat pathname", async () => {
+	mockPathname("/929/70");
+	setTaamimContext({ applicable: false, source: "sefer" });
+	await openPanel();
+	expect(screen.queryByTestId("taamim-setting")).toBeNull();
+
+	act(() => setTaamimContext({ applicable: true, source: "sefer" }));
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג חלוקת העליות" }),
+		{ target: { value: 'חב"ד' } },
+	);
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג קריאת ההפטרה" }),
+		{ target: { value: "temani" } },
+	);
+	const select = await screen.findByRole("combobox", {
+		name: "טעמי עשרת הדברות",
+	});
+	fireEvent.change(select, { target: { value: "tachton" } });
+	expect(
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
+	).toMatchObject({
+		aliyahCustom: 'חב"ד',
+		haftaraCustom: "temani",
+		taamim: "tachton",
+	});
+	expect(document.documentElement.dataset.taamim).toBe("tachton");
 });
 
 test("independent aliyah and haftarah customs persist and expose an all-customs default", () => {

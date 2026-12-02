@@ -6,7 +6,7 @@ import {
 	ContributionComposer,
 } from "~/components/tanahpedia/ContributionComposer";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
-import type { Contribution } from "~/lib/tanahpedia/contributions";
+import type { ChangeState, Contribution } from "~/lib/tanahpedia/contributions";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_UNION_TYPES,
@@ -137,6 +137,44 @@ const editableProposal: Contribution = {
 	evidence: [{ citation: "שמות יב לז", quote: "", url: null, note: "" }],
 	changes: [],
 };
+
+const placePolygon = {
+	type: "Polygon",
+	coordinates: [
+		[
+			[35.2, 31.7],
+			[35.3, 31.7],
+			[35.3, 31.8],
+			[35.2, 31.8],
+			[35.2, 31.7],
+		],
+	],
+};
+
+function legacyPlaceProposal(after: ChangeState): Contribution {
+	return {
+		...editableProposal,
+		reviewDraft: {
+			replacements: [],
+			changes: [
+				{
+					kind: "place",
+					targetId: OTHER,
+					before: {
+						placeId: ID,
+						modernName: "ירושלים",
+						latitude: 31.7,
+						longitude: 35.2,
+						polygon: placePolygon,
+						altGroupId: null,
+					},
+					after,
+					labels: {},
+				},
+			],
+		},
+	};
+}
 
 describe("contribution composer", () => {
 	it("identifies the held place properties without changing their input labels or retained values", () => {
@@ -1099,6 +1137,54 @@ describe("contribution composer", () => {
 		expect(screen.getByLabelText("קו רוחב")).toBeInTheDocument();
 		fireEvent.click(screen.getAllByText("הסרת שינוי")[1]);
 		expect(screen.getAllByLabelText("סוג שינוי")).toHaveLength(1);
+	});
+	it("shows an inherited boundary in a legacy place edit while preserving its omission", async () => {
+		const initial = legacyPlaceProposal({
+			placeId: ID,
+			modernName: "שם מעודכן",
+			latitude: 31.7,
+			longitude: 35.2,
+			altGroupId: null,
+		});
+		const { submit } = setup("pr", { initial });
+		expect(screen.getByLabelText("גבול שטח")).toHaveValue(
+			JSON.stringify(placePolygon),
+		);
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() => expect(submit).toHaveBeenCalled());
+		const after = submit.mock.calls[0][0].changes[0].after;
+		expect(Object.hasOwn(after, "polygon")).toBe(false);
+		expect(after).toMatchObject({ modernName: "שם מעודכן" });
+	});
+	it("turns a touched legacy boundary into an explicit polygon", async () => {
+		const initial = legacyPlaceProposal({
+			placeId: ID,
+			modernName: "שם מעודכן",
+			latitude: 31.7,
+			longitude: 35.2,
+			altGroupId: null,
+		});
+		const { submit } = setup("pr", { initial });
+		const replacement = {
+			...placePolygon,
+			coordinates: [
+				[
+					[35.21, 31.71],
+					[35.31, 31.71],
+					[35.31, 31.81],
+					[35.21, 31.81],
+					[35.21, 31.71],
+				],
+			],
+		};
+		fireEvent.change(screen.getByLabelText("גבול שטח"), {
+			target: { value: JSON.stringify(replacement) },
+		});
+		fireEvent.submit(screen.getByRole("form"));
+		await waitFor(() => expect(submit).toHaveBeenCalled());
+		expect(submit.mock.calls[0][0].changes[0].after).toMatchObject({
+			polygon: replacement,
+		});
 	});
 	it("retains draft text on save failure and displays the server message", async () => {
 		setup("issue", {

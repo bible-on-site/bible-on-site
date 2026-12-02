@@ -65,6 +65,7 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                     <!-- Fluent outlined/filled bookmark vectors: state must be visible
                          before and after the one-tap command, not only in preferences. -->
                     <controls:TappableView x:Name="ReaderBookmarkButton"
@@ -270,9 +271,9 @@
                                         <Binding Path="Pasukim"/>
                                         <Binding Path="BindingContext.IsShnayimMikraEnabled" Source="{x:Reference PerekPageRoot}"/>
                                         <Binding Path="BindingContext.FontFactor" Source="{x:Reference PerekPageRoot}"/>
-                                        <!-- Re-evaluates the items when הסתר שם השם changes so every
-                                             realized/recycled row re-reads Pasuk.FormattedText. -->
-                                        <Binding Path="BindingContext.DivineNameMaskingRevision" Source="{x:Reference PerekPageRoot}"/>
+                                        <!-- Re-evaluates the items when display-affecting text preferences change
+                                             so every realized/recycled row re-reads Pasuk.FormattedText. -->
+                                        <Binding Path="BindingContext.TextDisplayRevision" Source="{x:Reference PerekPageRoot}"/>
                                     </MultiBinding>
                                 </CollectionView.ItemsSource>
                                 <CollectionView.Footer>
@@ -372,7 +373,7 @@
                                                              Pasukim="{Binding Pasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference PerekPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference PerekPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference PerekPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference PerekPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
@@ -405,6 +406,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>

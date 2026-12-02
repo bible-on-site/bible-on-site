@@ -30,6 +30,10 @@ jest.mock("@/app/929/[number]/components/ReadModeToggler", () => ({
 	default: () => <div data-testid="read-mode-toggler" />,
 }));
 
+jest.mock("@/app/929/[number]/actions", () => ({
+	getSeferPresentationData: jest.fn(() => new Promise(() => {})),
+}));
+
 jest.mock("@/app/929/[number]/components/LoadedSefer", () => ({
 	__esModule: true,
 	default: () => <div data-testid="sefer" />,

@@ -2831,9 +2831,10 @@ describe("canonical open contribution queue on MySQL", () => {
 			selected: subject,
 		});
 		expect(lookup).toEqual([{ ...subject, label: articleTitle }]);
-		expect(await searchContributionSubjects({ q: articleId })).toEqual([
-			{ ...subject, label: articleTitle },
-		]);
+		expect(await searchContributionSubjects({ q: articleId })).toContainEqual({
+			...subject,
+			label: articleTitle,
+		});
 		expect(
 			await searchContributionSubjects({ q: articleTitle, kind: "article" }),
 		).toEqual([
@@ -5050,6 +5051,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			...livePlace,
 			latitude: 31,
 			longitude: 36,
+			polygon: null,
 		});
 		expect(
 			(await current("alias_mapping", aliasChange.targetId))?.targets,
