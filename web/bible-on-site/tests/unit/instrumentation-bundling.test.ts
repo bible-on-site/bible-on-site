@@ -36,6 +36,10 @@ const srcDir = path.resolve(__dirname, "../../src");
 const localModules = path.resolve(__dirname, "../../node_modules");
 const tsLoader = path.resolve(__dirname, "../util/webpack-swc-ts-loader.cjs");
 const bundleOutputDirs: string[] = [];
+const tinyCorpusLoader = path.resolve(
+	__dirname,
+	"../util/webpack-tiny-corpus-loader.cjs",
+);
 
 function makeBundleOutputDir(): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instr-bundle-"));
@@ -86,6 +90,7 @@ function compileBundle(
 				{
 					test: /sefaria-dump-5784-sivan-4\.tanah_view\.json$/,
 					type: "asset/source",
+					use: [tinyCorpusLoader],
 				},
 			],
 		},

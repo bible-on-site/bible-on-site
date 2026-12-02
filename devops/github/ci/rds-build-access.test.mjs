@@ -493,7 +493,6 @@ function dumpFixture(t, failures = {}) {
 		CURL_EXIT: "0",
 		MASK_CHECK_EXIT: "0",
 		MASKED_COLUMNS: "0",
-		COMPRESSION_ALGORITHM: "zstd",
 		DUMP_EXIT: "0",
 		IMPORT_EXIT: "0",
 		RUNNER_TEMP: dir.replace(/\\/g, "/"),
@@ -501,7 +500,9 @@ function dumpFixture(t, failures = {}) {
 		CURL_ARGS: join(dir, "curl.args").replace(/\\/g, "/"),
 		MASK_CHECK_ARGS: join(dir, "mask-check.args").replace(/\\/g, "/"),
 		DUMP_ARGS: join(dir, "dump.args").replace(/\\/g, "/"),
+		SCHEMA_DUMP_ARGS: join(dir, "schema-dump.args").replace(/\\/g, "/"),
 		IMPORT_ARGS: join(dir, "import.args").replace(/\\/g, "/"),
+		SCHEMA_IMPORT_ARGS: join(dir, "schema-import.args").replace(/\\/g, "/"),
 		IMPORTED_SQL: join(dir, "import.sql").replace(/\\/g, "/"),
 		...failures,
 	};
@@ -510,17 +511,32 @@ function dumpFixture(t, failures = {}) {
 	const stub = String.raw`
 python3() { case "$*" in *u.hostname*) printf 'db.fixture.example 3306 ci fixture\n';; *) printf 'fixture-password';; esac; }
 curl() { printf '%s\0' "$@" > "$CURL_ARGS"; return "$CURL_EXIT"; }
-mysqldump() { printf '%s\0' "$@" > "$DUMP_ARGS"; printf 'CREATE DATABASE fixture;\n'; return "$DUMP_EXIT"; }
+mysqldump() {
+  case "$*" in
+    *--no-data*)
+      printf '%s\0' "$@" > "$SCHEMA_DUMP_ARGS"
+      printf 'CREATE TABLE tanahpedia_entry_revision (id CHAR(36));\n'
+      ;;
+    *)
+      printf '%s\0' "$@" > "$DUMP_ARGS"
+      printf 'CREATE DATABASE fixture;\n'
+      ;;
+  esac
+  return "$DUMP_EXIT"
+}
 mysql() {
   case "$*" in
     *information_schema.COLUMNS*)
       printf '%s\0' "$@" > "$MASK_CHECK_ARGS"
-      printf '%s\nCompression_algorithm\t%s\n' "$MASKED_COLUMNS" "$COMPRESSION_ALGORITHM"
+      printf '%s\n' "$MASKED_COLUMNS"
       return "$MASK_CHECK_EXIT"
       ;;
   esac
-  printf '%s\0' "$@" > "$IMPORT_ARGS"
-  cat > "$IMPORTED_SQL"
+  case "$*" in
+    *fixture) printf '%s\0' "$@" > "$SCHEMA_IMPORT_ARGS" ;;
+    *) printf '%s\0' "$@" > "$IMPORT_ARGS" ;;
+  esac
+  cat >> "$IMPORTED_SQL"
   return "$IMPORT_EXIT"
 }
 `;
@@ -555,26 +571,77 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 	const dump = f.args(f.env.DUMP_ARGS);
 	assert.ok(dump.includes(`--ssl-ca=${bundle}`));
 	assert.ok(dump.includes("--ssl-mode=VERIFY_IDENTITY"));
-	assert.ok(dump.includes("--compression-algorithms=zstd,uncompressed"));
-	assert.ok(dump.includes("--zstd-compression-level=1"));
+	assert.ok(!dump.some((arg) => arg.startsWith("--compression-algorithms=")));
+	assert.ok(!dump.includes("--zstd-compression-level=1"));
 	assert.ok(dump.includes("--single-transaction"));
 	assert.ok(dump.includes("--loose-skip-masking-policies"));
 	const maskCheck = f.args(f.env.MASK_CHECK_ARGS);
 	assert.ok(maskCheck.includes("--ssl-mode=VERIFY_IDENTITY"));
-	assert.ok(maskCheck.includes("--compression-algorithms=zstd,uncompressed"));
-	assert.ok(maskCheck.includes("--zstd-compression-level=1"));
+	assert.ok(!maskCheck.some((arg) => arg.startsWith("--compression-algorithms=")));
+	assert.ok(!maskCheck.includes("--zstd-compression-level=1"));
 	assert.ok(maskCheck.includes("--database=fixture"));
-	assert.ok(maskCheck.at(-1).includes("SHOW SESSION STATUS LIKE 'Compression_algorithm'"));
-	assert.match(f.result.stdout, /RDS dump preflight compression is zstd/);
 	// SSG needs the catalogs and existing note chapters together to preserve
 	// production commentary IDs and chapters absent from the incoming pack.
+	// Operational/admin tables are the reviewed exclusions, never content tables.
 	assert.ok(dump.includes("--databases"));
-	assert.equal(dump.at(-1), "fixture");
+	assert.equal(dump[dump.indexOf("--databases") + 1], "fixture");
+	const excludedTables = dump
+		.filter((option) => option.startsWith("--ignore-table=fixture."))
+		.map((option) => option.slice("--ignore-table=fixture.".length))
+		.sort();
+	assert.deepEqual(excludedTables, [
+		"tanah_article_link_checkpoint",
+		"tanah_article_link_proposal",
+		"tanah_daily_bulletin",
+		"tanah_daily_bulletin_delivery",
+		"tanah_daily_bulletin_email_admission",
+		"tanah_daily_bulletin_email_cohort",
+		"tanah_daily_bulletin_email_job",
+		"tanah_daily_bulletin_email_notification",
+		"tanah_daily_bulletin_email_recipient",
+		"tanah_daily_bulletin_email_rollout",
+		"tanah_daily_bulletin_email_settings",
+		"tanah_daily_bulletin_join_link_audit",
+		"tanah_daily_bulletin_signup_intent",
+		"tanah_daily_bulletin_subscriber",
+		"tanah_daily_bulletin_telegram_job",
+		"tanah_daily_bulletin_telegram_settings",
+		"tanah_daily_bulletin_whatsapp_job",
+		"tanah_daily_bulletin_whatsapp_settings",
+		"tanah_daily_bulletin_whatsapp_verification",
+		"tanah_push_device",
+		"tanah_web_push_subscription",
+		"tanahpedia_article_link_import",
+		"tanahpedia_article_link_import_lock",
+		"tanahpedia_contribution",
+		"tanahpedia_contribution_agent",
+		"tanahpedia_contribution_agent_bundle",
+		"tanahpedia_entry_revision",
+	]);
 	assert.ok(
-		!dump.some((option) => option.startsWith("--ignore-table")),
-		"the full snapshot must retain parshan, perush and note",
+		!excludedTables.some((table) => ["parshan", "perush", "note"].includes(table)),
 	);
 	assert.ok(!dump.includes("--no-data"));
+	assert.deepEqual(f.args(f.env.SCHEMA_DUMP_ARGS), [
+		"-h",
+		"db.fixture.example",
+		"-P",
+		"3306",
+		"-u",
+		"ci",
+		`--ssl-ca=${bundle}`,
+		"--ssl-mode=VERIFY_IDENTITY",
+		"--single-transaction",
+		"--no-data",
+		"--skip-add-drop-table",
+		"--no-tablespaces",
+		"--loose-skip-masking-policies",
+		"--column-statistics=0",
+		"--set-gtid-purged=OFF",
+		"--default-character-set=utf8mb4",
+		"fixture",
+		"tanahpedia_entry_revision",
+	]);
 	assert.deepEqual(f.args(f.env.IMPORT_ARGS), [
 		"-h",
 		"127.0.0.1",
@@ -582,21 +649,29 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		"root",
 		"-ptest_123",
 	]);
-	assert.match(
-		readFileSync(f.env.IMPORTED_SQL, "utf8"),
-		/CREATE DATABASE fixture;/,
-	);
+	assert.deepEqual(f.args(f.env.SCHEMA_IMPORT_ARGS), [
+		"-h",
+		"127.0.0.1",
+		"-u",
+		"root",
+		"-ptest_123",
+		"fixture",
+	]);
+	const importedSql = readFileSync(f.env.IMPORTED_SQL, "utf8");
+	assert.match(importedSql, /CREATE DATABASE fixture;/);
+	assert.match(importedSql, /CREATE TABLE tanahpedia_entry_revision/);
 	assert.equal(
 		readFileSync(f.env.GITHUB_OUTPUT, "utf8"),
 		"local_db_url=mysql://root:test_123@127.0.0.1:3306/fixture\n",
 	);
 });
 
-test("logs the RDS client's uncompressed fallback and continues with the full dump", (t) => {
-	const f = dumpFixture(t, { COMPRESSION_ALGORITHM: "" });
+test("keeps the measured faster production dump path uncompressed", (t) => {
+	const f = dumpFixture(t);
 	assert.equal(f.result.status, 0, f.result.stderr);
-	assert.match(f.result.stdout, /RDS dump preflight compression is uncompressed/);
-	assert.ok(f.args(f.env.DUMP_ARGS).includes("--databases"));
+	const dump = f.args(f.env.DUMP_ARGS);
+	assert.ok(dump.includes("--databases"));
+	assert.ok(!dump.some((arg) => arg.startsWith("--compression-algorithms=")));
 });
 
 for (const [stage, failure] of [

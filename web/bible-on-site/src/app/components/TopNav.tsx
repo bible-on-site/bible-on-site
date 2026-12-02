@@ -63,7 +63,11 @@ export function TopNav() {
 	useEffect(() => {
 		const nav = navRef.current;
 		if (!nav) return;
-		const update = () => {
+		// Scroll bursts share one document query and layout measurement per
+		// animation frame; the initial measurement stays synchronous.
+		let frame: number | null = null;
+		const measure = () => {
+			frame = null;
 			const hero = document.querySelector(
 				'body > [data-page-header="overlay"]',
 			)?.firstElementChild;
@@ -72,12 +76,16 @@ export function TopNav() {
 				: window.scrollY > 0;
 			nav.dataset.overContent = overContent ? "true" : "false";
 		};
-		update();
-		window.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
+		const schedule = () => {
+			if (frame == null) frame = window.requestAnimationFrame(measure);
+		};
+		measure();
+		window.addEventListener("scroll", schedule, { passive: true });
+		window.addEventListener("resize", schedule);
 		return () => {
-			window.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
+			if (frame != null) window.cancelAnimationFrame(frame);
+			window.removeEventListener("scroll", schedule);
+			window.removeEventListener("resize", schedule);
 		};
 	}, []);
 

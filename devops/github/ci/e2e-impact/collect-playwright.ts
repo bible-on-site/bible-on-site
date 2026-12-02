@@ -8,7 +8,7 @@
  * - `discovered.json` — the runtime test list (reconciled with the static
  *   discovery the selector uses; runtime-only ids are diagnostics).
  * - `test-results.json` — per-test outcomes across retries and projects.
- * - `coverage/*.json` — per-test istanbul maps, tagged `browser` (exact
+ * - `coverage/*.json` — per-test covered-file lists, tagged `browser` (exact
  *   per-context coverage) or `server` (a shared dev-server process drain —
  *   process-wide counters can leak across parallel workers, so every
  *   server-realm file lands in `sharedFiles`, never a per-test claim).
@@ -63,7 +63,10 @@ interface CoverageDump {
 	file?: string;
 	titlePath?: string[];
 	realm: "browser" | "server";
-	coverage: Record<string, unknown>;
+	/** Current compact evidence: just the sanitized istanbul map keys. */
+	coverageFiles?: string[];
+	/** Legacy full-map evidence from before the compact format. */
+	coverage?: Record<string, unknown>;
 }
 
 interface ResultRecord {
@@ -147,17 +150,20 @@ export function normalizeCoveragePath(
 
 /** istanbul dump key set → repo-relative files inside the suite's sources. */
 function coverageFiles(
-	coverage: Record<string, unknown>,
+	keys: readonly string[],
 	sourcesRoot: string,
 	sourceSet: ReadonlySet<string>,
 ): string[] {
 	const files = new Set<string>();
-	for (const key of Object.keys(coverage)) {
+	for (const key of keys) {
 		const repoPath = normalizeCoveragePath(key, sourcesRoot);
 		if (repoPath !== null && sourceSet.has(repoPath)) files.add(repoPath);
 	}
 	return [...files].sort();
 }
+
+const dumpKeys = (dump: CoverageDump) =>
+	dump.coverageFiles ?? Object.keys(dump.coverage ?? {});
 
 /** `expected` → passed; everything else preserves the failure-ish state. */
 const outcomeOf = (record: ResultRecord): string => {
@@ -288,7 +294,7 @@ export function collectPlaywrightTree(
 		const serverFiles = new Set<string>();
 		for (const dump of dumps) {
 			if (dump.realm === "server") {
-				for (const file of coverageFiles(dump.coverage, rules.sources.root, sourceSet)) {
+				for (const file of coverageFiles(dumpKeys(dump), rules.sources.root, sourceSet)) {
 					serverFiles.add(file);
 				}
 			}
@@ -296,7 +302,7 @@ export function collectPlaywrightTree(
 		for (const file of serverFiles) shared.add(file);
 		for (const dump of dumps) {
 			if (dump.realm !== "browser") continue;
-			const files = coverageFiles(dump.coverage, rules.sources.root, sourceSet);
+			const files = coverageFiles(dumpKeys(dump), rules.sources.root, sourceSet);
 			if (fileByTest.get(dump.id) === undefined) {
 				// Runtime-only tests — dynamic files discovery could not
 				// resolve statically. Their coverage can never support a

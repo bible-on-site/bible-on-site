@@ -23,6 +23,36 @@ CONFIG = None
 
 # Only these fixture-owned statements may pass through the query helper. Database
 # identifiers use a separately validated, server-side prepared statement below.
+OPERATIONAL_SNAPSHOT_EXCLUSIONS = frozenset({
+    "tanah_article_link_checkpoint",
+    "tanah_article_link_proposal",
+    "tanah_daily_bulletin",
+    "tanah_daily_bulletin_delivery",
+    "tanah_daily_bulletin_email_admission",
+    "tanah_daily_bulletin_email_cohort",
+    "tanah_daily_bulletin_email_job",
+    "tanah_daily_bulletin_email_notification",
+    "tanah_daily_bulletin_email_recipient",
+    "tanah_daily_bulletin_email_rollout",
+    "tanah_daily_bulletin_email_settings",
+    "tanah_daily_bulletin_signup_intent",
+    "tanah_daily_bulletin_subscriber",
+    "tanah_daily_bulletin_telegram_job",
+    "tanah_daily_bulletin_telegram_settings",
+    "tanah_daily_bulletin_whatsapp_job",
+    "tanah_daily_bulletin_whatsapp_settings",
+    "tanah_daily_bulletin_whatsapp_verification",
+    "tanah_daily_bulletin_join_link_audit",
+    "tanah_push_device",
+    "tanah_web_push_subscription",
+    "tanahpedia_article_link_import",
+    "tanahpedia_article_link_import_lock",
+    "tanahpedia_contribution",
+    "tanahpedia_contribution_agent",
+    "tanahpedia_contribution_agent_bundle",
+    "tanahpedia_entry_revision",
+})
+
 QUERIES = {
     "seed_authors": (
         "INSERT INTO parshan (id,name,birth_year,has_pic) "
@@ -117,35 +147,53 @@ def included_snapshot_tables(workflow):
             break
         step.append(line)
     commands = [index for index, line in enumerate(step) if line.strip().startswith("mysqldump ")]
-    if len(commands) != 1:
-        raise RuntimeError("Expected exactly one mysqldump command in the production snapshot step")
-    command = []
-    for line in step[commands[0]:]:
-        line = line.strip()
-        if line.startswith("|"):
-            break
-        continued = line.endswith("\\")
-        command.append(line[:-1] if continued else line)
-        if not continued:
-            break
-    tokens = shlex.split(" ".join(command))
+    if len(commands) != 2:
+        raise RuntimeError("Expected data and revision-schema mysqldump commands in the production snapshot step")
+
+    def parse_command(start):
+        command = []
+        for line in step[start:]:
+            line = line.strip()
+            if line.startswith("|"):
+                break
+            continued = line.endswith("\\")
+            command.append(line[:-1] if continued else line)
+            if not continued:
+                break
+        return shlex.split(" ".join(command))
+
+    tokens = parse_command(commands[0])
+    schema_tokens = parse_command(commands[1])
     expected = [
         "mysqldump", "-h", "$DB_HOST", "-P", "$DB_PORT", "-u", "$DB_USER",
         "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY",
-        "--compression-algorithms=zstd,uncompressed", "--zstd-compression-level=1",
         "--single-transaction", "--quick", "--no-tablespaces", "--loose-skip-masking-policies",
         "--column-statistics=0", "--set-gtid-purged=OFF",
         "--default-character-set=utf8mb4", "--databases", "$DB_NAME",
     ]
+    expected_schema = [
+        "mysqldump", "-h", "$DB_HOST", "-P", "$DB_PORT", "-u", "$DB_USER",
+        "--ssl-ca=$RDS_CA_BUNDLE", "--ssl-mode=VERIFY_IDENTITY", "--single-transaction",
+        "--no-data",
+        "--skip-add-drop-table", "--no-tablespaces", "--loose-skip-masking-policies", "--column-statistics=0",
+        "--set-gtid-purged=OFF", "--default-character-set=utf8mb4",
+        "$DB_NAME", "tanahpedia_entry_revision",
+    ]
+    if schema_tokens != expected_schema:
+        raise RuntimeError("Revision schema dump invocation drifted from the supported snapshot contract")
     tables = ("parshan", "perush", "note")
     excluded = set()
     actual = []
     for token in tokens:
         if token.startswith("--ignore-"):
             prefix = "--ignore-table=$DB_NAME."
-            if not token.startswith(prefix) or token[len(prefix):] not in tables:
+            if not token.startswith(prefix):
                 raise RuntimeError("Unrecognized production snapshot table exclusion")
             table = token[len(prefix):]
+            if table in tables:
+                raise RuntimeError("The production snapshot must clone live commentary tables")
+            if table not in OPERATIONAL_SNAPSHOT_EXCLUSIONS:
+                raise RuntimeError("Unrecognized production snapshot table exclusion")
             if table in excluded:
                 raise RuntimeError("Duplicate production snapshot table exclusion")
             excluded.add(table)
@@ -153,7 +201,9 @@ def included_snapshot_tables(workflow):
             actual.append(token)
     if actual != expected:
         raise RuntimeError("Production dump invocation changed beyond the supported snapshot contract")
-    return tuple(table for table in tables if table not in excluded)
+    if excluded != OPERATIONAL_SNAPSHOT_EXCLUSIONS:
+        raise RuntimeError("Operational production snapshot exclusions drifted from the reviewed contract")
+    return tables
 
 
 class S3Body:

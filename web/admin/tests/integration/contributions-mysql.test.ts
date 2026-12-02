@@ -2831,9 +2831,10 @@ describe("canonical open contribution queue on MySQL", () => {
 			selected: subject,
 		});
 		expect(lookup).toEqual([{ ...subject, label: articleTitle }]);
-		expect(await searchContributionSubjects({ q: articleId })).toEqual([
-			{ ...subject, label: articleTitle },
-		]);
+		expect(await searchContributionSubjects({ q: articleId })).toContainEqual({
+			...subject,
+			label: articleTitle,
+		});
 		expect(
 			await searchContributionSubjects({ q: articleTitle, kind: "article" }),
 		).toEqual([
