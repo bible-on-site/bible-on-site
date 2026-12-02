@@ -22,7 +22,6 @@ public partial class PerekPage
     {
         if (!HomeUxPreview.Enabled) { return; }
         FanMenu.IsVisible = false;
-        NormalNavigationTitle.FontSize = 22;
         NormalNavigationTitle.Style = AppButtonStyles.ToolbarTitle;
         NormalNavigationTitle.Padding = new Thickness(4, 0);
         NormalNavigationTitle.LineBreakMode = LineBreakMode.WordWrap;
