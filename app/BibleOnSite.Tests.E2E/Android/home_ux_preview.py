@@ -473,14 +473,18 @@ def check_scroll_and_swipe(device, check):
     check.assertEqual(bounds(find(items, "PasukimCollection")), viewport,
                       "The second hide resized the reading viewport")
     device.swipe(0.5, 0.50, 0.5, 0.44)
+    # Pin the newly revealed chrome before taking the accessibility snapshot.
+    device.tap_node(menu)
     items = device.wait(
-        lambda ns: find(ns, "TopBarHomeButton") is not None and find(ns, "TextButton") is not None,
+        lambda ns: find(ns, "ReaderGlobalSearch") is not None and find(ns, "TopBarHomeButton") is not None
+        and find(ns, "TextButton") is not None,
         "An upward drag did not reveal both controls")
     check.assertEqual(bounds(find(items, "TopBarHomeButton")), bounds(home),
                       "Revealed top bar moved from its fixed position")
     device.record("idle_cycle", {
         "hidden_viewport": viewport, "white_band_rgb": list(band),
         "repeat_hide_and_reveal": True, "top_bar_clickable_over_scroll": True})
+    device.back()
     # The entered perek depends on the daily schedule, so chapter-swipe
     # expectations are relative: forward must land on a different perek and
     # back must return to the entered one.
@@ -494,6 +498,8 @@ def check_scroll_and_swipe(device, check):
     items = device.wait(lambda ns: source(ns) == entered_source and device.verses(ns),
                         "Reverse chapter swipe")
     check.assertEqual(source(items), entered_source)
+    # The accessibility dump can outlast the idle cooldown after the swipe.
+    device.swipe(0.5, 0.50, 0.5, 0.44)
     device.tap_node(articles)
     device.wait(lambda ns: find(ns, "TopBarHomeButton") is not None and not device.verses(ns),
                 "Articles restore reader navigation")
