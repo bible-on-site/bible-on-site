@@ -38,6 +38,7 @@ import {
 	FAMILY_UNION_END_REASONS,
 	FAMILY_UNION_TYPES,
 } from "~/server/tanahpedia/family-api-spec";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import {
 	backfillContributionSubjects,
 	insertLegacyOpenContribution,
@@ -115,6 +116,7 @@ beforeAll(async () => {
 		throw new Error("Contribution integration tests require loopback MySQL");
 	conn = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),

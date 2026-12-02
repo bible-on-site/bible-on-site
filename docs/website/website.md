@@ -374,6 +374,14 @@ The 3 s block lands inside one 5 s interval: its `eventLoopDelay.maxMs` shows
 once the loop turns, reproducing the production signature. An interval without
 the block shows only baseline delay — the asynchronous-wait control.
 
+For per-request liveness timings, `ENABLE_HEALTH_REQUEST_DIAGNOSTICS=1` enables
+a separate Node HTTP diagnostic. It writes a private JSON log line for
+completed `GET` and `HEAD /api/health` responses with a valid request ID. The
+line includes the request's UTC start time, method, status and elapsed
+milliseconds from Node dispatch through response finish. The flag is unset
+by default. See the [router correlation procedure](../aws/cloudformation/ec2-nginx/router/README.md#correlate-a-website-health-probe)
+to join the task record to nginx upstream timings and client TTFB.
+
 ## Layers
 
 ### Presentation Layer

@@ -53,7 +53,7 @@ jest.mock("../../../src/lib/tanahpedia/service", () => ({
 	},
 }));
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { EntryView } from "../../../src/app/pedia/[slug]/entry-view";
 import {
@@ -61,6 +61,7 @@ import {
 	generateStaticParams,
 } from "../../../src/app/pedia/[slug]/page";
 import { NOT_FOUND_METADATA } from "../../../src/lib/seo/missing-page";
+import { applyTanahpediaLinkPreferences } from "../../../src/lib/tanahpedia/link-preferences";
 import {
 	getAllEntrySummaries,
 	getAllEntryUniqueNames,
@@ -276,6 +277,49 @@ describe("pedia/[uniqueName] page", () => {
 	describe("EntryView", () => {
 		afterEach(() => {
 			jest.restoreAllMocks();
+		});
+
+		it("applies article link density to entry prose and preserves local navigation", async () => {
+			mockGetAllEntrySummaries.mockResolvedValue([]);
+			mockGetPlaceMapMarkersForEntry.mockResolvedValue([]);
+			mockGetEntryByUniqueName.mockResolvedValue({
+				id: "entry-with-links",
+				uniqueName: "entry-with-links",
+				title: "Entry with links",
+				content: [
+					'<p><a href="/pedia/joshua">First mention</a></p>',
+					'<p><a href="/tanahpedia/entry/joshua"><em>Repeated mention</em></a></p>',
+					'<p><a href="#sources">Sources</a> <a href="/929/1">פרק</a></p>',
+					'<h2 id="sources">Source notes</h2>',
+				].join(""),
+				createdAt: "",
+				updatedAt: "",
+				entities: [],
+			});
+			render((await EntryView({ slug: "entry-with-links" })) as ReactElement);
+
+			applyTanahpediaLinkPreferences(
+				document,
+				{ tanahpediaArticles: "first", tanahpediaPesukim: "off" },
+				"http://localhost/pedia/entry-with-links",
+			);
+
+			const prose = within(screen.getByRole("article"));
+			expect(
+				prose.getByRole("link", { name: "First mention" }),
+			).toHaveAttribute("href", "/pedia/joshua");
+			expect(
+				prose.queryByRole("link", { name: "Repeated mention" }),
+			).not.toBeInTheDocument();
+			expect(prose.getByText("Repeated mention")).toBeVisible();
+			expect(prose.getByRole("link", { name: "Sources" })).toHaveAttribute(
+				"href",
+				"#sources",
+			);
+			expect(prose.getByRole("link", { name: "פרק" })).toHaveAttribute(
+				"href",
+				"/929/1",
+			);
 		});
 
 		it.each(["PERSON", "PLACE", "OBJECT"] as const)(

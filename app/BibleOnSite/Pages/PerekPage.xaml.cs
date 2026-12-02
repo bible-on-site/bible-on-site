@@ -307,6 +307,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         PreferencesService.Instance.PreferencesChanged -= OnRecitationPreferencesChanged;
         RecitationService.Instance.Changed -= OnRecitationPackageChanged;
         RecitationService.Instance.PlaybackStopRequested -= OnPlaybackStopRequested;
+        StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
         base.OnDisappearing();
     }
 
@@ -352,6 +353,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
+        StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
         SubscribeRecitation();
         await InitializeRecitationAsync();
         DebugLog.Write("[Startup] PerekPage recitation initialized");
@@ -504,6 +506,21 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             await ShellAppNavigator.Instance.GoToAsync($"articleDetail?articleId={pendingArticleId}");
         }
     }
+
+    /// <summary>
+    /// A starter snapshot can arrive after the reader already opened. Refresh
+    /// the badge and, when the articles tab is visible, rebuild its list on
+    /// the UI thread instead of leaving the cold-start empty state (#3886).
+    /// </summary>
+    private void OnStarterDataChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            UpdateArticlesCount();
+            if (_chrome.IsShowingArticles)
+            {
+                LoadArticles();
+            }
+        });
 
     /// <summary>
     /// Updates the articles count badge for the current perek from the

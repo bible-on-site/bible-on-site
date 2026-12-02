@@ -144,6 +144,13 @@ test("fails the run when the route reports a failed broadcast (#3499)", () => {
 	);
 });
 
+test("schedules reminders for 10:00 Jerusalem time from Sunday through Thursday", () => {
+	assert.match(
+		workflow,
+		/^  schedule:\n    - cron: "0 10 \* \* 0-4"\n      timezone: "Asia\/Jerusalem"\n  workflow_dispatch:/m,
+	);
+});
+
 test("retains the bodyless broadcast and arm gate for scheduled sends", () => {
 	const result = run({}, "schedule");
 	assert.equal(result.status, 0, result.stderr);

@@ -149,14 +149,22 @@ describe("previewUniqueNameFromHref", () => {
 				"http://localhost/tanahpedia/entry/%D7%99%D7%A2%D7%A7%D7%91",
 			),
 		).toBe("יעקב");
+		expect(previewUniqueNameFromHref("/tanahpedia/jerusalem")).toBe(
+			"ירושלים",
+		);
 	});
 
 	it("returns null for non-entry paths and malformed hrefs", () => {
 		expect(previewUniqueNameFromHref("http://localhost/929/1")).toBeNull();
 		expect(previewUniqueNameFromHref("http://localhost/pedia/")).toBeNull();
 		expect(previewUniqueNameFromHref("http://localhost/pedia/a/b")).toBeNull();
-		// `/tanahpedia/<segment>` is a legacy category alias, not an entry URL.
+		// Other bare legacy slugs are category aliases or index redirects, not entry URLs.
 		expect(previewUniqueNameFromHref("http://localhost/tanahpedia/a")).toBeNull();
+		expect(
+			previewUniqueNameFromHref(
+				"http://localhost/tanahpedia/%D7%99%D7%A2%D7%A7%D7%91",
+			),
+		).toBeNull();
 	});
 
 	it("warns and returns null for unparseable and malformed hrefs", () => {

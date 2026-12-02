@@ -100,6 +100,8 @@ describe("reader-settings", () => {
 			lineStep: 2,
 			wordStep: 0,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -116,6 +118,8 @@ describe("reader-settings", () => {
 			lineStep: 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 		setStoredReaderSettings({ fontStep: 3, lineStep: 1, wordStep: 4 });
@@ -125,6 +129,28 @@ describe("reader-settings", () => {
 		).toBe(`${PEREK_WORD_SPACINGS[4]}em`);
 		expect(READER_SETTINGS_BOOTSTRAP).toContain(
 			JSON.stringify(PEREK_WORD_SPACINGS),
+		);
+	});
+
+	it("normalizes independent Tanahpedia link choices with all as the legacy default", () => {
+		expect(DEFAULT_READER_SETTINGS.tanahpediaPesukim).toBe("all");
+		expect(DEFAULT_READER_SETTINGS.tanahpediaArticles).toBe("all");
+		localStorage.setItem(
+			READER_SETTINGS_STORAGE_KEY,
+			JSON.stringify({ tanahpediaPesukim: "first" }),
+		);
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "first",
+				tanahpediaArticles: "all",
+			}),
+		);
+		setStoredReaderSettings({ tanahpediaArticles: "off" });
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "all",
+				tanahpediaArticles: "off",
+			}),
 		);
 	});
 
@@ -145,6 +171,8 @@ describe("reader-settings", () => {
 			lineStep: 0,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -160,6 +188,8 @@ describe("reader-settings", () => {
 			lineStep: PEREK_LINE_HEIGHTS.length - 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});

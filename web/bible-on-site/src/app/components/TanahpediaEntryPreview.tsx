@@ -13,6 +13,10 @@ import { createPortal } from "react-dom";
 import type { TanahpediaPreviewData } from "@/lib/tanahpedia/preview-types";
 import { TanahpediaPreviewMiniMap } from "./TanahpediaPreviewMiniMap";
 import {
+	TANAHPEDIA_LINK_DISABLED_ATTR,
+	TANAHPEDIA_LINKS_APPLIED_EVENT,
+} from "@/lib/tanahpedia/link-preferences";
+import {
 	anchorFullyClipped,
 	computePreviewPosition,
 	entityPreviewLink,
@@ -357,6 +361,17 @@ export function TanahpediaEntryPreview() {
 			}
 			close();
 		};
+		// Density preference/content updates can unlink or remove the active
+		// anchor. A tooltip must never survive the visible link it describes.
+		const onLinksApplied = () => {
+			const anchor = activeAnchor.current;
+			if (
+				anchor &&
+				(!anchor.isConnected ||
+					anchor.hasAttribute(TANAHPEDIA_LINK_DISABLED_ATTR))
+			)
+				close();
+		};
 
 		document.addEventListener("mouseover", onPointerOver);
 		document.addEventListener("mouseout", onPointerOut);
@@ -365,6 +380,7 @@ export function TanahpediaEntryPreview() {
 		document.addEventListener("keydown", onKeyDown);
 		document.addEventListener("click", onClick);
 		document.addEventListener("scroll", onScrollOrResize, true);
+		document.addEventListener(TANAHPEDIA_LINKS_APPLIED_EVENT, onLinksApplied);
 		window.addEventListener("resize", onScrollOrResize);
 		// Listeners attach only after hydration: an entity anchor that holds
 		// focus already was focused before they existed and never fires
@@ -379,6 +395,10 @@ export function TanahpediaEntryPreview() {
 			document.removeEventListener("keydown", onKeyDown);
 			document.removeEventListener("click", onClick);
 			document.removeEventListener("scroll", onScrollOrResize, true);
+			document.removeEventListener(
+				TANAHPEDIA_LINKS_APPLIED_EVENT,
+				onLinksApplied,
+			);
 			window.removeEventListener("resize", onScrollOrResize);
 		};
 	}, [show, scheduleHide, clearHideTimer, close, place]);

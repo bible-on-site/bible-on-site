@@ -164,11 +164,10 @@ a send where every attempt failed answers 502 and a targeted check that
 matched no live device answers 404, so `curl --fail-with-body` turns the
 run red instead of passing on `{ "sent": 0 }`.
 `.github/workflows/app-push-daily.yml`
-calls it on the same 05:00 UTC schedule as the web-push sender, armed by the
-`APP_PUSH_ENABLED` repository variable. Messages carry the same 12-hour
-expiry as the web sender — `android.ttl` plus the `apns-expiration` header —
-so a device that reconnects later (Shabbat, offline) never receives
-yesterday's reminder on a different study day.
+calls it at 10:00 Jerusalem time (Sunday through Thursday), including during daylight saving.
+The `APP_PUSH_ENABLED` repository variable enables the schedule. The sender
+sets `android.ttl` and `apns-expiration` to expire the reminder after at most
+12 hours or at the end of the current Jerusalem study day, whichever comes first.
 
 Configuration: the `FCM_SERVICE_ACCOUNT_JSON` environment value is the Google
 service account JSON (`project_id`, `client_email`, `private_key`) for a
@@ -200,7 +199,7 @@ system-tray rendering):
   are ignored — a notification can never push the app to an arbitrary page.
 - Android: system-tray deliveries arrive on the `daily_perek` notification
   channel (manifest default channel + `default_notification_icon` =
-  `@mipmap/appicon`); foreground receipts are reposted by
+  `@drawable/notification_book`); foreground receipts are reposted by
   Plugin.Firebase.CloudMessaging on the same channel and tapped intents
   dispatch through `FirebaseCloudMessagingImplementation.OnNewIntent` in
   `MainActivity` (`OnCreate` cold start + `OnNewIntent` singleTop).
@@ -214,7 +213,7 @@ system-tray rendering):
 | Item | Where | Notes |
 |------|-------|-------|
 | `POST_NOTIFICATIONS` permission | `AndroidManifest.xml` | Runtime-asked on opt-in (Android 13+) |
-| Default channel/icon meta-data | `AndroidManifest.xml` | `daily_perek`, `@mipmap/appicon` |
+| Default channel/icon meta-data | `AndroidManifest.xml` | `daily_perek`, `@drawable/notification_book` |
 | `aps-environment` | `Entitlements.App.plist` (Debug) / `Entitlements.Dist.plist` (Release) | Signed value must literally match the profile: `development` vs `production`. `IosPushProvisioned` defaults to `true` (capability enabled and production profile regenerated on November 11, 2026), so `_SetIosCodesignEntitlements`, `ios_signing_requirements.py` and signed packaging all resolve the same plist. A device build whose profile does not authorize `aps-environment` (e.g. an unregenerated local development profile) passes `-p:IosPushProvisioned=false` to keep `Entitlements.Base.plist` (app groups only) |
 | `UIBackgroundModes → remote-notification` | `Info.plist` | Data/background delivery |
 | `google-services.json` / `GoogleService-Info.plist` | checked in | Same `tanah-al-haperek` project as analytics |
