@@ -100,9 +100,10 @@ internal static class TikkunFont
 
     private static Blob CreateFontBlob(byte[] fontBytes)
     {
-        // Blob.FromStream pins its copy only while constructing the blob;
-        // mono/SkiaSharp#3472 lets a later GC move the font bytes underneath
-        // HarfBuzz. Duplicate mode copies the pinned bytes before unpinning.
+        // The HarfBuzzSharp stream adapter leaves the blob pointing at a
+        // movable managed array after construction (mono/SkiaSharp#3472), so
+        // a later GC can move the font bytes underneath HarfBuzz. Duplicate
+        // mode copies the pinned bytes before unpinning.
         var pin = GCHandle.Alloc(fontBytes, GCHandleType.Pinned);
         try
         {
