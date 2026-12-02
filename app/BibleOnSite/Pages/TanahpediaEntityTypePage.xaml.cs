@@ -103,7 +103,7 @@ public partial class TanahpediaEntityTypePage : ContentPage, IWindowsDesktopSurf
     }
 
     /// <summary>Ctrl+F opens the scoped Tanahpedia search (#2766).</summary>
-    void IWindowsSearchSurface.OpenDesktopSearch() => _ = TanahpediaSearch.OpenAsync();
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync() => TanahpediaSearch.OpenAsync();
 
     protected override bool OnBackButtonPressed()
     {

@@ -105,19 +105,6 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
-    // An isolated CI or local build can supply its own unpackaged executable.
-    private static string? GetPrebuiltAppPath()
-    {
-        var configured = Environment.GetEnvironmentVariable("BIBLE_E2E_APP_EXECUTABLE");
-        if (string.IsNullOrWhiteSpace(configured))
-        {
-            return null;
-        }
-
-        var path = Path.GetFullPath(configured);
-        return File.Exists(path) ? path : throw new FileNotFoundException("Prebuilt E2E app not found.", path);
-    }
-
     /// <summary>
     /// Checks if the API server is running by checking if the port is open.
     /// </summary>
@@ -212,8 +199,7 @@ public class AppFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var prebuiltApp = GetPrebuiltAppPath();
-        var appPath = prebuiltApp ?? AppPath;
+        var appPath = AppPath;
         SetProcessDPIAware(); //NOSONAR — process DPI awareness has no managed API; synthetic-input coordinates must map to physical pixels.
         // Keep the default 2s connection timeout: a slow provider attach is
         // retried by the caller's own budget — WaitForElementAsync already
@@ -240,13 +226,11 @@ public class AppFixture : IAsyncLifetime
         await Task.Delay(1000); // Give time for processes to fully terminate
 
         // Standard local builds use dotnet run for Windows App SDK activation.
-        var workingDirectory = prebuiltApp is null
-            ? Path.GetFullPath(Path.Join(appPath, "..", "..", "..", "..", ".."))
-            : Path.GetDirectoryName(appPath)!;
+        var workingDirectory = Path.GetFullPath(Path.Join(appPath, "..", "..", "..", "..", ".."));
         var startInfo = new ProcessStartInfo
         {
-            FileName = prebuiltApp ?? "dotnet",
-            Arguments = prebuiltApp is null ? "run -f net11.0-windows10.0.19041.0 --no-build" : "",
+            FileName = "dotnet",
+            Arguments = "run -f net11.0-windows10.0.19041.0 --no-build",
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -734,7 +718,7 @@ public class AppFixture : IAsyncLifetime
         await OpenHomeAsync();
         var scrollView = FindByAutomationId("HomeScrollView");
         var scroll = scrollView?.Patterns.Scroll.TryGetPattern(out var pattern) == true ? pattern : null;
-        if (scroll?.VerticallyScrollable.Value == true)
+        if (scroll is not null && scroll.VerticallyScrollable.Value)
         {
             scroll.SetScrollPercent(-1, 0);
         }
@@ -747,7 +731,7 @@ public class AppFixture : IAsyncLifetime
                 return candidate.IsEnabled ? candidate : null;
             }
 
-            if (scroll?.VerticallyScrollable.Value == true && scroll.VerticalScrollPercent.Value < 100)
+            if (scroll is not null && scroll.VerticallyScrollable.Value && scroll.VerticalScrollPercent.Value < 100)
             {
                 scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.LargeIncrement);
             }

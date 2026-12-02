@@ -393,12 +393,12 @@ internal sealed class DesktopWindowChrome
 		args.Handled = RunEscape();
 	}
 
-	private void OnSearchAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+	private async void OnSearchAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
 	{
 		if (_shell.CurrentPage is IWindowsSearchSurface search)
 		{
 			args.Handled = true;
-			search.OpenDesktopSearch();
+			await search.OpenDesktopSearchAsync();
 		}
 	}
 

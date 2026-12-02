@@ -30,7 +30,7 @@ public interface IWindowsDesktopSurface
 public interface IWindowsSearchSurface
 {
     /// <summary>Opens (or re-focuses) the page's search surface.</summary>
-    void OpenDesktopSearch();
+    Task OpenDesktopSearchAsync();
 }
 
 /// <summary>

@@ -24,7 +24,7 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 		}
 	}
 
-	void IWindowsSearchSurface.OpenDesktopSearch() => OnParashaSourceClicked(this, EventArgs.Empty);
+	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenReaderSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{

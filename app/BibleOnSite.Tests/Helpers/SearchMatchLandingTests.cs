@@ -62,6 +62,32 @@ public class SearchMatchLandingTests
         trusted.PasukScrolls.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(100, 174, 600, true, -74)]
+    [InlineData(175, 174, 600, true, 0)]
+    [InlineData(250, 174, 600, true, 76)]
+    [InlineData(250, 174, 600, false, 0)]
+    [InlineData(630, 174, 600, false, 456)]
+    public void PasukAlignment_ExposesTheRowBelowTheToolbarAndRespectsTheEndOfTheList(
+        double rowTop, double targetTop, double viewportBottom, bool canScrollDown, double expected)
+    {
+        SearchMatchLanding.PasukAlignmentDelta(rowTop, targetTop, viewportBottom, canScrollDown)
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(0, false, 1)]
+    [InlineData(3, true, 4)]
+    [InlineData(60, true, 60)]
+    public void PasukBelowToolbar_RealizesTheRowWithCenterFallback(
+        int scrolls, bool landed, int expectedScrolls)
+    {
+        var item = new object();
+        var list = new CollectionView { ItemsSource = new List<object> { item } };
+        var result = SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, new Grid(), scrolls);
+        result.Should().Be((landed, expectedScrolls));
+    }
+
     [Fact]
     public void TryLandOnPerushMatch_ReportsNotReady_WhenNoNoteViewIsRealized()
     {

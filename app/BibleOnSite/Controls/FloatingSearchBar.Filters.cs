@@ -16,18 +16,25 @@ public partial class FloatingSearchBar
 
     public void HandleBack()
     {
-        if (NavigationPicker.IsVisible)
-        {
-            NavigationPicker.Hide();
-        }
-        else if (FilterSheetOverlay.IsVisible)
-        {
-            _ = CloseFilterSheetAsync();
-        }
-        else
+        if (!TryDismissOverlay())
         {
             Close();
         }
+    }
+
+    internal bool TryDismissOverlay()
+    {
+        if (NavigationPicker.IsVisible)
+        {
+            NavigationPicker.Hide();
+            return true;
+        }
+        if (FilterSheetOverlay.IsVisible)
+        {
+            _ = CloseFilterSheetAsync();
+            return true;
+        }
+        return false;
     }
 
     private void UpdateFilterSummaries()

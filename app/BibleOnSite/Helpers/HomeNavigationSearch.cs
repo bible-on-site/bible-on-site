@@ -1,3 +1,4 @@
+using BibleOnSite.Config;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
 
@@ -7,6 +8,9 @@ namespace BibleOnSite.Helpers;
 public static class HomeNavigationSearch
 {
     public static string IndexAction => "@index";
+
+    private static readonly NavigationSearchItem HomeDestination =
+        new("בית", "מסך הבית והפרק היומי", $"//{AppRoutes.Perek}", "home תפריט ראשי דף הבית");
 
     private static readonly NavigationSearchItem[] Destinations =
     [
@@ -21,15 +25,15 @@ public static class HomeNavigationSearch
         new("עלון יומי", "דף הלימוד היומי", AppRoutes.DailyBulletin, "bulletin עלון דף יומי"),
         new("צור קשר", "יצירת קשר עם צוות המיזם", AppRoutes.Contact, "contact משוב עזרה תמיכה"),
         new("תרומות", "תמיכה במיזם", AppRoutes.Donations, "donate תרומה תמיכה במיזם"),
-        new("תנאי שימוש", "תנאי השימוש והפרטיות", AppRoutes.Terms, "terms privacy פרטיות תנאי שימוש"),
-        new("בית", "מסך הבית והפרק היומי", $"//{AppRoutes.Perek}", "home תפריט ראשי דף הבית")
+        new("תנאי שימוש", "תנאי השימוש והפרטיות", AppRoutes.Terms, "terms privacy פרטיות תנאי שימוש")
     ];
 
     public static IReadOnlyList<NavigationSearchItem> Find(string query)
     {
         var tokens = SearchText.Tokens(query);
         if (tokens.Length == 0) { return Destinations.Take(4).ToArray(); }
-        return Destinations.Where(item =>
+        var available = HomeUxPreview.Enabled ? Destinations.Append(HomeDestination) : Destinations;
+        return available.Where(item =>
         {
             var haystack = SearchText.Normalize($"{item.Title} {item.Subtitle} {item.SearchTerms}");
             return tokens.All(token => haystack.Contains(token, StringComparison.Ordinal));

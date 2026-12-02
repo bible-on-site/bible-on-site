@@ -14,13 +14,14 @@ public class PerekPageTests(OfflineReaderFixture fixture)
         fixture.MainWindow.Title.Should().NotBeEmpty();
         (await fixture.WaitForVisibleAsync("HomeDailyPerek", TimeSpan.FromSeconds(30)))
             .Should().NotBeNull("the daily card is enabled after loading the packaged scripture");
-        var dailySource = (await fixture.WaitForVisibleAsync("HomeDailySource"))?.Name;
-        dailySource.Should().NotBeNullOrWhiteSpace();
+        var dailySource = (await fixture.WaitForVisibleAsync("HomeDailySource"))?.Name
+            ?? throw new InvalidOperationException("Home must show the source for its daily chapter.");
+        string.IsNullOrWhiteSpace(dailySource).Should().BeFalse();
 
         await fixture.OpenDailyPerekAsync();
 
-        (await fixture.WaitForVisibleAsync("PerekSource"))?.Name.Should().Be(dailySource,
-            "the card opens the same chapter it presents");
+        var openedSource = (await fixture.WaitForVisibleAsync("PerekSource"))?.Name;
+        openedSource.Should().Be(dailySource, "the card opens the same chapter it presents");
     }
 
     [Fact]

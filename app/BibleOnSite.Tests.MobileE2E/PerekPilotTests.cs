@@ -77,7 +77,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         AssertRegularReader();
         Page.OpenReaderSearch();
         Page.Tap("SearchKindsTab");
-        if (Page.WaitForObservation("SearchKindPerush", element => Platform.IsChecked(element)))
+        if (Page.WaitForObservation("SearchKindPerush", element => element.Enabled && Platform.IsChecked(element)))
         {
             Page.Tap("SearchKindPerush");
         }
@@ -97,7 +97,7 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         // settle and verify the jump through the shared helper (#2701).
         OpenSearchResult(
             text => text == "בראשית א ז", "'בראשית א ז'", "ויעש אלהים את הרקיע",
-            (_, timeout) => Page.WaitFor("PasukText", element => element.Text.StartsWith("ז "), timeout));
+            (_, timeout) => WaitForVerseBelowToolbar("בראשית א", "ז ", timeout));
         Platform.GoBack(Driver!);
         Page.WaitFor("PerekSearchInput", element => element.Text == "ויעש אלהים את הרקיע");
         WaitForSettledRow(text => text == "בראשית א ז", "'בראשית א ז'", TimeSpan.FromSeconds(45));
@@ -105,6 +105,34 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         Page.Tap("SearchNavigationButton");
         AssertRegularReader();
     });
+
+    private void WaitForVerseBelowToolbar(string expectedSource, string versePrefix, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        Page.WaitFor("PerekSource", element => element.Text == expectedSource, timeout);
+        var toolbar = Page.WaitForObservation("ReaderMenuButton", MobilePlatformAdapter.ReadFrame, deadline - DateTime.UtcNow);
+        var toolbarBottom = toolbar.Location.Y + toolbar.Size.Height;
+        // Require both readable text and an actual landing near the toolbar. An
+        // unscrolled chapter can already contain the matching verse on screen.
+        var largestAlignedTop = toolbarBottom + toolbar.Size.Height / 2;
+        int? lastTop = null;
+        try
+        {
+            Page.WaitFor("PasukText", element =>
+            {
+                if (!element.Text.StartsWith(versePrefix, StringComparison.Ordinal)) { return false; }
+                lastTop = element.Location.Y;
+                return lastTop >= toolbarBottom && lastTop <= largestAlignedTop;
+            }, deadline - DateTime.UtcNow);
+            Output.WriteLine($"Verse {versePrefix.Trim()} starts at {lastTop}; the toolbar ends at {toolbarBottom}.");
+        }
+        catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            throw new WebDriverTimeoutException(
+                $"Verse {versePrefix.Trim()} never landed below the toolbar. Expected text top in " +
+                $"[{toolbarBottom}, {largestAlignedTop}], last observed {lastTop?.ToString() ?? "none"}.", exception);
+        }
+    }
 
     [Fact]
     public void FloatingSearchCommentaryJumpRestoresPhraseResultsAndPosition() => Scenario(() =>

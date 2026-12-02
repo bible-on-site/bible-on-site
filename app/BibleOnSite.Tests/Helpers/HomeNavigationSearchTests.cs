@@ -1,10 +1,14 @@
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 
 namespace BibleOnSite.Tests.Helpers;
 
-public class HomeNavigationSearchTests
+[Collection("Application state")]
+public class HomeNavigationSearchTests : IDisposable
 {
+    public void Dispose() => HomeUxPreview.TestEnabled = null;
+
     [Theory]
     [InlineData("לוּחַ שָׁנָה", "LearningCalendarPage")]
     [InlineData("calendar", "LearningCalendarPage")]
@@ -22,6 +26,26 @@ public class HomeNavigationSearchTests
     {
         HomeNavigationSearch.Find("אינדקס התנ״ך").Should()
             .ContainSingle(item => item.Route == HomeNavigationSearch.IndexAction);
+    }
+
+    [Theory]
+    [InlineData("home", true)]
+    [InlineData("בית", true)]
+    [InlineData("home", false)]
+    [InlineData("בית", false)]
+    public void HomeResultIsAvailableOnlyWhenThatRouteReallyOpensHome(string query, bool homeNavigation)
+    {
+        HomeUxPreview.TestEnabled = homeNavigation;
+        var matches = HomeNavigationSearch.Find(query);
+
+        if (homeNavigation)
+        {
+            matches.Should().ContainSingle().Which.Route.Should().Be($"//{AppRoutes.Perek}");
+        }
+        else
+        {
+            matches.Should().BeEmpty("the rollback Shell puts the chapter reader at this route");
+        }
     }
 
     [Fact]

@@ -16,6 +16,37 @@ public sealed class OfflineSearchCollection : ICollectionFixture<OfflineSearchFi
 public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 {
     [Fact]
+    public async Task HomeSearch_EscapeDismissesFiltersAndKeepsTheQuery()
+    {
+        await fixture.OpenHomeTileAsync("HomeGlobalSearch");
+        var search = await fixture.WaitForVisibleAsync("PerekSearchInput");
+        search.Should().NotBeNull("Home opens the standalone search");
+        const string query = "בראשית 1";
+        search!.AsTextBox().Text = query;
+        await WaitForFinishedSearchAsync();
+
+        var filters = await fixture.WaitForVisibleAsync("SearchKindsTab");
+        filters.Should().NotBeNull();
+        fixture.Invoke(filters!);
+        (await fixture.WaitForVisibleAsync("SearchSheetDismissButton")).Should().NotBeNull();
+
+        fixture.ActivateWindow();
+        Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheetDismissButton"))
+            .All(button => button.IsOffscreen) ? window : null)).Should().NotBeNull("Escape dismisses the filter sheet");
+
+        fixture.AssertForeground();
+        Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        var retainedQuery = (await fixture.WaitForVisibleAsync("PerekSearchInput"))?.AsTextBox().Text;
+        retainedQuery.Should().Be(query, "Escape leaves the standalone search and its query in place");
+
+        var back = await fixture.WaitForVisibleAsync("SearchNavigationButton");
+        back.Should().NotBeNull();
+        fixture.Invoke(back!);
+        (await fixture.WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Back returns to Home");
+    }
+
+    [Fact]
     public async Task OfflineSearch_OpensRegularReader_AndBackRestoresQueryAndResults()
     {
         try { await VerifyOfflineSearchAsync(); }

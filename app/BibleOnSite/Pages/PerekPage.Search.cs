@@ -367,7 +367,9 @@ public partial class PerekPage
                 }
                 else
                 {
-                    (landed, pasukScrolls) = SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls);
+                    (landed, pasukScrolls) = Config.HomeUxPreview.Enabled
+                        ? SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, ReaderToolbar, pasukScrolls)
+                        : SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls);
                 }
                 stableFrames = landed ? stableFrames + 1 : 0;
                 if (stableFrames >= 4)

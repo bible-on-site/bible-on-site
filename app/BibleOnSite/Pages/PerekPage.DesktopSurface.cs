@@ -24,7 +24,7 @@ public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, 
 		}
 	}
 
-	async void IWindowsSearchSurface.OpenDesktopSearch() => await OpenReaderSearchAsync();
+	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenReaderSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{

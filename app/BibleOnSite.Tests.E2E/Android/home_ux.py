@@ -693,26 +693,71 @@ def check_reading_options(device, check):
     device.home()
 
 
+def set_home_masora(device, enabled):
+    """Set the Home tile preference through its real settings switch."""
+    device.tap("HomePreferences")
+    device.tap_node(device.scroll_into_view("SettingsPerekRow")[1])
+    _, switch = device.scroll_into_view("MasoraMenuEnabledSwitch")
+    checked = switch.get("checked")
+    if checked not in ("true", "false"):
+        raise AssertionError("Masora preference has no readable switch state")
+    previous = checked == "true"
+    if previous != enabled:
+        device.tap_node(switch)
+        device.wait(lambda ns: find(ns, "MasoraMenuEnabledSwitch") is not None
+                    and find(ns, "MasoraMenuEnabledSwitch").get("checked") == str(enabled).lower(),
+                    "Masora preference updated")
+    device.back()
+    device.back()
+    device.home()
+    return previous
+
+
 def check_home_tile_fills(device, check):
-    """Small home tiles alternate white and blue; sampling proves it visually."""
+    """Verify tile colors and the Masora opt-in using actual native bounds."""
     expected = {
         "HomeIndex": WHITE, "HomeCalendar": TILE_BLUE, "HomeTanahpedia": TILE_BLUE,
-        "HomeMasora": WHITE, "HomeAuthors": WHITE, "HomeBulletin": TILE_BLUE,
+        "HomeAuthors": WHITE, "HomeBulletin": TILE_BLUE,
         "HomeContact": TILE_BLUE, "HomeDonations": WHITE, "HomeTerms": WHITE,
     }
     fills = {}
-    for tile, color in expected.items():
-        node = device.scroll_to(tile)
-        rgb = dominant(device.screen_image(), bounds(node), inset=10)
-        fills[tile] = list(rgb)
-        check.assertTrue(is_color(rgb, color),
-                         f"{tile} fill sampled as {rgb}, expected {color}")
+    original = set_home_masora(device, False)
+    try:
+        expanded = bounds(device.scroll_to("HomeTanahpedia"))
+        check.assertIsNone(find(device.nodes(), "HomeMasora"), "Masora appears while opted out")
+        for tile, color in expected.items():
+            node = device.scroll_to(tile)
+            rgb = dominant(device.screen_image(), bounds(node), inset=10)
+            fills[tile] = list(rgb)
+            check.assertTrue(is_color(rgb, color),
+                             f"{tile} fill sampled as {rgb}, expected {color}")
+        device.home()
+        set_home_masora(device, True)
+        device.scroll_to("HomeMasora")
+        items = device.nodes()
+        masora_node = find(items, "HomeMasora")
+        tanahpedia_node = find(items, "HomeTanahpedia")
+        check.assertIsNotNone(masora_node, "Opted-in Masora tile is missing")
+        check.assertIsNotNone(tanahpedia_node, "Tanahpedia is missing beside Masora")
+        masora = bounds(masora_node)
+        paired = bounds(tanahpedia_node)
+        check.assertEqual(masora[1::2], paired[1::2], "Masora and Tanahpedia do not share a row")
+        check.assertGreater(expanded[2] - expanded[0], paired[2] - paired[0],
+                            "Tanahpedia failed to reclaim the width of the hidden Masora tile")
+        image = device.screen_image()
+        for tile, rect, color in (("HomeMasora", masora, WHITE), ("HomeTanahpedia", paired, TILE_BLUE)):
+            rgb = dominant(image, rect, inset=10)
+            fills[tile] = list(rgb)
+            check.assertTrue(is_color(rgb, color), f"{tile} fill sampled as {rgb}, expected {color}")
+        device.record("home_masora", {"expanded_tanahpedia": expanded, "paired_tanahpedia": paired, "masora": masora})
+    finally:
+        device.home()
+        set_home_masora(device, original)
     device.record("home_tile_fills", fills)
     # The holiday tile keeps its Hebrew day glyph.
     device.scroll_to("HomeMoadim", upward=True)
     items = device.nodes()
-    check.assertIsNotNone(find(items, 'ט"ו'),
-                          "Holiday tile lost its Hebrew day glyph")
+    check.assertIsNotNone(find(items, 'ט"ו'), "Holiday tile lost its Hebrew day glyph")
     device.scroll_to("HomeDailyPerek", upward=True)
 
 

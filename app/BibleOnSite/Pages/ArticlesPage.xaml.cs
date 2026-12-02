@@ -97,12 +97,13 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
 
     /// <summary>Ctrl+F lands in the inline filter when this page shows one —
     /// the perek-scoped view paints a title pill instead (#2766).</summary>
-    void IWindowsSearchSurface.OpenDesktopSearch()
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
     {
         if (ArticlesSearchInput.IsVisible)
         {
             ArticlesSearchInput.Focus();
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>Esc in the focused filter clears the query first, then leaves

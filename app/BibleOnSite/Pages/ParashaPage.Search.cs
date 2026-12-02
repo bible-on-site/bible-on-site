@@ -32,7 +32,9 @@ public partial class ParashaPage
         _searchHeaderHeight = _searchHeader.HeightRequest;
     }
 
-    private async void OnParashaSourceClicked(object? sender, EventArgs e)
+    private async void OnParashaSourceClicked(object? sender, EventArgs e) => await OpenReaderSearchAsync();
+
+    private async Task OpenReaderSearchAsync()
     {
         ReaderMenuOverlay.Close();
         var sourceBounds = SearchIntroduction.IsVisible ? SearchIntroduction.Bounds : NormalNavigationTitle.Bounds;

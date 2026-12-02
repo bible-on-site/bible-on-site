@@ -54,6 +54,97 @@ public static class SearchMatchLanding
         return pasukScrolls;
     }
 
+    /// <summary>Positions the start of a verse below a toolbar that overlays the list.</summary>
+    public static (bool Landed, int PasukScrolls) LandOnPasukRowBelowToolbar(
+        CollectionView list, object item, VisualElement toolbar, int pasukScrolls)
+    {
+        var canIssueScroll = pasukScrolls < 60;
+#if ANDROID || IOS || MACCATALYST
+        var alignment = TryAlignPasukBelowToolbar(list, item, toolbar, canIssueScroll);
+        if (alignment.HasValue)
+        {
+            return (alignment.Value, !alignment.Value && canIssueScroll ? pasukScrolls + 1 : pasukScrolls);
+        }
+#endif
+        if (canIssueScroll)
+        {
+            // Realize the target row without pinning it under the overlay.
+            list.ScrollTo(item, position: ScrollToPosition.Center, animate: false);
+            pasukScrolls++;
+        }
+#if ANDROID || IOS || MACCATALYST
+        // On measured platforms wait for the actual position, including after
+        // a recycler relayout or a chapter heading becoming visible.
+        return (false, pasukScrolls);
+#else
+        return (pasukScrolls >= 4, pasukScrolls);
+#endif
+    }
+
+    // When the list cannot scroll any farther toward its end, keep the
+    // currently visible row rather than asking for an impossible alignment.
+    internal static double PasukAlignmentDelta(double rowTop, double targetTop, double viewportBottom,
+        bool canScrollDown)
+    {
+        var delta = rowTop - targetTop;
+        return Math.Abs(delta) <= 1 || (delta > 0 && rowTop < viewportBottom && !canScrollDown) ? 0 : delta;
+    }
+
+#if ANDROID || IOS || MACCATALYST
+    private static bool? TryAlignPasukBelowToolbar(CollectionView list, object item, VisualElement toolbar,
+        bool canIssueScroll)
+    {
+        // The native item index can include the collection header. Use the
+        // realized cell's binding to identify the correct row in either mode.
+        var row = list.GetVisualTreeDescendants().OfType<ReaderCellBorder>()
+            .FirstOrDefault(cell => ReferenceEquals(cell.BindingContext, item));
+
+#if ANDROID
+        if (row?.Handler?.PlatformView is not Android.Views.View rowView || rowView.Height <= 0 ||
+            toolbar.Handler?.PlatformView is not Android.Views.View barView || barView.Height <= 0 ||
+            list.Handler?.PlatformView is not AndroidX.RecyclerView.Widget.RecyclerView recycler)
+        {
+            return null;
+        }
+
+        var rowLocation = new int[2];
+        var barLocation = new int[2];
+        var listLocation = new int[2];
+        rowView.GetLocationOnScreen(rowLocation);
+        barView.GetLocationOnScreen(barLocation);
+        recycler.GetLocationOnScreen(listLocation);
+        var delta = PasukAlignmentDelta(rowLocation[1], Math.Max(listLocation[1], barLocation[1] + barView.Height),
+            listLocation[1] + recycler.Height, recycler.CanScrollVertically(1));
+        if (delta != 0 && canIssueScroll && !recycler.IsComputingLayout)
+        {
+            recycler.ScrollBy(0, (int)Math.Round(delta));
+        }
+#else
+        if (row?.Handler?.PlatformView is not UIKit.UIView rowView || rowView.Bounds.Height <= 0 ||
+            toolbar.Handler?.PlatformView is not UIKit.UIView barView || barView.Bounds.Height <= 0 ||
+            GetNativeReaderCollection(list) is not { } collection)
+        {
+            return null;
+        }
+
+        var offset = collection.ContentOffset.Y;
+        var insets = collection.AdjustedContentInset;
+        var min = -insets.Top;
+        var max = Math.Max(min, collection.ContentSize.Height - collection.Bounds.Height + insets.Bottom);
+        var rowTop = rowView.ConvertPointToView(new CoreGraphics.CGPoint(0, 0), collection).Y;
+        var barBottom = barView.ConvertPointToView(new CoreGraphics.CGPoint(0, barView.Bounds.Height), collection).Y;
+        var delta = PasukAlignmentDelta(rowTop, Math.Max(barBottom, offset + insets.Top),
+            offset + collection.Bounds.Height - insets.Bottom, offset < max - 1);
+        if (delta != 0 && canIssueScroll)
+        {
+            collection.SetContentOffset(new CoreGraphics.CGPoint(
+                collection.ContentOffset.X, Math.Clamp(offset + delta, min, max)), false);
+        }
+#endif
+        return delta == 0;
+    }
+#endif
+
     /// <summary>Verdict of a perush match-scroll frame.</summary>
     public enum PerushLanding
     {

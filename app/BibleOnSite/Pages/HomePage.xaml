@@ -154,7 +154,8 @@
                 </controls:TappableView>
 
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <controls:TappableView AutomationId="HomeTanahpedia" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Tanahpedia}"
+                    <controls:TappableView x:Name="TanahpediaTile" Grid.ColumnSpan="2" AutomationId="HomeTanahpedia"
+                                           Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Tanahpedia}"
                                            SemanticProperties.Description="תנכפדיה - אנשים, מקומות ומושגים">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="#2866E7">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -164,7 +165,9 @@
                             </Grid>
                         </Border>
                     </controls:TappableView>
-                    <controls:TappableView Grid.Column="1" AutomationId="HomeMasora" Activated="OnMasoraTapped" SemanticProperties.Description="מסורה על הפרק - חלוקה מסורתית">
+                    <controls:TappableView x:Name="MasoraTile" Grid.Column="1" IsVisible="False" AutomationId="HomeMasora"
+                                           Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Masora}"
+                                           SemanticProperties.Description="מסורה על הפרק - חלוקה מסורתית">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="{AppThemeBinding Light=White, Dark=#102648}">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                                 <Label Text="{x:Static fonts:FluentUI.book_open_24_regular}" Style="{StaticResource HomeTileIcon}"/>
@@ -260,6 +263,6 @@
                 </Grid>
             </VerticalStackLayout>
         </ScrollView>
-        <controls:PerekPickerPopup x:Name="HomeIndexPicker" Grid.RowSpan="2" AutomationId="HomeIndexPicker" PerekSelected="OnIndexPerekSelected" ZIndex="100"/>
+        <controls:PerekPickerPopup x:Name="HomeIndexPicker" Grid.RowSpan="2" PerekSelected="OnIndexPerekSelected" ZIndex="100"/>
     </Grid>
 </ContentPage>

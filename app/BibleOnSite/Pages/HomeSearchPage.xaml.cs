@@ -45,16 +45,15 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
         return true;
     }
 
-    bool IWindowsDesktopSurface.DismissTopmostSurface()
-    {
-        if (!UnifiedSearch.IsSearchOpen) { return false; }
-        UnifiedSearch.HandleBack();
-        return true;
-    }
+    bool IWindowsDesktopSurface.DismissTopmostSurface() => UnifiedSearch.TryDismissOverlay();
 
     void IWindowsDesktopSurface.FocusInitialElement() => UnifiedSearch.FocusInput();
 
-    void IWindowsSearchSurface.OpenDesktopSearch() => UnifiedSearch.FocusInput();
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
+    {
+        UnifiedSearch.FocusInput();
+        return Task.CompletedTask;
+    }
 
     private async void OnResultSelected(object? sender, SearchResult result)
     {

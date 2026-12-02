@@ -37,6 +37,8 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     {
         base.OnAppearing();
         StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
+        PreferencesService.Instance.PreferencesChanged += OnPreferencesChanged;
+        UpdateMasoraVisibility();
         if (AppLinkHelper.PendingTarget is not null && Shell.Current is AppShell shell)
         {
             await shell.OpenHomeUxAppLinkAsync();
@@ -47,6 +49,7 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
 
     protected override void OnDisappearing()
     {
+        PreferencesService.Instance.PreferencesChanged -= OnPreferencesChanged;
         StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
         base.OnDisappearing();
     }
@@ -96,6 +99,16 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     private void OnStarterDataChanged(object? sender, EventArgs e) =>
         MainThread.BeginInvokeOnMainThread(UpdateDailyArticleCount);
 
+    private void OnPreferencesChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(UpdateMasoraVisibility);
+
+    private void UpdateMasoraVisibility()
+    {
+        var showMasora = PreferencesService.Instance.MasoraMenuEnabled;
+        MasoraTile.IsVisible = showMasora;
+        Grid.SetColumnSpan(TanahpediaTile, showMasora ? 1 : 2);
+    }
+
     private void UpdateDailyArticleCount()
     {
         if (_dailyPerekId == 0) { return; }
@@ -109,7 +122,7 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
 
     bool IWindowsDesktopSurface.DismissTopmostSurface() => DismissIndex();
     void IWindowsDesktopSurface.FocusInitialElement() => GlobalSearch.Focus();
-    async void IWindowsSearchSurface.OpenDesktopSearch() => await OpenAsync(nameof(HomeSearchPage));
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenAsync(nameof(HomeSearchPage));
 
     private bool DismissIndex()
     {
@@ -127,7 +140,6 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     private async void OnIndexPerekSelected(int perekId) =>
         await OpenAsync($"{AppRoutes.CalendarReader}?perekId={perekId}");
     private async void OnCalendarTapped(object? sender, TappedEventArgs e) => await OpenAsync(AppRoutes.LearningCalendar);
-    private async void OnMasoraTapped(object? sender, TappedEventArgs e) => await OpenAsync(AppRoutes.Masora);
     private async void OnAuthorsTapped(object? sender, TappedEventArgs e) => await OpenAsync(AppRoutes.Authors);
     private async void OnPreferencesClicked(object? sender, EventArgs e) => await OpenAsync(AppRoutes.Preferences);
     private async void OnDestinationTapped(object? sender, TappedEventArgs e)
