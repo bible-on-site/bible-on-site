@@ -14,6 +14,7 @@ vi.mock("~/server/ses-delivery.server", () => ({
 }));
 vi.mock("nitro/app", () => ({ useNitroHooks: () => ({ hook: mocks.hook }) }));
 
+import startWorkerOnBoot from "~/server/bulletin-worker-plugin";
 import {
 	ensureEmailWorkerStarted,
 	stopEmailWorkerRuntime,
@@ -61,6 +62,37 @@ afterEach(async () => {
 async function flush() {
 	for (let i = 0; i < 8; i++) await Promise.resolve();
 }
+
+describe("bulletin worker Nitro startup", () => {
+	const app = {} as Parameters<typeof startWorkerOnBoot>[0];
+
+	it("starts the configured production worker before the first request", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		startWorkerOnBoot(app);
+		await vi.waitFor(() => expect(mocks.worker).toHaveBeenCalledOnce());
+		await ensureEmailWorkerStarted();
+		expect(mocks.worker).toHaveBeenCalledOnce();
+	});
+
+	it("leaves development startup idle", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		startWorkerOnBoot(app);
+		await flush();
+		expect(mocks.runtime).not.toHaveBeenCalled();
+	});
+
+	it("keeps initialization failures visible to subsequent requests", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		mocks.runtime.mockImplementationOnce(() => {
+			throw new Error("private configuration detail");
+		});
+		startWorkerOnBoot(app);
+		await vi.waitFor(() => expect(console.error).toHaveBeenCalledOnce());
+		await expect(ensureEmailWorkerStarted()).rejects.toThrow(
+			"worker stopped unexpectedly",
+		);
+	});
+});
 
 describe("email worker lifecycle", () => {
 	it("importing an enabled runtime never starts the worker or loads configuration", async () => {
@@ -111,7 +143,14 @@ describe("email worker lifecycle", () => {
 		mocks.runtime.mockReturnValueOnce(null);
 		await ensureEmailWorkerStarted();
 		expect(mocks.worker).not.toHaveBeenCalled();
-		expect(mocks.hook).not.toHaveBeenCalled();
+		expect(mocks.unhook).toHaveBeenCalledOnce();
+	});
+
+	it("cancels initialization when Nitro closes during startup", async () => {
+		const starting = ensureEmailWorkerStarted();
+		const close = mocks.hook.mock.calls[0][1] as () => Promise<void>;
+		await Promise.all([starting, close()]);
+		expect(mocks.worker).not.toHaveBeenCalled();
 	});
 	it("cancels polling on SIGTERM and the close hook waits for an in-flight attempt", async () => {
 		const signals = vi.spyOn(process, "once");

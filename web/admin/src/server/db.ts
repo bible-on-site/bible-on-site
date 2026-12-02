@@ -1,13 +1,28 @@
 import mysql from "mysql2/promise";
 import { resolveMysqlUrl } from "./db-config";
 import { databaseConnectionOptions } from "./db-tls.server";
+import { productionRuntime } from "./environment.server";
 
-export const pool = mysql.createPool({
-	...databaseConnectionOptions(new URL(resolveMysqlUrl())),
-	waitForConnections: true,
-	connectionLimit: 10,
-	queueLimit: 0,
-});
+const POOL = Symbol.for("tanah.admin.mysql.pool");
+const globals = globalThis as typeof globalThis & { [POOL]?: mysql.Pool };
+
+function createPool(): mysql.Pool {
+	return mysql.createPool({
+		...databaseConnectionOptions(new URL(resolveMysqlUrl())),
+		waitForConnections: true,
+		connectionLimit: 10,
+		queueLimit: 0,
+	});
+}
+
+function resolvePool(): mysql.Pool {
+	if (!productionRuntime()) return createPool();
+	// Nitro's boot plugin and TanStack's SSR bundle each include this module.
+	globals[POOL] ??= createPool();
+	return globals[POOL];
+}
+
+export const pool = resolvePool();
 
 export async function query<T>(sql: string, params?: unknown[]): Promise<T[]> {
 	// nosemgrep: javascript.lang.security.audit.db.formatted-sql-string -- sql is always a parameterized literal from callers

@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { useNitroHooks } from "nitro/app";
 
 const FAILURE = "Daily bulletin email worker stopped unexpectedly";
 const SLOT = Symbol.for("tanah.daily-bulletin.email-worker.v1");
@@ -31,18 +32,11 @@ async function stop(state: WorkerState): Promise<void> {
 }
 
 async function initialize(state: WorkerState): Promise<void> {
-	const { loadEmailRuntime } = await import("./ses-settings.server");
-	if (!loadEmailRuntime() || state.stopping) return;
-	const [{ useNitroHooks }, { startEmailWorker }] = await Promise.all([
-		import("nitro/app"),
-		import("./ses-delivery.server"),
-	]);
-	if (state.stopping) return;
 	const requestStop = () => {
 		state.stopping = true;
 		state.controller.abort();
 	};
-	// Nitro awaits close hooks on SIGTERM before completing server shutdown.
+	// Register shutdown before loading the worker so close can cancel initialization.
 	// biome-ignore lint/correctness/useHookAtTopLevel: Nitro lifecycle API is not a React hook.
 	const unhook = useNitroHooks().hook("close", () => stop(state));
 	process.once("SIGTERM", requestStop);
@@ -52,6 +46,13 @@ async function initialize(state: WorkerState): Promise<void> {
 		process.removeListener("SIGTERM", requestStop);
 		process.removeListener("SIGINT", requestStop);
 	};
+	const { loadEmailRuntime } = await import("./ses-settings.server");
+	if (state.stopping || !loadEmailRuntime()) {
+		state.cleanup();
+		return;
+	}
+	const { startEmailWorker } = await import("./ses-delivery.server");
+	if (state.stopping) return;
 	state.completion = Promise.resolve()
 		.then(() => startEmailWorker(state.controller.signal))
 		.then(
@@ -65,7 +66,7 @@ async function initialize(state: WorkerState): Promise<void> {
 		.finally(() => state.cleanup());
 }
 
-/** Request-time startup: importing/building the server never starts a worker. */
+/** Share one worker between Nitro startup and requests. Importing this module is inert. */
 export async function ensureEmailWorkerStarted(): Promise<void> {
 	if (
 		process.env.BULLETIN_EMAIL_WORKER_ENABLED !== "true" ||

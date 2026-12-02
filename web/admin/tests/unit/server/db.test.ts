@@ -61,6 +61,22 @@ describe("db", () => {
 		expect(pool).toBeDefined();
 	});
 
+	it("shares the production pool across separately loaded bundles", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		try {
+			const callsBefore = createPoolMock.mock.calls.length;
+			vi.resetModules();
+			const { pool } = await import("~/server/db");
+			vi.resetModules();
+			expect((await import("~/server/db")).pool).toBe(pool);
+			expect(createPoolMock).toHaveBeenCalledTimes(callsBefore + 1);
+		} finally {
+			Reflect.deleteProperty(globalThis, Symbol.for("tanah.admin.mysql.pool"));
+			vi.unstubAllEnvs();
+			vi.resetModules();
+		}
+	});
+
 	it("query returns the rows from pool.execute", async () => {
 		executeMock.mockResolvedValue([[{ id: 1 }], []]);
 		expect(await query("SELECT 1", ["a"])).toEqual([{ id: 1 }]);
