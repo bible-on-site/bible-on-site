@@ -18,10 +18,10 @@ public sealed class HomeReaderDestinationTests(OfflineReaderFixture fixture)
         // בראשית — the first unit in the פרשה על הפרק listing.
         var bereshit = await fixture.WaitForElementAsync(
             window => window.FindAllDescendants(fixture.CF.ByAutomationId("ParashaName"))
-                .FirstOrDefault(element => element.Name == "בראשית"),
+                .FirstOrDefault(element => !element.IsOffscreen && element.Name == "בראשית"),
             TimeSpan.FromSeconds(10));
         bereshit.Should().NotBeNull("the בראשית row must be listed");
-        fixture.Invoke(bereshit!);
+        AppFixture.InvokeContainingRow(bereshit!);
 
         var parashaSource = await fixture.WaitForElementAsync(
             window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ParashaSource")),

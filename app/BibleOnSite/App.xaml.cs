@@ -2,6 +2,10 @@
 
 public partial class App : Application
 {
+#if WINDOWS
+    private const string DesktopTitle = "תנ\"ך על הפרק";
+#endif
+
     public App()
     {
         try
@@ -26,6 +30,7 @@ public partial class App : Application
             var window = new Window(shell);
             window.Stopped += (_, _) => Services.RecitationService.Instance.RequestPlaybackStop();
 #if WINDOWS
+            window.Title = DesktopTitle;
             // Window minimums + persisted bounds + shared keyboard/mouse
             // shortcuts are attached before the title bar so the window
             // opens at its desktop size (#2766).
@@ -107,7 +112,7 @@ public partial class App : Application
         shell.Navigated += (_, _) =>
             back.IsEnabled = shell.Navigation.NavigationStack.Count > 1;
         back.Clicked += (_, _) => chrome.RunBack();
-        return new TitleBar { Title = "תנ\"ך על הפרק", LeadingContent = back };
+        return new TitleBar { Title = DesktopTitle, LeadingContent = back };
     }
 #endif
 }

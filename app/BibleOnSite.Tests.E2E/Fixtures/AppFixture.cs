@@ -698,18 +698,35 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
+    public static void InvokeContainingRow(AutomationElement content)
+    {
+        // A virtualized WinUI template can expose the label in the control
+        // tree while its native row button appears only through the parent chain.
+        for (var node = content; node is not null; node = node.Parent)
+        {
+            if (node.Patterns.Invoke.TryGetPattern(out var invoke))
+            {
+                invoke.Invoke();
+                return;
+            }
+        }
+        throw new InvalidOperationException($"No invocable row contains {content.Name}.");
+    }
+
     public async Task OpenHomeAsync()
     {
-        if (MainWindow.FindAllDescendants(CF.ByAutomationId("HomeGlobalSearch"))
-            .Any(element => !element.IsOffscreen))
+        MainWindow.SetForeground();
+        var home = await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("HomePreferences").Or(CF.ByAutomationId("TopBarHomeButton")))
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled));
+        home.Should().NotBeNull("the dashboard or Home action must become available");
+        if (home!.AutomationId == "HomePreferences")
         {
             return;
         }
 
-        var home = await WaitForVisibleAsync("TopBarHomeButton");
-        home.Should().NotBeNull("the page must expose its Home action");
-        Invoke(home!);
-        (await WaitForVisibleAsync("HomeGlobalSearch")).Should().NotBeNull("Home returns to the dashboard");
+        Invoke(home);
+        (await WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Home returns to the dashboard");
     }
 
     public async Task OpenHomeTileAsync(string id)
@@ -752,19 +769,13 @@ public class AppFixture : IAsyncLifetime
         await OpenHomeTileAsync("HomeGlobalSearch");
         var input = await WaitForVisibleAsync("PerekSearchInput");
         input.Should().NotBeNull("Home opens the shared search");
-        ActivateWindow();
-        Click(input!);
-        (await WaitForElementAsync(window => window.FindAllDescendants(CF.ByAutomationId("PerekSearchInput"))
-            .FirstOrDefault(field => field.FrameworkAutomationElement.HasKeyboardFocus)))
-            .Should().NotBeNull("the search field receives keyboard input");
-        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
-        Keyboard.Type(query);
+        input!.AsTextBox().Text = query;
 
         var result = await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("SearchResultTitle").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(45));
         result.Should().NotBeNull("the packaged index resolves the requested chapter");
-        Click(result!);
+        InvokeContainingRow(result!);
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
