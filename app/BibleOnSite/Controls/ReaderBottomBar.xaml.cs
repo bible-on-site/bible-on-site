@@ -16,6 +16,7 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     private Button? _previewPerushim;
     private Button? _previewArticles;
     private Border? _previewArticleBadge;
+    private Border? _previewSurface;
     private Label? _previewArticleCount;
 
 #pragma warning disable S3264 // Subscribed by the reader pages' code-behind; Codacy's per-file analysis misses them.
@@ -175,11 +176,15 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         surface.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#1D2D43"));
         surface.SetAppTheme<Brush>(Border.StrokeProperty,
             new SolidColorBrush(Color.FromArgb("#D7E1F2")), new SolidColorBrush(Color.FromArgb("#334B6C")));
+        _previewSurface = surface;
         Children.Clear();
         Add(surface);
         ApplyBadgeCount(ArticlesBadgeCount);
         ApplyPreviewDockState();
     }
+
+    /// <summary>The floating surface that actually covers the reader content.</summary>
+    internal Border? VisiblePreviewSurface => IsVisible && Opacity > 0 ? _previewSurface : null;
 
     private static Button PreviewAction(string text, string id, string glyph, EventHandler tapped)
     {

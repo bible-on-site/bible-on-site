@@ -357,10 +357,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
     }
 
     /// <summary>
-    /// Y offset (density-independent units) of the match's line inside the
-    /// UITextView — null until the text is laid out.
+    /// Vertical bounds (density-independent units) of the match inside the
+    /// UITextView. Returns null until the positions are available.
     /// </summary>
-    internal NFloat? GetSearchMatchTopDips()
+    internal (double Top, double Bottom)? GetSearchMatchBoundsDips()
     {
         if (PlatformView is not { } viewport || VirtualView is not { HasSearchMatch: true } view)
         {
@@ -372,19 +372,22 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         {
             return null;
         }
-        var (start, _) = Helpers.SearchMatch.ToRawRange(
+        var (start, end) = Helpers.SearchMatch.ToRawRange(
             text,
             new Helpers.SearchMatchSpan(view.SearchMatchStart, view.SearchMatchLength));
-        var position = platformView.GetPosition(platformView.BeginningOfDocument,
-            (nint)Math.Clamp(start, 0, text.Length - 1));
-        if (position == null)
+        var startOffset = Math.Clamp(start, 0, text.Length - 1);
+        var endOffset = Math.Clamp(end - 1, startOffset, text.Length - 1);
+        var documentStart = platformView.BeginningOfDocument;
+        var firstPosition = platformView.GetPosition(documentStart, (nint)startOffset);
+        var lastPosition = endOffset == startOffset ? firstPosition : platformView.GetPosition(documentStart, (nint)endOffset);
+        if (firstPosition == null || lastPosition == null)
         {
             return null;
         }
-        var rect = platformView.GetCaretRectForPosition(position);
-        // The caret rect is already in text-view coordinates — the container
-        // inset is included, do not add it again.
-        return platformView.ConvertRectToView(rect, viewport).Y;
+        // The caret rects already include the text container inset.
+        var first = platformView.ConvertRectToView(platformView.GetCaretRectForPosition(firstPosition), viewport);
+        var last = platformView.ConvertRectToView(platformView.GetCaretRectForPosition(lastPosition), viewport);
+        return ((double)first.Y, (double)(last.Y + last.Height));
     }
 
     /// <summary>

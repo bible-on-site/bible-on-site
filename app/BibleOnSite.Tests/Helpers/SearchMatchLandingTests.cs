@@ -94,7 +94,7 @@ public class SearchMatchLandingTests
     {
         var item = new object();
         var list = new CollectionView { ItemsSource = new List<object> { item } };
-        var result = SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, new Grid(), scrolls);
+        var result = SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, new Grid(), null, scrolls);
         result.Should().Be((landed, expectedScrolls));
     }
 
@@ -253,15 +253,15 @@ public class SearchMatchLandingTests
         static double Top(VisualElement? overlay) =>
             SearchMatchLanding.ReadableViewportTop(0, overlay is null ? 0 : 72);
 
-        SearchMatchLanding.MatchVisibilityProbe = (_, _, overlay) => match >= Top(overlay);
-        SearchMatchLanding.ElementVisibilityProbe = (_, _, overlay) => heading >= Top(overlay);
-        SearchMatchLanding.ListScroller = (_, _, overlay) =>
+        SearchMatchLanding.MatchVisibilityProbe = (_, _, overlay, _) => match >= Top(overlay);
+        SearchMatchLanding.ElementVisibilityProbe = (_, _, overlay, _) => heading >= Top(overlay);
+        SearchMatchLanding.ListScroller = (_, _, overlay, _) =>
         {
             overlay.Should().BeSameAs(toolbar);
             match = Top(overlay) + SearchMatchLanding.MatchTopMargin;
             return true;
         };
-        SearchMatchLanding.NameFitProbe = (_, _, _, overlay) =>
+        SearchMatchLanding.NameFitProbe = (_, _, _, overlay, _) =>
         {
             overlay.Should().BeSameAs(toolbar);
             return true;
@@ -278,22 +278,123 @@ public class SearchMatchLandingTests
         SearchMatchLanding.TryLandOnPerushMatch(_list, display, span)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
 
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar)
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Engaged, "a covered match must first be brought into view");
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar)
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Engaged, "the matching perush name also needs to be visible");
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar)
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
+    }
+
+    [Fact]
+    public void CommentaryKeepsReadableMatchWhenAddingItsNameWouldPutItBehindTheDock()
+    {
+        const double listBottom = 600;
+        const double toolbarBottom = 72;
+        const double dockHeight = 108;
+        const double nameToMatchGap = 370;
+        const double visibleMatch = 440;
+        const double hiddenHeading = visibleMatch - nameToMatchGap;
+        var toolbar = new Grid();
+        var dock = new Border();
+        var display = new PerushNoteDisplay { PerushId = 1, PerushName = "רשי" };
+        var span = new SearchMatchSpan(0, 2);
+        var nameScrolls = 0;
+        using var restore = RealizedNote(display, withNameLabel: true,
+            onScrollName: (_, _) => { nameScrolls++; return true; });
+
+        static double Bottom(VisualElement? overlay, double dockClearance = 0) =>
+            SearchMatchLanding.ReadableViewportBottom(
+                listBottom, overlay is null ? listBottom : listBottom - dockHeight, dockClearance);
+
+        SearchMatchLanding.MatchVisibilityProbe = (_, _, _, overlay) =>
+            visibleMatch >= toolbarBottom && visibleMatch <= Bottom(overlay, 1);
+        SearchMatchLanding.ElementVisibilityProbe = (_, _, _, overlay) =>
+            hiddenHeading >= toolbarBottom && hiddenHeading <= Bottom(overlay, 1);
+        SearchMatchLanding.NameFitProbe = (_, _, _, _, overlay) =>
+            SearchMatchLanding.NameAndMatchFitInViewport(
+                nameToMatchGap, toolbarBottom, Bottom(overlay, 1), SearchMatchLanding.MatchTopMargin);
+
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, null)
+            .Should().Be(SearchMatchLanding.PerushLanding.Engaged);
+        nameScrolls.Should().Be(1);
+
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, dock)
+            .Should().Be(SearchMatchLanding.PerushLanding.Landed);
+        nameScrolls.Should().Be(1);
+
+        var targetTop = toolbarBottom + SearchMatchLanding.MatchTopMargin;
+        var rowBehindDock = targetTop + nameToMatchGap;
+        SearchMatchLanding.PasukAlignmentDelta(rowBehindDock, targetTop, Bottom(null), canScrollDown: false)
+            .Should().Be(0);
+        SearchMatchLanding.PasukAlignmentDelta(rowBehindDock, targetTop, Bottom(dock), canScrollDown: false)
+            .Should().Be(nameToMatchGap);
+    }
+
+    [Theory]
+    [InlineData(323, true)]
+    [InlineData(324, false)]
+    public void CommentaryNameFitsOnlyWhenTheMatchClearsTheDockEdge(double gap, bool fits)
+    {
+        var bottom = SearchMatchLanding.ReadableViewportBottom(600, 492, dockClearance: 1);
+        SearchMatchLanding.NameAndMatchFitInViewport(gap, 72, bottom, SearchMatchLanding.MatchTopMargin)
+            .Should().Be(fits);
+    }
+
+    [Fact]
+    public void CommentaryLandingScrollsWhenTheLastMatchedLineIsBehindTheDock()
+    {
+        const double top = 72;
+        const double bottom = 491;
+        const double matchHeight = 48;
+        var matchTop = 472d;
+        var toolbar = new Grid();
+        var dock = new Border();
+        var display = new PerushNoteDisplay { PerushId = 1, PerushName = "רשי" };
+        var span = new SearchMatchSpan(0, 30);
+        using var restore = RealizedNote(display, withNameLabel: false);
+        SearchMatchLanding.MatchVisibilityProbe = (_, _, _, overlay) =>
+        {
+            overlay.Should().BeSameAs(dock);
+            return SearchMatchLanding.MatchIsReadable(matchTop, matchTop + matchHeight, top, bottom, 1);
+        };
+        SearchMatchLanding.ListScroller = (_, _, _, overlay) =>
+        {
+            overlay.Should().BeSameAs(dock);
+            matchTop = SearchMatchLanding.MatchTargetTop(
+                matchHeight, top, bottom, SearchMatchLanding.MatchTopMargin, 1);
+            return true;
+        };
+
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, dock)
+            .Should().Be(SearchMatchLanding.PerushLanding.Engaged);
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, dock)
+            .Should().Be(SearchMatchLanding.PerushLanding.Landed);
+    }
+
+    [Theory]
+    [InlineData(40, 168)]
+    [InlineData(365, 125)]
+    [InlineData(460, 72)]
+    public void CommentaryMatchUsesAvailableSpaceBeforeFallingBackToItsStart(double matchHeight, double expectedTop)
+    {
+        const double top = 72;
+        const double bottom = 491;
+        var target = SearchMatchLanding.MatchTargetTop(matchHeight, top, bottom, SearchMatchLanding.MatchTopMargin, 1);
+        target.Should().Be(expectedTop);
+        SearchMatchLanding.MatchIsReadable(target, target + matchHeight, top, bottom, 1).Should().BeTrue();
+        SearchMatchLanding.MatchIsReadable(55, 55 + matchHeight, top, bottom, 1).Should().BeFalse();
+        SearchMatchLanding.MatchIsReadable(515, 515 + matchHeight, top, bottom, 1).Should().BeFalse();
     }
 
     private readonly CollectionView _list = new() { ItemsSource = new List<object>() };
 
     private sealed class ProbeRestore(
-        Func<CollectionView, HtmlView, VisualElement?, bool?> match,
-        Func<CollectionView, VisualElement, VisualElement?, bool?> element,
-        Func<CollectionView, HtmlView, Label, VisualElement?, bool?> fit,
+        Func<CollectionView, HtmlView, VisualElement?, VisualElement?, bool?> match,
+        Func<CollectionView, VisualElement, VisualElement?, VisualElement?, bool?> element,
+        Func<CollectionView, HtmlView, Label, VisualElement?, VisualElement?, bool?> fit,
         Func<CollectionView, Label, VisualElement?, bool> scrollName,
-        Func<CollectionView, HtmlView, VisualElement?, bool> scrollList) : IDisposable
+        Func<CollectionView, HtmlView, VisualElement?, VisualElement?, bool> scrollList) : IDisposable
     {
         public void Dispose()
         {
@@ -321,11 +422,11 @@ public class SearchMatchLandingTests
             SearchMatchLanding.NameFitProbe,
             SearchMatchLanding.NameScroller,
             SearchMatchLanding.ListScroller);
-        SearchMatchLanding.MatchVisibilityProbe = (_, _, _) => matchVisible;
-        SearchMatchLanding.ElementVisibilityProbe = (_, _, _) => nameVisible;
-        SearchMatchLanding.NameFitProbe = (_, _, _, _) => nameFit;
+        SearchMatchLanding.MatchVisibilityProbe = (_, _, _, _) => matchVisible;
+        SearchMatchLanding.ElementVisibilityProbe = (_, _, _, _) => nameVisible;
+        SearchMatchLanding.NameFitProbe = (_, _, _, _, _) => nameFit;
         SearchMatchLanding.NameScroller = (list, label, _) => onScrollName?.Invoke(list, label) ?? true;
-        SearchMatchLanding.ListScroller = (_, _, _) => scrollList;
+        SearchMatchLanding.ListScroller = (_, _, _, _) => scrollList;
         return restore;
     }
 }

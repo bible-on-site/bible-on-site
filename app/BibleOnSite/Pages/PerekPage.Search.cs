@@ -354,10 +354,12 @@ public partial class PerekPage
                     (matchTarget == null ? !display.IsRepeatedCopy : display.IsLastCopy));
             if (list != null && item != null)
             {
+                var landingDock = landingToolbar == null ? null : BottomBar.VisiblePreviewSurface;
                 bool landed;
                 if (matchTarget is { } target)
                 {
-                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span, landingToolbar);
+                    var perush = SearchMatchLanding.TryLandOnPerushMatch(
+                        list, target.Display, target.Span, landingToolbar, landingDock);
                     landed = perush == SearchMatchLanding.PerushLanding.Landed;
                     if (perush == SearchMatchLanding.PerushLanding.NotReady)
                     {
@@ -365,14 +367,15 @@ public partial class PerekPage
                         // without starting it under the overlapping toolbar.
                         pasukScrolls = landingToolbar is null
                             ? SearchMatchLanding.AnchorPasukRow(list, item, pasukScrolls)
-                            : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, pasukScrolls).PasukScrolls;
+                            : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, landingDock, pasukScrolls)
+                                .PasukScrolls;
                     }
                 }
                 else
                 {
                     (landed, pasukScrolls) = landingToolbar is null
                         ? SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls)
-                        : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, pasukScrolls);
+                        : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, landingDock, pasukScrolls);
                 }
                 stableFrames = landed ? stableFrames + 1 : 0;
                 if (stableFrames >= 4)
