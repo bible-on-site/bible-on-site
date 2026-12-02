@@ -5,6 +5,7 @@ jest.mock("../../../src/lib/api-client", () => ({
 import { query } from "../../../src/lib/api-client";
 import {
 	ENTITY_TYPES,
+	get3DModelById,
 	get3DModels,
 	getAllEntityTypeParams,
 	getAllEntrySummaries,
@@ -26,6 +27,7 @@ import {
 	getEntryOccurrences,
 	getPersonFamilySummary,
 	getPersonPlaceFacts,
+	getPersonRoles,
 	getPlaceIdentifications,
 	getPlaceMapMarkers,
 	getPlaceMapMarkersForEntry,
@@ -416,6 +418,59 @@ describe("tanahpedia service", () => {
 		]);
 	});
 
+	it("returns one 3D model by id or null when absent", async () => {
+		mockQuery
+			.mockResolvedValueOnce([{ id: "model-1", entityId: "entity-tool" }])
+			.mockResolvedValueOnce([]);
+
+		await expect(get3DModelById("model-1")).resolves.toEqual({
+			id: "model-1",
+			entityId: "entity-tool",
+		});
+		expect(mockQuery).toHaveBeenLastCalledWith(expect.any(String), ["model-1"]);
+		await expect(get3DModelById("missing")).resolves.toBeNull();
+		expect(mockQuery).toHaveBeenLastCalledWith(expect.any(String), ["missing"]);
+	});
+
+	it("reads canonical person roles while undeployed role tables degrade independently", async () => {
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("tanahpedia_person_role_prophet")) {
+				return Promise.resolve([{ one: 1 }]);
+			}
+			if (sql.includes("tanahpedia_person_role_king")) {
+				return Promise.resolve([]);
+			}
+			if (sql.includes("tanahpedia_person_role_commentator")) {
+				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+			}
+			return Promise.resolve([]);
+		});
+
+		await expect(getPersonRoles("entity-person")).resolves.toEqual(["PROPHET"]);
+	});
+
+	it("returns no person roles without a person row and rethrows real role failures", async () => {
+		mockQuery.mockResolvedValueOnce([]);
+		await expect(getPersonRoles("entity-missing")).resolves.toEqual([]);
+		expect(mockQuery).toHaveBeenCalledTimes(1);
+
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("tanahpedia_person_role_prophet")) {
+				return Promise.reject(new Error("connection lost"));
+			}
+			return Promise.resolve([]);
+		});
+		await expect(getPersonRoles("entity-person")).rejects.toThrow(
+			"connection lost",
+		);
+	});
+
 	it("serves pin-only markers while the polygon column is undeployed", async () => {
 		mockQuery
 			.mockRejectedValueOnce({ code: "ER_BAD_FIELD_ERROR", errno: 1054 })
@@ -495,6 +550,44 @@ describe("tanahpedia service", () => {
 		]);
 	});
 
+	it("keeps polygon-only markers without manufacturing pin coordinates", async () => {
+		const polygon = {
+			type: "Polygon" as const,
+			coordinates: [
+				[
+					[35.2, 31.7],
+					[35.3, 31.7],
+					[35.3, 31.8],
+					[35.2, 31.8],
+					[35.2, 31.7],
+				],
+			],
+		};
+		mockQuery.mockResolvedValueOnce([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				latitude: null,
+				longitude: null,
+				polygon,
+				entryUniqueName: null,
+			},
+		]);
+
+		await expect(getPlaceMapMarkers()).resolves.toEqual([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				polygon,
+				lat: null,
+				lng: null,
+				entryUniqueName: null,
+			},
+		]);
+	});
+
 	it("maps place markers linked to one entry", async () => {
 		mockQuery.mockResolvedValueOnce([
 			{
@@ -504,17 +597,17 @@ describe("tanahpedia service", () => {
 				latitude: "31.93",
 				longitude: "35.22",
 				polygon: {
-				type: "Polygon",
-				coordinates: [
-					[
-						[35.2, 31.7],
-						[35.3, 31.7],
-						[35.3, 31.8],
-						[35.2, 31.8],
-						[35.2, 31.7],
+					type: "Polygon",
+					coordinates: [
+						[
+							[35.2, 31.7],
+							[35.3, 31.7],
+							[35.3, 31.8],
+							[35.2, 31.8],
+							[35.2, 31.7],
+						],
 					],
-				],
-			},
+				},
 				entryUniqueName: "יעקב",
 			},
 			{
@@ -534,17 +627,17 @@ describe("tanahpedia service", () => {
 				placeName: "בית אל",
 				modernName: null,
 				polygon: {
-				type: "Polygon",
-				coordinates: [
-					[
-						[35.2, 31.7],
-						[35.3, 31.7],
-						[35.3, 31.8],
-						[35.2, 31.8],
-						[35.2, 31.7],
+					type: "Polygon",
+					coordinates: [
+						[
+							[35.2, 31.7],
+							[35.3, 31.7],
+							[35.3, 31.8],
+							[35.2, 31.8],
+							[35.2, 31.7],
+						],
 					],
-				],
-			},
+				},
 				lat: 31.93,
 				lng: 35.22,
 				entryUniqueName: "יעקב",
@@ -1037,7 +1130,9 @@ describe("tanahpedia service", () => {
 
 		it("maps entity-scope rows and joins entry_entity for the entry gallery", async () => {
 			mockQuery
-				.mockResolvedValueOnce([{ ...imageRow, isPrimary: 0, isPublicDomain: 1 }])
+				.mockResolvedValueOnce([
+					{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
+				])
 				.mockResolvedValueOnce([]);
 
 			const entityLinks = await getEntityImages("entity-1");
@@ -1046,9 +1141,7 @@ describe("tanahpedia service", () => {
 				isPrimary: false,
 				image: { isPublicDomain: true },
 			});
-			expect(mockQuery.mock.calls[0][0]).toContain(
-				"tanahpedia_entity_image",
-			);
+			expect(mockQuery.mock.calls[0][0]).toContain("tanahpedia_entity_image");
 
 			await getEntityImagesForEntry("entry-1");
 			const sql = mockQuery.mock.calls[1][0] as string;

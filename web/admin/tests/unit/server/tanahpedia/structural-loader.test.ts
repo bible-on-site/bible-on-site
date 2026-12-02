@@ -320,6 +320,58 @@ describe("loadEntryStructuralContext", () => {
 		});
 	});
 
+	it("loads pin-only identifications while the polygon column is undeployed", async () => {
+		const missingColumn = Object.assign(
+			new Error("Unknown column 'polygon' in 'field list'"),
+			{ code: "ER_BAD_FIELD_ERROR" },
+		);
+		let modernQueryAttempted = false;
+		queryMock.mockImplementation((sql: unknown) => {
+			const text = String(sql);
+			if (LINKS_SQL.test(text)) return Promise.resolve([linkRow("PLACE")]);
+			if (PLACE_SQL.test(text))
+				return Promise.resolve([{ entity_id: "e1", id: "pl1" }]);
+			if (PLACE_IDENT_SQL.test(text)) {
+				if (!modernQueryAttempted) {
+					modernQueryAttempted = true;
+					return Promise.reject(missingColumn);
+				}
+				return Promise.resolve([
+					{
+						place_id: "pl1",
+						id: "i1",
+						modern_name: "ירושלים",
+						latitude: 31.7,
+						longitude: 35.2,
+						polygon: null,
+					},
+				]);
+			}
+			return Promise.resolve([]);
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const ctx = await loadEntryStructuralContext("entry-1");
+			expect(ctx.linkedEntities[0].place).toEqual({
+				placeId: "pl1",
+				identifications: [
+					{
+						id: "i1",
+						modern_name: "ירושלים",
+						latitude: 31.7,
+						longitude: 35.2,
+						polygon: null,
+					},
+				],
+			});
+			expect(warn).toHaveBeenCalledWith(
+				"tanahpedia place polygon column is not deployed yet; loading pin-only structural data",
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("loads place identifications grouped per place and coerces coordinates", async () => {
 		mockQueries([
 			[LINKS_SQL, [linkRow("PLACE", "e1", "l1"), linkRow("PLACE", "e2", "l2")]],

@@ -272,6 +272,20 @@ it("keeps pin clicks authoritative when the pin lies inside a polygon", async ()
 	expect(mockPopups).toHaveLength(0);
 
 	map.queryRenderedFeatures.mockReturnValue([]);
+	act(() =>
+		map.handlers["click:tanahpedia-place-polygon-fill"]({
+			point: event.point,
+			lngLat: event.lngLat,
+		}),
+	);
+	act(() =>
+		map.handlers["click:tanahpedia-place-polygon-fill"]({
+			point: event.point,
+			features: event.features,
+		}),
+	);
+	expect(mockPopups).toHaveLength(0);
+
 	act(() => map.handlers["click:tanahpedia-place-polygon-fill"](event));
 	expect(mockPopups).toHaveLength(1);
 	const content = mockPopups[0].setDOMContent.mock.calls[0][0] as HTMLElement;
@@ -283,7 +297,7 @@ it("keeps pin clicks authoritative when the pin lies inside a polygon", async ()
 
 it("shows a fallback message when Mapbox cannot render", async () => {
 	mockSupported.mockReturnValue(false);
-	render(<MapboxPlacesMapClient markers={[jerusalem]} />);
+	render(<MapboxPlacesMapClient markers={[jerusalem]} compact />);
 	expect(await screen.findByRole("alert")).toHaveTextContent(
 		"לא ניתן לטעון את המפה כרגע",
 	);

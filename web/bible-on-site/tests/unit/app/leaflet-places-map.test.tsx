@@ -121,9 +121,7 @@ it("keeps the full map interactive with a place-link popup", async () => {
 		expect.objectContaining({ interactive: true, keyboard: true }),
 	);
 	const popupHtml = mockMarkerLayers[0].bindPopup.mock.calls[0][0] as string;
-	expect(popupHtml).toContain(
-		`href="/pedia/${encodeURIComponent("ירושלים")}"`,
-	);
+	expect(popupHtml).toContain(`href="/pedia/${encodeURIComponent("ירושלים")}"`);
 	expect(popupHtml).toContain("ירושלים כיום");
 
 	view.unmount();
@@ -165,5 +163,32 @@ it("makes compact polygon shapes non-interactive while still using their bounds"
 			latLngs: expect.arrayContaining([[31.7, 35.2]]),
 		}),
 		{ padding: [28, 28] },
+	);
+});
+
+it("renders a full polygon-only popup without link or modern name", async () => {
+	const emptyPolygon: NonNullable<PlaceMapMarker["polygon"]> = {
+		type: "Polygon",
+		coordinates: [],
+	};
+	render(
+		<PlacesMapClient
+			markers={[
+				{
+					...jerusalem,
+					modernName: null,
+					entryUniqueName: null,
+					lat: null,
+					lng: null,
+					polygon: emptyPolygon,
+				},
+			]}
+		/>,
+	);
+
+	await waitFor(() => expect(mockGeoJSON).toHaveBeenCalled());
+	expect(mockGeoJSON.mock.calls[0][1]).toMatchObject({ interactive: true });
+	expect(mockGeoJsonLayers[0].bindPopup).toHaveBeenCalledWith(
+		'<div dir="rtl">ירושלים</div>',
 	);
 });

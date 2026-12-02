@@ -49,4 +49,23 @@ describe("GET /api/tanahpedia/model-thumbnail/[id]", () => {
 		expect(svg).toContain("GLB");
 		expect(svg).not.toContain("private/heavy-model.glb");
 	});
+
+	it("uses the fallback label when the model label is missing or blank", async () => {
+		for (const label of [null, "   "] as const) {
+			modelById.mockResolvedValue({
+				id: "model-1",
+				entityId: "entity-1",
+				blobKey: "private/heavy-model.glb",
+				format: "glb",
+				label,
+				altGroupId: null,
+			});
+
+			const response = await request();
+			const svg = await response.text();
+
+			expect(response.status).toBe(200);
+			expect(svg).toContain("מודל תלת-ממד");
+		}
+	});
 });

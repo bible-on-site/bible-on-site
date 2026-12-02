@@ -57,6 +57,9 @@ const imageLink = (
 		isPrimary?: boolean;
 		imageId?: string;
 		url?: string;
+		creator?: string | null;
+		creditLine?: string | null;
+		sourceName?: string | null;
 	} = {},
 ) => ({
 	id,
@@ -71,9 +74,11 @@ const imageLink = (
 		height: 450,
 		altText: "תיאור נגיש",
 		caption: "כיתוב",
-		creator: null,
-		creditLine: "קרדיט",
-		sourceName: null,
+		creator: overrides.creator !== undefined ? overrides.creator : null,
+		creditLine:
+			overrides.creditLine !== undefined ? overrides.creditLine : "קרדיט",
+		sourceName:
+			overrides.sourceName !== undefined ? overrides.sourceName : null,
 		sourceUrl: null,
 		licenseName: null,
 		licenseUrl: null,
@@ -212,6 +217,23 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 		});
 	});
 
+	it("falls back through creator and source metadata for the concise image credit", async () => {
+		mocks.entry.mockResolvedValue(entry());
+		const cases = [
+			[{ creditLine: null, creator: "הצלם", sourceName: "האוסף" }, "הצלם"],
+			[{ creditLine: null, creator: null, sourceName: "האוסף" }, "האוסף"],
+			[{ creditLine: null, creator: null, sourceName: null }, null],
+		] as const;
+
+		for (const [index, [imageOverrides, expectedCredit]] of cases.entries()) {
+			mocks.entryImages.mockResolvedValue([
+				imageLink("ENTRY", `image-${index}`, imageOverrides),
+			]);
+			const json = await (await request()).json();
+			expect(json.image.credit).toBe(expectedCredit);
+		}
+	});
+
 	it("uses the entry scope's explicit primary rather than its gallery order", async () => {
 		mocks.entry.mockResolvedValue(entry());
 		mocks.entryImages.mockResolvedValue([
@@ -290,6 +312,37 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 			thumbnailUrl: "/api/tanahpedia/model-thumbnail/model-1",
 		});
 		expect(mocks.models).toHaveBeenCalledWith("object-entity");
+	});
+
+	it("uses the entry title when a model label is missing or blank", async () => {
+		mocks.entry.mockResolvedValue(
+			entry({
+				entities: [
+					{
+						id: "ee1",
+						entryId: "entry-1",
+						entityId: "object-entity",
+						entityType: "OBJECT",
+						entityName: "כלי",
+					},
+				],
+			}),
+		);
+
+		for (const label of [null, "   "] as const) {
+			mocks.models.mockResolvedValue([
+				{
+					id: "model-blank",
+					entityId: "object-entity",
+					blobKey: "heavy/model.glb",
+					format: "glb",
+					label,
+					altGroupId: null,
+				},
+			]);
+			const json = await (await request()).json();
+			expect(json.model.label).toBe("שמשון");
+		}
 	});
 
 	it("keeps the text preview usable when optional enrichment fails", async () => {
