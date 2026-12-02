@@ -725,6 +725,7 @@ def check_home_tile_fills(device, check):
     try:
         expanded = bounds(device.scroll_to("HomeTanahpedia"))
         check.assertIsNone(find(device.nodes(), "HomeMasora"), "Masora appears while opted out")
+        device.home()
         for tile, color in expected.items():
             node = device.scroll_to(tile)
             rgb = dominant(device.screen_image(), bounds(node), inset=10)

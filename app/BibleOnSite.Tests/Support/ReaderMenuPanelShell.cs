@@ -7,6 +7,9 @@ namespace BibleOnSite.Controls;
 public partial class ReaderMenuPanel
 #pragma warning restore S2333
 {
+    private Border ToolsCard = null!;
+    private VerticalStackLayout ToolRows = null!;
+
     private void InitializeComponent()
     {
         IsVisible = false;
@@ -16,10 +19,11 @@ public partial class ReaderMenuPanel
 
         var caption = new Grid { Children = { new Label { Text = "שניים מקרא", FontSize = 16 } } };
         var row = new Grid { Children = { caption } };
-        var rows = new VerticalStackLayout
+        ToolRows = new VerticalStackLayout
         {
             Children = { new TappableView { Content = row } }
         };
-        Children.Add(new Border { Content = rows });
+        ToolsCard = new Border { Content = ToolRows };
+        Children.Add(ToolsCard);
     }
 }

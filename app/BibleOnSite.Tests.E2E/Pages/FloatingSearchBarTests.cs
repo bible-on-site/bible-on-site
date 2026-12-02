@@ -159,6 +159,11 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             .FirstOrDefault(result => !result.IsOffscreen && result.Name == "בראשית א ז")))
             .Should().NotBeNull("Back keeps the result available without typing again");
         CapturePreview("search-restored-after-back.png");
+
+        var close = await fixture.WaitForVisibleAsync("SearchNavigationButton");
+        close.Should().NotBeNull();
+        fixture.Invoke(close!);
+        await AssertRegularReaderAsync();
     }
 
     private async Task AssertRegularReaderAsync()

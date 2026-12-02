@@ -333,6 +333,7 @@ public partial class PerekPage
         var matchTarget = noteHit == null
             ? null
             : await SearchMatch.ResolvePerushTargetAsync(noteHit, pasuk.PerushNotes);
+        var landingToolbar = Config.HomeUxPreview.Enabled ? ReaderToolbar : null;
 
         // The carousel realizes its chapter list after the page is laid out,
         // and a just-enabled perush repaints its note views asynchronously —
@@ -356,20 +357,22 @@ public partial class PerekPage
                 bool landed;
                 if (matchTarget is { } target)
                 {
-                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span);
+                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span, landingToolbar);
                     landed = perush == SearchMatchLanding.PerushLanding.Landed;
                     if (perush == SearchMatchLanding.PerushLanding.NotReady)
                     {
-                        // The matched note row is not realized yet — keep the
-                        // pasuk row pinned at the top so it materializes.
-                        pasukScrolls = SearchMatchLanding.AnchorPasukRow(list, item, pasukScrolls);
+                        // Realize the note by bringing its verse into view
+                        // without starting it under the overlapping toolbar.
+                        pasukScrolls = landingToolbar is null
+                            ? SearchMatchLanding.AnchorPasukRow(list, item, pasukScrolls)
+                            : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, pasukScrolls).PasukScrolls;
                     }
                 }
                 else
                 {
-                    (landed, pasukScrolls) = Config.HomeUxPreview.Enabled
-                        ? SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, ReaderToolbar, pasukScrolls)
-                        : SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls);
+                    (landed, pasukScrolls) = landingToolbar is null
+                        ? SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls)
+                        : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, pasukScrolls);
                 }
                 stableFrames = landed ? stableFrames + 1 : 0;
                 if (stableFrames >= 4)

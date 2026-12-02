@@ -16,7 +16,8 @@
             <TapGestureRecognizer Tapped="OnDismissed"/>
         </Grid.GestureRecognizers>
     </Grid>
-    <Border HorizontalOptions="End"
+    <Border x:Name="ToolsCard"
+            HorizontalOptions="End"
             VerticalOptions="Start"
             Margin="8,4"
             Padding="6,4"
@@ -31,7 +32,7 @@
                     Radius="8"
                     Opacity="0.25"/>
         </Border.Shadow>
-        <VerticalStackLayout Spacing="0">
+        <VerticalStackLayout x:Name="ToolRows" Spacing="0">
             <!-- Contextual עשרת הדברות display. Keeping this width-heavy choice
                  in the menu leaves the narrow-phone top bar searchable while
                  Moed/Masora (which have no options menu) keep their direct picker. -->

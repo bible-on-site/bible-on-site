@@ -68,7 +68,8 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
     private void ConfigurePreviewTools()
     {
         BackgroundColor = Color.FromArgb("#40000000");
-        if (Children.OfType<Border>().FirstOrDefault() is not { Content: VerticalStackLayout rows } panel) { return; }
+        var panel = ToolsCard;
+        var rows = ToolRows;
         panel.HorizontalOptions = LayoutOptions.Fill;
         panel.VerticalOptions = LayoutOptions.End;
         panel.Margin = new Thickness(16, 0, 16, ReaderSafeArea.BottomBarHeight + 14);

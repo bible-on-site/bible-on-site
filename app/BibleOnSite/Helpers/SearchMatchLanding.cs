@@ -14,7 +14,7 @@ namespace BibleOnSite.Helpers;
 public static class SearchMatchLanding
 {
     /// <summary>
-    /// Target gap between the pasuk list's top edge and the landed match line.
+    /// Target gap between the readable viewport's top edge and the landed match line.
     /// Large enough to keep the pasuk text and the perush-name header visible
     /// when the match sits near the note's start; deeper matches still land
     /// just below the toolbar. Tighter values let an early scroll push the
@@ -90,6 +90,9 @@ public static class SearchMatchLanding
         return Math.Abs(delta) <= 1 || (delta > 0 && rowTop < viewportBottom && !canScrollDown) ? 0 : delta;
     }
 
+    internal static double ReadableViewportTop(double listTop, double toolbarBottom) =>
+        Math.Max(listTop, toolbarBottom);
+
 #if ANDROID || IOS || MACCATALYST
     private static bool? TryAlignPasukBelowToolbar(CollectionView list, object item, VisualElement toolbar,
         bool canIssueScroll)
@@ -101,19 +104,17 @@ public static class SearchMatchLanding
 
 #if ANDROID
         if (row?.Handler?.PlatformView is not Android.Views.View rowView || rowView.Height <= 0 ||
-            toolbar.Handler?.PlatformView is not Android.Views.View barView || barView.Height <= 0 ||
+            toolbar.Handler?.PlatformView is not Android.Views.View { Height: > 0 } ||
             list.Handler?.PlatformView is not AndroidX.RecyclerView.Widget.RecyclerView recycler)
         {
             return null;
         }
 
         var rowLocation = new int[2];
-        var barLocation = new int[2];
         var listLocation = new int[2];
         rowView.GetLocationOnScreen(rowLocation);
-        barView.GetLocationOnScreen(barLocation);
         recycler.GetLocationOnScreen(listLocation);
-        var delta = PasukAlignmentDelta(rowLocation[1], Math.Max(listLocation[1], barLocation[1] + barView.Height),
+        var delta = PasukAlignmentDelta(rowLocation[1], AndroidViewportTop(listLocation[1], toolbar),
             listLocation[1] + recycler.Height, recycler.CanScrollVertically(1));
         if (delta != 0 && canIssueScroll && !recycler.IsComputingLayout)
         {
@@ -132,8 +133,7 @@ public static class SearchMatchLanding
         var min = -insets.Top;
         var max = Math.Max(min, collection.ContentSize.Height - collection.Bounds.Height + insets.Bottom);
         var rowTop = rowView.ConvertPointToView(new CoreGraphics.CGPoint(0, 0), collection).Y;
-        var barBottom = barView.ConvertPointToView(new CoreGraphics.CGPoint(0, barView.Bounds.Height), collection).Y;
-        var delta = PasukAlignmentDelta(rowTop, Math.Max(barBottom, offset + insets.Top),
+        var delta = PasukAlignmentDelta(rowTop, AppleViewportTop(offset + insets.Top, collection, toolbar),
             offset + collection.Bounds.Height - insets.Bottom, offset < max - 1);
         if (delta != 0 && canIssueScroll)
         {
@@ -142,6 +142,29 @@ public static class SearchMatchLanding
         }
 #endif
         return delta == 0;
+    }
+#endif
+
+#if ANDROID
+    private static double AndroidViewportTop(int listTop, VisualElement? toolbar)
+    {
+        if (toolbar is not { IsVisible: true, Handler.PlatformView: Android.Views.View { Height: > 0 } barView })
+        {
+            return listTop;
+        }
+        var barLocation = new int[2];
+        barView.GetLocationOnScreen(barLocation);
+        return ReadableViewportTop(listTop, barLocation[1] + barView.Height);
+    }
+#elif IOS || MACCATALYST
+    private static double AppleViewportTop(double listTop, UIKit.UICollectionView collection, VisualElement? toolbar)
+    {
+        if (toolbar is not { IsVisible: true, Handler.PlatformView: UIKit.UIView barView } || barView.Bounds.Height <= 0)
+        {
+            return listTop;
+        }
+        var barBottom = barView.ConvertPointToView(new CoreGraphics.CGPoint(0, barView.Bounds.Height), collection).Y;
+        return ReadableViewportTop(listTop, barBottom);
     }
 #endif
 
@@ -163,7 +186,12 @@ public static class SearchMatchLanding
     /// call until the match line verifies inside the viewport, because a
     /// recycled/re-laid-out cell can silently undo an earlier scroll.
     /// </summary>
-    public static PerushLanding TryLandOnPerushMatch(CollectionView list, PerushNoteDisplay display, SearchMatchSpan span)
+    public static PerushLanding TryLandOnPerushMatch(CollectionView list, PerushNoteDisplay display, SearchMatchSpan span) =>
+        TryLandOnPerushMatch(list, display, span, null);
+
+    /// <summary>Verifies and scrolls a commentary result inside the area below an optional overlay toolbar.</summary>
+    public static PerushLanding TryLandOnPerushMatch(
+        CollectionView list, PerushNoteDisplay display, SearchMatchSpan span, VisualElement? toolbar)
     {
         var htmlView = list.GetVisualTreeDescendants().OfType<HtmlView>()
             .FirstOrDefault(view => ReferenceEquals(view.BindingContext, display));
@@ -176,12 +204,12 @@ public static class SearchMatchLanding
             htmlView.SearchMatchStart = span.Start;
             htmlView.SearchMatchLength = span.Length;
         }
-        var visible = MatchVisibilityProbe(list, htmlView);
+        var visible = MatchVisibilityProbe(list, htmlView, toolbar);
         // The landing is only complete when the perush-name header shares the
         // viewport with the match — visibility of the match line alone can
         // leave the header scrolled offscreen (#2205).
         var nameLabel = FindPerushNameLabel(list, display);
-        var nameVisible = nameLabel == null ? null : ElementVisibilityProbe(list, nameLabel);
+        var nameVisible = nameLabel == null ? null : ElementVisibilityProbe(list, nameLabel, toolbar);
         if (visible == true && nameVisible != false)
         {
             return PerushLanding.Landed;
@@ -194,17 +222,17 @@ public static class SearchMatchLanding
         // engaged one more frame instead of accepting a headerless landing.
         if (visible == true && nameVisible == false)
         {
-            var fits = NameFitProbe(list, htmlView, nameLabel!);
+            var fits = NameFitProbe(list, htmlView, nameLabel!, toolbar);
             if (fits == true)
             {
-                NameScroller(list, nameLabel!);
+                NameScroller(list, nameLabel!, toolbar);
             }
             // Fit the header in and re-verify next frame; an unmeasurable fit
             // (platform view still attaching) also stays engaged. Only a
             // proven non-fit accepts the match-only landing.
             return fits == false ? PerushLanding.Landed : PerushLanding.Engaged;
         }
-        if (!ListScroller(list, htmlView))
+        if (!ListScroller(list, htmlView, toolbar))
         {
             // The scroll primitives are not ready (no layout yet). When the
             // platform cannot verify visibility we still report Engaged so
@@ -219,11 +247,11 @@ public static class SearchMatchLanding
     // Platform measurement and scroll seams. Off-device builds always measure
     // null, so tests substitute these to drive the verified-visibility verdict
     // paths; production keeps the platform implementations.
-    internal static Func<CollectionView, HtmlView, bool?> MatchVisibilityProbe { get; set; } = IsMatchLineVisible;
-    internal static Func<CollectionView, VisualElement, bool?> ElementVisibilityProbe { get; set; } = IsElementVisible;
-    internal static Func<CollectionView, HtmlView, Label, bool?> NameFitProbe { get; set; } = NameAndMatchFit;
-    internal static Func<CollectionView, Label, bool> NameScroller { get; set; } = ScrollNameToMargin;
-    internal static Func<CollectionView, HtmlView, bool> ListScroller { get; set; } = ScrollListToMatch;
+    internal static Func<CollectionView, HtmlView, VisualElement?, bool?> MatchVisibilityProbe { get; set; } = IsMatchLineVisible;
+    internal static Func<CollectionView, VisualElement, VisualElement?, bool?> ElementVisibilityProbe { get; set; } = IsElementVisible;
+    internal static Func<CollectionView, HtmlView, Label, VisualElement?, bool?> NameFitProbe { get; set; } = NameAndMatchFit;
+    internal static Func<CollectionView, Label, VisualElement?, bool> NameScroller { get; set; } = ScrollNameToMargin;
+    internal static Func<CollectionView, HtmlView, VisualElement?, bool> ListScroller { get; set; } = ScrollListToMatch;
 
     /// <summary>
     /// Finds the <see cref="Label"/> carrying the perush name bound to the same
@@ -243,7 +271,7 @@ public static class SearchMatchLanding
     /// it is not; null when the platform cannot measure it. Center-based to
     /// match what e2e visibility checks accept.
     /// </summary>
-    private static bool? IsElementVisible(CollectionView list, VisualElement element)
+    private static bool? IsElementVisible(CollectionView list, VisualElement element, VisualElement? toolbar)
     {
 #if ANDROID
         if (element.Handler?.PlatformView is not Android.Views.View view ||
@@ -256,7 +284,7 @@ public static class SearchMatchLanding
         view.GetLocationOnScreen(viewPos);
         recycler.GetLocationOnScreen(listPos);
         var centerY = viewPos[1] + view.Height / 2;
-        return centerY >= listPos[1] && centerY <= listPos[1] + recycler.Height;
+        return centerY >= AndroidViewportTop(listPos[1], toolbar) && centerY <= listPos[1] + recycler.Height;
 #elif IOS || MACCATALYST
         if (element.Handler?.PlatformView is not UIKit.UIView view ||
             GetNativeReaderCollection(list) is not { } collection)
@@ -267,20 +295,21 @@ public static class SearchMatchLanding
             new CoreGraphics.CGPoint(0, view.Bounds.Height / 2), collection);
         var top = collection.ContentOffset.Y;
         var bottom = top + collection.Bounds.Height - collection.AdjustedContentInset.Top;
-        return point.Y >= top && point.Y <= bottom;
+        return point.Y >= AppleViewportTop(top, collection, toolbar) && point.Y <= bottom;
 #else
         _ = list; // No measurement without the platform views.
         _ = element;
+        _ = toolbar;
         return null;
 #endif
     }
 
     /// <summary>
     /// Whether the perush-name header and the match line can share the viewport
-    /// once the header lands <see cref="MatchTopMargin"/> below the list top;
+    /// once the header lands <see cref="MatchTopMargin"/> below the readable viewport's top;
     /// null when either side cannot be measured on this platform.
     /// </summary>
-    private static bool? NameAndMatchFit(CollectionView list, HtmlView htmlView, Label nameLabel)
+    private static bool? NameAndMatchFit(CollectionView list, HtmlView htmlView, Label nameLabel, VisualElement? toolbar)
     {
 #if ANDROID
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
@@ -292,11 +321,14 @@ public static class SearchMatchLanding
         }
         var notePos = new int[2];
         var labelPos = new int[2];
+        var listPos = new int[2];
         noteView.GetLocationOnScreen(notePos);
         labelView.GetLocationOnScreen(labelPos);
+        recycler.GetLocationOnScreen(listPos);
         var density = noteView.Resources?.DisplayMetrics?.Density ?? 1f;
         var gap = notePos[1] + matchTop * density - labelPos[1];
-        return gap <= recycler.Height - MatchTopMargin * density;
+        var viewportHeight = listPos[1] + recycler.Height - AndroidViewportTop(listPos[1], toolbar);
+        return gap <= viewportHeight - MatchTopMargin * density;
 #elif IOS || MACCATALYST
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
             htmlView.Handler?.PlatformView is not UIKit.UIView noteView ||
@@ -307,22 +339,24 @@ public static class SearchMatchLanding
         }
         var matchY = noteView.ConvertPointToView(new CoreGraphics.CGPoint(0, matchTop), collection).Y;
         var nameY = labelView.ConvertPointToView(new CoreGraphics.CGPoint(0, 0), collection).Y;
-        return matchY - nameY <=
-            collection.Bounds.Height - collection.AdjustedContentInset.Top - MatchTopMargin;
+        var top = collection.ContentOffset.Y;
+        var bottom = top + collection.Bounds.Height - collection.AdjustedContentInset.Top;
+        return matchY - nameY <= bottom - AppleViewportTop(top, collection, toolbar) - MatchTopMargin;
 #else
         _ = list;
         _ = htmlView;
         _ = nameLabel;
+        _ = toolbar;
         return null;
 #endif
     }
 
     /// <summary>
     /// Scrolls the list so the perush-name header lands
-    /// <see cref="MatchTopMargin"/> below the list top, exposing the header
+    /// <see cref="MatchTopMargin"/> below the readable viewport's top, exposing the header
     /// while keeping the match inside the viewport.
     /// </summary>
-    private static bool ScrollNameToMargin(CollectionView list, Label nameLabel)
+    private static bool ScrollNameToMargin(CollectionView list, Label nameLabel, VisualElement? toolbar)
     {
 #if ANDROID
         if (nameLabel.Handler?.PlatformView is not Android.Views.View labelView ||
@@ -335,7 +369,7 @@ public static class SearchMatchLanding
         labelView.GetLocationOnScreen(labelPos);
         recycler.GetLocationOnScreen(listPos);
         var density = labelView.Resources?.DisplayMetrics?.Density ?? 1f;
-        recycler.ScrollBy(0, (int)(labelPos[1] - listPos[1] - MatchTopMargin * density));
+        recycler.ScrollBy(0, (int)(labelPos[1] - AndroidViewportTop(listPos[1], toolbar) - MatchTopMargin * density));
         return true;
 #elif IOS || MACCATALYST
         if (nameLabel.Handler?.PlatformView is not UIKit.UIView labelView ||
@@ -344,7 +378,8 @@ public static class SearchMatchLanding
             return false;
         }
         var point = labelView.ConvertPointToView(new CoreGraphics.CGPoint(0, 0), collection);
-        var target = point.Y - MatchTopMargin;
+        var top = collection.ContentOffset.Y;
+        var target = point.Y - MatchTopMargin - (AppleViewportTop(top, collection, toolbar) - top);
         var min = -collection.AdjustedContentInset.Top;
         var max = Math.Max(min, collection.ContentSize.Height - collection.Bounds.Height + collection.AdjustedContentInset.Bottom);
         collection.SetContentOffset(
@@ -353,6 +388,7 @@ public static class SearchMatchLanding
 #else
         _ = list;
         _ = nameLabel;
+        _ = toolbar;
         return true;
 #endif
     }
@@ -391,7 +427,7 @@ public static class SearchMatchLanding
     /// True when the match line of the note view is inside the list viewport;
     /// false when it is not; null when the platform cannot measure it.
     /// </summary>
-    private static bool? IsMatchLineVisible(CollectionView list, HtmlView htmlView)
+    private static bool? IsMatchLineVisible(CollectionView list, HtmlView htmlView, VisualElement? toolbar)
     {
 #if ANDROID
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
@@ -406,7 +442,7 @@ public static class SearchMatchLanding
         recycler.GetLocationOnScreen(listPos);
         var density = noteView.Resources?.DisplayMetrics?.Density ?? 1f;
         var matchY = viewPos[1] + matchTop * density;
-        return matchY >= listPos[1] && matchY <= listPos[1] + recycler.Height - density;
+        return matchY >= AndroidViewportTop(listPos[1], toolbar) && matchY <= listPos[1] + recycler.Height - density;
 #elif IOS || MACCATALYST
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
             htmlView.Handler?.PlatformView is not UIKit.UIView noteView ||
@@ -417,10 +453,11 @@ public static class SearchMatchLanding
         var point = noteView.ConvertPointToView(new CoreGraphics.CGPoint(0, matchTop), collection);
         var top = collection.ContentOffset.Y;
         var bottom = top + collection.Bounds.Height - collection.AdjustedContentInset.Top;
-        return point.Y >= top && point.Y <= bottom;
+        return point.Y >= AppleViewportTop(top, collection, toolbar) && point.Y <= bottom;
 #else
         _ = list; // No measurement without the platform views.
         _ = htmlView;
+        _ = toolbar;
         return null;
 #endif
     }
@@ -467,7 +504,7 @@ public static class SearchMatchLanding
         return -1;
     }
 
-    private static bool ScrollListToMatch(CollectionView list, HtmlView htmlView)
+    private static bool ScrollListToMatch(CollectionView list, HtmlView htmlView, VisualElement? toolbar)
     {
 #if ANDROID
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
@@ -481,7 +518,8 @@ public static class SearchMatchLanding
         noteView.GetLocationOnScreen(viewPos);
         recycler.GetLocationOnScreen(listPos);
         var density = noteView.Resources?.DisplayMetrics?.Density ?? 1f;
-        recycler.ScrollBy(0, (int)(viewPos[1] + matchTop * density - listPos[1] - MatchTopMargin * density));
+        recycler.ScrollBy(0, (int)(viewPos[1] + matchTop * density
+            - AndroidViewportTop(listPos[1], toolbar) - MatchTopMargin * density));
         return true;
 #elif IOS || MACCATALYST
         if (htmlView.GetSearchMatchTop() is not { } matchTop ||
@@ -493,7 +531,8 @@ public static class SearchMatchLanding
         // Scroll-view coordinates are content space, so the converted point is
         // already a content offset.
         var point = noteView.ConvertPointToView(new CoreGraphics.CGPoint(0, matchTop), collection);
-        var target = point.Y - MatchTopMargin;
+        var top = collection.ContentOffset.Y;
+        var target = point.Y - MatchTopMargin - (AppleViewportTop(top, collection, toolbar) - top);
         var min = -collection.AdjustedContentInset.Top;
         var max = Math.Max(min, collection.ContentSize.Height - collection.Bounds.Height + collection.AdjustedContentInset.Bottom);
         collection.SetContentOffset(
@@ -503,6 +542,7 @@ public static class SearchMatchLanding
         // No per-line measurement on this platform: the pasuk-row scroll is the landing.
         _ = list;
         _ = htmlView;
+        _ = toolbar;
         return true;
 #endif
     }
