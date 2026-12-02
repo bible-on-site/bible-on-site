@@ -20,7 +20,7 @@ public partial class MasoraPage : IWindowsDesktopSurface, IWindowsFullscreenSurf
 	{
 		if (Shell.Current?.CurrentPage == this)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
 	}
 

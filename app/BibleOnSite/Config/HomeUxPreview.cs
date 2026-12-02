@@ -1,6 +1,6 @@
 namespace BibleOnSite.Config;
 
-/// <summary>Explicit Debug build opt-in; ordinary builds keep their existing startup.</summary>
+/// <summary>Build-time selection of the home screen and its reader navigation.</summary>
 public static class HomeUxPreview
 {
 #if BIBLEONSITE_UNIT_TESTS
@@ -11,7 +11,7 @@ public static class HomeUxPreview
 #if BIBLEONSITE_UNIT_TESTS
         TestEnabled ??
 #endif
-#if HOME_UX_PREVIEW
+#if HOME_NAVIGATION
         true;
 #else
         false;

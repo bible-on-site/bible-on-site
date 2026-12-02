@@ -84,6 +84,19 @@ public class BackChromePolicyTests
             InAppBackButtonPreference.Hide).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.PlatformDefault, true)]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.Show, true)]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.Hide, false)]
+    [InlineData(BackChromePlatform.Apple, InAppBackButtonPreference.Hide, true)]
+    [InlineData(BackChromePlatform.Windows, InAppBackButtonPreference.Show, false)]
+    public void HomeNavigationRespectsExplicitAndroidBackAndTheWindowsTitleBar(
+        BackChromePlatform platform, InAppBackButtonPreference preference, bool visible)
+    {
+        BackChromePolicy.ShowCapsuleBack(platform, preference, useHomeNavigation: true)
+            .Should().Be(visible);
+    }
+
     [Fact]
     public void NavBarBack_NeverShowsOnWindows()
     {

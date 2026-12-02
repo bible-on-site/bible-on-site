@@ -6,9 +6,9 @@ using SQLite;
 
 namespace BibleOnSite.Pages;
 
-/// <summary>Native home UX preview; uses the packaged catalog and existing destinations.</summary>
+/// <summary>Native home screen with the daily schedule and shortcuts to learning destinations.</summary>
 #pragma warning disable S2333 // The MAUI XAML compiler generates the other half of this page.
-public partial class HomePage : ContentPage, IAnalyticsScreenName
+public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDesktopSurface, IWindowsSearchSurface
 #pragma warning restore S2333
 {
     private int _dailyPerekId;
@@ -72,6 +72,10 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName
             VerseCount.Text = $"{verses.Count} פסוקים";
             UpdateDailyArticleCount();
             DailyPerekCard.IsEnabled = true;
+            SearchIndexService.NotifyStartupSettled();
+#if E2E_COVERAGE
+            AppContext.SetSwitch("BibleOnSite.E2eCoverage.StartupReady", true);
+#endif
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
             or SQLiteException or JsonException or InvalidOperationException)
@@ -101,14 +105,17 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName
             : "מאמרים בחיבור לרשת";
     }
 
-    protected override bool OnBackButtonPressed()
+    protected override bool OnBackButtonPressed() => DismissIndex() || base.OnBackButtonPressed();
+
+    bool IWindowsDesktopSurface.DismissTopmostSurface() => DismissIndex();
+    void IWindowsDesktopSurface.FocusInitialElement() => GlobalSearch.Focus();
+    async void IWindowsSearchSurface.OpenDesktopSearch() => await OpenAsync(nameof(HomeSearchPage));
+
+    private bool DismissIndex()
     {
-        if (HomeIndexPicker.IsVisible)
-        {
-            HomeIndexPicker.Hide();
-            return true;
-        }
-        return base.OnBackButtonPressed();
+        if (!HomeIndexPicker.IsVisible) { return false; }
+        HomeIndexPicker.Hide();
+        return true;
     }
 
     private static Task OpenAsync(string route) => ShellAppNavigator.Instance.GoToAsync(route);

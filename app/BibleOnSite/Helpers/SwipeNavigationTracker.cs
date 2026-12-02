@@ -46,7 +46,7 @@ public sealed class SwipeNavigationTracker
             return;
         }
 
-        var previous = _last ?? _start.Value;
+        var previous = _last!.Value; // Begin initializes both positions.
         var dx = Math.Abs(position.X - _start.Value.X);
         var dy = Math.Abs(position.Y - _start.Value.Y);
         _dragging |= dx > touchSlop || dy > touchSlop;

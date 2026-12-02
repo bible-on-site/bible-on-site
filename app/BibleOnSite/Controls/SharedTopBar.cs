@@ -78,6 +78,8 @@ public class SharedTopBar : ContentView
     /// <summary>The capsule layout holding hamburger first and Back second.</summary>
     public HorizontalStackLayout NavCapsule => _capsule;
 
+    internal Button NavigationFocusTarget => HomeUxPreview.Enabled ? BackButton : NavigationButton;
+
     /// <summary>
     /// Override for the flyout action, kept injectable for tests. The
     /// hamburger has exactly one job — opening the flyout — and is never
@@ -158,8 +160,13 @@ public class SharedTopBar : ContentView
 
     public static readonly BindableProperty ShowBackProperty =
         BindableProperty.Create(nameof(ShowBack), typeof(bool), typeof(SharedTopBar), CapsuleBackDefault,
-            propertyChanged: (bindable, _, value) =>
-                ((SharedTopBar)bindable).BackButton.IsVisible = HomeUxPreview.Enabled || (bool)value);
+            propertyChanged: (bindable, _, value) => ((SharedTopBar)bindable).ApplyBackVisibility((bool)value));
+
+    private void ApplyBackVisibility(bool showBack)
+    {
+        if (HomeUxPreview.Enabled) { NavigationButton.IsVisible = showBack; }
+        else { BackButton.IsVisible = showBack; }
+    }
     /// <summary>
     /// Whether the capsule reserves its Back slot at all. Driven by
     /// <see cref="BackChrome"/> from the persisted platform preference —
@@ -328,6 +335,8 @@ public class SharedTopBar : ContentView
             AppButtonStyles.Apply(button, AppButtonStyles.Icon);
         }
         NavigationButton.Text = BackGlyph(FlowDirection.RightToLeft);
+        ApplyBackVisibility(BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
+            InAppBackButtonPreference.PlatformDefault, useHomeNavigation: true));
         SemanticProperties.SetDescription(NavigationButton, "חזרה");
         BackButton.Text = Fonts.FluentUI.home_24_regular;
         BackButton.IsVisible = true;
@@ -396,13 +405,12 @@ public class SharedTopBar : ContentView
     {
         // An explicit ShowBack (XAML value or a BackChrome apply) always
         // wins — this only fills in the default for bars nobody claimed.
-        if (IsSet(ShowBackProperty))
+        if (!IsSet(ShowBackProperty))
         {
-            return;
+            ShowBack = BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
+                PreferencesService.Instance.InAppBackButton, HomeUxPreview.Enabled);
         }
-
-        ShowBack = BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
-            PreferencesService.Instance.InAppBackButton);
+        ApplyBackVisibility(ShowBack);
     }
 
     private void ApplyBackGlyph()
@@ -518,7 +526,7 @@ public class SharedTopBar : ContentView
     }
 
     /// <summary>
-    /// Focuses the first top bar's hamburger under <paramref name="root"/> —
+    /// Focuses the first top bar's navigation action under <paramref name="root"/> —
     /// the shared keyboard entry point every top-barred page offers (#2766).
     /// Returns false when the tree has no usable bar, so callers can keep a
     /// page-specific fallback.
@@ -527,7 +535,7 @@ public class SharedTopBar : ContentView
     {
         var button = root.GetVisualTreeDescendants()
             .OfType<SharedTopBar>()
-            .Select(topBar => topBar.NavigationButton)
+            .Select(topBar => topBar.NavigationFocusTarget)
             .FirstOrDefault(button => button is { IsEnabled: true, IsVisible: true });
         if (button is null)
         {

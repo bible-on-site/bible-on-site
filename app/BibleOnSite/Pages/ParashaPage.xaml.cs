@@ -181,6 +181,9 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         {
             ReaderMenuOverlay.SearchRequested += async (_, _) =>
                 await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
+            ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
+            ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
+                await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
         }
     }
 

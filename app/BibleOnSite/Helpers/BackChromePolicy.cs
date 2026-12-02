@@ -54,8 +54,15 @@ public static class BackChromePolicy
 	/// so an in-content capsule button would be a second Windows Back (#2467).
 	/// </summary>
 	public static bool ShowCapsuleBack(BackChromePlatform platform,
-		InAppBackButtonPreference preference) =>
-		platform != BackChromePlatform.Windows && ShowInAppBack(platform, preference);
+		InAppBackButtonPreference preference) => ShowCapsuleBack(platform, preference, useHomeNavigation: false);
+
+	/// <summary>The home layout shows Back by default on Android while honoring an explicit Hide.</summary>
+	public static bool ShowCapsuleBack(BackChromePlatform platform,
+		InAppBackButtonPreference preference, bool useHomeNavigation) =>
+		platform != BackChromePlatform.Windows
+			&& (useHomeNavigation && platform == BackChromePlatform.Android
+				? preference != InAppBackButtonPreference.Hide
+				: ShowInAppBack(platform, preference));
 
 	/// <summary>
 	/// Whether the Shell nav-bar Back/Up arrow is shown. Up is navigation

@@ -25,6 +25,8 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
     /// <summary>הסתר שם השם row tapped — the page flips the view-model flag.</summary>
     public event EventHandler? DivineNameMaskingToggled;
     public event EventHandler? SearchRequested;
+    public event EventHandler? ScrollToStartRequested;
+    public event EventHandler? PreferencesRequested;
 #pragma warning restore S3264
 
     public static readonly BindableProperty IsArticlesModeProperty =
@@ -87,6 +89,8 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
             }
         }
         rows.Add(ToolAction("חיפוש", "ReaderGlobalSearch", (_, _) => SearchRequested?.Invoke(this, EventArgs.Empty)));
+        rows.Add(ToolAction("לתחילת הקריאה", "ReaderScrollToStart", (_, _) => ScrollToStartRequested?.Invoke(this, EventArgs.Empty)));
+        rows.Add(ToolAction("העדפות", "ReaderPreferences", (_, _) => PreferencesRequested?.Invoke(this, EventArgs.Empty)));
         panel.Content = null;
         panel.Content = new ScrollView { Content = rows, VerticalOptions = LayoutOptions.Start };
         SizeChanged += (_, _) => panel.MaximumHeightRequest = Math.Max(220, Height - ReaderSafeArea.BottomBarHeight - 40);

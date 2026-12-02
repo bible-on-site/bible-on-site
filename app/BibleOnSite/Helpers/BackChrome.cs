@@ -42,7 +42,7 @@ public static class BackChrome
 	public static void Apply(ContentPage page)
 	{
 		var preference = PreferencesService.Instance.InAppBackButton;
-		var capsuleShow = BackChromePolicy.ShowCapsuleBack(CurrentPlatform, preference);
+		var capsuleShow = BackChromePolicy.ShowCapsuleBack(CurrentPlatform, preference, Config.HomeUxPreview.Enabled);
 		if (page is PreferencesPageBase preferences)
 		{
 			preferences.ShowBack = capsuleShow;

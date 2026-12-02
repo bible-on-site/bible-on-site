@@ -20,11 +20,11 @@ public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, 
 	{
 		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
 	}
 
-	void IWindowsSearchSurface.OpenDesktopSearch() => OnPerekSourceClicked(this, EventArgs.Empty);
+	async void IWindowsSearchSurface.OpenDesktopSearch() => await OpenReaderSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{

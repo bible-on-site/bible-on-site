@@ -20,7 +20,7 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 	{
 		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
 	}
 

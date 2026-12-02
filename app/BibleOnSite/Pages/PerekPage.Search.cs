@@ -37,10 +37,21 @@ public partial class PerekPage
 
     private async void OnPerekSourceClicked(object? sender, EventArgs e)
     {
-        ReaderMenuOverlay.Close();
         if (Config.HomeUxPreview.Enabled)
         {
+            ReaderMenuOverlay.Close();
             PerekPickerPopup.Show(_viewModel.PerekId);
+            return;
+        }
+        await OpenReaderSearchAsync();
+    }
+
+    private async Task OpenReaderSearchAsync()
+    {
+        ReaderMenuOverlay.Close();
+        if (ChapterSearch.IsSearchOpen)
+        {
+            ChapterSearch.FocusInput();
             return;
         }
         var sourceBounds = SearchIntroduction.IsVisible ? SearchIntroduction.Bounds : NormalNavigationTitle.Bounds;

@@ -51,7 +51,7 @@
                         </Button.ImageSource>
                     </Button>
                 </Grid>
-                <controls:TappableView AutomationId="HomeGlobalSearch" Activated="OnGlobalSearchTapped" SemanticProperties.Description="חיפוש בתנ&quot;ך ובפריטי הניווט באפליקציה">
+                <controls:TappableView x:Name="GlobalSearch" AutomationId="HomeGlobalSearch" Activated="OnGlobalSearchTapped" SemanticProperties.Description="חיפוש בתנ&quot;ך ובפריטי הניווט באפליקציה">
                     <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#1D2D43}" Stroke="{AppThemeBinding Light=#D7E1F2, Dark=#334B6C}"
                             StrokeShape="RoundRectangle 16" Padding="16,13">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">

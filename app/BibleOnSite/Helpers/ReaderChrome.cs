@@ -311,14 +311,26 @@ public sealed class ReaderChrome
         }
         else
         {
-            if (_actions.ScrollReadingToStart is { } scroll)
-            {
-                scroll();
-            }
-            else
-            {
-                ScrollToStart(_ui.ReaderContent, _actions.CurrentUnit());
-            }
+            ScrollReadingToStart();
+        }
+    }
+
+    /// <summary>Return to text if needed and scroll the active chapter or reading to its start.</summary>
+    internal void JumpToReadingStart()
+    {
+        if (IsShowingArticles) { ShowTextView(); }
+        ScrollReadingToStart();
+    }
+
+    private void ScrollReadingToStart()
+    {
+        if (_actions.ScrollReadingToStart is { } scroll)
+        {
+            scroll();
+        }
+        else
+        {
+            ScrollToStart(_ui.ReaderContent, _actions.CurrentUnit());
         }
     }
 

@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
 
@@ -5,7 +6,7 @@ namespace BibleOnSite.Pages;
 
 /// <summary>Hosts the app's existing search, including the Screen kind, above home.</summary>
 #pragma warning disable S2333 // MAUI XAML supplies the other half of this page.
-public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName
+public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindowsDesktopSurface, IWindowsSearchSurface
 #pragma warning restore S2333
 {
     private bool _active;
@@ -43,6 +44,17 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName
         UnifiedSearch.HandleBack();
         return true;
     }
+
+    bool IWindowsDesktopSurface.DismissTopmostSurface()
+    {
+        if (!UnifiedSearch.IsSearchOpen) { return false; }
+        UnifiedSearch.HandleBack();
+        return true;
+    }
+
+    void IWindowsDesktopSurface.FocusInitialElement() => UnifiedSearch.FocusInput();
+
+    void IWindowsSearchSurface.OpenDesktopSearch() => UnifiedSearch.FocusInput();
 
     private async void OnResultSelected(object? sender, SearchResult result)
     {

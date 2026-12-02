@@ -386,7 +386,7 @@
                                FontSize="13"
                                TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray350}}"/>
                         <RadioButton AutomationId="BackButtonPlatformDefault"
-                                     Content="ברירת מחדל — ללא כפתור ביישומון"
+                                     Content="ברירת מחדל במכשיר"
                                      GroupName="InAppBackButton"
                                      IsChecked="{Binding IsBackButtonPlatformDefault}"
                                      CheckedChanged="OnBackButtonRadioChanged"/>

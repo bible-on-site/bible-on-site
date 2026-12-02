@@ -1,4 +1,4 @@
-"""Native home UX checks for an installed HomeUxPreview Debug build."""
+"""Native home and reader checks for an installed Android build."""
 
 import argparse
 from collections import Counter
@@ -886,7 +886,7 @@ def main():
         "startup_anrs_waited": device.app_start_anrs,
         "evidence": device.evidence,
         "requires": [
-            "an Android emulator selected by --serial with the HomeUxPreview Debug build installed (com.tanah.daily929); no concurrent manual input",
+            "an Android emulator selected by --serial with the app installed (com.tanah.daily929); no concurrent manual input",
             "commentary download-button sampling requires a fresh install without the perushim pack",
             "dark-mode sampling toggles `cmd uimode night` and restores light afterward",
             "live article counters need BibleOnSite/Resources/Raw/api-config.txt with the production API; otherwise packaged data and offline labels apply",

@@ -20,7 +20,7 @@ public partial class MoedPage : IWindowsDesktopSurface, IWindowsFullscreenSurfac
 	{
 		if (Shell.Current?.CurrentPage == this)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
 	}
 
