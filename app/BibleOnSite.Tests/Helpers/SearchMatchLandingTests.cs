@@ -294,7 +294,6 @@ public class SearchMatchLandingTests
         const double dockHeight = 108;
         const double nameToMatchGap = 370;
         const double visibleMatch = 440;
-        const double hiddenHeading = visibleMatch - nameToMatchGap;
         var toolbar = new Grid();
         var dock = new Border();
         var display = new PerushNoteDisplay { PerushId = 1, PerushName = "רשי" };
@@ -307,10 +306,9 @@ public class SearchMatchLandingTests
             SearchMatchLanding.ReadableViewportBottom(
                 listBottom, overlay is null ? listBottom : listBottom - dockHeight, dockClearance);
 
-        SearchMatchLanding.MatchVisibilityProbe = (_, _, _, overlay) =>
-            visibleMatch >= toolbarBottom && visibleMatch <= Bottom(overlay, 1);
-        SearchMatchLanding.ElementVisibilityProbe = (_, _, _, overlay) =>
-            hiddenHeading >= toolbarBottom && hiddenHeading <= Bottom(overlay, 1);
+        // The match starts below the toolbar and the heading is already offscreen.
+        SearchMatchLanding.MatchVisibilityProbe = (_, _, _, overlay) => visibleMatch <= Bottom(overlay, 1);
+        SearchMatchLanding.ElementVisibilityProbe = (_, _, _, _) => false;
         SearchMatchLanding.NameFitProbe = (_, _, _, _, overlay) =>
             SearchMatchLanding.NameAndMatchFitInViewport(
                 nameToMatchGap, toolbarBottom, Bottom(overlay, 1), SearchMatchLanding.MatchTopMargin);
