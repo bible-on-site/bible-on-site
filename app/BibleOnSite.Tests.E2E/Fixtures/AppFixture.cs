@@ -241,13 +241,13 @@ public class AppFixture : IAsyncLifetime
 
         // Offline fixtures use a closed endpoint even when a development API is running.
         var launchApiUrl = RequiresApi ? ApiUrl : "http://127.0.0.1:1";
-        startInfo.EnvironmentVariables["API_URL"] = launchApiUrl;
+        startInfo.EnvironmentVariables["BIBLE_E2E_API_URL"] = launchApiUrl;
         foreach (var pair in LaunchEnvironment)
         {
             startInfo.EnvironmentVariables[pair.Key] = pair.Value;
         }
 
-        Console.WriteLine($"Starting {appPath} with API_URL={launchApiUrl}");
+        Console.WriteLine($"Starting {appPath} with BIBLE_E2E_API_URL={launchApiUrl}");
 
         _appProcess = Process.Start(startInfo);
 
