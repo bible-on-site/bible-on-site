@@ -411,6 +411,7 @@ export default async function ArticlePage({
 						units={articleProgressUnits}
 						scope={`.${styles.expandedArticle}`}
 						content={`.${styles.articleBody}`}
+						excludeFootnotes
 						stickyTop="72px"
 					/>
 					<header className={styles.articleHeader}>

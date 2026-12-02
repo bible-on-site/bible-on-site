@@ -38,8 +38,16 @@ public static class CountedContentUnits
         IReadOnlyList<ReadingProgressUnit> storedUnits)
     {
         var totalWords = storedUnits.Count > 0 ? storedUnits[^1].CumulativeWords : 0;
-        var totalBlocks = childBlockCounts.Sum();
-        if (childBlockCounts.Count == 0 || totalWords <= 0 || totalBlocks == 0)
+        // Trailing wordless children are outside the counted-content boundary
+        // (#3876): footnote/endnote apparatus, media or a wordless appendix
+        // must not extend the progress axis after the last stored block.
+        var countedChildren = childBlockCounts.Count;
+        while (countedChildren > 0 && childBlockCounts[countedChildren - 1] == 0)
+        {
+            countedChildren--;
+        }
+        var totalBlocks = childBlockCounts.Take(countedChildren).Sum();
+        if (countedChildren == 0 || totalWords <= 0 || totalBlocks == 0)
         {
             // No rendered child carries readable text — stored words with no
             // counted surface have no honest position to report.
@@ -47,11 +55,11 @@ public static class CountedContentUnits
         }
         if (totalBlocks != storedUnits.Count)
         {
-            return [new CountedProgressRegion(0, childBlockCounts.Count, 0, totalWords)];
+            return [new CountedProgressRegion(0, countedChildren, 0, totalWords)];
         }
-        var regions = new List<CountedProgressRegion>(childBlockCounts.Count);
+        var regions = new List<CountedProgressRegion>(countedChildren);
         var unitIndex = 0;
-        for (var child = 0; child < childBlockCounts.Count; child++)
+        for (var child = 0; child < countedChildren; child++)
         {
             // A zero-block child after every stored unit was assigned reads
             // past the unit list — report the stored total instead

@@ -215,7 +215,8 @@ public partial class ArticleDetailViewModel : ObservableObject
             scrollY,
             viewportHeight,
             scrollContentHeight,
-            childExtents);
+            childExtents,
+            pinCompletionToCountedEnd: true);
     }
 
 #if MAUI

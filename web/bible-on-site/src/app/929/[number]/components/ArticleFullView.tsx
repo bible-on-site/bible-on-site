@@ -128,6 +128,7 @@ export function ArticleFullView({
 						}
 						scope={`[data-article-view="${instanceId}"]`}
 						content={`.${articleStyles.articleBody}`}
+						excludeFootnotes
 					/>
 					<div
 						className={articleStyles.articleBody}

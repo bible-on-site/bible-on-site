@@ -176,6 +176,56 @@ VALUES (
         TRUE
     );
 
+-- Footnote-metrics regression fixture (issue #3876). Perek 320 stays
+-- outside the exact-count assertions; the article is intentionally long
+-- enough to scroll while its endnote apparatus is longer still.
+INSERT INTO tanah_article (
+        PEREK_ID,
+        AUTHOR_ID,
+        ABSTRACT,
+        NAME,
+        PRIORITY,
+        CONTENT,
+        DISTRIBUTABLE
+    )
+VALUES (
+        320,
+        4,
+        '<h1>מאמר עם הערות שוליים לבדיקת התקדמות</h1>',
+        'מאמר עם הערות שוליים לבדיקת התקדמות',
+        1,
+        '<h2>גוף המאמר</h2>
+<p>גוף המאמר נפתח בביאור מסודר של נושא הקריאה. המילים כאן הן חלק מהתוכן הנספר, והן מופיעות שוב ושוב כדי שהמאמר יתפס גובה ממשי בדף. הקורא עובר ממשפט למשפט, מבין את הרעיון, וממשיך בדרך הקריאה בלי לצאת אל הערות השוליים. גוף המאמר נפתח בביאור מסודר של נושא הקריאה. המילים כאן הן חלק מהתוכן הנספר, והן מופיעות שוב ושוב כדי שהמאמר יתפס גובה ממשי בדף.</p>
+<p>הפסקה השנייה ממשיכה את הביאור ומוסיפה הסבר נוסף. גם כאן יש מילים רבות וברורות, כי מדד הקריאה צריך לשקף את גוף המאמר בלבד. הקורא מחפש התקדמות אמיתית בטקסט, ולא מספר שמושפע מחומר עזר שבא אחרי סוף הדברים. הפסקה השנייה ממשיכה את הביאור ומוסיפה הסבר נוסף. גם כאן יש מילים רבות וברורות, כי מדד הקריאה צריך לשקף את גוף המאמר בלבד.</p>
+<p>זו הפסקה האחרונה של גוף המאמר<sup class="doc-noteref"><a href="#fn:1">1</a></sup>. אחריה מתחילות הערות השוליים, ולכן התקדמות הקריאה צריכה להגיע למלואה כבר כאן. זו הפסקה האחרונה של גוף המאמר. אחריה מתחילות הערות השוליים, ולכן התקדמות הקריאה צריכה להגיע למלואה כבר כאן.</p>
+<section class="footnotes" aria-label="הערות שוליים">
+<h2>הערות שוליים</h2>
+<ol>
+<li id="fn:1">הערה ארוכה מאוד שאינה חלק מגוף הקריאה. ההערה מכילה מילים רבות כדי לוודא שאפילו נפח גדול של חומר עזר לא ייכנס למדד. הערה ארוכה מאוד שאינה חלק מגוף הקריאה. ההערה מכילה מילים רבות כדי לוודא שאפילו נפח גדול של חומר עזר לא ייכנס למדד. הערה ארוכה מאוד שאינה חלק מגוף הקריאה. ההערה מכילה מילים רבות כדי לוודא שאפילו נפח גדול של חומר עזר לא ייכנס למדד.</li>
+<li id="fn:2">הערה נוספת ארוכה מאוד שאינה חלק מגוף הקריאה. ההערה מכילה מילים רבות כדי לוודא שאפילו נפח גדול של חומר עזר לא ייכנס למדד. הערה נוספת ארוכה מאוד שאינה חלק מגוף הקריאה. ההערה מכילה מילים רבות כדי לוודא שאפילו נפח גדול של חומר עזר לא ייכנס למדד.</li>
+</ol>
+</section>',
+        TRUE
+    );
+
+-- Stored calc-v2 rows for article 8: main prose only (161 words / 44s at
+-- 220 wpm). The much longer footnote section above intentionally contributes
+-- no rows, so the progress regression test proves completion at the prose end.
+INSERT INTO tanah_article_metric (
+        article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+VALUES (
+        8, 161, 44, 220, 2, '54e391574a9fd64510e9931c1b8eb64f2be9a3d2e587bda80098d0e219fefbf2'
+    );
+INSERT INTO tanah_article_metric_block (
+        article_id, block_idx, word_count, cumulative_words, calc_version
+    )
+VALUES
+    (8, 0, 2, 2, 2),
+    (8, 1, 63, 65, 2),
+    (8, 2, 60, 125, 2),
+    (8, 3, 36, 161, 2);
+
 -- Representative test data for tanah_article_covering_source. Article 1 gets
 -- verified coverage of its two opening pesukim. Every other fixture article
 -- keeps coverage_verified = FALSE (coverage unknown -> primary-perek

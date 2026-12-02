@@ -541,8 +541,9 @@ public class ArticleDetailViewModelTests
         var viewModel = new ArticleDetailViewModel();
         viewModel.SetReadingContent(TwoRegions(), totalWords: 100);
 
-        // scrollY 900/1800 → anchor at the middle of the counted extent.
-        viewModel.UpdateReadingProgress(scrollY: 900, viewportHeight: 200,
+        // Counted prose ends at vertical offset 1000. With the 200-pixel viewport,
+        // completion is at scroll position 800; this starts halfway there (#3876).
+        viewModel.UpdateReadingProgress(scrollY: 400, viewportHeight: 200,
             scrollContentHeight: 2000, childExtents: TwoExtents());
 
         viewModel.ReadingProgress.Should().BeApproximately(30.0 / 100 + 100.0 / 600 * 70 / 100, 1e-9);

@@ -21,7 +21,9 @@ pub const READING_WORDS_PER_MINUTE: i64 = 220;
 /// v1: script/style removal, entity decode, NFD mark strip (niqqud/taamim
 /// never become words), quote/geresh/gershayim strip, maqaf and intra-word
 /// hyphen join words, everything else separates.
-pub const READING_METRICS_CALC_VERSION: i64 = 1;
+/// v2: article metrics count main prose only; recognized footnote/endnote
+/// apparatus no longer contributes words or progress units.
+pub const READING_METRICS_CALC_VERSION: i64 = 2;
 
 /// `ceil(word_count * 60 / words_per_minute)`. A verified-empty body honestly
 /// estimates 0 — callers distinguish it from a missing metric and never
@@ -377,6 +379,13 @@ pub fn html_to_readable_segments(html: &str) -> Vec<String> {
             i += ch_len;
             continue;
         }
+        if cleaned[i..].starts_with("<!--") {
+            let Some(relative_end) = cleaned[i + 4..].find("-->") else {
+                break;
+            };
+            i += 4 + relative_end + 3;
+            continue;
+        }
         match parse_tag_at(&cleaned, i) {
             None => {
                 current.push('<');
@@ -460,7 +469,7 @@ mod tests {
         assert_eq!(estimate_reading_seconds(0), 0);
         assert_eq!(estimate_reading_seconds(-5), 0);
         assert_eq!(READING_WORDS_PER_MINUTE, 220);
-        assert_eq!(READING_METRICS_CALC_VERSION, 1);
+        assert_eq!(READING_METRICS_CALC_VERSION, 2);
     }
 
     #[test]
@@ -526,6 +535,16 @@ mod tests {
         assert_eq!(html_to_plain_text("x<script>alert(1)</script>y"), "xy");
         assert_eq!(html_to_plain_text("a<style>x{}</style>b"), "ab");
         assert_eq!(html_to_plain_text("a<scriptx>y</scriptx>b"), "ayb");
+    }
+
+    #[test]
+    fn html_to_plain_text_ignores_html_comments() {
+        assert_eq!(html_to_plain_text("one<!-- <b>draft</b> -->two"), "onetwo");
+        assert_eq!(
+            html_to_plain_text("one<!-- unterminated draft"),
+            "one",
+            "a dangling comment consumes only its own tail"
+        );
     }
 
     #[test]

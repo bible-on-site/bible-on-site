@@ -73,7 +73,29 @@ public static class ReadingProgressEngine
         double scrollY,
         double viewportHeight,
         double scrollContentHeight,
-        IReadOnlyList<(double Top, double Bottom)> childExtents)
+        IReadOnlyList<(double Top, double Bottom)> childExtents) =>
+        Fraction(
+            regions,
+            totalWords,
+            scrollY,
+            viewportHeight,
+            scrollContentHeight,
+            childExtents,
+            pinCompletionToCountedEnd: false);
+
+    /// <summary>
+    /// ScrollView variant with an explicit counted-end completion policy.
+    /// Article readers pass true so footnote/endnote apparatus below the
+    /// counted prose cannot hold completion hostage (#3876).
+    /// </summary>
+    public static double Fraction(
+        IReadOnlyList<CountedProgressRegion> regions,
+        int? totalWords,
+        double scrollY,
+        double viewportHeight,
+        double scrollContentHeight,
+        IReadOnlyList<(double Top, double Bottom)> childExtents,
+        bool pinCompletionToCountedEnd)
     {
         var total = totalWords ??
             (regions.Count > 0 ? regions[^1].WordsBefore + regions[^1].Words : 0);
@@ -108,7 +130,17 @@ public static class ReadingProgressEngine
         {
             return 1;
         }
-        var anchor = firstTop + Math.Clamp(scrollY / scrollRange, 0, 1) * (lastBottom - firstTop);
+        // Article reference apparatus below the prose must not delay
+        // completion (#3876). Other counted readers keep the historical
+        // whole-scroller sweep.
+        var completionRange = pinCompletionToCountedEnd
+            ? Math.Min(scrollRange, Math.Max(lastBottom - viewportHeight, 0))
+            : scrollRange;
+        if (completionRange <= 0)
+        {
+            return 1;
+        }
+        var anchor = firstTop + Math.Clamp(scrollY / completionRange, 0, 1) * (lastBottom - firstTop);
         var passed = 0.0;
         foreach (var region in regions)
         {
