@@ -429,7 +429,7 @@ public sealed class ReaderCarousel
             IsInitializing = false;
         }
 #endif
-        // On Windows the center scroll must wait for the resized native layout;
+        // On Windows the center scroll must wait for the resized native layout.
         // TryResnapAfterLoad fires it once the current container is measured at
         // the new width, and repeats until the alignment check passes (#3923).
     }
