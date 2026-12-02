@@ -1,4 +1,5 @@
 using BibleOnSite.Tests.E2E.Fixtures;
+using FlaUI.Core.Definitions;
 
 namespace BibleOnSite.Tests.E2E.Navigation;
 
@@ -30,8 +31,27 @@ public class ArticlesNavigationTests(AppFixture fixture)
     }
 
     private Task<AutomationElement?> WaitForFirstCardAsync(string collectionId) =>
-        fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId(collectionId))
-            ?.FindAllDescendants(fixture.CF.ByControlType(FlaUI.Core.Definitions.ControlType.Button))
-            .FirstOrDefault(card => !card.IsOffscreen && card.IsEnabled && card.Patterns.Invoke.IsSupported),
-            TimeSpan.FromSeconds(10));
+        fixture.WaitForElementAsync(window =>
+        {
+            var collection = window.FindFirstDescendant(fixture.CF.ByAutomationId(collectionId));
+            return collection?.FindAllDescendants(fixture.CF.ByControlType(ControlType.Text))
+                .Where(label => !label.IsOffscreen && !string.IsNullOrWhiteSpace(label.Name))
+                .Select(label => FindCardContaining(label, collection))
+                .FirstOrDefault(card => card is not null);
+        }, TimeSpan.FromSeconds(10));
+
+    private static AutomationElement? FindCardContaining(AutomationElement label, AutomationElement collection)
+    {
+        // Virtualized WinUI buttons can be absent from the descendant query
+        // while still present in the raw parent chain of their visible text.
+        for (var node = label.Parent; node is not null && !node.Equals(collection); node = node.Parent)
+        {
+            if (node.ControlType == ControlType.Button && !node.IsOffscreen && node.IsEnabled
+                && node.Patterns.Invoke.IsSupported)
+            {
+                return node;
+            }
+        }
+        return null;
+    }
 }
