@@ -326,7 +326,6 @@ class NativeDevice:
 
 
 def check_home_and_daily(device, check):
-    device.launch()
     items = device.home()
     daily_source = find(items, "HomeDailySource").get("text")
     check.assertTrue(daily_source)
@@ -860,9 +859,7 @@ def main():
             parser.error(f"unknown checks: {sorted(unknown)}")
         scenarios = [s for s in scenarios if s.__name__ in wanted]
     checks = []
-    if check_home_and_daily not in scenarios:
-        # Filtered runs skip the scenario that launches the app — do it here.
-        device.launch()
+    device.launch()
     device.home()
     for scenario in scenarios:
         scenario(device, check)

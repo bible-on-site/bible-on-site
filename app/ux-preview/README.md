@@ -17,7 +17,16 @@ All destinations open directly from home; there is no separate library page.
 This is an opt-in Debug build for design iterations in the real MAUI app. Normal
 Debug builds and every Release build keep the existing reader startup.
 
-From `app/`, using the repository's pinned .NET SDK and MAUI Android workload:
+From `app/`, using the repository's pinned .NET SDK and MAUI Android workload,
+build the preview. To exercise live article counts, set the API URL in the ignored
+build-time configuration before building:
+
+```powershell
+Set-Content BibleOnSite/Resources/Raw/api-config.txt 'https://api.xn--febl3a.com'
+```
+
+Without that file, the emulator uses the local API at `http://10.0.2.2:3003`
+and falls back to any existing starter cache.
 
 ```powershell
 dotnet build BibleOnSite/BibleOnSite.csproj -f net11.0-android -c Debug `
@@ -29,16 +38,6 @@ dotnet build BibleOnSite/BibleOnSite.csproj -f net11.0-android -c Debug `
 Install the signed APK from `BibleOnSite/bin/Debug/net11.0-android/android-x64/`
 with `adb -s <emulator-serial> install -r <apk>`, then launch
 `com.tanah.daily929`. Scope every ADB command to the intended emulator.
-For live article counters, point the app at the production API with the Mono
-env override (Debug builds honor `DebugApiUrl`):
-
-```powershell
-adb -s <emulator-serial> shell setprop debug.mono.env "DebugApiUrl=https://api.xn--febl3a.com"
-```
-
-Without it the existing Debug local API setting
-(`http://10.0.2.2:3003`) and offline fallback apply; a dead local endpoint makes
-starter fetches wait on timeouts and adds main-thread load.
 
 The home screen uses the packaged scripture and the existing daily schedule.
 Verse counts are loaded from the database; article counters come from the live
