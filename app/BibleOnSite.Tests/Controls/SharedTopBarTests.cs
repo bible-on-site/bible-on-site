@@ -98,6 +98,7 @@ public class SharedTopBarTests : IDisposable
         PreferencesService.Instance.InAppBackButton = preference;
         var bar = new SharedTopBar();
         var page = new ContentPage { Content = bar };
+        Shell.SetNavBarIsVisible(page, false);
 
         bar.NavigationButton.IsVisible.Should().Be(showBack);
         bar.BackButton.IsVisible.Should().BeTrue("Home stays visible independently of the Back preference");
@@ -608,6 +609,7 @@ public class SharedTopBarTests : IDisposable
         var separator = container.Children.OfType<BoxView>().Single();
 
         bar.BarVisible = false;
+        bar.BarVisible.Should().BeFalse();
 
         container.Children.OfType<Grid>().Single().IsVisible.Should().BeFalse();
         separator.IsVisible.Should().BeTrue("the reader keeps the hairline under the search overlay");
@@ -620,7 +622,36 @@ public class SharedTopBarTests : IDisposable
     {
         var bar = new SharedTopBar { NavigationAutomationId = "AuthorsNavigationButton" };
 
+        bar.NavigationAutomationId.Should().Be("AuthorsNavigationButton");
         bar.NavigationButton.AutomationId.Should().Be("AuthorsNavigationButton");
+    }
+
+    [Fact]
+    public void HomeNavigation_KeyboardFocusUsesHomeEvenAtTheRoot()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar();
+        var page = new ContentPage { Content = bar };
+        bar.RefreshBackState(0);
+
+        bar.NavigationButton.IsEnabled.Should().BeFalse();
+        bar.NavigationFocusTarget.Should().BeSameAs(bar.BackButton);
+        SharedTopBar.FocusNavigationButton(page).Should().BeTrue();
+    }
+
+    [Fact]
+    public void HomeNavigation_SearchMeasuresTheActualCapsuleAndTrailingAction()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar { TrailingContent = new Button() };
+        var band = ((Grid)bar.Content!).Children.OfType<Grid>().Single();
+        var capsule = band.Children.OfType<Border>().Single();
+        var trailing = band.Children.OfType<ContentView>().Single(view => Grid.GetColumn(view) == 2);
+
+        capsule.Arrange(new Rect(0, 0, 112, 52));
+        trailing.Arrange(new Rect(0, 0, 52, 52));
+
+        bar.EdgeChromeWidth.Should().Be(164);
     }
 
     [Fact]

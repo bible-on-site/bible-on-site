@@ -8,8 +8,8 @@ namespace BibleOnSite.Tests.Controls;
 
 /// <summary>
 /// Articles-mode capability contract for <see cref="ReaderMenuPanel"/> (#3401):
-/// the ⋮ options menu shows only הסתר שם השם while the articles view is the
-/// active content. The XAML rows bind their visibility to
+/// only הסתר שם השם among the scripture settings remains available while the
+/// articles view is the active content. The XAML rows bind their visibility to
 /// <see cref="ReaderMenuPanel.IsArticlesMode"/>; these tests pin the surface
 /// the shared chrome drives (<see cref="IReaderMenuSurface"/>) and the
 /// stale-callback guard — a hidden scripture row must never flip its saved
@@ -87,6 +87,30 @@ public class ReaderMenuPanelTests : IDisposable
         menu.Toggle();
         action.SendClicked();
         calls.Should().Be(1);
+    }
+
+    [Fact]
+    public void ToolsDismissOnTheBackdropAndOnActionsWithNoActiveListener()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel();
+        var backdrop = menu.Children.OfType<Grid>().Single();
+        var tap = backdrop.GestureRecognizers.OfType<TapGestureRecognizer>().Single();
+
+        menu.Toggle();
+        tap.SendTapped(backdrop, null);
+        menu.IsOpen.Should().BeFalse("tapping outside the scrollable card dismisses it");
+
+        var args = new TappedEventArgs(null);
+        menu.Toggle();
+        menu.OnShnayimMikraTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
+        menu.Toggle();
+        menu.OnTikkunKorimTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
+        menu.Toggle();
+        menu.OnDivineNameMaskingTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
     }
 
     [Fact]

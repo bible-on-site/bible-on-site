@@ -226,6 +226,7 @@ public class ReaderPlatformChromeTests : IDisposable
             rig.Search.RaiseOpenChanged();
             rig.SelectionBar.IsVisible = false; // real flips fire PropertyChanged
             rig.SelectionBar.IsVisible = true;
+            rig.SelectionBar.Opacity = 0.5;
         }).Should().NotThrow();
     }
 

@@ -10,6 +10,10 @@ public partial class ReaderMenuPanel
     private void InitializeComponent()
     {
         IsVisible = false;
+        var backdropTap = new TapGestureRecognizer();
+        backdropTap.Tapped += OnDismissed;
+        Children.Add(new Grid { GestureRecognizers = { backdropTap } });
+
         var caption = new Grid { Children = { new Label { Text = "שניים מקרא", FontSize = 16 } } };
         var row = new Grid { Children = { caption } };
         var rows = new VerticalStackLayout

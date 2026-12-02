@@ -112,7 +112,7 @@ public class ReaderChromeTests
     {
         using var seams = new Seams();
         var rig = new Rig();
-        var chrome = rig.CreateChrome();
+        var chrome = rig.CreateChrome(includeProgressIndicator: !articles);
         if (articles) { rig.BottomBar.RaiseArticles(); }
         chrome.IsShowingArticles.Should().Be(articles);
         var scrolls = 0;
