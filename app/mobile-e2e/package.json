@@ -24,7 +24,7 @@
 	"devDependencies": {
 		"appium": "4.0.2",
 		"appium-uiautomator2-driver": "10.4.1",
-		"appium-xcuitest-driver": "13.8.4"
+		"appium-xcuitest-driver": "13.8.5"
 	},
 	"packageManager": "bun@1.4.5",
 	"overrides": {

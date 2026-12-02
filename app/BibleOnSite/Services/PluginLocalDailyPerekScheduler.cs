@@ -137,6 +137,10 @@ public sealed class PluginLocalDailyPerekScheduler : ILocalDailyPerekScheduler
                     ChannelId = ChannelId,
                     AutoCancel = true,
                     LaunchAppWhenTapped = true,
+                    IconSmallName =
+                    {
+                        ResourceName = "notification_book",
+                    },
                 },
             };
             if (!await _notifications.Show(request).WaitAsync(ct))

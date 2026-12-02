@@ -19,11 +19,12 @@
 		     (AnalyticsScreens/AppShell, PerekPage). Automatic tracking only ever
 		     saw the single host MainActivity, which polluted GA screen reports. -->
 		<meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
-		<!-- #1097: FCM system-tray notifications (shown while the app is in the
-		     background) render with the app icon on the system-alerts channel that
-		     PushNotificationService creates at startup. Foreground receipts are
-		     posted by Plugin.Firebase.CloudMessaging on the same channel. -->
-		<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/appicon" />
+		<!-- #1097/#3932: FCM system-tray notifications (shown while the app is in
+		     the background) use a dedicated monochrome small icon on the
+		     system-alerts channel that PushNotificationService creates at startup.
+		     Foreground receipts are posted by Plugin.Firebase.CloudMessaging on
+		     the same channel and the same small icon. -->
+		<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/notification_book" />
 		<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="system_alerts" />
 	</application>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

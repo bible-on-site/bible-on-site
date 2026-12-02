@@ -57,7 +57,8 @@ Because the database is bundled, generation and rescheduling are fully
 offline. The platform adapter (`PluginLocalDailyPerekScheduler`) uses
 `Plugin.LocalNotification`:
 
-- Android channel `daily_perek_local`;
+- Android channel `daily_perek_local`, rendered with the same dedicated
+  monochrome `notification_book` small icon as central alerts;
 - `AndroidScheduleMode.InexactAllowWhileIdle` with `AllowedDelay` capped at the
   tzeit end of the learning day that produced the payload — exact alarm
   permission is not required for this ordinary reminder, Android may batch/defer
@@ -227,12 +228,18 @@ URLs on the website hosts, then routes through `AppLinkHelper.Request`.
 Malformed paths, other hosts and non-web schemes are ignored; notifications
 cannot navigate the app to arbitrary content.
 
+On Android, central system-tray deliveries use the `system_alerts` channel and
+the dedicated monochrome `@drawable/notification_book` small icon. Foreground
+receipts are reposted by Plugin.Firebase.CloudMessaging on the same channel
+and icon; cold-start and warm taps reach the plugin through `MainActivity`'s
+launch-intent handoff.
+
 ## Platform configuration
 
 | Item | Where | Notes |
 |---|---|---|
 | `POST_NOTIFICATIONS` | `AndroidManifest.xml` | runtime permission for both lanes on Android 13+ |
-| default push channel/icon | `AndroidManifest.xml` | `system_alerts`, `@mipmap/appicon` |
+| default push channel/icon | `AndroidManifest.xml` | `system_alerts`, `@drawable/notification_book` |
 | local-reminder boot restore | `AndroidManifest.xml` + plugin manifest merge | `RECEIVE_BOOT_COMPLETED` |
 | `aps-environment` | iOS entitlements | required for central push only |
 | `UIBackgroundModes → remote-notification` | `Info.plist` | central push/data delivery |

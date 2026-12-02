@@ -25,12 +25,12 @@ import {
 	FULLSCREEN_STATE_EVENTS,
 	getFullscreenElement,
 } from "@/lib/fullscreen";
-import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	ALIYAH_MINHAG_OPTIONS,
 	ALL_MINHAGIM,
 	HAFTARA_MINHAG_OPTIONS,
 } from "@/lib/minhag-preferences";
+import { PUSH_MESSAGES, PUSH_SECTION_HREF } from "@/lib/push-notifications";
 import {
 	applyReaderSettings,
 	DEFAULT_READER_SETTINGS,
@@ -43,7 +43,10 @@ import {
 	READER_SETTINGS_STORAGE_KEY,
 	type ReaderSettings as ReaderState,
 	setStoredReaderSettings,
+	TANAHPEDIA_LINK_CHOICE_LABELS,
+	TANAHPEDIA_LINK_CHOICES,
 	TANAKH_FONT_LABELS,
+	type TanahpediaLinkChoice,
 } from "@/lib/reader-settings";
 import { computeReaderSettingsPosition } from "@/lib/reader-settings-position";
 import {
@@ -110,7 +113,7 @@ const MASK_NAMES: Record<DivineNameKey, string> = {
 	shaddai: "שדי",
 };
 
-type DisclosureKey = "spacing" | "masking";
+type DisclosureKey = "spacing" | "masking" | "references";
 
 /** Header button that reveals a group of secondary settings on demand. */
 function Disclosure({
@@ -153,6 +156,38 @@ function Disclosure({
 	);
 }
 
+/** One independently saved Tanahpedia link-density preference. */
+function TanahpediaLinkChoiceGroup({
+	label,
+	value,
+	onChange,
+}: {
+	label: string;
+	value: TanahpediaLinkChoice;
+	onChange: (choice: TanahpediaLinkChoice) => void;
+}) {
+	const name = useId();
+	return (
+		<fieldset className={styles.nameFieldset}>
+			<legend>{label}</legend>
+			<div className={styles.nameOptions}>
+				{TANAHPEDIA_LINK_CHOICES.map((choice) => (
+					<label key={choice}>
+						<input
+							type="radio"
+							name={name}
+							value={choice}
+							checked={value === choice}
+							onChange={() => onChange(choice)}
+						/>
+						{TANAHPEDIA_LINK_CHOICE_LABELS[choice]}
+					</label>
+				))}
+			</div>
+		</fieldset>
+	);
+}
+
 export default function ReaderSettings() {
 	const [display, setDisplay] = useState<ReaderState>(DEFAULT_READER_SETTINGS);
 	const [recitation, setRecitation] = useState<RecitationSettings>(
@@ -180,6 +215,7 @@ export default function ReaderSettings() {
 	const [expanded, setExpanded] = useState<Record<DisclosureKey, boolean>>({
 		spacing: false,
 		masking: false,
+		references: false,
 	});
 	const toggleExpanded = (key: DisclosureKey) =>
 		setExpanded((current) => ({ ...current, [key]: !current[key] }));
@@ -343,9 +379,7 @@ export default function ReaderSettings() {
 	useEffect(() => {
 		const readCapability = () =>
 			setScrollSyncCapable(
-				document.documentElement.hasAttribute(
-					"data-sefer-scroll-sync-capable",
-				),
+				document.documentElement.hasAttribute("data-sefer-scroll-sync-capable"),
 			);
 		readCapability();
 		const observer = new MutationObserver(readCapability);
@@ -425,14 +459,12 @@ export default function ReaderSettings() {
 		position();
 	});
 	useEffect(() => {
-		if (anchor)
-			dialog.current
-				?.querySelector<HTMLInputElement>(
-					section === "display"
-						? 'input[aria-label="גודל גופן"]'
-						: 'input[aria-label="מהירות"]',
-				)
-				?.focus();
+		if (!anchor) return;
+		const focusSelector =
+			section === "display"
+				? 'input[aria-label="גודל גופן"]'
+				: 'input[aria-label="מהירות"]';
+		dialog.current?.querySelector<HTMLInputElement>(focusSelector)?.focus();
 	}, [anchor, section]);
 	const fullscreenElement = anchor ? getFullscreenElement() : null;
 	const portalTarget =
@@ -536,6 +568,29 @@ export default function ReaderSettings() {
 									</select>
 									<small>גופני טעמים לפסוקים</small>
 								</label>
+								<Disclosure
+									label="הפניות"
+									open={expanded.references}
+									onToggle={() => toggleExpanded("references")}
+								>
+									<TanahpediaLinkChoiceGroup
+										label="פסוקים"
+										value={display.tanahpediaPesukim}
+										onChange={(choice) =>
+											updateDisplay({ tanahpediaPesukim: choice })
+										}
+									/>
+									<TanahpediaLinkChoiceGroup
+										label="מאמרים"
+										value={display.tanahpediaArticles}
+										onChange={(choice) =>
+											updateDisplay({ tanahpediaArticles: choice })
+										}
+									/>
+									<small>
+										ההגדרה למאמרים חלה גם על קישורים בין ערכי תנכפדיה.
+									</small>
+								</Disclosure>
 								<label>
 									מנהג חלוקת העליות
 									<select

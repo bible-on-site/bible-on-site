@@ -236,6 +236,7 @@ export async function EntryView({ slug }: { slug: string }) {
 
 			{entry.content ? (
 				<article
+					data-tanahpedia-article-scope=""
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 					dangerouslySetInnerHTML={{
 						__html: prepareEntryContentHtml(entry.content), // nosemgrep -- DOMPurify-sanitized via prepareEntryContentHtml

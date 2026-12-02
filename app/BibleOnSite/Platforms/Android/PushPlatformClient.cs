@@ -31,7 +31,7 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
     public Task InitializeAsync(CancellationToken ct)
     {
         FirebaseCloudMessagingImplementation.ChannelId = ChannelId;
-        FirebaseCloudMessagingImplementation.SmallIconRef = Resource.Mipmap.appicon;
+        FirebaseCloudMessagingImplementation.SmallIconRef = Resource.Drawable.notification_book;
         return _warmUp.RunAsync(WireMessaging, WarmUpMessagingAsync);
     }
 

@@ -261,7 +261,10 @@ const MasoraSefer = (props: {
 										handleUnitTextPasukClick(bookKey, event.target)
 									}
 								>
-									<article className={seferStyles.perekText}>
+									<article
+										className={seferStyles.perekText}
+										data-tanahpedia-pesukim-scope=""
+									>
 										<UnitTextBody
 											ranges={unit.ranges}
 											entityRefsByPerek={entityRefsByPerek}
