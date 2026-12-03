@@ -8,6 +8,14 @@ on `master`, including the website. The bump is pushed with `[skip ci]`, so mast
 normally holds the next unreleased version and the next merge can release it directly.
 The app build-number consistency check in `devops/check-app-version.py` remains active.
 
+Any push to `master` invalidates every in-flight merge-group validation, so before
+pushing, the job waits until the merge queue is empty (confirmed by two consecutive
+GraphQL reads). The wait is bounded at 45 minutes within the 60-minute job; if the
+queue never empties, the bump publishes anyway with a warning rather than starving
+the release. A version bump is never urgent on the scale of a validation cycle:
+bookkeeping bumps only prepare a future release, and collision recovery reschedules
+anything missed.
+
 If a release tag already exists but belongs to another commit, the release job warns,
 skips tag creation and release, and sets `needs_bump`. The master bump job then increments
 that module together with other required bumps, without `[skip ci]`. That push starts a

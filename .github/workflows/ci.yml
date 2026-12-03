@@ -4420,5 +4420,8 @@ jobs:
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          # Read-only queue visibility: the publisher waits for an empty merge
+          # queue so its direct master push cannot invalidate in-flight validation.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run bump:module-versions -- --mode all --publish
 
