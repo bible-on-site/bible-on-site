@@ -2039,6 +2039,21 @@ describe("issues and PR administration", () => {
 				enqueued: true,
 			},
 		} as const;
+		const clarification = {
+			...review,
+			id: "clarification",
+			kind: "agent_response",
+			actor: { ...alice, name: "Review agent", kind: "local_llm" },
+			body: "The agent requested clarification",
+			run: { ...handoff.run, jobId: "clarification-job" },
+			responses: [
+				{
+					commentId: review.id,
+					status: "needs_input",
+					body: "Which title should I use?",
+				},
+			],
+		} satisfies Contribution["events"][number];
 		it("shows a separate history node, exact queue place, and later running status", async () => {
 			mocks.search = { id: PRID };
 			const detail: ContributionDetail = {
@@ -2131,7 +2146,7 @@ describe("issues and PR administration", () => {
 				vi.useRealTimers();
 			}
 		});
-		it("explains how to send an older review recorded under the default reviewer assignment", async () => {
+		function defaultReviewerRequest() {
 			mocks.search = { id: PRID };
 			pr.events.push(review);
 			pr.provenance = {
@@ -2146,8 +2161,173 @@ describe("issues and PR administration", () => {
 				isDoradsoft: false,
 			};
 			pr.assignee = { kind: "human", id: "doradsoft", name: "doradsoft" };
+		}
+		it("redispatches the existing review and shows the returned reply", async () => {
+			defaultReviewerRequest();
+			mocks.update.mockImplementationOnce(async () => {
+				const queued: ContributionDetail = {
+					...pr,
+					version: 2,
+					assignee: { kind: "local_llm", agentId: ID },
+					events: [...pr.events, handoff],
+					generation: completedJob({
+						status: "queued",
+						agentId: ID,
+						triggerEventIds: [review.id],
+					}),
+					agentRunStatus: {
+						id: PRID,
+						status: "queued",
+						queuePosition: 2,
+						agentName: "Review agent",
+					},
+				};
+				pr = queued;
+				return queued;
+			});
 			show("pr");
-			expect(await screen.findByText(/השינויים טרם נשלחו לסוכן/)).toBeVisible();
+			const history = await screen.findByRole("region", {
+				name: "היסטוריית הדיון",
+			});
+			expect(
+				within(history).getByText("השינויים טרם נשלחו לסוכן."),
+			).toBeVisible();
+			fireEvent.click(
+				within(history).getByRole("button", { name: "שליחה חוזרת לסוכן" }),
+			);
+			await waitFor(() =>
+				expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+					data: {
+						id: PRID,
+						version: 1,
+						action: "redispatch_review",
+						reviewEventId: review.id,
+					},
+				}),
+			);
+			expect(await within(history).findByText("מקום 2 בתור")).toBeVisible();
+			expect(within(history).getAllByText(review.body)).toHaveLength(1);
+			expect(
+				within(history).queryByRole("button", { name: "שליחה חוזרת לסוכן" }),
+			).toBeNull();
+
+			const finished: ContributionDetail = {
+				...pr,
+				events: [
+					...pr.events,
+					{
+						...review,
+						id: "reply",
+						kind: "agent_response",
+						actor: pr.author,
+						body: "Title updated in the proposal",
+						run: handoff.run,
+						responses: [
+							{
+								commentId: review.id,
+								status: "addressed",
+								body: "Applied the requested title",
+							},
+						],
+					},
+				],
+				generation: completedJob({
+					agentId: ID,
+					triggerEventIds: [review.id],
+				}),
+				agentRunStatus: {
+					id: PRID,
+					status: "completed",
+					queuePosition: null,
+					agentName: "Review agent",
+				},
+			};
+			pr = finished;
+			client.setQueryData(["contribution", PRID], finished);
+			expect(
+				await within(history).findByText("Title updated in the proposal"),
+			).toBeVisible();
+			expect(
+				within(history).getByText("Applied the requested title"),
+			).toBeVisible();
+			expect(within(history).getByText("הסוכן סיים את העבודה")).toBeVisible();
+		});
+		it("keeps the original review retryable when a follow-up to a clarification fails", async () => {
+			mocks.search = { id: PRID };
+			pr.assignee = { kind: "local_llm", agentId: ID };
+			pr.events.push(
+				review,
+				clarification,
+				{
+					...review,
+					id: "clarification-reply",
+					kind: "comment",
+					body: "Use the title from the review",
+				},
+				handoff,
+			);
+			pr.generation = completedJob({
+				status: "failed",
+				agentId: ID,
+				triggerEventIds: [review.id],
+				error: "Worker returned an invalid title",
+			});
+			mocks.update.mockRejectedValueOnce(new Error("The agent is unavailable"));
+			show("pr");
+			const history = await screen.findByRole("region", {
+				name: "היסטוריית הדיון",
+			});
+			expect(within(history).getByText("עבודת הסוכן נכשלה")).toBeVisible();
+			expect(within(history).getByRole("alert")).toHaveTextContent(
+				"Worker returned an invalid title",
+			);
+			const button = within(history).getByRole("button", {
+				name: "שליחה חוזרת לסוכן",
+			});
+			fireEvent.click(button);
+			expect(
+				await within(history).findByText("The agent is unavailable"),
+			).toBeVisible();
+			expect(button).toBeEnabled();
+			expect(within(history).getAllByText(review.body)).toHaveLength(1);
+		});
+		it("hides redispatch while the current job awaits human clarification", async () => {
+			mocks.search = { id: PRID };
+			pr.assignee = { kind: "local_llm", agentId: ID };
+			pr.events.push(review, handoff, { ...clarification, run: handoff.run });
+			pr.generation = completedJob({
+				status: "needs_input",
+				agentId: ID,
+				triggerEventIds: [review.id],
+				result: {
+					outcome: "clarification",
+					summary: clarification.body,
+					addressedCommentIds: [],
+					pendingCommentIds: [review.id],
+					revision: pr.revision,
+					changed: false,
+				},
+			});
+			show("pr");
+			await screen.findByRole("button", { name: "בקשת שינויים" });
+			const history = await screen.findByRole("region", {
+				name: "היסטוריית הדיון",
+			});
+			expect(within(history).getByText("הסוכן ממתין להבהרה")).toBeVisible();
+			expect(
+				within(history).queryByRole("button", { name: "שליחה חוזרת לסוכן" }),
+			).toBeNull();
+		});
+		it("keeps redispatch restricted to the reviewer", async () => {
+			defaultReviewerRequest();
+			mocks.session.mockResolvedValue(alice);
+			show("pr");
+			expect(
+				await screen.findByText("השינויים טרם נשלחו לסוכן."),
+			).toBeVisible();
+			expect(
+				screen.queryByRole("button", { name: "שליחה חוזרת לסוכן" }),
+			).toBeNull();
 		});
 	});
 	it("opens the typed changes tab and requires owner approval before merging", async () => {

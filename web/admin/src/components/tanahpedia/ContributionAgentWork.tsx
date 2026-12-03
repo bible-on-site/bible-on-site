@@ -101,18 +101,21 @@ export function agentReviewHandoff(
 							)
 						? "הסוכן הגיב"
 						: "העבודה הוחלפה";
-	return { agentName, enqueued, label };
+	const failure = status === "failed" ? generation?.error : undefined;
+	return { agentName, enqueued, label, failure };
 }
 
 export function AgentWorkStatus({
 	item,
 	agents = [],
 	showProposals = true,
+	showError = true,
 	discussionSearch,
 }: {
 	item: Contribution;
 	agents?: ContributionAgentSummary[];
 	showProposals?: boolean;
+	showError?: boolean;
 	discussionSearch?: ContributionHomeSearch;
 }) {
 	const job = item.generation;
@@ -204,7 +207,7 @@ export function AgentWorkStatus({
 					)}
 				</div>
 			)}
-			{job.error && (
+			{showError && job.error && (
 				<p className="contribution-error" role="alert">
 					{job.error}
 				</p>

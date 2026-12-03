@@ -95,7 +95,201 @@ function outcomeSchema(current: Contribution, outcome: string) {
 	return schema;
 }
 
+const pointedEntryTitle = "אֵתָם";
+const savedPlaceProfile = {
+	entry: { title: "אתם", uniqueName: "אתם-מקום", displayName: "אתם במדבר" },
+	occurrences: [
+		{
+			perekId: 63,
+			pasukNumber: 20,
+			segmentStart: 6,
+			segmentEnd: 6,
+			text: "בְאֵתָם",
+		},
+	],
+	identification: {
+		modernName: "שם המקום כיום",
+		latitude: 30.5,
+		longitude: 31.5,
+		basis: "commentary",
+		citation: "שמות יג כ",
+		coordinateCitation: "מקור מדידה",
+	},
+};
+
+function entryTitleProposal(): Contribution {
+	const current = item();
+	current.changes = [
+		{
+			kind: "place_profile",
+			targetId: id,
+			before: null,
+			after: savedPlaceProfile,
+			labels: {},
+		},
+	];
+	current.evidence = ["שמות יג כ", "מקור מדידה"].map((citation) => ({
+		citation,
+		quote: "מקור בדיקה",
+		url: null,
+		note: "",
+	}));
+	current.events[0] = {
+		...current.events[0],
+		kind: "changes_requested",
+		actor: { ...human, isDoradsoft: true },
+		body: `כותרת הערך\nאתם -> ${pointedEntryTitle}`,
+	};
+	return current;
+}
+
+const destructivePlaceDraft = {
+	title: pointedEntryTitle,
+	description: "Removed the original description",
+	evidenceIndexes: [0],
+	changes: [
+		{
+			kind: "place_profile",
+			targetId: id,
+			after: {
+				entry: {
+					title: pointedEntryTitle,
+					uniqueName: pointedEntryTitle,
+					displayName: pointedEntryTitle,
+				},
+				occurrences: [],
+				identification: null,
+			},
+		},
+	],
+};
+
 describe("contribution agent result boundaries", () => {
+	it.each(["revised", "unchanged"] as const)(
+		"applies an acknowledged exact entry-title correction from a %s response",
+		(outcome) => {
+			const current = entryTitleProposal();
+			const original = structuredClone(current);
+			const parsed = parse(
+				{
+					outcome,
+					summary: "Changed the whole place proposal",
+					responses: [response],
+					...(outcome === "revised" ? { draft: destructivePlaceDraft } : {}),
+				},
+				current,
+			);
+			expect(parsed).toMatchObject({
+				outcome: "revised",
+				summary: expect.stringContaining(pointedEntryTitle),
+				responses: [
+					expect.objectContaining({ commentId, status: "addressed" }),
+				],
+			});
+			expect(parsed.draft?.title).toBeUndefined();
+			expect(parsed.draft?.description).toBeUndefined();
+			expect(parsed.draft?.evidence ?? current.evidence).toEqual(
+				original.evidence,
+			);
+			expect(parsed.draft?.changes).toEqual([
+				{
+					kind: "place_profile",
+					targetId: id,
+					after: {
+						...savedPlaceProfile,
+						entry: { ...savedPlaceProfile.entry, title: pointedEntryTitle },
+					},
+				},
+			]);
+			expect(current).toEqual(original);
+		},
+	);
+
+	it("keeps an unchanged reply when a later approval supersedes the title request", () => {
+		const current = entryTitleProposal();
+		current.events.push({
+			...current.events[0],
+			id: "00000000-0000-4000-8000-000000000012",
+			kind: "approved",
+			body: "",
+		});
+		expect(
+			parse(
+				{
+					outcome: "unchanged",
+					summary: "The proposal was approved",
+					responses: [response],
+				},
+				current,
+			),
+		).toMatchObject({
+			outcome: "unchanged",
+			summary: "The proposal was approved",
+			responses: [response],
+			draft: undefined,
+		});
+	});
+
+	it("keeps ordinary validation when the review's original title does not match", () => {
+		const current = entryTitleProposal();
+		current.events[0].body = `כותרת הערך\nערך אחר -> ${pointedEntryTitle}`;
+		expect(() =>
+			parse(
+				{
+					outcome: "revised",
+					summary: "Changed the whole place proposal",
+					responses: [response],
+					draft: destructivePlaceDraft,
+				},
+				current,
+			),
+		).toThrow("A place profile requires an occurrence or an identification");
+	});
+
+	it("keeps a clarification response when the agent did not acknowledge the correction", () => {
+		const clarification = {
+			...response,
+			status: "needs_input",
+			body: "נדרש מידע",
+		};
+		expect(
+			parse(
+				{
+					outcome: "clarification",
+					summary: "נדרש מידע",
+					responses: [clarification],
+				},
+				entryTitleProposal(),
+			),
+		).toMatchObject({
+			outcome: "clarification",
+			draft: undefined,
+			responses: [clarification],
+		});
+	});
+
+	it("keeps the ordinary draft path when other feedback is pending", () => {
+		const current = entryTitleProposal();
+		const otherId = "00000000-0000-4000-8000-000000000012";
+		current.events.push({
+			...current.events[0],
+			id: otherId,
+			kind: "comment",
+			body: "Please expand the proposal's description",
+		});
+		expect(
+			parse(
+				{
+					outcome: "revised",
+					summary: "Description expanded",
+					responses: [response, { ...response, commentId: otherId }],
+					draft: { description: "Expanded description" },
+				},
+				current,
+			).draft,
+		).toEqual({ description: "Expanded description" });
+	});
+
 	it.each([
 		"Keep description. If necessary, update the description.",
 		"Keep description. Actually, replace the description.",

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
 import {
@@ -1206,6 +1207,115 @@ describe("contribution lifecycle", () => {
 			expect(reviewed.assignee.kind).toBe("human");
 			expect(reviewed.generation).toBeUndefined();
 			expect(reviewed.events.at(-1)?.kind).toBe("changes_requested");
+		});
+
+		it("redispatches an existing unsent request once without adding a review", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			const unsent = await updateContribution(
+				action(item, "request_changes", { body: "Improve the description" }),
+				owner,
+			);
+			const review = unsent.events.at(-1);
+			expect(retryableContributionReview(unsent)).toEqual(review);
+			const retry = action(unsent, "redispatch_review", {
+				reviewEventId: review?.id,
+			});
+			const sent = await updateContribution(retry, owner);
+			expect(sent.generation).toMatchObject({
+				status: "queued",
+				trigger: "manual",
+				triggerEventIds: [review?.id],
+			});
+			expect(sent.events.slice(0, -1)).toEqual(unsent.events);
+			expect(sent.events.at(-1)?.agentReviewHandoff).toMatchObject({
+				reviewEventId: review?.id,
+				enqueued: true,
+			});
+			expect(sent.revision).toBe(unsent.revision);
+			expect(retryableContributionReview(sent)).toBeUndefined();
+			await expect(updateContribution(retry, owner)).resolves.toEqual(sent);
+			expect(mocks.notify).toHaveBeenCalledOnce();
+		});
+
+		it("rejects redispatch by other contributors or for a superseded review", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			const unsent = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			const reviewEventId = unsent.events.at(-1)?.id;
+			await expect(
+				updateContribution(
+					action(unsent, "redispatch_review", { reviewEventId }),
+					alice,
+				),
+			).rejects.toThrow("רק doradsoft");
+			const approved = await updateContribution(
+				action(unsent, "approve"),
+				owner,
+			);
+			expect(retryableContributionReview(approved)).toBeUndefined();
+			await expect(
+				updateContribution(
+					action(approved, "redispatch_review", { reviewEventId }),
+					owner,
+				),
+			).rejects.toThrow("אינה זמינה לשליחה");
+			expect(mocks.notify).not.toHaveBeenCalled();
+		});
+
+		it("leaves an unsent review available when its originating agent is missing", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			const unsent = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			const original = retryableContributionReview(unsent);
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			await expect(
+				updateContribution(
+					action(unsent, "redispatch_review", { reviewEventId: original?.id }),
+					owner,
+				),
+			).rejects.toThrow("לשייך את ההצעה לסוכן זמין");
+			expect(mocks.items.get(item.id)).toEqual(unsent);
+			expect(mocks.notify).not.toHaveBeenCalled();
+		});
+
+		it("requires incompatible changes to be repaired before dispatch", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			const unsent = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			const reviewEventId = retryableContributionReview(unsent)?.id;
+			const incompatible = {
+				...unsent,
+				apiVersion: CONTRIBUTION_API_VERSION + 1,
+			};
+			mocks.items.set(item.id, structuredClone(incompatible));
+			expect(retryableContributionReview(incompatible)).toBeUndefined();
+			await expect(
+				updateContribution(
+					action(incompatible, "redispatch_review", { reviewEventId }),
+					owner,
+				),
+			).rejects.toThrow("אינה זמינה לשליחה");
+			expect(mocks.notify).not.toHaveBeenCalled();
 		});
 
 		it("records a blocked handoff without claiming it was sent", async () => {

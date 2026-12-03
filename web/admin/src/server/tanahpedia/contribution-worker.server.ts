@@ -20,6 +20,7 @@ import {
 	type Contribution,
 	type ContributionGeneration,
 	record,
+	sameState,
 	textField,
 	uuidField,
 } from "~/lib/tanahpedia/contributions";
@@ -611,6 +612,25 @@ export async function completeContributionAgentWork(
 						},
 					)
 				: false;
+			if (result.exactPlaceEntryChange) {
+				const [prepared] = item.changes;
+				if (
+					!changed ||
+					!prepared ||
+					item.changes.length !== 1 ||
+					!sameState(
+						{
+							kind: prepared.kind,
+							targetId: prepared.targetId,
+							after: prepared.after,
+						},
+						result.exactPlaceEntryChange,
+					)
+				)
+					throw new Error(
+						"הערך המוצע השתנה לפני שמירת הכותרת. יש לרענן את ההצעה ולבדוק את כתובת הערך.",
+					);
+			}
 			finish(item, changed, []);
 			await saveContribution(conn, item);
 			return { prIds: [] };
