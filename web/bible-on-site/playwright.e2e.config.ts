@@ -29,6 +29,9 @@ const webServerCommand = `node ./launch-e2e-server.mts ${shouldMeasureCov ? "--c
 // browsers lack; nothing here reaches a real push service.
 const vapidKeys = generateVAPIDKeys();
 const webPushEnv: Record<string, string> = {
+	// E2E exercises application typography, not the Next.js development overlay.
+	// Next 16.5 otherwise injects the overlay's own Geist assets into the page.
+	NEXT_PRIVATE_DISABLE_DEV_OVERLAY_UX: "1",
 	VAPID_PUBLIC_KEY: vapidKeys.publicKey,
 	VAPID_PRIVATE_KEY: vapidKeys.privateKey,
 	VAPID_SUBJECT: "mailto:web-push-e2e@localhost.invalid",
