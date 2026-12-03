@@ -74,6 +74,22 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         Assert.Equal(source, Page.Source);
     });
 
+    [Fact]
+    public void ChapterPickerScrimInterceptsTheReaderToolsTap() => Scenario(() =>
+    {
+        var source = Page.Source;
+        var tools = Page.WaitForStableFrame("ReaderMenuButton");
+        Page.OpenPerekPicker();
+        SaveDiagnostics("ReaderChapterPickerModal", "open");
+
+        // Use the old screen position so native hit-testing goes through the scrim.
+        Driver!.PerformActions([IosPlatformAdapter.CreateTapSequence(tools.Location, tools.Size)]);
+
+        Page.WaitForHidden("PerekPickerPopup");
+        Assert.Empty(Page.RenderedElements("ReaderPreferences"));
+        Assert.Equal(source, Page.Source);
+    });
+
     // #3400: opening the picker positions the chapter column at the current
     // perek — selected and fully inside the column viewport without any
     // manual scrolling. תהילים קיט sits ~120 items into a 150-item column, so

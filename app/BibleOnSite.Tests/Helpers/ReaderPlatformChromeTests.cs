@@ -39,6 +39,7 @@ public class ReaderPlatformChromeTests : IDisposable
     private sealed class FakePerushimSheet : IReaderPerushimSheetSurface
     {
         private EventHandler<bool>? _isOpenChanged;
+        public bool IsOpen { get; private set; }
 
         event EventHandler<bool>? IReaderPerushimSheetSurface.IsOpenChanged
         {
@@ -46,8 +47,9 @@ public class ReaderPlatformChromeTests : IDisposable
             remove => _isOpenChanged -= value;
         }
 
-#pragma warning disable S1172 // Fake satisfies the interface contract; toggle arguments unused.
+#pragma warning disable S1172 // The platform tests only observe the sheet's open state.
         public Task ToggleAsync(double hostHeight, double maxExpandedHeight) => Task.CompletedTask;
+        public void Resize(double hostHeight, double maxExpandedHeight) { }
 #pragma warning restore S1172
 
         public void CloseImmediate()
@@ -55,7 +57,11 @@ public class ReaderPlatformChromeTests : IDisposable
             // Fake no-op — tests drive open state through RaiseOpenChanged.
         }
 
-        public void RaiseOpenChanged(bool isOpen) => _isOpenChanged?.Invoke(this, isOpen);
+        public void RaiseOpenChanged(bool isOpen)
+        {
+            IsOpen = isOpen;
+            _isOpenChanged?.Invoke(this, isOpen);
+        }
     }
 
     /// <summary>The rig every reader page constructs in SetupPlatformChrome.</summary>

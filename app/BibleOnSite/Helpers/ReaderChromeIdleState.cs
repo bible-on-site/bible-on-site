@@ -1,5 +1,25 @@
 namespace BibleOnSite.Helpers;
 
+internal readonly record struct ReaderScrollEdges(bool AtStart, bool AtEnd)
+{
+    private const double EdgeTolerance = 0.5;
+
+    internal static ReaderScrollEdges? FromOffsets(double offset, double start, double end)
+    {
+        if (!double.IsFinite(offset) || !double.IsFinite(start) || !double.IsFinite(end))
+        {
+            return null;
+        }
+
+        // A short reading has room for both bars even during native overscroll.
+        if (end - start <= EdgeTolerance)
+        {
+            return new(true, true);
+        }
+        return new(offset <= start + EdgeTolerance, offset >= end - EdgeTolerance);
+    }
+}
+
 /// <summary>Reading starts with controls visible; a drag arms idle hiding after release.</summary>
 public sealed class ReaderChromeIdleState
 {
@@ -50,4 +70,8 @@ public sealed class ReaderChromeIdleState
         }
         return IsVisible;
     }
+
+    internal (bool Toolbar, bool Dock) GetVisibility(ReaderScrollEdges? edges) =>
+        !IsVisible && edges is { } readingPosition
+            ? (readingPosition.AtStart, readingPosition.AtEnd) : (true, true);
 }

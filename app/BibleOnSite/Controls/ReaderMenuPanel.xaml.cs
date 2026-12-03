@@ -2,6 +2,7 @@ namespace BibleOnSite.Controls;
 
 using BibleOnSite.Helpers;
 using BibleOnSite.ViewModels;
+using Fonts;
 
 /// <summary>
 /// The reader's ⋮ options dropdown shared by the perek and parasha readers:
@@ -24,7 +25,6 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
 
     /// <summary>הסתר שם השם row tapped — the page flips the view-model flag.</summary>
     public event EventHandler? DivineNameMaskingToggled;
-    public event EventHandler? SearchRequested;
     public event EventHandler? ScrollToStartRequested;
     public event EventHandler? PreferencesRequested;
 #pragma warning restore S3264
@@ -59,6 +59,8 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         set => SetValue(IsArticlesModeProperty, value);
     }
 
+    private readonly Grid _previewActions = new() { ColumnSpacing = 6 };
+
     public ReaderMenuPanel()
     {
         InitializeComponent();
@@ -68,51 +70,81 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
     private void ConfigurePreviewTools()
     {
         BackgroundColor = Color.FromArgb("#40000000");
-        var panel = ToolsCard;
-        var rows = ToolRows;
-        panel.HorizontalOptions = LayoutOptions.Fill;
-        panel.VerticalOptions = LayoutOptions.End;
-        panel.Margin = new Thickness(16, 0, 16, ReaderSafeArea.BottomBarHeight + 14);
-        panel.Padding = 16;
-        panel.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 };
-        rows.Spacing = 4;
-        rows.Insert(0, new Label { Text = "כלי הקריאה", FontSize = 26, FontAttributes = FontAttributes.Bold, Margin = new Thickness(8, 0, 8, 10) });
-        foreach (var target in rows.Children.OfType<TappableView>())
+        ToolsCard.HorizontalOptions = LayoutOptions.Fill;
+        ToolsCard.VerticalOptions = LayoutOptions.Start;
+        ToolsCard.Margin = 0;
+        ToolsCard.Padding = 8;
+        ToolsCard.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 0 };
+        ToolRows.Spacing = 4;
+
+        _previewActions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        _previewActions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        _previewActions.Add(ToolAction("העדפות", FluentUI.settings_20_regular, "ReaderPreferences",
+            (_, _) => PreferencesRequested?.Invoke(this, EventArgs.Empty)), 0, 0);
+        _previewActions.Add(ToolAction("להתחלה", FluentUI.arrow_upload_20_regular, "ReaderScrollToStart",
+            (_, _) => ScrollToStartRequested?.Invoke(this, EventArgs.Empty), "לתחילת הקריאה"), 1, 0);
+        ToolRows.Insert(0, _previewActions);
+
+        foreach (var row in ToolRows.Children.OfType<TappableView>())
         {
-            target.MinimumHeightRequest = 60;
-            if (target.Content is Grid row)
-            {
-                row.MinimumHeightRequest = 60;
-                foreach (var label in row.Children.OfType<Grid>().SelectMany(grid => grid.Children.OfType<Label>()))
-                {
-                    label.FontSize = 18;
-                }
-            }
+            row.MinimumHeightRequest = 48;
         }
-        rows.Add(ToolAction("חיפוש", "ReaderGlobalSearch", (_, _) => SearchRequested?.Invoke(this, EventArgs.Empty)));
-        rows.Add(ToolAction("לתחילת הקריאה", "ReaderScrollToStart", (_, _) => ScrollToStartRequested?.Invoke(this, EventArgs.Empty)));
-        rows.Add(ToolAction("העדפות", "ReaderPreferences", (_, _) => PreferencesRequested?.Invoke(this, EventArgs.Empty)));
-        panel.Content = null;
-        panel.Content = new ScrollView { Content = rows, VerticalOptions = LayoutOptions.Start };
-        SizeChanged += (_, _) => panel.MaximumHeightRequest = Math.Max(220, Height - ReaderSafeArea.BottomBarHeight - 40);
+
+        ToolsCard.Content = null;
+        ToolsCard.Content = new ScrollView { Content = ToolRows, VerticalOptions = LayoutOptions.Start };
+        SizeChanged += (_, _) => ToolsCard.MaximumHeightRequest = Math.Max(0, Height - ReaderSafeArea.BottomBarHeight);
     }
 
     internal void ConfigurePreviewBookmark(PerekViewModel viewModel)
     {
-        var bookmark = ToolAction(viewModel.BookmarkActionDescription, "ReaderToolsBookmark",
+        var bookmark = ToolAction("סימנייה", FluentUI.bookmark_20_regular, "ReaderToolsBookmark",
             (_, _) => viewModel.ToggleBookmarkCommand.Execute(null));
-        bookmark.SetBinding(Button.TextProperty,
+        bookmark.SetBinding(SemanticProperties.DescriptionProperty,
             new Binding(nameof(PerekViewModel.BookmarkActionDescription), source: viewModel));
-        ToolRows.Insert(1, bookmark);
+        bookmark.SetBinding(ToolTipProperties.TextProperty,
+            new Binding(nameof(PerekViewModel.BookmarkActionDescription), source: viewModel));
+        bookmark.Triggers.Add(new DataTrigger(typeof(Button))
+        {
+            Binding = new Binding(nameof(PerekViewModel.IsBookmarked), source: viewModel),
+            Value = true,
+            Setters =
+            {
+                new Setter { Property = Button.BorderWidthProperty, Value = 2d },
+                new Setter { Property = Button.FontAttributesProperty, Value = FontAttributes.Bold },
+            },
+        });
+
+        _previewActions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        foreach (var action in _previewActions.Children.OfType<Button>())
+        {
+            Grid.SetColumn(action, Grid.GetColumn(action) + 1);
+        }
+
+        _previewActions.Insert(0, bookmark);
     }
 
-    private Button ToolAction(string title, string id, EventHandler selected)
+    private Button ToolAction(string title, string glyph, string id, EventHandler selected, string? description = null)
     {
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 20 };
+        icon.SetAppThemeColor(FontImageSource.ColorProperty, AppButtonStyles.InkLight, AppButtonStyles.InkDark);
         var action = new Button
         {
-            Text = title, AutomationId = id, Style = AppButtonStyles.Secondary, HeightRequest = 56, FontSize = 17,
-            FontAttributes = FontAttributes.Bold
+            Text = title,
+            ImageSource = icon,
+            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
+            AutomationId = id,
+            Style = AppButtonStyles.Secondary,
+            HeightRequest = 52,
+            FontSize = 14,
+            CornerRadius = 6,
+            Padding = new Thickness(4, 6),
         };
+        if (description is not null)
+        {
+            SemanticProperties.SetDescription(action, description);
+            ToolTipProperties.SetText(action, description);
+        }
+
         action.Clicked += (_, args) => { Close(); selected(this, args); };
         return action;
     }

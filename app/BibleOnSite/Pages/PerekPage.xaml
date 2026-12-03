@@ -30,10 +30,11 @@
 
     <Grid x:Name="MainGrid" RowDefinitions="Auto,*">
         <Grid x:Name="ReaderToolbar" Grid.Row="0" MinimumHeightRequest="56"
+              IsEnabled="{Binding IsVisible, Source={x:Reference PerekPickerPopup}, Converter={StaticResource InvertedBoolConverter}, x:DataType=controls:PerekPickerPopup}"
               BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
             <controls:SharedTopBar x:Name="NormalNavigationBar" NavigationAutomationId="ReaderNavigationButton">
                 <controls:SharedTopBar.CenterContent>
-                    <Grid>
+                    <Grid IsClippedToBounds="True">
                 <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="NormalNavigationTitle"
                    AutomationId="PerekSource"
                    Text="{Binding Source}"
@@ -47,12 +48,14 @@
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnPerekSourceClicked"/>
                 <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                        Margin="{Binding Margin, Source={x:Reference NormalNavigationTitle}, x:DataType=Button}"
                         Activated="OnPerekSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                         ToolTipProperties.Text="חיפוש (Ctrl+F)">
-                    <Border HeightRequest="40" Margin="4,0" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                    <Border HeightRequest="40" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
                             BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}">
                         <Label x:Name="SearchIntroductionText" Text="חיפוש בתנ&quot;ך..." FontSize="20" VerticalOptions="Center"
+                               MaxLines="1" LineBreakMode="TailTruncation"
                                HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                     </Border>
                 </controls:TappableView>
@@ -79,10 +82,13 @@
                                   Data="M6.19094 21.8547C5.6948 22.2117 5.00293 21.8571 5.00293 21.2459V6.25C5.00293 4.45507 6.458 3 8.25293 3H15.7513C17.5462 3 19.0013 4.45507 19.0013 6.25V21.2459C19.0013 21.8571 18.3094 22.2117 17.8133 21.8547L12.0021 17.6738L6.19094 21.8547Z"/>
                         </Grid>
                     </controls:TappableView>
-                    <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
-                            Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontSize="20"
-                            VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
-                            Clicked="OnReaderMenuButtonClicked"/>
+                    <Grid VerticalOptions="Center">
+                        <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
+                                SemanticProperties.Description="אפשרויות הקריאה"
+                                Clicked="OnReaderMenuButtonClicked"/>
+                        <controls:ReaderToolsGlyph BindingContext="{x:Reference ReaderMenuButton}" x:DataType="Button"
+                                                   Opacity="{Binding Opacity}"/>
+                    </Grid>
                 </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
@@ -460,8 +466,8 @@
               PlayRequested="OnFocusedPlayClicked"/>
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>
         <controls:RecitationPlaybackHost x:Name="RecitationPlayerHost" Grid.Row="1"/>
-        <controls:PerekPickerPopup x:Name="PerekPickerPopup" Grid.Row="1"
-                                   ZIndex="200"
+        <controls:PerekPickerPopup x:Name="PerekPickerPopup" Grid.RowSpan="2"
+                                   ZIndex="600"
                                    PerekSelected="OnPerekPickerSelected"/>
     </Grid>
 

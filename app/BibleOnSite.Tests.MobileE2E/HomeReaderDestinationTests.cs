@@ -12,6 +12,14 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
     : MobileDeviceTest(output, session)
 {
     [Fact]
+    public void HomeTermsTileRemainsReachable() => Scenario(() =>
+    {
+        Page.ReturnHome();
+        Page.ScrollToVisible("HomeTerms");
+        SaveDiagnostics("HomeTermsTile", "visible");
+    });
+
+    [Fact]
     public void DailyPerekFromTheParashaReaderActivatesThePerekReader() => Scenario(() =>
     {
         Assert.NotEmpty(Page.FirstPasuk);

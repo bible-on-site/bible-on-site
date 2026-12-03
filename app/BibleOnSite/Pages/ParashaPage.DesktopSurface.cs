@@ -28,11 +28,12 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 		return true;
 	}
 
-	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenReaderSearchAsync();
+	Task IWindowsSearchSurface.OpenDesktopSearchAsync() =>
+		ParashaUnitPickerPopup.IsVisible ? Task.CompletedTask : OpenReaderSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{
-		if (!ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen && !ParashaUnitPickerPopup.IsVisible)
 		{
 			_chrome.ToggleFullScreen();
 		}

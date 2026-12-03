@@ -16,13 +16,13 @@ public sealed class OfflineReaderCollection : ICollectionFixture<OfflineReaderFi
 
 /// <summary>
 /// #2624: the reading-tools action scrolls the active chapter back to its
-/// first verse without changing chapters or recreating the reader.
+/// heading without changing chapters or recreating the reader.
 /// </summary>
 [Collection("Offline reader")]
 public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
 {
     [Fact]
-    public async Task ScrollToStart_ReturnsScrolledPerekToItsFirstPasuk()
+    public async Task ScrollToStart_ReturnsScrolledPerekToItsHeading()
     {
         // A deterministic long perek (31 pesukim) regardless of today's reading.
         await fixture.OpenChapterFromHomeAsync("בראשית 1", "בראשית א");
@@ -32,6 +32,9 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         initial.Should().NotBeNull("the reader realizes its first verse");
         initial!.Name.Should().StartWith("א ", "the perek opens at its first pasuk");
         var initialOffset = initial.BoundingRectangle.Top - list!.BoundingRectangle.Top;
+        var heading = await fixture.WaitForVisibleAsync("PerekHeader");
+        heading.Should().NotBeNull("the chapter opens at its heading");
+        var initialHeadingTop = heading!.BoundingRectangle.Top;
 
         ScrollReaderDown(list);
         var scrolled = await WaitForFirstPasukNotAsync("א ");
@@ -45,6 +48,9 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         action.Should().NotBeNull("the reading tools expose the scroll-to-start action");
         fixture.Invoke(action!);
 
+        var returnedHeading = await fixture.WaitForVisibleAsync("PerekHeader");
+        returnedHeading.Should().NotBeNull("the jump brings back the heading above verse one");
+        returnedHeading!.BoundingRectangle.Top.Should().BeInRange(initialHeadingTop - 4, initialHeadingTop + 4);
         var backAtTop = await WaitForFirstPasukAsync("א ");
         backAtTop.Should().BeTrue("the reading tool scrolls the active list back to its first pasuk");
         var first = FirstVisiblePasuk()!;

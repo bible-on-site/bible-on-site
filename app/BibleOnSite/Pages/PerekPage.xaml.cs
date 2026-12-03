@@ -329,29 +329,19 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
-#if IOS
-        // Search landings also emit Scrolled. Only a finger drag or its
-        // momentum should arm the reader's idle hide.
+#if MACCATALYST
         if (sender is CollectionView { BindingContext: Perek current } list
             && current.PerekId == _viewModel.PerekId
             && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
             && (nativeList.Dragging || nativeList.Decelerating))
         {
-            UpdateHomeUxScroll(e.VerticalDelta);
+            ClearMacSearchVerseAnchor();
         }
-#elif !ANDROID
-        if (sender is BindableObject { BindingContext: Perek current } && current.PerekId == _viewModel.PerekId)
+#endif
+        if (sender is CollectionView readingList)
         {
-#if MACCATALYST
-            if (sender is CollectionView list && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
-                && (nativeList.Dragging || nativeList.Decelerating))
-            {
-                ClearMacSearchVerseAnchor();
-            }
-#endif
-            UpdateHomeUxScroll(e.VerticalDelta);
+            UpdateHomeUxScroll(readingList, e.VerticalDelta);
         }
-#endif
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
@@ -1078,7 +1068,14 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         ReaderToolbar.IsVisible = !ExitFullScreenButton.IsVisible;
         if (Config.HomeUxPreview.Enabled)
         {
-            ApplyHomeUxControls(_homeUxControls.IsVisible || selectionBarMode || searching);
+            if (selectionBarMode || searching || _focusedPasuk is not null)
+            {
+                RevealHomeUxControls();
+            }
+            else
+            {
+                RefreshIdleHomeUxControls();
+            }
         }
         (Shell.Current as AppShell)?.SetPageNavHidden(this, selectionBarMode || searching);
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { IsVisible = !searching });
@@ -1292,24 +1289,16 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void OnTikkunScrolled(object? sender, ScrolledEventArgs e)
     {
         ReaderScrollTop.NoteScrollOffset(sender, e);
-#if !ANDROID
-#if IOS
-        if (sender is not ScrollView { BindingContext: Perek current } flow
-            || current.PerekId != _viewModel.PerekId)
+        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
+            || !ReferenceEquals(owner, _viewModel.Perek))
         {
             return;
         }
 
-        // The jump-to-start animation moves the native flow without a drag.
-        // Preserve the fresh chrome state until the reader interacts again.
-        if (flow.Handler?.PlatformView is UIKit.UIScrollView nativeFlow
-            && (nativeFlow.Dragging || nativeFlow.Decelerating))
-        {
-            UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
-        }
+#if ANDROID
+        UpdateHomeUxScroll(flow, 0);
 #else
-        UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
-#endif
+        UpdateHomeUxScroll(flow, e.ScrollY - _homeUxTikkunOffset);
         _homeUxTikkunOffset = e.ScrollY;
 #endif
     }

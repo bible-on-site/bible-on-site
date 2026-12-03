@@ -295,7 +295,7 @@
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
               PlayRequested="OnFocusedPlayClicked"/>
 
-        <controls:MasoraUnitPickerPopup x:Name="MasoraUnitPickerPopup" Grid.Row="1"
+        <controls:MasoraUnitPickerPopup x:Name="MasoraUnitPickerPopup" Grid.RowSpan="2"
                                         ZIndex="200"/>
 
         <!-- Recitation player + decoder hosts (offscreen, drive unit/pasuk/word playback) -->

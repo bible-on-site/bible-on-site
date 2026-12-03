@@ -26,8 +26,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void OpenReaderSearch()
     {
-        TapReaderControl("ReaderMenuButton");
-        Tap("ReaderGlobalSearch");
+        TapReaderControl("PerekSource", "PerekSearchInput");
     }
 
     public void OpenReaderPreferences()
@@ -117,7 +116,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
     }
 
-    private void Drag(int startX, int startY, int endX, int endY)
+    internal void Drag(int startX, int startY, int endX, int endY)
     {
         var finger = new PointerInputDevice(PointerKind.Touch, "reader-drag");
         var gesture = new ActionSequence(finger, 0);

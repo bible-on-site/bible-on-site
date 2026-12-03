@@ -28,9 +28,11 @@ public class PreferencesPageTests : IDisposable
         }
 
         public void Appear() => OnAppearing();
+        public void Disappear() => OnDisappearing();
     }
 
-    private static (AppearablePage Page, View Overview, PreferencesViewModel Settings, ExtensionPacksViewModel Packs) CreatePage()
+    private static (AppearablePage Page, View Overview, PreferencesViewModel Settings, ExtensionPacksViewModel Packs) CreatePage(
+        ExtensionPacksViewModel? packsModel = null)
     {
         var storage = new InMemoryPreferencesStorage();
         // PreferencesPageBase resolves the persisted Back-chrome policy from the
@@ -38,7 +40,7 @@ public class PreferencesPageTests : IDisposable
         PreferencesService.Initialize(storage);
         var settings = new PreferencesViewModel(
             PreferencesService.CreateForTesting(storage));
-        var packs = new ExtensionPacksViewModel();
+        var packs = packsModel ?? new ExtensionPacksViewModel();
         var page = new AppearablePage(settings, () => packs);
         var overview = new ContentView();
         page.Content = overview; // stands in for the XAML-built overview
@@ -126,5 +128,47 @@ public class PreferencesPageTests : IDisposable
         page.Content.Should().BeOfType<ExtensionPacksView>();
         page.BindingContext.Should().BeSameAs(packs,
             "the same packs view-model is reused — install state survives the round trip");
+    }
+
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    [InlineData(true, false, 1)]
+    public async Task FirstPacksRefresh_ExecutesOnlyTheExplicitDownloadRequest(
+        bool startDownload, bool leaveBeforeReady, int expectedDownloads)
+    {
+        await using var storage = new TestStorage();
+        var delivery = new Mock<IPadDeliveryService>();
+        var initializing = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        delivery.Setup(d => d.TryGetAssetPathAsync("perushim_notes", It.IsAny<CancellationToken>()))
+            .Returns(initializing.Task);
+        delivery.Setup(d => d.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        var notes = new PerushimNotesService(delivery.Object, storage.FileSystem.Object);
+        var recitation = new RecitationService(storage.FileSystem.Object, new Mock<IPadDeliveryService>().Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var packs = new ExtensionPacksViewModel(notes, recitation, data, new Mock<IAppNavigator>().Object);
+        var (page, _, _, _) = CreatePage(packs);
+
+        var query = new Dictionary<string, object> { ["section"] = "packs" };
+        if (startDownload)
+        {
+            query[PreferencesNavigation.StartPerushimDownloadParameter] = true;
+        }
+
+        page.ApplyQueryAttributes(query);
+        var refresh = page.RefreshAsync();
+        delivery.Verify(d => d.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()),
+            Times.Never, "installation waits for the pack state to load");
+        if (leaveBeforeReady)
+        {
+            page.Disappear();
+        }
+
+        initializing.SetResult(null);
+        await refresh;
+        await page.RefreshAsync();
+        delivery.Verify(d => d.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(expectedDownloads));
     }
 }

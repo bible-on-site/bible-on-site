@@ -15,6 +15,7 @@ namespace BibleOnSite.Pages;
 public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
 {
     private readonly ArticleDetailViewModel _viewModel;
+    private CancellationTokenSource? _articleLoad;
     // Article media stays inert until the user asks for playback: creating a
     // MediaElement handler activates the device audio session, which would
     // interrupt external music merely for opening the article (#2642).
@@ -93,6 +94,7 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
         }
         else
         {
+            _viewModel.IsLoading = false;
             // A malformed nav still marks the visit with the bare page family.
             AnalyticsScreens.Report(new AnalyticsScreen(
                 nameof(ArticleDetailPage), nameof(ArticleDetailPage)));
@@ -103,6 +105,8 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     {
         base.OnDisappearing();
         StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
+        _articleLoad?.Cancel();
+        _viewModel.IsLoading = false;
         CleanupMediaElements();
     }
 
@@ -124,9 +128,18 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
 
     private async Task LoadArticleAsync()
     {
+        _articleLoad?.Cancel();
+        using var load = new CancellationTokenSource();
+        _articleLoad = load;
+        _viewModel.IsLoading = _viewModel.Article is null;
+        _viewModel.ErrorMessage = null;
+        var indicator = _viewModel.IsLoading
+            ? _viewModel.ShowLoadingIndicatorAfterDelayAsync(load.Token)
+            : Task.CompletedTask;
         try
         {
             var article = await ArticleService.Instance.GetArticleByIdAsync(ArticleId);
+            if (load.IsCancellationRequested) { return; }
 
             if (article != null)
             {
@@ -143,7 +156,21 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
         catch (Exception ex) //NOSONAR — article load failure surfaces as ErrorMessage.
         {
             #pragma warning restore S2221
-            _viewModel.ErrorMessage = $"שגיאה בטעינת המאמר: {ex.Message}";
+            if (!load.IsCancellationRequested)
+            {
+                Console.Error.WriteLine($"Article load failed: {ex.Message}");
+                _viewModel.ErrorMessage = "לא ניתן לטעון את המאמר";
+            }
+        }
+        finally
+        {
+            load.Cancel();
+            await indicator;
+            if (ReferenceEquals(_articleLoad, load))
+            {
+                _articleLoad = null;
+                _viewModel.IsLoading = false;
+            }
         }
     }
 

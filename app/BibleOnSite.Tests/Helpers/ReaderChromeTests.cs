@@ -262,6 +262,7 @@ public class ReaderChromeTests
         }
 
         public List<(double Host, double Max)> Toggles { get; } = new();
+        public List<(double Host, double Max)> Sizes { get; } = new();
         public int CloseImmediateCount { get; private set; }
         public bool IsOpen { get; private set; }
 
@@ -271,6 +272,9 @@ public class ReaderChromeTests
             RaiseOpenChanged(!IsOpen);
             return Task.CompletedTask;
         }
+
+        public void Resize(double hostHeight, double maxExpandedHeight) =>
+            Sizes.Add((hostHeight, maxExpandedHeight));
 
         public void CloseImmediate()
         {
@@ -477,13 +481,16 @@ public class ReaderChromeTests
     public void PerushimToggle_TogglesSheet_WithHeightCappedBelowToolbar()
     {
         var rig = new Rig();
+        // The content starts under the toolbar and ends at the safe-area edge.
+        rig.Toolbar.Arrange(new Rect(0, 24, 400, 72));
+        rig.ContentArea.Arrange(new Rect(0, 24, 400, 744));
         _ = rig.CreateChrome();
 
         rig.BottomBar.RaisePerushimToggle();
 
         rig.Sheet.Toggles.Should().ContainSingle()
-            .Which.Should().Be((800d, 700d + 56d - 8d),
-                "host height plus content + toolbar − 8 keeps the sheet under the status bar");
+            .Which.Should().Be((800d, 768d - 96d - 8d),
+                "the actual space between the toolbar and the content's bottom limits expansion");
         rig.BottomBar.IsPerushimOpen.Should().BeTrue("the sheet's IsOpenChanged mirrors onto the chevron");
     }
 
@@ -498,6 +505,29 @@ public class ReaderChromeTests
 
         rig.Sheet.Toggles.Should().ContainSingle()
             .Which.Should().Be((800d, 700d - 8d));
+    }
+
+    [Fact]
+    public void PerushimResize_UsesCurrentLayoutWhileOpen()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaisePerushimToggle();
+
+        // The keyboard can shrink only the row before the host frame changes.
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 420));
+        rig.Sheet.Sizes.Last().Should().Be((800d, 356d));
+        rig.Host.Arrange(new Rect(0, 0, 400, 500));
+        rig.Toolbar.Arrange(new Rect(0, 0, 400, 72));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 340d));
+
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 70));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 0d));
+
+        rig.BottomBar.RaisePerushimToggle();
+        var updates = rig.Sheet.Sizes.Count;
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 500));
+        rig.Sheet.Sizes.Should().HaveCount(updates);
     }
 
     [Fact]

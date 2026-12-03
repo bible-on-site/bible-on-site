@@ -2,6 +2,7 @@ using BibleOnSite.Config;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
+using System.ComponentModel;
 
 namespace BibleOnSite.Pages;
 
@@ -11,7 +12,7 @@ public partial class PerekPage
 {
     private readonly ReaderChromeIdleState _homeUxControls = new();
     private IDispatcherTimer? _homeUxIdleTimer;
-    private bool? _homeUxVisibleTarget;
+    private (bool Toolbar, bool Dock)? _homeUxVisibleTarget;
     private bool _homeUxActive;
     private const string HomeUxChromeAnimation = "HomeUxChrome";
 #if !ANDROID
@@ -25,14 +26,11 @@ public partial class PerekPage
         NormalNavigationTitle.Style = AppButtonStyles.ToolbarTitle;
         NormalNavigationTitle.Padding = new Thickness(4, 0);
         NormalNavigationTitle.LineBreakMode = LineBreakMode.WordWrap;
-        SemanticProperties.SetHint(NormalNavigationTitle, "בחירת ספר ופרק");
-        ToolTipProperties.SetText(NormalNavigationTitle, "בחירת ספר ופרק");
         ReaderBookmarkButton.IsVisible = false;
         ReaderMenuOverlay.ConfigurePreviewBookmark(_viewModel);
         SemanticProperties.SetDescription(ReaderMenuButton, "כלי הקריאה");
         FinishSearchIntroduction();
-        // The content occupies one permanent viewport. Only the OVERLAY bar
-        // moves: neither scrolling nor header changes can remeasure the list.
+        // Both bars overlay a fixed reading viewport.
         MainGrid.RowDefinitions[0].Height = SharedTopBar.BarHeight;
         MainGrid.IsClippedToBounds = true;
         ContentArea.Margin = new Thickness(0, -SharedTopBar.BarHeight, 0, 0);
@@ -49,6 +47,15 @@ public partial class PerekPage
                 nativeBar.OutlineProvider = null;
             }
         };
+        PerekPickerPopup.Loaded += (_, _) =>
+        {
+            // Raise the full-page scrim above the native elevation of the toolbar.
+            if (PerekPickerPopup.Handler?.PlatformView is Android.Views.View nativePicker)
+            {
+                nativePicker.Elevation = 9 * (nativePicker.Resources?.DisplayMetrics?.Density ?? 1);
+                nativePicker.OutlineProvider = null;
+            }
+        };
 #endif
         ReadingProgressBar.TranslationY = -SharedTopBar.BarHeight;
         ArticlesCollection.Margin = new Thickness(0, SharedTopBar.BarHeight, 0, 0);
@@ -61,15 +68,24 @@ public partial class PerekPage
                 RevealHomeUxControls();
             }
         };
+        PerekCarousel.SizeChanged += (_, _) => RefreshIdleHomeUxControls();
+        ReaderMenuOverlay.PropertyChanged += RevealWhenOverlayOpens;
+        PerekPickerPopup.PropertyChanged += RevealWhenOverlayOpens;
+        ChapterSearch.PropertyChanged += RevealWhenOverlayOpens;
+        PerushimPanel.IsOpenChanged += (_, isOpen) =>
+        {
+            if (isOpen) { RevealHomeUxControls(); }
+        };
         FanMenu.Satellites.Remove(PrevPerekButton);
         FanMenu.Satellites.Remove(NextPerekButton);
         _viewModel.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is not (nameof(_viewModel.Perek) or nameof(_viewModel.SelectedPasukNums))) { return; }
+            if (e.PropertyName is not (nameof(_viewModel.Perek) or nameof(_viewModel.IsTikkunKorimEnabled)
+                or nameof(_viewModel.SelectedPasukNums))) { return; }
 #if !ANDROID
             _homeUxTikkunOffset = 0;
 #endif
-            if (e.PropertyName == nameof(_viewModel.Perek))
+            if (e.PropertyName is nameof(_viewModel.Perek) or nameof(_viewModel.IsTikkunKorimEnabled))
             {
                 ResetHomeUxControls();
             }
@@ -78,8 +94,6 @@ public partial class PerekPage
                 RevealHomeUxControls();
             }
         };
-        ReaderMenuOverlay.SearchRequested += async (_, _) =>
-            await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
         ReaderMenuOverlay.ScrollToStartRequested += (_, _) =>
         {
 #if MACCATALYST
@@ -104,6 +118,14 @@ public partial class PerekPage
             _homeUxIdleTimer?.Stop();
             this.AbortAnimation(HomeUxChromeAnimation);
         };
+
+        void RevealWhenOverlayOpens(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(IsVisible) && sender is VisualElement { IsVisible: true })
+            {
+                RevealHomeUxControls();
+            }
+        }
     }
 
     private void ConfigureHomeUxReadingSurface(CollectionView? list)
@@ -127,16 +149,17 @@ public partial class PerekPage
         }
     }
 
-    private void ApplyHomeUxControls(bool visible, bool animate = true)
+    private void ApplyHomeUxControls((bool Toolbar, bool Dock) visible, bool animate = true)
     {
         if (animate && _homeUxVisibleTarget == visible) { return; }
         _homeUxVisibleTarget = visible;
         this.AbortAnimation(HomeUxChromeAnimation);
-        ReaderToolbar.InputTransparent = !visible;
-        BottomBar.InputTransparent = !visible;
-        AutomationProperties.SetExcludedWithChildren(BottomBar, !visible);
-        var targetY = visible ? 0 : -SharedTopBar.BarHeight;
-        var targetOpacity = visible ? 1d : 0d;
+        ReaderToolbar.InputTransparent = !visible.Toolbar;
+        BottomBar.InputTransparent = !visible.Dock;
+        AutomationProperties.SetExcludedWithChildren(ReaderToolbar, !visible.Toolbar);
+        AutomationProperties.SetExcludedWithChildren(BottomBar, !visible.Dock);
+        var targetY = visible.Toolbar ? 0 : -SharedTopBar.BarHeight;
+        var targetOpacity = visible.Dock ? 1d : 0d;
         if (!animate)
         {
             ReaderToolbar.TranslationY = targetY;
@@ -145,22 +168,90 @@ public partial class PerekPage
         }
         var startY = ReaderToolbar.TranslationY;
         var startOpacity = BottomBar.Opacity;
+        var duration = targetY > startY || targetOpacity > startOpacity ? 160u : 240u;
         new Animation(progress =>
         {
             ReaderToolbar.TranslationY = startY + (targetY - startY) * progress;
             BottomBar.Opacity = startOpacity + (targetOpacity - startOpacity) * progress;
-        }).Commit(this, HomeUxChromeAnimation, 16, visible ? 160u : 240u, Easing.CubicOut);
+        }).Commit(this, HomeUxChromeAnimation, 16, duration, Easing.CubicOut);
     }
 
-    private void UpdateHomeUxScroll(double delta)
+    private void UpdateHomeUxScroll(VisualElement readingSurface, double delta)
     {
-        if (!HomeUxPreview.Enabled) { return; }
-        if (ExitFullScreenButton.IsVisible) { return; }
-        if (!double.IsFinite(delta) || Math.Abs(delta) < 0.5) { return; }
-        _homeUxControls.NoteScroll(Environment.TickCount64);
-        ApplyHomeUxControls(true);
-        StartHomeUxIdleTimer();
+        if (!HomeUxPreview.Enabled || !_homeUxActive || ExitFullScreenButton.IsVisible
+            || !readingSurface.IsVisible || !ReferenceEquals(readingSurface.BindingContext, _viewModel.Perek))
+        {
+            return;
+        }
+#if ANDROID
+        // The raw touch tracker arms hiding on Android.
+        _ = delta;
+#else
+        var userScroll = double.IsFinite(delta) && Math.Abs(delta) >= 0.5;
+#if IOS
+        // Search landings and jumps also emit Scrolled.
+        userScroll = userScroll && GetAppleReadingScrollView(readingSurface) is { } native
+            && (native.Dragging || native.Decelerating);
+#endif
+        if (userScroll)
+        {
+            _homeUxControls.NoteScroll(Environment.TickCount64);
+            ApplyHomeUxControls((true, true));
+            StartHomeUxIdleTimer();
+            return;
+        }
+#endif
+        RefreshIdleHomeUxControls(readingSurface);
     }
+
+    private void RefreshIdleHomeUxControls(VisualElement? readingSurface = null)
+    {
+        if (!_homeUxActive || _homeUxControls.IsVisible || ExitFullScreenButton.IsVisible) { return; }
+        if (KeepHomeUxControlsVisible)
+        {
+            RevealHomeUxControls();
+            return;
+        }
+
+        readingSurface ??= PerekCarousel.GetVisualTreeDescendants().OfType<VisualElement>()
+            .FirstOrDefault(view => view is CollectionView or ScrollView && view.IsVisible
+                && ReferenceEquals(view.BindingContext, _viewModel.Perek) && view.Handler is not null && view.Height > 0);
+        ApplyHomeUxControls(_homeUxControls.GetVisibility(GetHomeUxScrollEdges(readingSurface)));
+    }
+
+    // The scrolling header and footer reserve the overlay height. At each
+    // native scroll limit the corresponding bar overlaps that space instead
+    // of text. A realized surface can be at both limits at once.
+    private static ReaderScrollEdges? GetHomeUxScrollEdges(VisualElement? readingSurface)
+    {
+#if ANDROID
+        return readingSurface?.Handler?.PlatformView is Android.Views.View { Height: > 0 } native
+            ? new(!native.CanScrollVertically(-1), !native.CanScrollVertically(1)) : null;
+#elif IOS || MACCATALYST
+        if (GetAppleReadingScrollView(readingSurface) is not { } native || native.Bounds.Height <= 0) { return null; }
+        var insets = native.AdjustedContentInset;
+        return ReaderScrollEdges.FromOffsets(native.ContentOffset.Y, -insets.Top,
+            native.ContentSize.Height - native.Bounds.Height + insets.Bottom);
+#elif WINDOWS
+        var native = readingSurface?.Handler?.PlatformView switch
+        {
+            Microsoft.UI.Xaml.Controls.ScrollViewer scroll => scroll,
+            Microsoft.UI.Xaml.DependencyObject platformView =>
+                ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(platformView),
+            _ => null,
+        };
+        return native is { ViewportHeight: > 0 }
+            ? ReaderScrollEdges.FromOffsets(native.VerticalOffset, 0, native.ScrollableHeight) : null;
+#else
+        return null;
+#endif
+    }
+
+#if IOS || MACCATALYST
+    private static UIKit.UIScrollView? GetAppleReadingScrollView(VisualElement? readingSurface) =>
+        readingSurface is CollectionView list ? SearchMatchLanding.GetNativeReaderCollection(list) :
+            readingSurface?.Handler?.PlatformView as UIKit.UIScrollView;
+#endif
 
     private bool KeepHomeUxControlsVisible => ReaderSurfaceState.IsActive(_viewModel.SelectedPasukNums.Count,
             _chapterRecitationSelection, _focusedPasuk != null, _recitationCursor.PlayingKey != null)
@@ -172,7 +263,7 @@ public partial class PerekPage
         if (!HomeUxPreview.Enabled || ExitFullScreenButton.IsVisible) { return; }
         if (dragging) { _homeUxControls.DragStarted(Environment.TickCount64); }
         else { _homeUxControls.DragEnded(Environment.TickCount64); }
-        ApplyHomeUxControls(true);
+        ApplyHomeUxControls((true, true));
         StartHomeUxIdleTimer();
     }
 
@@ -185,9 +276,9 @@ public partial class PerekPage
             _homeUxIdleTimer.Interval = TimeSpan.FromMilliseconds(100);
             _homeUxIdleTimer.Tick += (_, _) =>
             {
-                var visible = _homeUxControls.Tick(Environment.TickCount64, KeepHomeUxControlsVisible);
-                ApplyHomeUxControls(visible);
-                if (!visible) { _homeUxIdleTimer.Stop(); }
+                if (_homeUxControls.Tick(Environment.TickCount64, KeepHomeUxControlsVisible)) { return; }
+                _homeUxIdleTimer.Stop();
+                RefreshIdleHomeUxControls();
             };
         }
         _homeUxIdleTimer.Start();
@@ -197,7 +288,7 @@ public partial class PerekPage
     {
         if (!HomeUxPreview.Enabled || ExitFullScreenButton.IsVisible) { return; }
         _homeUxControls.Reveal(Environment.TickCount64);
-        ApplyHomeUxControls(true);
+        ApplyHomeUxControls((true, true));
         StartHomeUxIdleTimer();
     }
 
@@ -205,6 +296,6 @@ public partial class PerekPage
     {
         _homeUxControls.Reset();
         _homeUxIdleTimer?.Stop();
-        ApplyHomeUxControls(true, animate);
+        ApplyHomeUxControls((true, true), animate);
     }
 }

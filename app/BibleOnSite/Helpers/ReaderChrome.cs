@@ -31,11 +31,16 @@ public interface IReaderBottomBarSurface
 /// </summary>
 public interface IReaderPerushimSheetSurface
 {
+    bool IsOpen { get; }
+
     /// <summary>Raised whenever the sheet's open state changes (toggle, pan-dismiss).</summary>
     event EventHandler<bool>? IsOpenChanged;
 
     /// <summary>Toggles the sheet open/closed with a slide animation.</summary>
     Task ToggleAsync(double hostHeight, double maxExpandedHeight);
+
+    /// <summary>Fits the open sheet to the current reader layout.</summary>
+    void Resize(double hostHeight, double maxExpandedHeight);
 
     /// <summary>Closes the sheet without animation (e.g. entering articles view).</summary>
     void CloseImmediate();
@@ -106,7 +111,7 @@ public sealed class ReaderChromeSurfaces
     /// <summary>The page root grid — the sheet's toggle geometry host.</summary>
     public required VisualElement Host { get; init; }
 
-    /// <summary>The content area whose height caps the sheet's expansion.</summary>
+    /// <summary>The content area sharing the sheet's lower layout edge.</summary>
     public required VisualElement ContentArea { get; init; }
 }
 
@@ -187,6 +192,9 @@ public sealed class ReaderChrome
         _ui.BottomBar.ArticlesRequested += OnArticlesRequested;
         _ui.BottomBar.FullScreenRequested += OnFullScreenRequested;
         _ui.PerushimSheet.IsOpenChanged += (_, isOpen) => _ui.BottomBar.IsPerushimOpen = isOpen;
+        _ui.Host.SizeChanged += OnPerushimLayoutChanged;
+        _ui.ContentArea.SizeChanged += OnPerushimLayoutChanged;
+        _ui.Toolbar.SizeChanged += OnPerushimLayoutChanged;
         _ui.FanMenu.Opening += OnFanMenuOpening;
         _ui.ExitFullscreenButton.ExitRequested += OnExitFullscreenRequested;
         _ui.ArticlesView.ArticleSelected += async (_, article) => await OnArticleSelectedAsync(article);
@@ -285,10 +293,27 @@ public sealed class ReaderChrome
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
     private async void OnPerushimToggleRequested(object? sender, EventArgs e)
     {
-        // Cap the drag-up expansion so the sheet's top edge stays under the
-        // status bar/pill: content + toolbar rows already begin below it.
-        var toolbarHeight = _ui.Toolbar.IsVisible ? _ui.Toolbar.Height : 0;
-        await _ui.PerushimSheet.ToggleAsync(_ui.Host.Height, _ui.ContentArea.Height + toolbarHeight - 8);
+        var (hostHeight, availableHeight) = MeasurePerushimSpace();
+        await _ui.PerushimSheet.ToggleAsync(hostHeight, availableHeight);
+    }
+
+    private void OnPerushimLayoutChanged(object? sender, EventArgs e)
+    {
+        if (!_ui.PerushimSheet.IsOpen) { return; }
+        var (hostHeight, availableHeight) = MeasurePerushimSpace();
+        _ui.PerushimSheet.Resize(hostHeight, availableHeight);
+    }
+
+    private (double HostHeight, double AvailableHeight) MeasurePerushimSpace()
+    {
+        var hostHeight = Math.Max(0, _ui.Host.Height);
+        var content = _ui.ContentArea.Bounds;
+        // The content shares the sheet's bottom edge even when its top draws
+        // under the toolbar. Use arranged edges so safe-area changes count.
+        var top = _ui.Toolbar.IsVisible ? Math.Max(content.Top, _ui.Toolbar.Bounds.Bottom) : content.Top;
+        var bottom = Math.Min(hostHeight, content.Bottom);
+        const double toolbarClearance = 8;
+        return (hostHeight, Math.Max(0, bottom - Math.Max(0, top) - toolbarClearance));
     }
 
     /// <summary>Fan open — refresh prev/next before the satellites fade in.</summary>

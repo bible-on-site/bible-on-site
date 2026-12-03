@@ -235,11 +235,8 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 
     private async Task OpenSearchAsync()
     {
-        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
-        tools.Should().NotBeNull("the reader exposes its tools");
-        fixture.Invoke(tools!);
-        var search = await fixture.WaitForVisibleAsync("ReaderGlobalSearch");
-        search.Should().NotBeNull("the reading tools expose shared search");
+        var search = await fixture.WaitForVisibleAsync("PerekSource");
+        search.Should().NotBeNull("the chapter source opens shared search");
         fixture.Invoke(search!);
         (await fixture.WaitForVisibleAsync("PerekSearchInput")).Should().NotBeNull();
     }

@@ -28,11 +28,11 @@ public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, 
 		return true;
 	}
 
-	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenReaderSearchAsync();
+	Task IWindowsSearchSurface.OpenDesktopSearchAsync() => OpenPerekSourceSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{
-		if (!ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen && !PerekPickerPopup.IsVisible)
 		{
 			_chrome.ToggleFullScreen();
 		}

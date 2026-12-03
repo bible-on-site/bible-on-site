@@ -4,6 +4,7 @@ using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
+using Fonts;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
@@ -30,7 +31,7 @@ public class ReaderMenuPanelTests : IDisposable
     }
 
     [Fact]
-    public void PreviewToolsBecomeAScrollableSheetAboveTheDock()
+    public void PreviewToolsStartWithAFullWidthActionBarAboveTheDisplayOptions()
     {
         HomeUxPreview.TestEnabled = true;
         var menu = new ReaderMenuPanel { IsVisible = true };
@@ -38,33 +39,40 @@ public class ReaderMenuPanelTests : IDisposable
         var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
         var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
         var target = rows.Children.OfType<TappableView>().Single();
-        var row = target.Content.Should().BeOfType<Grid>().Subject;
+        var actions = rows.Children.First().Should().BeOfType<Grid>().Subject;
 
         card.HorizontalOptions.Should().Be(LayoutOptions.Fill);
-        card.VerticalOptions.Should().Be(LayoutOptions.End);
-        card.Margin.Bottom.Should().Be(122, "the drawer clears the 108dp dock and its 14dp gap");
-        rows.Children.First().Should().BeOfType<Label>().Which.Text.Should().Be("כלי הקריאה");
-        target.MinimumHeightRequest.Should().Be(60);
-        row.Children.OfType<Grid>().Single().Children.OfType<Label>().Single().FontSize.Should().Be(18);
+        card.VerticalOptions.Should().Be(LayoutOptions.Start);
+        card.Margin.Should().Be(new Thickness(0));
+        actions.ColumnDefinitions.Should().HaveCount(2).And.OnlyContain(column => column.Width.IsStar);
+        actions.Children.OfType<Button>().Select(button => button.AutomationId)
+            .Should().Equal("ReaderPreferences", "ReaderScrollToStart");
+        actions.Children.OfType<Button>().Select(Grid.GetColumn).Should().Equal(0, 1);
+        var scrollToStart = actions.Children[1].Should().BeOfType<Button>().Subject;
+        scrollToStart.Text.Should().Be("להתחלה");
+        SemanticProperties.GetDescription(scrollToStart).Should().Be("לתחילת הקריאה");
+        scrollToStart.ImageSource.Should().BeOfType<FontImageSource>().Which.Glyph.Should()
+            .Be(FluentUI.arrow_upload_20_regular);
+        target.MinimumHeightRequest.Should().Be(48);
 
         menu.Arrange(new Rect(0, 0, 400, 800));
-        card.MaximumHeightRequest.Should().Be(652);
+        card.MaximumHeightRequest.Should().Be(692);
         menu.Arrange(new Rect(0, 0, 600, 330));
-        card.MaximumHeightRequest.Should().Be(220, "shorter layouts retain a usable scroll viewport");
+        card.MaximumHeightRequest.Should().Be(222, "the panel keeps the bottom dock clear on shorter layouts");
     }
 
     [Theory]
-    [InlineData("ReaderGlobalSearch")]
     [InlineData("ReaderScrollToStart")]
     [InlineData("ReaderPreferences")]
-    public void ReaderActionClosesTheSheetBeforeRequestingItsOperation(string automationId)
+    public void ReaderActionClosesTheToolbarBeforeRequestingItsOperation(string automationId)
     {
         HomeUxPreview.TestEnabled = true;
         var menu = new ReaderMenuPanel();
         var card = menu.Children.OfType<Border>().Single();
         var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
         var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
-        var action = rows.Children.OfType<Button>().Single(button => button.AutomationId == automationId);
+        var actions = rows.Children.First().Should().BeOfType<Grid>().Subject;
+        var action = actions.Children.OfType<Button>().Single(button => button.AutomationId == automationId);
         var calls = 0;
 
         menu.Toggle();
@@ -79,9 +87,6 @@ public class ReaderMenuPanelTests : IDisposable
         }
         switch (automationId)
         {
-            case "ReaderGlobalSearch":
-                menu.SearchRequested += ObserveRequest;
-                break;
             case "ReaderScrollToStart":
                 menu.ScrollToStartRequested += ObserveRequest;
                 break;
@@ -100,7 +105,7 @@ public class ReaderMenuPanelTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BookmarkTheCurrentPerekDirectlyBelowTheToolsHeading(bool articlesMode)
+    public void BookmarkTheCurrentPerekFromTheToolbarWithItsCurrentState(bool articlesMode)
     {
         HomeUxPreview.TestEnabled = true;
         var dispatcher = new Mock<IDispatcher>();
@@ -126,25 +131,42 @@ public class ReaderMenuPanelTests : IDisposable
         var card = menu.Children.OfType<Border>().Single();
         var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
         var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
-        var action = rows.Children[1].Should().BeOfType<Button>().Subject;
+        var actions = rows.Children[0].Should().BeOfType<Grid>().Subject;
+        actions.ColumnDefinitions.Should().HaveCount(3).And.OnlyContain(column => column.Width.IsStar);
+        actions.Children.OfType<Button>().Select(Grid.GetColumn).Should().Equal(0, 1, 2);
+        var action = actions.Children[0].Should().BeOfType<Button>().Subject;
         action.AutomationId.Should().Be("ReaderToolsBookmark");
         action.IsVisible.Should().BeTrue();
-        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+        action.Text.Should().Be("סימנייה");
+        SemanticProperties.GetDescription(action).Should().Be("שמירת סימנייה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("שמירת סימנייה: ויקרא א");
+        action.BorderWidth.Should().Be(1);
+        action.FontAttributes.Should().Be(FontAttributes.None);
 
         menu.Toggle();
         action.SendClicked();
         menu.IsOpen.Should().BeFalse();
         preferences.IsBookmarked(perek.PerekId).Should().BeTrue();
-        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
+        SemanticProperties.GetDescription(action).Should().Be("הסרת סימנייה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("הסרת סימנייה: ויקרא א");
+        action.BorderWidth.Should().Be(2);
+        action.FontAttributes.Should().Be(FontAttributes.Bold);
 
         menu.Toggle();
         action.SendClicked();
         menu.IsOpen.Should().BeFalse();
         preferences.IsBookmarked(perek.PerekId).Should().BeFalse();
-        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+        action.Text.Should().Be("סימנייה");
+        SemanticProperties.GetDescription(action).Should().Be("שמירת סימנייה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("שמירת סימנייה: ויקרא א");
+        action.BorderWidth.Should().Be(1);
+        action.FontAttributes.Should().Be(FontAttributes.None);
 
         preferences.AddBookmark(perek.PerekId);
-        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
+        SemanticProperties.GetDescription(action).Should().Be("הסרת סימנייה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("הסרת סימנייה: ויקרא א");
+        action.BorderWidth.Should().Be(2);
+        action.FontAttributes.Should().Be(FontAttributes.Bold);
     }
 
     [Fact]

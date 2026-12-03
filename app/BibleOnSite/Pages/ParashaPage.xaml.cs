@@ -179,8 +179,6 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             });
         if (Config.HomeUxPreview.Enabled)
         {
-            ReaderMenuOverlay.SearchRequested += async (_, _) =>
-                await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
             ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
             ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
                 await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);

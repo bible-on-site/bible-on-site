@@ -92,12 +92,9 @@ public sealed class TikkunFlowModeTests(TikkunModeFixture fixture)
 
     private async Task OpenPushedReaderAsync()
     {
-        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
-        tools.Should().NotBeNull("the reader exposes its tools");
+        var search = await fixture.WaitForVisibleAsync("PerekSource");
+        search.Should().NotBeNull("the chapter source opens shared search");
         fixture.ActivateWindow();
-        fixture.Invoke(tools!);
-        var search = await fixture.WaitForVisibleAsync("ReaderGlobalSearch");
-        search.Should().NotBeNull("the tools expose the shared search");
         fixture.Invoke(search!);
         var input = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
