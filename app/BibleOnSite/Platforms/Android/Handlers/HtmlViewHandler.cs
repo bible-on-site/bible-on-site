@@ -25,6 +25,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = (handler, view) =>
+            handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -225,10 +227,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         return false;
     }
 
-    private Android.Graphics.Color GetTextColor() =>
-        IsDarkMode()
-            ? Android.Graphics.Color.ParseColor("#e0e0e0")
-            : Android.Graphics.Color.ParseColor("#1a1a1a");
+    private Android.Graphics.Color GetTextColor(Color? textColor = null) =>
+        textColor?.ToPlatform() ?? Android.Graphics.Color.ParseColor(IsDarkMode() ? "#e0e0e0" : "#1a1a1a");
 
     private void UpdateContent()
     {
@@ -419,7 +419,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         NativeReaderTrace.Write($"text-apply:start length={content.Text.Length}");
         platformView.SetText(text, TextView.BufferType.Spannable);
         NativeReaderTrace.Write("text-apply:end");
-        platformView.SetTextColor(GetTextColor());
+        platformView.SetTextColor(GetTextColor(virtualView.TextColor));
         // Rendered text arrived after the original empty-cell measure.
         ((IView)virtualView).InvalidateMeasure();
     }

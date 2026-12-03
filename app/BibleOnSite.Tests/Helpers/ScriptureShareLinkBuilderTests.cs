@@ -1,4 +1,5 @@
 using BibleOnSite.Helpers;
+using BibleOnSite.Models;
 using FluentAssertions;
 using Xunit;
 
@@ -6,6 +7,26 @@ namespace BibleOnSite.Tests.Helpers;
 
 public class ScriptureShareLinkBuilderTests
 {
+    [Fact]
+    public void ChapterText_UsesTheSelectedVerseFormatInReadingOrder()
+    {
+        const string source = "אסתר י";
+        Pasuk[] chapter =
+        [
+            new() { PasukNum = 3, Text = "פסוק שלישי" },
+            new() { PasukNum = 1, Text = "פסוק ראשון" },
+            new() { PasukNum = 2, Text = "פסוק שני" },
+        ];
+        var wholeChapter = ScriptureShareLinkBuilder.FormatPerekText(source, chapter);
+        var selected = ScriptureShareLinkBuilder.FormatPerekText(source, [chapter[0], chapter[1]]);
+
+        wholeChapter.Should().Be("אסתר י\n\nא. פסוק ראשון\nב. פסוק שני\nג. פסוק שלישי");
+        selected.Should().Be("אסתר י\n\nא. פסוק ראשון\nג. פסוק שלישי");
+        ScriptureShareLinkBuilder.AppendToSharedText(wholeChapter, ScriptureShareLinkBuilder.ForPerek(581))
+            .Should().Be(wholeChapter + "\nhttps://תנך.co.il/929/581");
+        ScriptureShareLinkBuilder.FormatPerekText(source, []).Should().BeEmpty();
+    }
+
     [Fact]
     public void WholePerekSelection_UsesThePublicPerekUrlWithoutAnAnchor()
     {

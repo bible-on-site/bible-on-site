@@ -50,6 +50,20 @@ public class PerushimNotesService : IReaderNotesAvailability
     private string _notesValidationStatus = "Notes database unavailable";
     private readonly SemaphoreSlim _operationLock = new(1, 1);
 
+    private readonly object _downloadStateSync = new();
+    private CancellationTokenSource? _requestedDownload;
+    private bool _isDownloadInProgress;
+    private double _downloadProgress;
+
+#pragma warning disable S3264 // ExtensionPacksViewModel subscribes; this service raises it at start, progress, and completion.
+    internal event EventHandler? DownloadStateChanged;
+#pragma warning restore S3264
+
+    internal (bool IsDownloading, double Progress) DownloadState
+    {
+        get { lock (_downloadStateSync) { return (_isDownloadInProgress, _downloadProgress); } }
+    }
+
     /// <summary>Times a restore materialized the staged index — a test seam
     /// proving a rejected delivery is never copied twice.</summary>
     private int _deliveredIndexCopies;
@@ -371,6 +385,66 @@ public class PerushimNotesService : IReaderNotesAvailability
         await _operationLock.WaitAsync(cancellationToken);
         try { return await TryDownloadNotesCoreAsync(progress, cancellationToken); }
         finally { ReleaseOperation(); }
+    }
+
+    /// <summary>Starts the pack request shared by all settings screens. A concurrent request joins the UI state.</summary>
+    internal async Task<bool?> DownloadRequestedNotesAsync()
+    {
+        CancellationTokenSource request;
+        lock (_downloadStateSync)
+        {
+            if (_isDownloadInProgress)
+            {
+                return null;
+            }
+
+            _requestedDownload = request = new CancellationTokenSource();
+            _isDownloadInProgress = true;
+            _downloadProgress = 0;
+        }
+
+        using (request)
+        {
+            try
+            {
+                DownloadStateChanged?.Invoke(this, EventArgs.Empty);
+                var progress = new Progress<double>(value => ReportDownloadProgress(request, value));
+                return await TryDownloadNotesAsync(progress, request.Token);
+            }
+            finally
+            {
+                lock (_downloadStateSync) { _isDownloadInProgress = false; }
+                DownloadStateChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    private void ReportDownloadProgress(CancellationTokenSource request, double value)
+    {
+        lock (_downloadStateSync)
+        {
+            // Progress dispatch is asynchronous. Keep the latest attempt's report even
+            // if it arrives after completion, but discard reports from older attempts.
+            if (_requestedDownload != request)
+            {
+                return;
+            }
+
+            _downloadProgress = Math.Clamp(value, 0, 1);
+        }
+
+        DownloadStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void CancelRequestedDownload()
+    {
+        lock (_downloadStateSync)
+        {
+            if (_isDownloadInProgress)
+            {
+                _requestedDownload!.Cancel();
+            }
+        }
     }
 
     /// <summary>

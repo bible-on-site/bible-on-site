@@ -413,7 +413,7 @@ public sealed class ReaderCarousel
         return list.ActualWidth - peek.Left - peek.Right;
     }
 
-    private static T? FindNativeDescendant<T>(Microsoft.UI.Xaml.DependencyObject root)
+    internal static T? FindNativeDescendant<T>(Microsoft.UI.Xaml.DependencyObject root)
         where T : Microsoft.UI.Xaml.DependencyObject
     {
         for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)

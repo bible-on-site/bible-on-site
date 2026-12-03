@@ -640,21 +640,6 @@ public class SharedTopBarTests : IDisposable
     }
 
     [Fact]
-    public void HomeNavigation_SearchMeasuresTheActualCapsuleAndTrailingAction()
-    {
-        HomeUxPreview.TestEnabled = true;
-        var bar = new SharedTopBar { TrailingContent = new Button() };
-        var band = ((Grid)bar.Content!).Children.OfType<Grid>().Single();
-        var capsule = band.Children.OfType<Border>().Single();
-        var trailing = band.Children.OfType<ContentView>().Single(view => Grid.GetColumn(view) == 2);
-
-        capsule.Arrange(new Rect(0, 0, 112, 52));
-        trailing.Arrange(new Rect(0, 0, 52, 52));
-
-        bar.EdgeChromeWidth.Should().Be(164);
-    }
-
-    [Fact]
     public void SharedTopBar_FocusNavigationButton_WithoutBar_ReturnsFalse()
     {
         // No usable bar in the tree — the caller keeps its page-specific

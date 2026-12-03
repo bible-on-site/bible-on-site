@@ -10,6 +10,63 @@ namespace BibleOnSite.Tests.ViewModels;
 /// </summary>
 public class ArticleDetailViewModelTests
 {
+    [Fact]
+    public async Task IndicatorAppearsOnlyAfterTheDelayWhileTheArticleIsLoading()
+    {
+        var viewModel = new ArticleDetailViewModel();
+        var delayElapsed = new TaskCompletionSource();
+        var hint = viewModel.ShowLoadingIndicatorAfterDelayAsync(TestContext.Current.CancellationToken,
+            (interval, _) =>
+            {
+                interval.Should().Be(TimeSpan.FromMilliseconds(750));
+                return delayElapsed.Task;
+            });
+
+        viewModel.ShowLoadingIndicator.Should().BeFalse();
+        viewModel.LoadStatusMessage.Should().BeNull();
+
+        delayElapsed.SetResult();
+        await hint;
+        viewModel.ShowLoadingIndicator.Should().BeTrue();
+
+        viewModel.IsLoading = false;
+        viewModel.ShowLoadingIndicator.Should().BeFalse();
+        viewModel.LoadStatusMessage.Should().Be("אין תוכן זמין");
+        viewModel.ErrorMessage = "לא ניתן לטעון את המאמר";
+        viewModel.LoadStatusMessage.Should().Be(viewModel.ErrorMessage);
+        viewModel.IsLoading = true;
+        viewModel.LoadStatusMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FastArticleNeverDisplaysTheIndicatorOrTheEmptyState()
+    {
+        var viewModel = new ArticleDetailViewModel();
+        var delayElapsed = new TaskCompletionSource();
+        var hint = viewModel.ShowLoadingIndicatorAfterDelayAsync(TestContext.Current.CancellationToken,
+            (_, _) => delayElapsed.Task);
+
+        viewModel.SetArticle(new Article { Abstract = "Article", ArticleContent = "<p>Article text</p>" });
+        delayElapsed.SetResult();
+        await hint;
+
+        viewModel.ShowLoadingIndicator.Should().BeFalse();
+        viewModel.LoadStatusMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LeavingTheArticleCancelsItsPendingIndicator()
+    {
+        var viewModel = new ArticleDetailViewModel();
+        using var cancellation = new CancellationTokenSource();
+        var hint = viewModel.ShowLoadingIndicatorAfterDelayAsync(cancellation.Token);
+
+        cancellation.Cancel();
+        await hint;
+
+        viewModel.ShowLoadingIndicator.Should().BeFalse();
+    }
+
     #region Initial State Tests
 
     [Fact]

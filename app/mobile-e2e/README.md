@@ -26,6 +26,11 @@ prefix impersonating the app. This avoids expensive process snapshots. Confirmed
 and timeout failures fail the run. `MOBILE_KEEP_APP=1` retains the review app.
 The existing 15-second session-delete limit and the pilot deadline (below) remain intact.
 
+CI partitions the Android Appium suite into up to two jobs using measured
+case runtimes. Each job builds the app, runs its assigned manifest on a
+separate emulator, and keeps the 15-minute pilot deadline. The merge checks
+that every planned case ran exactly once before publishing combined coverage.
+
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
 (#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
@@ -351,7 +356,7 @@ Screenshots are captured for each scenario. Failed scenarios also save native
 view trees; content assertions still inspect the complete native tree.
 These captures are saved alongside
 timestamped Appium and device logs, TRX and JUnit reports, under `app/.artifacts/mobile-e2e/<platform>`
-(each iOS shard runner uploads its own artifact — including the executed
+(each shard runner uploads its own artifact — including the executed
 `case-manifest.json` — and the merge produces the combined top-level
 `coverage-evidence/`).
 iOS also exports app lifecycle logs and fresh app crash reports. Failed runs
@@ -416,9 +421,8 @@ CI runs the shared iOS build on the dynamically planned shard legs: each
 runner's cases come from its assigned manifest, so groupings follow measured
 runtimes rather than a fixed partition (#2263). The merge requires one
 artifact per planned shard and a disjoint union covering the whole planned
-run set. Each device retains its startup coverage dump. Android continues to
-run all six shared cases on one leg. Both scroll storms use at most two flicks
-per request, retaining 80 pasuk flicks and 40 commentary flicks.
+run set. Each device retains its startup coverage dump. Both scroll storms use
+at most two flicks per request, retaining 80 pasuk flicks and 40 commentary flicks.
 
 Large commentary accessibility frames are measured once per document/width in a
 detached background CoreText layout. Native accessibility snapshots read those

@@ -413,6 +413,31 @@ def check_home_and_daily(device, check):
     device.home()
 
 
+def check_reader_tools_glyph(image, rect, check):
+    """Check the rendered blue outlines and white centers inside the button."""
+    left, top, right, bottom = rect
+    inset = (right - left) // 5
+    icon = image.crop((left + inset, top + inset, right - inset, bottom - inset))
+    blue_by_row = [
+        [x for x in range(icon.width) if is_color(icon.getpixel((x, y)), PRIMARY_BLUE, tolerance=35)]
+        for y in range(icon.height)
+    ]
+    ring_rows = []
+    for y, stroke in enumerate(blue_by_row):
+        if not stroke:
+            continue
+        if not ring_rows or y > ring_rows[-1][-1] + 1:
+            ring_rows.append([])
+        ring_rows[-1].append(y)
+    check.assertEqual(len(ring_rows), 3, "Reader Tools must show three separate blue rings")
+    for rows in ring_rows:
+        y = rows[len(rows) // 2]
+        stroke = blue_by_row[y]
+        check.assertGreaterEqual(len(stroke), 2, "The ring must have a blue outline on both sides")
+        center = icon.getpixel(((stroke[0] + stroke[-1]) // 2, y))
+        check.assertTrue(is_color(center, WHITE), f"Reader Tools ring center is {center}, expected white")
+
+
 def check_index(device, check):
     device.tap("HomeIndex")
     device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None, "Index")
@@ -431,8 +456,9 @@ def check_index(device, check):
     check.assertIsNotNone(home, "Home action clipped")
     menu_bounds, home_bounds = bounds(menu), bounds(home)
     check.assertIsNone(find(items, "ReaderBookmarkButton"), "Bookmark still uses a toolbar slot")
-    check.assertEqual(menu.get("text"), "\uf557", "Reader Tools lost the vertical ellipsis")
-    check.assertTrue(is_color(dominant(device.screen_image(), menu_bounds), WHITE),
+    toolbar_image = device.screen_image()
+    check_reader_tools_glyph(toolbar_image, menu_bounds, check)
+    check.assertTrue(is_color(dominant(toolbar_image, menu_bounds), WHITE),
                      "Reader Tools lost its white button fill")
     check.assertGreaterEqual(menu_bounds[2] - menu_bounds[0],
                              0.9 * (home_bounds[2] - home_bounds[0]),
@@ -441,7 +467,7 @@ def check_index(device, check):
     device.tap_node(menu)
     items = device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is not None, "Bookmark in Reader Tools")
     bookmark = find(items, "ReaderToolsBookmark")
-    original = bookmark.get("text") or bookmark.get("content-desc")
+    original = bookmark.get("content-desc") or bookmark.get("text")
     save, remove = "שמירת סימנייה: בראשית א", "הסרת סימנייה: בראשית א"
     check.assertIn(original, (save, remove), "Bookmark action must name its state and chapter")
     updated = remove if original == save else save
@@ -527,11 +553,11 @@ def check_narrow_reader_title(device, check):
         difference, lines = title_ink_difference(reference, actual)
         check.assertLess(difference, 0.13, f"The narrow reader title lost visible glyphs (difference {difference:.1%})")
         device.tap("PerekSource")
-        device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None,
-                    "Narrow chapter title opens the reader index")
-        device.back()
-        device.wait(lambda ns: source(ns) == chapter and find(ns, "PerekPickerConfirm") is None,
-                    "Return to the same chapter from its index")
+        device.wait(lambda ns: find(ns, "PerekSearchInput") is not None,
+                    "Narrow chapter title opens search")
+        device.tap("SearchNavigationButton")
+        device.wait(lambda ns: source(ns) == chapter and find(ns, "PerekSearchInput") is None,
+                    "Return to the same chapter from search")
         device.record("narrow_reader_title", {"width_dp": 320, "width_px": narrow,
                                               "source": chapter, "frames": frames,
                                               "wide_ink_size": reference.size,
@@ -544,16 +570,80 @@ def check_narrow_reader_title(device, check):
         device.width = original_width
 
 
+def open_chapter(device, group, book, chapter):
+    device.home()
+    device.tap("HomeIndex")
+    device.tap(group)
+    tap_picker_item(device, book, "PerekPickerSeferList")
+    tap_picker_item(device, chapter, "PerekPickerPerekList")
+    device.tap("PerekPickerConfirm")
+    return device.wait(lambda ns: source(ns) == f"{book} {chapter}" and device.verses(ns),
+                       f"{book} {chapter} reader")
+
+
+def check_verse_selection_toolbar(device, check):
+    open_chapter(device, "תורה", "בראשית", "א")
+    original_width, original_height = device.width, device.height
+    previous_size = device.adb("shell", "wm", "size").decode()
+    override = re.search(r"Override size: (\d+x\d+)", previous_size)
+    density = int(re.findall(r"density: (\d+)", device.adb("shell", "wm", "density").decode())[-1])
+    scale = density / 160
+    frames_by_width = {}
+
+    try:
+        for name, width in (("regular", original_width), ("320dp", round(320 * scale))):
+            if width != device.width:
+                height = 2 * round(original_height * width / original_width / 2)
+                device.adb("shell", "wm", "size", f"{width}x{height}")
+                device.width, device.height = width, height
+            items = device.wait(lambda ns: source(ns) == "בראשית א" and device.verses(ns)
+                                and (window := find(ns, "navigation_layout")) is not None
+                                and bounds(window)[2] == width,
+                                f"Genesis 1 reader at {width}px")
+            verse = next(node for node in device.verses(items) if bounds(node)[3] < device.height * .75)
+            left, top, right, bottom = bounds(verse)
+            x, y = (left + right) // 2, (top + bottom) // 2
+            device.adb("shell", "input", "swipe", x, y, x, y, 900)
+            items = device.wait(lambda ns: find(ns, "SelectionCountLabel") is not None,
+                                "Verse selection by long press")
+            check.assertEqual(find(items, "SelectionCountLabel").get("text"), "1")
+
+            # In RTL, Copy is physical leftmost and Back sits on the right.
+            actions = ["SelectionCopyButton", "SelectionShareButton"]
+            if find(items, "SelectionRecitationButton") is not None:
+                actions.append("SelectionRecitationButton")
+            rtl_order = [*actions, "SelectionCountLabel", "SelectionBackButton"]
+            frames = {}
+            for selector in rtl_order:
+                node = find(items, selector)
+                check.assertIsNotNone(node, f"Missing selection control {selector}")
+                left, top, right, bottom = bounds(node)
+                check.assertTrue(0 <= left < right <= width, f"{selector} is clipped")
+                if selector != "SelectionCountLabel":
+                    check.assertGreaterEqual(min(right - left, bottom - top), int(44 * scale),
+                                             f"{selector} lost its 44dp touch target")
+                frames[selector] = (left, top, right, bottom)
+            device.capture(f"selection-toolbar-{name}")
+            for left, right in zip(rtl_order, rtl_order[1:]):
+                gap = frames[right][0] - frames[left][2]
+                check.assertGreaterEqual(gap, round(5 * scale), f"{left} crowds {right}")
+            frames_by_width[name] = {"width_dp": width / scale, "frames": frames}
+
+            device.tap_node(find(items, "SelectionBackButton"))
+            device.wait(lambda ns: find(ns, "SelectionCountLabel") is None and source(ns) == "בראשית א",
+                        "Selection Back returns to the same chapter")
+    finally:
+        if device.width != original_width:
+            device.adb("shell", "wm", "size", override.group(1) if override else "reset")
+            device.width, device.height = original_width, original_height
+    device.record("verse_selection_toolbar", frames_by_width)
+
+
 def check_scroll_and_swipe(device, check):
-    # Re-enter the daily reader through the home card. It was opened (not
-    # scrolled) by check_home_and_daily, so the verse list still starts at
-    # pasuk א and — unlike a fresh navigation — no heavy carousel initialize
-    # or preload lands inside the measured window.
+    # This gesture needs room to scroll beyond both overlay boundaries.
     loaded_marker = device.log_count("[PerekLoad] stage=loaded")
     preload_marker = device.log_count("[Carousel] PreloadAdjacent")
-    device.home()
-    device.tap("HomeDailyPerek")
-    device.wait(device.verses, "Daily reader")
+    open_chapter(device, "תורה", "בראשית", "א")
     if device.log_count("[PerekLoad] stage=loaded") > loaded_marker:
         # Every fresh load schedules a heavy carousel preload a few seconds in;
         # the app logs when it finishes. Waiting for that real signal keeps the
@@ -597,7 +687,7 @@ def check_scroll_and_swipe(device, check):
     # proves the shadowless top bar stays clickable above scrolled scripture.
     device.tap_node(menu)
     items = device.wait(
-        lambda ns: find(ns, "ReaderGlobalSearch") is not None and find(ns, "TextButton") is not None and device.verses(ns),
+        lambda ns: find(ns, "ReaderPreferences") is not None and find(ns, "TextButton") is not None and device.verses(ns),
         "The next drag did not restore both controls")
     check.assertEqual(bounds(find(items, "PasukimCollection")), viewport,
                       "Revealing the toolbar resized the reading viewport")
@@ -629,7 +719,7 @@ def check_scroll_and_swipe(device, check):
     # Pin the newly revealed chrome before taking the accessibility snapshot.
     device.tap_node(menu)
     items = device.wait(
-        lambda ns: find(ns, "ReaderGlobalSearch") is not None and find(ns, "TopBarHomeButton") is not None
+        lambda ns: find(ns, "ReaderPreferences") is not None and find(ns, "TopBarHomeButton") is not None
         and find(ns, "TextButton") is not None,
         "An upward drag did not reveal both controls")
     check.assertEqual(bounds(find(items, "TopBarHomeButton")), bounds(home),
@@ -638,9 +728,7 @@ def check_scroll_and_swipe(device, check):
         "hidden_viewport": viewport, "white_band_rgb": list(band),
         "repeat_hide_and_reveal": True, "top_bar_clickable_over_scroll": True})
     device.back()
-    # The entered perek depends on the daily schedule, so chapter-swipe
-    # expectations are relative: forward must land on a different perek and
-    # back must return to the entered one.
+    # A forward swipe changes the chapter and a reverse swipe returns to it.
     entered_source = source(initial)
     device.swipe(0.2, 0.55, 0.8, 0.55)
     device.tap_node(menu)
@@ -657,8 +745,53 @@ def check_scroll_and_swipe(device, check):
     device.wait(lambda ns: find(ns, "TopBarHomeButton") is not None and not device.verses(ns),
                 "Articles restore reader navigation")
     device.capture("articles-with-navigation")
-    device.tap("ArticlesButton")
+    device.tap("ReadingTabButton")
     device.tap_node(home)
+    device.home()
+
+
+def check_scroll_boundaries(device, check):
+    def markers(items):
+        return {verse.get("text", "").partition(" ")[0] for verse in device.verses(items)}
+
+    def bars(items, top, dock):
+        return ((find(items, "TopBarHomeButton") is not None) == top
+                and (find(items, "TextButton") is not None) == dock)
+
+    items = open_chapter(device, "תורה", "בראשית", "א")
+    viewport = bounds(find(items, "PasukimCollection"))
+    device.swipe(0.5, 0.4, 0.5, 0.7)
+    items = device.wait(lambda ns: bars(ns, True, False) and "א" in markers(ns),
+                        "Only the toolbar stays visible at the start of Genesis 1")
+    check.assertEqual(bounds(find(items, "PasukimCollection")), viewport)
+    device.capture("reader-scroll-start")
+
+    device.swipe(0.5, 0.76, 0.5, 0.34)
+    items = device.wait(lambda ns: bars(ns, False, False) and markers(ns).isdisjoint({"א", "לא"})
+                        and device.verses(ns),
+                        "Both bars hide away from the Genesis 1 boundaries")
+    check.assertEqual(bounds(find(items, "PasukimCollection")), viewport)
+    device.capture("reader-scroll-middle")
+
+    for _ in range(12):
+        device.swipe(0.5, 0.8, 0.5, 0.25)
+        if "לא" in markers(device.nodes()):
+            break
+    else:
+        raise AssertionError("Genesis 1:31 did not enter the viewport")
+    device.swipe(0.5, 0.8, 0.5, 0.25)
+    items = device.wait(lambda ns: bars(ns, False, True) and "לא" in markers(ns),
+                        "Only the dock stays visible at the end of Genesis 1")
+    check.assertEqual(bounds(find(items, "PasukimCollection")), viewport)
+    device.capture("reader-scroll-end")
+
+    open_chapter(device, "כתובים", "אסתר", "י")
+    device.swipe(0.5, 0.7, 0.5, 0.4)
+    device.hold(lambda ns: bars(ns, True, True) and {"א", "ב", "ג"} <= markers(ns),
+                "Both bars stay visible when all of Esther 10 fits", COOLDOWN_MS + 900)
+    device.capture("reader-scroll-short-chapter")
+    device.record("reader_scroll_boundaries", {"start": "top", "middle": "neither",
+                                                "end": "dock", "short": "both"})
     device.home()
 
 
@@ -666,8 +799,7 @@ def check_stacked_reader_links(device, check):
     daily_source = find(device.home(), "HomeDailySource").get("text")
     device.tap("HomeDailyPerek")
     device.wait(lambda ns: source(ns) == daily_source and device.verses(ns), "Daily reader")
-    device.tap("ReaderMenuButton")
-    device.tap("ReaderGlobalSearch")
+    device.tap("PerekSource")
     device.tap("PerekSearchInput")
     device.adb("shell", "input", "text", "1")
     device.wait(lambda ns: find(ns, "SearchResultTitle") is not None, "Reader search results")
@@ -765,6 +897,16 @@ def check_reading_options(device, check):
     check.assertEqual(find(items, "TextButton").get("text").replace("\n", " "), 'ניווט בתנ"ך')
     check.assertEqual(find(items, "PerushimChevronButton").get("text").replace("\n", " "), "בחירת פירושים")
     check.assertEqual(find(items, "ArticlesButton").get("text").replace("\n", " "), "מאמרי הפרק")
+    check.assertEqual(find(items, "ReadingTabButton").get("text").replace("\n", " "), "הפרק ומפרשיו")
+    menu = find(items, "ReaderMenuButton")
+    chapter = source(items)
+    device.tap("TextButton")
+    device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None, "Dock opens Bible navigation")
+    device.tap_node(menu)
+    items = device.wait(lambda ns: find(ns, "PerekPickerConfirm") is None,
+                        "The picker backdrop consumes a tap over Reader Tools")
+    check.assertIsNone(find(items, "ReaderPreferences"), "Reader Tools opened behind the modal picker")
+    check.assertEqual(source(items), chapter, "A modal backdrop tap changed chapters")
     device.tap("TextButton")
     items = device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None, "Dock opens Bible navigation")
     device.capture("reader-navigation")
@@ -835,11 +977,12 @@ def check_reading_options(device, check):
     device.tap("ArticlesButton")
     items = device.wait(lambda ns: find(ns, "TextButton") is not None and not device.verses(ns), "Articles")
     check.assertEqual(find(items, "TextButton").get("text").replace("\n", " "), 'ניווט בתנ"ך')
-    check.assertEqual(find(items, "ArticlesButton").get("text").replace("\n", " "), "חזרה לפרק")
+    check.assertEqual(find(items, "ArticlesButton").get("text").replace("\n", " "), "מאמרי הפרק")
+    check.assertEqual(find(items, "ReadingTabButton").get("text").replace("\n", " "), "הפרק ומפרשיו")
     device.tap("TextButton")
     device.wait(lambda ns: find(ns, "PerekPickerConfirm") is not None, "Navigation stays available from articles")
     device.back()
-    device.tap("ArticlesButton")
+    device.tap("ReadingTabButton")
     items = device.wait(device.verses, "Return to chapter text")
     check.assertEqual(find(items, "ArticlesButton").get("text").replace("\n", " "), "מאמרי הפרק")
     device.tap("TopBarHomeButton")
@@ -885,6 +1028,8 @@ def check_home_tile_fills(device, check):
             fills[tile] = list(rgb)
             check.assertTrue(is_color(rgb, color),
                              f"{tile} fill sampled as {rgb}, expected {color}")
+            if tile == "HomeTerms":
+                device.capture("home-terms")
         device.home()
         set_home_masora(device, True)
         device.scroll_to("HomeMasora")
@@ -1059,7 +1204,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     device = NativeDevice(args)
     check = unittest.TestCase()
-    scenarios = [check_home_and_daily, check_index, check_scroll_and_swipe,
+    scenarios = [check_home_and_daily, check_index, check_verse_selection_toolbar,
+                 check_scroll_and_swipe, check_scroll_boundaries,
                  check_stacked_reader_links, check_destinations,
                  check_home_tile_fills, check_global_search,
                  check_search_layout, check_screen_navigation,

@@ -225,11 +225,11 @@
                                     <VerticalStackLayout VerticalOptions="Center"
                                                          HorizontalOptions="Center"
                                                          Padding="20">
-                                        <Image Source="loading_book_anim.gif"
-                                               IsAnimationPlaying="True"
-                                               HeightRequest="60"
-                                               WidthRequest="60"
-                                               Aspect="AspectFit"/>
+                                        <controls:LoadingBookImage
+                                                                  IsAnimationPlaying="True"
+                                                                  HeightRequest="60"
+                                                                  WidthRequest="60"
+                                                                  Aspect="AspectFit"/>
                                         <Label Text="מתחבר לפרשה..."
                                                AutomationId="MasoraLoadingLabel"
                                                FontSize="18"
@@ -295,7 +295,7 @@
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
               PlayRequested="OnFocusedPlayClicked"/>
 
-        <controls:MasoraUnitPickerPopup x:Name="MasoraUnitPickerPopup" Grid.Row="1"
+        <controls:MasoraUnitPickerPopup x:Name="MasoraUnitPickerPopup" Grid.RowSpan="2"
                                         ZIndex="200"/>
 
         <!-- Recitation player + decoder hosts (offscreen, drive unit/pasuk/word playback) -->

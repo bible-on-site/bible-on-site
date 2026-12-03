@@ -355,13 +355,6 @@ public class SharedTopBar : ContentView
     }
 
     /// <summary>
-    /// Width reserved by both edge slots (capsule + trailing host). The
-    /// search-expansion animation measures the center pill against this, so
-    /// it must reflect the real capsule width rather than a fixed guess.
-    /// </summary>
-    public double EdgeChromeWidth => _capsuleBorder.Width + _trailingHost.Width;
-
-    /// <summary>
     /// Shows or hides the band's controls while keeping the hairline separator,
     /// matching how the reader overlays the detached search header.
     /// </summary>

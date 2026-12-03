@@ -259,7 +259,7 @@
                                            SemanticProperties.Description="תנאי שימוש ופרטיות">
                         <Border Style="{StaticResource HomeSmallSurface}">
                             <Grid RowDefinitions="Auto,*" RowSpacing="12">
-                                <Label Text="{x:Static fonts:FluentUI.document_24_regular}" Style="{StaticResource HomeTileIcon}"/>
+                                <Label Text="{x:Static fonts:FluentUI.gavel_24_regular}" Style="{StaticResource HomeTileIcon}"/>
                                 <Label Grid.Row="1" Text="תנאי שימוש ופרטיות" Style="{StaticResource HomeHeading}" FontSize="21" VerticalOptions="End"/>
                             </Grid>
                         </Border>

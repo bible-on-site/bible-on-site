@@ -19,15 +19,50 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var deadline = DateTime.UtcNow.Add(remaining);
         Tap("HomeDailyPerek", _ => true, remaining);
+        WaitForReaderStartup(deadline);
+    }
+
+    internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
+    {
+        var locator = platform.AutomationId("HomeDailyPerek");
+        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - DateTime.UtcNow);
+        var remaining = RemainingIosStartupTime(deadline);
+        try
+        {
+            // Probe the live channel on the snapshot that already established
+            // visibility. Re-query only if that observation becomes invalid.
+            return WaitForVisibleMatch(locator, platform.CanTap,
+                probeWindow < remaining ? probeWindow : remaining, home).Frame;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception)
+            && !DeviceTransportLoss.Matches(exception))
+        {
+            return null;
+        }
+    }
+
+    internal void OpenIosStartupReader(Rectangle homeFrame, DateTime deadline)
+    {
+        _ = RemainingIosStartupTime(deadline);
+        driver.PerformActions([IosPlatformAdapter.CreateTapSequence(homeFrame.Location, homeFrame.Size)]);
+        WaitForReaderStartup(deadline);
+    }
+
+    private void WaitForReaderStartup(DateTime deadline) =>
         WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - DateTime.UtcNow);
+
+    private static TimeSpan RemainingIosStartupTime(DateTime deadline)
+    {
+        var remaining = deadline - DateTime.UtcNow;
+        return remaining > TimeSpan.Zero ? remaining
+            : throw new WebDriverTimeoutException("The iOS startup deadline elapsed before opening the reader.");
     }
 
     public void ReturnHome() => TapReaderControl("TopBarHomeButton");
 
     public void OpenReaderSearch()
     {
-        TapReaderControl("ReaderMenuButton");
-        Tap("ReaderGlobalSearch");
+        TapReaderControl("PerekSource", "PerekSearchInput");
     }
 
     public void OpenReaderPreferences()
@@ -45,8 +80,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void OpenPerekPicker()
     {
-        TapReaderControl("TextButton");
-        WaitFor("PerekPickerPopup");
+        const string picker = "PerekPickerPopup";
+        TapReaderControl("TextButton", picker);
+        WaitFor(picker);
     }
 
     public void SelectPerek(string group, string sefer, string perek)
@@ -100,8 +136,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             if (openedLocator is not null && driver is IosSnapshotDriver)
             {
-                // Scroll to Start opens Tools from the reader toolbar, which
-                // can hide between the snapshot and extra live WDA queries.
+                // Reader chrome can hide between the snapshot and extra live WDA queries.
                 var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
                 driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
                 return;
@@ -117,7 +152,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
     }
 
-    private void Drag(int startX, int startY, int endX, int endY)
+    internal void Drag(int startX, int startY, int endX, int endY)
     {
         var finger = new PointerInputDevice(PointerKind.Touch, "reader-drag");
         var gesture = new ActionSequence(finger, 0);
@@ -144,14 +179,24 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
         WaitForVisibleMatch(locator, condition, timeout).Element;
 
-    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
+    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
+        VisibleMatch? initial = null)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
         while (DateTime.UtcNow < deadline)
         {
             try
             {
-                var element = FindVisible(locator, condition).FirstOrDefault();
+                VisibleMatch? element;
+                if (initial is { } observation)
+                {
+                    initial = null;
+                    element = condition(observation.ConditionElement) ? observation : null;
+                }
+                else
+                {
+                    element = FindVisible(locator, condition).FirstOrDefault();
+                }
                 if (element != null)
                 {
                     return element;
@@ -639,10 +684,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     public void AssertBottomNavigationLayout()
     {
         var window = DriverTelemetry.WindowSize(driver);
-        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
-        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
         var commentary = WaitForStableFrame("PerushimChevronButton", element => element.Enabled);
-        foreach (var (location, size) in new[] { picker, articles, commentary })
+        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
+        var reading = WaitForStableFrame("ReadingTabButton", element => element.Enabled);
+        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
+        foreach (var (location, size) in new[] { commentary, articles, reading, picker })
         {
             Assert.True(size.Width >= platform.Layout.MinimumButtonExtent);
             Assert.True(size.Height >= platform.Layout.MinimumButtonExtent);
@@ -650,8 +696,16 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             Assert.InRange(location.X, 0, window.Width - size.Width);
             Assert.InRange(location.Y, 0, window.Height - size.Height);
         }
-        Assert.True(articles.Location.X + articles.Size.Width <= picker.Location.X,
-            "The articles and chapter-picker actions have separate tap targets in RTL order.");
+        Assert.InRange(commentary.Size.Width - commentary.Size.Height, -2, 2);
+        Assert.InRange(picker.Size.Width - picker.Size.Height, -2, 2);
+        Assert.InRange(commentary.Size.Width - picker.Size.Width, -2, 2);
+        Assert.True(commentary.Location.X + commentary.Size.Width <= articles.Location.X
+            && articles.Location.X + articles.Size.Width <= reading.Location.X
+            && reading.Location.X + reading.Size.Width <= picker.Location.X,
+            "The dock actions have separate tap targets in RTL order.");
+        // The central surface is 1.75 squares wide, including its inner border and padding.
+        var tabSpan = reading.Location.X + reading.Size.Width - articles.Location.X;
+        Assert.InRange(tabSpan / (double)picker.Size.Width, 1.6, 1.72);
     }
 
     // Every element read is a WDA round-trip on iOS; hundreds of displayed/

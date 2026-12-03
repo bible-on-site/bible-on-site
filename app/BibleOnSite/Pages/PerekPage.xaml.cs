@@ -238,7 +238,8 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselPerakim.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen
                     || PerushimPanel.IsOpen || ReaderMenuOverlay.IsVisible,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Perek),
@@ -329,29 +330,19 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
-#if IOS
-        // Search landings also emit Scrolled. Only a finger drag or its
-        // momentum should arm the reader's idle hide.
+#if MACCATALYST
         if (sender is CollectionView { BindingContext: Perek current } list
             && current.PerekId == _viewModel.PerekId
             && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
             && (nativeList.Dragging || nativeList.Decelerating))
         {
-            UpdateHomeUxScroll(e.VerticalDelta);
+            ClearMacSearchVerseAnchor();
         }
-#elif !ANDROID
-        if (sender is BindableObject { BindingContext: Perek current } && current.PerekId == _viewModel.PerekId)
+#endif
+        if (sender is CollectionView readingList)
         {
-#if MACCATALYST
-            if (sender is CollectionView list && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
-                && (nativeList.Dragging || nativeList.Decelerating))
-            {
-                ClearMacSearchVerseAnchor();
-            }
-#endif
-            UpdateHomeUxScroll(e.VerticalDelta);
+            UpdateHomeUxScroll(readingList, e.VerticalDelta);
         }
-#endif
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
@@ -1078,7 +1069,14 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         ReaderToolbar.IsVisible = !ExitFullScreenButton.IsVisible;
         if (Config.HomeUxPreview.Enabled)
         {
-            ApplyHomeUxControls(_homeUxControls.IsVisible || selectionBarMode || searching);
+            if (selectionBarMode || searching || _focusedPasuk is not null)
+            {
+                RevealHomeUxControls();
+            }
+            else
+            {
+                RefreshIdleHomeUxControls();
+            }
         }
         (Shell.Current as AppShell)?.SetPageNavHidden(this, selectionBarMode || searching);
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { IsVisible = !searching });
@@ -1145,26 +1143,37 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private async void OnSelectionShareClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
-        if (!string.IsNullOrEmpty(text))
+        if (_viewModel.Perek is not { Pasukim: { } pasukim } perek)
         {
-            var selectedNumbers = _viewModel.Perek?.Pasukim?
-                .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum))
-                .Select(pasuk => pasuk.PasukNum)
-                .ToList() ?? [];
-            var url = ScriptureShareLinkBuilder.ForPerekSelection(
-                _viewModel.PerekId, selectedNumbers, _viewModel.Perek?.Pasukim?.Count ?? 0);
-            await Share.RequestAsync(new ShareTextRequest
-            {
-                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
-                Title = _viewModel.Source,
-            });
+            return;
         }
+        var selected = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)).ToList();
+        var url = ScriptureShareLinkBuilder.ForPerekSelection(perek.PerekId,
+            selected.Select(pasuk => pasuk.PasukNum).ToArray(), pasukim.Count);
+        await SharePesukimAsync(selected, url);
+    }
+
+    private Task ShareChapterAsync() =>
+        _viewModel.Perek is { Pasukim: { Count: > 0 } pasukim } perek
+            ? SharePesukimAsync(pasukim, ScriptureShareLinkBuilder.ForPerek(perek.PerekId))
+            : Task.CompletedTask;
+
+    private Task SharePesukimAsync(IEnumerable<Pasuk> pasukim, string url)
+    {
+        var source = _viewModel.Source;
+        var text = ScriptureShareLinkBuilder.FormatPerekText(source, pasukim);
+        return string.IsNullOrEmpty(text) ? Task.CompletedTask : Share.RequestAsync(new ShareTextRequest
+        {
+            Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+            Title = source,
+        });
     }
 
     private async void OnSelectionCopyClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
+        var selected = _viewModel.Perek?.Pasukim?
+            .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)) ?? [];
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, selected);
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1173,26 +1182,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         await Clipboard.SetTextAsync(text);
         SelectionHaptics.Trigger();
         await SelectionBar.FlashCopiedAsync();
-    }
-
-    private string GetSelectedPesukimText()
-    {
-        if (_viewModel.Perek == null)
-        {
-            return string.Empty;
-        }
-
-        var selected = _viewModel.Perek.Pasukim?
-            .Where(p => _viewModel.IsPasukSelected(p.PasukNum))
-            .OrderBy(p => p.PasukNum)
-            .ToList();
-        if (selected == null || selected.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var lines = selected.Select(p => $"{p.PasukNumHeb}. {p.Text}");
-        return $"{_viewModel.Source}\n\n{string.Join("\n", lines)}";
     }
 
     #endregion
@@ -1292,24 +1281,16 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void OnTikkunScrolled(object? sender, ScrolledEventArgs e)
     {
         ReaderScrollTop.NoteScrollOffset(sender, e);
-#if !ANDROID
-#if IOS
-        if (sender is not ScrollView { BindingContext: Perek current } flow
-            || current.PerekId != _viewModel.PerekId)
+        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
+            || !ReferenceEquals(owner, _viewModel.Perek))
         {
             return;
         }
 
-        // The jump-to-start animation moves the native flow without a drag.
-        // Preserve the fresh chrome state until the reader interacts again.
-        if (flow.Handler?.PlatformView is UIKit.UIScrollView nativeFlow
-            && (nativeFlow.Dragging || nativeFlow.Decelerating))
-        {
-            UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
-        }
+#if ANDROID
+        UpdateHomeUxScroll(flow, 0);
 #else
-        UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
-#endif
+        UpdateHomeUxScroll(flow, e.ScrollY - _homeUxTikkunOffset);
         _homeUxTikkunOffset = e.ScrollY;
 #endif
     }

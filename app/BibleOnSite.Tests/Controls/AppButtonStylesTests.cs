@@ -76,6 +76,23 @@ public class AppButtonStylesTests
         button.BorderWidth.Should().Be(2);
     }
 
+    [Fact]
+    public void ReaderToolsGlyph_DrawsThreeOutlinedRingsWithoutAnInputTarget()
+    {
+        var glyph = new ReaderToolsGlyph();
+        glyph.InputTransparent.Should().BeTrue();
+        AutomationProperties.GetExcludedWithChildren(glyph).Should().BeTrue();
+        glyph.Children.Should().HaveCount(3);
+        foreach (var child in glyph.Children)
+        {
+            var ring = child.Should().BeOfType<Microsoft.Maui.Controls.Shapes.Ellipse>().Subject;
+            ring.WidthRequest.Should().Be(ring.HeightRequest);
+            ring.StrokeThickness.Should().BePositive();
+            ring.Stroke.Should().BeOfType<SolidColorBrush>().Subject.Color.Should().Be(AppButtonStyles.InkLight);
+            ring.Fill.Should().BeOfType<SolidColorBrush>().Subject.Color.Should().Be(Colors.White);
+        }
+    }
+
     [Theory]
     [InlineData("primary")]
     [InlineData("secondary")]

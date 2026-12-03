@@ -1,5 +1,5 @@
 /**
- * Deterministic runtime-balanced iOS shard planning (#2263).
+ * Deterministic runtime-balanced mobile shard planning (#2263).
  *
  * The selector decides WHICH cases run; this module only partitions that
  * decided set across bounded parallel shards — timing shifts the balance,
@@ -53,8 +53,8 @@ export interface PlanConfig {
 	fallbackMs: number;
 }
 
-export interface IosShardPlan {
-	kind: "ios-shard-plan";
+export interface ShardPlan {
+	kind: `${string}-shard-plan`;
 	schemaVersion: number;
 	suite: string;
 	platform: string;
@@ -139,7 +139,7 @@ export function buildPlan(input: {
 	runSet: string[];
 	estimates: CaseEstimate[];
 	config: PlanConfig;
-}): IosShardPlan {
+}): ShardPlan {
 	const shards = planShards(input.estimates, input.config);
 	const byId = new Map(input.estimates.map((entry) => [entry.id, entry]));
 	const expected = new Set(input.runSet);
@@ -149,12 +149,13 @@ export function buildPlan(input: {
 	const planned = shards.flatMap((shard) => shard.tests);
 	if (
 		planned.length !== input.runSet.length ||
+		new Set(planned).size !== expected.size ||
 		planned.some((id) => !expected.has(id))
 	) {
 		throw new Error("The shard plan does not partition the run set exactly once.");
 	}
 	return {
-		kind: "ios-shard-plan",
+		kind: `${input.platform}-shard-plan`,
 		schemaVersion: SCHEMA_VERSION,
 		suite: input.suite,
 		platform: input.platform,
@@ -189,7 +190,7 @@ export function buildPlan(input: {
  * unassigned cases skip inside the process rather than by filter magic.
  */
 export function shardManifest(
-	plan: IosShardPlan,
+	plan: ShardPlan,
 	shard: ShardAssignment,
 	reasons: Map<string, string[]>,
 ): Record<string, unknown> {

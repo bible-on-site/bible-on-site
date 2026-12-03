@@ -393,6 +393,10 @@ public partial class PerekPage
             return;
         }
 
+        // The focused overlay can take the pointer release from the verse row.
+        _longPressTokenSource?.Cancel();
+        _pressedPasukNum = -1;
+
         // A pasuk preview that is still playing keeps playing into the focused
         // view — its words highlight there live and the bar can pause it.
         ResetRecitationContext(stopPlayback: false);

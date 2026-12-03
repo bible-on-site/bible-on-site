@@ -40,7 +40,7 @@ public class PerekPageTests(OfflineReaderFixture fixture)
     {
         await fixture.OpenDailyPerekAsync();
         foreach (var id in new[] { "TopBarHomeButton", "ReaderMenuButton",
-                     "TextButton", "PerushimChevronButton", "ArticlesButton" })
+                     "TextButton", "PerushimChevronButton", "ArticlesButton", "ReadingTabButton" })
         {
             (await fixture.WaitForVisibleAsync(id)).Should().NotBeNull($"{id} is reachable in the reader");
         }

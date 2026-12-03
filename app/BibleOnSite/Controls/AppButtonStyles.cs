@@ -12,6 +12,15 @@ public static class AppButtonStyles
     public static readonly Color DestructiveInkLight = Color.FromArgb("#B00020");
     public static readonly Color DestructiveInkDark = Color.FromArgb("#FFB4AB");
 
+    // MAUI's iOS top-image button insets assume UIKit places the image to the
+    // left of its title before stacking them. Set that direction on the button
+    // content itself so the surrounding row can still lay out right-to-left.
+#if IOS
+    internal const FlowDirection StackedIconFlowDirection = FlowDirection.LeftToRight;
+#else
+    internal const FlowDirection StackedIconFlowDirection = FlowDirection.MatchParent;
+#endif
+
     private sealed record Palette((Color Light, Color Dark) Surface, (Color Light, Color Dark) Ink,
         (Color Light, Color Dark) Stroke);
 

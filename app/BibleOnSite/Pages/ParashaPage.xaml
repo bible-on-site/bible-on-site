@@ -29,10 +29,11 @@
 
     <Grid x:Name="MainGrid" RowDefinitions="Auto,*">
         <Grid x:Name="ReaderToolbar" Grid.Row="0" MinimumHeightRequest="56"
+              IsEnabled="{Binding IsVisible, Source={x:Reference ParashaUnitPickerPopup}, Converter={StaticResource InvertedBoolConverter}, x:DataType=controls:ParashaUnitPickerPopup}"
               BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
             <controls:SharedTopBar x:Name="NormalNavigationBar" NavigationAutomationId="ReaderNavigationButton">
                 <controls:SharedTopBar.CenterContent>
-                    <Grid>
+                    <Grid IsClippedToBounds="True">
                 <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="NormalNavigationTitle"
                    AutomationId="ParashaSource"
                    Text="{Binding Title}"
@@ -46,13 +47,15 @@
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnParashaSourceClicked"/>
                 <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                        Margin="{Binding Margin, Source={x:Reference NormalNavigationTitle}, x:DataType=Button}"
                         IsVisible="False"
                         Activated="OnParashaSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                         ToolTipProperties.Text="חיפוש (Ctrl+F)">
-                    <Border HeightRequest="40" Margin="4,0" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                    <Border HeightRequest="40" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
                             BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}">
                         <Label x:Name="SearchIntroductionText" Text="חיפוש בתנ&quot;ך..." FontSize="20" VerticalOptions="Center"
+                               MaxLines="1" LineBreakMode="TailTruncation"
                                HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                     </Border>
                 </controls:TappableView>
@@ -60,10 +63,13 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
-                <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
-                        Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontSize="20"
-                        VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
-                        Clicked="OnReaderMenuButtonClicked"/>
+                <Grid VerticalOptions="Center">
+                    <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
+                            SemanticProperties.Description="אפשרויות הקריאה"
+                            Clicked="OnReaderMenuButtonClicked"/>
+                    <controls:ReaderToolsGlyph BindingContext="{x:Reference ReaderMenuButton}" x:DataType="Button"
+                                               Opacity="{Binding Opacity}"/>
+                </Grid>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <ContentView x:Name="SearchTitleHost" IsVisible="False" Margin="0" VerticalOptions="Center"/>
@@ -293,11 +299,11 @@
                                     <VerticalStackLayout VerticalOptions="Center"
                                                          HorizontalOptions="Center"
                                                          Padding="20">
-                                        <Image Source="loading_book_anim.gif"
-                                               IsAnimationPlaying="True"
-                                               HeightRequest="60"
-                                               WidthRequest="60"
-                                               Aspect="AspectFit"/>
+                                        <controls:LoadingBookImage
+                                                                  IsAnimationPlaying="True"
+                                                                  HeightRequest="60"
+                                                                  WidthRequest="60"
+                                                                  Aspect="AspectFit"/>
                                         <Label Text="מתחבר לפרשה..."
                                                AutomationId="ParashaLoadingLabel"
                                                FontSize="18"
@@ -411,8 +417,8 @@
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
               PlayRequested="OnFocusedPlayClicked"/>
 
-        <controls:ParashaUnitPickerPopup x:Name="ParashaUnitPickerPopup" Grid.Row="1"
-                                        ZIndex="200"/>
+        <controls:ParashaUnitPickerPopup x:Name="ParashaUnitPickerPopup" Grid.RowSpan="2"
+                                        ZIndex="600"/>
 
         <!-- Recitation player + decoder hosts (offscreen, drive unit/pasuk/word playback) -->
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>

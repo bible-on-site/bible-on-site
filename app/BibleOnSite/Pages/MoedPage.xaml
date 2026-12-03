@@ -74,10 +74,8 @@
 
             <!-- Reader surface: moed header + the ordered labelled sections.
                  On Windows the column caps and centers (#2766). -->
-            <Grid Grid.Row="1"
-                  Grid.RowSpan="2"
-                  RowDefinitions="Auto,*"
-                  IsVisible="{Binding HasUnit}">
+            <ContentView x:Name="MoedReadingSurface" Grid.Row="1" Grid.RowSpan="2">
+              <Grid RowDefinitions="Auto,*" IsVisible="{Binding HasUnit}">
                 <Grid.MaximumWidthRequest>
                     <!-- +∞ = uncapped; an explicit -1 collapses the element on mobile. -->
                     <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
@@ -262,7 +260,8 @@
                                Padding="20"/>
                     </CollectionView.EmptyView>
                 </CollectionView>
-            </Grid>
+              </Grid>
+            </ContentView>
 
             <!-- Articles View (hidden by default, shown when articles button clicked) -->
             <controls:ReaderArticlesView Grid.Row="2"

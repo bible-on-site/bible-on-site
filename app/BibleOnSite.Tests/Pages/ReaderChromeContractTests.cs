@@ -24,6 +24,25 @@ public class ReaderChromeContractTests
     private static string CodeBehind(string file) =>
         File.ReadAllText(Path.Join(AppRoot, "Pages", file));
 
+    [Theory]
+    [InlineData("PerekPage.xaml", "PerekSource")]
+    [InlineData("ParashaPage.xaml", "ParashaSource")]
+    public void Search_hint_shares_the_clipped_title_slot(string pageFile, string titleId)
+    {
+        var document = Page(pageFile);
+        var hint = document.Descendants(Controls + "TappableView")
+            .Single(view => (string?)view.Attribute("AutomationId") == "SearchIntroduction");
+        var title = document.Descendants(Maui + "Button")
+            .Single(button => (string?)button.Attribute("AutomationId") == titleId);
+
+        hint.Parent.Should().BeSameAs(title.Parent);
+        ((string?)hint.Parent!.Attribute("IsClippedToBounds")).Should().Be("True");
+        ((string?)hint.Attribute("HorizontalOptions")).Should().Be("Fill");
+        ((string?)hint.Attribute("Margin")).Should().Contain("NormalNavigationTitle");
+        hint.Attribute("WidthRequest").Should().BeNull();
+        ((string?)hint.Descendants(Maui + "Label").Single().Attribute("MaxLines")).Should().Be("1");
+    }
+
     // — Shared surfaces: one of each, on every reader ————————————————————————
 
     [Theory]

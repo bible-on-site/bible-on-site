@@ -46,13 +46,17 @@ public partial class PerekPage
 
     private async void OnPerekSourceClicked(object? sender, EventArgs e)
     {
-        if (Config.HomeUxPreview.Enabled)
+        if (PerekPickerPopup.IsVisible)
         {
-            ReaderMenuOverlay.Close();
-            PerekPickerPopup.Show(_viewModel.PerekId);
             return;
         }
-        await OpenReaderSearchAsync();
+        if (!Config.HomeUxPreview.Enabled)
+        {
+            await OpenReaderSearchAsync();
+            return;
+        }
+        ReaderMenuOverlay.Close();
+        await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
     }
 
     private async Task OpenReaderSearchAsync()
@@ -162,7 +166,6 @@ public partial class PerekPage
         _searchIntroductionPending = true;
         SearchIntroduction.IsVisible = true;
         SearchIntroduction.Opacity = 0;
-        SearchIntroduction.WidthRequest = -1;
         SearchIntroductionText.Opacity = 1;
         SearchIntroductionText.Scale = 1;
 #if IOS
@@ -176,20 +179,14 @@ public partial class PerekPage
         // The permanent navigation control stays available during loading and
         // search landing. Animate only the decorative introduction above it.
         NormalNavigationTitle.Opacity = 1;
-        if (NormalNavigationBar.Width <= 0 || ReaderToolbar.Width <= 0)
+        if (NormalNavigationTitle.Width <= 0)
         {
             FinishSearchIntroduction();
             return;
         }
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Center;
         var animation = new Animation(progress =>
         {
-            var frame = SearchIntroductionGeometry.Compute(
-                NormalNavigationBar.Width,
-                NormalNavigationBar.EdgeChromeWidth,
-                NormalNavigationTitle.Margin.HorizontalThickness,
-                ReaderToolbar.Width,
-                progress);
+            var frame = SearchIntroductionGeometry.Compute(NormalNavigationTitle.Width, progress);
             if (frame == null)
             {
                 SearchIntroduction.Opacity = 0;
@@ -197,7 +194,6 @@ public partial class PerekPage
             }
             SearchIntroduction.Opacity = frame.Opacity;
             SearchIntroduction.Scale = frame.Scale;
-            SearchIntroduction.WidthRequest = frame.WidthRequest;
             SearchIntroductionText.Opacity = frame.TextOpacity;
             SearchIntroductionText.Scale = frame.TextScale;
         });
@@ -213,8 +209,6 @@ public partial class PerekPage
         _searchIntroductionPending = false;
         this.AbortAnimation(SearchIntroductionAnimation);
         SearchIntroduction.IsVisible = false;
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Fill;
-        SearchIntroduction.WidthRequest = -1;
         NormalNavigationTitle.IsVisible = true;
         NormalNavigationTitle.Opacity = 1;
     }

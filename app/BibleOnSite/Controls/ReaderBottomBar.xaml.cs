@@ -12,7 +12,12 @@ using BibleOnSite.Config;
 public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
 #pragma warning restore S2333
 {
-    private Button? _previewText;
+    private const double DockSquare = 72;
+    private const double DockModeWidth = DockSquare * 1.75;
+    private const string ReadingLabel = "הפרק ומפרשיו";
+    private const string ArticlesLabel = "מאמרי הפרק";
+
+    private Button? _previewReading;
     private Button? _previewPerushim;
     private Button? _previewArticles;
     private Border? _previewArticleBadge;
@@ -26,7 +31,10 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     /// <summary>Text-mode button tapped.</summary>
     public event EventHandler? TextModeRequested;
 
-    /// <summary>Articles button tapped — the page toggles the articles view.</summary>
+    /// <summary>The reading segment requests the chapter and commentary view.</summary>
+    public event EventHandler? ReadingRequested;
+
+    /// <summary>The articles button requests the article list for the current reading.</summary>
     public event EventHandler? ArticlesRequested;
 
     /// <summary>Fullscreen button tapped — the page enters fullscreen.</summary>
@@ -97,8 +105,8 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         {
             badge.IsVisible = count > 0 && !IsArticlesActive;
             label.Text = count.ToString();
-            SemanticProperties.SetDescription(preview, IsArticlesActive ? "חזרה לפרק"
-                : count > 0 ? $"מאמרי הפרק, {count} מאמרים" : "מאמרי הפרק");
+            SemanticProperties.SetDescription(preview, IsArticlesActive ? $"{ArticlesLabel}, נבחר"
+                : count > 0 ? $"{ArticlesLabel}, {count} מאמרים" : ArticlesLabel);
         }
         ArticlesBadge.IsVisible = count > 0;
         if (count > 0)
@@ -139,38 +147,30 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
                 }
             }
         };
-        _previewText = PreviewAction("ניווט\nבתנ\"ך", "TextButton", Fonts.FluentUI.library_24_regular, OnTextButtonClicked);
-        _previewPerushim = PreviewAction("בחירת\nפירושים", "PerushimChevronButton", Fonts.FluentUI.text_bullet_list_square_24_regular, OnPerushimChevronClicked);
-        _previewArticles = PreviewAction("מאמרי\nהפרק", "ArticlesButton", Fonts.FluentUI.document_24_regular, OnArticlesButtonClicked);
+        var navigation = PreviewSquare("ניווט\nבתנ\"ך", "TextButton", Fonts.FluentUI.library_24_regular, OnTextButtonClicked);
+        SemanticProperties.SetDescription(navigation, "ניווט בתנ\"ך ובחירת ספר ופרק");
+        _previewPerushim = PreviewSquare("בחירת\nפירושים", "PerushimChevronButton",
+            Fonts.FluentUI.text_bullet_list_square_24_regular, OnPerushimChevronClicked);
         SemanticProperties.SetDescription(_previewPerushim, "בחירת הפירושים שיוצגו לצד הפסוקים");
-        _previewArticleCount = new Label { FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
-        _previewArticleBadge = new Border
-        {
-            Content = _previewArticleCount, BackgroundColor = Color.FromArgb("#2866E7"),
-            StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 },
-            Padding = new Thickness(6, 1), HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Start,
-            Margin = new Thickness(32, 0, 0, 0), InputTransparent = true, IsVisible = false,
-            AutomationId = "ReaderArticlesCount"
-        };
-        AutomationProperties.SetIsInAccessibleTree(_previewArticleBadge, false);
-        var articles = new Grid();
-        articles.Add(_previewArticles);
-        articles.Add(_previewArticleBadge);
+
         var actions = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)],
-            ColumnSpacing = 6,
-            Padding = 6
+            ColumnDefinitions = [new(DockSquare), new(DockModeWidth), new(DockSquare)],
+            ColumnSpacing = 8,
+            Padding = 6,
         };
-        actions.Add(_previewText);
-        actions.Add(_previewPerushim, 1, 0);
-        actions.Add(articles, 2, 0);
+        actions.Add(navigation, 0, 0);
+        actions.Add(CreatePreviewModes(), 1, 0);
+        actions.Add(_previewPerushim, 2, 0);
         var surface = new Border
         {
+            AutomationId = "ReaderDockSurface",
             Content = actions,
-            Margin = new Thickness(14, 0, 14, 10),
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.End,
+            Margin = new Thickness(0, 0, 0, 10),
             StrokeThickness = 1,
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 },
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 30 },
             Shadow = new Shadow { Brush = Brush.Black, Offset = new Point(0, 4), Radius = 16, Opacity = 0.10f }
         };
         surface.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#1D2D43"));
@@ -179,46 +179,107 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         _previewSurface = surface;
         Children.Clear();
         Add(surface);
-        ApplyBadgeCount(ArticlesBadgeCount);
         ApplyPreviewDockState();
+    }
+
+    private Border CreatePreviewModes()
+    {
+        _previewReading = PreviewMode("הפרק\nומפרשיו", "ReadingTabButton",
+            Fonts.FluentUI.book_open_24_regular, OnReadingButtonClicked);
+        _previewArticles = PreviewMode("מאמרי\nהפרק", "ArticlesButton",
+            Fonts.FluentUI.document_24_regular, OnArticlesButtonClicked);
+        ToolTipProperties.SetText(_previewReading, ReadingLabel);
+        ToolTipProperties.SetText(_previewArticles, ArticlesLabel);
+
+        _previewArticleCount = new Label { FontSize = 10, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
+        _previewArticleBadge = new Border
+        {
+            Content = _previewArticleCount,
+            BackgroundColor = Color.FromArgb("#2866E7"),
+            StrokeThickness = 0,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 9 },
+            Padding = new Thickness(4, 0),
+            HorizontalOptions = LayoutOptions.End,
+            VerticalOptions = LayoutOptions.Start,
+            Margin = new Thickness(3, 2),
+            InputTransparent = true,
+            IsVisible = false,
+            AutomationId = "ReaderArticlesCount",
+        };
+        AutomationProperties.SetIsInAccessibleTree(_previewArticleBadge, false);
+        var articles = new Grid { Children = { _previewArticles, _previewArticleBadge } };
+        var tabs = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 2 };
+        tabs.Add(_previewReading, 0, 0);
+        tabs.Add(articles, 1, 0);
+        var modes = new Border
+        {
+            AutomationId = "ReaderModeSegments",
+            WidthRequest = DockModeWidth,
+            HeightRequest = DockSquare,
+            Padding = 3,
+            Content = tabs,
+            StrokeThickness = 1,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+        };
+        modes.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#E8F0FA"), AppButtonStyles.SurfaceDark);
+        modes.SetAppTheme<Brush>(Border.StrokeProperty,
+            new SolidColorBrush(AppButtonStyles.StrokeLight), new SolidColorBrush(AppButtonStyles.StrokeDark));
+        return modes;
     }
 
     /// <summary>The floating surface that actually covers the reader content.</summary>
     internal Border? VisiblePreviewSurface => IsVisible && Opacity > 0 ? _previewSurface : null;
 
-    private static Button PreviewAction(string text, string id, string glyph, EventHandler tapped)
+    private static Button PreviewSquare(string text, string id, string glyph, EventHandler tapped)
     {
         var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 24 };
         icon.SetAppThemeColor(FontImageSource.ColorProperty, AppButtonStyles.InkLight, AppButtonStyles.InkDark);
         var button = new Button
         {
-            Text = text, AutomationId = id, Style = AppButtonStyles.Secondary, FontSize = 14, FontAttributes = FontAttributes.Bold,
-            LineBreakMode = LineBreakMode.WordWrap,
-            Padding = new Thickness(4, 5), MinimumHeightRequest = 78,
-            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 3),
-            ImageSource = icon
+            Text = text, AutomationId = id, Style = AppButtonStyles.Secondary,
+            WidthRequest = DockSquare, HeightRequest = DockSquare, CornerRadius = 20,
+            FontSize = 12, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
+            Padding = new Thickness(3),
+            FlowDirection = AppButtonStyles.StackedIconFlowDirection,
+            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
+            ImageSource = icon,
         };
+        button.Clicked += tapped;
+        return button;
+    }
+
+    private static Button PreviewMode(string text, string id, string glyph, EventHandler tapped)
+    {
+        var button = new Button
+        {
+            Text = text, AutomationId = id, Style = AppButtonStyles.Ghost,
+            FontSize = 11, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
+            Padding = 0, CornerRadius = 16,
+            FlowDirection = AppButtonStyles.StackedIconFlowDirection,
+            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
+        };
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 22 };
+        icon.SetBinding(FontImageSource.ColorProperty, new Binding(nameof(Button.TextColor), source: button));
+        button.ImageSource = icon;
         button.Clicked += tapped;
         return button;
     }
 
     private void ApplyPreviewDockState()
     {
-        if (_previewText is null || _previewPerushim is null || _previewArticles is null) { return; }
-        var selected = IsArticlesActive ? _previewArticles : IsPerushimOpen ? _previewPerushim : null;
-        SemanticProperties.SetDescription(_previewText, "ניווט בתנ\"ך ובחירת ספר ופרק");
-        _previewArticles.Text = IsArticlesActive ? "חזרה\nלפרק" : "מאמרי\nהפרק";
-        if (_previewArticles.ImageSource is FontImageSource icon)
-        {
-            icon.Glyph = IsArticlesActive ? Fonts.FluentUI.book_open_24_regular : Fonts.FluentUI.document_24_regular;
-        }
-        ApplyBadgeCount(ArticlesBadgeCount);
-        foreach (var action in new[] { _previewText, _previewPerushim, _previewArticles })
-        {
-            action.Style = action == selected ? AppButtonStyles.Selected : AppButtonStyles.Secondary;
-        }
+        if (_previewReading is null || _previewPerushim is null || _previewArticles is null) { return; }
+        _previewReading.Style = IsArticlesActive ? AppButtonStyles.Ghost : AppButtonStyles.Primary;
+        _previewArticles.Style = IsArticlesActive ? AppButtonStyles.Primary : AppButtonStyles.Ghost;
+        _previewPerushim.Style = IsPerushimOpen && !IsArticlesActive
+            ? AppButtonStyles.Selected : AppButtonStyles.Secondary;
         _previewPerushim.IsEnabled = !IsArticlesActive;
+        SemanticProperties.SetDescription(_previewReading,
+            IsArticlesActive ? ReadingLabel : $"{ReadingLabel}, נבחר");
+        ApplyBadgeCount(ArticlesBadgeCount);
     }
+
+    private void OnReadingButtonClicked(object? sender, EventArgs e) =>
+        ReadingRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnPerushimChevronClicked(object? sender, EventArgs e) =>
         PerushimToggleRequested?.Invoke(this, EventArgs.Empty);

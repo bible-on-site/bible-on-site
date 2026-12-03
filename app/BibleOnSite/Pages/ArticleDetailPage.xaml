@@ -110,13 +110,13 @@
                          Margin="32,8"/>
 
                 <!-- Loading indicator -->
-                <Image Source="loading_book_anim.gif"
-                       IsAnimationPlaying="{Binding IsLoading}"
-                       IsVisible="{Binding IsLoading}"
-                       HeightRequest="60"
-                       WidthRequest="60"
-                       Aspect="AspectFit"
-                       HorizontalOptions="Center"/>
+                <controls:LoadingBookImage
+                                          IsAnimationPlaying="{Binding ShowLoadingIndicator}"
+                                          IsVisible="{Binding ShowLoadingIndicator}"
+                                          HeightRequest="60"
+                                          WidthRequest="60"
+                                          Aspect="AspectFit"
+                                          HorizontalOptions="Center"/>
 
                 <!-- Article Content (dynamic: HtmlView + MediaElement segments) -->
                 <VerticalStackLayout x:Name="ArticleContentContainer" AutomationId="ArticleDetailContent"
@@ -125,9 +125,9 @@
                                      Margin="0,0,0,32"
                                      SizeChanged="OnArticleContentSizeChanged"/>
 
-                <!-- No content message -->
-                <Label Text="אין תוכן זמין"
-                       IsVisible="{Binding HasContent, Converter={StaticResource InvertedBoolConverter}}"
+                <!-- Empty or failed article -->
+                <Label Text="{Binding LoadStatusMessage}"
+                       IsVisible="{Binding LoadStatusMessage, Converter={StaticResource StringNotEmptyConverter}}"
                        HorizontalTextAlignment="Center"
                        TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"
                        FontSize="14"/>

@@ -40,21 +40,195 @@ permissions:
   actions: read
 
 jobs:
-  # Android owns its original build/device job and never waits for iOS.
+  plan_android:
+    timeout-minutes: 60
+    name: Plan Android shards
+    runs-on: ubuntu-latest
+    outputs:
+      android-matrix: ${{ steps.matrix.outputs.matrix }}
+      android-shards: ${{ steps.matrix.outputs.android-shards }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+      - name: Download Android coverage and timing baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "app-mobile-e2e-coverage.master.android" \
+            --out "$RUNNER_TEMP/android-baseline"
+      - name: Select affected Android tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASELINE_ARGS=()
+          if [ -f "$RUNNER_TEMP/android-baseline/coverage-tree.json" ]; then
+            BASELINE_ARGS=(--baseline "$RUNNER_TEMP/android-baseline/coverage-tree.json")
+          fi
+          FORCE_ARGS=()
+          if [ "${{ inputs.force_full_suite }}" = "true" ]; then
+            FORCE_ARGS=(--force-full)
+          fi
+          node devops/github/ci/e2e-impact/e2e-impact.ts select \
+            --suite app/mobile-e2e \
+            --platform android \
+            --tested-sha "${{ github.sha }}" \
+            --out "$RUNNER_TEMP/android-plan/selection-manifest.json" \
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+      - name: Plan runtime-balanced Android shards
+        run: |
+          HISTORY_ARGS=()
+          if [ -f "$RUNNER_TEMP/android-baseline/coverage-tree.json" ]; then
+            HISTORY_ARGS=(--history "$RUNNER_TEMP/android-baseline/coverage-tree.json")
+          fi
+          node devops/github/ci/e2e-impact/e2e-impact.ts plan \
+            --suite app/mobile-e2e \
+            --platform android \
+            --manifest "$RUNNER_TEMP/android-plan/selection-manifest.json" \
+            --tested-sha "${{ github.sha }}" \
+            --mode "${{ inputs.e2e_selection_mode }}" \
+            --max-shards 2 --target-minutes 8 \
+            --out "$RUNNER_TEMP/android-plan/android-shard-plan.json" \
+            --shard-dir "$RUNNER_TEMP/android-plan/shards" "${HISTORY_ARGS[@]}"
+      - name: Emit Android matrix
+        id: matrix
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json"
+      - name: Upload Android shard plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-mobile-e2e-plan.${{ github.run_id }}.android
+          path: ${{ runner.temp }}/android-plan/
+          retention-days: 14
+          if-no-files-found: error
+
   android:
-    name: Appium Android
-    if: ${{ always() && !cancelled() && !failure() }}
+    name: Appium Android shard ${{ matrix.shard }}
+    needs: plan_android
+    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan_android.outputs.android-matrix) }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: Android
       platform_id: android
-      artifact: android
+      artifact: android-shard${{ matrix.shard }}
       runner: ubuntu-latest
       workload: maui-android
+      shard: ${{ matrix.shard }}
+      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.android
       mode: build-and-run
+      publish_caches: ${{ matrix.shard == '1' }}
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}
       perushim_notes_sqlite_artifact: ${{ inputs.perushim_notes_sqlite_artifact }}
+
+  merge_android:
+    timeout-minutes: 60
+    name: Merge complete Android suite
+    needs: [android, plan_android]
+    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+      - name: Download Android shard plan
+        uses: actions/download-artifact@v8
+        with:
+          name: app-mobile-e2e-plan.${{ github.run_id }}.android
+          path: app/.artifacts/mobile-e2e/android-plan
+      - name: Download Android runner artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: app-mobile-e2e-shard.${{ github.run_id }}.android-shard*
+          path: app/.artifacts/mobile-e2e/android-runners
+      - name: Verify full disjoint suite and merge native coverage
+        id: merge
+        run: node app/mobile-e2e/merge-runner-shards.mjs app/.artifacts/mobile-e2e/android "${{ github.sha }}" --inputs app/.artifacts/mobile-e2e/android-runners --plan app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json
+      - name: Flag systematic Android harness diagnostics across shards
+        run: node app/mobile-e2e/silent-failures.mjs app/.artifacts/mobile-e2e/android/results success
+      - name: Download Android timing and coverage history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "app-mobile-e2e-coverage.master.android" \
+            --out "app/.artifacts/mobile-e2e/android-history"
+      - name: Collect complete Android test coverage tree
+        run: |
+          INCOMPLETE_ARGS=()
+          if [ "${{ steps.merge.outputs.complete }}" != "true" ]; then
+            INCOMPLETE_ARGS=(--incomplete)
+          fi
+          HISTORY_ARGS=()
+          if [ -f "app/.artifacts/mobile-e2e/android-history/coverage-tree.json" ]; then
+            HISTORY_ARGS=(--history "app/.artifacts/mobile-e2e/android-history/coverage-tree.json")
+          fi
+          OVERHEAD_ARGS=()
+          if [ -n "${{ steps.merge.outputs.overhead-ms }}" ]; then
+            OVERHEAD_ARGS=(--overhead-ms "${{ steps.merge.outputs.overhead-ms }}")
+          fi
+          node devops/github/ci/e2e-impact/e2e-impact.ts collect-appium \
+            --suite app/mobile-e2e --platform android \
+            --artifacts app/.artifacts/mobile-e2e/android --snapshot-sha "${{ github.sha }}" \
+            --exec-tree app/.artifacts/mobile-e2e/android/exec-coverage-tree.json \
+            --out app/.artifacts/mobile-e2e/android/coverage-tree.json \
+            "${INCOMPLETE_ARGS[@]}" "${HISTORY_ARGS[@]}" "${OVERHEAD_ARGS[@]}"
+      - name: Verify shadow selection parity
+        run: |
+          cp app/.artifacts/mobile-e2e/android-plan/selection-manifest.json app/.artifacts/mobile-e2e/android/selection-manifest.json
+          node devops/github/ci/e2e-impact/e2e-impact.ts verify \
+            --manifest app/.artifacts/mobile-e2e/android/selection-manifest.json \
+            --tree app/.artifacts/mobile-e2e/android/coverage-tree.json \
+            --out app/.artifacts/mobile-e2e/android/selection-verify.json
+      - name: Upload combined Android app coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-e2e-coverage.${{ github.run_id }}.android
+          path: app/.artifacts/mobile-e2e/android/coverage-app/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Upload complete Android suite evidence
+        if: ${{ always() && !cancelled() && steps.merge.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: appium-android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: app/.artifacts/mobile-e2e/android/
+          retention-days: 14
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Publish complete Android selector baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.merge.outputs.complete == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-mobile-e2e-coverage.master.android
+          path: app/.artifacts/mobile-e2e/android/coverage-tree.json
+          retention-days: 90
+          overwrite: true
+      - name: Publish complete Android execution baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.merge.outputs.complete == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-mobile-e2e-exec-coverage.master.android
+          path: app/.artifacts/mobile-e2e/android/exec-coverage-tree.json
+          retention-days: 90
+          overwrite: true
+      - name: Publish complete Android app coverage baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.merge.outputs.complete == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-e2e-coverage.master.android
+          path: app/.artifacts/mobile-e2e/android/coverage-app/
+          retention-days: 90
+          overwrite: true
 
   # In-process device-test layer (#3349): XHarness drives the dedicated test
   # app's instrumentation on the same emulator recipe — real handlers, XAML
@@ -199,7 +373,7 @@ jobs:
       runner: xcode-27
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      ios_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.ios
+      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.ios
       mode: prebuilt-run
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}

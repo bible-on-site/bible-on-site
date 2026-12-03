@@ -60,6 +60,45 @@ public class ReaderChromeIdleStateTests
         state.Tick(1500 + ReaderChromeIdleState.CooldownMilliseconds, false).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(-20, -20, 500, true, false)] // Start with a native top inset
+    [InlineData(-45, -20, 500, true, false)] // Overscrolling at the start
+    [InlineData(200, -20, 500, false, false)]
+    [InlineData(499.75, -20, 500, false, true)] // Fractional native offset at the end
+    [InlineData(525, -20, 500, false, true)] // Overscrolling at the end
+    [InlineData(0, 0, -120, true, true)] // A short reading fits between both bars
+    [InlineData(30, 0, 0, true, true)] // A short reading can still rubber-band
+    public void OnlyBarsOverlappingReadingContentHideWhenIdle(
+        double offset, double start, double end, bool toolbarVisible, bool dockVisible)
+    {
+        var state = new ReaderChromeIdleState();
+        var edges = ReaderScrollEdges.FromOffsets(offset, start, end);
+        state.DragStarted(0);
+        state.GetVisibility(edges).Should().Be((true, true));
+
+        state.DragEnded(100);
+        state.Tick(100 + ReaderChromeIdleState.CooldownMilliseconds, false);
+        state.GetVisibility(edges).Should().Be((toolbarVisible, dockVisible));
+
+        state.Tick(3000, true);
+        state.GetVisibility(edges).Should().Be((true, true));
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0, 100)]
+    [InlineData(0, double.NegativeInfinity, 100)]
+    [InlineData(0, 0, double.PositiveInfinity)]
+    public void AnUnmeasuredReaderKeepsBothBarsVisible(double offset, double start, double end)
+    {
+        var state = new ReaderChromeIdleState();
+        state.NoteScroll(0);
+        state.Tick(3000, false);
+
+        var edges = ReaderScrollEdges.FromOffsets(offset, start, end);
+        edges.Should().BeNull();
+        state.GetVisibility(edges).Should().Be((true, true));
+    }
+
     [Fact]
     public void ReturningToThePageResetsToTheInitialVisibleState()
     {

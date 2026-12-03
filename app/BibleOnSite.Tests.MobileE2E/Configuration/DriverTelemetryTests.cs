@@ -1,3 +1,4 @@
+using System.Drawing;
 using BibleOnSite.Tests.MobileE2E.Pages;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
@@ -65,6 +66,47 @@ public sealed class DriverTelemetryTests
         Assert.Equal("PORTRAIT", executor.Orientation);
     }
 
+    [Theory]
+    [InlineData(402, 874, "PORTRAIT", 0, 0, 1)]
+    [InlineData(874, 402, "LANDSCAPE", 0, 1, 2)]
+    [InlineData(874, 874, "LANDSCAPE", 1, 1, 2)]
+    [InlineData(0, 874, "PORTRAIT", 1, 0, 2)]
+    public void StartupPortraitSharesUsableViewportAndStillCorrectsLandscape(int width, int height,
+        string orientation, int orientationReads, int rotations, int viewportReads)
+    {
+        var portrait = new Size(402, 874);
+        var executor = new Executor
+        {
+            Orientation = orientation,
+            FirstViewport = new Size(width, height),
+            LaterViewport = portrait,
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        MobilePlatformAdapter.EnsurePortrait(driver, useViewportWhenUnknown: true);
+
+        Assert.Equal(portrait, DriverTelemetry.WindowSize(driver));
+        Assert.Equal(ScreenOrientation.Portrait, DriverTelemetry.Orientation(driver));
+        Assert.Equal(orientationReads, executor.Commands.Count(command => command == "getOrientation"));
+        Assert.Equal(rotations, executor.Commands.Count(command => command == "setOrientation"));
+        Assert.Equal(viewportReads, executor.Commands.Count(command => command == DriverCommand.GetWindowRect));
+    }
+
+    [Fact]
+    public void StartupViewportCommandFailureEscapesWithoutASecondNativeRequest()
+    {
+        var failure = new WebDriverTimeoutException(
+            "The driver did not receive any response from the 'getWindowRect' command within 120000 ms");
+        var executor = new Executor { ViewportFailure = failure };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        Assert.Same(failure, Assert.Throws<WebDriverTimeoutException>(() =>
+            MobilePlatformAdapter.EnsurePortrait(driver, useViewportWhenUnknown: true)));
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetWindowRect);
+        Assert.DoesNotContain("getOrientation", executor.Commands);
+        Assert.DoesNotContain("setOrientation", executor.Commands);
+    }
+
     [Fact]
     public void DriverCommandsAccumulateIntoTheScenarioProfile()
     {
@@ -106,6 +148,9 @@ public sealed class DriverTelemetryTests
         public string Orientation { get; set; } = "PORTRAIT";
         public bool StripHittable { get; set; }
         public bool Hittable { get; set; }
+        public Size FirstViewport { get; init; } = new(100, 100);
+        public Size LaterViewport { get; init; } = new(200, 100);
+        public WebDriverException? ViewportFailure { get; init; }
         private int _windowReads;
         public Dictionary<string, CommandInfo?> Registered { get; } = [];
         public bool TryAddCommand(string name, CommandInfo? info) => Registered.TryAdd(name, info);
@@ -148,9 +193,15 @@ public sealed class DriverTelemetryTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                var width = _windowReads == 0 ? 100 : 200;
-                _windowReads++;
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = width, ["height"] = 100 };
+                if (ViewportFailure is { } failure)
+                {
+                    throw failure;
+                }
+                var bounds = _windowReads++ == 0 ? FirstViewport : LaterViewport;
+                value = new Dictionary<string, object>
+                {
+                    ["x"] = 0, ["y"] = 0, ["width"] = bounds.Width, ["height"] = bounds.Height,
+                };
             }
             else if (command.Name == "getOrientation")
             {

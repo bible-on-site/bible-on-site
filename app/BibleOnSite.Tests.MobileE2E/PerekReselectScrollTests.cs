@@ -23,28 +23,32 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     : MobileDeviceTest(output, session)
 {
     [Fact]
-    public void ReaderScrollToStartReturnsTheActivePerekToItsFirstPasuk() => Scenario(() =>
+    public void ReaderScrollToStartReturnsTheActivePerekToItsHeading() => Scenario(() =>
     {
         // בראשית א is a long, deterministic perek — several screens of pesukim.
         NavigateToPerek("תורה", "בראשית", "א");
         var source = Page.Source;
         var listFrame = Page.WaitForStableFrame("PasukimCollection");
-        var listTop = listFrame.Location.Y;
+        var headingTop = Page.WaitForStableFrame("PerekHeader").Location.Y;
 
         Assert.StartsWith("א ", Page.FirstPasuk, StringComparison.Ordinal);
+        Page.ScrollReaderToStart();
+        AssertHeadingAtStart();
+
         ScrollReaderDown(listFrame);
         WaitForFirstPasukOffTop();
 
         Page.ScrollReaderToStart();
 
-        // The accepted poll's snapshot supplies the first pasuk's settled
-        // frame — a live ReadFrame after the wait raced cell recycling (#3421).
-        var firstTop = Page.WaitForStableFrame("PasukText",
-            element => element.Text.StartsWith("א ", StringComparison.Ordinal)).Location.Y;
-        var nearTop = firstTop - listTop;
-        Assert.True(nearTop >= -8 && nearTop <= listFrame.Size.Height / 5,
-            $"the first pasuk must land at the top of the list, beneath the perek header (offset {nearTop})");
+        AssertHeadingAtStart();
+        Assert.StartsWith("א ", Page.FirstPasuk, StringComparison.Ordinal);
         Assert.Equal(source, Page.Source);
+
+        void AssertHeadingAtStart()
+        {
+            var currentTop = Page.WaitForStableFrame("PerekHeader").Location.Y;
+            Assert.InRange(currentTop, headingTop - 4, headingTop + 4);
+        }
     });
 
     [Fact]
@@ -71,6 +75,7 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
 
         Page.ScrollReaderToStart();
 
+        Page.WaitForStableFrame("PerekHeader");
         Page.WaitFor("PasukText", element => element.Text == currentFirstPasuk);
         Assert.Equal("בראשית ב", Page.Source);
     });

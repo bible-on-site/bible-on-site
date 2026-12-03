@@ -9,6 +9,7 @@ namespace BibleOnSite.ViewModels;
 /// </summary>
 public partial class ArticleDetailViewModel : ObservableObject
 {
+    private static readonly TimeSpan LoadingIndicatorDelay = TimeSpan.FromMilliseconds(750);
     private readonly Services.IAppNavigator _navigator;
     private readonly IShare _share;
 
@@ -24,9 +25,16 @@ public partial class ArticleDetailViewModel : ObservableObject
     private Article? _article;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoadingIndicator))]
+    [NotifyPropertyChangedFor(nameof(LoadStatusMessage))]
     private bool _isLoading = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoadingIndicator))]
+    private bool _loadingIndicatorDelayElapsed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadStatusMessage))]
     private string? _errorMessage;
 
     /// <summary>0–1 word-weighted reading position over the article body
@@ -48,6 +56,32 @@ public partial class ArticleDetailViewModel : ObservableObject
     /// Gets whether the article has content to display.
     /// </summary>
     public bool HasContent => !string.IsNullOrEmpty(Article?.ArticleContent);
+
+    public bool ShowLoadingIndicator => IsLoading && LoadingIndicatorDelayElapsed;
+
+    public string? LoadStatusMessage => IsLoading || HasContent ? null : ErrorMessage ?? "אין תוכן זמין";
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        if (!value) { LoadingIndicatorDelayElapsed = false; }
+    }
+
+    internal async Task ShowLoadingIndicatorAfterDelayAsync(CancellationToken cancellationToken,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        try
+        {
+            await (delay ?? Task.Delay)(LoadingIndicatorDelay, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested && IsLoading)
+            {
+                LoadingIndicatorDelayElapsed = true;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A completed load or a navigation away leaves no delayed indicator.
+        }
+    }
 
     /// <summary>
     /// Gets the article content wrapped with RTL justify styling.
@@ -155,6 +189,7 @@ public partial class ArticleDetailViewModel : ObservableObject
         Article = article;
         IsLoading = false;
         OnPropertyChanged(nameof(HasContent));
+        OnPropertyChanged(nameof(LoadStatusMessage));
         OnPropertyChanged(nameof(StyledContent));
         OnPropertyChanged(nameof(WebViewContent));
         OnPropertyChanged(nameof(ArticleName));

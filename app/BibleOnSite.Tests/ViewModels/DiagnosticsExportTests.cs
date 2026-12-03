@@ -105,6 +105,7 @@ public class DiagnosticsExportTests
         var notes = new PerushimNotesService(NotesDeliveryTests.Pad().Object, storage.FileSystem.Object);
         var navigator = new Mock<IAppNavigator>();
         var packs = Packs(storage, notes, navigator.Object);
+        var reopened = Packs(storage, notes, navigator.Object);
         var changes = new List<string?>();
         packs.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
         await packs.DownloadPerushimCommand.ExecuteAsync(null);
@@ -112,6 +113,8 @@ public class DiagnosticsExportTests
         packs.ShowPerushimDownload.Should().BeFalse();
         packs.IsPerushimDownloading.Should().BeFalse();
         packs.PerushimNotesStatusText.Should().Contain("מותקנת ✓");
+        reopened.ShowPerushimRemove.Should().BeTrue();
+        reopened.ShowPerushimDownloadButton.Should().BeFalse();
         changes.Should().Contain(nameof(packs.IsPerushimInstalled)).And.Contain(nameof(packs.ShowPerushimDownloadButton));
         navigator.Verify(n => n.DisplayAlertAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         await storage.CloseDatabaseFileAsync("sefaria-dump-5784-sivan-4.perushim_notes.sqlite");
@@ -131,30 +134,48 @@ public class DiagnosticsExportTests
     }
 
     [Fact]
-    public async Task Download_WhenCancelledByUser_RestoresIdleStateWithoutAnError()
+    public async Task Download_WhenSettingsReopens_SharesProgressAndCancellationWithTheNewViewModel()
     {
         await using var storage = new TestStorage();
         var navigator = new Mock<IAppNavigator>();
         var delivery = new Mock<IPadDeliveryService>();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         delivery.Setup(d => d.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (string _, IProgress<double>? _, CancellationToken ct) =>
+            .Returns(async (string _, IProgress<double>? progress, CancellationToken ct) =>
             {
-                entered.SetResult();
+                progress!.Report(0.42);
                 await Task.Delay(Timeout.Infinite, ct);
                 return false;
             });
-        var packs = Packs(storage, new PerushimNotesService(delivery.Object, storage.FileSystem.Object), navigator.Object);
 
-        var downloading = packs.DownloadPerushimCommand.ExecuteAsync(null);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        packs.IsPerushimDownloading.Should().BeTrue();
+        var notes = new PerushimNotesService(delivery.Object, storage.FileSystem.Object);
+        var original = Packs(storage, notes, navigator.Object);
+        original.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(original.PerushimDownloadProgress))
+            {
+                reported.TrySetResult();
+            }
+        };
 
-        packs.CancelPerushimDownloadCommand.Execute(null);
+        var downloading = original.DownloadPerushimCommand.ExecuteAsync(null);
+        await reported.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var reopened = Packs(storage, notes, navigator.Object);
+        reopened.IsPerushimDownloading.Should().BeTrue();
+        reopened.PerushimDownloadProgress.Should().Be(0.42);
+        reopened.PerushimDownloadStatusText.Should().Contain("42%");
+        reopened.ShowPerushimDownloadButton.Should().BeFalse();
+        reopened.DownloadPerushimCommand.CanExecute(null).Should().BeFalse();
+        await reopened.DownloadPerushimCommand.ExecuteAsync(null);
+
+        reopened.CancelPerushimDownloadCommand.Execute(null);
         await downloading;
 
-        packs.IsPerushimDownloading.Should().BeFalse();
-        packs.ShowPerushimDownloadButton.Should().BeTrue("cancellation restores the install affordance");
+        original.IsPerushimDownloading.Should().BeFalse();
+        reopened.IsPerushimDownloading.Should().BeFalse();
+        reopened.ShowPerushimDownloadButton.Should().BeTrue("cancellation restores the install affordance");
+        delivery.Verify(d => d.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
         navigator.Verify(n => n.DisplayAlertAsync("שגיאה", It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 }

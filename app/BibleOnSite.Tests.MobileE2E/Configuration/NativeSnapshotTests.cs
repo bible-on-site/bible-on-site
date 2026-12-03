@@ -639,17 +639,19 @@ public sealed class NativeSnapshotTests
     {
         var executor = new SnapshotExecutor([])
         {
+            WindowWidth = 320,
             Respond = criteria => criteria switch
             {
-                "TextButton" => new object[] { Entry("picker", x: 50, y: 10, width: 50, height: 50) },
-                "ArticlesButton" => new object[] { Entry("articles", x: 0, y: 10, width: 50, height: 50) },
-                "PerushimChevronButton" => new object[] { Entry("commentary", x: 25, y: 42, width: 50, height: 44) },
+                "PerushimChevronButton" => new object[] { Entry("commentary", x: 22, y: 10, width: 72, height: 72) },
+                "ArticlesButton" => new object[] { Entry("articles", x: 106, y: 14, width: 58, height: 64) },
+                "ReadingTabButton" => new object[] { Entry("reading", x: 166, y: 14, width: 58, height: 64) },
+                "TextButton" => new object[] { Entry("picker", x: 236, y: 10, width: 72, height: 72) },
                 _ => Array.Empty<object>()
             }
         };
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         new PerekPage(driver, new IosPlatformAdapter()).AssertBottomNavigationLayout();
-        Assert.Equal(6, executor.Lookups);
+        Assert.Equal(8, executor.Lookups);
         Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
         Assert.DoesNotContain(DriverCommand.IsElementEnabled, executor.Commands);
     }
@@ -682,6 +684,7 @@ public sealed class NativeSnapshotTests
         public string Orientation { get; set; } = "PORTRAIT";
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
+        public int WindowWidth { get; init; } = 100;
         public bool TryAddCommand(string name, CommandInfo? info) => true;
         public void Dispose() { }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
@@ -748,7 +751,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = 100, ["height"] = 100 };
+                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = 100 };
             }
             else if (command.Name == DriverCommand.GetElementText)
             {

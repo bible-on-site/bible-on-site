@@ -48,6 +48,47 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     }
 
     [Fact]
+    public async Task ReaderSearchShortcutPreservesTheFocusedVerseAndSearchScope()
+    {
+        await fixture.OpenChapterFromHomeAsync("בראשית 1", "בראשית א");
+        var chapter = await fixture.WaitForVisibleAsync("PerekSource");
+        chapter.Should().NotBeNull();
+        var chapterSource = chapter!.Name;
+        var verse = await fixture.WaitForRealizedPasukAsync();
+        verse.Should().NotBeNull();
+        var numberedVerse = verse!.Name;
+        var markerEnd = numberedVerse.IndexOf(' ');
+        markerEnd.Should().BeGreaterThan(0, "the chapter row includes a verse number");
+        var verseText = numberedVerse[(markerEnd + 1)..];
+        var focusedSource = $"{chapterSource} {numberedVerse[..markerEnd]}";
+        fixture.ActivateWindow();
+        fixture.Click(verse, doubleClick: true);
+        var focused = await fixture.WaitForVisibleAsync("FocusedPasukText");
+        focused?.Name.Should().Be(verseText);
+        await VerifyFocusedSourceAsync();
+
+        Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_F);
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchKindsTab"));
+        _ = await WaitForVisibleSearchElementAsync("SearchKindPasuk");
+        _ = await WaitForVisibleSearchElementAsync("SearchKindPerush");
+        var chapterKindShown = fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("SearchKindPerek"))
+            .Any(IsLiveSearchElement);
+        await DismissFilterSheetAsync();
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+
+        var restored = await fixture.WaitForVisibleAsync("FocusedPasukText");
+        restored?.Name.Should().Be(verseText);
+        await VerifyFocusedSourceAsync();
+        chapterKindShown.Should().BeFalse("the focused verse only searches verses and commentary");
+
+        async Task VerifyFocusedSourceAsync() =>
+            (await fixture.WaitForElementAsync(window => window
+                .FindAllDescendants(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName(focusedSource)))
+                .FirstOrDefault(source => !source.IsOffscreen), TimeSpan.FromSeconds(10)))
+                .Should().NotBeNull($"the reader shows the full verse source {focusedSource}");
+    }
+
+    [Fact]
     public async Task OfflineSearch_OpensRegularReader_AndBackRestoresQueryAndResults()
     {
         try { await VerifyOfflineSearchAsync(); }
@@ -235,11 +276,8 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 
     private async Task OpenSearchAsync()
     {
-        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
-        tools.Should().NotBeNull("the reader exposes its tools");
-        fixture.Invoke(tools!);
-        var search = await fixture.WaitForVisibleAsync("ReaderGlobalSearch");
-        search.Should().NotBeNull("the reading tools expose shared search");
+        var search = await fixture.WaitForVisibleAsync("PerekSource");
+        search.Should().NotBeNull("the chapter source opens shared search");
         fixture.Invoke(search!);
         (await fixture.WaitForVisibleAsync("PerekSearchInput")).Should().NotBeNull();
     }
