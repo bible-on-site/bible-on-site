@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	assertMergeQueueEmpty,
 	awaitMergeQueueIdle,
+	executeVersionBumpsWithIdleQueue,
+	MergeQueueBusyError,
 	createMergeQueueIO,
 	mergeQueueEntryCount,
 	modulesToBump,
@@ -371,5 +374,160 @@ describe("createMergeQueueIO", () => {
 		await io.delay(1);
 		assert.ok(io.now() >= before);
 		io.log?.("coverage for the logging seam");
+	});
+});
+
+describe("assertMergeQueueEmpty", () => {
+	const env = {
+		GITHUB_REPOSITORY: "bible-on-site/bible-on-site",
+		GITHUB_TOKEN: "token",
+	};
+	const queueOutput = (totalCount: number) =>
+		JSON.stringify({
+			data: {
+				repository: {
+					nameWithOwner: "bible-on-site/bible-on-site",
+					mergeQueue: { entries: { totalCount } },
+				},
+			},
+		});
+
+	it("passes when the queue is empty", () => {
+		const calls: string[][] = [];
+		assertMergeQueueEmpty(env, (command, args) => {
+			calls.push([command, ...args]);
+			return queueOutput(0);
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0][0], "gh");
+	});
+
+	it("throws MergeQueueBusyError when the queue refilled", () => {
+		assert.throws(
+			() => assertMergeQueueEmpty(env, () => queueOutput(2)),
+			(error: unknown) =>
+				error instanceof MergeQueueBusyError && /2 entries/.test(error.message),
+		);
+	});
+
+	it("fails closed on a GraphQL error response", () => {
+		assert.throws(
+			() => assertMergeQueueEmpty(env, () => JSON.stringify({ errors: [{}] })),
+			/GraphQL errors/,
+		);
+	});
+
+	it("requires the repository and token", () => {
+		assert.throws(() => assertMergeQueueEmpty({}, () => queueOutput(0)), /requires/);
+		assert.throws(
+			() => assertMergeQueueEmpty({ GITHUB_REPOSITORY: "o/r" }, () => queueOutput(0)),
+			/requires/,
+		);
+	});
+});
+
+describe("executeVersionBumpsWithIdleQueue", () => {
+	const publishingEnv = {
+		GITHUB_ACTIONS: "true",
+		GITHUB_EVENT_NAME: "push",
+		GITHUB_REF: "refs/heads/master",
+		GITHUB_JOB: "bump_versions",
+		GITHUB_TOKEN: "token",
+		GITHUB_REPOSITORY: "o/r",
+	};
+	const idleResult = { waitedMs: 0, exhausted: false };
+	const needs: ReleaseNeeds = {};
+
+	function deps(overrides: {
+		execute?: () => string | undefined;
+		idle?: { waitedMs: number; exhausted: boolean };
+	}) {
+		const logs: string[] = [];
+		return {
+			logs,
+			deps: {
+				awaitIdle: async () => overrides.idle ?? idleResult,
+				execute: overrides.execute ?? (() => "summary"),
+				log: (message: string) => logs.push(message),
+				maxRounds: 3,
+			},
+		};
+	}
+
+	it("executes without any idle wait when not publishing", async () => {
+		const { deps: d } = deps({});
+		let idleCalls = 0;
+		d.awaitIdle = async () => {
+			idleCalls++;
+			return idleResult;
+		};
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", false, {}, d);
+		assert.equal(summary, "summary");
+		assert.equal(idleCalls, 0);
+	});
+
+	it("waits for the idle queue before publishing", async () => {
+		const { deps: d } = deps({ idle: { waitedMs: 5000, exhausted: false } });
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.equal(summary, "summary");
+	});
+
+	it("warns and publishes when the idle budget is exhausted", async () => {
+		const { deps: d, logs } = deps({ idle: { waitedMs: 999, exhausted: true } });
+		await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.ok(logs.some((line) => line.includes("stayed busy")));
+	});
+
+	it("warns and skips the idle check without a token", async () => {
+		const { deps: d, logs } = deps({});
+		let idleCalls = 0;
+		d.awaitIdle = async () => {
+			idleCalls++;
+			return idleResult;
+		};
+		const env = { ...publishingEnv } as Record<string, string>;
+		delete env.GITHUB_TOKEN;
+		await executeVersionBumpsWithIdleQueue(needs, "all", true, env, d);
+		assert.equal(idleCalls, 0);
+		assert.ok(logs.some((line) => line.includes("GITHUB_TOKEN unavailable")));
+	});
+
+	it("re-waits when the queue refills during publication", async () => {
+		let attempts = 0;
+		const { deps: d, logs } = deps({
+			execute: () => {
+				attempts++;
+				if (attempts === 1) throw new MergeQueueBusyError(1);
+				return "summary";
+			},
+		});
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.equal(summary, "summary");
+		assert.equal(attempts, 2);
+		assert.ok(logs.some((line) => line.includes("refilled")));
+	});
+
+	it("gives up after the bounded re-wait rounds", async () => {
+		const { deps: d } = deps({
+			execute: () => {
+				throw new MergeQueueBusyError(1);
+			},
+		});
+		await assert.rejects(
+			executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d),
+			MergeQueueBusyError,
+		);
+	});
+
+	it("rethrows errors unrelated to the queue", async () => {
+		const { deps: d } = deps({
+			execute: () => {
+				throw new Error("push failed");
+			},
+		});
+		await assert.rejects(
+			executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d),
+			/push failed/,
+		);
 	});
 });
