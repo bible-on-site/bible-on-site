@@ -25,6 +25,7 @@ import {
 } from "~/lib/tanahpedia/contribution-subjects";
 import {
 	type Assignee,
+	agentForDefaultReviewAssignee,
 	assigneeLabel,
 	CHANGE_LABELS,
 	CONTRIBUTION_UI,
@@ -58,6 +59,7 @@ import {
 	AgentCommentResponse,
 	AgentResponseLinks,
 	AgentWorkStatus,
+	agentReviewHandoff,
 	isAgentAssigned,
 	latestAgentResponses,
 } from "./ContributionAgentWork";
@@ -800,6 +802,23 @@ function Detail({
 	);
 	const relatedIssues = all.filter((other) => other.kind === "issue");
 	const commentResponses = latestAgentResponses(item.events);
+	const timeline = item.events.map((event, index) => ({
+		event,
+		handoff: agentReviewHandoff(item, event, item.events[index - 1], agents),
+	}));
+	const unsentReview =
+		item.state === "open" &&
+		status === "changes_requested" &&
+		(agentForDefaultReviewAssignee(item) ||
+			(item.reviewDraft && isAgentAssigned(item)))
+			? [...item.events]
+					.reverse()
+					.find(
+						(event) =>
+							event.kind === "changes_requested" &&
+							event.revision === item.revision,
+					)
+			: undefined;
 	const submitReview = async (action: "approve" | "request_changes") => {
 		if (await act(action, { body: reviewNote })) setReviewNote("");
 	};
@@ -1003,17 +1022,33 @@ function Detail({
 								className="contribution-timeline"
 								aria-label="היסטוריית הדיון"
 							>
-								{item.events.map((event) => (
+								{timeline.map(({ event, handoff }) => (
 									<article
 										className="contribution-event"
 										key={event.id}
 										id={`contribution-event-${event.id}`}
 									>
 										<div>
-											<strong>
-												<bdi>{event.actor.name}</bdi>
-											</strong>{" "}
-											{EVENT_LABELS[event.kind]}
+											{handoff ? (
+												<>
+													<strong>
+														{handoff.enqueued
+															? "שינויים נשלחו לסוכן"
+															: "שינויים ממתינים לסוכן"}{" "}
+														<bdi>{handoff.agentName}</bdi>
+													</strong>{" "}
+													<span className="contribution-type" role="status">
+														{handoff.label}
+													</span>
+												</>
+											) : (
+												<>
+													<strong>
+														<bdi>{event.actor.name}</bdi>
+													</strong>{" "}
+													{EVENT_LABELS[event.kind]}
+												</>
+											)}
 											<time dateTime={event.at}>{date(event.at)}</time>
 											{["approved", "changes_requested"].includes(event.kind) &&
 												event.revision !== item.revision && (
@@ -1023,7 +1058,14 @@ function Detail({
 													</span>
 												)}
 										</div>
-										{event.body && <p>{event.body}</p>}
+										{event.body && !handoff?.enqueued && <p>{event.body}</p>}
+										{unsentReview?.id === event.id && (
+											<p className="contribution-muted">
+												{item.reviewDraft
+													? "שליחת השינויים ממתינה להשלמת הערכים הנדרשים בהצעה."
+													: "השינויים טרם נשלחו לסוכן. בקשת שינויים נוספת תשלח אותם לסוכן שיצר את ההצעה."}
+											</p>
+										)}
 										{event.dismissal && (
 											<p className="contribution-muted">
 												{event.dismissal.dismissals.length} נבחרו להסרה מגרסה{" "}
@@ -1037,12 +1079,13 @@ function Detail({
 													pending={
 														item.kind === "pr" &&
 														item.state === "open" &&
+														event.kind === "comment" &&
 														isAgentAssigned(item)
 													}
 												/>
 											)}
 										<AgentResponseLinks event={event} />
-										{event.run && (
+										{event.run && !handoff && (
 											<p className="contribution-muted">
 												הוראות וכלים <bdi>{event.run.bundleVersion}</bdi> ·{" "}
 												<bdi>{event.run.model}</bdi>

@@ -577,6 +577,138 @@ describe("pre-upgrade workstation generation with actual MySQL transactions", ()
 	});
 });
 
+describe("agent activity", () => {
+	it("reports active work, requeued leases, and per-agent positions with bounded previews", async () => {
+		const { readContributionAgentActivity, readContributionAgentRunStatus } =
+			await import("~/server/tanahpedia/contribution-agent-activity.server");
+		const now = "2026-12-03T18:00:00.000Z";
+		const agent = { id: randomUUID(), name: "ניטור סוכן" };
+		const otherAgentId = randomUUID();
+		const tx = await db.pool.getConnection();
+		try {
+			await tx.beginTransaction();
+			await db.txExecute(
+				tx,
+				"INSERT INTO tanahpedia_contribution_agent (id, data) VALUES (?,?)",
+				[agent.id, JSON.stringify(agent)],
+			);
+			const assignee = { kind: "local_llm", agentId: agent.id } as const;
+			const insert = async (
+				title: string,
+				status: NonNullable<Contribution["generation"]>["status"],
+				{
+					agentId = agent.id,
+					leaseExpiresAt = null,
+					state = "open",
+					kind = "issue",
+				}: {
+					agentId?: string;
+					leaseExpiresAt?: string | null;
+					state?: string;
+					kind?: string;
+				} = {},
+			) => {
+				const id = randomUUID();
+				const generation = {
+					id: randomUUID(),
+					status,
+					requestedAt: now,
+					requestedBy: alice.id,
+					attempts: 0,
+					apiVersion: CONTRIBUTION_API_VERSION,
+					worker: null,
+					model: null,
+					leaseHash: null,
+					leaseExpiresAt,
+					claimedVersion: null,
+					contextHash: null,
+					outputHash: null,
+					prIds: [],
+					error: null,
+					agentId,
+				};
+				const { insertId } = await db.txExecute(
+					tx,
+					"INSERT INTO tanahpedia_contribution (id, kind, state, title, data) VALUES (?,?,?,?,?)",
+					[
+						id,
+						kind,
+						state,
+						title,
+						JSON.stringify({ assignee: { ...assignee, agentId }, generation }),
+					],
+				);
+				return {
+					id,
+					generation,
+					assignee,
+					state: "open" as const,
+					number: insertId,
+				};
+			};
+			const expired = await insert("חכירה שפגה", "running", {
+				leaseExpiresAt: "2026-12-03T17:59:59.000Z",
+			});
+			const running = await insert("הצעה בטיפול", "running", {
+				kind: "pr",
+				leaseExpiresAt: "2026-12-03T18:01:00.000Z",
+			});
+			const queued = [];
+			for (let index = 0; index < 6; index++) {
+				queued.push(await insert(`משימה בתור ${index + 1}`, "queued"));
+			}
+			await insert("דרוש מידע", "needs_input");
+			await insert("הושלם", "completed");
+			await insert("סגור", "queued", { state: "closed" });
+			await insert("משימה לסוכן נוסף", "queued", { agentId: otherAgentId });
+
+			const result = await readContributionAgentActivity(tx, now);
+			const activity = result.find((item) => item.agentId === agent.id);
+			expect(activity).toMatchObject({
+				queuedCount: 7,
+				runningCount: 1,
+				waitingCount: 1,
+			});
+			expect(activity?.jobs).toHaveLength(7);
+			expect(activity?.jobs[0]).toMatchObject({
+				contributionId: running.id,
+				contributionKind: "pr",
+				status: "running",
+				queuePosition: null,
+			});
+			expect(activity?.jobs[1]).toMatchObject({
+				contributionId: expired.id,
+				status: "queued",
+				queuePosition: 1,
+			});
+			expect(activity?.jobs.at(-1)).toMatchObject({
+				status: "waiting",
+				queuePosition: null,
+			});
+			expect(
+				result.find((item) => item.agentId === otherAgentId),
+			).toMatchObject({ queuedCount: 1 });
+			await expect(
+				readContributionAgentRunStatus(tx, queued[5], now),
+			).resolves.toEqual({
+				id: queued[5].generation.id,
+				status: "queued",
+				queuePosition: 7,
+				agentName: agent.name,
+			});
+			await expect(
+				readContributionAgentRunStatus(tx, running, now),
+			).resolves.toMatchObject({
+				status: "running",
+				queuePosition: null,
+			});
+		} finally {
+			await tx.rollback();
+			tx.release();
+		}
+	});
+});
+
 describe("assignment-driven agents with actual MySQL transactions", () => {
 	async function outdatedAgents() {
 		const specifications = [
