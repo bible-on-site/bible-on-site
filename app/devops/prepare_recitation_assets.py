@@ -114,6 +114,20 @@ def recording_key(track):
     return url.path.removeprefix("/recordings/")
 
 
+def local_recording_source(track, recordings, local_key):
+    """Prefer the nested object layout, while allowing hash-equivalent flat offline checkouts."""
+    nested = recordings / local_key
+    flat_name = f'{track["perekId"]}_record.mp3'
+    if local_key == flat_name or nested.is_file():
+        return nested
+    flat = recordings / flat_name
+    if flat.is_file():
+        if digest(flat) != track["audioSha256"]:
+            raise ValueError(f'{track["perekId"]}: flat corrected recording checksum mismatch')
+        return flat
+    return nested
+
+
 def recording(track, cache, recordings=None):
     """Only the build fetches S3; immutable byte hashes are checked before packaging."""
     destination = cache / (track["audioSha256"] + ".mp3")
@@ -123,7 +137,7 @@ def recording(track, cache, recordings=None):
     try:
         local_key = recording_key(track)
         if recordings is not None:
-            shutil.copyfile(recordings / local_key, temporary)
+            shutil.copyfile(local_recording_source(track, recordings, local_key), temporary)
         else:
             download_original(track["audioUrl"], temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:

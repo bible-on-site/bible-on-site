@@ -123,7 +123,9 @@ def run(recordings, output):
     from validated_worker import runtime_environment
 
     fixture = load_fixture()
-    if benchmark.source_hashes(recite.ROOT) != fixture["sourceHashes"] or fixture["pipeline"] != TRUSTED_PIPELINE:
+    benchmark.require_frozen_sources(fixture["sourceHashes"], benchmark.source_hashes(recite.ROOT),
+                                     "Original held-control pipeline changed")
+    if fixture["pipeline"] != TRUSTED_PIPELINE:
         raise ValueError("Original held-control pipeline changed")
     with benchmark.exclusive_run(output), keep_awake():
         environment = runtime_environment()

@@ -113,6 +113,14 @@ short listening samples while processing every track with identical settings.
 `--database PATH` checkpoints to a separate intermediate DB for a background run;
 `--text PATH` can select a working copy of the canonical JSON.
 
+A published hash-bound corrected edition remains pinned during catalog refresh.
+The worker resolves `corrected/{audioSha256}/{perekId}_record.mp3` under
+`--recordings` first, or the flat `{perekId}_record.mp3` only when its bytes
+have that same SHA-256. If neither exact source exists, the archival flat file
+is not treated as a replacement: the approved track and timings stay unchanged.
+`--allow-archival-replacement` is the explicit operator override for deliberately
+replacing such an edition with archival audio.
+
 Overlapping verse windows are re-aligned together as one CTC sequence within
 the existing 45-second acoustic limit. The shared acoustic path determines the
 transition. Unresolved overlaps remain in review and cannot be published.
@@ -402,7 +410,9 @@ itself is defective, a corrected edition is a new source object with its own
 hash and storage key; the track's provenance records the archival source, donor
 audio, exact edit coordinates and validation evidence. The same pinned
 full-quality alignment and acceptance gates then run against that corrected
-source.
+source. Alignment, acceptance, export and playback-inventory selection all use
+that hash-bound identity, so a routine refresh of the unchanged archival flat
+directory cannot silently reselect the defective narration.
 
 S3 uses `recordings/{perekId}_record.mp3` for archival recordings and
 `recordings/corrected/{audioSha256}/{perekId}_record.mp3` for explicit corrected

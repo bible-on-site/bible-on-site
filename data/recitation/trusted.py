@@ -12,6 +12,7 @@ import tempfile
 from alignment import load_chapters, reconcile, text_hash, validate_timings, words_for
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, audio_hash, cached_transcript, duration, export_database, write_json
+from source_identity import archival_key, corrected_identity, local_corrected_source
 
 POLICY_VERSION = 2
 TRUSTED_PIPELINE = {
@@ -253,6 +254,17 @@ def approve_alignment(manifest, report, cached, words, recording, duration_ms):
     return accepted
 
 
+def recording_for_manifest(manifest, recordings):
+    """Resolve the exact source accepted for a manifest; archival bytes are not a corrected fallback."""
+    identity = corrected_identity(manifest)
+    if identity is None:
+        return recordings / archival_key(manifest["perekId"])
+    recording = local_corrected_source(recordings, identity)
+    if recording is None:
+        raise ValueError("Corrected recording is unavailable locally")
+    return recording
+
+
 def stage_completed(manifests, reports, recordings, text, output, database):
     """Overlay only this run's validated chapters; never export stale staged files."""
     chapters = load_chapters(text)
@@ -271,7 +283,7 @@ def stage_completed(manifests, reports, recordings, text, output, database):
             if manifest.get("alignmentStatus") == "pending":
                 continue
             try:
-                recording = recordings / f"{pid}_record.mp3"
+                recording = recording_for_manifest(manifest, recordings)
                 report = json.loads((reports / f"{pid}.review.json").read_text(encoding="utf-8"))
                 cached = json.loads((reports / f"{pid}.asr.json").read_text(encoding="utf-8"))
                 accepted = approve_alignment(manifest, report, cached, words_for(chapters[pid]), recording, duration(recording))

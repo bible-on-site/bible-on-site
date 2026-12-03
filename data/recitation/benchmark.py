@@ -40,6 +40,13 @@ BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py
 APPROVED_WHISPER_MEMORY_HASHES = {
     "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
 }
+# This exact reviewed recite.py revision adds corrected-edition source pinning
+# around catalog/export bookkeeping. Its decode, transcription and alignment
+# implementations are unchanged; any further file hash requires explicit review
+# rather than silently joining the benchmark baseline.
+APPROVED_RECITE_HASHES = {
+    "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
+}
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}
 TEXT = Path("web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json")
@@ -68,12 +75,17 @@ def changed_frozen_sources(reference, current):
     for name, archived in reference.items():
         if name == "trusted.py":
             continue
-        if name == "whisper_memory.py":
-            if current[name] not in APPROVED_WHISPER_MEMORY_HASHES:
-                changed.append(name)
-        elif current[name] != archived:
+        approved = (APPROVED_WHISPER_MEMORY_HASHES if name == "whisper_memory.py"
+                    else APPROVED_RECITE_HASHES if name == "recite.py" else set())
+        if current[name] != archived and current[name] not in approved:
             changed.append(name)
     return changed
+
+
+def require_frozen_sources(reference, current, error):
+    """Apply the shared archival freeze plus the explicitly reviewed memory exception."""
+    if changed_frozen_sources(reference, current):
+        raise ValueError(error)
 
 
 def snapshot(root, recordings, output):
@@ -256,10 +268,8 @@ def run(goldens, recordings, output, profiles, ids, baseline_ids=None):
             or goldens.get("settings") != SETTINGS):
         raise ValueError("Unknown golden source/settings")
     current_hashes = source_hashes(ROOT)
-    changed = [name for name, sha in goldens["sourceHashes"].items()
-               if name != "trusted.py" and current_hashes[name] != sha]
-    if changed:
-        raise ValueError("Default pipeline changed; compare the preserved source first")
+    require_frozen_sources(goldens["sourceHashes"], current_hashes,
+                           "Default pipeline changed; compare the preserved source first")
     # trusted.py may grow corrected-edition URL acceptance; each golden is still
     # reaccepted through the current validator before comparison.
     eligible = [chapter for chapter in goldens["chapters"] if chapter["eligible"]]

@@ -1,0 +1,62 @@
+"""Hash-bound source identity for archival and corrected recitation editions."""
+
+import hashlib
+import re
+from urllib.parse import urlsplit
+
+HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def file_sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def archival_key(perek_id):
+    return f"{perek_id}_record.mp3"
+
+
+def corrected_key(perek_id, audio_sha256):
+    return f"corrected/{audio_sha256}/{perek_id}_record.mp3"
+
+
+def corrected_url_sha(url, perek_id):
+    """Return the hash encoded by an exact corrected-object URL, if present."""
+    if not isinstance(url, str):
+        return None
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return None
+    pattern = rf"/recordings/corrected/([0-9a-f]{{64}})/{re.escape(str(perek_id))}_record\.mp3"
+    match = re.fullmatch(pattern, path)
+    return match.group(1) if match else None
+
+
+def corrected_identity(track):
+    """Return a track's explicit corrected-edition identity, or None."""
+    if not isinstance(track, dict):
+        return None
+    try:
+        perek_id = int(track.get("perekId"))
+    except (TypeError, ValueError):
+        return None
+    audio_sha256 = track.get("audioSha256")
+    if (not isinstance(audio_sha256, str) or not HEX64.fullmatch(audio_sha256)
+            or corrected_url_sha(track.get("audioUrl"), perek_id) != audio_sha256):
+        return None
+    return {"perekId": perek_id, "audioSha256": audio_sha256,
+            "audioUrl": track["audioUrl"], "key": corrected_key(perek_id, audio_sha256)}
+
+
+def local_corrected_source(recordings, identity):
+    """Resolve corrected bytes locally without ever falling back to archival bytes."""
+    nested = recordings / identity["key"]
+    if nested.is_file():
+        if file_sha256(nested) != identity["audioSha256"]:
+            raise ValueError(f"{identity['perekId']}: corrected recording bytes differ from its object key")
+        return nested
+    flat = recordings / archival_key(identity["perekId"])
+    if flat.is_file() and file_sha256(flat) == identity["audioSha256"]:
+        return flat
+    return None

@@ -3,6 +3,7 @@
 import argparse
 import gc
 from contextlib import closing
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -17,6 +18,7 @@ import tempfile
 from alignment import load_chapters, normalize, reconcile, text_hash, validate_timings, words_for
 
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
+from source_identity import corrected_identity, corrected_url_sha, local_corrected_source
 
 ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_VERSION = 3
@@ -232,7 +234,7 @@ def align_track(audio, words, recognized, aligner, args):
     return list(candidates.values()), reviews
 
 
-def export_database(output, database):
+def export_database(output, database, allow_source_replacement=False):
     """Atomically update the durable intermediate DB; a partial run preserves other tracks."""
     database.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=database.parent, suffix=".sqlite", delete=False) as handle:
@@ -241,13 +243,13 @@ def export_database(output, database):
     try:
         if database.exists():
             shutil.copy2(database, temporary)
-        _export_database(output, temporary)
+        _export_database(output, temporary, allow_source_replacement)
         temporary.replace(database)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def _export_database(output, database):
+def _export_database(output, database, allow_source_replacement=False):
     with closing(sqlite3.connect(database)) as db:
         if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
             raise ValueError("Unsupported recitation database version")
@@ -270,9 +272,16 @@ def _export_database(output, database):
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
-            existing = db.execute("SELECT alignment_status,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
-            if existing == ("ready", manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
-                continue
+            existing = db.execute("SELECT alignment_status,audio_url,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
+            if existing and existing[0] == "ready":
+                if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
+                    continue
+                pinned = corrected_identity({"perekId": perek, "audioUrl": existing[1], "audioSha256": existing[2]})
+                incoming = corrected_identity(manifest)
+                if pinned and not allow_source_replacement and (manifest["alignmentStatus"] != "ready" or incoming is None):
+                    # A corrected edition is pinned by its hash-bound object identity. An
+                    # unapproved candidate or archival recording must not delete its approved timings.
+                    continue
             db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
             db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
@@ -313,6 +322,8 @@ def parse_arguments():
     parser.add_argument("--min-acoustic-score", type=float, default=0.5)
     parser.add_argument("--min-coverage", type=float, default=0.85)
     parser.add_argument("--force", action="store_true", help="Recompute completed alignments")
+    parser.add_argument("--allow-archival-replacement", action="store_true",
+                        help="Explicitly let flat archival audio replace a hash-bound corrected edition")
     args = parser.parse_args()
     for kind, default_model, default_revision in (("asr", ASR_MODEL, ASR_REVISION), ("align", ALIGN_MODEL, ALIGN_REVISION)):
         revision = getattr(args, f"{kind}_revision")
@@ -330,7 +341,17 @@ def parse_arguments():
 
 
 def source_files(parser, args, chapters):
-    files = sorted(args.recordings.glob("*_record.mp3"), key=lambda p: int(p.stem.split("_")[0]))
+    flat = sorted(args.recordings.glob("*_record.mp3"), key=lambda p: int(p.stem.split("_")[0]))
+    flat_ids = {int(p.stem.split("_")[0]) for p in flat}
+    nested = []
+    for path in args.recordings.glob("corrected/*/*_record.mp3"):
+        try:
+            perek_id = int(path.stem.split("_")[0])
+        except ValueError:
+            continue
+        if perek_id not in flat_ids and re.fullmatch(r"[0-9a-f]{64}", path.parent.name):
+            nested.append(path)
+    files = sorted(flat + nested, key=lambda p: int(p.stem.split("_")[0]))
     if not files:
         parser.error("No *_record.mp3 recordings found")
     if args.perek:
@@ -351,6 +372,35 @@ def source_matches(existing, fingerprint, words, url):
         return False
     return (existing["audioSha256"] == fingerprint and existing["textSha256"] == text_hash(words)
             and existing["audioUrl"] == url)
+
+
+def resolve_track_source(path, published, existing, args):
+    """Select the exact published corrected bytes instead of an archival lookalike."""
+    perek_id = int(path.stem.split("_")[0])
+    candidate_url = f"{args.audio_base_url.rstrip('/')}/{path.name}"
+    explicit_corrected_sha = corrected_url_sha(candidate_url, perek_id)
+    if explicit_corrected_sha:
+        # A corrected object base is an explicit operator choice, including a new corrected edition.
+        return path, candidate_url, explicit_corrected_sha
+    pinned = None if getattr(args, "allow_archival_replacement", False) else (
+        corrected_identity(published) or corrected_identity(existing))
+    if pinned:
+        source = local_corrected_source(args.recordings, pinned)
+        if source is None:
+            return None
+        return source, pinned["audioUrl"], pinned["audioSha256"]
+    return path, candidate_url, None
+
+
+def corrected_edition_provenance(published, existing, fingerprint):
+    """Reuse only source-construction evidence explicitly bound to the same corrected bytes."""
+    for source in (published, existing):
+        if not isinstance(source, dict) or source.get("audioSha256") != fingerprint:
+            continue
+        edition = source.get("correctedEdition")
+        if isinstance(edition, dict) and edition.get("output", {}).get("sha256") == fingerprint:
+            return deepcopy(edition)
+    return None
 
 
 def align_manifest(path, words, fingerprint, manifest, report, config, args):
@@ -382,22 +432,38 @@ def process_track(path, chapters, config, args):
     began = time.monotonic()
     print(f"{perek_id}: checking source audio and canonical words", flush=True)
     words = words_for(chapters[perek_id])
-    fingerprint = audio_hash(path)
     output = args.output / f"{perek_id}.json"
     report = args.cache / f"{perek_id}.review.json"
-    existing = json.loads(output.read_text(encoding="utf-8")) if output.exists() else extract(perek_id, chapters[perek_id])
-    same = source_matches(existing, fingerprint, words, f"{args.audio_base_url.rstrip('/')}/{path.name}")
+    published = extract(perek_id, chapters[perek_id])
+    existing = json.loads(output.read_text(encoding="utf-8")) if output.exists() else published
+    try:
+        resolved = resolve_track_source(path, published, existing, args)
+        if resolved is not None:
+            path, url, expected_corrected_sha = resolved
+            fingerprint = audio_hash(path)
+            if expected_corrected_sha and fingerprint != expected_corrected_sha:
+                raise ValueError("corrected recording bytes differ from its hash-bound object key")
+    except (OSError, ValueError) as error:
+        print(f"{perek_id}: FAILED: {error}", flush=True)
+        return str(error)
+    if resolved is None:
+        print(f"{perek_id}: corrected edition is unavailable locally; preserving its pinned track", flush=True)
+        return None
+    same = source_matches(existing, fingerprint, words, url)
     if same and existing.get("alignmentStatus") and (args.prepare_only or completed_alignment(existing, config, args.force)):
         if existing["alignmentStatus"] == "ready":
             validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
         print(f"{perek_id}: already processed", flush=True)
         return None
     manifest = {"version": 1, "perekId": perek_id,
-                "audioUrl": f"{args.audio_base_url.rstrip('/')}/{path.name}",
+                "audioUrl": url,
                 "audioSha256": fingerprint, "textSha256": text_hash(words),
                 "durationMs": duration(path), "alignmentStatus": "pending",
                 "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
                            "startMs": None, "endMs": None} for w in words]}
+    edition = corrected_edition_provenance(published, existing, fingerprint)
+    if edition is not None:
+        manifest["correctedEdition"] = edition
     if not args.prepare_only:
         try:
             align_manifest(path, words, fingerprint, manifest, report, config, args)
@@ -433,7 +499,8 @@ def run_batch():
               "minCoverage": args.min_coverage}
     failures = []
     # Recover completed cache artifacts even when the previous run was interrupted.
-    export_database(args.output, args.database)
+    export_database(args.output, args.database,
+                    allow_source_replacement=getattr(args, "allow_archival_replacement", False))
     for path in files:
         try:
             error = process_track(path, chapters, config, args)
@@ -442,7 +509,8 @@ def run_batch():
             write_json(args.cache / "failures.json", failures)
             break
         # Save durable progress before starting another expensive inference.
-        export_database(args.output, args.database)
+        export_database(args.output, args.database,
+                    allow_source_replacement=getattr(args, "allow_archival_replacement", False))
         if error is not None:
             failures.append({"perekId": int(path.stem.split("_")[0]), "error": error})
             write_json(args.cache / "failures.json", failures)

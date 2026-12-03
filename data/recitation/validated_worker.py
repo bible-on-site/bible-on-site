@@ -123,9 +123,8 @@ def qualify(suite, final_control, held, recordings, golden_sample=None):
     if benchmark.digest_json(snapshot) != benchmark.GOLDEN_DIGEST:
         raise ValueError("Golden snapshot changed")
     current_hashes = benchmark.source_hashes(recite.ROOT)
-    changed = benchmark.changed_frozen_sources(snapshot["sourceHashes"], current_hashes)
-    if changed:
-        raise ValueError("The original fallback pipeline changed")
+    benchmark.require_frozen_sources(snapshot["sourceHashes"], current_hashes,
+                                     "The original fallback pipeline changed")
     # trusted.py is deliberately not hash-frozen here: every golden is accepted
     # again below through the current validator. That behavioral check covers
     # archival tracks while trusted.py may also admit hash-bound corrected editions.

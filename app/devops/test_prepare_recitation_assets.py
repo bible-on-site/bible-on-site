@@ -162,6 +162,7 @@ class RecitationAssetsTests(unittest.TestCase):
         local = self.recordings / "corrected" / self.sha / "1_record.mp3"
         local.parent.mkdir(parents=True)
         local.write_bytes(self.audio)
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
         track = {**self.track,
                  "audioUrl": f"https://example.com/recordings/corrected/{self.sha}/1_record.mp3"}
         self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
@@ -175,6 +176,16 @@ class RecitationAssetsTests(unittest.TestCase):
         (self.cache / (self.sha + ".mp3")).unlink()
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             recording(bad, self.cache)
+
+    def test_corrected_edition_accepts_exact_flat_bytes_and_rejects_archival_flat_bytes(self):
+        track = {**self.track,
+                 "audioUrl": f"https://example.com/recordings/corrected/{self.sha}/1_record.mp3"}
+        self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+        (self.cache / (self.sha + ".mp3")).unlink()
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            recording(track, self.cache, self.recordings)
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_corruption_is_never_cached(self):
         (self.recordings / "1_record.mp3").write_bytes(b"corrupt MP3")

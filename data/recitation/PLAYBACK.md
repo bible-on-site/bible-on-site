@@ -18,7 +18,7 @@ flowchart LR
     MP3 --> WIN[Windows MP3 packages]
 ```
 
-`playback.py` converts at most two recordings concurrently, using CPU encoders with one thread each. It never trims silence, normalizes volume, changes playback speed, writes to the source directory or opens the worker checkpoint. It checks the original MP3 hash before and after conversion, and requires an identical decoded frame count at 48 kHz. Ogg pre-skip and end trimming preserve the recording time origin.
+`playback.py` converts at most two recordings concurrently, using CPU encoders with one thread each. It never trims silence, normalizes volume, changes playback speed, writes to the source directory or opens the worker checkpoint. It reads the intermediate database's source URL/hash pins: a corrected edition resolves first from `corrected/{audioSha256}/{perekId}_record.mp3` under the recordings directory, then from a flat file only when its bytes match that hash. If the exact corrected source is absent, inventory construction fails rather than selecting archival bytes. It checks the original MP3 hash before and after conversion, and requires an identical decoded frame count at 48 kHz. Ogg pre-skip and end trimming preserve the recording time origin.
 
 ```powershell
 python data/recitation/playback.py C:/Users/Dorad/git/tanah-s3/recordings
