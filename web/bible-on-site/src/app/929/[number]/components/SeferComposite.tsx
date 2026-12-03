@@ -90,20 +90,9 @@ const ClientWrapper = (props: {
 	// from SSG to dynamic, affecting performance and SEO / AIO. So in that
 	// tradeoff, this component handles the toggling state internally.
 	const toggled = searchParams.get("book") != null;
-	// This component never server-renders: the statically generated page
-	// bails out to the suspense fallback wherever searchParams are read, so
-	// the first client render is a fresh mount rather than a hydration
-	// diff. Initializing the open state straight from the URL is therefore
-	// safe — and it mounts the reader in the first render pass instead of
-	// one effect cascade after hydration, which is what left the reader
-	// blank past the visible-content deadline on a loaded host (#3972).
-	// The width gate mirrors the reader warm's: this composite renders
-	// nothing below tablet width, so mounting the reader there would only
-	// download the desktop reader chunks for nothing.
-	const openAtMount = toggled && window.innerWidth >= TABLET_MIN_WIDTH;
-	const [everToggled, setEverToggled] = useState(openAtMount);
-	const [currentlyToggled, setCurrentlyToggled] = useState(openAtMount);
-	const [display, setDisplay] = useState(openAtMount ? "initial" : "none");
+	const [everToggled, setEverToggled] = useState(false);
+	const [currentlyToggled, setCurrentlyToggled] = useState(false);
+	const [display, setDisplay] = useState("none");
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
