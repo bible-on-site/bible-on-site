@@ -28,6 +28,7 @@ public partial class PerekPage
         NormalNavigationTitle.LineBreakMode = LineBreakMode.WordWrap;
         ReaderBookmarkButton.IsVisible = false;
         ReaderMenuOverlay.ConfigurePreviewBookmark(_viewModel);
+        ReaderMenuOverlay.EnableChapterSharing();
         SemanticProperties.SetDescription(ReaderMenuButton, "כלי הקריאה");
         FinishSearchIntroduction();
         // Both bars overlay a fixed reading viewport.
@@ -107,6 +108,7 @@ public partial class PerekPage
 #endif
         ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
             await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
+        ReaderMenuOverlay.ShareChapterRequested += async (_, _) => await ShareChapterAsync();
         Appearing += (_, _) =>
         {
             _homeUxActive = true;

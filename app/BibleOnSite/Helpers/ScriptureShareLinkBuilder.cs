@@ -1,3 +1,5 @@
+using BibleOnSite.Models;
+
 namespace BibleOnSite.Helpers;
 
 /// <summary>
@@ -74,6 +76,15 @@ public static class ScriptureShareLinkBuilder
 
         var scopeSuffix = string.IsNullOrWhiteSpace(anchorScope) ? string.Empty : $"-{anchorScope}";
         return $"{SiteOrigin}/{divisionRoot}/{Uri.EscapeDataString(unitSlug)}#pasuk-{first.PerekId}-{first.PasukNumber}{scopeSuffix}";
+    }
+
+    /// <summary>Formats chapter or selected verses in the usual copy and share layout.</summary>
+    internal static string FormatPerekText(string source, IEnumerable<Pasuk> pasukim)
+    {
+        var lines = pasukim.OrderBy(pasuk => pasuk.PasukNum)
+            .Select(pasuk => $"{pasuk.PasukNumHeb}. {pasuk.Text}")
+            .ToArray();
+        return lines.Length == 0 ? string.Empty : $"{source}\n\n{string.Join('\n', lines)}";
     }
 
     /// <summary>Appends exactly one URL copy on its own line without altering copy-text behavior.</summary>

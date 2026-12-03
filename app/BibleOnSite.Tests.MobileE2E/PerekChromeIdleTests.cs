@@ -16,6 +16,40 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
     private const string Dock = "TextButton";
 
     [Fact]
+    public void ReaderToolsSharesTheWholeChapterFromTheBottomSheet() => Scenario(() =>
+    {
+        Page.SelectPerek("תורה", "בראשית", "א");
+        var viewport = Page.WaitForStableFrame(ReadingList);
+        Page.TapReaderControl("ReaderMenuButton");
+        var sheet = Page.WaitForStableFrame("ReaderToolsSheet");
+        var bottomOffset = sheet.Location.Y + sheet.Size.Height - viewport.Location.Y - viewport.Size.Height;
+        Assert.InRange(bottomOffset, -4, 4);
+        foreach (var action in new[] { "ReaderToolsBookmark", "ReaderPreferences", "ReaderScrollToStart", "ReaderShareChapter" })
+        {
+            var size = Page.WaitForStableFrame(action).Size;
+            Assert.InRange(size.Width - size.Height, -2, 2);
+        }
+        SaveDiagnostics("ReaderTools-WholeChapter", "open");
+
+        Page.Tap("ReaderShareChapter");
+        var preview = Page.WaitFor(By.Id("android:id/content_preview_text"));
+        var payload = preview.GetAttribute("text");
+        Assert.NotNull(payload);
+        var lines = payload.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(33, lines.Length);
+        Assert.Equal("בראשית א", lines[0]);
+        Assert.StartsWith("א. ", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("לא. ", lines[^2], StringComparison.Ordinal);
+        Assert.Equal("https://תנך.co.il/929/1", lines[^1]);
+        SaveDiagnostics("ReaderTools-WholeChapterChooser", "passed");
+
+        Platform.GoBack(Driver!);
+        Page.WaitForHidden("ReaderToolsSheet");
+        Assert.Equal("בראשית א", Page.Source);
+        Assert.Empty(Page.RenderedElements("SelectionCountLabel"));
+    });
+
+    [Fact]
     public void EachBarStaysVisibleAtItsReadingBoundary() => Scenario(() =>
     {
         Page.SelectPerek("תורה", "בראשית", "א");

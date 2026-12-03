@@ -31,23 +31,31 @@ public class ReaderMenuPanelTests : IDisposable
     }
 
     [Fact]
-    public void PreviewToolsStartWithAFullWidthActionBarAboveTheDisplayOptions()
+    public void PreviewToolsUseAPartialBottomSheetWithCenteredActionsAboveTheDisplayOptions()
     {
         HomeUxPreview.TestEnabled = true;
         var menu = new ReaderMenuPanel { IsVisible = true };
         var card = menu.Children.OfType<Border>().Single();
-        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var content = card.Content.Should().BeOfType<Grid>().Subject;
+        var handle = content.Children.OfType<Grid>().Single();
+        var scroll = content.Children.OfType<ScrollView>().Single();
         var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
         var target = rows.Children.OfType<TappableView>().Single();
-        var actions = rows.Children.First().Should().BeOfType<Grid>().Subject;
+        var actions = rows.Children.First().Should().BeOfType<HorizontalStackLayout>().Subject;
 
-        card.HorizontalOptions.Should().Be(LayoutOptions.Fill);
-        card.VerticalOptions.Should().Be(LayoutOptions.Start);
+        card.AutomationId.Should().Be("ReaderToolsSheet");
+        card.HorizontalOptions.Should().Be(OperatingSystem.IsWindows() ? LayoutOptions.Center : LayoutOptions.Fill);
+        card.VerticalOptions.Should().Be(LayoutOptions.End);
         card.Margin.Should().Be(new Thickness(0));
-        actions.ColumnDefinitions.Should().HaveCount(2).And.OnlyContain(column => column.Width.IsStar);
+        handle.AutomationId.Should().Be("ReaderToolsDragHandle");
+        Grid.GetRow(handle).Should().Be(0);
+        Grid.GetRow(scroll).Should().Be(1);
+        content.RowDefinitions.Should().OnlyContain(row => row.Height.IsAuto);
+        scroll.VerticalOptions.Should().Be(LayoutOptions.Start);
+        handle.GestureRecognizers.Should().ContainSingle().Which.Should().BeOfType<PanGestureRecognizer>();
+        actions.HorizontalOptions.Should().Be(LayoutOptions.Center);
         actions.Children.OfType<Button>().Select(button => button.AutomationId)
             .Should().Equal("ReaderPreferences", "ReaderScrollToStart");
-        actions.Children.OfType<Button>().Select(Grid.GetColumn).Should().Equal(0, 1);
         var scrollToStart = actions.Children[1].Should().BeOfType<Button>().Subject;
         scrollToStart.Text.Should().Be("להתחלה");
         SemanticProperties.GetDescription(scrollToStart).Should().Be("לתחילת הקריאה");
@@ -56,22 +64,55 @@ public class ReaderMenuPanelTests : IDisposable
         target.MinimumHeightRequest.Should().Be(48);
 
         menu.Arrange(new Rect(0, 0, 400, 800));
-        card.MaximumHeightRequest.Should().Be(692);
-        menu.Arrange(new Rect(0, 0, 600, 330));
-        card.MaximumHeightRequest.Should().Be(222, "the panel keeps the bottom dock clear on shorter layouts");
+        card.MaximumHeightRequest.Should().Be(400, "tall readers still show a partial sheet");
+        menu.Arrange(new Rect(0, 0, 600, 250));
+        card.MaximumHeightRequest.Should().Be(226, "the sheet leaves a backdrop on shorter layouts");
+        scroll.MaximumHeightRequest.Should().Be(226 - handle.HeightRequest
+            - card.Padding.VerticalThickness - 2 * card.StrokeThickness);
+    }
+
+    [Fact]
+    public void HandleDragSettlesBackOrDismissesTheDrawer()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel();
+        menu.Toggle();
+        var card = menu.Children.OfType<Border>().Single();
+        var handler = new Mock<Microsoft.Maui.IViewHandler>();
+        handler.Setup(value => value.GetDesiredSize(It.IsAny<double>(), It.IsAny<double>()))
+            .Returns(new Size(320, 250));
+        card.Handler = handler.Object;
+        ((Microsoft.Maui.IView)card).Measure(320, 250);
+        card.Arrange(new Rect(0, 0, 320, 250));
+        card.Height.Should().Be(250);
+
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Running, 0, 0, 30));
+        card.TranslationY.Should().Be(30);
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Completed, 0));
+        card.TranslationY.Should().Be(0);
+        menu.IsOpen.Should().BeTrue();
+
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Running, 1, 0, 110));
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Canceled, 1));
+        card.TranslationY.Should().Be(0);
+        menu.IsOpen.Should().BeTrue();
+
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Running, 2, 0, 110));
+        menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Completed, 2));
+        card.TranslationY.Should().Be(0);
+        menu.IsOpen.Should().BeFalse();
     }
 
     [Theory]
     [InlineData("ReaderScrollToStart")]
     [InlineData("ReaderPreferences")]
-    public void ReaderActionClosesTheToolbarBeforeRequestingItsOperation(string automationId)
+    [InlineData("ReaderShareChapter")]
+    public void ReaderActionClosesTheDrawerBeforeRequestingItsOperation(string automationId)
     {
         HomeUxPreview.TestEnabled = true;
         var menu = new ReaderMenuPanel();
-        var card = menu.Children.OfType<Border>().Single();
-        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
-        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
-        var actions = rows.Children.First().Should().BeOfType<Grid>().Subject;
+        menu.EnableChapterSharing();
+        var actions = FindActionRow(menu);
         var action = actions.Children.OfType<Button>().Single(button => button.AutomationId == automationId);
         var calls = 0;
 
@@ -92,6 +133,9 @@ public class ReaderMenuPanelTests : IDisposable
                 break;
             case "ReaderPreferences":
                 menu.PreferencesRequested += ObserveRequest;
+                break;
+            case "ReaderShareChapter":
+                menu.ShareChapterRequested += ObserveRequest;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(automationId));
@@ -128,13 +172,24 @@ public class ReaderMenuPanelTests : IDisposable
         var menu = new ReaderMenuPanel { IsArticlesMode = articlesMode };
 
         menu.ConfigurePreviewBookmark(viewModel);
-        var card = menu.Children.OfType<Border>().Single();
-        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
-        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
-        var actions = rows.Children[0].Should().BeOfType<Grid>().Subject;
-        actions.ColumnDefinitions.Should().HaveCount(3).And.OnlyContain(column => column.Width.IsStar);
-        actions.Children.OfType<Button>().Select(Grid.GetColumn).Should().Equal(0, 1, 2);
-        var action = actions.Children[0].Should().BeOfType<Button>().Subject;
+        menu.EnableChapterSharing();
+        menu.EnableChapterSharing();
+        var actions = FindActionRow(menu);
+        var buttons = actions.Children.OfType<Button>().ToArray();
+        buttons.Select(button => button.AutomationId).Should()
+            .Equal("ReaderToolsBookmark", "ReaderPreferences", "ReaderScrollToStart", "ReaderShareChapter");
+        buttons.Should().AllSatisfy(button =>
+        {
+            button.WidthRequest.Should().Be(64);
+            button.HeightRequest.Should().Be(64);
+        });
+        var rowWidth = buttons.Sum(button => button.WidthRequest) + actions.Spacing * (buttons.Length - 1);
+        (rowWidth + menu.Children.OfType<Border>().Single().Padding.HorizontalThickness).Should().BeLessThan(320);
+        buttons[^1].Text.Should().Be("שיתוף");
+        SemanticProperties.GetDescription(buttons[^1]).Should().Be("שיתוף הפרק");
+        buttons[^1].ImageSource.Should().BeOfType<FontImageSource>().Which.Glyph.Should().Be(FluentUI.share_20_regular);
+
+        var action = buttons[0];
         action.AutomationId.Should().Be("ReaderToolsBookmark");
         action.IsVisible.Should().BeTrue();
         action.Text.Should().Be("סימנייה");
@@ -282,5 +337,13 @@ public class ReaderMenuPanelTests : IDisposable
 
         menu.OnShnayimMikraTapped(menu, new TappedEventArgs(null));
         toggles.Should().Be(1);
+    }
+
+    private static HorizontalStackLayout FindActionRow(ReaderMenuPanel menu)
+    {
+        var card = menu.Children.OfType<Border>().Single();
+        var content = card.Content.Should().BeOfType<Grid>().Subject;
+        var scroll = content.Children.OfType<ScrollView>().Single();
+        return scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject.Children.OfType<HorizontalStackLayout>().Single();
     }
 }

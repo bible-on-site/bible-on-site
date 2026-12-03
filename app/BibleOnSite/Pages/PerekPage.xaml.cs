@@ -1142,26 +1142,37 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private async void OnSelectionShareClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
-        if (!string.IsNullOrEmpty(text))
+        if (_viewModel.Perek is not { Pasukim: { } pasukim } perek)
         {
-            var selectedNumbers = _viewModel.Perek?.Pasukim?
-                .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum))
-                .Select(pasuk => pasuk.PasukNum)
-                .ToList() ?? [];
-            var url = ScriptureShareLinkBuilder.ForPerekSelection(
-                _viewModel.PerekId, selectedNumbers, _viewModel.Perek?.Pasukim?.Count ?? 0);
-            await Share.RequestAsync(new ShareTextRequest
-            {
-                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
-                Title = _viewModel.Source,
-            });
+            return;
         }
+        var selected = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)).ToList();
+        var url = ScriptureShareLinkBuilder.ForPerekSelection(perek.PerekId,
+            selected.Select(pasuk => pasuk.PasukNum).ToArray(), pasukim.Count);
+        await SharePesukimAsync(selected, url);
+    }
+
+    private Task ShareChapterAsync() =>
+        _viewModel.Perek is { Pasukim: { Count: > 0 } pasukim } perek
+            ? SharePesukimAsync(pasukim, ScriptureShareLinkBuilder.ForPerek(perek.PerekId))
+            : Task.CompletedTask;
+
+    private Task SharePesukimAsync(IEnumerable<Pasuk> pasukim, string url)
+    {
+        var source = _viewModel.Source;
+        var text = ScriptureShareLinkBuilder.FormatPerekText(source, pasukim);
+        return string.IsNullOrEmpty(text) ? Task.CompletedTask : Share.RequestAsync(new ShareTextRequest
+        {
+            Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+            Title = source,
+        });
     }
 
     private async void OnSelectionCopyClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
+        var selected = _viewModel.Perek?.Pasukim?
+            .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)) ?? [];
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, selected);
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1170,26 +1181,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         await Clipboard.SetTextAsync(text);
         SelectionHaptics.Trigger();
         await SelectionBar.FlashCopiedAsync();
-    }
-
-    private string GetSelectedPesukimText()
-    {
-        if (_viewModel.Perek == null)
-        {
-            return string.Empty;
-        }
-
-        var selected = _viewModel.Perek.Pasukim?
-            .Where(p => _viewModel.IsPasukSelected(p.PasukNum))
-            .OrderBy(p => p.PasukNum)
-            .ToList();
-        if (selected == null || selected.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var lines = selected.Select(p => $"{p.PasukNumHeb}. {p.Text}");
-        return $"{_viewModel.Source}\n\n{string.Join("\n", lines)}";
     }
 
     #endregion
