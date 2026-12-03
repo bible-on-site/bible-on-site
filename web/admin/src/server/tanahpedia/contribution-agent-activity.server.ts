@@ -30,8 +30,12 @@ const assignedAgent = `COALESCE(${field("assignee.agentId")},
 	END)`;
 const activeWork = `SELECT c.id AS contributionId, c.kind AS contributionKind,
 	c.number, c.title, ${jobId} AS id, ${assignedAgent} AS agentId,
+	${assignedKind} AS provider,
+	COALESCE(${field("generation.bundleHash")},
+		JSON_UNQUOTE(JSON_EXTRACT(registration.data,'$.bundleHash'))) AS bundleHash,
 	${claimableStatus} AS status
 	FROM tanahpedia_contribution c
+	LEFT JOIN tanahpedia_contribution_agent registration ON registration.id=${assignedAgent}
 	WHERE c.kind IN ('issue','pr') AND c.state='open'
 	AND ${assignedKind} IN ('local_llm','aws_llm')
 	AND ${jobId} IS NOT NULL
@@ -45,7 +49,7 @@ type ActivityRow = Omit<
 	number: number | string;
 	status: "queued" | "running" | "needs_input";
 	jobCount: number | string;
-	position: number | string;
+	queuePosition: number | string;
 };
 const COUNT_KEY = {
 	queued: "queuedCount",
@@ -53,7 +57,7 @@ const COUNT_KEY = {
 	needs_input: "waitingCount",
 } as const;
 
-/** Read a bounded preview of each agent's work from the worker's existing leases. */
+/** Preview work per agent. Compatible registrations share the provider's claim order. */
 export async function readContributionAgentActivity(
 	conn: PoolConnection,
 	now = new Date().toISOString(),
@@ -62,16 +66,20 @@ export async function readContributionAgentActivity(
 		conn,
 		`WITH active AS (${activeWork}), ranked AS (
 			SELECT active.*,
-				ROW_NUMBER() OVER (PARTITION BY agentId, status ORDER BY number) AS position,
+				ROW_NUMBER() OVER (PARTITION BY agentId, status ORDER BY number) AS previewPosition,
+				SUM(status='queued') OVER (
+					PARTITION BY provider, bundleHash ORDER BY number ROWS UNBOUNDED PRECEDING
+				) AS queuePosition,
 				COUNT(*) OVER (PARTITION BY agentId, status) AS jobCount
 			FROM active
 		)
-		SELECT * FROM ranked WHERE position<=?
-		ORDER BY agentId, FIELD(status, 'running', 'queued', 'needs_input'), position`,
+		SELECT contributionId, contributionKind, number, title, id, agentId, status,
+			queuePosition, jobCount FROM ranked WHERE previewPosition<=?
+		ORDER BY agentId, FIELD(status, 'running', 'queued', 'needs_input'), previewPosition`,
 		[now, PREVIEW_PER_STATUS],
 	);
 	const byAgent = new Map<string, ContributionAgentActivity>();
-	for (const { agentId, status, jobCount, position, ...job } of rows) {
+	for (const { agentId, status, jobCount, queuePosition, ...job } of rows) {
 		let activity = byAgent.get(agentId);
 		if (!activity) {
 			activity = {
@@ -88,7 +96,7 @@ export async function readContributionAgentActivity(
 			...job,
 			number: Number(job.number),
 			status: status === "needs_input" ? "waiting" : status,
-			queuePosition: status === "queued" ? Number(position) : null,
+			queuePosition: status === "queued" ? Number(queuePosition) : null,
 		});
 	}
 	return [...byAgent.values()];
@@ -99,9 +107,10 @@ export async function readContributionAgentRunStatus(
 	{
 		assignee,
 		generation: job,
+		id,
 		number,
 		state,
-	}: Pick<Contribution, "assignee" | "number" | "state"> & {
+	}: Pick<Contribution, "assignee" | "id" | "number" | "state"> & {
 		generation: ContributionGeneration;
 	},
 	now = new Date().toISOString(),
@@ -116,7 +125,10 @@ export async function readContributionAgentRunStatus(
 		job.status === "running" &&
 		job.leaseExpiresAt !== null &&
 		job.leaseExpiresAt <= now;
-	const status = leaseExpired ? "queued" : job.status;
+	const stopped =
+		state !== "open" &&
+		["queued", "running", "needs_input"].includes(job.status);
+	const status = stopped ? "cancelled" : leaseExpired ? "queued" : job.status;
 	const nameId = job.agentId ?? agentId;
 	const agent = nameId
 		? await txQueryOne<{ name: string }>(
@@ -126,15 +138,18 @@ export async function readContributionAgentRunStatus(
 			)
 		: null;
 	let queuePosition: number | null = null;
-	if (status === "queued" && agentId && state === "open") {
-		const rank = await txQueryOne<{ preceding: number | string }>(
+	if (status === "queued" && agentId) {
+		const rank = await txQueryOne<{ position: number | string }>(
 			conn,
-			`WITH active AS (${activeWork} AND c.number<?)
-			SELECT COUNT(*) AS preceding FROM active
-			WHERE agentId=? AND status='queued'`,
-			[now, number, agentId],
+			`WITH active AS (${activeWork} AND c.number<=?)
+			SELECT COUNT(*) AS position FROM active earlier
+			JOIN active target ON target.contributionId=?
+				AND target.provider=earlier.provider
+				AND target.bundleHash<=>earlier.bundleHash
+			WHERE earlier.status='queued'`,
+			[now, number, id],
 		);
-		queuePosition = Number(rank?.preceding ?? 0) + 1;
+		queuePosition = Number(rank?.position) || null;
 	}
 	return { id: job.id, status, agentName: agent?.name ?? null, queuePosition };
 }

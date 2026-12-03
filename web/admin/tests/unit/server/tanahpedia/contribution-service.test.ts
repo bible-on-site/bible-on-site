@@ -586,6 +586,76 @@ describe("contribution lifecycle", () => {
 			).toHaveLength(1);
 			expect(reviewStatus(item)).toBe("required");
 		});
+		it("dispatches held review feedback when a replacement is saved on a default-reviewed agent PR", async () => {
+			const entry = { title: "צור", uniqueName: "צור", displayName: "צור" };
+			const original: ReviewedChange = {
+				...place,
+				before: null,
+				after: { entry, occurrences: [first], identification: null },
+			};
+			let item = await proposal([original], {
+				id: `agent:${OTHER}`,
+				name: "Review agent",
+				kind: "local_llm",
+				isDoradsoft: false,
+			});
+			item.assignee = { kind: "human", id: "doradsoft", name: "doradsoft" };
+			item.provenance = {
+				provider: "contribution_agent",
+				model: "model",
+				promptVersion: "v1",
+			};
+			mocks.items.set(item.id, structuredClone(item));
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "entry.title" },
+				]),
+				owner,
+			);
+			item = await updateContribution(
+				action(item, "request_changes", { body: "Review feedback" }),
+				owner,
+			);
+			const review = item.events.at(-1);
+			expect(review?.kind).toBe("changes_requested");
+			expect(item.generation).toBeUndefined();
+			mocks.prepare.mockImplementation(async (_conn, inputs) =>
+				inputs.map((change: ChangeInput) => ({
+					...original,
+					after: change.after,
+				})),
+			);
+			item = await editContribution(
+				{
+					id: item.id,
+					version: item.version,
+					title: item.title,
+					description: item.description,
+					evidence: item.evidence,
+					changes: [
+						{
+							kind: original.kind,
+							targetId: original.targetId,
+							after: {
+								...original.after,
+								entry: { ...entry, title: "צור הקדומה" },
+							},
+						},
+					],
+				},
+				alice,
+			);
+			expect(item.reviewDraft).toBeUndefined();
+			expect(item.assignee).toEqual({ kind: "local_llm", agentId: OTHER });
+			expect(item.generation).toMatchObject({
+				status: "queued",
+				trigger: "edit",
+			});
+			expect(item.generation?.triggerEventIds).toContain(review?.id);
+			expect(item.events.at(-1)?.agentReviewHandoff?.reviewEventId).toBe(
+				review?.id,
+			);
+		});
 		it("checks a replacement before an address claimant can turn a held title into an update", async () => {
 			const entry: ReviewedChange = {
 				kind: "entry",
@@ -1092,6 +1162,7 @@ describe("contribution lifecycle", () => {
 				owner,
 			);
 			expect(reviewed.assignee).toEqual({ kind: "local_llm", agentId: OTHER });
+			expect(mocks.agent).toHaveBeenLastCalledWith({}, reviewed.assignee, true);
 			expect(reviewed.generation).toMatchObject({
 				agentId: OTHER,
 				status: "queued",
@@ -1946,6 +2017,22 @@ describe("contribution lifecycle", () => {
 			{ path: "/pedia/[slug]", type: "page" },
 		]);
 		log.mockRestore();
+	});
+	it("cancels legacy queued work when its PR merges without an agent assignee", async () => {
+		const item = await createContribution(
+			{ ...input, assignee: { kind: "local_llm" } },
+			owner,
+		);
+		item.assignee = { kind: "unassigned" };
+		mocks.items.set(item.id, structuredClone(item));
+		const merged = await mergeContribution(
+			{ id: item.id, version: item.version },
+			owner,
+		);
+		expect(merged).toMatchObject({
+			state: "merged",
+			generation: { id: item.generation?.id, status: "cancelled" },
+		});
 	});
 	it("respects the choice to leave the source issue open", async () => {
 		const linked = await issue();

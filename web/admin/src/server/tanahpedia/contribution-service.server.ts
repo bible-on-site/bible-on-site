@@ -440,30 +440,38 @@ export async function queueAssignedContributionAgent(
 		!["human", "system"].includes(actor.kind)
 	)
 		return false;
-	const review = item.events.at(-1);
 	const requestedReviewEventId =
-		review?.kind === "changes_requested" && triggerEventIds.includes(review.id)
-			? review.id
+		item.kind === "pr" && triggerEventIds.length
+			? [...item.events]
+					.reverse()
+					.find(
+						({ kind, id }) =>
+							kind === "changes_requested" && triggerEventIds.includes(id),
+					)?.id
 			: undefined;
 	const returningAgent =
 		requestedReviewEventId && agentForDefaultReviewAssignee(item);
 	const assignee = returningAgent || item.assignee;
 	if (assignee.kind !== "local_llm" && assignee.kind !== "aws_llm")
 		return false;
-	const agent = await getAssignedContributionAgent(conn, assignee).catch(
-		(error: unknown) => {
-			if (
-				returningAgent &&
-				error instanceof Error &&
-				[
-					"Registered agent not found",
-					"Agent provider does not match the assignee",
-				].includes(error.message)
-			)
-				return null;
-			throw error;
-		},
-	);
+	// A config update waiting on this lock will reconcile after this PR
+	// enters the agent's queue. An earlier update is visible to the locked read.
+	const agent = await getAssignedContributionAgent(
+		conn,
+		assignee,
+		Boolean(returningAgent),
+	).catch((error: unknown) => {
+		if (
+			returningAgent &&
+			error instanceof Error &&
+			[
+				"Registered agent not found",
+				"Agent provider does not match the assignee",
+			].includes(error.message)
+		)
+			return null;
+		throw error;
+	});
 	if (!agent) return false;
 	item.assignee = assignee;
 	const canRun = agent.enabled && Boolean(agent.model);
@@ -927,6 +935,15 @@ export async function editContribution(
 			]);
 			return saveContribution(conn, item);
 		}
+		const heldReview = item.reviewDraft
+			? [...item.events]
+					.reverse()
+					.find(
+						(event) =>
+							event.kind === "changes_requested" &&
+							event.revision === item.revision,
+					)
+			: undefined;
 		rememberRevision(item);
 		if (item.articleLinkMerge) {
 			addEvent(
@@ -959,6 +976,7 @@ export async function editContribution(
 		addEvent(item, actor, "edited", "העדכון מבטל אישורים של גרסאות קודמות");
 		await queueAssignedContributionAgent(conn, item, actor, "edit", [
 			item.events[item.events.length - 1].id,
+			...(heldReview ? [heldReview.id] : []),
 		]);
 		return saveContribution(conn, item);
 	}).then(wakeAgent);
@@ -1308,6 +1326,7 @@ export async function mergeContribution(
 		if (isArticleLinkPr(item)) await applyReviewedArticleLinks(conn, item);
 		else await applyReviewedChanges(conn, item);
 		item.state = "merged";
+		cancelGeneration(item, "The PR was merged");
 		delete item.articleLinkMerge;
 		item.rebasePending = true;
 		addEvent(

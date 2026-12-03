@@ -36,6 +36,15 @@ const TRIGGER: Record<
 	manual: "הפעלה נוספת",
 };
 
+function activeWorkStatus(
+	state: Contribution["state"],
+	status: ContributionGeneration["status"],
+): ContributionGeneration["status"] {
+	return state !== "open" && (status === "queued" || status === "running")
+		? "cancelled"
+		: status;
+}
+
 export function agentReviewHandoff(
 	item: ContributionDetail,
 	event: ContributionEvent,
@@ -64,7 +73,8 @@ export function agentReviewHandoff(
 		return;
 	const live =
 		item.agentRunStatus?.id === jobId ? item.agentRunStatus : undefined;
-	const status = live?.status ?? generation?.status;
+	const current = live?.status ?? generation?.status;
+	const status = current && activeWorkStatus(item.state, current);
 	const expired =
 		!live &&
 		status === "running" &&
@@ -107,8 +117,9 @@ export function AgentWorkStatus({
 }) {
 	const job = item.generation;
 	if (!job) return null;
+	const status = activeWorkStatus(item.state, job.status);
 	const expired =
-		job.status === "running" &&
+		status === "running" &&
 		!(Date.parse(job.leaseExpiresAt ?? "") > Date.now());
 	const agent = agents.find((candidate) => candidate.id === job.agentId);
 	return (
@@ -117,9 +128,9 @@ export function AgentWorkStatus({
 			aria-label="פעילות הסוכן"
 		>
 			<strong role="status">
-				{expired ? "ממתין לעובד זמין להמשך הטיפול" : STATUS[job.status]}
+				{expired ? "ממתין לעובד זמין להמשך הטיפול" : STATUS[status]}
 			</strong>
-			{job.status === "queued" && (
+			{status === "queued" && (
 				<p className="contribution-muted">
 					{(job.provider ??
 						(item.assignee.kind === "aws_llm" ? "aws_llm" : "local_llm")) ===

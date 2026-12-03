@@ -793,6 +793,7 @@ function Detail({
 					Date.parse(item.generation.leaseExpiresAt ?? "") > Date.now())),
 	);
 	const agentMergePending =
+		item.state === "open" &&
 		isAgentAssigned(item) &&
 		Boolean(
 			item.generation && ["queued", "running"].includes(item.generation.status),
@@ -1382,7 +1383,10 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		staleTime: 0,
 		refetchInterval: (query) =>
 			query.state.data?.rebasePending ||
-			["queued", "running"].includes(query.state.data?.generation?.status ?? "")
+			(query.state.data?.state === "open" &&
+				["queued", "running"].includes(
+					query.state.data.generation?.status ?? "",
+				))
 				? 2000
 				: false,
 	});

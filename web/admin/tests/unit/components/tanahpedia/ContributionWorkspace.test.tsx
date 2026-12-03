@@ -2102,6 +2102,35 @@ describe("issues and PR administration", () => {
 			});
 			expect(within(history).getByText("הסוכן הגיב")).toBeVisible();
 		});
+		it("shows stale queued work on a merged PR as cancelled and stops polling it", async () => {
+			mocks.search = { id: PRID };
+			const detail: ContributionDetail = {
+				...pr,
+				state: "merged",
+				events: [...pr.events, review, handoff],
+				generation: completedJob({ status: "queued", agentId: ID }),
+				agentRunStatus: {
+					id: PRID,
+					status: "queued",
+					queuePosition: 3,
+					agentName: "Review agent",
+				},
+			};
+			mocks.detail.mockResolvedValue(detail);
+			vi.useFakeTimers();
+			try {
+				show("pr");
+				await act(async () => vi.advanceTimersByTimeAsync(4000));
+				const history = screen.getByRole("region", { name: "היסטוריית הדיון" });
+				expect(within(history).getByText("עבודת הסוכן בוטלה")).toBeVisible();
+				expect(within(history).queryByText("מקום 3 בתור")).toBeNull();
+				const sidebar = screen.getByRole("region", { name: "פעילות הסוכן" });
+				expect(within(sidebar).getByText("עבודת הסוכן בוטלה")).toBeVisible();
+				expect(mocks.detail).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 		it("explains how to send an older review recorded under the default reviewer assignment", async () => {
 			mocks.search = { id: PRID };
 			pr.events.push(review);
