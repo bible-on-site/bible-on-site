@@ -1229,9 +1229,11 @@ test("API deployer accepts an ARM64-only OCI index and keeps the existing amd64 
 			const latest = registry.images.get("latest");
 			assert.ok(latest);
 			assert.equal(latest.mediaType, OCI_INDEX);
-			const index = JSON.parse(latest.manifest);
-			assert.equal(index.manifests.length, 1);
-			assert.equal(index.manifests[0].platform.architecture, "arm64");
+			assert.equal(
+				latest.digest,
+				registry.images.get(`v${nextVersion}`)?.digest,
+			);
+			assert.equal(registry.images.has(`v${nextVersion}-amd64`), false);
 			assert.equal(registry.images.get(amd64Tag), oldAmd64);
 		} finally {
 			await next.dispose();
