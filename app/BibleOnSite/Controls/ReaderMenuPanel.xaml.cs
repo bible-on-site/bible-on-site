@@ -125,11 +125,11 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         var pan = new PanGestureRecognizer();
         pan.PanUpdated += OnHandlePanUpdated;
         handle.GestureRecognizers.Add(pan);
+        ToolsCard.Content = null;
         // Android fills an allotted viewport when ScrollView uses Fill. Measure
         // the rows intrinsically, with a maximum viewport for short readers.
         var scroll = new ScrollView { Content = ToolRows, VerticalOptions = LayoutOptions.Start };
         var content = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)] };
-        ToolsCard.Content = null;
         content.Add(handle, 0, 0);
         content.Add(scroll, 0, 1);
         ToolsCard.Content = content;

@@ -48,17 +48,25 @@ public class ReaderChromeTests
     }
 
     [Fact]
-    public void PreviewArticlesActionReturnsToTheChapterAndCanOpenArticlesAgain()
+    public void PreviewTabsSelectEachModeAndReselectingIsANoOp()
     {
         BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
         try
         {
             var rig = new Rig();
-            var chrome = rig.CreateChrome();
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.BottomBar.RaiseReading();
+            changes.Should().BeEmpty();
+
             rig.BottomBar.RaiseArticles();
             chrome.IsShowingArticles.Should().BeTrue();
 
             rig.BottomBar.RaiseArticles();
+            chrome.IsShowingArticles.Should().BeTrue();
+            changes.Should().Equal(true);
+
+            rig.BottomBar.RaiseReading();
 
             chrome.IsShowingArticles.Should().BeFalse();
             rig.Content.IsVisible.Should().BeTrue();
@@ -68,8 +76,37 @@ public class ReaderChromeTests
             rig.BottomBar.RaiseArticles();
             chrome.IsShowingArticles.Should().BeTrue();
             rig.ReloadCount.Should().Be(2);
+            changes.Should().Equal(true, false, true);
         }
         finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReadingTabDiscardsAnOlderArticlesRequestDuringALaterReload()
+    {
+        var oldLoad = new TaskCompletionSource();
+        var newLoad = new TaskCompletionSource();
+        var reloads = new Queue<Task>([oldLoad.Task, newLoad.Task]);
+        var changes = new List<bool>();
+        var rig = new Rig();
+        var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add, reloadArticles: reloads.Dequeue);
+
+        rig.BottomBar.RaiseArticles();
+        rig.BottomBar.RaiseReading();
+        rig.BottomBar.RaiseArticles();
+        oldLoad.SetResult();
+
+        chrome.IsShowingArticles.Should().BeFalse();
+        rig.Content.IsVisible.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeFalse();
+        changes.Should().BeEmpty();
+
+        newLoad.SetResult();
+
+        chrome.IsShowingArticles.Should().BeTrue();
+        rig.Articles.IsVisible.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeTrue();
+        changes.Should().Equal(true);
     }
 
     [Fact]
@@ -207,6 +244,7 @@ public class ReaderChromeTests
     {
         private EventHandler? _perushimToggleRequested;
         private EventHandler? _textModeRequested;
+        private EventHandler? _readingRequested;
         private EventHandler? _articlesRequested;
         private EventHandler? _fullScreenRequested;
 
@@ -223,6 +261,12 @@ public class ReaderChromeTests
         {
             add => _textModeRequested += value;
             remove => _textModeRequested -= value;
+        }
+
+        event EventHandler? IReaderBottomBarSurface.ReadingRequested
+        {
+            add => _readingRequested += value;
+            remove => _readingRequested -= value;
         }
 
         event EventHandler? IReaderBottomBarSurface.ArticlesRequested
@@ -247,6 +291,7 @@ public class ReaderChromeTests
 
         public void RaisePerushimToggle() => _perushimToggleRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseTextMode() => _textModeRequested?.Invoke(this, EventArgs.Empty);
+        public void RaiseReading() => _readingRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseArticles() => _articlesRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseFullScreen() => _fullScreenRequested?.Invoke(this, EventArgs.Empty);
     }
@@ -362,7 +407,8 @@ public class ReaderChromeTests
         }
 
         public ReaderChrome CreateChrome(bool withFullscreenHandler = true, Func<bool>? scrollReadingToStart = null,
-            bool includeProgressIndicator = true, Func<Task>? openNavigation = null, Action<bool>? articlesVisibilityChanged = null)
+            bool includeProgressIndicator = true, Func<Task>? openNavigation = null,
+            Action<bool>? articlesVisibilityChanged = null, Func<Task>? reloadArticles = null)
         {
             return new ReaderChrome(
                 new ReaderChromeSurfaces
@@ -383,7 +429,7 @@ public class ReaderChromeTests
                 },
                 new ReaderChromeActions
                 {
-                    ReloadArticlesAsync = () => { ReloadCount++; return Task.CompletedTask; },
+                    ReloadArticlesAsync = () => { ReloadCount++; return reloadArticles?.Invoke() ?? Task.CompletedTask; },
                     CurrentUnit = () => Unit,
                     ScrollReadingToStart = scrollReadingToStart,
                     OpenNavigationAsync = openNavigation,
@@ -576,43 +622,24 @@ public class ReaderChromeTests
     }
 
     [Fact]
-    public void ArticlesButton_WhenReloadThrows_DoesNotPropagate()
+    public void ArticlesButton_WhenReloadThrows_StaysOnTheReaderAndCanRetry()
     {
         var rig = new Rig();
-        var chrome = new ReaderChrome(
-            new ReaderChromeSurfaces
-            {
-                BottomBar = rig.BottomBar,
-                PerushimSheet = rig.Sheet,
-                FanMenu = rig.Fan,
-                PreviousSatellite = rig.Prev,
-                NextSatellite = rig.Next,
-                ExitFullscreenButton = rig.ExitButton,
-                ArticlesView = rig.Articles,
-                ReaderContent = rig.Content,
-                MenuPanel = rig.Menu,
-                ReadingProgressIndicator = rig.Progress,
-                Toolbar = rig.Toolbar,
-                Host = rig.Host,
-                ContentArea = rig.ContentArea,
-            },
-            new ReaderChromeActions
-            {
-                ReloadArticlesAsync = () => throw new InvalidOperationException("service down"),
-                CurrentUnit = () => rig.Unit,
-                SelectArticle = _ => { },
-                CanGoPrevious = () => true,
-                CanGoNext = () => true,
-                IsSelectableUnit = _ => true,
-                CurrentUnitId = () => 1,
-                NavigateToUnitAsync = _ => Task.CompletedTask,
-            });
+        var chrome = rig.CreateChrome(reloadArticles: () => rig.ReloadCount == 1
+            ? throw new InvalidOperationException("service down")
+            : Task.CompletedTask);
 
         FluentActions.Invoking(() => rig.BottomBar.RaiseArticles()).Should().NotThrow(
             "a failing articles load degrades to a log line, never a reader crash");
-        chrome.IsShowingArticles.Should().BeTrue();
+        chrome.IsShowingArticles.Should().BeFalse();
         rig.Progress.IsVisible.Should().BeTrue(
             "a failed articles load never swapped the surfaces — the reading view and its indicator stay up");
+        rig.BottomBar.IsArticlesActive.Should().BeFalse();
+
+        rig.BottomBar.RaiseArticles();
+
+        chrome.IsShowingArticles.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeTrue();
     }
 
     [Fact]

@@ -71,7 +71,7 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
         // Close the menu, then back to the text: the full scripture menu is
         // restored and the saved שניים מקרא value survived the round-trip.
         await CloseMenuAsync();
-        await InvokeButtonAsync("ArticlesButton");
+        await InvokeButtonAsync("ReadingTabButton");
         await WaitForReaderAsync();
 
         await OpenMenuAsync();

@@ -13,13 +13,14 @@ public interface IReaderBottomBarSurface
 {
     event EventHandler? PerushimToggleRequested;
     event EventHandler? TextModeRequested;
+    event EventHandler? ReadingRequested;
     event EventHandler? ArticlesRequested;
     event EventHandler? FullScreenRequested;
 
     /// <summary>Mirrors the perushim sheet's open state onto the chevron glyph.</summary>
     bool IsPerushimOpen { get; set; }
 
-    /// <summary>Whether the articles view is shown — tints the articles button.</summary>
+    /// <summary>Whether the articles view is selected.</summary>
     bool IsArticlesActive { get; set; }
 
     bool IsVisible { get; set; }
@@ -180,6 +181,7 @@ public sealed class ReaderChrome
 {
     private readonly ReaderChromeSurfaces _ui;
     private readonly ReaderChromeActions _actions;
+    private object? _articlesRequest;
 
     public ReaderChrome(ReaderChromeSurfaces surfaces, ReaderChromeActions actions)
     {
@@ -189,6 +191,7 @@ public sealed class ReaderChrome
 
         _ui.BottomBar.PerushimToggleRequested += OnPerushimToggleRequested;
         _ui.BottomBar.TextModeRequested += OnTextModeRequested;
+        _ui.BottomBar.ReadingRequested += (_, _) => ShowReading();
         _ui.BottomBar.ArticlesRequested += OnArticlesRequested;
         _ui.BottomBar.FullScreenRequested += OnFullScreenRequested;
         _ui.PerushimSheet.IsOpenChanged += (_, isOpen) => _ui.BottomBar.IsPerushimOpen = isOpen;
@@ -276,8 +279,11 @@ public sealed class ReaderChrome
     }
 
     /// <summary>Returns to the reading view from the articles view.</summary>
-    private void ShowTextView()
+    private void ShowReading()
     {
+        _articlesRequest = null;
+        if (!IsShowingArticles) { return; }
+
         IsShowingArticles = false;
         _actions.SelectArticle(null);
 
@@ -330,9 +336,9 @@ public sealed class ReaderChrome
             await navigate();
             return;
         }
-        if (IsShowingArticles)
+        if (IsShowingArticles || _articlesRequest is not null)
         {
-            ShowTextView();
+            ShowReading();
         }
         else
         {
@@ -343,7 +349,7 @@ public sealed class ReaderChrome
     /// <summary>Return to text if needed and scroll the active chapter or reading to its start.</summary>
     internal void JumpToReadingStart()
     {
-        if (IsShowingArticles) { ShowTextView(); }
+        ShowReading();
         ScrollReadingToStart();
     }
 
@@ -362,18 +368,17 @@ public sealed class ReaderChrome
     /// <summary>Articles button — shows the current unit's articles.</summary>
     private async void OnArticlesRequested(object? sender, EventArgs e)
     {
+        if (IsShowingArticles || _articlesRequest is not null) { return; }
+
+        var request = new object();
+        _articlesRequest = request;
         try
         {
-            if (IsShowingArticles)
-            {
-                if (Config.HomeUxPreview.Enabled) { ShowTextView(); }
-                return;
-            }
-
             _ui.PerushimSheet.CloseImmediate();
-            IsShowingArticles = true;
             await _actions.ReloadArticlesAsync();
+            if (_articlesRequest != request) { return; }
 
+            IsShowingArticles = true;
             _ui.ReaderContent.IsVisible = false;
             _ui.ArticlesView.IsVisible = true;
             // The reading-position hairline belongs to the hidden content —
@@ -392,6 +397,10 @@ public sealed class ReaderChrome
         {
 #pragma warning restore S2221
             Console.Error.WriteLine($"[Articles] Error showing articles view: {ex}");
+        }
+        finally
+        {
+            if (_articlesRequest == request) { _articlesRequest = null; }
         }
     }
 

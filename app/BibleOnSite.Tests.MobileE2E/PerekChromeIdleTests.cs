@@ -24,9 +24,9 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         var sheet = Page.WaitForStableFrame("ReaderToolsSheet");
         var bottomOffset = sheet.Location.Y + sheet.Size.Height - viewport.Location.Y - viewport.Size.Height;
         Assert.InRange(bottomOffset, -4, 4);
-        foreach (var action in new[] { "ReaderToolsBookmark", "ReaderPreferences", "ReaderScrollToStart", "ReaderShareChapter" })
+        string[] actions = ["ReaderToolsBookmark", "ReaderPreferences", "ReaderScrollToStart", "ReaderShareChapter"];
+        foreach (var size in actions.Select(action => Page.WaitForStableFrame(action).Size))
         {
-            var size = Page.WaitForStableFrame(action).Size;
             Assert.InRange(size.Width - size.Height, -2, 2);
         }
         SaveDiagnostics("ReaderTools-WholeChapter", "open");

@@ -52,6 +52,9 @@ public class ReaderMenuPanelTests : IDisposable
         Grid.GetRow(scroll).Should().Be(1);
         content.RowDefinitions.Should().OnlyContain(row => row.Height.IsAuto);
         scroll.VerticalOptions.Should().Be(LayoutOptions.Start);
+        scroll.Parent.Should().BeSameAs(content);
+        content.Parent.Should().BeSameAs(card);
+        rows.Parent.Should().BeSameAs(scroll);
         handle.GestureRecognizers.Should().ContainSingle().Which.Should().BeOfType<PanGestureRecognizer>();
         actions.HorizontalOptions.Should().Be(LayoutOptions.Center);
         actions.Children.OfType<Button>().Select(button => button.AutomationId)

@@ -638,10 +638,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     public void AssertBottomNavigationLayout()
     {
         var window = DriverTelemetry.WindowSize(driver);
-        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
-        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
         var commentary = WaitForStableFrame("PerushimChevronButton", element => element.Enabled);
-        foreach (var (location, size) in new[] { picker, articles, commentary })
+        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
+        var reading = WaitForStableFrame("ReadingTabButton", element => element.Enabled);
+        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
+        foreach (var (location, size) in new[] { commentary, articles, reading, picker })
         {
             Assert.True(size.Width >= platform.Layout.MinimumButtonExtent);
             Assert.True(size.Height >= platform.Layout.MinimumButtonExtent);
@@ -649,8 +650,16 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             Assert.InRange(location.X, 0, window.Width - size.Width);
             Assert.InRange(location.Y, 0, window.Height - size.Height);
         }
-        Assert.True(articles.Location.X + articles.Size.Width <= picker.Location.X,
-            "The articles and chapter-picker actions have separate tap targets in RTL order.");
+        Assert.InRange(commentary.Size.Width - commentary.Size.Height, -2, 2);
+        Assert.InRange(picker.Size.Width - picker.Size.Height, -2, 2);
+        Assert.InRange(commentary.Size.Width - picker.Size.Width, -2, 2);
+        Assert.True(commentary.Location.X + commentary.Size.Width <= articles.Location.X
+            && articles.Location.X + articles.Size.Width <= reading.Location.X
+            && reading.Location.X + reading.Size.Width <= picker.Location.X,
+            "The dock actions have separate tap targets in RTL order.");
+        // The central surface is 1.5 squares wide, including its inner border and padding.
+        var tabSpan = reading.Location.X + reading.Size.Width - articles.Location.X;
+        Assert.InRange(tabSpan / (double)picker.Size.Width, 1.35, 1.55);
     }
 
     // Every element read is a WDA round-trip on iOS; hundreds of displayed/
