@@ -29,6 +29,7 @@ import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import ReadModeToggler from "./ReadModeToggler";
 import styles from "./sefer-composite.module.css";
+import { warmSeferBookResources } from "./sefer-book-warmup";
 import {
 	bookPageFromPath,
 	bookPageFromQuery,
@@ -45,6 +46,17 @@ const Sefer = dynamic(() => import("./LoadedSefer"), {
 	ssr: false,
 	loading: () => <SeferLoadingIndicator />,
 });
+
+// An initial ?book navigation declares book mode in the URL before React
+// hydrates, but the reader's resources otherwise load strictly after the
+// hydration/effect chain — a serial waterfall that left the reader blank
+// past the visible-content deadline on a loaded host (#3972). Bundle
+// evaluation is the earliest moment the URL is readable, so the warm starts
+// here and overlaps hydration.
+/* istanbul ignore if — browser bundle bootstrap: module scope never evaluates in a real browser under jest */
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "test") {
+	warmSeferBookResources();
+}
 
 const ClientWrapper = (props: {
 	perekObj: PerekObj;

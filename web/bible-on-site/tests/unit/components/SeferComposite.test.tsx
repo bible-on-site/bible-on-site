@@ -44,6 +44,7 @@ import SeferComposite from "@/app/929/[number]/components/SeferComposite";
 describe("SeferComposite", () => {
 	beforeEach(() => {
 		mockGet.mockReturnValue(null);
+		window.innerWidth = 1024;
 		delete document.documentElement.dataset.bookView;
 	});
 
@@ -66,10 +67,20 @@ describe("SeferComposite", () => {
 	});
 
 	it("keeps chapter text visible on phones even when a link requests book view", () => {
+		window.innerWidth = 500;
 		mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
 		render(
 			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
 		);
 		expect(document.documentElement).not.toHaveAttribute("data-book-view");
+	});
+
+	it("does not mount the desktop reader on phones for an initial book link", () => {
+		window.innerWidth = 500;
+		mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
+		const { queryByTestId } = render(
+			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
+		);
+		expect(queryByTestId("sefer")).toBeNull();
 	});
 });
