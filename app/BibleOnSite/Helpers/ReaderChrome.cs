@@ -92,6 +92,9 @@ public sealed class ReaderChromeSurfaces
     /// <summary>The reading content hidden while articles show (the carousel).</summary>
     public required VisualElement ReaderContent { get; init; }
 
+    /// <summary>Preview reading surface when the heading and list must travel together.</summary>
+    public VisualElement? PreviewReadingSurface { get; init; }
+
     /// <summary>
     /// The ⋮ options menu whose actions follow the active content mode
     /// (#3401). Readers without an options menu leave this surface null.
@@ -181,13 +184,27 @@ public sealed class ReaderChrome
 {
     private readonly ReaderChromeSurfaces _ui;
     private readonly ReaderChromeActions _actions;
+    private const string ReaderModeAnimation = nameof(ReaderModeAnimation);
+    private const double ReaderTransitionTolerance = 0.5;
     private object? _articlesRequest;
+    private object? _readerTransition;
+    private double _readerTransitionWidth;
+    private (bool InputTransparent, bool? ExcludedFromAccessibility)? _readerInteraction;
 
     public ReaderChrome(ReaderChromeSurfaces surfaces, ReaderChromeActions actions)
     {
         _ui = surfaces;
         _actions = actions;
-        if (Config.HomeUxPreview.Enabled) { _ui.FanMenu.IsVisible = false; }
+        if (Config.HomeUxPreview.Enabled)
+        {
+            _ui.FanMenu.IsVisible = false;
+            if (_ui.ContentArea is Layout viewport)
+            {
+                viewport.IsClippedToBounds = true;
+            }
+            _ui.ContentArea.SizeChanged += OnReaderViewportResized;
+            _ui.ContentArea.Unloaded += OnReaderViewportUnloaded;
+        }
 
         _ui.BottomBar.PerushimToggleRequested += OnPerushimToggleRequested;
         _ui.BottomBar.TextModeRequested += OnTextModeRequested;
@@ -205,6 +222,8 @@ public sealed class ReaderChrome
 
     /// <summary>Whether the articles view currently replaces the reading content.</summary>
     public bool IsShowingArticles { get; private set; }
+
+    internal bool IsReaderModeTransitioning => _readerTransition is not null;
 
     // Seam so tests observe the article navigation target without Shell
     // (same pattern as ReaderScrollTop.AnimateScroll).
@@ -287,13 +306,136 @@ public sealed class ReaderChrome
         IsShowingArticles = false;
         _actions.SelectArticle(null);
 
-        _ui.ArticlesView.IsVisible = false;
-        _ui.ReaderContent.IsVisible = true;
-        _ui.ReadingProgressIndicator?.IsVisible = true;
+        ApplyReaderMode(articles: false);
+    }
 
-        _ui.MenuPanel?.IsArticlesMode = false;
-        _ui.BottomBar.IsArticlesActive = false;
-        _actions.ArticlesVisibilityChanged?.Invoke(false);
+    private VisualElement ReadingSurface => Config.HomeUxPreview.Enabled
+        ? _ui.PreviewReadingSurface ?? _ui.ReaderContent
+        : _ui.ReaderContent;
+
+    private void ApplyReaderMode(bool articles)
+    {
+        CancelReaderTransition();
+        _ui.MenuPanel?.IsArticlesMode = articles;
+        _ui.BottomBar.IsArticlesActive = articles;
+
+        var viewport = _ui.ContentArea;
+        var width = viewport.Width;
+        if (!Config.HomeUxPreview.Enabled || viewport.Handler?.MauiContext is null
+            || !double.IsFinite(width) || width <= 0 || _ui.ArticlesView is not VisualElement articleSurface
+            || !MotionPreferences.PlatformPrefersMotion())
+        {
+            FinishReaderMode(articles);
+            return;
+        }
+
+        var reading = ReadingSurface;
+        var incoming = articles ? articleSurface : reading;
+        var outgoing = articles ? reading : articleSurface;
+        // These offsets are physical screen coordinates. In the RTL dock,
+        // articles are to the left of the reading tab.
+        var incomingEdge = articles ? -width : width;
+#if WINDOWS
+        incomingEdge *= GetWindowsHorizontalAxis(viewport);
+#endif
+        if (!incoming.IsVisible)
+        {
+            incoming.TranslationX = incomingEdge;
+            incoming.IsVisible = true;
+        }
+        _ui.ReadingProgressIndicator?.IsVisible = false;
+
+        var incomingStart = incoming.TranslationX;
+        var outgoingStart = outgoing.TranslationX;
+        if (Math.Abs(incomingStart) < ReaderTransitionTolerance
+            && Math.Abs(outgoingStart + incomingEdge) < ReaderTransitionTolerance)
+        {
+            FinishReaderMode(articles);
+            return;
+        }
+
+        // The sliding panes are only visual until the active mode settles.
+        // The independent toolbar and dock stay interactive and accessible.
+        _readerInteraction ??= (viewport.InputTransparent, AutomationProperties.GetExcludedWithChildren(viewport));
+        viewport.InputTransparent = true;
+        AutomationProperties.SetExcludedWithChildren(viewport, true);
+
+        var transition = new object();
+        _readerTransition = transition;
+        _readerTransitionWidth = width;
+        new Animation(progress =>
+        {
+            if (_readerTransition != transition) { return; }
+            incoming.TranslationX = incomingStart * (1 - progress);
+            outgoing.TranslationX = outgoingStart + (-incomingEdge - outgoingStart) * progress;
+        }).Commit(viewport, ReaderModeAnimation, length: 220, easing: Easing.CubicOut, finished: (_, _) =>
+        {
+            if (_readerTransition != transition) { return; }
+            _readerTransition = null;
+            FinishReaderMode(articles);
+        });
+    }
+
+#if WINDOWS
+    private static double GetWindowsHorizontalAxis(VisualElement viewport)
+    {
+        if (viewport.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true } native)
+        {
+            // WinUI mirrors an RTL subtree, including transforms on its children.
+            var transform = native.TransformToVisual(null);
+            var origin = transform.TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            var right = transform.TransformPoint(new global::Windows.Foundation.Point(1, 0));
+            return right.X < origin.X ? -1 : 1;
+        }
+
+        return 1;
+    }
+#endif
+
+    private void FinishReaderMode(bool articles, bool notify = true)
+    {
+        var reading = ReadingSurface;
+        reading.IsVisible = !articles;
+        reading.TranslationX = 0;
+        _ui.ArticlesView.IsVisible = articles;
+        if (_ui.ArticlesView is VisualElement articleSurface)
+        {
+            articleSurface.TranslationX = 0;
+        }
+        _ui.ReadingProgressIndicator?.IsVisible = !articles;
+        if (_readerInteraction is { } previous)
+        {
+            _ui.ContentArea.InputTransparent = previous.InputTransparent;
+            AutomationProperties.SetExcludedWithChildren(_ui.ContentArea, previous.ExcludedFromAccessibility);
+            _readerInteraction = null;
+        }
+        if (notify) { _actions.ArticlesVisibilityChanged?.Invoke(articles); }
+    }
+
+    private void CancelReaderTransition()
+    {
+        if (_readerTransition is null) { return; }
+        // Abort may synchronously invoke the old completion callback.
+        _readerTransition = null;
+        if (_ui.ContentArea.Handler?.MauiContext is not null)
+        {
+            _ui.ContentArea.AbortAnimation(ReaderModeAnimation);
+        }
+    }
+
+    private void OnReaderViewportResized(object? sender, EventArgs e)
+    {
+        if (_readerTransition is null
+            || Math.Abs(_ui.ContentArea.Width - _readerTransitionWidth) < ReaderTransitionTolerance) { return; }
+        CancelReaderTransition();
+        FinishReaderMode(IsShowingArticles);
+    }
+
+    private void OnReaderViewportUnloaded(object? sender, EventArgs e)
+    {
+        if (_readerTransition is null) { return; }
+        CancelReaderTransition();
+        FinishReaderMode(IsShowingArticles, notify: false);
     }
 
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
@@ -379,18 +521,7 @@ public sealed class ReaderChrome
             if (_articlesRequest != request) { return; }
 
             IsShowingArticles = true;
-            _ui.ReaderContent.IsVisible = false;
-            _ui.ArticlesView.IsVisible = true;
-            // The reading-position hairline belongs to the hidden content —
-            // leaving it drawn painted it over the article cards (#3364).
-            _ui.ReadingProgressIndicator?.IsVisible = false;
-
-            // The menu now serves the article catalogue — only הסתר שם השם
-            // applies there (#3401). Set only after the swap so a failed
-            // load leaves the scripture menu untouched.
-            _ui.MenuPanel?.IsArticlesMode = true;
-            _ui.BottomBar.IsArticlesActive = true;
-            _actions.ArticlesVisibilityChanged?.Invoke(true);
+            ApplyReaderMode(articles: true);
         }
 #pragma warning disable S2221 // Deliberate failure boundary: articles-view transition must not crash the reader
         catch (Exception ex) //NOSONAR — articles-view transition must not crash the reader.

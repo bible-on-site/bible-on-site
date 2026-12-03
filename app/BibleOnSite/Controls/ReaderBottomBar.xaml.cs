@@ -13,7 +13,7 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
 #pragma warning restore S2333
 {
     private const double DockSquare = 72;
-    private const double DockModeWidth = 108;
+    private const double DockModeWidth = DockSquare * 1.75;
     private const string ReadingLabel = "הפרק ומפרשיו";
     private const string ArticlesLabel = "מאמרי הפרק";
 
@@ -184,8 +184,10 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
 
     private Border CreatePreviewModes()
     {
-        _previewReading = PreviewMode("הפרק\nומפרשיו", "ReadingTabButton", OnReadingButtonClicked);
-        _previewArticles = PreviewMode("מאמרי\nהפרק", "ArticlesButton", OnArticlesButtonClicked);
+        _previewReading = PreviewMode("הפרק\nומפרשיו", "ReadingTabButton",
+            Fonts.FluentUI.book_open_24_regular, OnReadingButtonClicked);
+        _previewArticles = PreviewMode("מאמרי\nהפרק", "ArticlesButton",
+            Fonts.FluentUI.document_24_regular, OnArticlesButtonClicked);
         ToolTipProperties.SetText(_previewReading, ReadingLabel);
         ToolTipProperties.SetText(_previewArticles, ArticlesLabel);
 
@@ -197,8 +199,9 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
             StrokeThickness = 0,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 9 },
             Padding = new Thickness(4, 0),
-            HorizontalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.End,
             VerticalOptions = LayoutOptions.Start,
+            Margin = new Thickness(3, 2),
             InputTransparent = true,
             IsVisible = false,
             AutomationId = "ReaderArticlesCount",
@@ -244,14 +247,18 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         return button;
     }
 
-    private static Button PreviewMode(string text, string id, EventHandler tapped)
+    private static Button PreviewMode(string text, string id, string glyph, EventHandler tapped)
     {
         var button = new Button
         {
             Text = text, AutomationId = id, Style = AppButtonStyles.Ghost,
             FontSize = 11, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
             Padding = 0, CornerRadius = 16,
+            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
         };
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 22 };
+        icon.SetBinding(FontImageSource.ColorProperty, new Binding(nameof(Button.TextColor), source: button));
+        button.ImageSource = icon;
         button.Clicked += tapped;
         return button;
     }

@@ -261,7 +261,8 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselUnits.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Unit),
 #endif

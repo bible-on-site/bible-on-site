@@ -168,6 +168,157 @@ public class ReaderChromeTests
         scrolls.Should().Be(1);
     }
 
+    [Fact]
+    public void PreviewSlidesArticlesFromTheLeftAndReadingFromTheRight()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            var width = rig.ContentArea.Width;
+
+            rig.BottomBar.RaiseArticles();
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            chrome.IsReaderModeTransitioning.Should().BeTrue();
+            rig.ContentArea.IsClippedToBounds.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Articles.TranslationX.Should().Be(-width);
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Progress.IsVisible.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeTrue();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeTrue();
+            rig.Toolbar.InputTransparent.Should().BeFalse();
+            changes.Should().BeEmpty();
+
+            rig.Context.Tick(70);
+
+            rig.Content.TranslationX.Should().BeGreaterThan(0).And.BeLessThan(width);
+            rig.Articles.TranslationX.Should().BeGreaterThan(-width).And.BeLessThan(0);
+            (rig.Content.TranslationX - rig.Articles.TranslationX).Should().BeApproximately(width, 0.001);
+            rig.Toolbar.TranslationX.Should().Be(0);
+
+            rig.Context.TickAll();
+
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            changes.Should().Equal(true);
+
+            rig.BottomBar.RaiseReading();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(width);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Context.TickAll();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Progress.IsVisible.Should().BeTrue();
+            changes.Should().Equal(true, false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReversingThePreviewSlideKeepsItsLivePositionAndSuppressesStaleCompletion()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.BottomBar.RaiseArticles();
+            rig.Context.Tick(70);
+            var readingOffset = rig.Content.TranslationX;
+            var articlesOffset = rig.Articles.TranslationX;
+
+            rig.BottomBar.RaiseReading();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(readingOffset);
+            rig.Articles.TranslationX.Should().Be(articlesOffset);
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            changes.Should().BeEmpty();
+
+            rig.Context.TickAll();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            changes.Should().Equal(false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReversingBeforeTheFirstPreviewFrameReturnsToReadingImmediately()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+
+            rig.BottomBar.RaiseArticles();
+            rig.BottomBar.RaiseReading();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            rig.Context.TickAll();
+            changes.Should().Equal(false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ResizeDuringThePreviewSlideSettlesTheActiveTarget()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.BottomBar.RaiseArticles();
+            rig.Context.Tick(70);
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 320, 700));
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Context.TickAll();
+            changes.Should().Equal(true);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
     /// <summary>
     /// Attaches a mocked MAUI context to a view tree so <c>FadeToAsync</c>
     /// resolves an animation manager; <see cref="TickAll"/> lands every queued
@@ -210,11 +361,13 @@ public class ReaderChromeTests
         }
 
         /// <summary>Completes every pending animation at its final value.</summary>
-        public void TickAll()
+        public void TickAll() => Tick(10_000);
+
+        public void Tick(double milliseconds)
         {
             foreach (var animation in _pending.ToArray())
             {
-                animation.Tick(10_000);
+                animation.Tick(milliseconds);
             }
             _pending.RemoveAll(a => a.HasFinished);
         }
@@ -338,18 +491,17 @@ public class ReaderChromeTests
         }
     }
 
-    private sealed class FakeArticlesView : IReaderArticlesSurface
+    private sealed class FakeArticlesView : Grid, IReaderArticlesSurface
     {
         private EventHandler<Article>? _articleSelected;
-        private bool _isVisible;
+
+        public FakeArticlesView() => IsVisible = false;
 
         event EventHandler<Article>? IReaderArticlesSurface.ArticleSelected
         {
             add => _articleSelected += value;
             remove => _articleSelected -= value;
         }
-
-        public bool IsVisible { get => _isVisible; set => _isVisible = value; }
 
         public void RaiseSelected(Article article) => _articleSelected?.Invoke(this, article);
     }

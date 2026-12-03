@@ -643,9 +643,9 @@ public sealed class NativeSnapshotTests
             Respond = criteria => criteria switch
             {
                 "PerushimChevronButton" => new object[] { Entry("commentary", x: 22, y: 10, width: 72, height: 72) },
-                "ArticlesButton" => new object[] { Entry("articles", x: 106, y: 14, width: 49, height: 64) },
-                "ReadingTabButton" => new object[] { Entry("reading", x: 157, y: 14, width: 49, height: 64) },
-                "TextButton" => new object[] { Entry("picker", x: 218, y: 10, width: 72, height: 72) },
+                "ArticlesButton" => new object[] { Entry("articles", x: 106, y: 14, width: 58, height: 64) },
+                "ReadingTabButton" => new object[] { Entry("reading", x: 166, y: 14, width: 58, height: 64) },
+                "TextButton" => new object[] { Entry("picker", x: 236, y: 10, width: 72, height: 72) },
                 _ => Array.Empty<object>()
             }
         };

@@ -657,9 +657,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             && articles.Location.X + articles.Size.Width <= reading.Location.X
             && reading.Location.X + reading.Size.Width <= picker.Location.X,
             "The dock actions have separate tap targets in RTL order.");
-        // The central surface is 1.5 squares wide, including its inner border and padding.
+        // The central surface is 1.75 squares wide, including its inner border and padding.
         var tabSpan = reading.Location.X + reading.Size.Width - articles.Location.X;
-        Assert.InRange(tabSpan / (double)picker.Size.Width, 1.35, 1.55);
+        Assert.InRange(tabSpan / (double)picker.Size.Width, 1.6, 1.72);
     }
 
     // Every element read is a WDA round-trip on iOS; hundreds of displayed/

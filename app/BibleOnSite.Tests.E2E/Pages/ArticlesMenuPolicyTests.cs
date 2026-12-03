@@ -36,14 +36,17 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
         // Scripture mode: all three actions render; toggle שניים מקרא on so
         // its survival across the articles round-trip is provable.
         await OpenMenuAsync();
-        RenderedCheckBox("ShnayimMikraCheckBox").Should().NotBeNull();
+        var shnayimBox = RenderedCheckBox("ShnayimMikraCheckBox");
+        shnayimBox.Should().NotBeNull();
+        var shnayimWasOn = ToggleStateOf(shnayimBox!) == FlaUI.Core.Definitions.ToggleState.On;
         RenderedCheckBox("TikkunKorimCheckBox").Should().NotBeNull();
         var maskingBox = RenderedCheckBox("DivineNameMaskingCheckBox");
         maskingBox.Should().NotBeNull();
         var maskingBefore = ToggleStateOf(maskingBox!);
         CaptureScreenshot("articles-menu-scripture.png");
 
-        await ClickWithForegroundRetryAsync(RenderedCheckBox("ShnayimMikraCheckBox")!);
+        if (shnayimWasOn) { await CloseMenuAsync(); }
+        else { await InvokeCheckBoxRowAsync("ShnayimMikraCheckBox"); }
 
         await InvokeButtonAsync("ArticlesButton");
 
@@ -63,7 +66,7 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
 
         // Masking still works from the articles menu — it flips the real
         // preference, not a shadow copy.
-        await ClickWithForegroundRetryAsync(RenderedCheckBox("DivineNameMaskingCheckBox")!);
+        await InvokeCheckBoxRowAsync("DivineNameMaskingCheckBox");
         await OpenMenuAsync();
         ToggleStateOf(RenderedCheckBox("DivineNameMaskingCheckBox")!).Should().NotBe(maskingBefore,
             "the articles-mode masking toggle flips the real preference (#3401)");
@@ -83,10 +86,11 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
 
         // Restore the masking preference this test flipped — it persists on
         // the machine across launches.
-        await ClickWithForegroundRetryAsync(RenderedCheckBox("DivineNameMaskingCheckBox")!);
+        await InvokeCheckBoxRowAsync("DivineNameMaskingCheckBox");
         await OpenMenuAsync();
         ToggleStateOf(RenderedCheckBox("DivineNameMaskingCheckBox")!).Should().Be(maskingBefore);
-        await CloseMenuAsync();
+        if (shnayimWasOn) { await CloseMenuAsync(); }
+        else { await InvokeCheckBoxRowAsync("ShnayimMikraCheckBox"); }
     }
 
     /// <summary>Waits until the reader's own surface reports visible with
@@ -200,6 +204,23 @@ public sealed class ArticlesMenuPolicyTests(ArticlesMenuFixture fixture)
             return;
         }
         await ClickWithForegroundRetryAsync(button);
+    }
+
+    private async Task InvokeCheckBoxRowAsync(string automationId)
+    {
+        // The checkbox is display-only. Invoke its native tappable row so the
+        // moving drawer does not shift a physical click off the control.
+        var row = await fixture.WaitForElementAsync(_ =>
+        {
+            for (var element = RenderedCheckBox(automationId)?.Parent; element is not null; element = element.Parent)
+            {
+                if (element.Patterns.Invoke.IsSupported) { return element; }
+            }
+            return null;
+        });
+        row.Should().NotBeNull($"{automationId} must have an invocable row");
+        row!.Patterns.Invoke.Pattern.Invoke();
+        (await WaitForMenuHiddenAsync(TimeSpan.FromSeconds(5))).Should().BeTrue("activating the row must close Reader Tools");
     }
 
     /// <summary>Physical click with the app re-raised on each attempt — the
