@@ -16,6 +16,7 @@ public sealed class FailureDiagnosticsCollection;
 
 [Collection("Failure diagnostics environment")]
 [Trait("Category", "Unit")]
+[Trait("HostTiming", "Sensitive")]
 public sealed class FailureDiagnosticsTests : IDisposable
 {
     private readonly string _directory = Path.Join(Path.GetTempPath(), $"failure-diagnostics-{Guid.NewGuid():N}");
