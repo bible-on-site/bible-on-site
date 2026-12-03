@@ -100,6 +100,49 @@ test.describe("Sefer view", () => {
 	test.beforeEach(({ skipOnNotWideEnough }) => {
 		void skipOnNotWideEnough;
 	});
+	// The reader blanked past the visible-content deadline on a loaded host
+	// because its resources loaded strictly after hydration: the lazy reader
+	// chunk, then the sefer JSON, then the engine chunk, one effect at a
+	// time (#3972). The fix warms them at bundle evaluation, so the sefer
+	// JSON fetch must start before the reader chunk even finishes loading.
+	test("an initial book navigation fetches the sefer before the reader chunk finishes loading (#3972)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		// Chunk URLs are hashed in production, so the reader chunk is
+		// identified by content: the load-failure text exists only in
+		// LoadedSefer's lazy chunk graph.
+		const readerChunkUrls = new Set<string>();
+		await page.route("**/_next/static/chunks/**", async (route) => {
+			const response = await route.fetch();
+			if ((response.headers()["content-type"] ?? "").includes("script")) {
+				const body = await response.text();
+				if (body.includes("לא ניתן לטעון את הספר")) {
+					readerChunkUrls.add(response.url());
+				}
+			}
+			await route.fulfill({ response });
+		});
+		await page.goto("/929/300?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		const { jsonStart, readerChunkEnd } = await page.evaluate((urls) => {
+			const entries = performance.getEntriesByType(
+				"resource",
+			) as PerformanceResourceTiming[];
+			const json = entries.find((entry) =>
+				entry.name.includes("/generated/sefarim/"),
+			);
+			const chunk = entries.find((entry) => urls.includes(entry.name));
+			return {
+				jsonStart: json?.startTime ?? -1,
+				readerChunkEnd: chunk?.responseEnd ?? -1,
+			};
+		}, [...readerChunkUrls]);
+		expect(jsonStart).toBeGreaterThan(0);
+		expect(readerChunkEnd).toBeGreaterThan(0);
+		expect(jsonStart).toBeLessThan(readerChunkEnd);
+	});
+
 	test("covered chapter panels inherit the pane visibility mask", async ({
 		page,
 	}) => {

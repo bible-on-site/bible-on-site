@@ -29,6 +29,7 @@ import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import ReadModeToggler from "./ReadModeToggler";
 import styles from "./sefer-composite.module.css";
+import { warmSeferBookResources } from "./sefer-book-warmup";
 import {
 	bookPageFromPath,
 	bookPageFromQuery,
@@ -45,6 +46,17 @@ const Sefer = dynamic(() => import("./LoadedSefer"), {
 	ssr: false,
 	loading: () => <SeferLoadingIndicator />,
 });
+
+// An initial ?book navigation declares book mode in the URL before React
+// hydrates, but the reader's resources otherwise load strictly after the
+// hydration/effect chain — a serial waterfall that left the reader blank
+// past the visible-content deadline on a loaded host (#3972). Bundle
+// evaluation is the earliest moment the URL is readable, so the warm starts
+// here and overlaps hydration.
+/* istanbul ignore if — browser bundle bootstrap: module scope never evaluates in a real browser under jest */
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "test") {
+	warmSeferBookResources();
+}
 
 const ClientWrapper = (props: {
 	perekObj: PerekObj;
@@ -78,9 +90,16 @@ const ClientWrapper = (props: {
 	// from SSG to dynamic, affecting performance and SEO / AIO. So in that
 	// tradeoff, this component handles the toggling state internally.
 	const toggled = searchParams.get("book") != null;
-	const [everToggled, setEverToggled] = useState(false);
-	const [currentlyToggled, setCurrentlyToggled] = useState(false);
-	const [display, setDisplay] = useState("none");
+	// This component never server-renders: the statically generated page
+	// bails out to the suspense fallback wherever searchParams are read, so
+	// the first client render is a fresh mount rather than a hydration
+	// diff. Initializing the open state straight from the URL is therefore
+	// safe — and it mounts the reader in the first render pass instead of
+	// one effect cascade after hydration, which is what left the reader
+	// blank past the visible-content deadline on a loaded host (#3972).
+	const [everToggled, setEverToggled] = useState(toggled);
+	const [currentlyToggled, setCurrentlyToggled] = useState(toggled);
+	const [display, setDisplay] = useState(toggled ? "initial" : "none");
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
