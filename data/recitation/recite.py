@@ -18,7 +18,8 @@ import tempfile
 from alignment import load_chapters, normalize, reconcile, text_hash, validate_timings, words_for
 
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
-from source_identity import corrected_identity, corrected_url_sha, local_corrected_source
+from source_identity import (archival_key, corrected_base_sha, corrected_identity, corrected_object_url,
+                             corrected_path_sha, corrected_url_sha, local_corrected_source)
 
 ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_VERSION = 3
@@ -340,28 +341,75 @@ def parse_arguments():
     return parser, args
 
 
+def scan_corrected_pin(perek_id, args, chapters):
+    """Mirror process-time pin precedence for disambiguating local corrected editions."""
+    chapter = chapters.get(perek_id)
+    published = chapter.get("recitation") if isinstance(chapter, dict) else None
+    if isinstance(published, dict):
+        pinned = corrected_identity({**published, "perekId": perek_id})
+        if pinned:
+            return pinned
+    output = getattr(args, "output", None)
+    if output is None:
+        return None
+    try:
+        cached = output / f"{perek_id}.json"
+        if not cached.is_file():
+            return None
+        return corrected_identity(json.loads(cached.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+
+
+def select_source(perek_id, flat, editions, explicit_corrected_sha, args, chapters, parser):
+    """Select one unambiguous local source for a perek."""
+    if explicit_corrected_sha:
+        matches = [path for path in editions if path.parent.name == explicit_corrected_sha]
+        if matches:
+            return matches[0]
+        if flat is not None:
+            # A hash-matching flat file is a valid local copy of the corrected object;
+            # process_track verifies its bytes before using the hash-bound URL.
+            return flat
+        parser.error(f"Corrected recording {explicit_corrected_sha} is unavailable locally for perek ID {perek_id}")
+    if flat is not None:
+        return flat
+    if len(editions) == 1:
+        return editions[0]
+    pinned = scan_corrected_pin(perek_id, args, chapters)
+    if pinned:
+        return next((path for path in editions if path.parent.name == pinned["audioSha256"]), editions[0])
+    parser.error(f"Multiple corrected recordings for perek ID {perek_id}; "
+                 "pass a hash-specific corrected --audio-base-url")
+
+
 def source_files(parser, args, chapters):
     flat = sorted(args.recordings.glob("*_record.mp3"), key=lambda p: int(p.stem.split("_")[0]))
-    flat_ids = {int(p.stem.split("_")[0]) for p in flat}
-    nested = []
+    flat_by_perek = {int(p.stem.split("_")[0]): p for p in flat}
+    nested_by_perek = {}
     for path in args.recordings.glob("corrected/*/*_record.mp3"):
         try:
             perek_id = int(path.stem.split("_")[0])
         except ValueError:
             continue
-        if perek_id not in flat_ids and re.fullmatch(r"[0-9a-f]{64}", path.parent.name):
-            nested.append(path)
-    files = sorted(flat + nested, key=lambda p: int(p.stem.split("_")[0]))
-    if not files:
+        if re.fullmatch(r"[0-9a-f]{64}", path.parent.name) and path.name == archival_key(perek_id):
+            nested_by_perek.setdefault(perek_id, []).append(path)
+    available = sorted(set(flat_by_perek) | set(nested_by_perek))
+    if not available:
         parser.error("No *_record.mp3 recordings found")
     if args.perek:
-        missing = set(args.perek) - {int(p.stem.split("_")[0]) for p in files}
+        missing = set(args.perek) - set(available)
         if missing:
             parser.error(f"No recording for requested perek IDs: {sorted(missing)}")
-    selected = [path for path in files if not args.perek or int(path.stem.split("_")[0]) in args.perek]
-    for path in selected:
-        if int(path.stem.split("_")[0]) not in chapters:
-            parser.error(f"Unknown perek filename: {path.name}")
+    perek_ids = sorted(set(args.perek)) if args.perek else available
+    for perek_id in perek_ids:
+        if perek_id not in chapters:
+            parser.error(f"Unknown perek filename: {perek_id}_record.mp3")
+    explicit_corrected_sha = corrected_base_sha(getattr(args, "audio_base_url", None))
+    selected = [select_source(perek_id, flat_by_perek.get(perek_id),
+                              sorted(nested_by_perek.get(perek_id, [])),
+                              explicit_corrected_sha, args, chapters, parser)
+                for perek_id in perek_ids]
     if args.shortest_first:
         selected.sort(key=lambda p: chapters[int(p.stem.split("_")[0])].get("recitation", {}).get("durationMs", math.inf))
     return selected
@@ -389,6 +437,10 @@ def resolve_track_source(path, published, existing, args):
         if source is None:
             return None
         return source, pinned["audioUrl"], pinned["audioSha256"]
+    nested_corrected_sha = corrected_path_sha(args.recordings, path, perek_id)
+    if nested_corrected_sha:
+        return (path, corrected_object_url(args.audio_base_url, perek_id, nested_corrected_sha),
+                nested_corrected_sha)
     return path, candidate_url, None
 
 

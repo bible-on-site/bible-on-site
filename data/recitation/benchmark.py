@@ -40,12 +40,14 @@ BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py
 APPROVED_WHISPER_MEMORY_HASHES = {
     "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
 }
-# This exact reviewed recite.py revision adds corrected-edition source pinning
-# around catalog/export bookkeeping. Its decode, transcription and alignment
-# implementations are unchanged; any further file hash requires explicit review
-# rather than silently joining the benchmark baseline.
+# These exact reviewed recite.py revisions add corrected-edition source pinning
+# and unambiguous hash-bound source selection around catalog/export bookkeeping.
+# Their decode, transcription and alignment implementations are unchanged; any
+# further file hash requires explicit review rather than silently joining the
+# benchmark baseline.
 APPROVED_RECITE_HASHES = {
     "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
+    "1d70b07469404847eee87118b1f7da55bae79970df6b61b3fa4563b79efea74a",
 }
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}

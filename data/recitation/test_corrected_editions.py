@@ -144,6 +144,91 @@ class CorrectedEditionTests(unittest.TestCase):
         args.shortest_first = False
         self.assertEqual(source_files(parser, args, self.chapters), [self.nested])
 
+    def test_unpinned_nested_only_source_exports_its_hash_bound_corrected_identity(self):
+        (self.recordings / "1_record.mp3").unlink()
+        chapters = {1: {"pesukim": self.chapter["pesukim"]}}
+        for allow_replacement in (False, True):
+            with self.subTest(allow_replacement=allow_replacement):
+                with patch("recite.duration", return_value=1000):
+                    self.assertIsNone(process_track(self.nested, chapters, {}, self.args(allow_replacement)))
+                manifest = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+                self.assertEqual(manifest["audioSha256"], self.corrected_sha)
+                self.assertEqual(manifest["audioUrl"], self.corrected_url)
+                (self.output / "1.json").unlink()
+
+    def test_nested_source_bytes_must_match_their_directory_hash(self):
+        (self.recordings / "1_record.mp3").unlink()
+        self.nested.write_bytes(b"corrupted corrected narration")
+        chapters = {1: {"pesukim": self.chapter["pesukim"]}}
+        with patch("recite.duration", return_value=1000):
+            error = process_track(self.nested, chapters, {}, self.args())
+        self.assertEqual(error, "corrected recording bytes differ from its hash-bound object key")
+        self.assertFalse((self.output / "1.json").exists())
+
+    def test_explicit_corrected_base_selects_the_requested_nested_edition_once(self):
+        replacement = b"replacement corrected edition narration"
+        replacement_sha = hashlib.sha256(replacement).hexdigest()
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True)
+        replacement_path.write_bytes(replacement)
+        parser_error = AssertionError("parser.error called")
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(parser_error)})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        args.audio_base_url = f"https://example.com/recordings/corrected/{replacement_sha}"
+        self.assertEqual(source_files(parser, args, self.chapters), [replacement_path])
+        (self.recordings / "1_record.mp3").unlink()
+        self.assertEqual(source_files(parser, args, self.chapters), [replacement_path])
+        with patch("recite.duration", return_value=1000):
+            self.assertIsNone(process_track(replacement_path, self.chapters, {}, args))
+        manifest = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["audioSha256"], replacement_sha)
+        self.assertEqual(manifest["audioUrl"], f"{args.audio_base_url}/1_record.mp3")
+
+    def test_a_pin_disambiguates_multiple_nested_editions(self):
+        replacement = b"replacement corrected edition narration"
+        replacement_sha = hashlib.sha256(replacement).hexdigest()
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True)
+        replacement_path.write_bytes(replacement)
+        (self.recordings / "1_record.mp3").unlink()
+        parser_error = AssertionError("parser.error called")
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(parser_error)})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        self.assertEqual(source_files(parser, args, self.chapters), [self.nested])
+
+    def test_multiple_unpinned_nested_editions_require_explicit_selection(self):
+        replacement = b"replacement corrected edition narration"
+        replacement_sha = hashlib.sha256(replacement).hexdigest()
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True)
+        replacement_path.write_bytes(replacement)
+        (self.recordings / "1_record.mp3").unlink()
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(ValueError(message))})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        chapters = {1: {"pesukim": self.chapter["pesukim"]}}
+        with self.assertRaisesRegex(ValueError, "Multiple corrected recordings"):
+            source_files(parser, args, chapters)
+
+    def test_source_scan_ignores_a_malformed_nested_object_key(self):
+        malformed_sha = hashlib.sha256(b"malformed corrected narration").hexdigest()
+        malformed = self.recordings / "corrected" / malformed_sha / "01_record.mp3"
+        malformed.parent.mkdir(parents=True)
+        malformed.write_bytes(b"malformed corrected narration")
+        (self.recordings / "1_record.mp3").unlink()
+        parser_error = AssertionError("parser.error called")
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(parser_error)})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        chapters = {1: {"pesukim": self.chapter["pesukim"]}}
+        self.assertEqual(source_files(parser, args, chapters), [self.nested])
+
     def test_explicit_archival_replacement_processes_the_flat_archival_source(self):
         self.seed_corrected_database()
         with patch("recite.duration", return_value=1000):

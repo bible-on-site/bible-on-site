@@ -156,7 +156,7 @@ class GoldenComparisonTests(unittest.TestCase):
         self.assertIn(current_sources["recite.py"], benchmark.APPROVED_RECITE_HASHES)
         self.assertIn(current_sources["whisper_memory.py"], benchmark.APPROVED_WHISPER_MEMORY_HASHES)
         self.assertEqual(benchmark.changed_frozen_sources(archival_sources, dict(archival_sources)), [])
-        self.assertEqual(len(benchmark.APPROVED_RECITE_HASHES), 1)
+        self.assertEqual(len(benchmark.APPROVED_RECITE_HASHES), 2)
         self.assertEqual(len(benchmark.APPROVED_WHISPER_MEMORY_HASHES), 1)
         self.assertEqual(snapshot["settings"], benchmark.SETTINGS)
         self.assertEqual(len(snapshot["chapters"]), 54)

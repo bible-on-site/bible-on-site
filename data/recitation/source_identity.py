@@ -20,6 +20,37 @@ def corrected_key(perek_id, audio_sha256):
     return f"corrected/{audio_sha256}/{perek_id}_record.mp3"
 
 
+def corrected_base_sha(url):
+    """Return the hash encoded by a corrected-object base URL, if present."""
+    if not isinstance(url, str):
+        return None
+    try:
+        path = urlsplit(url).path.rstrip("/")
+    except ValueError:
+        return None
+    match = re.fullmatch(r"/recordings/corrected/([0-9a-f]{64})", path)
+    return match.group(1) if match else None
+
+
+def corrected_object_url(base_url, perek_id, audio_sha256):
+    return f"{base_url.rstrip('/')}/corrected/{audio_sha256}/{archival_key(perek_id)}"
+
+
+def corrected_path_sha(recordings, path, perek_id):
+    """Return the hash bound to an exact nested corrected source path, if present."""
+    try:
+        # Lexical identity is significant here: resolving symlinks would detach a
+        # hash-directory member from the object key under which it was discovered.
+        relative = path.absolute().relative_to(recordings.absolute())
+    except (OSError, ValueError):
+        return None
+    parts = relative.parts
+    if (len(parts) == 3 and parts[0] == "corrected" and HEX64.fullmatch(parts[1])
+            and parts[2] == archival_key(perek_id)):
+        return parts[1]
+    return None
+
+
 def corrected_url_sha(url, perek_id):
     """Return the hash encoded by an exact corrected-object URL, if present."""
     if not isinstance(url, str):

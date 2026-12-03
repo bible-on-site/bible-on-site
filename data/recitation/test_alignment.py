@@ -27,8 +27,8 @@ class AlignmentTests(unittest.TestCase):
                 "words": [{"pasuk": 1, "segment": 1, "text": "ברא", "startMs": 100, "endMs": 500}]}
             write_json(root / "1.json", accepted)
             before = (root / "1.json").read_bytes()
-            args = SimpleNamespace(output=root, cache=root, audio_base_url="https://example.com",
-                                   force=False, prepare_only=False)
+            args = SimpleNamespace(recordings=root, output=root, cache=root,
+                                   audio_base_url="https://example.com", force=False, prepare_only=False)
             with patch("recite.align_manifest", side_effect=RuntimeError("GPU unavailable")) as align, patch("recite.duration", return_value=1000):
                 self.assertIsNone(process_track(audio, {1: chapter}, {"model": "updated"}, args))
                 align.assert_not_called()
