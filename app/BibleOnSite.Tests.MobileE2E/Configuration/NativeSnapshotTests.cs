@@ -465,23 +465,35 @@ public sealed class NativeSnapshotTests
 
     [Theory]
     [InlineData(false, 2)]
-    [InlineData(true, 4)]
-    public void ScrollToStartOpensToolsBeforeTappingTheAction(bool firstTapMisses, int expectedGestures)
+    [InlineData(false, 4)]
+    [InlineData(true, 3)]
+    public void ScrollToStartTapsToolsUsingTheVisibleSnapshot(bool initiallyHidden, int expectedGestures)
     {
         SnapshotExecutor? executor = null;
         executor = new SnapshotExecutor([])
         {
             Respond = criteria => criteria switch
             {
-                "ReaderMenuButton" => new object[] { Entry("tools") },
-                "ReaderScrollToStart" when executor!.Commands.Count(command => command == "actions") >= (firstTapMisses ? 3 : 1)
+                "ReaderMenuButton" => new object[]
+                {
+                    Entry("tools", displayed: !initiallyHidden || executor!.Actions.Count > 0,
+                        x: 8, y: 72, width: 52, height: 52)
+                },
+                "ReaderScrollToStart" when executor!.Actions.Count >= expectedGestures - 1
                     => new object[] { Entry("scroll to start") },
                 _ => Array.Empty<object>()
             }
         };
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         new PerekPage(driver, new IosPlatformAdapter()).ScrollReaderToStart();
-        Assert.Equal(expectedGestures, executor.Commands.Count(command => command == "actions"));
+        Assert.Equal(expectedGestures, executor.Actions.Count);
+        // Only the action in the open sheet uses live hit-testing and geometry.
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementAttribute);
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementRect);
+        var menuTouch = JsonSerializer.SerializeToElement(executor.Actions[^2]);
+        var pointerMove = menuTouch.GetProperty("actions")[0].GetProperty("actions")[0];
+        Assert.Equal(34, pointerMove.GetProperty("x").GetInt32());
+        Assert.Equal(98, pointerMove.GetProperty("y").GetInt32());
     }
 
     [Fact]

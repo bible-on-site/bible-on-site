@@ -1277,7 +1277,23 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         ReaderScrollTop.NoteScrollOffset(sender, e);
 #if !ANDROID
+#if IOS
+        if (sender is not ScrollView { BindingContext: Perek current } flow
+            || current.PerekId != _viewModel.PerekId)
+        {
+            return;
+        }
+
+        // The jump-to-start animation moves the native flow without a drag.
+        // Preserve the fresh chrome state until the reader interacts again.
+        if (flow.Handler?.PlatformView is UIKit.UIScrollView nativeFlow
+            && (nativeFlow.Dragging || nativeFlow.Decelerating))
+        {
+            UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
+        }
+#else
         UpdateHomeUxScroll(e.ScrollY - _homeUxTikkunOffset);
+#endif
         _homeUxTikkunOffset = e.ScrollY;
 #endif
     }

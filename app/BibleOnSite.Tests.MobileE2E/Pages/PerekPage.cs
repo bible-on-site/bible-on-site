@@ -78,7 +78,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var deadline = DateTime.UtcNow.Add(quickTap);
         try
         {
-            Tap(automationId, _ => true, quickTap);
+            TapControl(quickTap);
             if (openedLocator is not null)
             {
                 WaitFor(openedLocator, _ => true, deadline - DateTime.UtcNow);
@@ -92,7 +92,21 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             // After reading, a small drag reveals the chrome again. Tap it
             // immediately so the accessibility lookup stays within the idle window.
             RevealReaderControls();
-            Tap(automationId, _ => true, TimeSpan.FromSeconds(5));
+            TapControl(TimeSpan.FromSeconds(5));
+        }
+
+        void TapControl(TimeSpan timeout)
+        {
+            if (openedLocator is not null && driver is IosSnapshotDriver)
+            {
+                // Scroll to Start opens Tools from the reader toolbar, which
+                // can hide between the snapshot and extra live WDA queries.
+                var frame = WaitForVisibleMatch(platform.AutomationId(automationId), element => element.Enabled, timeout).Frame;
+                driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
+                return;
+            }
+
+            Tap(automationId, _ => true, timeout);
         }
     }
 
@@ -126,7 +140,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     public AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition) =>
         WaitFor(locator, condition, TimeSpan.FromSeconds(45));
 
-    private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
+    private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
+        WaitForVisibleMatch(locator, condition, timeout).Element;
+
+    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
         while (DateTime.UtcNow < deadline)
@@ -136,7 +153,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 var element = FindVisible(locator, condition).FirstOrDefault();
                 if (element != null)
                 {
-                    return element.Element;
+                    return element;
                 }
             }
             catch (StaleElementReferenceException)
