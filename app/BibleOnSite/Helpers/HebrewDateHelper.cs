@@ -512,6 +512,29 @@ public static class HebrewDateHelper
     }
 
     /// <summary>
+    /// The Gregorian date of the current learning day in Jerusalem: once tzeit
+    /// (civil dusk) passes, the learning day has advanced to the next Hebrew
+    /// day, so the displayed weekday must advance with it.
+    /// </summary>
+    internal static DateTime GetTzeitAwareLearningDate(DateTime jerusalemNow)
+    {
+        return jerusalemNow.TimeOfDay > GetTzeitTimeOfDay(jerusalemNow)
+            ? jerusalemNow.AddDays(1)
+            : jerusalemNow;
+    }
+
+    /// <summary>
+    /// The Gregorian date of today's learning day in Jerusalem time.
+    /// </summary>
+    internal static DateTime GetTodayLearningDate()
+    {
+        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+            DateTime.UtcNow,
+            GetIsraelTimeZoneId());
+        return GetTzeitAwareLearningDate(now);
+    }
+
+    /// <summary>
     /// The month that follows a legacy-format month, crossing year boundaries.
     /// </summary>
     internal static (int Year, int Month) NextMonth(int year, int month)

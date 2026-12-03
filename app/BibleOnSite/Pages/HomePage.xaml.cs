@@ -18,7 +18,7 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     public HomePage()
     {
         InitializeComponent();
-        TodayLabel.Text = DateTime.Today.ToString("dddd", CultureInfo.GetCultureInfo("he-IL"));
+        TodayLabel.Text = HebrewDateHelper.GetTodayLearningDate().ToString("dddd", CultureInfo.GetCultureInfo("he-IL"));
 #if ANDROID || IOS
         var statusBar = new CommunityToolkit.Maui.Behaviors.StatusBarBehavior
         {

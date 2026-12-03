@@ -232,6 +232,59 @@ public class HebrewDateHelperTests
 
     #endregion
 
+    #region GetTzeitAwareLearningDate Tests
+
+    [Fact]
+    public void GetTzeitAwareLearningDate_BeforeTzeit_ShouldStayOnTheSameDay()
+    {
+        // 10:00 is before Jerusalem civil dusk on every date of the year.
+        var date = new DateTime(2026, 2, 9, 10, 0, 0);
+
+        var result = HebrewDateHelper.GetTzeitAwareLearningDate(date);
+
+        result.Date.Should().Be(date.Date);
+        result.DayOfWeek.Should().Be(date.DayOfWeek);
+    }
+
+    [Fact]
+    public void GetTzeitAwareLearningDate_AfterTzeit_ShouldAdvanceToTheNextWeekday()
+    {
+        // 22:00 is after Jerusalem civil dusk on every date of the year: the
+        // learning day has already advanced, so the weekday label must not stay
+        // on the Gregorian calendar day the way DateTime.Today does.
+        var evening = new DateTime(2026, 2, 9, 22, 0, 0);
+
+        var result = HebrewDateHelper.GetTzeitAwareLearningDate(evening);
+
+        result.Date.Should().Be(evening.AddDays(1).Date);
+        result.DayOfWeek.Should().Be(evening.AddDays(1).DayOfWeek);
+    }
+
+    [Fact]
+    public void GetTzeitAwareLearningDate_AfterTzeitAtMonthEnd_ShouldRollIntoTheNextMonth()
+    {
+        var evening = new DateTime(2026, 1, 31, 22, 30, 0);
+
+        var result = HebrewDateHelper.GetTzeitAwareLearningDate(evening);
+
+        result.Date.Should().Be(new DateTime(2026, 2, 1));
+    }
+
+    [Fact]
+    public void GetTodayLearningDate_ShouldBeTheJerusalemLearningDay()
+    {
+        var israelTz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Jerusalem");
+        var jerusalemNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, israelTz);
+
+        var result = HebrewDateHelper.GetTodayLearningDate();
+
+        var earliest = jerusalemNow.Date;
+        var latest = jerusalemNow.Date.AddDays(1);
+        result.Date.Should().BeOnOrAfter(earliest).And.BeOnOrBefore(latest);
+    }
+
+    #endregion
+
     #region AdjustForWeekend Tests
 
     [Fact]
