@@ -880,10 +880,9 @@ jobs:
 
       # The gate above drains simulator boot and WDA preparation, but this is
       # still a device shard host rather than the pre-device build leg. The
-      # build leg already ran FailureDiagnosticsTests in a job where neither
-      # preparation runs; those one-second loopback probes must not repeat
-      # here, where a scheduling starvation spike can exceed their assertion
-      # budget (#3968).
+      # build leg already ran the unit tests whose assertions depend on precise
+      # host scheduling in a job where neither preparation runs; they must not
+      # repeat here, where a starvation spike can exceed their budgets (#3968).
       # The remaining unit slice still validates the restored runtime and gates
       # the expensive shard run below.
       - name: Validate restored runtimes without NuGet cache
@@ -893,7 +892,7 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/ios-prebuilt-empty-nuget
         run: |
           dotnet devops/bin/Debug/_build.dll ListMobileE2E --configuration Debug
-          dotnet BibleOnSite.Tests.MobileE2E/bin/Debug/net11.0/BibleOnSite.Tests.MobileE2E.dll --filter-trait Category=Unit --filter-not-class BibleOnSite.Tests.MobileE2E.Configuration.FailureDiagnosticsTests --progress off
+          dotnet BibleOnSite.Tests.MobileE2E/bin/Debug/net11.0/BibleOnSite.Tests.MobileE2E.dll --filter-trait Category=Unit --filter-not-trait HostTiming=Sensitive --progress off
           echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
 
       # The xcode-27-arm64 20261112.0361.1 runner image can destroy a simulator
