@@ -27,9 +27,11 @@ public class PreferencesNavigationTests
         await PreferencesNavigation.StartPerushimDownloadAsync(navigator.Object);
 
         navigator.Verify(n => n.GoToAsync("PreferencesPage?section=packs", true,
-            It.Is<IDictionary<string, object>>(query =>
-                query.Count == 1 && query.ContainsKey("startPerushimDownload") && Equals(query["startPerushimDownload"], true))),
+            It.Is<IDictionary<string, object>>(query => IsPerushimInstallRequest(query))),
             Times.Once);
         navigator.VerifyNoOtherCalls();
     }
+
+    private static bool IsPerushimInstallRequest(IDictionary<string, object> query) =>
+        query.Count == 1 && query.TryGetValue("startPerushimDownload", out var start) && start is true;
 }

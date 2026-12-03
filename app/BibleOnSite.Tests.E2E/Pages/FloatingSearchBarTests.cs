@@ -48,6 +48,31 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     }
 
     [Fact]
+    public async Task ReaderSearchShortcutPreservesTheFocusedVerseAndSearchScope()
+    {
+        await fixture.OpenDailyPerekAsync();
+        var verse = await fixture.WaitForRealizedPasukAsync();
+        verse.Should().NotBeNull();
+        var verseText = verse!.Name;
+        fixture.ActivateWindow();
+        fixture.Click(verse, doubleClick: true);
+        var focused = await fixture.WaitForVisibleAsync("FocusedPasukText");
+        focused?.Name.Should().Be(verseText);
+
+        Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_F);
+        fixture.Click(await WaitForVisibleSearchElementAsync("SearchKindsTab"));
+        _ = await WaitForVisibleSearchElementAsync("SearchKindPasuk");
+        _ = await WaitForVisibleSearchElementAsync("SearchKindPerush");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("SearchKindPerek"))
+            .Should().NotContain(element => IsLiveSearchElement(element), "the focused verse only searches verses and commentary");
+        await DismissFilterSheetAsync();
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+
+        var restored = await fixture.WaitForVisibleAsync("FocusedPasukText");
+        restored?.Name.Should().Be(verseText);
+    }
+
+    [Fact]
     public async Task OfflineSearch_OpensRegularReader_AndBackRestoresQueryAndResults()
     {
         try { await VerifyOfflineSearchAsync(); }

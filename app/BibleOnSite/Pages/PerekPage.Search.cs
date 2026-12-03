@@ -44,21 +44,19 @@ public partial class PerekPage
         _searchHeaderHeight = _searchHeader.HeightRequest;
     }
 
-    private async void OnPerekSourceClicked(object? sender, EventArgs e) =>
-        await OpenPerekSourceSearchAsync();
-
-    private Task OpenPerekSourceSearchAsync()
+    private async void OnPerekSourceClicked(object? sender, EventArgs e)
     {
         if (PerekPickerPopup.IsVisible)
         {
-            return Task.CompletedTask;
+            return;
         }
         if (!Config.HomeUxPreview.Enabled)
         {
-            return OpenReaderSearchAsync();
+            await OpenReaderSearchAsync();
+            return;
         }
         ReaderMenuOverlay.Close();
-        return ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
+        await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
     }
 
     private async Task OpenReaderSearchAsync()
