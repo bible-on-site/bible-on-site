@@ -4,12 +4,12 @@
     "net11.0": {
       "Appium.WebDriver": {
         "type": "Direct",
-        "requested": "[9.0.0, )",
-        "resolved": "9.0.0",
-        "contentHash": "c6PrmUTFORT7mPdSpbQR2ZtvCrk/1hXwUChtkmY9HZZRLYGWORwb9s6JU9yiiOa7noIO5GWOmCdnO9jnEU3ipQ==",
+        "requested": "[9.1.0, )",
+        "resolved": "9.1.0",
+        "contentHash": "I10UGVPGPM8aPo/hPxV1pdSbi00cqGPFye3XEFvXiC0p6GRiPphnqjc069CK5kT1A3MEDkwFtWwO9g92JZToNw==",
         "dependencies": {
-          "Selenium.WebDriver": "4.46.0",
-          "System.Drawing.Common": "10.0.12"
+          "Selenium.WebDriver": "4.50.0",
+          "System.Drawing.Common": "10.0.13"
         }
       },
       "Microsoft.Testing.Extensions.HangDump": {
