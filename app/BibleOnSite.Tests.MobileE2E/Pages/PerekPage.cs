@@ -9,8 +9,10 @@ using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E.Pages;
 
-public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platform)
+public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platform, TimeProvider? clock = null)
 {
+    private DateTime UtcNow => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+
     public void WaitForStartup() => WaitForStartup(TimeSpan.FromSeconds(45));
 
     public void WaitForHome(TimeSpan timeout) => WaitFor("HomeDailyPerek", element => element.Enabled, timeout);
@@ -112,37 +114,38 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         var controlLocator = platform.AutomationId(automationId);
         var openedLocator = openedAutomationId is null ? null : platform.AutomationId(openedAutomationId);
         var quickTap = TimeSpan.FromSeconds(2);
-        var deadline = DateTime.UtcNow.Add(quickTap);
+        var deadline = UtcNow.Add(quickTap);
         try
         {
             TapControl(quickTap);
             if (openedLocator is not null)
             {
-                WaitFor(openedLocator, _ => true, deadline - DateTime.UtcNow);
+                WaitFor(openedLocator, _ => true, deadline - UtcNow);
             }
         }
         catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
         {
-            // WDA can report a successful tap as the toolbar hides. Check
-            // again before toggling so a late opening leaves Tools open.
+            // A successful tap may take another native frame to replace the toolbar.
             if (openedLocator is not null && FindVisible(openedLocator).Any()) { return; }
-            // After reading, a small drag reveals the chrome again. Tap it
-            // immediately so the accessibility lookup stays within the idle window.
             RevealReaderControls();
-            TapControl(TimeSpan.FromSeconds(5));
+            TapControl(TimeSpan.FromSeconds(5), openedLocator);
         }
 
-        void TapControl(TimeSpan timeout)
+        void TapControl(TimeSpan timeout, By? recoveryDestination = null)
         {
             if (openedLocator is not null && driver is IosSnapshotDriver)
             {
                 // Reader chrome can hide between the snapshot and extra live WDA queries.
-                var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
-                driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
+                var match = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout,
+                    openedLocator: recoveryDestination);
+                if (!match.DestinationAlreadyOpen)
+                {
+                    driver.PerformActions([IosPlatformAdapter.CreateTapSequence(match.Frame.Location, match.Frame.Size)]);
+                }
                 return;
             }
 
-            Tap(controlLocator, _ => true, timeout);
+            Tap(controlLocator, _ => true, timeout, recoveryDestination);
         }
     }
 
@@ -180,13 +183,22 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         WaitForVisibleMatch(locator, condition, timeout).Element;
 
     private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
-        VisibleMatch? initial = null)
+        VisibleMatch? initial = null, By? openedLocator = null)
     {
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
+        var deadline = UtcNow.Add(timeout);
+        while (UtcNow < deadline)
         {
             try
             {
+                if (FindOpenedDestination() is { } alreadyOpen)
+                {
+                    return alreadyOpen;
+                }
+                if (openedLocator is not null && UtcNow >= deadline)
+                {
+                    break;
+                }
+
                 VisibleMatch? element;
                 if (initial is { } observation)
                 {
@@ -199,7 +211,19 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 }
                 if (element != null)
                 {
-                    return element;
+                    if (openedLocator is null)
+                    {
+                        return element;
+                    }
+                    // A slow control lookup may have started before the destination appeared.
+                    if (UtcNow < deadline && FindOpenedDestination() is { } openedDuringLookup)
+                    {
+                        return openedDuringLookup;
+                    }
+                    if (UtcNow < deadline)
+                    {
+                        return element;
+                    }
                 }
             }
             catch (StaleElementReferenceException)
@@ -214,6 +238,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             Thread.Sleep(200);
         }
         throw new WebDriverTimeoutException($"No visible element matching {locator} met the condition within {timeout.TotalSeconds} seconds.");
+
+        VisibleMatch? FindOpenedDestination() =>
+            openedLocator is not null && FindVisible(openedLocator).FirstOrDefault() is { } destination
+                ? destination with { DestinationAlreadyOpen = true }
+                : null;
     }
 
     public string Source => WaitForText("PerekSource");
@@ -430,19 +459,23 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void Tap(By locator) => Tap(locator, platform.CanTap, TimeSpan.FromSeconds(45));
 
-    private void Tap(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
+    private void Tap(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout, By? openedLocator = null)
     {
         // platform.Tap reads the live frame for the gesture, so a view
         // recycled between the accepting poll and that read resolves again
         // — inside this one budget, never a fresh wait per attempt (#3421).
-        var deadline = DateTime.UtcNow.Add(timeout);
+        var deadline = UtcNow.Add(timeout);
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var remaining = deadline - DateTime.UtcNow;
+            var remaining = deadline - UtcNow;
             try
             {
-                platform.Tap(driver, WaitFor(locator, condition,
-                    remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero));
+                var match = WaitForVisibleMatch(locator, condition,
+                    remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, openedLocator: openedLocator);
+                if (!match.DestinationAlreadyOpen)
+                {
+                    platform.Tap(driver, match.Element);
+                }
                 return;
             }
             catch (StaleElementReferenceException) when (attempt < 2 && remaining > TimeSpan.Zero)
@@ -807,7 +840,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         throw new WebDriverTimeoutException($"No visible element matching {locator} announced an accepted text within {timeout.TotalSeconds} seconds.");
     }
 
-    private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement, Rectangle Frame);
+    private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement, Rectangle Frame,
+        bool DestinationAlreadyOpen = false);
 
     private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null) =>
         FindVisible(locator, condition, seekOffscreen: false, out _);
