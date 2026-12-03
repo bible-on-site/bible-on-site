@@ -106,11 +106,27 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         // Seek by verse identity. The final drag consumes the footer space
         // after verse 31, so the assertion observes the actual scroll limit.
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && Page.FirstVisibleElement("PasukText", element => IsVerse(element.Text, "לא")) is null)
+        var finalVerseVisible = false;
+        while (DateTime.UtcNow < deadline)
         {
+            try
+            {
+                finalVerseVisible = Page.FirstVisibleElement("PasukText", element => IsVerse(element.Text, "לא")) is not null;
+            }
+            catch (StaleElementReferenceException)
+            {
+                // The drag may still be recycling verse rows. Requery before moving again.
+                continue;
+            }
+
+            if (finalVerseVisible)
+            {
+                break;
+            }
+
             Drag(viewport, 0.8, 0.25);
         }
-        Assert.NotNull(Page.FirstVisibleElement("PasukText", element => IsVerse(element.Text, "לא")));
+        Assert.True(finalVerseVisible, "Verse 31 never became visible within the seek deadline.");
         Drag(viewport, 0.8, 0.25);
         Page.WaitForHidden(Toolbar);
         Page.WaitFor(Dock);
