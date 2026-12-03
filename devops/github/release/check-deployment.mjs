@@ -304,7 +304,7 @@ export function checkDeployment(
 					? { adminArm64: true }
 					: { websiteArm64: true }
 			: {}),
-		// ARM64-only website/admin payloads (#3794) carry no canonical amd64
+		// ARM64-only payloads carry no canonical amd64
 		// archive; legacy unpinned releases still default to the amd64 path.
 		...(moduleName === "api" ||
 		moduleName === "website" ||

@@ -21,9 +21,10 @@ See [version and deployment concurrency](../../version-verification.md#concurren
 
 Triggered by `shared-release.yml` after Website or API release.
 
-Website/admin releases carry a single native ARM64 archive since the amd64
-retirement (#3794); API keeps the paired amd64+arm64 delivery. Published
-provenance decides which archives the deploy verifies and pushes.
+Website, API and admin releases carry one native ARM64 archive. Published
+provenance determines which archives CD verifies and pushes, including both
+archives for historical paired releases. The API publishes an OCI index over
+the verified ARM64 image and deploys it through the protected ECS handover.
 
 **Flow:**
 1. Restore Docker image artifact(s) from the published release

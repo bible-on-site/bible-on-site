@@ -58,15 +58,9 @@ export function nativeImageArtifacts(payload) {
 			"Native platform artifacts do not match published CI provenance",
 		);
 	}
-	// API still ships the amd64+arm64 pair; website/admin carry the ARM64
-	// archive alone since the amd64 retirement (#3794). Older paired
-	// website/admin releases keep their amd64 member for rollback.
-	if (payload.released_artifact_name === undefined) {
-		if (payload.module_name === "api")
-			throw new Error(
-				"Native platform artifacts do not match published CI provenance",
-			);
-		return { arm64 };
-	}
-	return { amd64, arm64 };
+	// Current releases carry one ARM64 archive. Preserve the amd64 member of
+	// earlier paired releases when verifying or replaying their provenance.
+	return payload.released_artifact_name === undefined
+		? { arm64 }
+		: { amd64, arm64 };
 }

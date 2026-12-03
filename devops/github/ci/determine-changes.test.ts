@@ -2346,7 +2346,7 @@ describe("merge-group workflow contract", () => {
 			ciChanged = true,
 			baselineAvailable = true,
 			succeeds = false,
-			versions = { amd64: "0.1.96", arm64: "0.1.96" },
+			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
 		) => {
 			const script = prerequisiteSource.replace(
@@ -2364,12 +2364,9 @@ describe("merge-group workflow contract", () => {
 							: "success";
 					}
 					if (expression === "needs.package_api.outputs.module_version")
-						return versions.amd64;
-					if (
-						expression === "needs.package_api_arm64.outputs.module_version" ||
-						expression === "needs.package_admin.outputs.module_version"
-					)
-						return versions.arm64;
+						return apiVersion;
+					if (expression === "needs.package_admin.outputs.module_version")
+						return "0.1.96";
 					if (expression === "needs.package_website.outputs.module_version")
 						return "0.2.600";
 					if (expression.includes("_ci_changed")) return String(ciChanged);
@@ -2395,33 +2392,7 @@ describe("merge-group workflow contract", () => {
 			});
 		};
 		evaluate("merge_group", undefined, true, true, true);
-		// Paired-image guards may arrive independently of the queue fixture.
-		// Keep output substitution strict and exercise missing/mismatched versions.
-		const versionGate =
-			prerequisites +
-			`
-if [ -z "\${{ needs.package_api.outputs.module_version }}" ] ||
-   [ "\${{ needs.package_api.outputs.module_version }}" != "\${{ needs.package_api_arm64.outputs.module_version }}" ]; then
-  exit 1
-fi
-`;
-		for (const [amd64, arm64] of [
-			["0.1.96", "0.1.96"],
-			["0.1.96", "0.1.95"],
-			["", ""],
-			["", "0.1.96"],
-			["0.1.96", ""],
-		] as const) {
-			evaluate(
-				"merge_group",
-				undefined,
-				true,
-				true,
-				amd64 !== "" && amd64 === arm64,
-				{ amd64, arm64 },
-				versionGate,
-			);
-		}
+		evaluate("merge_group", undefined, true, true, false, "");
 		assert.throws(
 			() =>
 				evaluate(

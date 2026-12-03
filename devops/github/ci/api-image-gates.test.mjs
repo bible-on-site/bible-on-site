@@ -34,9 +34,7 @@ function check(overrides = {}) {
 		"github.event_name": "pull_request",
 		"needs.setup_env.outputs.is_master_branch": "false",
 		"needs.package_api.result": "success",
-		"needs.package_api_arm64.result": "success",
 		"needs.package_api.outputs.module_version": "0.1.96",
-		"needs.package_api_arm64.outputs.module_version": "0.1.96",
 		...overrides,
 	};
 	const compiled = script.replace(/\$\{\{ ([^}]+) \}\}/g, (_, key) => {
@@ -61,30 +59,18 @@ function check(overrides = {}) {
 }
 
 for (const result of ["failure", "skipped", "cancelled"]) {
-	for (const job of ["package_api", "package_api_arm64"]) {
-		test(`${job} ${result} blocks a selected API change`, () => {
-			const actual = check({ [`needs.${job}.result`]: result });
-			assert.equal(actual.status, 1, actual.stderr);
-			assert.match(actual.stdout, /failed or did not run/);
-		});
-	}
-}
-for (const [amd64, arm64] of [
-	["0.1.96", "0.1.95"],
-	["", ""],
-	["", "0.1.96"],
-	["0.1.96", ""],
-]) {
-	test(`version pair ${JSON.stringify([amd64, arm64])} blocks publication`, () => {
-		const actual = check({
-			"needs.package_api.outputs.module_version": amd64,
-			"needs.package_api_arm64.outputs.module_version": arm64,
-		});
+	test(`ARM64 package ${result} blocks a selected API change`, () => {
+		const actual = check({ "needs.package_api.result": result });
 		assert.equal(actual.status, 1, actual.stderr);
-		assert.match(actual.stdout, /same nonempty release version/);
+		assert.match(actual.stdout, /failed or did not run/);
 	});
 }
-test("matching successful builds pass for PR and master API changes", () => {
+test("an empty ARM64 package version blocks publication", () => {
+	const actual = check({ "needs.package_api.outputs.module_version": "" });
+	assert.equal(actual.status, 1, actual.stderr);
+	assert.match(actual.stdout, /did not report a version/);
+});
+test("a successful ARM64 build passes for PR and master API changes", () => {
 	assert.equal(check().status, 0);
 	assert.equal(
 		check({
@@ -94,19 +80,18 @@ test("matching successful builds pass for PR and master API changes", () => {
 		0,
 	);
 });
-test("a PR selecting only API CI still requires both architecture builds", () => {
+test("a PR selecting only API CI still requires the ARM64 build", () => {
 	assert.equal(
 		check({
 			env: { API_MODULE_CHANGED: "false", API_CI_CHANGED: "true" },
-			"needs.package_api_arm64.result": "skipped",
+			"needs.package_api.result": "skipped",
 		}).status,
 		1,
 	);
 });
-test("unselected or non-master pushes may skip both build jobs", () => {
+test("unselected or non-master pushes may skip the ARM64 build", () => {
 	const skipped = {
 		"needs.package_api.result": "skipped",
-		"needs.package_api_arm64.result": "skipped",
 	};
 	assert.equal(
 		check({
@@ -126,3 +111,18 @@ test("unselected or non-master pushes may skip both build jobs", () => {
 		0,
 	);
 });
+
+for (const [job, expected] of [
+	["validate_api_architectures", /arch_matrix: .*"arch":"arm64"/],
+	["package_api", /image_arch: arm64/],
+	[
+		"release_api",
+		/"glob": "\*-arm64\.tar\.gz".*"cd_key": "released_arm64_artifact_name"/,
+	],
+]) {
+	const body = workflow.split(`\n  ${job}:\n`)[1]?.split(/^  \w+:\n/m)[0];
+	test(`${job} selects only the native ARM64 image`, () => {
+		assert.match(body ?? "", expected);
+		assert.doesNotMatch(body, /amd64|package_api_arm64/);
+	});
+}

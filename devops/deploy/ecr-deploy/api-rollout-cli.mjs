@@ -10,6 +10,7 @@ import { runAPIRollout } from "./api-rollout.mjs";
 export async function deployAPIWithHandover({
 	config,
 	deployer,
+	arm64Only = false,
 	journal = process.env.API_ROLLOUT_JOURNAL,
 	dependencies = {},
 }) {
@@ -40,6 +41,7 @@ export async function deployAPIWithHandover({
 			aws,
 			monitor,
 			publish: () => deployer.deploy(),
+			arm64Only,
 			version,
 			record,
 		});

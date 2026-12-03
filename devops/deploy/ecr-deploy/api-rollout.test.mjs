@@ -223,6 +223,29 @@ test("ARM pinned and normal latest use actual native descriptors without changin
 	assert.equal(f.backend.state().desiredCount, 1);
 });
 
+test("ARM64-only release hands over from a paired index and pins the old ARM64 child", async () => {
+	const f = fixture({ arm64Only: true });
+	const result = await runAPIRollout({ ...f, arm64Only: true });
+	assert.equal(result.changed, true);
+	assert.deepEqual(result.runtime.actualCPUArchitectures, ["arm64"]);
+	assert.equal(result.image.child, f.backend.newImages.children.arm64);
+	const rollback = f.backend.records.find(
+		(row) => row.name === "rollback-prepared",
+	);
+	assert.equal(rollback.value.image.child, f.backend.oldImages.children.arm64);
+});
+
+test("an ARM64-only release cannot publish over a running x86 API", async () => {
+	const f = fixture();
+	await assert.rejects(
+		runAPIRollout({ ...f, arm64Only: true }),
+		/requires an already ARM64 API service/,
+	);
+	assert.equal(f.backend.published, false);
+	assert.equal(f.backend.updates, 0);
+	assert.equal(f.backend.definitions.size, 1);
+});
+
 test("an already-current registry/runtime releases only its own lease without deploying", async () => {
 	const f = fixture();
 	f.backend.newImages = f.backend.oldImages;
