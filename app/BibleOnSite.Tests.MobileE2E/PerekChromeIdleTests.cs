@@ -60,7 +60,7 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         Page.SelectPerek("תורה", "בראשית", "א");
         const string compress = "ignoreUnimportantViews";
         const string articles = "ReaderArticlesView";
-        var android = Assert.IsType<AndroidDriver>(Driver);
+        var android = Assert.IsAssignableFrom<AndroidDriver>(Driver);
         var originalCompression = android.Settings.GetValueOrDefault(compress, false);
         android.IgnoreUnimportantViews(true);
         try
