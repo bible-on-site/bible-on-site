@@ -309,6 +309,19 @@ describe("agent article mention candidates", () => {
 		]);
 	});
 
+	it("withholds classification candidates for a fragment ending at a joining apostrophe", async () => {
+		const html = "<p>וג'ורג'יה מוזכרת.</p>";
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			"וג'ורג'",
+			0,
+			1,
+		);
+		expect(result).toMatchObject({ occurrences: [], entries: [], total: 0 });
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+
 	it("handles selected marks that have no normalized spelling", async () => {
 		const mark = "ְ";
 		const result = await readAgentArticleMentionCandidates(

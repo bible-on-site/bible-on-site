@@ -194,6 +194,48 @@ function skipHebrewMarks(text: string, position: number, end: number): number {
 	return position;
 }
 
+function skipHebrewMarksBack(
+	text: string,
+	position: number,
+	start: number,
+): number {
+	while (position >= start && isHebrewMark(text.charCodeAt(position)))
+		position--;
+	return position;
+}
+
+function isJoiningHebrewQuote(text: string, index: number): boolean {
+	if (!HEBREW_ABBREVIATION_MARKS.has(text[index])) return false;
+	const before = skipHebrewMarksBack(
+		text,
+		index - 1,
+		Math.max(0, index - MAX_ARTICLE_MENTION_QUOTE),
+	);
+	const after = skipHebrewMarks(
+		text,
+		index + 1,
+		index + MAX_ARTICLE_MENTION_QUOTE,
+	);
+	return (
+		isHebrewLetter(text.charCodeAt(before)) &&
+		isHebrewLetter(text.charCodeAt(after))
+	);
+}
+
+function adjacentWordParts(text: string, boundary: number): boolean {
+	return isWordPart(text[boundary - 1]) && isWordPart(text[boundary]);
+}
+
+function splitsWord(text: string, boundary: number): boolean {
+	// A quote between Hebrew letters belongs to the word, including at
+	// either edge of the selected span. Terminal quotes stay boundaries.
+	return (
+		adjacentWordParts(text, boundary) ||
+		isJoiningHebrewQuote(text, boundary - 1) ||
+		isJoiningHebrewQuote(text, boundary)
+	);
+}
+
 function startsWithHebrewStem(
 	text: string,
 	start: number,
@@ -226,18 +268,13 @@ function startsAfterHebrewPrefix(text: string, start: number, end: number) {
 	const earliestPrefix = Math.max(0, start - MAX_ARTICLE_MENTION_QUOTE);
 	let wordStart = start;
 	for (let count = 0; count < 2; count++) {
-		wordStart--;
-		while (
-			wordStart >= earliestPrefix &&
-			isHebrewMark(text.charCodeAt(wordStart))
-		)
-			wordStart--;
+		wordStart = skipHebrewMarksBack(text, wordStart - 1, earliestPrefix);
 		if (
 			wordStart < earliestPrefix ||
 			!HEBREW_PREFIX_LETTERS.has(text[wordStart])
 		)
 			return false;
-		if (!isWordPart(text[wordStart - 1]))
+		if (!splitsWord(text, wordStart))
 			return startsWithHebrewStem(text, start, end);
 	}
 	return false;
@@ -249,11 +286,10 @@ function wordRange(
 	end: number,
 	includePrefixed: boolean,
 ): boolean {
-	if (isWordPart(text[end - 1]) && isWordPart(text[end])) return false;
 	return (
-		!isWordPart(text[start]) ||
-		!isWordPart(text[start - 1]) ||
-		(includePrefixed && startsAfterHebrewPrefix(text, start, end))
+		!splitsWord(text, end) &&
+		(!splitsWord(text, start) ||
+			(includePrefixed && startsAfterHebrewPrefix(text, start, end)))
 	);
 }
 
@@ -276,7 +312,10 @@ function createOccurrenceFinder(
 	const { nodes } = articleTextNodes(
 		parseFragment(html, { sourceCodeLocationInfo: true }),
 	);
-	function find(quote: string, trimPrefix = 0): Occurrence[] {
+	function find(
+		quote: string,
+		{ trimPrefix = 0, legacyWholeWords = false } = {},
+	): Occurrence[] {
 		if (!quote.trim() || quote.length > MAX_ARTICLE_MENTION_QUOTE) return [];
 		if (trimPrefix && !articleMentionPrefixEnds(quote).includes(trimPrefix))
 			return [];
@@ -298,7 +337,10 @@ function createOccurrenceFinder(
 				if (
 					rawStart !== undefined &&
 					rawEnd !== undefined &&
-					wordRange(block.text, contextStart, contextEnd, includePrefixed)
+					(legacyWholeWords
+						? !adjacentWordParts(block.text, contextStart) &&
+							!adjacentWordParts(block.text, contextEnd)
+						: wordRange(block.text, contextStart, contextEnd, includePrefixed))
 				) {
 					const surface = raw.slice(rawStart, rawEnd);
 					if (!surface.includes("<")) {
@@ -354,7 +396,7 @@ export function articleMentionOccurrenceFinder(
 ) {
 	const { find } = createOccurrenceFinder(html, false, includePrefixed);
 	return (quote: string, trimPrefix = 0) =>
-		find(quote, trimPrefix).map(({ anchor }) => anchor);
+		find(quote, { trimPrefix }).map(({ anchor }) => anchor);
 }
 
 export function findArticleMentionOccurrences(
@@ -574,6 +616,9 @@ function resolveLinks(
 		true,
 	);
 	const cache = new Map<string, Occurrence[]>();
+	const previousByStart = new Map(
+		options.previous?.links.map((link) => [link.spanStart, link]),
+	);
 	function choose({ anchor, linked }: Occurrence, entryId: string) {
 		const proposed = { entryId, ...anchor };
 		if (
@@ -592,10 +637,9 @@ function resolveLinks(
 				locations = find(link.quote);
 				cache.set(link.quote, locations);
 			}
-			const wasReviewed = options.previous?.links.some(
-				(previous) =>
-					previous.entryId === link.entryId && sameAnchor(previous, link),
-			);
+			const previous = previousByStart.get(link.spanStart);
+			const wasReviewed =
+				previous?.entryId === link.entryId && sameAnchor(previous, link);
 			const selectionHash =
 				link.selectedContentHash ??
 				(wasReviewed ? options.previous?.contentHash : after.contentHash);
@@ -604,6 +648,18 @@ function resolveLinks(
 					sameAnchor(candidate.anchor, link),
 				);
 				if (exact) return choose(exact, link.entryId);
+				// A saved range may precede the Hebrew quote-boundary check.
+				// Keep it only on its original HTML revision with its exact
+				// range, context and target. Never use this path to rebase it.
+				if (
+					wasReviewed &&
+					source.contentHash === options.previous?.contentHash
+				) {
+					const legacy = find(link.quote, { legacyWholeWords: true }).find(
+						({ anchor }) => sameAnchor(anchor, link),
+					);
+					if (legacy) return choose(legacy, link.entryId);
+				}
 			}
 			if (options.refresh || wasReviewed) {
 				const matches = locations.filter(
@@ -659,7 +715,9 @@ export async function applyArticleMentionChange(
 	},
 ): Promise<void> {
 	const source = await readArticleMentionSource(conn, change.targetId, true);
-	const prepared = await prepareFromSource(conn, source, change, {});
+	const prepared = await prepareFromSource(conn, source, change, {
+		previous: change.after,
+	});
 	if (
 		canonicalJson(prepared.before) !== canonicalJson(change.before) ||
 		canonicalJson(prepared.labels) !== canonicalJson(change.labels)
