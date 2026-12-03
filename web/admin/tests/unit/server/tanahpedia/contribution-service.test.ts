@@ -81,7 +81,7 @@ vi.mock("~/server/tanahpedia/contribution-specials.server", () => ({
 	assertDistinctContributionAliases: mocks.assertDistinctAliases,
 	readContributionSourceFact: mocks.sourceFact,
 }));
-vi.mock("~/server/db", () => ({ query: mocks.query }));
+vi.mock("~/server/db", () => ({ query: mocks.query, txQuery: mocks.query }));
 vi.mock("~/server/website-revalidate", () => ({
 	revalidateWebsite: mocks.revalidate,
 	pediaInvalidation: () => [{ path: "/pedia/[slug]", type: "page" }],
@@ -240,7 +240,8 @@ describe("contribution lifecycle", () => {
 		mocks.entries.mockResolvedValue([]);
 		mocks.query.mockResolvedValue([]);
 		mocks.agent.mockImplementation(async (_conn, assignee) => ({
-			id: ID,
+			id: assignee.agentId ?? ID,
+			name: "Review agent",
 			version: 1,
 			provider: assignee.kind,
 			model: "configured:model",
@@ -584,6 +585,76 @@ describe("contribution lifecycle", () => {
 				item.revisionHistory?.at(-1)?.reviewDraft?.replacements,
 			).toHaveLength(1);
 			expect(reviewStatus(item)).toBe("required");
+		});
+		it("dispatches held review feedback when a replacement is saved on a default-reviewed agent PR", async () => {
+			const entry = { title: "צור", uniqueName: "צור", displayName: "צור" };
+			const original: ReviewedChange = {
+				...place,
+				before: null,
+				after: { entry, occurrences: [first], identification: null },
+			};
+			let item = await proposal([original], {
+				id: `agent:${OTHER}`,
+				name: "Review agent",
+				kind: "local_llm",
+				isDoradsoft: false,
+			});
+			item.assignee = { kind: "human", id: "doradsoft", name: "doradsoft" };
+			item.provenance = {
+				provider: "contribution_agent",
+				model: "model",
+				promptVersion: "v1",
+			};
+			mocks.items.set(item.id, structuredClone(item));
+			item = await updateContribution(
+				dismiss(item, [
+					{ kind: "property", changeIndex: 0, property: "entry.title" },
+				]),
+				owner,
+			);
+			item = await updateContribution(
+				action(item, "request_changes", { body: "Review feedback" }),
+				owner,
+			);
+			const review = item.events.at(-1);
+			expect(review?.kind).toBe("changes_requested");
+			expect(item.generation).toBeUndefined();
+			mocks.prepare.mockImplementation(async (_conn, inputs) =>
+				inputs.map((change: ChangeInput) => ({
+					...original,
+					after: change.after,
+				})),
+			);
+			item = await editContribution(
+				{
+					id: item.id,
+					version: item.version,
+					title: item.title,
+					description: item.description,
+					evidence: item.evidence,
+					changes: [
+						{
+							kind: original.kind,
+							targetId: original.targetId,
+							after: {
+								...original.after,
+								entry: { ...entry, title: "צור הקדומה" },
+							},
+						},
+					],
+				},
+				alice,
+			);
+			expect(item.reviewDraft).toBeUndefined();
+			expect(item.assignee).toEqual({ kind: "local_llm", agentId: OTHER });
+			expect(item.generation).toMatchObject({
+				status: "queued",
+				trigger: "edit",
+			});
+			expect(item.generation?.triggerEventIds).toContain(review?.id);
+			expect(item.events.at(-1)?.agentReviewHandoff?.reviewEventId).toBe(
+				review?.id,
+			);
 		});
 		it("checks a replacement before an address claimant can turn a held title into an update", async () => {
 			const entry: ReviewedChange = {
@@ -1028,13 +1099,138 @@ describe("contribution lifecycle", () => {
 			action(item, "request_changes", { body: "Please correct the date" }),
 			owner,
 		);
-		expect(item.generation?.triggerEventIds).toContain(
-			item.events.filter((event) => event.kind === "changes_requested").at(-1)
-				?.id,
-		);
 		const jobId = item.generation?.id;
+		const review = item.events.at(-2);
+		expect(review).toMatchObject({ kind: "changes_requested", actor: owner });
+		expect(item.generation?.triggerEventIds).toContain(review?.id);
+		expect(item.events.at(-1)).toMatchObject({
+			kind: "generation_queued",
+			run: { jobId, agentId: ID },
+			agentReviewHandoff: {
+				reviewEventId: review?.id,
+				agentName: "Review agent",
+				enqueued: true,
+			},
+		});
 		item = await updateContribution(action(item, "approve"), owner);
 		expect(item.generation?.id).toBe(jobId);
+	});
+	it("keeps a review handoff on jobs that replace the in-flight work", async () => {
+		let item = await createContribution(
+			{ ...input, assignee: { kind: "local_llm" } },
+			alice,
+		);
+		item = await updateContribution(action(item, "request_changes"), owner);
+		const first = item.events.at(-1);
+		item = await updateContribution(
+			action(item, "comment", { body: "More review context" }),
+			owner,
+		);
+		expect(item.generation?.id).not.toBe(first?.run?.jobId);
+		expect(item.events.at(-1)?.agentReviewHandoff).toEqual(
+			first?.agentReviewHandoff,
+		);
+		expect(item.events.at(-1)?.run?.jobId).toBe(item.generation?.id);
+	});
+	describe("return review feedback to the generating agent", () => {
+		async function generatedPr() {
+			const item = await createContribution(
+				{
+					...input,
+					assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
+				},
+				{
+					id: `agent:${OTHER}`,
+					name: "Review agent",
+					kind: "local_llm",
+					isDoradsoft: false,
+				},
+				{
+					provider: "contribution_agent",
+					promptVersion: "agents-v1",
+					model: "model",
+				},
+			);
+			expect(item.generation).toBeUndefined();
+			return item;
+		}
+
+		it("assigns the default-reviewed PR back to its author on request changes", async () => {
+			const item = await generatedPr();
+			const reviewed = await updateContribution(
+				action(item, "request_changes", { body: "Review feedback" }),
+				owner,
+			);
+			expect(reviewed.assignee).toEqual({ kind: "local_llm", agentId: OTHER });
+			expect(mocks.agent).toHaveBeenLastCalledWith({}, reviewed.assignee, true);
+			expect(reviewed.generation).toMatchObject({
+				agentId: OTHER,
+				status: "queued",
+				task: "pr_resolution",
+			});
+			expect(reviewed.events.at(-2)).toMatchObject({
+				kind: "changes_requested",
+				body: "Review feedback",
+				actor: owner,
+			});
+			expect(reviewed.events.at(-1)?.agentReviewHandoff?.reviewEventId).toBe(
+				reviewed.events.at(-2)?.id,
+			);
+			expect(mocks.notify).toHaveBeenCalledOnce();
+		});
+
+		it("preserves an explicit assignment to doradsoft", async () => {
+			let item = await generatedPr();
+			item = await updateContribution(
+				action(item, "assign", { assignee: item.assignee }),
+				owner,
+			);
+			const reviewed = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			expect(reviewed.assignee.kind).toBe("human");
+			expect(reviewed.generation).toBeUndefined();
+			expect(reviewed.events.at(-1)?.kind).toBe("changes_requested");
+		});
+
+		it("saves a review when its generating agent is unavailable", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockRejectedValueOnce(
+				new Error("Registered agent not found"),
+			);
+			const reviewed = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			expect(reviewed.assignee.kind).toBe("human");
+			expect(reviewed.generation).toBeUndefined();
+			expect(reviewed.events.at(-1)?.kind).toBe("changes_requested");
+		});
+
+		it("records a blocked handoff without claiming it was sent", async () => {
+			const item = await generatedPr();
+			mocks.agent.mockResolvedValueOnce({
+				id: OTHER,
+				name: "Review agent",
+				provider: "local_llm",
+				model: "model",
+				enabled: false,
+				installedVersion: "agents-v1",
+				bundleHash: "a".repeat(64),
+			});
+			const reviewed = await updateContribution(
+				action(item, "request_changes"),
+				owner,
+			);
+			expect(reviewed.generation?.status).toBe("needs_input");
+			expect(reviewed.events.at(-1)).toMatchObject({
+				kind: "generation_queued",
+				body: expect.stringContaining("הסוכן מושבת"),
+				agentReviewHandoff: { enqueued: false },
+			});
+			expect(mocks.notify).not.toHaveBeenCalled();
+		});
 	});
 	it("explicit reassignment/rerun refreshes work, and closing/unassigning revokes it", async () => {
 		let item = await createContribution(
@@ -1821,6 +2017,22 @@ describe("contribution lifecycle", () => {
 			{ path: "/pedia/[slug]", type: "page" },
 		]);
 		log.mockRestore();
+	});
+	it("cancels legacy queued work when its PR merges without an agent assignee", async () => {
+		const item = await createContribution(
+			{ ...input, assignee: { kind: "local_llm" } },
+			owner,
+		);
+		item.assignee = { kind: "unassigned" };
+		mocks.items.set(item.id, structuredClone(item));
+		const merged = await mergeContribution(
+			{ id: item.id, version: item.version },
+			owner,
+		);
+		expect(merged).toMatchObject({
+			state: "merged",
+			generation: { id: item.generation?.id, status: "cancelled" },
+		});
 	});
 	it("respects the choice to leave the source issue open", async () => {
 		const linked = await issue();

@@ -27,6 +27,10 @@ import {
 import { verifyServiceAccessToken } from "../auth";
 import { txQuery } from "../db";
 import {
+	readContributionAgentActivity,
+	readContributionAgentRunStatus,
+} from "./contribution-agent-activity.server";
+import {
 	installRegisteredContributionAgent,
 	listContributionAgents,
 	updateRegisteredContributionAgent,
@@ -80,6 +84,12 @@ export const getContributionAgents = createServerFn({ method: "GET" }).handler(
 		return listContributionAgents();
 	},
 );
+export const getContributionAgentActivity = createServerFn({
+	method: "GET",
+}).handler(async () => {
+	await contributionIdentity();
+	return withContributions((conn) => readContributionAgentActivity(conn));
+});
 export const installContributionAgent = createServerFn({ method: "POST" })
 	.validator((data: unknown) => data)
 	.handler(async ({ data }) => {
@@ -214,6 +224,15 @@ export const getContribution = createServerFn({ method: "GET" })
 			let detail: ContributionDetail = hasVisualMigrationRepair(stored)
 				? { ...stored, canEditMigrationSequence: true }
 				: stored;
+			if (stored.generation) {
+				detail = {
+					...detail,
+					agentRunStatus: await readContributionAgentRunStatus(conn, {
+						...stored,
+						generation: stored.generation,
+					}),
+				};
+			}
 			const articleIds = new Set<string>();
 			const commentaryLocations = new Map<
 				string,

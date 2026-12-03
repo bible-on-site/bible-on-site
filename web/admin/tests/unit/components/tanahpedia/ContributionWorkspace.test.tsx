@@ -12,6 +12,7 @@ import { canonicalJson } from "~/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import type {
 	Contribution,
+	ContributionDetail,
 	ContributionGeneration,
 	Contributor,
 } from "~/lib/tanahpedia/contributions";
@@ -2011,6 +2012,143 @@ describe("issues and PR administration", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Reload before retrying",
 		);
+	});
+	describe("agent review handoff in the PR discussion", () => {
+		const review = {
+			id: "review",
+			kind: "changes_requested",
+			actor: owner,
+			body: "Review feedback",
+			at: "2026-11-14T12:00:00Z",
+			revision: 1,
+		} as const;
+		const handoff = {
+			...review,
+			id: "handoff",
+			kind: "generation_queued",
+			body: "",
+			run: {
+				jobId: PRID,
+				agentId: ID,
+				bundleVersion: "v1",
+				model: "review-model",
+			},
+			agentReviewHandoff: {
+				reviewEventId: review.id,
+				agentName: "Review agent",
+				enqueued: true,
+			},
+		} as const;
+		it("shows a separate history node, exact queue place, and later running status", async () => {
+			mocks.search = { id: PRID };
+			const detail: ContributionDetail = {
+				...pr,
+				events: [...pr.events, review, handoff],
+				generation: completedJob({
+					status: "queued",
+					agentId: ID,
+					triggerEventIds: [review.id],
+				}),
+				agentRunStatus: {
+					id: PRID,
+					status: "queued",
+					queuePosition: 3,
+					agentName: "Review agent",
+				},
+			};
+			mocks.detail.mockResolvedValue(detail);
+			show("pr");
+			const history = await screen.findByRole("region", {
+				name: "היסטוריית הדיון",
+			});
+			const node = within(history).getByText("Review agent").closest("article");
+			expect(node).toHaveTextContent("שינויים נשלחו לסוכן Review agent");
+			expect(node).toHaveTextContent("מקום 3 בתור");
+			expect(
+				within(history).getByText("Review feedback").closest("article"),
+			).not.toBe(node);
+			client.setQueryData(["contribution", PRID], {
+				...detail,
+				agentRunStatus: {
+					...detail.agentRunStatus,
+					status: "running",
+					queuePosition: null,
+				},
+			});
+			expect(
+				await within(history).findByText("הסוכן מטפל בדיון"),
+			).toBeVisible();
+		});
+		it("recognizes historic handoffs from before dedicated review metadata", async () => {
+			mocks.search = { id: PRID };
+			pr.events.push(
+				review,
+				{
+					...handoff,
+					agentReviewHandoff: undefined,
+					body: "המשימה נשלחה לסוכן המשויך",
+				},
+				{
+					...review,
+					id: "response",
+					kind: "agent_response",
+					body: "Agent answered",
+					run: handoff.run,
+				},
+			);
+			show("pr");
+			const history = await screen.findByRole("region", {
+				name: "היסטוריית הדיון",
+			});
+			expect(within(history).getByText("הסוכן הגיב")).toBeVisible();
+		});
+		it("shows stale queued work on a merged PR as cancelled and stops polling it", async () => {
+			mocks.search = { id: PRID };
+			const detail: ContributionDetail = {
+				...pr,
+				state: "merged",
+				events: [...pr.events, review, handoff],
+				generation: completedJob({ status: "queued", agentId: ID }),
+				agentRunStatus: {
+					id: PRID,
+					status: "queued",
+					queuePosition: 3,
+					agentName: "Review agent",
+				},
+			};
+			mocks.detail.mockResolvedValue(detail);
+			vi.useFakeTimers();
+			try {
+				show("pr");
+				await act(async () => vi.advanceTimersByTimeAsync(4000));
+				const history = screen.getByRole("region", { name: "היסטוריית הדיון" });
+				expect(within(history).getByText("עבודת הסוכן בוטלה")).toBeVisible();
+				expect(within(history).queryByText("מקום 3 בתור")).toBeNull();
+				const sidebar = screen.getByRole("region", { name: "פעילות הסוכן" });
+				expect(within(sidebar).getByText("עבודת הסוכן בוטלה")).toBeVisible();
+				expect(mocks.detail).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+		it("explains how to send an older review recorded under the default reviewer assignment", async () => {
+			mocks.search = { id: PRID };
+			pr.events.push(review);
+			pr.provenance = {
+				provider: "contribution_agent",
+				model: "review-model",
+				promptVersion: "v1",
+			};
+			pr.author = {
+				id: `agent:${ID}`,
+				name: "Review agent",
+				kind: "local_llm",
+				isDoradsoft: false,
+			};
+			pr.assignee = { kind: "human", id: "doradsoft", name: "doradsoft" };
+			show("pr");
+			expect(await screen.findByText(/השינויים טרם נשלחו לסוכן/)).toBeVisible();
+		});
 	});
 	it("opens the typed changes tab and requires owner approval before merging", async () => {
 		mocks.search = { id: PRID };

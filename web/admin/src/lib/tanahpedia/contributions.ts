@@ -1,7 +1,3 @@
-import {
-	type GeoJsonPolygon,
-	validateGeoJsonPolygon,
-} from "../../../../shared/tanahpedia/geojson";
 import { canonicalJson } from "~/lib/canonical-json";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
@@ -13,6 +9,11 @@ import {
 	type FamilyUnionEndReason,
 	type FamilyUnionType,
 } from "~/server/tanahpedia/family-api-spec";
+import {
+	type GeoJsonPolygon,
+	validateGeoJsonPolygon,
+} from "../../../../shared/tanahpedia/geojson";
+import type { ContributionAgentRunStatus } from "./contribution-agent-activity";
 import { CONTRIBUTION_AGENT_TARGET_KINDS } from "./contribution-agent-read-kinds";
 import type {
 	ContributionAgentProvider,
@@ -266,6 +267,11 @@ export interface ContributionEvent {
 		dismissals: ContributionDismissal[];
 	};
 	responses?: ContributionAgentResponse[];
+	agentReviewHandoff?: {
+		reviewEventId: string;
+		agentName: string;
+		enqueued: boolean;
+	};
 	run?: {
 		jobId: string;
 		agentId: string;
@@ -422,6 +428,8 @@ export function contributionIssueLinks(
 }
 
 export interface ContributionDetail extends Contribution {
+	/** Queue position and lease status at the time the detail was read. */
+	agentRunStatus?: ContributionAgentRunStatus;
 	/** A failed current-version sequence still has inputs the visual editor can load. */
 	canEditMigrationSequence?: boolean;
 	/** Current public article routes for display, independent of stored revisions. */
@@ -590,6 +598,32 @@ export function assigneeLabel(assignee: Assignee): string {
 		aws_llm: CONTRIBUTION_UI.awsLlm,
 		local_llm: CONTRIBUTION_UI.localLlm,
 	}[assignee.kind];
+}
+
+/** Generated PRs initially sit with the reviewer. Explicit assignments take
+ * precedence over returning review feedback to the generating agent. */
+export function agentForDefaultReviewAssignee(
+	item: Contribution,
+): Extract<Assignee, { kind: "local_llm" | "aws_llm" }> | undefined {
+	const { assignee, author } = item;
+	if (
+		item.kind !== "pr" ||
+		item.provenance?.provider !== "contribution_agent" ||
+		assignee.kind !== "human" ||
+		assignee.id !== "doradsoft" ||
+		item.events.some((event) => event.kind === "assigned") ||
+		(author.kind !== "local_llm" && author.kind !== "aws_llm") ||
+		!author.id.startsWith("agent:")
+	)
+		return;
+	try {
+		return {
+			kind: author.kind,
+			agentId: uuidField(author.id.slice(6), "agentId"),
+		};
+	} catch {
+		return;
+	}
 }
 
 export function record(

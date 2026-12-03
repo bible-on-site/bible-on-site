@@ -50,6 +50,52 @@
 	font-size: 20px;
 	font-weight: 650;
 }
+.contribution-agent-activity {
+	margin-block: 16px;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: #f6f8fa;
+}
+.contribution-agent-activity h3 {
+	font-size: 14px;
+	font-weight: 650;
+	margin-block-end: 6px;
+}
+.contribution-agent-activity ul {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.contribution-agent-activity li {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 4px 12px;
+	padding-block: 7px;
+	border-block-start: 1px solid var(--border);
+}
+.contribution-agent-activity a {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.contribution-agent-job-status {
+	border-radius: 999px;
+	padding: 2px 8px;
+	background: #eaeef2;
+	color: #424a53;
+	font-size: 12px;
+	white-space: nowrap;
+}
+.contribution-agent-job-status.running {
+	background: #dafbe1;
+	color: #116329;
+}
+.contribution-agent-job-status.waiting {
+	background: #fff8c5;
+	color: #633c01;
+}
 .contribution-agent-facts {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);

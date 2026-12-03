@@ -5,6 +5,7 @@ import type {
 } from "~/lib/tanahpedia/contribution-agents";
 import type {
 	Contribution,
+	ContributionDetail,
 	ContributionEvent,
 	ContributionGeneration,
 } from "~/lib/tanahpedia/contributions";
@@ -35,6 +36,74 @@ const TRIGGER: Record<
 	manual: "הפעלה נוספת",
 };
 
+function activeWorkStatus(
+	state: Contribution["state"],
+	status: ContributionGeneration["status"],
+): ContributionGeneration["status"] {
+	return state !== "open" && (status === "queued" || status === "running")
+		? "cancelled"
+		: status;
+}
+
+export function agentReviewHandoff(
+	item: ContributionDetail,
+	event: ContributionEvent,
+	previous: ContributionEvent | undefined,
+	agents: ContributionAgentSummary[],
+) {
+	if (event.kind !== "generation_queued" || !event.run) return;
+	const { jobId, agentId } = event.run;
+	const generation =
+		item.generation?.id === jobId ? item.generation : undefined;
+	const metadata = event.agentReviewHandoff;
+	const followsReview =
+		previous?.kind === "changes_requested" &&
+		previous.revision === event.revision &&
+		previous.actor.id === event.actor.id;
+	if (
+		!metadata &&
+		(generation?.triggerEventIds
+			? !item.events.some(
+					({ id, kind }) =>
+						kind === "changes_requested" &&
+						generation.triggerEventIds?.includes(id),
+				)
+			: !followsReview)
+	)
+		return;
+	const live =
+		item.agentRunStatus?.id === jobId ? item.agentRunStatus : undefined;
+	const current = live?.status ?? generation?.status;
+	const status = current && activeWorkStatus(item.state, current);
+	const expired =
+		!live &&
+		status === "running" &&
+		!(Date.parse(generation?.leaseExpiresAt ?? "") > Date.now());
+	const agentName =
+		metadata?.agentName ??
+		live?.agentName ??
+		agents.find((agent) => agent.id === agentId)?.name ??
+		(item.author.id === `agent:${agentId}` ? item.author.name : null) ??
+		(generation?.provider === "aws_llm" ? "AWS LLM" : "Local LLM");
+	const enqueued =
+		metadata?.enqueued ?? event.body === "המשימה נשלחה לסוכן המשויך";
+	const label = expired
+		? "ממתין לעובד זמין להמשך הטיפול"
+		: status === "queued" && live?.queuePosition != null
+			? `מקום ${live.queuePosition} בתור`
+			: status === "needs_input" && !enqueued
+				? "נדרשת הגדרת הסוכן"
+				: status
+					? STATUS[status]
+					: item.events.some(
+								({ kind, run }) =>
+									kind === "agent_response" && run?.jobId === jobId,
+							)
+						? "הסוכן הגיב"
+						: "העבודה הוחלפה";
+	return { agentName, enqueued, label };
+}
+
 export function AgentWorkStatus({
 	item,
 	agents = [],
@@ -48,8 +117,9 @@ export function AgentWorkStatus({
 }) {
 	const job = item.generation;
 	if (!job) return null;
+	const status = activeWorkStatus(item.state, job.status);
 	const expired =
-		job.status === "running" &&
+		status === "running" &&
 		!(Date.parse(job.leaseExpiresAt ?? "") > Date.now());
 	const agent = agents.find((candidate) => candidate.id === job.agentId);
 	return (
@@ -58,9 +128,9 @@ export function AgentWorkStatus({
 			aria-label="פעילות הסוכן"
 		>
 			<strong role="status">
-				{expired ? "ממתין לעובד זמין להמשך הטיפול" : STATUS[job.status]}
+				{expired ? "ממתין לעובד זמין להמשך הטיפול" : STATUS[status]}
 			</strong>
-			{job.status === "queued" && (
+			{status === "queued" && (
 				<p className="contribution-muted">
 					{(job.provider ??
 						(item.assignee.kind === "aws_llm" ? "aws_llm" : "local_llm")) ===

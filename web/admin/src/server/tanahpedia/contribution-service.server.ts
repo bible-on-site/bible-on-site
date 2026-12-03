@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { canonicalJson } from "~/lib/canonical-json";
+import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
@@ -19,6 +20,7 @@ import {
 	validateContributionSubjectKey,
 } from "~/lib/tanahpedia/contribution-subjects";
 import {
+	agentForDefaultReviewAssignee,
 	assertMergeAllowed,
 	assigneeLabel,
 	type ChangeState,
@@ -435,17 +437,64 @@ export async function queueAssignedContributionAgent(
 		item.state !== "open" ||
 		item.articleLinkMerge ||
 		item.reviewDraft ||
-		!["human", "system"].includes(actor.kind) ||
-		(item.assignee.kind !== "local_llm" && item.assignee.kind !== "aws_llm")
+		!["human", "system"].includes(actor.kind)
 	)
 		return false;
-	const agent = await getAssignedContributionAgent(conn, item.assignee);
+	const requestedReviewEventId =
+		item.kind === "pr" && triggerEventIds.length
+			? [...item.events]
+					.reverse()
+					.find(
+						({ kind, id }) =>
+							kind === "changes_requested" && triggerEventIds.includes(id),
+					)?.id
+			: undefined;
+	const returningAgent =
+		requestedReviewEventId && agentForDefaultReviewAssignee(item);
+	const assignee = returningAgent || item.assignee;
+	if (assignee.kind !== "local_llm" && assignee.kind !== "aws_llm")
+		return false;
+	// A config update waiting on this lock will reconcile after this PR
+	// enters the agent's queue. An earlier update is visible to the locked read.
+	const agent = await getAssignedContributionAgent(
+		conn,
+		assignee,
+		Boolean(returningAgent),
+	).catch((error: unknown) => {
+		if (
+			returningAgent &&
+			error instanceof Error &&
+			[
+				"Registered agent not found",
+				"Agent provider does not match the assignee",
+			].includes(error.message)
+		)
+			return null;
+		throw error;
+	});
+	if (!agent) return false;
+	item.assignee = assignee;
 	const canRun = agent.enabled && Boolean(agent.model);
 	const previousTriggers =
 		item.generation &&
-		["queued", "running", "needs_input"].includes(item.generation.status)
+		["queued", "running", "needs_input", "failed"].includes(
+			item.generation.status,
+		)
 			? (item.generation.triggerEventIds ?? [])
 			: [];
+	const triggers = new Set([...previousTriggers, ...triggerEventIds]);
+	let reviewEventId = requestedReviewEventId;
+	if (!reviewEventId && item.kind === "pr" && previousTriggers.length) {
+		const responses = latestContributionAgentResponses(item.events);
+		reviewEventId = [...item.events]
+			.reverse()
+			.find(
+				(event) =>
+					event.kind === "changes_requested" &&
+					triggers.has(event.id) &&
+					responses.get(event.id)?.status !== "addressed",
+			)?.id;
+	}
 	item.generation = {
 		id: randomUUID(),
 		status: canRun ? "queued" : "needs_input",
@@ -473,15 +522,25 @@ export async function queueAssignedContributionAgent(
 		bundleHash: agent.bundleHash,
 		agentVersion: agent.version,
 		trigger,
-		triggerEventIds: [...new Set([...previousTriggers, ...triggerEventIds])],
+		triggerEventIds: [...triggers],
 	};
 	addEvent(
 		item,
 		actor,
 		"generation_queued",
-		canRun ? "המשימה נשלחה לסוכן המשויך" : (item.generation.error ?? ""),
+		canRun
+			? reviewEventId
+				? ""
+				: "המשימה נשלחה לסוכן המשויך"
+			: (item.generation.error ?? ""),
 	);
 	const event = item.events[item.events.length - 1];
+	if (reviewEventId)
+		event.agentReviewHandoff = {
+			reviewEventId,
+			agentName: agent.name,
+			enqueued: canRun,
+		};
 	event.run = {
 		jobId: item.generation.id,
 		agentId: agent.id,
@@ -876,6 +935,15 @@ export async function editContribution(
 			]);
 			return saveContribution(conn, item);
 		}
+		const heldReview = item.reviewDraft
+			? [...item.events]
+					.reverse()
+					.find(
+						(event) =>
+							event.kind === "changes_requested" &&
+							event.revision === item.revision,
+					)
+			: undefined;
 		rememberRevision(item);
 		if (item.articleLinkMerge) {
 			addEvent(
@@ -908,6 +976,7 @@ export async function editContribution(
 		addEvent(item, actor, "edited", "העדכון מבטל אישורים של גרסאות קודמות");
 		await queueAssignedContributionAgent(conn, item, actor, "edit", [
 			item.events[item.events.length - 1].id,
+			...(heldReview ? [heldReview.id] : []),
 		]);
 		return saveContribution(conn, item);
 	}).then(wakeAgent);
@@ -1257,6 +1326,7 @@ export async function mergeContribution(
 		if (isArticleLinkPr(item)) await applyReviewedArticleLinks(conn, item);
 		else await applyReviewedChanges(conn, item);
 		item.state = "merged";
+		cancelGeneration(item, "The PR was merged");
 		delete item.articleLinkMerge;
 		item.rebasePending = true;
 		addEvent(
