@@ -160,6 +160,43 @@ public class ReaderMenuPanelTests : IDisposable
     }
 
     [Fact]
+    public void FirstOpeningStartsBelowTheViewportBeforeTheCardIsMeasured()
+    {
+        var drawer = new AnimatedDrawer(arrangeCard: false);
+        drawer.Card.Height.Should().BeLessThanOrEqualTo(0);
+
+        drawer.Menu.Toggle();
+
+        drawer.Menu.IsOpen.Should().BeTrue();
+        drawer.Card.TranslationY.Should().Be(drawer.Card.MaximumHeightRequest);
+        drawer.ArrangeCard();
+        drawer.Tick(220);
+
+        drawer.Menu.IsOpen.Should().BeTrue();
+        drawer.Card.TranslationY.Should().Be(0);
+    }
+
+    [Fact]
+    public void DismissedDrawerIgnoresLateDragAndADetachedDrawerSettlesWithoutAnimation()
+    {
+        var drawer = new AnimatedDrawer();
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Running, 0, 0, 80));
+        drawer.Card.TranslationY.Should().Be(0, "a late callback must not move a closed card");
+
+        drawer.Menu.Toggle();
+        drawer.Tick(220);
+        drawer.Menu.Handler = null;
+        drawer.Card.Handler = null;
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Started, 1));
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Running, 1, 0, 30));
+        drawer.Card.TranslationY.Should().Be(30);
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Canceled, 1));
+
+        drawer.Menu.IsOpen.Should().BeTrue();
+        drawer.Card.TranslationY.Should().Be(0);
+    }
+
+    [Fact]
     public void AQueuedActionClosesAnAnimatingDismissalBeforeItRuns()
     {
         var drawer = new AnimatedDrawer();
@@ -436,7 +473,7 @@ public class ReaderMenuPanelTests : IDisposable
     {
         private readonly List<CoreAnimation> _pending = new();
 
-        public AnimatedDrawer()
+        public AnimatedDrawer(bool arrangeCard = true)
         {
             HomeUxPreview.TestEnabled = true;
             Menu = new ReaderMenuPanel();
@@ -468,12 +505,20 @@ public class ReaderMenuPanelTests : IDisposable
                     .Returns(new Size(320, 250));
                 view.Handler = handler.Object;
             }
-            ((IView)Card).Measure(320, 250);
-            Card.Arrange(new Rect(0, 0, 320, 250));
+            if (arrangeCard)
+            {
+                ArrangeCard();
+            }
         }
 
         public ReaderMenuPanel Menu { get; }
         public Border Card { get; }
+
+        public void ArrangeCard()
+        {
+            ((IView)Card).Measure(320, 250);
+            Card.Arrange(new Rect(0, 0, 320, 250));
+        }
 
         public void Tick(double milliseconds)
         {

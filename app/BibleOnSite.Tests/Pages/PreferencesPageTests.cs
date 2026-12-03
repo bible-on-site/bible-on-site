@@ -133,10 +133,11 @@ public class PreferencesPageTests : IDisposable
     [Theory]
     [InlineData(null, false, 0)]
     [InlineData(false, false, 0)]
+    [InlineData("true", false, 0)]
     [InlineData(true, true, 0)]
     [InlineData(true, false, 1)]
     public async Task FirstPacksRefresh_ExecutesOnlyTheExplicitDownloadRequest(
-        bool? startDownload, bool leaveBeforeReady, int expectedDownloads)
+        object? startDownload, bool leaveBeforeReady, int expectedDownloads)
     {
         await using var storage = new TestStorage();
         var delivery = new Mock<IPadDeliveryService>();

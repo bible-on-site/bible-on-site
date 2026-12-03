@@ -303,8 +303,18 @@ public class ReaderChromeTests
             rig.Context.Attach(rig.ContentArea);
             var changes = new List<bool>();
             var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.ContentArea.Arrange(new Rect(0, 0, 400, 680));
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            changes.Should().BeEmpty();
+
             rig.BottomBar.RaiseArticles();
             rig.Context.Tick(70);
+            var position = rig.Articles.TranslationX;
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 400, 640));
+
+            chrome.IsReaderModeTransitioning.Should().BeTrue("a height-only resize leaves the horizontal distance intact");
+            rig.Articles.TranslationX.Should().Be(position);
 
             rig.ContentArea.Arrange(new Rect(0, 0, 320, 700));
 
@@ -369,7 +379,37 @@ public class ReaderChromeTests
             rig.ContentArea.InputTransparent.Should().BeFalse();
             AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
             rig.Context.TickAll();
+
+            page.Content = rig.ContentArea;
+            rig.ContentArea.IsLoaded.Should().BeTrue();
+            page.Content = null;
+            rig.ContentArea.IsLoaded.Should().BeFalse();
+            reading.IsVisible.Should().Be(!articles);
+            rig.Articles.IsVisible.Should().Be(articles);
             changes.Should().BeEmpty();
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void PreviewSwitchBeforeViewportMeasurementSettlesImmediately()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 0, 700));
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+
+            rig.BottomBar.RaiseArticles();
+
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Articles.TranslationX.Should().Be(0);
+            changes.Should().Equal(true);
         }
         finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
     }
