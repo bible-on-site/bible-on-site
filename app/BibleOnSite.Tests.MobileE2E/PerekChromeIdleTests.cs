@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Drawing;
+using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Appium.Android;
 using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E;
@@ -48,6 +50,37 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         Assert.Equal("בראשית א", Page.Source);
         Assert.Empty(Page.RenderedElements("SelectionCountLabel"));
     });
+
+    [Fact]
+    public void BothReaderTabsRestoreAccessibleContentAfterSliding() => Scenario(() =>
+        AndroidDeviceBridge.WithReaderAnimations(Configuration.DeviceId, VerifyReaderTabsAccessibility));
+
+    private void VerifyReaderTabsAccessibility()
+    {
+        Page.SelectPerek("תורה", "בראשית", "א");
+        const string compress = "ignoreUnimportantViews";
+        const string articles = "ReaderArticlesView";
+        var android = Assert.IsType<AndroidDriver>(Driver);
+        var originalCompression = android.Settings.GetValueOrDefault(compress, false);
+        android.IgnoreUnimportantViews(true);
+        try
+        {
+            var firstVerse = Page.FirstPasuk;
+            Assert.StartsWith("א ", firstVerse, StringComparison.Ordinal);
+
+            Page.TapReaderControl("ArticlesButton");
+            Page.WaitFor(articles);
+            Page.WaitForHidden("PasukText");
+
+            Page.TapReaderControl("ReadingTabButton");
+            Assert.Equal(firstVerse, Page.FirstPasuk);
+            Page.WaitForHidden(articles);
+        }
+        finally
+        {
+            android.SetSetting(compress, originalCompression);
+        }
+    }
 
     [Fact]
     public void EachBarStaysVisibleAtItsReadingBoundary() => Scenario(() =>

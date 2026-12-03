@@ -189,7 +189,7 @@ public sealed class ReaderChrome
     private object? _articlesRequest;
     private object? _readerTransition;
     private double _readerTransitionWidth;
-    private (bool InputTransparent, bool? ExcludedFromAccessibility)? _readerInteraction;
+    private (bool InputTransparent, Action RestoreAccessibility)? _readerInteraction;
 
     public ReaderChrome(ReaderChromeSurfaces surfaces, ReaderChromeActions actions)
     {
@@ -356,9 +356,8 @@ public sealed class ReaderChrome
 
         // The sliding panes are only visual until the active mode settles.
         // The independent toolbar and dock stay interactive and accessible.
-        _readerInteraction ??= (viewport.InputTransparent, AutomationProperties.GetExcludedWithChildren(viewport));
+        _readerInteraction ??= (viewport.InputTransparent, ExcludeReaderAccessibility(viewport));
         viewport.InputTransparent = true;
-        AutomationProperties.SetExcludedWithChildren(viewport, true);
 
         var transition = new object();
         _readerTransition = transition;
@@ -392,6 +391,43 @@ public sealed class ReaderChrome
     }
 #endif
 
+    private static Action ExcludeReaderAccessibility(VisualElement viewport)
+    {
+#if ANDROID
+        if (viewport.Handler?.PlatformView is Android.Views.View native)
+        {
+            // MAUI cannot clear its native descendant exclusion when both attached accessibility
+            // properties are unset. Restore the exact native value, including Auto.
+            var previousImportance = native.ImportantForAccessibility;
+            native.ImportantForAccessibility = Android.Views.ImportantForAccessibility.NoHideDescendants;
+            return () =>
+            {
+                if (native.PeerReference.IsValid)
+                {
+                    native.ImportantForAccessibility = previousImportance;
+                }
+            };
+        }
+#elif IOS || MACCATALYST
+        if (viewport.Handler?.PlatformView is UIKit.UIView native)
+        {
+            // The UIKit mapper uses the already-hidden state as the fallback for a null value.
+            var previouslyHidden = native.AccessibilityElementsHidden;
+            native.AccessibilityElementsHidden = true;
+            return () =>
+            {
+                if (native.Handle != IntPtr.Zero)
+                {
+                    native.AccessibilityElementsHidden = previouslyHidden;
+                }
+            };
+        }
+#endif
+        var previousExclusion = AutomationProperties.GetExcludedWithChildren(viewport);
+        AutomationProperties.SetExcludedWithChildren(viewport, true);
+        return () => AutomationProperties.SetExcludedWithChildren(viewport, previousExclusion);
+    }
+
     private void FinishReaderMode(bool articles, bool notify = true)
     {
         var reading = ReadingSurface;
@@ -406,7 +442,7 @@ public sealed class ReaderChrome
         if (_readerInteraction is { } previous)
         {
             _ui.ContentArea.InputTransparent = previous.InputTransparent;
-            AutomationProperties.SetExcludedWithChildren(_ui.ContentArea, previous.ExcludedFromAccessibility);
+            previous.RestoreAccessibility();
             _readerInteraction = null;
         }
         if (notify) { _actions.ArticlesVisibilityChanged?.Invoke(articles); }

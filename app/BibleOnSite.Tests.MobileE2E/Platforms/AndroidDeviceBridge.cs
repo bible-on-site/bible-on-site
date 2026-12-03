@@ -1,15 +1,15 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 
 namespace BibleOnSite.Tests.MobileE2E.Platforms;
 
 /// <summary>
-/// adb verbs the Firebase emulator scenario needs on the device side (#3185):
-/// launch the app with the emulator endpoint as an intent extra, and prune the
+/// Closed adb verbs used by Android integration scenarios. The Firebase emulator controls (#3185)
+/// launch the app with the emulator endpoint as an intent extra and prune the
 /// persisted marker file so a later scenario's launches resolve local-only
 /// again. Mirrors DeviceTransportRecovery's closed-argv spawn discipline —
-/// every argv entry is assembled from suite-owned constants and a parsed
-/// host/port pair, never a raw env string.
+/// device-side arguments come from suite-owned constants or validated values.
 /// </summary>
 internal static class AndroidDeviceBridge
 {
@@ -114,6 +114,51 @@ internal static class AndroidDeviceBridge
     /// move.</summary>
     public static string? SharedPreferencesDump() =>
         Run("shell", "run-as", PackageId, "sh", "-c", "'cat shared_prefs/*.xml 2>/dev/null'");
+
+    /// <summary>Enables motion for one reader scenario and restores the device setting.</summary>
+    public static void WithReaderAnimations(string deviceId, Action scenario)
+    {
+        const string setting = "animator_duration_scale";
+        var original = ReadScale();
+        if (original == "null")
+        {
+            scenario();
+            return;
+        }
+
+        if (!float.TryParse(original, NumberStyles.Float, CultureInfo.InvariantCulture, out var scale)
+            || !float.IsFinite(scale) || scale < 0)
+        {
+            throw new InvalidOperationException($"Could not read the Android animator duration scale: '{original}'.");
+        }
+
+        if (scale > 0)
+        {
+            scenario();
+            return;
+        }
+
+        try
+        {
+            SetScale("1");
+            scenario();
+        }
+        finally
+        {
+            SetScale(original!);
+        }
+
+        string? ReadScale() => Run("-s", deviceId, "shell", "settings", "get", "global", setting)?.Trim();
+
+        void SetScale(string value)
+        {
+            Run("-s", deviceId, "shell", "settings", "put", "global", setting, value);
+            if (ReadScale() != value)
+            {
+                throw new InvalidOperationException($"Android did not preserve the requested animator duration scale '{value}'.");
+            }
+        }
+    }
 
     private static string? Run(params string[] arguments)
     {
