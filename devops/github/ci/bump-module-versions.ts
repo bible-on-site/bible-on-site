@@ -381,6 +381,182 @@ export function publishVersionBumps(
 	throw new Error("Master advanced during all five version bump attempts");
 }
 
+/**
+ * A direct master push invalidates every in-flight merge-group validation
+ * (issue #3973): the queue rebuilds on the new base and full CI restarts.
+ * The bump publisher therefore waits until the merge queue is empty before
+ * pushing. A version bump is never urgent on the scale of a validation cycle
+ * (bookkeeping bumps only prepare a future release, and collision recovery
+ * reschedules anything missed), while each collision costs a full matrix.
+ */
+export interface MergeQueueIdleIO {
+	fetchEntryCount: () => Promise<number>;
+	delay: (ms: number) => Promise<void>;
+	now: () => number;
+	log?: (message: string) => void;
+}
+
+export interface MergeQueueIdleResult {
+	waitedMs: number;
+	/** True when the queue stayed busy past the whole budget. */
+	exhausted: boolean;
+}
+
+export interface MergeQueueIdleLimits {
+	timeoutMs: number;
+	busyPollMs: number;
+	emptyConfirmations: number;
+	confirmPollMs: number;
+}
+
+export const MERGE_QUEUE_IDLE_LIMITS: MergeQueueIdleLimits = {
+	/** Bounded so the 60-minute bump job still publishes within its timeout. */
+	timeoutMs: 45 * 60_000,
+	busyPollMs: 60_000,
+	/** Two consecutive empty reads guard a stale eventually-consistent read. */
+	emptyConfirmations: 2,
+	confirmPollMs: 10_000,
+};
+
+export async function awaitMergeQueueIdle(
+	io: MergeQueueIdleIO,
+	limits = MERGE_QUEUE_IDLE_LIMITS,
+): Promise<MergeQueueIdleResult> {
+	const start = io.now();
+	let emptyReads = 0;
+	for (;;) {
+		const count = await io.fetchEntryCount();
+		emptyReads = count === 0 ? emptyReads + 1 : 0;
+		if (emptyReads >= limits.emptyConfirmations) {
+			return { waitedMs: io.now() - start, exhausted: false };
+		}
+		if (count === 0) {
+			io.log?.("Merge queue empty on first read; confirming once more");
+		} else {
+			io.log?.(
+				`Merge queue holds ${count} entr${count === 1 ? "y" : "ies"}; ` +
+					"delaying the version bump push so its validation is not invalidated",
+			);
+		}
+		const waitedMs = io.now() - start;
+		if (waitedMs >= limits.timeoutMs) {
+			return { waitedMs, exhausted: true };
+		}
+		await io.delay(count === 0 ? limits.confirmPollMs : limits.busyPollMs);
+	}
+}
+
+/** Validates one GraphQL mergeQueue response and returns its entry count. */
+export function mergeQueueEntryCount(
+	data: unknown,
+	nameWithOwner: string,
+): number {
+	const repo = (data as { repository?: unknown })?.repository as
+		| {
+				nameWithOwner?: unknown;
+				mergeQueue?: { entries?: { totalCount?: unknown } | null } | null;
+		  }
+		| undefined;
+	if (!repo || repo.nameWithOwner !== nameWithOwner) {
+		throw new Error("Merge queue read returned an unexpected repository");
+	}
+	if (repo.mergeQueue === null) {
+		throw new Error("Merge queue read found no queue for the base branch");
+	}
+	const totalCount = repo.mergeQueue?.entries?.totalCount;
+	if (typeof totalCount !== "number" || !Number.isSafeInteger(totalCount)) {
+		throw new Error("Merge queue read did not include a total entry count");
+	}
+	return totalCount;
+}
+
+const mergeQueueQuery = (owner: string, name: string) =>
+	`query { repository(owner:"${owner}",name:"${name}") { nameWithOwner ` +
+	"mergeQueue(branch:\"master\") { entries(first:100) { totalCount } } } }";
+
+/**
+ * Production IO backed by the GitHub GraphQL API. Transient read failures get
+ * a bounded retry; a persistent failure throws so the job goes red instead of
+ * pushing blind.
+ */
+export function createMergeQueueIO(
+	environment: {
+		GITHUB_REPOSITORY?: string;
+		GITHUB_TOKEN?: string;
+	},
+	retryDelayMs = 2_000,
+): MergeQueueIdleIO {
+	const repository = environment.GITHUB_REPOSITORY;
+	const token = environment.GITHUB_TOKEN;
+	if (!repository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
+		throw new Error("Merge queue idle check requires GITHUB_REPOSITORY");
+	}
+	if (!token) {
+		throw new Error(
+			"Merge queue idle check requires GITHUB_TOKEN; refusing to push blind",
+		);
+	}
+	const [owner, name] = repository.split("/") as [string, string];
+	const query = mergeQueueQuery(owner, name);
+	async function readOnce(): Promise<number> {
+		const response = await fetch("https://api.github.com/graphql", {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${token}`,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ query }),
+		});
+		if (!response.ok) {
+			throw new Error(`Merge queue read failed: HTTP ${response.status}`);
+		}
+		const body = (await response.json()) as {
+			data?: unknown;
+			errors?: unknown;
+		};
+		if (body.errors || !body.data) {
+			throw new Error("Merge queue read returned GraphQL errors");
+		}
+		return mergeQueueEntryCount(body.data, repository as string);
+	}
+	return {
+		fetchEntryCount: async () => {
+			let lastError: unknown;
+			for (let attempt = 1; attempt <= 3; attempt++) {
+				try {
+					return await readOnce();
+				} catch (error) {
+					lastError = error;
+					await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+				}
+			}
+			throw lastError;
+		},
+		delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+		now: () => Date.now(),
+		log: (message) => console.log(message),
+	};
+}
+
+/** Whether this invocation ends up pushing version bumps to master. */
+export function publishesToMaster(
+	publish: boolean,
+	environment: {
+		GITHUB_ACTIONS?: string;
+		GITHUB_EVENT_NAME?: string;
+		GITHUB_REF?: string;
+		GITHUB_JOB?: string;
+	},
+): boolean {
+	return (
+		publish ||
+		(environment.GITHUB_ACTIONS === "true" &&
+			environment.GITHUB_EVENT_NAME === "push" &&
+			environment.GITHUB_REF === "refs/heads/master" &&
+			environment.GITHUB_JOB === "bump_versions")
+	);
+}
+
 /** Older in-flight bump jobs check out master but still use two CLI steps. */
 export function executeVersionBumps(
 	needs: ReleaseNeeds,
@@ -425,6 +601,21 @@ async function main(): Promise<void> {
 	const needsJson = process.env.NEEDS_JSON;
 	if (!needsJson) throw new Error("NEEDS_JSON is required");
 	const needs = JSON.parse(needsJson) as ReleaseNeeds;
+	if (publishesToMaster(publish, process.env)) {
+		const idle = await awaitMergeQueueIdle(createMergeQueueIO(process.env));
+		if (idle.exhausted) {
+			// Publishing after the budget is no worse than the pre-fix behavior:
+			// the release must not starve when the queue never empties.
+			console.log(
+				"::warning::Merge queue stayed busy for the whole idle budget; " +
+					"publishing the version bump anyway",
+			);
+		} else if (idle.waitedMs > 0) {
+			console.log(
+				`Merge queue emptied after ${Math.round(idle.waitedMs / 1000)}s; publishing`,
+			);
+		}
+	}
 	const summary = executeVersionBumps(needs, mode, publish);
 	if (summary !== undefined && process.env.GITHUB_OUTPUT)
 		appendFileSync(process.env.GITHUB_OUTPUT, `summary=${summary}\n`);

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	awaitMergeQueueIdle,
+	createMergeQueueIO,
+	mergeQueueEntryCount,
 	modulesToBump,
 	nextReleaseVersion,
+	publishesToMaster,
 	type ReleaseNeeds,
 	rewriteAppVersions,
 	rewriteCargoVersions,
@@ -145,5 +149,227 @@ describe("rewriteAppVersions", () => {
 			rewriteAppVersions(csproj("5.1.0", 50100000, 0), "5.1.1"),
 			csproj("5.1.1", 50100001, 0),
 		);
+	});
+});
+
+describe("mergeQueueEntryCount", () => {
+	const data = (totalCount: unknown, nameWithOwner = "o/r") => ({
+		repository: {
+			nameWithOwner,
+			mergeQueue: { entries: { totalCount } },
+		},
+	});
+
+	it("returns the total entry count of the queue", () => {
+		assert.equal(mergeQueueEntryCount(data(3), "o/r"), 3);
+		assert.equal(mergeQueueEntryCount(data(0), "o/r"), 0);
+	});
+
+	it("rejects a response for another repository", () => {
+		assert.throws(
+			() => mergeQueueEntryCount(data(1, "other/repo"), "o/r"),
+			/unexpected repository/,
+		);
+		assert.throws(() => mergeQueueEntryCount({}, "o/r"), /unexpected repository/);
+	});
+
+	it("rejects a missing queue or count", () => {
+		assert.throws(
+			() => mergeQueueEntryCount({ repository: { nameWithOwner: "o/r", mergeQueue: null } }, "o/r"),
+			/no queue/,
+		);
+		assert.throws(() => mergeQueueEntryCount(data(undefined), "o/r"), /total entry count/);
+		assert.throws(() => mergeQueueEntryCount(data("3"), "o/r"), /total entry count/);
+		assert.throws(() => mergeQueueEntryCount(data(1.5), "o/r"), /total entry count/);
+	});
+});
+
+describe("awaitMergeQueueIdle", () => {
+	function fakeIO(counts: number[]) {
+		let clock = 0;
+		let reads = 0;
+		const delays: number[] = [];
+		return {
+			delays,
+			reads: () => reads,
+			io: {
+				fetchEntryCount: async () => counts[Math.min(reads++, counts.length - 1)],
+				delay: async (ms: number) => {
+					delays.push(ms);
+					clock += ms;
+				},
+				now: () => clock,
+			},
+		};
+	}
+	const limits = {
+		timeoutMs: 1_000_000,
+		busyPollMs: 60_000,
+		emptyConfirmations: 2,
+		confirmPollMs: 10_000,
+	};
+
+	it("returns after two consecutive empty reads", async () => {
+		const { io, delays } = fakeIO([0, 0]);
+		const result = await awaitMergeQueueIdle(io, limits);
+		assert.equal(result.exhausted, false);
+		assert.deepEqual(delays, [10_000]);
+	});
+
+	it("waits out a busy queue with busy-interval polls", async () => {
+		const { io, delays } = fakeIO([2, 1, 0, 0]);
+		const result = await awaitMergeQueueIdle(io, limits);
+		assert.equal(result.exhausted, false);
+		assert.deepEqual(delays, [60_000, 60_000, 10_000]);
+	});
+
+	it("restarts the confirmation when the queue refills between empty reads", async () => {
+		const { io, delays } = fakeIO([0, 3, 0, 0]);
+		const result = await awaitMergeQueueIdle(io, limits);
+		assert.equal(result.exhausted, false);
+		assert.deepEqual(delays, [10_000, 60_000, 10_000]);
+	});
+
+	it("reports exhaustion when the queue never empties within the budget", async () => {
+		const { io } = fakeIO([5]);
+		const result = await awaitMergeQueueIdle(io, { ...limits, timeoutMs: 100_000 });
+		assert.equal(result.exhausted, true);
+		assert.ok(result.waitedMs >= 100_000);
+	});
+});
+
+describe("publishesToMaster", () => {
+	const actionsEnv = {
+		GITHUB_ACTIONS: "true",
+		GITHUB_EVENT_NAME: "push",
+		GITHUB_REF: "refs/heads/master",
+		GITHUB_JOB: "bump_versions",
+	};
+
+	it("is true for an explicit publish", () => {
+		assert.equal(publishesToMaster(true, {}), true);
+	});
+
+	it("detects a legacy in-flight bump job", () => {
+		assert.equal(publishesToMaster(false, actionsEnv), true);
+	});
+
+	it("is false outside the master bump job", () => {
+		assert.equal(publishesToMaster(false, {}), false);
+		assert.equal(
+			publishesToMaster(false, { ...actionsEnv, GITHUB_EVENT_NAME: "pull_request" }),
+			false,
+		);
+		assert.equal(
+			publishesToMaster(false, { ...actionsEnv, GITHUB_REF: "refs/heads/other" }),
+			false,
+		);
+		assert.equal(
+			publishesToMaster(false, { ...actionsEnv, GITHUB_JOB: "other" }),
+			false,
+		);
+		assert.equal(
+			publishesToMaster(false, { ...actionsEnv, GITHUB_ACTIONS: "false" }),
+			false,
+		);
+	});
+});
+
+describe("createMergeQueueIO", () => {
+	const env = {
+		GITHUB_REPOSITORY: "bible-on-site/bible-on-site",
+		GITHUB_TOKEN: "token",
+	};
+	const okBody = {
+		data: {
+			repository: {
+				nameWithOwner: "bible-on-site/bible-on-site",
+				mergeQueue: { entries: { totalCount: 2 } },
+			},
+		},
+	};
+
+	function stubFetch(handler: () => { status: number; body: unknown }) {
+		const calls: string[] = [];
+		const original = globalThis.fetch;
+		globalThis.fetch = (async (url: string) => {
+			calls.push(String(url));
+			const { status, body } = handler();
+			return {
+				ok: status >= 200 && status < 300,
+				status,
+				json: async () => body,
+			} as Response;
+		}) as typeof fetch;
+		return { calls, restore: () => (globalThis.fetch = original) };
+	}
+
+	it("rejects a missing repository or token", () => {
+		assert.throws(() => createMergeQueueIO({}), /GITHUB_REPOSITORY/);
+		assert.throws(
+			() => createMergeQueueIO({ GITHUB_REPOSITORY: "bad repo" }),
+			/GITHUB_REPOSITORY/,
+		);
+		assert.throws(
+			() => createMergeQueueIO({ GITHUB_REPOSITORY: "o/r" }),
+			/GITHUB_TOKEN/,
+		);
+	});
+
+	it("reads the queue entry count through the GraphQL API", async () => {
+		const stub = stubFetch(() => ({ status: 200, body: okBody }));
+		try {
+			const io = createMergeQueueIO(env);
+			assert.equal(await io.fetchEntryCount(), 2);
+			assert.deepEqual(stub.calls, ["https://api.github.com/graphql"]);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it("retries a transient failure before succeeding", async () => {
+		let attempt = 0;
+		const stub = stubFetch(() =>
+			attempt++ === 0
+				? { status: 502, body: {} }
+				: { status: 200, body: okBody },
+		);
+		try {
+			const io = createMergeQueueIO(env, 0);
+			assert.equal(await io.fetchEntryCount(), 2);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it("throws after repeated failures instead of pushing blind", async () => {
+		const stub = stubFetch(() => ({ status: 500, body: {} }));
+		try {
+			const io = createMergeQueueIO(env, 0);
+			await assert.rejects(io.fetchEntryCount(), /HTTP 500/);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it("treats GraphQL errors as failures", async () => {
+		const stub = stubFetch(() => ({
+			status: 200,
+			body: { errors: [{ message: "bad" }] },
+		}));
+		try {
+			const io = createMergeQueueIO(env, 0);
+			await assert.rejects(io.fetchEntryCount(), /GraphQL errors/);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it("exposes the production delay and clock", async () => {
+		const io = createMergeQueueIO(env);
+		const before = io.now();
+		await io.delay(1);
+		assert.ok(io.now() >= before);
+		io.log?.("coverage for the logging seam");
 	});
 });

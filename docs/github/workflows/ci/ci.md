@@ -311,7 +311,10 @@ job's ordinary cleanup.
   artifact or the bound master baseline) and dispatches `deploy-data`.
 - `bump_versions` — after any release, publishes the next version bump on
   master (`[skip ci]`), with collision-retry publication when a tag exists
-  elsewhere. See [version-verification.md](../../version-verification.md).
+  elsewhere. Because a direct master push invalidates every in-flight
+  merge-group validation, the publisher first waits for the merge queue to
+  be empty (bounded by a 45-minute budget inside the 60-minute job) before
+  pushing. See [version-verification.md](../../version-verification.md).
 
 #### Pending API recovery
 
