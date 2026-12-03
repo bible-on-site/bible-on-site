@@ -243,6 +243,7 @@ public partial class PerekPage
         return native is { ViewportHeight: > 0 }
             ? ReaderScrollEdges.FromOffsets(native.VerticalOffset, 0, native.ScrollableHeight) : null;
 #else
+        _ = readingSurface; // Native geometry is unavailable on this target.
         return null;
 #endif
     }

@@ -55,7 +55,9 @@ public class PerushimNotesService : IReaderNotesAvailability
     private bool _isDownloadInProgress;
     private double _downloadProgress;
 
+#pragma warning disable S3264 // ExtensionPacksViewModel subscribes; this service raises it at start, progress, and completion.
     internal event EventHandler? DownloadStateChanged;
+#pragma warning restore S3264
 
     internal (bool IsDownloading, double Progress) DownloadState
     {

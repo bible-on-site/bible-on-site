@@ -49,7 +49,10 @@ public class ReaderPlatformChromeTests : IDisposable
 
 #pragma warning disable S1172 // The platform tests only observe the sheet's open state.
         public Task ToggleAsync(double hostHeight, double maxExpandedHeight) => Task.CompletedTask;
-        public void Resize(double hostHeight, double maxExpandedHeight) { }
+        public void Resize(double hostHeight, double maxExpandedHeight)
+        {
+            // This fake only reports whether the sheet is open.
+        }
 #pragma warning restore S1172
 
         public void CloseImmediate()
