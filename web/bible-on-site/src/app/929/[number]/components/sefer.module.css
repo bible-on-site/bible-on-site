@@ -7,6 +7,7 @@
 	   panel page's date (.panelDate) — start this far below each leaf's
 	   top edge, so both baselines sit on one line across the spine. */
 	--sefer-leaf-header-offset: 17px;
+	--sefer-leaf-bottom-inset: 15px;
 }
 
 .bookArea {
@@ -38,7 +39,7 @@
 	background-color: var(--surface-elevated, white);
 	/* The top inset lives on the header itself so it can share the
 	   paired-header contract with the facing panel date (#2994). */
-	padding: 0 15px 15px;
+	padding: 0 15px var(--sefer-leaf-bottom-inset, 15px);
 	position: relative;
 	box-sizing: border-box;
 	display: flex;

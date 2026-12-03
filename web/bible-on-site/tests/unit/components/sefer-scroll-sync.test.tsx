@@ -164,6 +164,17 @@ describe("pasukAtScrollAnchor", () => {
 		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(3);
 	});
 
+	it("recognizes a pasuk just below the reading line after scrollTop rounds", () => {
+		const { scripture, scriptureTargets } = mountPanes();
+		const second = scripture.querySelector('[data-sefer-pasuk="2"]');
+		if (!second) throw new Error("Missing second pasuk");
+		scriptureTargets.set(second, 80.25);
+		mockPaneLayout(scripture, scriptureTargets, 64);
+		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(2);
+		scripture.scrollTop = 63;
+		expect(pasukAtScrollAnchor(scripture, SEFER_PASUK_ATTR)).toBe(1);
+	});
+
 	it("uses the deepest visible pasuk only at the bottom of a scrollable pane", () => {
 		const { scripture } = mountPanes();
 		Object.defineProperty(scripture, "scrollHeight", {

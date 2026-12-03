@@ -84,7 +84,9 @@ export function pasukAtScrollAnchor(
 	while (low <= high) {
 		const middle = Math.floor((low + high) / 2);
 		const rect = elements[middle].element.getBoundingClientRect();
-		if (rect.top <= anchor) {
+		// A scrollTop write can round to a whole CSS pixel even when the
+		// target's layout position is fractional.
+		if (rect.top <= anchor + SCROLL_WRITE_TOLERANCE_PX) {
 			currentIndex = middle;
 			low = middle + 1;
 		} else {

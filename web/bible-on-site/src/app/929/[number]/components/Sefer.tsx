@@ -591,7 +591,10 @@ const Sefer = (props: {
 								className={`${styles.pageContentPage} flipbook-page-bounded`}
 								data-sefer-perek={pagePerekId}
 							>
-								<div className={styles.pageHeaderRight}>
+								<div
+									className={styles.pageHeaderRight}
+									data-sefer-scripture-header
+								>
 									<div className={styles.pageHeaderRow}>
 										<span className={styles.pageHeaderSefer}>
 											{perekObj.sefer}

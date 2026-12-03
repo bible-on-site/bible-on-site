@@ -209,7 +209,7 @@ beforeEach(() => {
 describe("tabs and date header", () => {
 	it("renders the date between the two tab switches", async () => {
 		await renderPanel(<SeferPanel {...PROPS} />);
-		expect(screen.getByRole("tab", { name: "פרשנים" })).toBeTruthy();
+		expect(screen.getByRole("tab", { name: "פירושים" })).toBeTruthy();
 		expect(screen.getByRole("tab", { name: "מאמרים" })).toBeTruthy();
 		expect(screen.getByText("י׳ בשבט")).toBeTruthy();
 	});
@@ -220,7 +220,9 @@ describe("tabs and date header", () => {
 		fireEvent.click(articlesTab);
 		expect(articlesTab.getAttribute("aria-selected")).toBe("true");
 		expect(
-			screen.getByRole("tab", { name: "פרשנים" }).getAttribute("aria-selected"),
+			screen
+				.getByRole("tab", { name: "פירושים" })
+				.getAttribute("aria-selected"),
 		).toBe("false");
 		expect(sessionStorage.getItem("seferPanelTab")).toBe("articles");
 	});
@@ -235,7 +237,9 @@ describe("tabs and date header", () => {
 		).toBe("true");
 		fireEvent.keyDown(list, { key: "ArrowRight" });
 		expect(
-			screen.getByRole("tab", { name: "פרשנים" }).getAttribute("aria-selected"),
+			screen
+				.getByRole("tab", { name: "פירושים" })
+				.getAttribute("aria-selected"),
 		).toBe("true");
 		fireEvent.keyDown(list, { key: "End" });
 		expect(
@@ -870,14 +874,18 @@ describe("tab keyboard navigation", () => {
 		).toBe("true");
 		fireEvent.keyDown(list, { key: "Home" });
 		expect(
-			screen.getByRole("tab", { name: "פרשנים" }).getAttribute("aria-selected"),
+			screen
+				.getByRole("tab", { name: "פירושים" })
+				.getAttribute("aria-selected"),
 		).toBe("true");
 		// A non-navigation key resolves to nothing; ArrowRight on the visually
 		// rightmost tab (perushim, index 0) resolves back to the same index.
 		fireEvent.keyDown(list, { key: "x" });
 		fireEvent.keyDown(list, { key: "ArrowRight" });
 		expect(
-			screen.getByRole("tab", { name: "פרשנים" }).getAttribute("aria-selected"),
+			screen
+				.getByRole("tab", { name: "פירושים" })
+				.getAttribute("aria-selected"),
 		).toBe("true");
 	});
 });
@@ -893,7 +901,7 @@ describe("stored tab fallback", () => {
 			await renderPanel(<SeferPanel {...PROPS} />);
 			expect(
 				screen
-					.getByRole("tab", { name: "פרשנים" })
+					.getByRole("tab", { name: "פירושים" })
 					.getAttribute("aria-selected"),
 			).toBe("true");
 		} finally {

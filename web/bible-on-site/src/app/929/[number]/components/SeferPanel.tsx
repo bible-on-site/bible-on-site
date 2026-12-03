@@ -9,6 +9,7 @@ import {
 	memo,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -321,6 +322,34 @@ export const SeferPanel = memo(function SeferPanel({
 
 	/* ─── Article fullscreen modal + return-to-grid focus (#2786) ─── */
 	const rootRef = useRef<HTMLElement>(null);
+	const headerRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const panel = rootRef.current;
+		const header = headerRef.current;
+		if (!isActive || !panel || !header) return;
+
+		const scriptureHeader = panel
+			.closest(".he-book")
+			?.querySelector<HTMLElement>(
+				`[data-sefer-perek="${perekId}"] [data-sefer-scripture-header]`,
+			);
+		if (!scriptureHeader) return;
+
+		// The chapter header can grow to fit a dedication or recitation status.
+		// Use layout heights so page-turn transforms cannot change the inset.
+		const alignPicker = () => {
+			const offset = Math.max(
+				0,
+				scriptureHeader.offsetHeight - header.offsetHeight,
+			);
+			panel.style.setProperty("--sefer-picker-offset", `${offset}px`);
+		};
+		alignPicker();
+		const observer = new ResizeObserver(alignPicker);
+		observer.observe(scriptureHeader, { box: "border-box" });
+		observer.observe(header, { box: "border-box" });
+		return () => observer.disconnect();
+	}, [isActive, perekId]);
 	// Set by an explicit חזרה למאמרים click — the article card that should
 	// receive focus once the overlay unmounts.
 	const pendingArticleFocus = useRef<number | null>(null);
@@ -743,9 +772,10 @@ export const SeferPanel = memo(function SeferPanel({
 			aria-label="פירושים ומאמרים"
 			inert={articleFullscreen}
 		>
-			{/* tablist header: פרשנים - date - מאמרים (RTL order) */}
+			{/* tablist header: פירושים - date - מאמרים (RTL order) */}
 			<div
 				className={styles.panelHeader}
+				ref={headerRef}
 				role="tablist"
 				aria-label="בחירת תצוגה"
 				onKeyDown={onTabListKeyDown}
@@ -760,7 +790,7 @@ export const SeferPanel = memo(function SeferPanel({
 					className={styles.panelTab}
 					onClick={tabFor("perushim")}
 				>
-					פרשנים
+					פירושים
 				</button>
 				<div className={styles.panelDate} role="presentation">
 					{hebrewDateStr}
@@ -780,7 +810,7 @@ export const SeferPanel = memo(function SeferPanel({
 			</div>
 
 			<div className={styles.panelStage}>
-				{/* ─── פרשנים ─── */}
+				{/* ─── פירושים ─── */}
 				<div
 					role="tabpanel"
 					id={panelId("perushim")}
