@@ -57,8 +57,12 @@ jobs:
         if: ${{ steps.guard.outputs.deploy == 'true' && env.MODULE_NAME == 'api' }}
         run: |
           case "$API_PUBLISH_INDEX" in true|false) ;; *) echo 'Invalid API_MULTIARCH_RELEASES value'; exit 1 ;; esac
+          if [ "${{ steps.guard.outputs.native_amd64 }}" = false ] && [ "$API_PUBLISH_INDEX" != true ]; then
+            echo 'ARM64-only API releases require API_MULTIARCH_RELEASES=true'
+            exit 1
+          fi
           if [ "$API_PUBLISH_INDEX" = true ] && [ "${{ steps.guard.outputs.api_arm64 }}" != true ]; then
-            echo 'Index publication requires both archives from published API provenance'
+            echo 'Index publication requires the ARM64 archive from published API provenance'
             exit 1
           fi
 
@@ -142,7 +146,7 @@ jobs:
           echo "DOCKER_IMAGE_TAR_GZ_PATH=${DOCKER_IMAGE_TAR_GZ_PATH}" >> $GITHUB_OUTPUT
           echo "DOCKER_IMAGE_ARM64_TAR_GZ_PATH=${{ env.DOCKER_IMAGE_OUTPUT_DIR }}/${{ env.DOCKER_IMAGE_NAME }}-v${{ env.MODULE_VERSION }}-arm64.tar.gz" >> $GITHUB_OUTPUT
 
-      # The canonical amd64 archive exists for api/legacy paired payloads; the
+      # Older paired and amd64-only payloads carry a canonical amd64 archive. The
       # recovery branch downloads whatever single package its receipt names.
       - name: Restore Docker Image
         if: ${{ steps.guard.outputs.deploy == 'true' && (steps.guard.outputs.recovery_file_id != '' || steps.guard.outputs.native_amd64 == 'true') }}
@@ -175,7 +179,7 @@ jobs:
           --pattern "bible-on-site-api-v$MODULE_VERSION-arm64.tar.gz"
           --dir "$DOCKER_IMAGE_OUTPUT_DIR"
 
-      - name: Verify both API release archive digests and source
+      - name: Verify API release archive digests and source
         if: ${{ steps.guard.outputs.deploy == 'true' && env.MODULE_NAME == 'api' && steps.guard.outputs.api_arm64 == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -229,7 +233,7 @@ jobs:
           API_ROLLOUT_JOURNAL: ${{ runner.temp }}/api-handover.ndjson
         run: |
           PLATFORM_ARGS=()
-          # ARM64-only website/admin payloads carry no canonical amd64 archive.
+          # ARM64-only payloads carry no canonical amd64 archive.
           if [ "$NATIVE_AMD64" = true ]; then
             PLATFORM_ARGS+=(--docker-image "$GITHUB_WORKSPACE/$RELEASE_AMD64_ARCHIVE")
           fi

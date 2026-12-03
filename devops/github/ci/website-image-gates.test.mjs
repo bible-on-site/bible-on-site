@@ -118,15 +118,15 @@ const publish = deployment
 	.split("        run: |\n")[1]
 	.split("        # API publication")[0];
 
-// The API still ships amd64+arm64; website/admin releases are ARM64-only
-// (#3794) so the canonical amd64 flag follows published provenance.
+// The amd64 flag follows provenance, including older paired API releases.
 for (const [moduleName, nativeAmd64] of [
 	["website", "false"],
+	["api", "false"],
 	["api", "true"],
 	["admin", "false"],
 ]) {
 	for (const index of ["true", "false"]) {
-		test(`CD passes exact source and absolute native archives for ${moduleName}, index ${index}`, () => {
+		test(`CD passes exact source and absolute native archives for ${moduleName}, amd64 ${nativeAmd64}, index ${index}`, () => {
 			const workspace = "/tmp/release workspace";
 			const archive = "web/candidate/native-arm64.tar.gz";
 			const values = {

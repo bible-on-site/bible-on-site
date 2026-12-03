@@ -1,3 +1,4 @@
+# Production CI builds this image natively for Linux ARM64.
 # Built with BuildKit in shared-dockerize.yml: docker buildx build --network=host
 # on a docker-container builder with type=gha layer cache.
 

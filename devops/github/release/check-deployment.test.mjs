@@ -1411,15 +1411,12 @@ test("admin platform selection requires its own immutable published artifact pai
 	}
 });
 
-// Website/admin releases carry the ARM64 archive alone since the amd64
-// retirement (#3794); the API still requires its paired payload.
-test("ARM64-only website/admin payloads deploy the single native archive", () => {
-	for (const [moduleName, moduleDirectory, flag] of [
-		["website", "web/bible-on-site", "websiteArm64"],
-		["admin", "web/admin", "adminArm64"],
+test("ARM64-only payloads deploy the single native archive", () => {
+	for (const [moduleName, moduleDirectory, flag, image] of [
+		["website", "web/bible-on-site", "websiteArm64", "bible-on-site"],
+		["admin", "web/admin", "adminArm64", "bible-on-site-admin"],
+		["api", "web/api", "apiArm64", "bible-on-site-api"],
 	]) {
-		const image =
-			moduleName === "website" ? "bible-on-site" : "bible-on-site-admin";
 		const payload = {
 			ref: sha,
 			ci_run_id: 10,
@@ -1440,7 +1437,7 @@ test("ARM64-only website/admin payloads deploy the single native archive", () =>
 		assert.equal(result.nativeAmd64, false);
 		const wrong = {
 			...release,
-			body: `<!-- release-delivery:${JSON.stringify({ ...payload, released_arm64_artifact_name: "bible-on-site-api-docker-10-arm64" })} -->`,
+			body: `<!-- release-delivery:${JSON.stringify({ ...payload, released_arm64_artifact_name: `${image}-docker-11-arm64` })} -->`,
 		};
 		assert.throws(
 			() =>
@@ -1451,23 +1448,4 @@ test("ARM64-only website/admin payloads deploy the single native archive", () =>
 			/published CI provenance/,
 		);
 	}
-	const apiArm64Only = {
-		...published,
-		tag_name: "api-v1.0.10",
-		body: `<!-- release-delivery:${JSON.stringify({
-			ref: sha,
-			ci_run_id: 10,
-			module_name: "api",
-			module_version: "1.0.10",
-			released_arm64_artifact_name: "bible-on-site-api-docker-10-arm64",
-		})} -->`,
-	};
-	assert.throws(
-		() =>
-			checkDeployment(
-				{ ...input, moduleName: "api", moduleDirectory: "web/api" },
-				request({ releases: [apiArm64Only] }),
-			),
-		/published CI provenance/,
-	);
 });

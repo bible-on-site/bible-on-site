@@ -49,11 +49,11 @@ async function main() {
 			type: "string",
 		})
 		.option("source-ref", {
-			describe: "Full source Git SHA carried by both native images",
+			describe: "Full source Git SHA carried by the native images",
 			type: "string",
 		})
 		.option("publish-index", {
-			describe: "Publish the verified amd64/arm64 OCI index",
+			describe: "Publish the verified native images as an OCI index",
 			type: "boolean",
 			default: false,
 		})
@@ -66,25 +66,20 @@ async function main() {
 						argument.startsWith("--publish-index=") ||
 						argument === "--no-publish-index",
 				);
-			const dual =
+			const native =
 				args.dockerImageArm64 !== undefined ||
 				args.sourceRef !== undefined ||
 				args.publishIndex;
 			if (
 				!["api", "website", "admin"].includes(args.moduleName) &&
-				(dual || indexSpecified)
+				(native || indexSpecified)
 			)
 				throw new Error(
-					"Dual archives and publish-index are API, website or admin options",
+					"Native archives and publish-index are API, website or admin options",
 				);
-			if (dual && (!args.dockerImageArm64 || !args.sourceRef))
+			if (native && (!args.dockerImageArm64 || !args.sourceRef))
 				throw new Error(
 					"Native publication requires docker-image-arm64 and source-ref",
-				);
-			// Website/admin are ARM64-only (#3794); API keeps the paired delivery.
-			if (dual && args.moduleName === "api" && !args.dockerImage)
-				throw new Error(
-					"API dual publication requires docker-image, docker-image-arm64 and source-ref",
 				);
 			if (
 				args.sourceRef !== undefined &&
@@ -149,7 +144,12 @@ async function main() {
 		}
 
 		// Deploy
-		if (moduleName === "api") await deployAPIWithHandover({ config, deployer });
+		if (moduleName === "api")
+			await deployAPIWithHandover({
+				config,
+				deployer,
+				arm64Only: Boolean(argv.dockerImageArm64 && !dockerImagePath),
+			});
 		else await deployer.deploy();
 
 		console.info("ECR deployment process finished successfully.");

@@ -56,8 +56,8 @@ export type PreparedAPIArchives = {
 	dispose(): Promise<void>;
 };
 export type APIImageOptions = {
-	// ARM64-only modules (website/admin, #3794) carry no amd64 archive; api
-	// still requires the validated pair.
+	// Current ARM64-only releases carry no amd64 archive; historical paired
+	// releases still supply both validated archives.
 	amd64ArchivePath?: string;
 	arm64ArchivePath: string;
 	sourceRef: string;
@@ -616,7 +616,7 @@ export async function assertAPILatestMode(
 		].includes(latest.mediaType)
 	) {
 		throw new Error(
-			"The latest tag is already an index; every subsequent release requires both native archives and publish-index",
+			"The latest tag is already an index; every subsequent release requires native archives and publish-index",
 		);
 	}
 	const manifest = JSON.parse(latest.manifest);
@@ -673,7 +673,7 @@ export function pushArchiveWithCrane(
 	});
 }
 
-/** No canonical/latest write occurs until both immutable children have been verified. */
+/** No canonical/latest write occurs until every supplied immutable child has been verified. */
 export async function publishAPIImages(
 	prepared: PreparedAPIArchives,
 	options: APIPublishOptions,
@@ -687,8 +687,8 @@ export async function publishAPIImages(
 	} = options;
 	if (options.indexManifests && !publishIndex)
 		throw new Error("Custom index descriptors require index publication");
-	// Paired modules (api) stage amd64+arm64; ARM64-only modules (website,
-	// admin — #3794) stage exactly the single ARM64 archive.
+	// Historical paired releases stage both architectures; current releases
+	// stage the single ARM64 archive.
 	const expectedImages =
 		prepared.images.length === 1
 			? ["arm64"]

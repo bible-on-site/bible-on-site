@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { findRelease, verifyReleaseAssets } from "./release-assets.mjs";
 import { nativeImageArtifacts, releasePayload } from "./release-provenance.mjs";
 
-/** Verify both downloaded archives against immutable-source published release metadata. */
+/** Verify the downloaded native archives against immutable-source published release metadata. */
 export function verifyAPIImageAssets(
 	release,
 	{ version, sourceRef, directory, moduleName = "api" },
@@ -40,7 +40,7 @@ export function verifyAPIImageAssets(
 			: moduleName === "website"
 				? "bible-on-site"
 				: "bible-on-site-admin";
-	// ARM64-only website/admin payloads (#3794) verify the single archive.
+	// Verify exactly the archives named by native release provenance.
 	const names = [
 		...(artifacts.amd64 !== undefined
 			? [`${image}-v${version}.tar.gz`]
