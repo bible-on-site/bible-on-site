@@ -73,6 +73,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     private void TapReaderControl(string automationId, string? openedAutomationId)
     {
+        var controlLocator = platform.AutomationId(automationId);
         var openedLocator = openedAutomationId is null ? null : platform.AutomationId(openedAutomationId);
         var quickTap = TimeSpan.FromSeconds(2);
         var deadline = DateTime.UtcNow.Add(quickTap);
@@ -101,12 +102,12 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             {
                 // Scroll to Start opens Tools from the reader toolbar, which
                 // can hide between the snapshot and extra live WDA queries.
-                var frame = WaitForVisibleMatch(platform.AutomationId(automationId), element => element.Enabled, timeout).Frame;
+                var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
                 driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
                 return;
             }
 
-            Tap(automationId, _ => true, timeout);
+            Tap(controlLocator, _ => true, timeout);
         }
     }
 
