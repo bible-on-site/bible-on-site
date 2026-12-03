@@ -157,12 +157,9 @@ public static class SearchMatchLanding
         {
             if (canIssueScroll)
             {
-#if MACCATALYST
-                // MAUI records the scroll so it can restore the target after a window resize.
-                list.ScrollTo(index, position: ScrollToPosition.Center, animate: false);
-#else
+                // The centered seek only realizes the cell. The measured landing
+                // owns the final offset, including a resize replay on Catalyst.
                 collection.ScrollToItem(path, UIKit.UICollectionViewScrollPosition.CenteredVertically, false);
-#endif
             }
             return false;
         }

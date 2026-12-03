@@ -82,9 +82,15 @@ public partial class PerekPage
             await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
         ReaderMenuOverlay.ScrollToStartRequested += (_, _) =>
         {
+#if MACCATALYST
+            ClearMacSearchVerseAnchor();
+#endif
             ResetHomeUxControls();
             _chrome.JumpToReadingStart();
         };
+#if MACCATALYST
+        PerekCarousel.SizeChanged += async (_, _) => await OnMacSearchCarouselSizeChangedAsync();
+#endif
         ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
             await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
         Appearing += (_, _) =>

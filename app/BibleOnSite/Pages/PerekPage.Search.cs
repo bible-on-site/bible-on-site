@@ -13,6 +13,15 @@ public partial class PerekPage
 {
     private bool _preserveSearchOnDisappear;
     private SearchResult? _searchReaderResult;
+#if MACCATALYST
+    private MacSearchVerseAnchor? _macSearchVerseAnchor;
+
+    private sealed record MacSearchVerseAnchor(long LoadStamp, PasukSearchResult Result)
+    {
+        public bool Landing { get; set; }
+        public bool ResizePending { get; set; }
+    }
+#endif
 
     /// <summary>Perek requested via the calendarReader?perekId= query route.</summary>
     private int? _pendingPerekId;
@@ -308,6 +317,81 @@ public partial class PerekPage
     {
         var result = _searchReaderResult;
         _searchReaderResult = null;
+#if MACCATALYST
+        _macSearchVerseAnchor = Config.HomeUxPreview.Enabled && result is PasukSearchResult verse
+            && verse.PerekId == _viewModel.PerekId
+            ? new MacSearchVerseAnchor(_viewModel.ReaderLoadStamp, verse) { Landing = true }
+            : null;
+        if (_macSearchVerseAnchor is { } anchor)
+        {
+            try
+            {
+                await LandSearchReaderLocationAsync(result);
+            }
+            finally
+            {
+                anchor.Landing = false;
+            }
+            await RestoreMacSearchVerseAfterResizeAsync();
+            return;
+        }
+#endif
+        await LandSearchReaderLocationAsync(result);
+    }
+
+#if MACCATALYST
+    private bool CanLandMacSearchVerse(MacSearchVerseAnchor anchor) =>
+        ReferenceEquals(_macSearchVerseAnchor, anchor) && _homeUxActive
+        && anchor.LoadStamp == _viewModel.ReaderLoadStamp && anchor.Result.PerekId == _viewModel.PerekId
+        && PerekCarousel.IsVisible && !_viewModel.IsTikkunKorimEnabled && !_chrome.IsShowingArticles
+        && !ExitFullScreenButton.IsVisible && !ChapterSearch.IsSearchOpen;
+
+    private void ClearMacSearchVerseAnchor() => _macSearchVerseAnchor = null;
+
+    private async Task OnMacSearchCarouselSizeChangedAsync()
+    {
+        if (_macSearchVerseAnchor is { } anchor && CanLandMacSearchVerse(anchor))
+        {
+            anchor.ResizePending = true;
+            await RestoreMacSearchVerseAfterResizeAsync();
+        }
+    }
+
+    private async Task RestoreMacSearchVerseAfterResizeAsync()
+    {
+        if (_isLoading || _macSearchVerseAnchor is not { ResizePending: true, Landing: false } anchor)
+        {
+            return;
+        }
+
+        anchor.Landing = true;
+        try
+        {
+            // The outer carousel queues its own resize work first. Leave the
+            // size notification before locating and scrolling the inner list.
+            await Task.Yield();
+            while (anchor.ResizePending && CanLandMacSearchVerse(anchor))
+            {
+                anchor.ResizePending = false;
+                await LandSearchReaderLocationAsync(anchor.Result);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Console.Error.WriteLine($"[SearchLanding] Mac resize recovery failed: {ex.Message}");
+        }
+        finally
+        {
+            anchor.Landing = false;
+        }
+    }
+#endif
+
+    private async Task LandSearchReaderLocationAsync(SearchResult? result)
+    {
+#if MACCATALYST
+        var macAnchor = _macSearchVerseAnchor is { } anchor && ReferenceEquals(anchor.Result, result) ? anchor : null;
+#endif
         var pasukNum = result switch
         {
             PasukSearchResult verse => verse.Pasuk.PasukNum,
@@ -346,7 +430,19 @@ public partial class PerekPage
         var pasukScrolls = 0;
         for (var attempt = 0; attempt < 120; attempt++)
         {
+#if MACCATALYST
+            if (macAnchor is not null && !CanLandMacSearchVerse(macAnchor))
+            {
+                return;
+            }
+#endif
             var list = FindReaderPasukList();
+#if MACCATALYST
+            if (macAnchor is not null && list?.IsVisible != true)
+            {
+                list = null;
+            }
+#endif
             // A perush hit anchors the copy that hosts the notes — the last copy
             // in שניים מקרא (#2403); a pasuk hit keeps the first/marked copy.
             var item = list?.ItemsSource?.Cast<object>().OfType<PasukDisplayItem>()
@@ -383,6 +479,12 @@ public partial class PerekPage
                     return;
                 }
             }
+#if MACCATALYST
+            else if (macAnchor is not null)
+            {
+                stableFrames = 0;
+            }
+#endif
             await Task.Delay(50);
         }
 #if IOS || MACCATALYST

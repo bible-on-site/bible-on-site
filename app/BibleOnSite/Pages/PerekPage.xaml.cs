@@ -305,6 +305,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     protected override void OnDisappearing()
     {
+#if MACCATALYST
+        ClearMacSearchVerseAnchor();
+#endif
         FinishSearchIntroduction();
         _platformChrome.Disappearing();
         _carousel.Disappearing();
@@ -339,6 +342,13 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 #elif !ANDROID
         if (sender is BindableObject { BindingContext: Perek current } && current.PerekId == _viewModel.PerekId)
         {
+#if MACCATALYST
+            if (sender is CollectionView list && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
+                && (nativeList.Dragging || nativeList.Decelerating))
+            {
+                ClearMacSearchVerseAnchor();
+            }
+#endif
             UpdateHomeUxScroll(e.VerticalDelta);
         }
 #endif
@@ -410,6 +420,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 _isLoading = false;
                 _carousel.ConsumePendingResnap();
+#if MACCATALYST
+                await RestoreMacSearchVerseAfterResizeAsync();
+#endif
             }
         }
         else if (_viewModel.PerekId > 0 && !_isLoading)
@@ -607,6 +620,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             _isLoading = false;
             _carousel.ConsumePendingResnap();
+#if MACCATALYST
+            await RestoreMacSearchVerseAfterResizeAsync();
+#endif
         }
     }
 
