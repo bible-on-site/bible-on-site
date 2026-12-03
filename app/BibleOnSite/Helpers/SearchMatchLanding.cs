@@ -113,12 +113,12 @@ public static class SearchMatchLanding
     private static bool? TryAlignPasukBelowToolbar(CollectionView list, object item, VisualElement toolbar,
         VisualElement? dock, bool canIssueScroll)
     {
-        // The native item index can include the collection header. Use the
-        // realized cell's binding to identify the correct row in either mode.
+#if ANDROID
+        // The adapter index can include the collection header. Match the
+        // realized row by its binding instead.
         var row = list.GetVisualTreeDescendants().OfType<ReaderCellBorder>()
             .FirstOrDefault(cell => ReferenceEquals(cell.BindingContext, item));
 
-#if ANDROID
         if (row?.Handler?.PlatformView is not Android.Views.View rowView || rowView.Height <= 0 ||
             toolbar.Handler?.PlatformView is not Android.Views.View { Height: > 0 } ||
             list.Handler?.PlatformView is not AndroidX.RecyclerView.Widget.RecyclerView recycler)
@@ -137,11 +137,40 @@ public static class SearchMatchLanding
             recycler.ScrollBy(0, (int)Math.Round(delta));
         }
 #else
-        if (row?.Handler?.PlatformView is not UIKit.UIView rowView || rowView.Bounds.Height <= 0 ||
-            toolbar.Handler?.PlatformView is not UIKit.UIView barView || barView.Bounds.Height <= 0 ||
-            GetNativeReaderCollection(list) is not { } collection)
+        if (toolbar.Handler?.PlatformView is not UIKit.UIView barView || barView.Bounds.Height <= 0 ||
+            GetNativeReaderCollection(list) is not { Window: not null } collection || collection.Bounds.Height <= 0)
         {
-            return null;
+            return false;
+        }
+
+        // These lists are flat. MAUI's Apple collection header is a
+        // supplementary view, so the item index maps directly to section zero.
+        var index = IndexOfItem(list, item);
+        if (index < 0 || collection.NumberOfSections() == 0 || index >= collection.NumberOfItemsInSection(0))
+        {
+            return false;
+        }
+
+        using var path = Foundation.NSIndexPath.FromItemSection(index, 0);
+        if (collection.IndexPathsForVisibleItems?.Any(visible => visible.Section == 0 && visible.Item == index) != true ||
+            collection.CellForItem(path) is not { } nativeCell)
+        {
+            if (canIssueScroll)
+            {
+                collection.ScrollToItem(path, UIKit.UICollectionViewScrollPosition.CenteredVertically, false);
+            }
+            return false;
+        }
+
+        // MAUI can keep a row in its managed tree while UIKit recycles it.
+        // Measure only a row still hosted by the visible cell for this index.
+        var rowView = list.GetVisualTreeDescendants().OfType<ReaderCellBorder>()
+            .Where(row => ReferenceEquals(row.BindingContext, item))
+            .Select(row => row.Handler?.PlatformView as UIKit.UIView)
+            .FirstOrDefault(view => view is not null && view.Bounds.Height > 0 && view.IsDescendantOfView(nativeCell));
+        if (rowView is null)
+        {
+            return false;
         }
 
         var offset = collection.ContentOffset.Y;
