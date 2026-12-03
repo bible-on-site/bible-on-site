@@ -97,9 +97,13 @@ const ClientWrapper = (props: {
 	// safe — and it mounts the reader in the first render pass instead of
 	// one effect cascade after hydration, which is what left the reader
 	// blank past the visible-content deadline on a loaded host (#3972).
-	const [everToggled, setEverToggled] = useState(toggled);
-	const [currentlyToggled, setCurrentlyToggled] = useState(toggled);
-	const [display, setDisplay] = useState(toggled ? "initial" : "none");
+	// The width gate mirrors the reader warm's: this composite renders
+	// nothing below tablet width, so mounting the reader there would only
+	// download the desktop reader chunks for nothing.
+	const openAtMount = toggled && window.innerWidth >= TABLET_MIN_WIDTH;
+	const [everToggled, setEverToggled] = useState(openAtMount);
+	const [currentlyToggled, setCurrentlyToggled] = useState(openAtMount);
+	const [display, setDisplay] = useState(openAtMount ? "initial" : "none");
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
