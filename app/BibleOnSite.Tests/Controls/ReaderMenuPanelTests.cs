@@ -5,9 +5,12 @@ using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
 using Fonts;
+using Microsoft.Maui;
+using Microsoft.Maui.Animations;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
+using CoreAnimation = Microsoft.Maui.Animations.Animation;
 
 namespace BibleOnSite.Tests.Controls;
 
@@ -104,6 +107,85 @@ public class ReaderMenuPanelTests : IDisposable
         menu.OnHandlePanUpdated(menu, new PanUpdatedEventArgs(GestureStatus.Completed, 2));
         card.TranslationY.Should().Be(0);
         menu.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnimatedToggleIgnoresRepeatedDismissalAndSettlesClosed()
+    {
+        var drawer = new AnimatedDrawer();
+        drawer.Menu.Toggle();
+        drawer.Card.TranslationY.Should().Be(drawer.Card.Height);
+        drawer.Tick(75);
+        drawer.Card.TranslationY.Should().BeInRange(1, drawer.Card.Height - 1);
+        drawer.Tick(220);
+        drawer.Card.TranslationY.Should().Be(0);
+
+        drawer.Menu.Toggle();
+        drawer.Menu.IsOpen.Should().BeTrue("the card stays visible while animating off screen");
+        drawer.Card.InputTransparent.Should().BeTrue();
+        drawer.Tick(90);
+        var offset = drawer.Card.TranslationY;
+        offset.Should().BeInRange(1, drawer.Card.Height - 1);
+
+        drawer.Menu.Toggle();
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Running, 0, 0, 60));
+        drawer.Card.TranslationY.Should().Be(offset);
+        drawer.Tick(100);
+
+        drawer.Menu.IsOpen.Should().BeFalse("a second dismissal leaves the original transition running");
+        drawer.Card.InputTransparent.Should().BeFalse();
+        drawer.Card.TranslationY.Should().Be(0);
+    }
+
+    [Fact]
+    public void StartingAPanInterruptsTheSlideInAndACanceledDragReturnsToRest()
+    {
+        var drawer = new AnimatedDrawer();
+        drawer.Menu.Toggle();
+        drawer.Tick(60);
+        var interruptedOffset = drawer.Card.TranslationY;
+        interruptedOffset.Should().BeInRange(1, drawer.Card.Height - 1);
+
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Started, 0));
+        drawer.Tick(220);
+        drawer.Card.TranslationY.Should().Be(interruptedOffset, "the open animation must release the card to the drag");
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Running, 0, 0, 30));
+        drawer.Card.TranslationY.Should().Be(30);
+        drawer.Menu.OnHandlePanUpdated(drawer.Menu, new PanUpdatedEventArgs(GestureStatus.Canceled, 0));
+        drawer.Card.TranslationY.Should().Be(30, "a canceled drag animates back to rest");
+        drawer.Tick(150);
+
+        drawer.Menu.IsOpen.Should().BeTrue();
+        drawer.Card.TranslationY.Should().Be(0);
+    }
+
+    [Fact]
+    public void AQueuedActionClosesAnAnimatingDismissalBeforeItRuns()
+    {
+        var drawer = new AnimatedDrawer();
+        drawer.Menu.Toggle();
+        drawer.Tick(220);
+        drawer.Menu.Toggle();
+        drawer.Tick(45);
+        drawer.Card.InputTransparent.Should().BeTrue();
+        var action = FindActionRow(drawer.Menu).Children.OfType<Button>()
+            .Single(button => button.AutomationId == "ReaderScrollToStart");
+        var requested = false;
+        drawer.Menu.ScrollToStartRequested += (_, _) =>
+        {
+            drawer.Menu.IsOpen.Should().BeFalse();
+            drawer.Card.TranslationY.Should().Be(0);
+            drawer.Card.InputTransparent.Should().BeFalse();
+            requested = true;
+        };
+
+        action.SendClicked();
+        requested.Should().BeTrue();
+        drawer.Menu.Toggle();
+        drawer.Tick(220);
+
+        drawer.Menu.IsOpen.Should().BeTrue("the canceled dismissal must not close the reopened drawer");
+        drawer.Card.TranslationY.Should().Be(0);
     }
 
     [Theory]
@@ -348,5 +430,58 @@ public class ReaderMenuPanelTests : IDisposable
         var content = card.Content.Should().BeOfType<Grid>().Subject;
         var scroll = content.Children.OfType<ScrollView>().Single();
         return scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject.Children.OfType<HorizontalStackLayout>().Single();
+    }
+
+    private sealed class AnimatedDrawer
+    {
+        private readonly List<CoreAnimation> _pending = new();
+
+        public AnimatedDrawer()
+        {
+            HomeUxPreview.TestEnabled = true;
+            Menu = new ReaderMenuPanel();
+            Card = Menu.Children.OfType<Border>().Single();
+
+            var ticker = new Mock<ITicker>();
+            ticker.SetupGet(t => t.SystemEnabled).Returns(true);
+            var manager = new Mock<IAnimationManager>();
+            manager.SetupGet(m => m.Ticker).Returns(ticker.Object);
+            manager.Setup(m => m.Add(It.IsAny<CoreAnimation>())).Callback<CoreAnimation>(a => _pending.Add(a));
+            manager.Setup(m => m.Remove(It.IsAny<CoreAnimation>())).Callback<CoreAnimation>(a => _pending.Remove(a));
+            var dispatcher = new Mock<IDispatcher>();
+            dispatcher.Setup(d => d.Dispatch(It.IsAny<Action>())).Returns((Action action) =>
+            {
+                action();
+                return true;
+            });
+            var services = new Mock<IServiceProvider>();
+            services.Setup(s => s.GetService(typeof(IDispatcher))).Returns(dispatcher.Object);
+            services.Setup(s => s.GetService(typeof(IAnimationManager))).Returns(manager.Object);
+            var context = new Mock<IMauiContext>();
+            context.SetupGet(c => c.Services).Returns(services.Object);
+
+            foreach (var view in new View[] { Menu, Card })
+            {
+                var handler = new Mock<IViewHandler>();
+                handler.SetupGet(h => h.MauiContext).Returns(context.Object);
+                handler.Setup(h => h.GetDesiredSize(It.IsAny<double>(), It.IsAny<double>()))
+                    .Returns(new Size(320, 250));
+                view.Handler = handler.Object;
+            }
+            ((IView)Card).Measure(320, 250);
+            Card.Arrange(new Rect(0, 0, 320, 250));
+        }
+
+        public ReaderMenuPanel Menu { get; }
+        public Border Card { get; }
+
+        public void Tick(double milliseconds)
+        {
+            foreach (var animation in _pending.ToArray())
+            {
+                animation.Tick(milliseconds);
+            }
+            _pending.RemoveAll(animation => animation.HasFinished);
+        }
     }
 }

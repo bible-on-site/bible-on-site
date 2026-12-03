@@ -1,11 +1,27 @@
 using System.Xml.Linq;
+using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using FluentAssertions;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Pages;
 
 public class LoadingPageTests
 {
+    [Fact]
+    public void LoadingBookKeepsTheAnimatedAssetAndBindableTint()
+    {
+        var loader = new LoadingBookImage();
+
+        loader.Source.Should().BeOfType<FileImageSource>().Which.File.Should().Be("loading_book_anim.gif");
+        loader.Tint.Should().Be(Colors.White);
+
+        loader.Tint = Colors.Navy;
+
+        loader.GetValue(LoadingBookImage.TintProperty).Should().Be(Colors.Navy);
+    }
+
     [Fact]
     public void AndroidLoadingArtUsesAStaticBookInsteadOfTheAnimatedGif()
     {

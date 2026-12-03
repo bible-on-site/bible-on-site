@@ -131,11 +131,12 @@ public class PreferencesPageTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null, false, 0)]
     [InlineData(false, false, 0)]
     [InlineData(true, true, 0)]
     [InlineData(true, false, 1)]
     public async Task FirstPacksRefresh_ExecutesOnlyTheExplicitDownloadRequest(
-        bool startDownload, bool leaveBeforeReady, int expectedDownloads)
+        bool? startDownload, bool leaveBeforeReady, int expectedDownloads)
     {
         await using var storage = new TestStorage();
         var delivery = new Mock<IPadDeliveryService>();
@@ -151,9 +152,9 @@ public class PreferencesPageTests : IDisposable
         var (page, _, _, _) = CreatePage(packs);
 
         var query = new Dictionary<string, object> { ["section"] = "packs" };
-        if (startDownload)
+        if (startDownload is { } explicitDownload)
         {
-            query[PreferencesNavigation.StartPerushimDownloadParameter] = true;
+            query[PreferencesNavigation.StartPerushimDownloadParameter] = explicitDownload;
         }
 
         page.ApplyQueryAttributes(query);

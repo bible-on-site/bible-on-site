@@ -319,6 +319,61 @@ public class ReaderChromeTests
         finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void UnloadingDuringThePreviewSlideRestoresTheActivePaneWithoutNotifying(
+        bool articles, bool disconnectHandlerFirst)
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            // The Moadim reader animates a wrapper around its list and has no
+            // reading progress bar. Exercise that surface when returning to text.
+            var previewSurface = articles ? null : new Grid();
+            previewSurface?.Children.Add(rig.Content);
+            var reading = previewSurface ?? rig.Content;
+            rig.ContentArea.Children.Add(reading);
+            rig.ContentArea.Children.Add(rig.Articles);
+            rig.Context.Attach(rig.ContentArea);
+            var page = new ContentPage { Content = rig.ContentArea };
+            _ = new Window(page);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(includeProgressIndicator: articles,
+                articlesVisibilityChanged: changes.Add, previewReadingSurface: previewSurface);
+
+            rig.ContentArea.IsLoaded.Should().BeTrue();
+            rig.BottomBar.RaiseArticles();
+            if (!articles)
+            {
+                rig.Context.TickAll();
+                changes.Clear();
+                rig.BottomBar.RaiseReading();
+            }
+            rig.Context.Tick(70);
+            chrome.IsReaderModeTransitioning.Should().BeTrue();
+            rig.ContentArea.InputTransparent.Should().BeTrue();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeTrue();
+
+            if (disconnectHandlerFirst) { rig.ContentArea.Handler = null; }
+            page.Content = null;
+
+            rig.ContentArea.IsLoaded.Should().BeFalse();
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            reading.IsVisible.Should().Be(!articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            reading.TranslationX.Should().Be(0);
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            rig.Context.TickAll();
+            changes.Should().BeEmpty();
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
     /// <summary>
     /// Attaches a mocked MAUI context to a view tree so <c>FadeToAsync</c>
     /// resolves an animation manager; <see cref="TickAll"/> lands every queued
@@ -560,7 +615,8 @@ public class ReaderChromeTests
 
         public ReaderChrome CreateChrome(bool withFullscreenHandler = true, Func<bool>? scrollReadingToStart = null,
             bool includeProgressIndicator = true, Func<Task>? openNavigation = null,
-            Action<bool>? articlesVisibilityChanged = null, Func<Task>? reloadArticles = null)
+            Action<bool>? articlesVisibilityChanged = null, Func<Task>? reloadArticles = null,
+            VisualElement? previewReadingSurface = null)
         {
             return new ReaderChrome(
                 new ReaderChromeSurfaces
@@ -573,6 +629,7 @@ public class ReaderChromeTests
                     ExitFullscreenButton = ExitButton,
                     ArticlesView = Articles,
                     ReaderContent = Content,
+                    PreviewReadingSurface = previewReadingSurface,
                     MenuPanel = IncludeMenuPanel ? Menu : null,
                     ReadingProgressIndicator = includeProgressIndicator ? Progress : null,
                     Toolbar = Toolbar,

@@ -59,8 +59,7 @@ public class ArticleDetailViewModelTests
     {
         var viewModel = new ArticleDetailViewModel();
         using var cancellation = new CancellationTokenSource();
-        var hint = viewModel.ShowLoadingIndicatorAfterDelayAsync(cancellation.Token,
-            (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
+        var hint = viewModel.ShowLoadingIndicatorAfterDelayAsync(cancellation.Token);
 
         cancellation.Cancel();
         await hint;
