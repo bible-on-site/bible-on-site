@@ -93,6 +93,12 @@ public class HtmlView : View
         propertyChanged: OnHtmlContentChanged);
 
     /// <summary>
+    /// Bindable property for the optional foreground of ordinary HTML text.
+    /// </summary>
+    public static readonly BindableProperty TextColorProperty = BindableProperty.Create(
+        nameof(TextColor), typeof(Color), typeof(HtmlView));
+
+    /// <summary>
     /// Bindable property for the base font size in pixels.
     /// </summary>
     public static readonly BindableProperty FontSizeProperty = BindableProperty.Create(
@@ -201,6 +207,15 @@ public class HtmlView : View
     {
         get => (string?)GetValue(HtmlContentProperty);
         set => SetValue(HtmlContentProperty, value);
+    }
+
+    /// <summary>
+    /// The body text color. Null uses the platform's normal foreground.
+    /// </summary>
+    public Color? TextColor
+    {
+        get => (Color?)GetValue(TextColorProperty);
+        set => SetValue(TextColorProperty, value);
     }
 
     /// <summary>

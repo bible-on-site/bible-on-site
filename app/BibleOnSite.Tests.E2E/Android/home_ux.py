@@ -581,6 +581,64 @@ def open_chapter(device, group, book, chapter):
                        f"{book} {chapter} reader")
 
 
+def check_verse_selection_toolbar(device, check):
+    open_chapter(device, "תורה", "בראשית", "א")
+    original_width, original_height = device.width, device.height
+    previous_size = device.adb("shell", "wm", "size").decode()
+    override = re.search(r"Override size: (\d+x\d+)", previous_size)
+    density = int(re.findall(r"density: (\d+)", device.adb("shell", "wm", "density").decode())[-1])
+    scale = density / 160
+    frames_by_width = {}
+
+    try:
+        for name, width in (("regular", original_width), ("320dp", round(320 * scale))):
+            if width != device.width:
+                height = 2 * round(original_height * width / original_width / 2)
+                device.adb("shell", "wm", "size", f"{width}x{height}")
+                device.width, device.height = width, height
+            items = device.wait(lambda ns: source(ns) == "בראשית א" and device.verses(ns)
+                                and (window := find(ns, "navigation_layout")) is not None
+                                and bounds(window)[2] == width,
+                                f"Genesis 1 reader at {width}px")
+            verse = next(node for node in device.verses(items) if bounds(node)[3] < device.height * .75)
+            left, top, right, bottom = bounds(verse)
+            x, y = (left + right) // 2, (top + bottom) // 2
+            device.adb("shell", "input", "swipe", x, y, x, y, 900)
+            items = device.wait(lambda ns: find(ns, "SelectionCountLabel") is not None,
+                                "Verse selection by long press")
+            check.assertEqual(find(items, "SelectionCountLabel").get("text"), "1")
+
+            # In RTL, Copy is physical leftmost and Back sits on the right.
+            actions = ["SelectionCopyButton", "SelectionShareButton"]
+            if find(items, "SelectionRecitationButton") is not None:
+                actions.append("SelectionRecitationButton")
+            rtl_order = [*actions, "SelectionCountLabel", "SelectionBackButton"]
+            frames = {}
+            for selector in rtl_order:
+                node = find(items, selector)
+                check.assertIsNotNone(node, f"Missing selection control {selector}")
+                left, top, right, bottom = bounds(node)
+                check.assertTrue(0 <= left < right <= width, f"{selector} is clipped")
+                if selector != "SelectionCountLabel":
+                    check.assertGreaterEqual(min(right - left, bottom - top), int(44 * scale),
+                                             f"{selector} lost its 44dp touch target")
+                frames[selector] = (left, top, right, bottom)
+            device.capture(f"selection-toolbar-{name}")
+            for left, right in zip(rtl_order, rtl_order[1:]):
+                gap = frames[right][0] - frames[left][2]
+                check.assertGreaterEqual(gap, round(5 * scale), f"{left} crowds {right}")
+            frames_by_width[name] = {"width_dp": width / scale, "frames": frames}
+
+            device.tap_node(find(items, "SelectionBackButton"))
+            device.wait(lambda ns: find(ns, "SelectionCountLabel") is None and source(ns) == "בראשית א",
+                        "Selection Back returns to the same chapter")
+    finally:
+        if device.width != original_width:
+            device.adb("shell", "wm", "size", override.group(1) if override else "reset")
+            device.width, device.height = original_width, original_height
+    device.record("verse_selection_toolbar", frames_by_width)
+
+
 def check_scroll_and_swipe(device, check):
     # This gesture needs room to scroll beyond both overlay boundaries.
     loaded_marker = device.log_count("[PerekLoad] stage=loaded")
@@ -1144,7 +1202,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     device = NativeDevice(args)
     check = unittest.TestCase()
-    scenarios = [check_home_and_daily, check_index, check_scroll_and_swipe, check_scroll_boundaries,
+    scenarios = [check_home_and_daily, check_index, check_verse_selection_toolbar,
+                 check_scroll_and_swipe, check_scroll_boundaries,
                  check_stacked_reader_links, check_destinations,
                  check_home_tile_fills, check_global_search,
                  check_search_layout, check_screen_navigation,

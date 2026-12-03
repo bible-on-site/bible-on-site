@@ -35,6 +35,7 @@
                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                     <controls:HtmlView x:Name="PerushContentView" ContentLoader="{Binding ContentLoader}" HtmlContent="{Binding DisplayContent}"
                                        FontSize="{DynamicResource PerushContentFontSize}"
+                                       TextColor="{AppThemeBinding Light={StaticResource CommentaryTextLight}, Dark={StaticResource CommentaryTextDark}}"
                                        TextAlignment="Justify"
                                        TextDirection="Rtl"
                                        LineHeight="1.4"

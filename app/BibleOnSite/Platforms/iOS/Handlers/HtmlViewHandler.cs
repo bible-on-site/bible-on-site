@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using UIKit;
@@ -18,6 +19,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = (handler, _) => handler.UpdateContent(),
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -129,7 +131,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
 
     private readonly record struct RenderStyle(
         HtmlTextAlignment Alignment, HtmlTextDirection Direction,
-        double FontSize, double LineHeight, double H1, double H2, double H3);
+        double FontSize, double LineHeight, double H1, double H2, double H3, Color? TextColor);
 
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
@@ -172,7 +174,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         var h2Scale = virtualView.H2FontSizeMultiplier;
         var h3Scale = virtualView.H3FontSizeMultiplier;
         var style = new RenderStyle(virtualView.TextAlignment, virtualView.TextDirection,
-            fontSize, virtualView.LineHeight, h1Scale, h2Scale, h3Scale);
+            fontSize, virtualView.LineHeight, h1Scale, h2Scale, h3Scale, virtualView.TextColor);
         if (style == _renderedStyle && string.Equals(html, _renderedHtml, StringComparison.Ordinal))
         {
             return;
@@ -206,7 +208,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 _ => NSWritingDirection.Natural
             }
         };
-        var textColor = GetTextColor();
+        var textColor = style.TextColor?.ToPlatform() ?? GetTextColor();
         /* The marker accent is the tint UITextView paints links with — the
            reference color the note-list letters must match. Read on the main
            thread: UIKit views must not be touched from the parse task. */

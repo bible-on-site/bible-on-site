@@ -8,6 +8,7 @@
       IsVisible="False"
       BackgroundColor="{StaticResource Primary}"
       Padding="4,2"
+      ColumnSpacing="6"
       ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
     <Grid.HeightRequest>
         <OnPlatform x:TypeArguments="x:Double" Default="48">

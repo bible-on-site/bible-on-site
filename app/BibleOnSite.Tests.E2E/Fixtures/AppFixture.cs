@@ -906,11 +906,19 @@ public class AppFixture : IAsyncLifetime
         input.Should().NotBeNull("Home opens the shared search");
         input!.AsTextBox().Text = query;
 
-        var result = await WaitForElementAsync(window => window
-            .FindAllDescendants(CF.ByAutomationId("SearchResultTitle").And(CF.ByName(chapterSource)))
-            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(45));
+        var result = await WaitForElementAsync(window =>
+        {
+            // Background results can replace a chapter row published before completion.
+            var searchFinished = window.FindAllDescendants(CF.ByAutomationId("SearchStatus"))
+                .Any(element => !element.IsOffscreen && element.Name.EndsWith(" תוצאות", StringComparison.Ordinal));
+            return searchFinished
+                ? window.FindAllDescendants(CF.ByName(chapterSource))
+                    .FirstOrDefault(element => HasCenterInsideWindow(element) && IsRenderedAtCenter(element))
+                : null;
+        }, TimeSpan.FromSeconds(45));
         result.Should().NotBeNull("the packaged index resolves the requested chapter");
-        InvokeContainingRow(result!);
+        MainWindow.Focus();
+        Click(result!);
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))

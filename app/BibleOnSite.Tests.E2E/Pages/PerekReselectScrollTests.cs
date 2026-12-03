@@ -28,13 +28,19 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         await fixture.OpenChapterFromHomeAsync("בראשית 1", "בראשית א");
         var list = fixture.FindByAutomationId("PasukimCollection");
         list.Should().NotBeNull("the regular reader's pasuk list is on screen");
+        // Windows first realizes the chapter grid, then moves its heading into
+        // the collection header. Measure once the heading shares the viewport.
+        var heading = await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("PerekHeader"))
+            .FirstOrDefault(header => !header.IsOffscreen && header.BoundingRectangle.Top >= list!.BoundingRectangle.Top
+                && FirstVisiblePasuk() is { } first && first.BoundingRectangle.Top >= header.BoundingRectangle.Bottom),
+            TimeSpan.FromSeconds(10));
+        heading.Should().NotBeNull("the passage heading has joined the scrollable viewport");
+        var initialHeadingTop = heading!.BoundingRectangle.Top;
         var initial = await fixture.WaitForElementAsync(_ => FirstVisiblePasuk());
         initial.Should().NotBeNull("the reader realizes its first verse");
         initial!.Name.Should().StartWith("א ", "the perek opens at its first pasuk");
         var initialOffset = initial.BoundingRectangle.Top - list!.BoundingRectangle.Top;
-        var heading = await fixture.WaitForVisibleAsync("PerekHeader");
-        heading.Should().NotBeNull("the chapter opens at its heading");
-        var initialHeadingTop = heading!.BoundingRectangle.Top;
 
         ScrollReaderDown(list);
         var scrolled = await WaitForFirstPasukNotAsync("א ");
@@ -48,9 +54,11 @@ public sealed class PerekReselectScrollTests(OfflineReaderFixture fixture)
         action.Should().NotBeNull("the reading tools expose the scroll-to-start action");
         fixture.Invoke(action!);
 
-        var returnedHeading = await fixture.WaitForVisibleAsync("PerekHeader");
-        returnedHeading.Should().NotBeNull("the jump brings back the heading above verse one");
-        returnedHeading!.BoundingRectangle.Top.Should().BeInRange(initialHeadingTop - 4, initialHeadingTop + 4);
+        var returnedHeading = await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("PerekHeader"))
+            .FirstOrDefault(header => !header.IsOffscreen && Math.Abs(header.BoundingRectangle.Top - initialHeadingTop) <= 4),
+            TimeSpan.FromSeconds(10));
+        returnedHeading.Should().NotBeNull("the animation returns the heading to its original position above verse one");
         var backAtTop = await WaitForFirstPasukAsync("א ");
         backAtTop.Should().BeTrue("the reading tool scrolls the active list back to its first pasuk");
         var first = FirstVisiblePasuk()!;
