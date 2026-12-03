@@ -221,11 +221,9 @@ public abstract class MobilePlatformAdapter
     {
     }
 
-    internal static void EnsurePortrait(AppiumDriver driver)
+    internal static void EnsurePortrait(AppiumDriver driver, bool useViewportWhenUnknown = false)
     {
-        // The tracked orientation only needs a live read once per driver —
-        // rotation writes update it through the telemetry funnel.
-        if (DriverTelemetry.Orientation(driver) != ScreenOrientation.Portrait)
+        if (DriverTelemetry.Orientation(driver, useViewportWhenUnknown) != ScreenOrientation.Portrait)
         {
             driver.Orientation = ScreenOrientation.Portrait;
         }

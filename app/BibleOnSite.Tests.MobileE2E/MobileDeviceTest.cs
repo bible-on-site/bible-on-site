@@ -271,7 +271,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         }
         if (Configuration.Platform == MobilePlatform.IOS)
         {
-            MobilePlatformAdapter.EnsurePortrait(Driver!);
+            MobilePlatformAdapter.EnsurePortrait(Driver!, useViewportWhenUnknown: true);
         }
         return deadline;
     }
