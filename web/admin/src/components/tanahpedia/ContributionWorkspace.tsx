@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import {
 	CONTRIBUTION_API_VERSION,
@@ -731,12 +732,20 @@ function Detail({
 	agents: ContributionAgentSummary[];
 	actor?: Contributor;
 	busy: boolean;
-	act: (action: string, extra?: Record<string, unknown>) => Promise<boolean>;
+	act: (
+		action: string,
+		extra?: Record<string, unknown>,
+		reportError?: (message: string) => void,
+	) => Promise<boolean>;
 	edit: () => void;
 	refresh: () => void;
 }) {
 	const [comment, setComment] = useState("");
 	const [reviewNote, setReviewNote] = useState("");
+	const [reviewDispatchError, setReviewDispatchError] = useState<{
+		reviewEventId: string;
+		message: string;
+	}>();
 	const [dismissalDraft, setDismissalDraft] = useState<{
 		id: string;
 		revision: number;
@@ -807,6 +816,10 @@ function Detail({
 		event,
 		handoff: agentReviewHandoff(item, event, item.events[index - 1], agents),
 	}));
+	const retryReview =
+		actor?.kind === "human" && actor.isDoradsoft && !incompatible
+			? retryableContributionReview(item)
+			: undefined;
 	const unsentReview =
 		item.state === "open" &&
 		status === "changes_requested" &&
@@ -1064,8 +1077,41 @@ function Detail({
 											<p className="contribution-muted">
 												{item.reviewDraft
 													? "שליחת השינויים ממתינה להשלמת הערכים הנדרשים בהצעה."
-													: "השינויים טרם נשלחו לסוכן. בקשת שינויים נוספת תשלח אותם לסוכן שיצר את ההצעה."}
+													: "השינויים טרם נשלחו לסוכן."}
 											</p>
+										)}
+										{handoff?.failure && (
+											<p className="contribution-error" role="alert">
+												{handoff.failure}
+											</p>
+										)}
+										{retryReview?.id === event.id && (
+											<div className="contribution-event-retry">
+												{reviewDispatchError?.reviewEventId === event.id && (
+													<p className="contribution-error" role="alert">
+														{reviewDispatchError.message}
+													</p>
+												)}
+												<button
+													className="contribution-button"
+													type="button"
+													disabled={busy}
+													onClick={() => {
+														setReviewDispatchError(undefined);
+														void act(
+															"redispatch_review",
+															{ reviewEventId: event.id },
+															(message) =>
+																setReviewDispatchError({
+																	reviewEventId: event.id,
+																	message,
+																}),
+														);
+													}}
+												>
+													שליחה חוזרת לסוכן
+												</button>
+											</div>
 										)}
 										{event.dismissal && (
 											<p className="contribution-muted">
@@ -1267,6 +1313,10 @@ function Detail({
 						item={item}
 						agents={agents}
 						showProposals={linked.length === 0}
+						showError={
+							tab === "changes" ||
+							!timeline.some(({ handoff }) => handoff?.failure)
+						}
 						discussionSearch={tab === "changes" ? discussionSearch : undefined}
 					/>
 				</div>
@@ -1471,13 +1521,17 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 			void queryClient.invalidateQueries({ queryKey: ["contributions"] });
 		},
 	});
-	const act = async (action: string, extra?: Record<string, unknown>) => {
+	const act = async (
+		action: string,
+		extra?: Record<string, unknown>,
+		reportError: (message: string) => void = setActionError,
+	) => {
 		setActionError("");
 		try {
 			await mutation.mutateAsync({ action, extra });
 			return true;
 		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "העדכון נכשל");
+			reportError(error instanceof Error ? error.message : "העדכון נכשל");
 			return false;
 		}
 	};

@@ -985,6 +985,21 @@ export function validateChanges(value: unknown): ChangeInput[] {
 	return changes;
 }
 
+export function latestContributionReview(
+	pr: Pick<Contribution, "events" | "revision">,
+	revision = pr.revision,
+): ContributionEvent | undefined {
+	return [...pr.events]
+		.reverse()
+		.find(
+			(event) =>
+				event.revision === revision &&
+				event.actor.kind === "human" &&
+				event.actor.isDoradsoft &&
+				["approved", "changes_requested"].includes(event.kind),
+		);
+}
+
 export function reviewStatus(
 	pr: Contribution,
 ): "exempt" | "approved" | "changes_requested" | "required" {
@@ -992,15 +1007,7 @@ export function reviewStatus(
 	const revisionAuthor = pr.revisionAuthor ?? pr.author;
 	if (revisionAuthor.kind === "human" && revisionAuthor.isDoradsoft)
 		return "exempt";
-	const review = [...pr.events]
-		.reverse()
-		.find(
-			(event) =>
-				event.revision === pr.revision &&
-				event.actor.kind === "human" &&
-				event.actor.isDoradsoft &&
-				["approved", "changes_requested"].includes(event.kind),
-		);
+	const review = latestContributionReview(pr);
 	return review?.kind === "approved"
 		? "approved"
 		: review?.kind === "changes_requested"

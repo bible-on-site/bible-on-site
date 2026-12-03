@@ -15,6 +15,7 @@ import {
 	vi,
 } from "vitest";
 import { canonicalJson } from "~/lib/canonical-json";
+import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import { DEFAULT_LOCAL_AGENT_ID } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
@@ -2361,6 +2362,115 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		expect(await worker.completeContributionGeneration(receipt)).toEqual({
 			prIds: [],
 		});
+	});
+
+	it("redispatches the same saved review after the worker fails and returns its response on the revised PR", async () => {
+		const agent = await installedAgent();
+		const entityId = await isolatedEntity();
+		const created = await service.createContribution(
+			{
+				kind: "pr",
+				title: "Generated PR",
+				description: "Original description",
+				evidence,
+				changes: [
+					{
+						kind: "metadata",
+						targetId: entityId,
+						after: { displayName: "Proposed value" },
+					},
+				],
+				assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
+			},
+			{
+				id: `agent:${agent.id}`,
+				name: agent.name,
+				kind: "local_llm",
+				isDoradsoft: false,
+			},
+			{
+				provider: "contribution_agent",
+				promptVersion: agent.installedVersion,
+				model: "fixture-model",
+			},
+		);
+		const unsent = await store.withContributions(async (tx) => {
+			const current = await store.readContribution(tx, created.id, true);
+			// Before review dispatch was introduced, the timeline could save the
+			// review while the generated PR was still assigned to its reviewer.
+			service.addEvent(
+				current,
+				owner,
+				"changes_requested",
+				"Improve the description",
+			);
+			return store.saveContribution(tx, current);
+		});
+		const review = retryableContributionReview(unsent);
+		if (!review) throw new Error("Expected the unsent review to be retryable");
+		const dispatch = (item: Contribution) =>
+			service.updateContribution(
+				{
+					id: item.id,
+					version: item.version,
+					action: "redispatch_review",
+					reviewEventId: review.id,
+				},
+				owner,
+			);
+		const sent = await dispatch(unsent);
+		expect(sent.assignee).toEqual({ kind: "local_llm", agentId: agent.id });
+		const first = await claim(sent);
+		await expect(
+			worker.completeContributionGeneration({
+				...identity(first),
+				content: result("The worker omitted the review response"),
+			}),
+		).rejects.toThrow("Respond to every pending human comment");
+		const failed = await fresh(sent);
+		expect(failed.generation).toMatchObject({
+			id: first.id,
+			status: "failed",
+			error: expect.stringContaining("Respond to every pending human comment"),
+		});
+		expect(retryableContributionReview(failed)?.id).toBe(review.id);
+		const [retry, repeat] = await Promise.all([
+			dispatch(failed),
+			dispatch(failed),
+		]);
+		expect(retry.generation?.id).toEqual(repeat.generation?.id);
+		expect(retry.generation?.id).not.toBe(first.id);
+		expect(retry.events.at(-1)?.agentReviewHandoff?.reviewEventId).toBe(
+			review.id,
+		);
+		const job = await claim(retry);
+		await worker.completeContributionGeneration({
+			...identity(job),
+			content: result("Improved the description", review.id, {
+				description: "Corrected description",
+			}),
+		});
+		const revised = await fresh(retry);
+		expect(revised.description).toBe("Corrected description");
+		expect(revised.revision).toBe(unsent.revision + 1);
+		expect(revised.generation).toMatchObject({
+			id: job.id,
+			status: "completed",
+			result: { addressedCommentIds: [review.id], changed: true },
+		});
+		expect(
+			revised.events.filter((event) => event.kind === "changes_requested"),
+		).toEqual([review]);
+		expect(
+			revised.events.filter((event) => event.kind === "agent_response"),
+		).toMatchObject([
+			{
+				run: { jobId: job.id },
+				responses: [{ commentId: review.id, status: "addressed" }],
+			},
+		]);
+		expect(retryableContributionReview(revised)).toBeUndefined();
+		await expect(dispatch(failed)).resolves.toEqual(revised);
 	});
 
 	it("atomically queues one concurrent human comment, revokes the old lease and revises that same PR", async () => {

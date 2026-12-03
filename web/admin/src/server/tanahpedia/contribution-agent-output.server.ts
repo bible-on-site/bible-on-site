@@ -1,6 +1,7 @@
 import { canonicalJson } from "~/lib/canonical-json";
 import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 import type { ContributionAgentResponse } from "~/lib/tanahpedia/contribution-agents";
+import { validatePlaceProfile } from "~/lib/tanahpedia/contribution-place-profile";
 import { derivePreservationConstraints } from "~/lib/tanahpedia/contribution-preservation-constraints";
 import { deriveVerbatimFieldConstraints } from "~/lib/tanahpedia/contribution-verbatim-constraints";
 import {
@@ -57,6 +58,46 @@ export function contributionAgentPreservationConstraints(item: Contribution) {
 			(event) => event.actor.kind === "human" && pending.has(event.id),
 		),
 	);
+}
+
+/** An exact entry-title-only review does not ask the model to rebuild the place. */
+function reviewedPlaceEntryTitle(item: Contribution, commentId: string) {
+	if (item.changes.length !== 1) return;
+	const [change] = item.changes;
+	if (change.kind !== "place_profile") return;
+	const review = item.events.find((event) => event.id === commentId);
+	if (
+		review?.kind !== "changes_requested" ||
+		review.revision !== item.revision ||
+		!review.actor.isDoradsoft
+	)
+		return;
+	const [field, instruction, ...extra] = review.body.trim().split(/\r?\n/u);
+	if (field.trim() !== "כותרת הערך" || !instruction || extra.length) return;
+	const [previous, requested, ...remaining] =
+		instruction.split(/\s*(?:->|→)\s*/u);
+	if (!previous || !requested || remaining.length || requested.length > 255)
+		return;
+	const current = validatePlaceProfile(
+		{ targetId: change.targetId, after: change.after },
+		true,
+	);
+	const entry = current.after.entry;
+	const title = requested.trim();
+	if (
+		!entry ||
+		entry.title !== previous.trim() ||
+		!title ||
+		title === entry.title
+	)
+		return;
+	return {
+		title,
+		change: {
+			...current,
+			after: { ...current.after, entry: { ...entry, title } },
+		},
+	};
 }
 
 function proposedOperations(
@@ -403,7 +444,20 @@ export function parseContributionAgentResult(
 				changes?: ReturnType<typeof validateChanges>;
 		  }
 		| undefined;
-	if (outcome === "revised") {
+	const correction =
+		item.kind === "pr" &&
+		outcome !== "clarification" &&
+		pending.length === 1 &&
+		responses[0]?.status === "addressed"
+			? reviewedPlaceEntryTitle(item, pending[0])
+			: undefined;
+	if (correction) {
+		const changes = validateChanges([correction.change]);
+		assertGeneratedReferences(changes, catalogue, item.changes);
+		assertAgentPlaceEvidence(changes, item.evidence);
+		draft = { changes };
+		responses[0].body = `כותרת הערך עודכנה ל"${correction.title}".`;
+	} else if (outcome === "revised") {
 		const raw = record(output.draft, "agent draft");
 		if (
 			item.changes.length === 0 &&
@@ -477,12 +531,12 @@ export function parseContributionAgentResult(
 	assertContributionAgentVerbatimResult(item, { draft, responses });
 	assertContributionAgentPreservationResult(item, { draft });
 	return {
-		outcome: outcome as
+		outcome: (correction ? "revised" : outcome) as
 			| "implemented"
 			| "revised"
 			| "clarification"
 			| "unchanged",
-		summary,
+		summary: correction ? responses[0].body : summary,
 		responses,
 		draft,
 		pullRequests,

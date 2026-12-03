@@ -510,6 +510,9 @@
 	margin-top: 6px;
 	overflow-wrap: anywhere;
 }
+.contribution-event-retry {
+	margin-block-start: 8px;
+}
 .contribution-event time {
 	font-size: 12px;
 	color: var(--muted);

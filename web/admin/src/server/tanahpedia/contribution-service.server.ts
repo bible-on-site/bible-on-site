@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { canonicalJson } from "~/lib/canonical-json";
 import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
+import { contributionReviewDispatch } from "~/lib/tanahpedia/contribution-agent-review";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
@@ -1044,12 +1045,46 @@ export async function recoverContributionSequence(
 	}).then(wakeAgent);
 }
 
+async function redispatchContributionReview(
+	id: string,
+	input: Record<string, unknown>,
+	actor: Contributor,
+): Promise<Contribution> {
+	if (actor.kind !== "human" || !actor.isDoradsoft)
+		throw new Error("רק doradsoft יכול לשלוח מחדש בקשת שינויים לסוכן.");
+	const reviewEventId = uuidField(input.reviewEventId, "reviewEventId");
+	const result = await withContributions(async (conn) => {
+		const item = await readContribution(conn, id, true);
+		const dispatch = contributionReviewDispatch(item);
+		if (!dispatch || dispatch.review.id !== reviewEventId)
+			throw new Error(
+				"בקשת השינויים כבר אינה זמינה לשליחה. יש לרענן את ההצעה ולבדוק את השיוך ואת מצב הסקירה.",
+			);
+		// Concurrent clicks can arrive with the version from before the handoff.
+		// Return the existing work under the same lock without waking it again.
+		if (dispatch.status !== "retryable") return { item, dispatched: false };
+		assertVersion(item, input.version);
+		if (
+			!(await queueAssignedContributionAgent(conn, item, actor, "manual", [
+				reviewEventId,
+			]))
+		)
+			throw new Error(
+				"הבקשה לא נשלחה. יש לשייך את ההצעה לסוכן זמין ולנסות שוב.",
+			);
+		return { item: await saveContribution(conn, item), dispatched: true };
+	});
+	return result.dispatched ? wakeAgent(result.item) : result.item;
+}
+
 export async function updateContribution(
 	raw: unknown,
 	actor: Contributor,
 ): Promise<Contribution> {
 	const input = record(raw),
 		id = uuidField(input.id, "id");
+	if (input.action === "redispatch_review")
+		return redispatchContributionReview(id, input, actor);
 	return withContributions(async (conn) => {
 		const item = await readContribution(conn, id, true);
 		assertVersion(item, input.version);
