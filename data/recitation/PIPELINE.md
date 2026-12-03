@@ -88,21 +88,23 @@ and canonical JSON. The version 3 gate requires:
 | Evidence | Requirement |
 | --- | --- |
 | Identity | Exact audio SHA-256, canonical word/text SHA-256, pinned model revisions and process settings |
-| Verse landmarks | At least 85% ASR anchor coverage at text similarity 0.6 or higher, including both first and last words |
+| Verse landmarks | At least 85% ASR anchor coverage at text similarity 0.6 or higher, including both first and last words. A first/last word with an imperfect ASR token is allowed only through versioned `monotonic-context-forced-alignment-v1` evidence: high-coverage interior anchors, a monotone neighboring-verse context, a bounded analysis window, exact replay, and acoustic confirmation of the recovered edge |
 | Word intervals | Complete canonical coverage; finite, ordered, nonoverlapping timestamps within the recording |
-| Word duration | 40–3000 ms per word |
+| Word duration | 40–3000 ms per word. A cantillated/melismatic word may extend to 5000 ms only with acoustic score 0.85 or higher; the diagnostic warning and score remain part of acceptance provenance |
 | Diagnostics | Matching ASR cache and candidate artifacts; no missing intervals, unresolved overlaps, unknown warnings or other failures |
 | Provenance | Either actual listening-review acceptance or versioned `trusted-process` acceptance |
 
 The acoustic score threshold of 0.5 generates diagnostic warnings. These scores
 are uncalibrated CTC likelihoods, **not probabilities that a boundary is correct**.
-The trusted gate permits low-acoustic-score warnings alone when every other
-requirement passes, preserving each score and warning. It does not quietly lower
-thresholds or pretend that each accepted chapter was manually heard. Automatic
-acceptance never invents word-level `reviewed` flags.
+The trusted gate permits low-acoustic-score warnings, and the narrowly verified
+extended-duration exception above, when every other requirement passes. It
+preserves each score and warning. It does not quietly lower thresholds or pretend
+that each accepted chapter was manually heard. Automatic acceptance never invents
+word-level `reviewed` flags.
 
 Missing anchors or intervals are investigated acoustically using the same pinned
-models. Padding, clamping or filling gaps with guessed timestamps is not an
+models. `boundary_recovery.py` may recover only the documented imperfect-edge
+case; padding, clamping or filling gaps with guessed timestamps is not an
 acceptance path. Previously approved chapters survive unapproved reruns.
 
 ## Storage and delivery

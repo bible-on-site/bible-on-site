@@ -13,13 +13,17 @@ from alignment import load_chapters, reconcile, text_hash, validate_timings, wor
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, audio_hash, cached_transcript, duration, export_database, write_json
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 TRUSTED_PIPELINE = {
     "version": 3, "asrModel": ASR_MODEL, "asrRevision": ASR_REVISION,
     "alignModel": ALIGN_MODEL, "alignRevision": ALIGN_REVISION,
     "minTextScore": .6, "minAcousticScore": .5, "minCoverage": .85,
 }
 SOFT_WARNING = "low acoustic score or implausible word duration"
+STANDARD_WORD_DURATION_MS = 3000
+EXTENDED_WORD_DURATION_MS = 5000
+MIN_EXTENDED_DURATION_ACOUSTIC_SCORE = .85
+BOUNDARY_RECOVERY_METHOD = "monotonic-context-forced-alignment-v1"
 AUDIO_BASE = "https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings"
 
 
@@ -45,8 +49,20 @@ def verify_source(manifest, words, recording, duration_ms):
         raise ValueError("Recording duration changed after alignment")
 
 
+def extended_duration_allowed(row):
+    """Long cantillation needs strong acoustic evidence; it is never silent padding."""
+    duration = row["endMs"] - row["startMs"]
+    return (STANDARD_WORD_DURATION_MS < duration <= EXTENDED_WORD_DURATION_MS
+            and row["acousticScore"] >= MIN_EXTENDED_DURATION_ACOUSTIC_SCORE)
+
+
+def implausible_duration(row):
+    duration = row["endMs"] - row["startMs"]
+    return duration < 40 or duration > STANDARD_WORD_DURATION_MS
+
+
 def verify_evidence(manifest, report, cached, words, duration_ms):
-    for key in ("perekId", "audioSha256", "textSha256", "pipeline", "words"):
+    for key in ("perekId", "audioSha256", "textSha256", "pipeline", "words", "boundaryRecovery"):
         if report.get(key) != manifest.get(key):
             raise ValueError(f"Diagnostic report differs from alignment: {key}")
     if report.get("totalWords") != len(words) or not isinstance(report.get("review"), list):
@@ -56,23 +72,157 @@ def verify_evidence(manifest, report, cached, words, duration_ms):
     rows = manifest["words"]
     validate_timings(words, rows, duration_ms, require_complete=True)
     for row in rows:
-        if not 40 <= row["endMs"] - row["startMs"] <= 3000:
-            raise ValueError(f"Implausible word duration: {(row['pasuk'], row['segment'])}")
         if not all(valid_score(row.get(key)) for key in ("acousticScore", "textScore")):
             raise ValueError("Missing or invalid alignment evidence")
+        duration = row["endMs"] - row["startMs"]
+        if duration < 40 or (implausible_duration(row) and not extended_duration_allowed(row)):
+            raise ValueError(f"Implausible word duration: {(row['pasuk'], row['segment'])}")
 
 
-def verify_anchors(rows, words, recognized):
-    matches = reconcile([word.speech for word in words], [word["text"] for word in recognized])
+def verse_landmarks(words, matches, min_text_score):
+    """Group reliable ASR anchors by canonical pasuk without changing their order."""
+    landmarks = {}
     for pasuk in sorted({word.pasuk for word in words}):
         indices = [i for i, word in enumerate(words) if word.pasuk == pasuk]
-        anchors = [i for i in indices if matches[i][0] and matches[i][1] >= TRUSTED_PIPELINE["minTextScore"]]
-        if (len(anchors) / len(indices) < TRUSTED_PIPELINE["minCoverage"]
-                or indices[0] not in anchors or indices[-1] not in anchors):
+        anchors = [(i, matches[i][0], matches[i][1]) for i in indices
+                   if matches[i][0] and matches[i][1] >= min_text_score]
+        landmarks[pasuk] = (indices, anchors)
+    return landmarks
+
+
+def recognized_span(recognized, indices):
+    return recognized[indices[0]]["start"], recognized[indices[-1]]["end"]
+
+
+def imperfect_boundary_context(words, matches, recognized, pasuk, boundary, landmarks=None):
+    """Bound one imperfect ASR edge token between interior and neighboring anchors."""
+    if boundary not in ("start", "end"):
+        raise ValueError(f"Unknown verse boundary: {boundary}")
+    if landmarks is None:
+        landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+    indices, anchors = landmarks[pasuk]
+    if not anchors:
+        return None
+    boundary_index = indices[0] if boundary == "start" else indices[-1]
+    if any(index == boundary_index for index, _, _ in anchors):
+        return None
+    boundary_indices = matches[boundary_index][0]
+    neighbor_pasuk = pasuk - 1 if boundary == "start" else pasuk + 1
+    if not boundary_indices or neighbor_pasuk not in landmarks:
+        return None
+    _, neighbor_anchors = landmarks[neighbor_pasuk]
+    if not neighbor_anchors:
+        return None
+    inner = anchors[0] if boundary == "start" else anchors[-1]
+    context = neighbor_anchors[-1] if boundary == "start" else neighbor_anchors[0]
+    boundary_start, boundary_end = recognized_span(recognized, boundary_indices)
+    inner_start, inner_end = recognized_span(recognized, inner[1])
+    context_start, context_end = recognized_span(recognized, context[1])
+    if boundary == "start":
+        monotonic = context_end <= boundary_start <= boundary_end <= inner_start
+    else:
+        monotonic = inner_end <= boundary_start <= boundary_end <= context_start
+    if not monotonic:
+        return None
+    return {
+        "boundary": boundary,
+        "segment": words[boundary_index].segment,
+        "recognizedIndices": list(boundary_indices),
+        "recognizedText": [recognized[index]["text"] for index in boundary_indices],
+        "textScore": round(matches[boundary_index][1], 4),
+        "asrStart": boundary_start, "asrEnd": boundary_end,
+        "innerAnchor": {"segment": words[inner[0]].segment, "asrStart": inner_start, "asrEnd": inner_end},
+        "contextPasuk": neighbor_pasuk, "contextSegment": words[context[0]].segment,
+        "contextAsrStart": context_start, "contextAsrEnd": context_end,
+    }
+
+
+def boundary_recovery_requirement(words, matches, recognized, pasuk, duration_ms, landmarks=None):
+    """Describe the only automatic evidence that may replace an edge ASR anchor.
+
+    The imperfect edge token is never trusted as text. It may only bound an
+    analysis window when high-coverage interior anchors and the neighboring
+    verse anchor keep the complete ASR sequence monotonic. The pinned acoustic
+    aligner must then find the canonical edge word inside that bounded window.
+    """
+    if landmarks is None:
+        landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+    indices, anchors = landmarks[pasuk]
+    coverage = len(anchors) / len(indices)
+    if coverage < TRUSTED_PIPELINE["minCoverage"]:
+        raise ValueError(f"Insufficient ASR anchors in pasuk {pasuk}")
+    missing = []
+    for boundary, index in (("start", indices[0]), ("end", indices[-1])):
+        if any(anchor[0] == index for anchor in anchors):
+            continue
+        context = imperfect_boundary_context(words, matches, recognized, pasuk, boundary, landmarks)
+        if context is None:
             raise ValueError(f"Insufficient ASR anchors in pasuk {pasuk}")
+        missing.append((boundary, index, context))
+    if not missing:
+        return None
+    missing_edges = {boundary for boundary, _, _ in missing}
+    first_indices = matches[indices[0]][0] if "start" in missing_edges else anchors[0][1]
+    last_indices = matches[indices[-1]][0] if "end" in missing_edges else anchors[-1][1]
+    start = max(0.0, recognized[first_indices[0]]["start"] - .35)
+    end = min(duration_ms / 1000, recognized[last_indices[-1]]["end"] + .35)
+    for boundary, _, context in missing:
+        if boundary == "start":
+            start = max(start, context["contextAsrEnd"])
+        else:
+            end = min(end, context["contextAsrStart"])
+    if end - start > 45 or end <= start:
+        raise ValueError(f"Recovered verse window outside supported 0-45 seconds in pasuk {pasuk}")
+    return {"pasuk": pasuk, "anchorCoverage": coverage,
+            "window": {"startMs": round(start * 1000), "endMs": round(end * 1000)},
+            "boundaries": [context for _, _, context in missing]}
+
+
+def boundary_recovery_entries(manifest):
+    evidence = manifest.get("boundaryRecovery")
+    if evidence is None:
+        return {}
+    expected = {"version": 1, "method": BOUNDARY_RECOVERY_METHOD,
+                "device": "cuda", "dtype": "float32", "threads": 2,
+                "alignModel": TRUSTED_PIPELINE["alignModel"],
+                "alignRevision": TRUSTED_PIPELINE["alignRevision"],
+                "sameWindowReplayTwiceExactly": True}
+    if (set(evidence) != {*expected, "pesukim"}
+            or any(evidence.get(key) != value for key, value in expected.items())
+            or not isinstance(evidence["pesukim"], dict)):
+        raise ValueError("Invalid boundary recovery provenance")
+    return evidence["pesukim"]
+
+
+def verify_anchors(rows, words, recognized, recovery, duration_ms):
+    matches = reconcile([word.speech for word in words], [word["text"] for word in recognized])
+    landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+    used_recovery = set()
+    for pasuk in sorted({word.pasuk for word in words}):
+        indices, anchors = landmarks[pasuk]
+        if len(anchors) / len(indices) < TRUSTED_PIPELINE["minCoverage"]:
+            raise ValueError(f"Insufficient ASR anchors in pasuk {pasuk}")
+        missing_boundaries = [boundary for boundary, index in (("start", indices[0]), ("end", indices[-1]))
+                              if all(anchor[0] != index for anchor in anchors)]
+        if missing_boundaries:
+            requirement = boundary_recovery_requirement(words, matches, recognized, pasuk, duration_ms, landmarks)
+            key = str(pasuk)
+            if recovery.get(key) != requirement:
+                raise ValueError(f"Missing or mismatched boundary recovery evidence in pasuk {pasuk}")
+            used_recovery.add(key)
+            window = requirement["window"]
+            if (rows[indices[0]]["startMs"] < window["startMs"]
+                    or rows[indices[-1]]["endMs"] > window["endMs"]):
+                raise ValueError(f"Recovered pasuk {pasuk} escapes its bounded acoustic window")
+            for boundary in missing_boundaries:
+                index = indices[0] if boundary == "start" else indices[-1]
+                if rows[index]["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]:
+                    raise ValueError(f"Recovered boundary in pasuk {pasuk} lacks acoustic confirmation")
         for i in indices:
             if rows[i]["textScore"] != round(matches[i][1], 4):
                 raise ValueError("Text evidence differs from the verified ASR result")
+    if set(recovery) != used_recovery:
+        raise ValueError("Stale boundary recovery evidence")
 
 
 def verify_warnings(rows, warnings):
@@ -80,19 +230,22 @@ def verify_warnings(rows, warnings):
         if warning.get("reason") != SOFT_WARNING:
             raise ValueError(f"Unresolved alignment failure: {warning.get('reason')}")
         verse = [row for row in rows if row["pasuk"] == warning.get("pasuk")]
-        suspect = [row for row in verse if row["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]]
+        suspect = [row for row in verse if row["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]
+                   or implausible_duration(row)]
         if (not suspect or warning.get("candidateWords") != verse
                 or warning.get("suspectWords") != suspect
+                or any(implausible_duration(row) and not extended_duration_allowed(row) for row in suspect)
                 or not valid_score(warning.get("anchorCoverage"))
                 or warning["anchorCoverage"] < TRUSTED_PIPELINE["minCoverage"]):
-            raise ValueError("Diagnostic warning contains more than a low acoustic score")
+            raise ValueError("Diagnostic warning contains more than a low acoustic score or verified extended duration")
 
 
 def approve_alignment(manifest, report, cached, words, recording, duration_ms):
     """Do not imply listening approval or modify a single acoustic boundary."""
     verify_source(manifest, words, recording, duration_ms)
     verify_evidence(manifest, report, cached, words, duration_ms)
-    verify_anchors(manifest["words"], words, cached["words"])
+    verify_anchors(manifest["words"], words, cached["words"],
+                   boundary_recovery_entries(manifest), duration_ms)
     verify_warnings(manifest["words"], report["review"])
     accepted = deepcopy(manifest)
     accepted.update(alignmentStatus="ready", reviewMethod="trusted-process",

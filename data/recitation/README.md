@@ -122,11 +122,16 @@ transition. Unresolved overlaps remain in review and cannot be published.
 `trusted.py` is an explicit publication step for the approved version 3 process.
 It verifies the original MP3 hash and duration, current canonical word identities,
 exact model snapshots and thresholds, matching diagnostic and ASR cache artifacts,
-ASR coverage and both boundary anchors in every verse, and complete, ordered,
-nonoverlapping intervals. Durations outside 40-3000 ms, missing scores, unknown
-warnings, or unresolved failures hold the entire chapter. Only low, uncalibrated
-acoustic-score warnings may pass; their scores and diagnostic rows are preserved.
-No timestamp is padded, clamped, inferred, or changed during acceptance.
+ASR coverage and boundary evidence in every verse, and complete, ordered,
+nonoverlapping intervals. Both boundary words normally need reliable ASR anchors.
+`boundary_recovery.py` may instead produce versioned evidence for an imperfect
+edge token only when interior coverage is sufficient, neighboring ASR anchors are
+monotone, the analysis window is bounded, pinned CUDA FP32 forced alignment replays
+exactly, and the acoustic edge score meets the normal threshold. Durations outside
+40-3000 ms hold the chapter, except that a word up to 5000 ms may pass only with
+acoustic score at least 0.85; its diagnostic remains explicit. Missing scores,
+unknown warnings, or unresolved failures hold the entire chapter. No timestamp is
+padded, clamped, inferred, or changed during acceptance.
 
 Accepted chapters have `reviewMethod: "trusted-process"` and versioned acceptance
 diagnostics. They never acquire a false word-level `reviewed` flag. Previously
