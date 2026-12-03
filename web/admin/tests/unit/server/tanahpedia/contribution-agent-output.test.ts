@@ -205,6 +205,31 @@ describe("contribution agent result boundaries", () => {
 		},
 	);
 
+	it("keeps an unchanged reply when a later approval supersedes the title request", () => {
+		const current = entryTitleProposal();
+		current.events.push({
+			...current.events[0],
+			id: "00000000-0000-4000-8000-000000000012",
+			kind: "approved",
+			body: "",
+		});
+		expect(
+			parse(
+				{
+					outcome: "unchanged",
+					summary: "The proposal was approved",
+					responses: [response],
+				},
+				current,
+			),
+		).toMatchObject({
+			outcome: "unchanged",
+			summary: "The proposal was approved",
+			responses: [response],
+			draft: undefined,
+		});
+	});
+
 	it("keeps ordinary validation when the review's original title does not match", () => {
 		const current = entryTitleProposal();
 		current.events[0].body = `כותרת הערך\nערך אחר -> ${pointedEntryTitle}`;

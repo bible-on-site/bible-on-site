@@ -2473,6 +2473,140 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		await expect(dispatch(failed)).resolves.toEqual(revised);
 	});
 
+	it.each(["retargeted", "dropped"])(
+		"rolls back an exact entry-title reply when refresh preparation %s the proposed entry",
+		async (mode) => {
+			const agent = await installedAgent();
+			const proposal = await service.createContribution(
+				{
+					kind: "pr",
+					title: "Place title review",
+					description: "Proposed place with sourced coordinates",
+					evidence,
+					changes: [
+						{
+							kind: "place_profile",
+							after: {
+								entry: {
+									title: "אתם",
+									uniqueName: `title-race-${randomUUID()}`,
+									displayName: "אתם במדבר",
+								},
+								occurrences: [],
+								identification: {
+									modernName: "אתר בדיקה",
+									latitude: 31,
+									longitude: 35,
+									basis: "commentary",
+									citation: evidence[0].citation,
+									coordinateCitation: evidence[0].citation,
+								},
+							},
+						},
+					],
+					assignee: { kind: "local_llm", agentId: agent.id },
+				},
+				alice,
+			);
+			const requested = await service.updateContribution(
+				{
+					id: proposal.id,
+					version: proposal.version,
+					action: "request_changes",
+					body: "כותרת הערך\nאתם -> אֵתָם",
+				},
+				owner,
+			);
+			const review = requested.events.find(
+				(event) => event.kind === "changes_requested",
+			);
+			if (!review) throw new Error("Missing fixture review");
+			const lease = await claim(requested);
+			const before = await fresh(requested);
+			const changes = await import(
+				"~/server/tanahpedia/contribution-changes.server"
+			);
+			const prepare = changes.prepareChanges;
+			const raced = vi
+				.spyOn(changes, "prepareChanges")
+				.mockImplementationOnce(async (tx, inputs, options) => {
+					expect(options?.refresh).toBe(true);
+					const [prepared] = await prepare(tx, inputs, options);
+					expect(prepared).toMatchObject({
+						kind: "place_profile",
+						after: { entry: { title: "אֵתָם" } },
+					});
+					// Refresh may resolve a newly occupied address to an existing
+					// place or remove an operation that already has no effect.
+					return mode === "retargeted"
+						? [
+								{
+									...prepared,
+									targetId: ids.place,
+									after: { ...prepared.after, entry: null },
+								},
+							]
+						: [];
+				});
+			try {
+				await expect(
+					worker.completeContributionGeneration({
+						...identity(lease),
+						content: result("תיקון הכותרת", review.id),
+					}),
+				).rejects.toThrow("הערך המוצע השתנה");
+				expect(raced).toHaveBeenCalledOnce();
+			} finally {
+				raced.mockRestore();
+			}
+			const saved = await fresh(requested);
+			expect(saved.revision).toBe(before.revision);
+			expect(saved.changes).toEqual(before.changes);
+			expect(saved.events).toEqual(before.events);
+			expect(saved.generation).toMatchObject({
+				id: lease.id,
+				status: "failed",
+				error: expect.stringContaining("הערך המוצע השתנה"),
+				outputHash: null,
+			});
+			expect(saved.generation?.result).toBeUndefined();
+
+			const retried = await service.updateContribution(
+				{
+					id: saved.id,
+					version: saved.version,
+					action: "redispatch_review",
+					reviewEventId: review.id,
+				},
+				owner,
+			);
+			const nextLease = await claim(retried);
+			await expect(
+				worker.completeContributionGeneration({
+					...identity(nextLease),
+					content: result("תיקון הכותרת", review.id),
+				}),
+			).resolves.toEqual({ prIds: [] });
+			const revised = await fresh(retried);
+			expect(revised.revision).toBe(before.revision + 1);
+			expect(revised.changes).toMatchObject([
+				{
+					kind: "place_profile",
+					targetId: before.changes[0].targetId,
+					after: {
+						entry: { title: "אֵתָם", displayName: "אתם במדבר" },
+						identification: before.changes[0].after?.identification,
+					},
+				},
+			]);
+			expect(revised.generation).toMatchObject({
+				status: "completed",
+				outputHash: expect.any(String),
+				result: { addressedCommentIds: [review.id], changed: true },
+			});
+		},
+	);
+
 	it("atomically queues one concurrent human comment, revokes the old lease and revises that same PR", async () => {
 		const agent = await installedAgent(),
 			entityId = await isolatedEntity();

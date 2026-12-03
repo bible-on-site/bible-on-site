@@ -8,6 +8,7 @@ import {
 	assertIssueScopeChanges,
 	type ChangeInput,
 	type Contribution,
+	latestContributionReview,
 	type ReviewedChange,
 	record,
 	textField,
@@ -65,10 +66,10 @@ function reviewedPlaceEntryTitle(item: Contribution, commentId: string) {
 	if (item.changes.length !== 1) return;
 	const [change] = item.changes;
 	if (change.kind !== "place_profile") return;
-	const review = item.events.find((event) => event.id === commentId);
+	const review = latestContributionReview(item);
 	if (
 		review?.kind !== "changes_requested" ||
-		review.revision !== item.revision ||
+		review.id !== commentId ||
 		!review.actor.isDoradsoft
 	)
 		return;
@@ -536,6 +537,7 @@ export function parseContributionAgentResult(
 			| "revised"
 			| "clarification"
 			| "unchanged",
+		...(correction ? { exactPlaceEntryChange: correction.change } : {}),
 		summary: correction ? responses[0].body : summary,
 		responses,
 		draft,

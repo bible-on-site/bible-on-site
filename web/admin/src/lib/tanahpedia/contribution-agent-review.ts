@@ -47,9 +47,10 @@ export function contributionReviewDispatch(
 	const active =
 		job?.status === "queued" ||
 		(job?.status === "running" && Date.parse(job.leaseExpiresAt ?? "") > now);
-	const responded = latestContributionAgentResponses(item.events).has(
-		review.id,
-	);
+	const response = latestContributionAgentResponses(item.events).get(review.id);
+	const responded =
+		response?.status === "addressed" ||
+		(job?.status === "needs_input" && job.result?.outcome === "clarification");
 	return {
 		review,
 		status: responded ? "responded" : active ? "active" : "retryable",
