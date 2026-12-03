@@ -158,12 +158,12 @@
                                    Padding="20"
                                    Spacing="10"
                                    IsVisible="{Binding FilteredAuthors.Count, Converter={StaticResource ZeroToTrueConverter}}">
-                     <Image Source="loading_book_anim.gif"
-                            IsAnimationPlaying="{Binding IsLoading}"
-                            IsVisible="{Binding IsLoading}"
-                            HeightRequest="60"
-                            WidthRequest="60"
-                            Aspect="AspectFit"/>
+                     <controls:LoadingBookImage
+                                               IsAnimationPlaying="{Binding IsLoading}"
+                                               IsVisible="{Binding IsLoading}"
+                                               HeightRequest="60"
+                                               WidthRequest="60"
+                                               Aspect="AspectFit"/>
                      <Label Text="מתחבר לרבנים..."
                             FontSize="16"
                             HorizontalTextAlignment="Center"

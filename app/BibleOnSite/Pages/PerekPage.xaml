@@ -345,11 +345,11 @@
                                     <VerticalStackLayout VerticalOptions="Center"
                                                          HorizontalOptions="Center"
                                                          Padding="20">
-                                        <Image Source="loading_book_anim.gif"
-                                               IsAnimationPlaying="True"
-                                               HeightRequest="60"
-                                               WidthRequest="60"
-                                               Aspect="AspectFit"/>
+                                        <controls:LoadingBookImage
+                                                                  IsAnimationPlaying="True"
+                                                                  HeightRequest="60"
+                                                                  WidthRequest="60"
+                                                                  Aspect="AspectFit"/>
                                         <Label Text="מתחבר לפרק..."
                                                AutomationId="PerekLoadingLabel"
                                                FontSize="18"

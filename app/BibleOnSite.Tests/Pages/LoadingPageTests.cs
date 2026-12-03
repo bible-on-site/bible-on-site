@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using BibleOnSite.Helpers;
 using FluentAssertions;
 
@@ -5,6 +6,31 @@ namespace BibleOnSite.Tests.Pages;
 
 public class LoadingPageTests
 {
+    [Fact]
+    public void AndroidLoadingArtUsesAStaticBookInsteadOfTheAnimatedGif()
+    {
+        var app = FindAppDirectory();
+        var source = File.ReadAllText(Path.Join(app.FullName, "Controls", "LoadingBookImage.cs"));
+        var platformSources = source.Split(["#if ANDROID", "#else", "#endif"], StringSplitOptions.None);
+        platformSources.Should().HaveCount(4);
+        platformSources[1].Should().Contain("new FontImageSource").And.Contain("FluentUI.book_open_48_regular")
+            .And.NotContain("loading_book_anim.gif");
+        platformSources[2].Should().Contain("loading_book_anim.gif");
+
+        var pages = Path.Join(app.FullName, "Pages");
+        foreach (var page in Directory.EnumerateFiles(pages, "*.xaml"))
+        {
+            File.ReadAllText(page).Should().NotContain("loading_book_anim.gif",
+                "pages should use the loading control so Android never starts the GIF decoder");
+        }
+
+        var loadingPage = XDocument.Load(Path.Join(pages, "LoadingPage.xaml"));
+        var loader = loadingPage.Descendants().Single(element => element.Name.LocalName == "LoadingBookImage");
+        ((string?)loader.Attribute("Tint")).Should().Be("White");
+        ((string?)loader.Attribute("IsAnimationPlaying")).Should().Be("True",
+            "the loading image still animates on platforms where it uses the GIF");
+    }
+
     [Fact]
     public async Task StartupNavigationGate_OpensReaderWhileApiRefreshesArePending()
     {
@@ -46,5 +72,18 @@ public class LoadingPageTests
         starterRefresh.SetResult();
         moedRefresh.SetResult();
         await Task.WhenAll(starterRefresh.Task, moedRefresh.Task);
+    }
+
+    private static DirectoryInfo FindAppDirectory()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var app = new DirectoryInfo(Path.Join(directory.FullName, "BibleOnSite"));
+            if (File.Exists(Path.Join(app.FullName, "Pages", "LoadingPage.xaml")))
+            {
+                return app;
+            }
+        }
+        throw new DirectoryNotFoundException("Could not locate the native app for the startup loading contract.");
     }
 }

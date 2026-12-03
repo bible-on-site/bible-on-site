@@ -110,13 +110,13 @@
                          Margin="32,8"/>
 
                 <!-- Loading indicator -->
-                <Image Source="loading_book_anim.gif"
-                       IsAnimationPlaying="{Binding ShowLoadingIndicator}"
-                       IsVisible="{Binding ShowLoadingIndicator}"
-                       HeightRequest="60"
-                       WidthRequest="60"
-                       Aspect="AspectFit"
-                       HorizontalOptions="Center"/>
+                <controls:LoadingBookImage
+                                          IsAnimationPlaying="{Binding ShowLoadingIndicator}"
+                                          IsVisible="{Binding ShowLoadingIndicator}"
+                                          HeightRequest="60"
+                                          WidthRequest="60"
+                                          Aspect="AspectFit"
+                                          HorizontalOptions="Center"/>
 
                 <!-- Article Content (dynamic: HtmlView + MediaElement segments) -->
                 <VerticalStackLayout x:Name="ArticleContentContainer" AutomationId="ArticleDetailContent"

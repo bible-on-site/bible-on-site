@@ -165,11 +165,11 @@
                 <VerticalStackLayout VerticalOptions="Center"
                                      HorizontalOptions="Center"
                                      IsVisible="{Binding IsLoading}">
-                    <Image Source="loading_book_anim.gif"
-                           IsAnimationPlaying="True"
-                           HeightRequest="60"
-                           WidthRequest="60"
-                           Aspect="AspectFit"/>
+                    <controls:LoadingBookImage
+                                              IsAnimationPlaying="True"
+                                              HeightRequest="60"
+                                              WidthRequest="60"
+                                              Aspect="AspectFit"/>
                     <Label Text="טוען ערכים..."
                            FontSize="16"
                            HorizontalTextAlignment="Center"/>
