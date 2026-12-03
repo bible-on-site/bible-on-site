@@ -46,13 +46,14 @@ public sealed class ReaderControlRecoveryTests
     private sealed class ReaderExecutor(bool opensDuringControlLookup = false, bool controlStartsHidden = false)
         : ICommandExecutor
     {
+        private readonly Dictionary<string, CommandInfo?> _registeredCommands = new(StringComparer.Ordinal);
         public ReaderClock Clock { get; } = new();
         public int Drags { get; private set; }
         public int Taps { get; private set; }
         public bool SearchOpen { get; private set; }
         private int _controlLookups;
 
-        public bool TryAddCommand(string name, CommandInfo? info) => true;
+        public bool TryAddCommand(string name, CommandInfo? info) => _registeredCommands.TryAdd(name, info);
         public void Dispose() { /* The fake owns no resources. */ }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
         public Task<Response> ExecuteAsync(Command command)
