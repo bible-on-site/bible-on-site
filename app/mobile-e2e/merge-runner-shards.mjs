@@ -118,28 +118,31 @@ export function mergeExecTrees(trees, snapshotSha, complete, platform) {
   return result;
 }
 
-// Every shard must have finished its supervised pilot cleanly, produced only
-// passing evidence, and together cover the planned run set exactly once.
-// A failed, timed-out or incomplete shard therefore fails the merge — the
-// required check can never go green on a partial suite.
+// A clean pilot must leave exactly one passed record per assigned case.
+// Device-session recovery can also leave a failed record on the same shard.
 export function validateRunnerEvidence(parts, expectedIds, platform) {
   if (parts.length === 0) throw new Error(`No ${platform} runners to verify.`);
   const seen = new Set();
-  for (const part of parts) {
+  const origins = new Map();
+  for (const [index, part] of parts.entries()) {
     if (part.timing.status !== "completed" || part.timing.exitCode !== 0) {
       throw new Error(`A ${platform} runner did not finish its supervised pilot.`);
     }
     for (const record of part.evidence) {
-      if (record.platform !== platform || record.outcome !== "passed") {
+      if (record.platform !== platform || (record.outcome !== "passed" && record.outcome !== "failed")) {
         throw new Error(`Unsuccessful ${platform} evidence: ${record.test}`);
       }
+      const origin = origins.get(record.test);
+      if (origin !== undefined && origin !== index) throw new Error(`Scenario overlap: ${record.test}`);
+      origins.set(record.test, index);
+      if (record.outcome === "failed") continue;
       if (seen.has(record.test)) throw new Error(`Scenario overlap: ${record.test}`);
       seen.add(record.test);
     }
   }
   const expected = new Set(expectedIds);
   const missing = [...expected].filter((id) => !seen.has(id));
-  const extra = [...seen].filter((id) => !expected.has(id));
+  const extra = [...origins.keys()].filter((id) => !expected.has(id));
   if (missing.length || extra.length) {
     throw new Error(`${platform} runner union mismatch: missing=${missing.join(",")} extra=${extra.join(",")}`);
   }
@@ -227,8 +230,19 @@ export function mergeRunnerArtifacts(inputs, output, snapshotSha, plan, fullSuit
     : Math.round(overheads.reduce((a, b) => a + b, 0) / overheads.length);
 
   const tree = mergeExecTrees(inputs.map((input) => readJson(join(input, "exec-coverage-tree.json"))), snapshotSha, complete, platform);
+  // A recovered case's failed attempt may be its only usable native dump.
+  // Keep those hits and diagnostics, with the final outcome proven above.
+  for (const part of parts) {
+    for (const record of part.evidence) {
+      const test = tree.tests[record.test];
+      if (record.outcome === "failed" && test?.outcome === "failed") test.outcome = "passed";
+    }
+  }
   mkdirSync(join(output, "coverage-app"), { recursive: true });
-  mergeShardEvidence(inputs, join(output, "coverage-evidence"));
+  // The original runner artifacts retain all attempts. Only final passes
+  // feed the aggregate selector evidence and shadow verification.
+  mergeShardEvidence(inputs, join(output, "coverage-evidence"),
+    (source) => source.endsWith(".json") && readJson(source).outcome === "passed");
   mergeShardAppCoverage(inputs, join(output, "app-coverage"));
   writeFileSync(join(output, "case-timings.json"), JSON.stringify(caseTimings, null, 2));
   writeFileSync(join(output, "exec-coverage-tree.json"), JSON.stringify(tree, null, 2));

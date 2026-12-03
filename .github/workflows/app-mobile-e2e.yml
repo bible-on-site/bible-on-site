@@ -153,6 +153,8 @@ jobs:
       - name: Verify full disjoint suite and merge native coverage
         id: merge
         run: node app/mobile-e2e/merge-runner-shards.mjs app/.artifacts/mobile-e2e/android "${{ github.sha }}" --inputs app/.artifacts/mobile-e2e/android-runners --plan app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json
+      - name: Flag systematic Android harness diagnostics across shards
+        run: node app/mobile-e2e/silent-failures.mjs app/.artifacts/mobile-e2e/android/results success
       - name: Download Android timing and coverage history
         env:
           GH_TOKEN: ${{ github.token }}
@@ -195,6 +197,7 @@ jobs:
           retention-days: 90
           if-no-files-found: error
       - name: Upload complete Android suite evidence
+        if: ${{ always() && !cancelled() && steps.merge.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: appium-android-${{ github.run_id }}-${{ github.run_attempt }}

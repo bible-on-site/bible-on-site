@@ -70,6 +70,28 @@ test("findTrxFiles recurses into the Retries layout", () => {
   assert.ok(files.every((file) => file.endsWith(".trx")));
 });
 
+test("run flags repeated Android diagnostics across shard reports without counting mirrors twice", () => {
+  const root = mkdtempSync(join(tmpdir(), "silent-failures-shards-"));
+  const first = join(root, "shard1");
+  const second = join(root, "shard2");
+  const retries = join(first, "Retries", "HG8A2", "1");
+  mkdirSync(retries, { recursive: true });
+  mkdirSync(second);
+  const firstReport = trx(1, "coverage dump failed: connection reset");
+  writeFileSync(join(first, "mobile-e2e.trx"), firstReport);
+  writeFileSync(join(retries, "mobile-e2e.trx"), firstReport);
+  writeFileSync(join(second, "mobile-e2e.trx"), trx(1, "coverage dump failed: timeout"));
+
+  assert.equal(run(first, "success", () => {}), 0);
+  assert.equal(run(second, "success", () => {}), 0);
+
+  const notes = [];
+  assert.equal(run(root, "success", (level, message) => notes.push([level, message])), 1);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0][0], "error");
+  assert.match(notes[0][1], /coverage dump failed.*2x across 2 test/);
+});
+
 test("findTrxFiles tolerates a missing results directory", () => {
   assert.deepEqual(findTrxFiles(join(tmpdir(), "does-not-exist-silent-failures")), []);
 });

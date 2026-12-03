@@ -58,7 +58,18 @@ test("requires a disjoint successful union of every planned scenario", () => {
 
 test("a timed-out runner or failed scenario cannot publish a complete union", () => {
   assert.throws(() => validateRunnerEvidence([{ ...part("a"), timing: { status: "timed-out", exitCode: 124 } }, part("b")], ["a", "b"], "ios"), /did not finish/);
-  assert.throws(() => validateRunnerEvidence([{ timing, evidence: [{ ...evidence("a"), outcome: "failed" }] }, part("b")], ["a", "b"], "ios"), /Unsuccessful/);
+  assert.throws(() => validateRunnerEvidence([{ timing, evidence: [{ ...evidence("a"), outcome: "failed" }] }, part("b")], ["a", "b"], "ios"), /missing=a/);
+});
+
+test("requires one passed result per recovered case on a single shard", () => {
+  const passed = evidence("a", "android");
+  const failed = { ...passed, outcome: "failed" };
+  const recovered = { timing, evidence: [failed, passed] };
+  const verify = (...parts) => validateRunnerEvidence(parts, ["a"], "android");
+  assert.deepEqual([...verify(recovered)], ["a"]);
+  assert.throws(() => verify({ timing, evidence: [failed] }), /missing=a/);
+  assert.throws(() => verify({ timing, evidence: [failed, passed, passed] }), /overlap/);
+  assert.throws(() => verify({ timing, evidence: [failed] }, { timing, evidence: [passed] }), /overlap/);
 });
 
 test("a single-shard plan reads the artifact download-artifact extracted into the inputs root", () => {
@@ -223,6 +234,33 @@ test("merges both Android artifacts and retains the original reports with union 
     assert.throws(() => mergeRunnerArtifacts(inputs, output, sha, androidPlan, ids), /Unsuccessful android evidence/);
     writeFileSync(record, JSON.stringify(evidence(ids[0], "android")));
     assert.throws(() => mergeRunnerArtifacts(inputs, output, sha, androidPlan, ids), /outside its assignment/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("publishes the verified final pass even when executable coverage came from a failed attempt", () => {
+  const root = mkdtempSync(join(tmpdir(), "runner-shards-recovered-"));
+  try {
+    const input = join(root, "shard1");
+    const output = join(root, "combined");
+    const id = "Suite.Pilot.recovered";
+    const androidPlan = { ...plan([id]), kind: "android-shard-plan", platform: "android" };
+    writeShardInput(input, 1, 1, [id], { recovered: 55 }, "android");
+    const failedFile = join(input, "coverage-evidence", `${id}-failed.json`);
+    writeFileSync(failedFile, JSON.stringify({ ...evidence(id, "android"), outcome: "failed" }));
+    const staleTree = tree(id, "first-attempt", [], "android");
+    staleTree.tests[id].outcome = "failed";
+    writeFileSync(join(input, "exec-coverage-tree.json"), JSON.stringify(staleTree));
+
+    const { complete } = mergeRunnerArtifacts([input], output, sha, androidPlan, [id]);
+    assert.equal(complete, true);
+    assert.equal(JSON.parse(readFileSync(failedFile, "utf8")).outcome, "failed");
+    assert.throws(() => readFileSync(join(output, "coverage-evidence", `${id}-failed.json`)), { code: "ENOENT" });
+    assert.equal(JSON.parse(readFileSync(join(output, "coverage-evidence", `${id}.json`), "utf8")).outcome, "passed");
+    const exec = JSON.parse(readFileSync(join(output, "exec-coverage-tree.json"), "utf8"));
+    assert.equal(exec.tests[id].outcome, "passed");
+    assert.deepEqual(exec.tests[id].files, staleTree.tests[id].files);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
