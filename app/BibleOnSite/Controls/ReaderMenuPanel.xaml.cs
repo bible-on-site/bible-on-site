@@ -187,6 +187,7 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
         {
             Text = title,
             ImageSource = icon,
+            FlowDirection = AppButtonStyles.StackedIconFlowDirection,
             ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
             AutomationId = id,
             Style = AppButtonStyles.Secondary,

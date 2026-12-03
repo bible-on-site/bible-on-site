@@ -1,11 +1,9 @@
 namespace BibleOnSite.Helpers;
 
 /// <summary>
-/// The reader's text-tab reselect: when scripture is already showing, tapping
-/// the text button animates the currently visible reading unit's vertical content back
-/// to its start, including any header that scrolls with the text. The host
-/// carousel is virtualized, so the realized scroll surface is resolved by the
-/// current unit's identity rather than by carousel position or first match.
+/// Returns the currently visible reading unit to its start, including any
+/// header that scrolls with the text. The host carousel is virtualized, so
+/// the realized scroll surface is resolved by the current unit's identity.
 /// Shared by the על הפרק, פרשה על הפרק and מסורה readers (#2573).
 /// </summary>
 public static class ReaderScrollTop
@@ -103,11 +101,29 @@ public static class ReaderScrollTop
 #elif IOS || MACCATALYST
         if (SearchMatchLanding.GetNativeReaderCollection(list) is { } collection)
         {
+#if IOS
+            if (OperatingSystem.IsIOSVersionAtLeast(17, 4))
+            {
+                collection.StopScrollingAndZooming();
+            }
+
+            // An animated offset can be interrupted while the self-sizing
+            // collection realizes its header. Land at the native origin now,
+            // then honor any offset or inset correction made by that layout.
+            collection.LayoutIfNeeded();
+            SetAppleCollectionToTop(collection);
+            collection.LayoutIfNeeded();
+            if (Math.Abs(collection.ContentOffset.Y + collection.AdjustedContentInset.Top) > 0.5)
+            {
+                SetAppleCollectionToTop(collection);
+            }
+#else
             var top = -collection.AdjustedContentInset.Top;
             if (Math.Abs(collection.ContentOffset.Y - top) > 0.5)
             {
                 collection.SetContentOffset(new CoreGraphics.CGPoint(collection.ContentOffset.X, top), AnimateScroll());
             }
+#endif
             return true;
         }
 #elif WINDOWS
@@ -122,6 +138,13 @@ public static class ReaderScrollTop
 #endif
         return false;
     }
+
+#if IOS
+    private static void SetAppleCollectionToTop(UIKit.UICollectionView collection) =>
+        collection.SetContentOffset(
+            new CoreGraphics.CGPoint(collection.ContentOffset.X, -collection.AdjustedContentInset.Top),
+            animated: false);
+#endif
 
     /// <summary>
     /// Re-issues the jump until the view reports its start, in a bounded

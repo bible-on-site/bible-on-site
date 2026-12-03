@@ -240,6 +240,7 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
             WidthRequest = DockSquare, HeightRequest = DockSquare, CornerRadius = 20,
             FontSize = 12, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
             Padding = new Thickness(3),
+            FlowDirection = AppButtonStyles.StackedIconFlowDirection,
             ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
             ImageSource = icon,
         };
@@ -254,6 +255,7 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
             Text = text, AutomationId = id, Style = AppButtonStyles.Ghost,
             FontSize = 11, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
             Padding = 0, CornerRadius = 16,
+            FlowDirection = AppButtonStyles.StackedIconFlowDirection,
             ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
         };
         var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 22 };
