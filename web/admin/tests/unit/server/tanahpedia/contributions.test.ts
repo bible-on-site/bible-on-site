@@ -353,13 +353,40 @@ describe("contribution RPC boundary", () => {
 		).toThrow("Invalid article occurrence search revision");
 	});
 
-	it.each([false, "ש".repeat(256)])("rejects invalid occurrence quotes before touching article data", (quote) => {
-		mocks.queryOne.mockClear();
-		expect(() =>
-			getContributionArticleMentionOccurrences({ data: { articleId: "123", quote } }),
-		).toThrow("Enter up to 255 characters");
-		expect(mocks.queryOne).not.toHaveBeenCalled();
+	it("finds the exact linked text inside a prefixed Hebrew word for an editor", async () => {
+		const html = "<p>קיבלנו ממשה את התשובה.</p>";
+		mocks.queryOne.mockResolvedValue({
+			title: "מאמר",
+			perekId: 9,
+			authorId: 4,
+			content: html,
+		});
+		const result = await getContributionArticleMentionOccurrences({
+			data: { articleId: "123", quote: "משה" },
+		});
+		expect(result.occurrences).toEqual([
+			{
+				spanStart: html.indexOf("משה"),
+				spanEnd: html.indexOf("משה") + "משה".length,
+				quote: "משה",
+				prefix: "קיבלנו מ",
+				suffix: " את התשובה.",
+			},
+		]);
 	});
+
+	it.each([false, "ש".repeat(256)])(
+		"rejects invalid occurrence quotes before touching article data",
+		(quote) => {
+			mocks.queryOne.mockClear();
+			expect(() =>
+				getContributionArticleMentionOccurrences({
+					data: { articleId: "123", quote },
+				}),
+			).toThrow("Enter up to 255 characters");
+			expect(mocks.queryOne).not.toHaveBeenCalled();
+		},
+	);
 
 	it("bounds and authenticates article title search without querying empty input", async () => {
 		mocks.search.mockResolvedValue([{ id: "17", title: "מאמר" }]);

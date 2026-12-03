@@ -1083,13 +1083,14 @@ export async function readContributionAgentTool(
 		if (!source)
 			return { data: { id, record: null }, catalogue: reader.catalogue };
 		await reader.target("article_mentions", id);
-		const candidates = await readAgentArticleMentionCandidates(
-			conn,
-			source,
-			quote,
-			cursor,
-			limit,
-		);
+		const { narrowedLinks, ...candidates } =
+			await readAgentArticleMentionCandidates(
+				conn,
+				source,
+				quote,
+				cursor,
+				limit,
+			);
 		const entryIds: string[] = [];
 		for (const entry of candidates.entries)
 			if (await reader.reference("entry", entry.entryId))
@@ -1104,6 +1105,13 @@ export async function readContributionAgentTool(
 				links: candidates.occurrences.flatMap((anchor) =>
 					entries.map(({ entryId }) => ({ entryId, ...anchor })),
 				),
+				...(narrowedLinks.length
+					? {
+							narrowedLinks: narrowedLinks.filter(({ link }) =>
+								entryIds.includes(link.entryId),
+							),
+						}
+					: {}),
 			},
 		];
 		return {

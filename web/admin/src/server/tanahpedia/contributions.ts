@@ -359,7 +359,9 @@ export const getContributionArticleMentionOccurrences = createServerFn({
 			const { articleId, title, perekId, contentHash, html } =
 				await readArticleMentionSource(conn, data.articleId);
 			const occurrences = data.quote.trim()
-				? findArticleMentionOccurrences(html, data.quote)
+				? findArticleMentionOccurrences(html, data.quote, {
+						includePrefixed: true,
+					})
 				: [];
 			const pageSize = ARTICLE_MENTION_PAGE_SIZE;
 			const total = occurrences.length;

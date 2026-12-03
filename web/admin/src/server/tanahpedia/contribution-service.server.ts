@@ -233,7 +233,11 @@ export async function applyContributionAgentRevision(
 					}))
 				: draft.changes,
 		),
-		{ refresh: true },
+		{
+			refresh: true,
+			previous:
+				item.changes[0]?.kind === "article_mentions" ? item.changes : undefined,
+		},
 	);
 	evidence = await refreshArticleLinkEvidence(conn, { changes, evidence });
 	if (
@@ -1186,8 +1190,7 @@ function normalizeLegacyPlaceCoordinateStrings(
 		// mysql2 surfaced DECIMAL columns as strings when older snapshots were
 		// captured. Only well-formed decimal notation is normalized; every other
 		// value keeps its strict canonical comparison.
-		if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value))
-			continue;
+		if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value)) continue;
 		normalized ??= { ...state };
 		normalized[key] = Number(value);
 	}
