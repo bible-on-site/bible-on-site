@@ -10,6 +10,7 @@ import {
 	modulesToBump,
 	nextReleaseVersion,
 	publishesToMaster,
+	type QueueIdlePublishDeps,
 	type ReleaseNeeds,
 	rewriteAppVersions,
 	rewriteCargoVersions,
@@ -439,19 +440,17 @@ describe("executeVersionBumpsWithIdleQueue", () => {
 	const needs: ReleaseNeeds = {};
 
 	function deps(overrides: {
-		execute?: () => string | undefined;
+		execute?: (allowBusyPush: boolean) => string | undefined;
 		idle?: { waitedMs: number; exhausted: boolean };
 	}) {
 		const logs: string[] = [];
-		return {
-			logs,
-			deps: {
-				awaitIdle: async () => overrides.idle ?? idleResult,
-				execute: overrides.execute ?? (() => "summary"),
-				log: (message: string) => logs.push(message),
-				maxRounds: 3,
-			},
+		const deps: QueueIdlePublishDeps = {
+			awaitIdle: async () => overrides.idle ?? idleResult,
+			execute: overrides.execute ?? (() => "summary"),
+			log: (message: string) => logs.push(message),
+			maxRounds: 3,
 		};
+		return { logs, deps };
 	}
 
 	it("executes without any idle wait when not publishing", async () => {
@@ -472,10 +471,27 @@ describe("executeVersionBumpsWithIdleQueue", () => {
 		assert.equal(summary, "summary");
 	});
 
-	it("warns and publishes when the idle budget is exhausted", async () => {
+	it("warns and publishes past the pre-push guard when the idle budget is exhausted", async () => {
 		const { deps: d, logs } = deps({ idle: { waitedMs: 999, exhausted: true } });
+		const received: boolean[] = [];
+		d.execute = (allowBusyPush: boolean) => {
+			received.push(allowBusyPush);
+			return "summary";
+		};
 		await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
 		assert.ok(logs.some((line) => line.includes("stayed busy")));
+		assert.deepEqual(received, [true]);
+	});
+
+	it("keeps the pre-push guard while the queue is merely idle-confirmed", async () => {
+		const { deps: d } = deps({});
+		const received: boolean[] = [];
+		d.execute = (allowBusyPush: boolean) => {
+			received.push(allowBusyPush);
+			return "summary";
+		};
+		await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.deepEqual(received, [false]);
 	});
 
 	it("warns and skips the idle check without a token", async () => {

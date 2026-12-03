@@ -609,6 +609,7 @@ export function executeVersionBumps(
 	publish: boolean,
 	cwd = repoRoot,
 	environment = process.env,
+	allowBusyPush = false,
 ): string | undefined {
 	const legacyPublisher =
 		!publish &&
@@ -626,7 +627,7 @@ export function executeVersionBumps(
 			legacyPublisher ? "all" : mode,
 			cwd,
 			environment.GITHUB_SHA,
-			environment.GITHUB_TOKEN
+			environment.GITHUB_TOKEN && !allowBusyPush
 				? () => assertMergeQueueEmpty(environment)
 				: undefined,
 		);
@@ -638,7 +639,7 @@ export function executeVersionBumps(
 
 export interface QueueIdlePublishDeps {
 	awaitIdle: () => Promise<MergeQueueIdleResult>;
-	execute: () => string | undefined;
+	execute: (allowBusyPush: boolean) => string | undefined;
 	log: (message: string) => void;
 	maxRounds: number;
 }
@@ -669,13 +670,27 @@ export async function executeVersionBumpsWithIdleQueue(
 	const awaitIdle =
 		deps?.awaitIdle ??
 		(() => awaitMergeQueueIdle(createMergeQueueIO(environment)));
-	const execute = deps?.execute ?? (() => executeVersionBumps(needs, mode, publish));
+	const execute =
+		deps?.execute ??
+		((allowBusyPush: boolean) =>
+			executeVersionBumps(
+				needs,
+				mode,
+				publish,
+				undefined,
+				environment,
+				allowBusyPush,
+			));
 	for (let round = 1; ; round++) {
+		let allowBusyPush = false;
 		if (token) {
 			const idle = await awaitIdle();
 			if (idle.exhausted) {
 				// Publishing after the budget is no worse than the pre-fix behavior:
-				// the release must not starve when the queue never empties.
+				// the release must not starve when the queue never empties. The
+				// pre-push guard must not undo the fallback, or a continuously busy
+				// queue would re-trigger the full wait until the job times out.
+				allowBusyPush = true;
 				log(
 					"::warning::Merge queue stayed busy for the whole idle budget; " +
 						"publishing the version bump anyway",
@@ -687,7 +702,7 @@ export async function executeVersionBumpsWithIdleQueue(
 			}
 		}
 		try {
-			return execute();
+			return execute(allowBusyPush);
 		} catch (error) {
 			if (!(error instanceof MergeQueueBusyError) || round >= maxRounds)
 				throw error;
