@@ -49,15 +49,11 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         Page.WaitForHidden("ReaderToolsSheet");
         Assert.Equal("בראשית א", Page.Source);
         Assert.Empty(Page.RenderedElements("SelectionCountLabel"));
+        AndroidDeviceBridge.WithReaderAnimations(Configuration.DeviceId, VerifyReaderTabsAccessibility);
     });
-
-    [Fact]
-    public void BothReaderTabsRestoreAccessibleContentAfterSliding() => Scenario(() =>
-        AndroidDeviceBridge.WithReaderAnimations(Configuration.DeviceId, VerifyReaderTabsAccessibility));
 
     private void VerifyReaderTabsAccessibility()
     {
-        Page.SelectPerek("תורה", "בראשית", "א");
         const string compress = "ignoreUnimportantViews";
         const string articles = "ReaderArticlesView";
         var android = Assert.IsAssignableFrom<AndroidDriver>(Driver);
@@ -172,10 +168,12 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
             $"part of the commentary sheet covers the toolbar ({expanded.Location.Y} < {toolbarBottom})");
         Assert.Equal(collapsed.Location.Y + collapsed.Size.Height, expanded.Location.Y + expanded.Size.Height);
         SaveDiagnostics("ReaderChrome-commentary-expanded", "passed");
+        Platform.GoBack(Driver!);
+        Page.WaitForHidden(sheet);
+        VerifyCommentarySearchKeepsTheReaderToolbarStill(collapsed.Size.Height);
     });
 
-    [Fact]
-    public void CommentarySearchKeepsTheReaderToolbarStillWhileTheKeyboardIsOpen() => Scenario(() =>
+    private void VerifyCommentarySearchKeepsTheReaderToolbarStill(int collapsedHeight)
     {
         const string sheet = "PerushimContentViewport";
         const string source = "PerekSource";
@@ -184,7 +182,7 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         var toolbarBottom = toolbar.Location.Y + toolbar.Size.Height;
 
         Page.TapReaderControl("PerushimChevronButton");
-        Page.WaitForStableFrame(sheet);
+        Assert.Equal(collapsedHeight, Page.WaitForStableFrame(sheet).Size.Height);
         Page.Tap("PerushNameSearch");
         var collapsed = Page.WaitForStableFrame(sheet, _ => driver.IsKeyboardShown());
         Assert.Equal(toolbar, Page.WaitForStableFrame(source));
@@ -205,7 +203,7 @@ public sealed class PerekChromeIdleTests(ITestOutputHelper output, MobileDeviceS
         Platform.GoBack(driver);
         Page.WaitForHidden(sheet);
         Assert.Equal(toolbar, Page.WaitForStableFrame(source));
-    });
+    }
 
     private void TapPickerItem(string listId, string rowId, string label)
     {
