@@ -47,7 +47,51 @@ public sealed class IosStartupChannelTests
 
         Assert.Equal(1, session.Acquisitions);
         Assert.Equal(1, executor.Launches);
+        Assert.Equal(new[] { "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        AssertTappedHomeAt(executor, 201);
         Assert.DoesNotContain(_log, line => line.Contains("stayed bound"));
+    }
+
+    [Fact]
+    public void AStaleHomeHandleRefreshesTheTapFrameWithoutRecoveringTheSession()
+    {
+        var executor = new ChannelExecutor("iOS") { StaleFirstHomeHandle = true };
+        var session = CreateIosSession(executor);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+
+        test.ConnectNow();
+
+        Assert.Equal(1, session.Acquisitions);
+        Assert.Equal(new[] { "HomeDailyPerek", "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal(new[] { "home-1", "home-2" }, executor.HittableIds);
+        AssertTappedHomeAt(executor, 211);
+    }
+
+    [Fact]
+    public void ExpiredStartupBudgetDoesNotUseTheAcceptedTapFrame()
+    {
+        var executor = new ChannelExecutor("iOS");
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        var frame = Assert.IsType<System.Drawing.Rectangle>(page.WaitForIosHomeTapTarget(
+            DateTime.UtcNow.AddSeconds(45), TimeSpan.FromSeconds(5)));
+
+        Assert.Throws<WebDriverTimeoutException>(() => page.OpenIosStartupReader(frame, DateTime.UtcNow));
+
+        Assert.Equal("HomeDailyPerek", Assert.Single(executor.Locators));
+        Assert.Empty(executor.Taps);
+    }
+
+    private static void AssertTappedHomeAt(ChannelExecutor executor, int x)
+    {
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+        var sequence = Assert.Single(executor.Taps);
+        var actions = Assert.IsAssignableFrom<IEnumerable<object>>(sequence["actions"]);
+        var move = Assert.IsType<Dictionary<string, object>>(actions.First());
+        Assert.Equal("viewport", move["origin"]);
+        Assert.Equal(x, move["x"]);
+        Assert.Equal(465, move["y"]);
     }
 
     [Fact]
@@ -167,10 +211,15 @@ public sealed class IosStartupChannelTests
     {
         public bool Faulted { get; set; }
         public bool StaysFaulted { get; init; }
+        public bool StaleFirstHomeHandle { get; init; }
         public string Orientation { get; set; } = "PORTRAIT";
         public List<string> Commands { get; } = [];
+        public List<string> Locators { get; } = [];
+        public List<string> HittableIds { get; } = [];
+        public List<Dictionary<string, object>> Taps { get; } = [];
         public int Launches { get; private set; }
         public int Terminations { get; private set; }
+        private int _homeLookups;
         private readonly Dictionary<string, CommandInfo> _commands = [];
         public bool TryAddCommand(string name, CommandInfo? info) =>
             info != null && _commands.TryAdd(name, info);
@@ -180,6 +229,7 @@ public sealed class IosStartupChannelTests
         {
             Commands.Add(command.Name);
             object? value = null;
+            var status = WebDriverResult.Success;
             if (command.Name == DriverCommand.NewSession)
             {
                 value = new Dictionary<string, object> { ["platformName"] = platformName };
@@ -202,16 +252,27 @@ public sealed class IosStartupChannelTests
             }
             else if (command.Name == DriverCommand.FindElements)
             {
+                var locator = (string)command.Parameters["value"]!;
+                Locators.Add(locator);
+                var home = locator == "HomeDailyPerek";
+                if (home)
+                {
+                    _homeLookups++;
+                }
                 value = platformName == "iOS"
                     ? new object[]
                     {
                         new Dictionary<string, object>
                         {
-                            ["element-6066-11e4-a52e-4f735466cecf"] = "source",
+                            ["element-6066-11e4-a52e-4f735466cecf"] = home ? $"home-{_homeLookups}" : "source",
                             ["displayed"] = true,
                             ["text"] = "מלכים ב ז",
                             ["enabled"] = true,
-                            ["rect"] = new Dictionary<string, object>
+                            ["rect"] = home ? new Dictionary<string, object>
+                            {
+                                ["x"] = StaleFirstHomeHandle && _homeLookups > 1 ? 32 : 22,
+                                ["y"] = 345, ["width"] = 358, ["height"] = 241
+                            } : new Dictionary<string, object>
                             {
                                 ["x"] = 52, ["y"] = 68, ["width"] = 238, ["height"] = 44
                             }
@@ -225,11 +286,23 @@ public sealed class IosStartupChannelTests
                         }
                     };
             }
-            else if (command.Name == DriverCommand.GetElementAttribute)
+            else if (command.Name == DriverCommand.GetElementAttribute && (string)command.Parameters["name"]! == "hittable")
             {
-                value = (string)command.Parameters["name"]! == "hittable"
-                    ? (Faulted ? "false" : "true")
-                    : null;
+                var id = (string)command.Parameters["id"]!;
+                HittableIds.Add(id);
+                if (StaleFirstHomeHandle && id == "home-1")
+                {
+                    status = WebDriverResult.ObsoleteElement;
+                    value = new Dictionary<string, object> { ["message"] = "The Home tile was replaced." };
+                }
+                else
+                {
+                    value = Faulted ? "false" : "true";
+                }
+            }
+            else if (command.Name == DriverCommand.Actions)
+            {
+                Taps.AddRange(((IEnumerable<object>)command.Parameters["actions"]!).Cast<Dictionary<string, object>>());
             }
             else if (command.Name == DriverCommand.GetElementText)
             {
@@ -261,7 +334,7 @@ public sealed class IosStartupChannelTests
             {
                 Orientation = (string)command.Parameters["orientation"]!;
             }
-            return Task.FromResult(new Response("channel-session", value, WebDriverResult.Success));
+            return Task.FromResult(new Response("channel-session", value, status));
         }
     }
 }

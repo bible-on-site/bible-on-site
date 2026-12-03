@@ -19,7 +19,43 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var deadline = DateTime.UtcNow.Add(remaining);
         Tap("HomeDailyPerek", _ => true, remaining);
+        WaitForReaderStartup(deadline);
+    }
+
+    internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
+    {
+        var locator = platform.AutomationId("HomeDailyPerek");
+        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - DateTime.UtcNow);
+        var remaining = RemainingIosStartupTime(deadline);
+        try
+        {
+            // Probe the live channel on the snapshot that already established
+            // visibility. Re-query only if that observation becomes invalid.
+            return WaitForVisibleMatch(locator, platform.CanTap,
+                probeWindow < remaining ? probeWindow : remaining, home).Frame;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception)
+            && !DeviceTransportLoss.Matches(exception))
+        {
+            return null;
+        }
+    }
+
+    internal void OpenIosStartupReader(Rectangle homeFrame, DateTime deadline)
+    {
+        _ = RemainingIosStartupTime(deadline);
+        driver.PerformActions([IosPlatformAdapter.CreateTapSequence(homeFrame.Location, homeFrame.Size)]);
+        WaitForReaderStartup(deadline);
+    }
+
+    private void WaitForReaderStartup(DateTime deadline) =>
         WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - DateTime.UtcNow);
+
+    private static TimeSpan RemainingIosStartupTime(DateTime deadline)
+    {
+        var remaining = deadline - DateTime.UtcNow;
+        return remaining > TimeSpan.Zero ? remaining
+            : throw new WebDriverTimeoutException("The iOS startup deadline elapsed before opening the reader.");
     }
 
     public void ReturnHome() => TapReaderControl("TopBarHomeButton");
@@ -143,14 +179,24 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
         WaitForVisibleMatch(locator, condition, timeout).Element;
 
-    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
+    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
+        VisibleMatch? initial = null)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
         while (DateTime.UtcNow < deadline)
         {
             try
             {
-                var element = FindVisible(locator, condition).FirstOrDefault();
+                VisibleMatch? element;
+                if (initial is { } observation)
+                {
+                    initial = null;
+                    element = condition(observation.ConditionElement) ? observation : null;
+                }
+                else
+                {
+                    element = FindVisible(locator, condition).FirstOrDefault();
+                }
                 if (element != null)
                 {
                     return element;
