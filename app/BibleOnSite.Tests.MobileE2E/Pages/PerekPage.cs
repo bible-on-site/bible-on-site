@@ -135,13 +135,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             if (openedLocator is not null && driver is IosSnapshotDriver)
             {
-                // Reader chrome can hide between the snapshot and extra live WDA queries.
-                var match = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout,
-                    openedLocator: recoveryDestination);
-                if (!match.DestinationAlreadyOpen)
-                {
-                    driver.PerformActions([IosPlatformAdapter.CreateTapSequence(match.Frame.Location, match.Frame.Size)]);
-                }
+                // Keep the iOS tap to a single fresh control snapshot. A second
+                // destination query can spend the entire tap window as chrome hides.
+                var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
+                driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
                 return;
             }
 
