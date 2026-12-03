@@ -24,7 +24,10 @@ import {
 	uuidField,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
-import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
+import {
+	appendAgentArticleMentionEvidence,
+	materializeAgentArticleMentionChanges,
+} from "./contribution-agent-article-mentions.server";
 import { buildContributionAgentBundle } from "./contribution-agent-bundle.server";
 import {
 	type AgentCatalogue,
@@ -558,13 +561,19 @@ export async function completeContributionAgentWork(
 			assertContributionAgentVerbatimResult(item, result);
 			assertContributionAgentPreservationResult(item, result);
 			const preserved = contributionAgentPreservationConstraints(item);
-			if (result.draft?.changes)
+			if (result.draft?.changes) {
 				await assertCurrentAgentArticleGrounding(
 					conn,
 					result.draft.changes,
 					context.catalogue,
 					item.changes,
 				);
+				result.draft.changes = materializeAgentArticleMentionChanges(
+					result.draft.changes,
+					context.catalogue,
+					item.changes,
+				);
+			}
 			if (
 				result.draft &&
 				!preserved.some(({ field }) => field === "evidence")

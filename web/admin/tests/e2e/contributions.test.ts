@@ -1200,9 +1200,9 @@ test.describe("Issues and typed pull requests", () => {
 		const entryTitle = `משה רבנו - ערך בדיקה ${nonce}`;
 		const articleTitle = `אזכור בתנכפדיה - מאמר בדיקה ${nonce}`;
 		const original =
-			'<p data-fixture="original"><em>לפי המסורת</em>, משה הוביל את העם.</p>';
+			'<p data-fixture="original"><em>לפי המסורת</em>, ממשה למד העם.</p>';
 		const revised =
-			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, בן עמרם הוביל את העם.</p>';
+			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, לבן עמרם הקשיב העם.</p>';
 		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
 		let articleId: number | undefined, authorId: number | undefined;
 		try {
@@ -1265,6 +1265,7 @@ test.describe("Issues and typed pull requests", () => {
 			});
 			await changes.click();
 			await expect(review.locator("mark")).toHaveText("משה");
+			await expect(review.locator("mark").locator("..")).toContainText("ממשה");
 			const destinationHref = await review
 				.getByRole("link", { name: entryTitle })
 				.getAttribute("href");

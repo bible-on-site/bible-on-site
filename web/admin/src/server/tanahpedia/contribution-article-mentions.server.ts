@@ -169,10 +169,46 @@ function isWordPart(character: string | undefined): boolean {
 	return character?.search(/[\p{L}\p{M}\p{N}_]/u) === 0;
 }
 
-function wholeWords(text: string, start: number, end: number): boolean {
+const HEBREW_PREFIX = /^[ובכלמשה]\p{M}*(?=[א-ת]\p{M}*[א-ת])/u;
+
+/** UTF-16 offsets after up to two fused Hebrew prefix letters and their marks. */
+export function articleMentionPrefixEnds(quote: string): number[] {
+	const ends: number[] = [];
+	let end = 0;
+	for (let count = 0; count < 2; count++) {
+		const prefix = HEBREW_PREFIX.exec(quote.slice(end))?.[0];
+		if (!prefix) break;
+		end += prefix.length;
+		ends.push(end);
+	}
+	return ends;
+}
+
+function startsAfterHebrewPrefix(text: string, start: number, end: number) {
+	let wordStart = start;
+	for (let count = 0; count < 2; count++) {
+		wordStart--;
+		while (wordStart >= 0 && /\p{M}/u.test(text[wordStart])) wordStart--;
+		if (wordStart < 0 || !/[ובכלמשה]/u.test(text[wordStart])) return false;
+		if (!isWordPart(text[wordStart - 1]))
+			return articleMentionPrefixEnds(text.slice(wordStart, end)).includes(
+				start - wordStart,
+			);
+	}
+	return false;
+}
+
+function wordRange(
+	text: string,
+	start: number,
+	end: number,
+	includePrefixed: boolean,
+): boolean {
+	if (isWordPart(text[end - 1]) && isWordPart(text[end])) return false;
 	return (
-		!(isWordPart(text[start]) && isWordPart(text[start - 1])) &&
-		!(isWordPart(text[end - 1]) && isWordPart(text[end]))
+		!isWordPart(text[start]) ||
+		!isWordPart(text[start - 1]) ||
+		(includePrefixed && startsAfterHebrewPrefix(text, start, end))
 	);
 }
 
@@ -187,12 +223,18 @@ function mentionContext(text: string, start: number, end: number) {
 	};
 }
 
-function createOccurrenceFinder(html: string, includeLinked: boolean) {
+function createOccurrenceFinder(
+	html: string,
+	includeLinked: boolean,
+	includePrefixed = false,
+) {
 	const { nodes } = articleTextNodes(
 		parseFragment(html, { sourceCodeLocationInfo: true }),
 	);
-	function find(quote: string): Occurrence[] {
+	function find(quote: string, trimPrefix = 0): Occurrence[] {
 		if (!quote.trim() || quote.length > MAX_ARTICLE_MENTION_QUOTE) return [];
+		if (trimPrefix && !articleMentionPrefixEnds(quote).includes(trimPrefix))
+			return [];
 		const occurrences: Occurrence[] = [];
 		for (const { node, block, blockOffset, linked } of nodes) {
 			const { sourceCodeLocation: location, value: text } = node;
@@ -204,14 +246,14 @@ function createOccurrenceFinder(html: string, includeLinked: boolean) {
 			let start = text.indexOf(quote);
 			while (start !== -1) {
 				const end = start + quote.length;
-				const rawStart = boundary(start);
+				const rawStart = boundary(start + trimPrefix);
 				const rawEnd = boundary(end);
 				const contextStart = blockOffset + start;
 				const contextEnd = blockOffset + end;
 				if (
 					rawStart !== undefined &&
 					rawEnd !== undefined &&
-					wholeWords(block.text, contextStart, contextEnd)
+					wordRange(block.text, contextStart, contextEnd, includePrefixed)
 				) {
 					const surface = raw.slice(rawStart, rawEnd);
 					if (!surface.includes("<")) {
@@ -220,8 +262,12 @@ function createOccurrenceFinder(html: string, includeLinked: boolean) {
 							anchor: {
 								spanStart: location.startOffset + rawStart,
 								spanEnd: location.startOffset + rawEnd,
-								quote,
-								...mentionContext(block.text, contextStart, contextEnd),
+								quote: quote.slice(trimPrefix),
+								...mentionContext(
+									block.text,
+									contextStart + trimPrefix,
+									contextEnd,
+								),
 							},
 						});
 					}
@@ -243,7 +289,7 @@ function createOccurrenceFinder(html: string, includeLinked: boolean) {
 				start = text.indexOf(quote, start + 1)
 			) {
 				const end = start + quote.length;
-				if (!wholeWords(text, start, end)) continue;
+				if (!wordRange(text, start, end, includePrefixed)) continue;
 				const context = mentionContext(text, start, end);
 				if (context.prefix !== prefix || context.suffix !== suffix) continue;
 				if (found) return false;
@@ -257,16 +303,21 @@ function createOccurrenceFinder(html: string, includeLinked: boolean) {
 }
 
 /** Parse once when looking for several phrases in the same article. */
-export function articleMentionOccurrenceFinder(html: string) {
-	const { find } = createOccurrenceFinder(html, false);
-	return (quote: string) => find(quote).map(({ anchor }) => anchor);
+export function articleMentionOccurrenceFinder(
+	html: string,
+	{ includePrefixed = false }: { includePrefixed?: boolean } = {},
+) {
+	const { find } = createOccurrenceFinder(html, false, includePrefixed);
+	return (quote: string, trimPrefix = 0) =>
+		find(quote, trimPrefix).map(({ anchor }) => anchor);
 }
 
 export function findArticleMentionOccurrences(
 	html: string,
 	quote: string,
+	options?: { includePrefixed?: boolean },
 ): Anchor[] {
-	return articleMentionOccurrenceFinder(html)(quote);
+	return articleMentionOccurrenceFinder(html, options)(quote);
 }
 
 function storedEntryName(
@@ -474,6 +525,7 @@ function resolveLinks(
 	// in context matches so they cannot redirect a proposal to a duplicate.
 	const { find, isUniqueVisibleContext } = createOccurrenceFinder(
 		source.html,
+		true,
 		true,
 	);
 	const cache = new Map<string, Occurrence[]>();

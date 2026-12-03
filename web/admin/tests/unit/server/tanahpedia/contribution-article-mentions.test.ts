@@ -184,6 +184,60 @@ it("shows surrounding prose across inline formatting while rejecting formatted w
 	expect(findArticleMentionOccurrences(source, "שלים")).toEqual([]);
 });
 
+it("offers Hebrew-prefix suffixes to editors and skips unrelated fragments", () => {
+	const source = "<p>מִמֹשֶׁה. לֹמֹשֶׁה. ברמֹשֶׁה. למֹשֶׁהו. 2ממֹשֶׁה.</p>";
+	const quote = "מֹשֶׁה";
+	expect(findArticleMentionOccurrences(source, quote)).toEqual([]);
+	const matches = findArticleMentionOccurrences(source, quote, {
+		includePrefixed: true,
+	});
+	expect(matches.map(({ spanStart }) => spanStart)).toEqual([
+		source.indexOf(quote),
+		source.indexOf(quote, source.indexOf(quote) + 1),
+	]);
+	expect(
+		findArticleMentionOccurrences("<p>ובמִירושלים.</p>", "ירושלים", {
+			includePrefixed: true,
+		}),
+	).toEqual([]);
+	expect(
+		findArticleMentionOccurrences("<p><b>וּבִ</b>ירושלים.</p>", "ירושלים", {
+			includePrefixed: true,
+		}),
+	).toHaveLength(1);
+});
+
+it("rebases and publishes a narrowed Hebrew word while retaining the exact prefix and entity markup", async () => {
+	const source = "<p>הוא בא &#x5de;ִ&#x5d9;רושלים.</p>";
+	const [anchor] = findArticleMentionOccurrences(source, "ירושלים", {
+		includePrefixed: true,
+	});
+	expect(anchor.prefix).toBe("הוא בא מִ");
+	expect(source.slice(anchor.spanStart, anchor.spanEnd)).toBe("&#x5d9;רושלים");
+	const input = {
+		kind: "article_mentions",
+		targetId: articleId,
+		after: { contentHash: hash(source), links: [{ entryId, ...anchor }] },
+	} satisfies ArticleMentionChangeInput;
+	const edited = `<p>הקדמה.</p>${source}`;
+	db.one.mockResolvedValue(currentArticle(edited));
+	const prepared = await prepareArticleMentionChange(conn, input, {
+		refresh: true,
+	});
+	await applyArticleMentionChange(conn, prepared);
+	expect(db.execute).toHaveBeenCalledWith(
+		conn,
+		expect.stringContaining("UPDATE tanah_article SET content"),
+		[
+			"<p>הקדמה.</p><p>הוא בא &#x5de;ִ" +
+				articleLink("ירושלים", "&#x5d9;רושלים") +
+				".</p>",
+			42,
+			hash(edited),
+		],
+	);
+});
+
 it("reads a specific current snapshot and blocks missing articles", async () => {
 	const source = await readArticleMentionSource(conn, articleId);
 	expect(source).toEqual({

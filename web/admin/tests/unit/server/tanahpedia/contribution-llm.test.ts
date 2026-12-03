@@ -371,20 +371,26 @@ describe("issue-to-PR LLM generation", () => {
 		async (provider) => {
 			issue.scope = { kind: "article_mentions", targetId: "27" };
 			issue.evidence = [];
-			const html = "<p>ארץ מצרים מוזכרת כאן.</p>";
+			const html = "<p>קיבלנו ממשה את התשובה.</p>";
 			const contentHash = createHash("sha256").update(html).digest("hex");
 			const anchor = {
 				entryId: ID,
-				spanStart: html.indexOf("מצרים"),
-				spanEnd: html.indexOf("מצרים") + "מצרים".length,
-				quote: "מצרים",
-				prefix: "ארץ ",
-				suffix: " מוזכרת כאן.",
+				spanStart: html.indexOf("ממשה"),
+				spanEnd: html.indexOf("ממשה") + "ממשה".length,
+				quote: "ממשה",
+				prefix: "קיבלנו ",
+				suffix: " את התשובה.",
 			};
 			const change = {
 				kind: "article_mentions",
 				targetId: "27",
 				after: { contentHash, links: [anchor] },
+			};
+			const narrowed = {
+				...anchor,
+				spanStart: anchor.spanStart + 1,
+				quote: "משה",
+				prefix: "קיבלנו מ",
 			};
 			const modelCatalogue = {
 				people: [],
@@ -392,7 +398,12 @@ describe("issue-to-PR LLM generation", () => {
 				entities: [],
 				targets: [{ kind: "article_mentions", id: "27" }],
 				articleMentionGroundings: [
-					{ articleId: "27", contentHash, links: [anchor] },
+					{
+						articleId: "27",
+						contentHash,
+						links: [anchor],
+						narrowedLinks: [{ classified: anchor, link: narrowed }],
+					},
 				],
 			};
 			expect(
@@ -425,11 +436,11 @@ describe("issue-to-PR LLM generation", () => {
 					evidence: [
 						expect.objectContaining({
 							citation: "מקור המאמר",
-							quote: "ארץ מצרים מוזכרת כאן.",
+							quote: "קיבלנו ממשה את התשובה.",
 							url: expect.stringMatching(/\/929\/52\/27#article-view$/),
 						}),
 					],
-					changes: [change],
+					changes: [{ ...change, after: { contentHash, links: [narrowed] } }],
 				}),
 				expect.objectContaining({ kind: provider, isDoradsoft: false }),
 				expect.anything(),

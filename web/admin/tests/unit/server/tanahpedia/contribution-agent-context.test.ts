@@ -2638,7 +2638,7 @@ describe("fresh article source context", () => {
 		item.kind = "issue";
 		item.issueId = null;
 		item.scope = { kind: "article_mentions", targetId: "27" };
-		const html = "<p>ארץ מצרים נזכרת כאן.</p>";
+		const html = "<p>יצאו ממצרים יחד.</p>";
 		const contentHash = createHash("sha256").update(html).digest("hex");
 		const before = mocks.one.getMockImplementation();
 		mocks.one.mockImplementation(async (...args) => {
@@ -2696,12 +2696,14 @@ describe("fresh article source context", () => {
 			conn,
 			item,
 			"article_mention_candidates",
-			{ id: "27", quote: "מצרים" },
+			{ id: "27", quote: "ממצרים" },
 			true,
 		);
 		expect(result.data).toMatchObject({
 			entries: [expect.objectContaining({ entryId: personId })],
+			occurrences: [expect.objectContaining({ quote: "ממצרים" })],
 		});
+		expect(result.data).not.toHaveProperty("narrowedLinks");
 		expect(
 			mergeAgentCatalogues(emptyCatalogue(), result.catalogue, result.catalogue)
 				.articleMentionGroundings,
@@ -2713,9 +2715,23 @@ describe("fresh article source context", () => {
 				links: [
 					expect.objectContaining({
 						entryId: personId,
-						quote: "מצרים",
-						spanStart: html.indexOf("מצרים"),
+						quote: "ממצרים",
+						spanStart: html.indexOf("ממצרים"),
 					}),
+				],
+				narrowedLinks: [
+					{
+						classified: expect.objectContaining({
+							entryId: personId,
+							quote: "ממצרים",
+						}),
+						link: expect.objectContaining({
+							entryId: personId,
+							quote: "מצרים",
+							spanStart: html.indexOf("מצרים"),
+							prefix: "יצאו מ",
+						}),
+					},
 				],
 			},
 		]);
