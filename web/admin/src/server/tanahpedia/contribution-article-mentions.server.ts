@@ -169,31 +169,76 @@ function isWordPart(character: string | undefined): boolean {
 	return character?.search(/[\p{L}\p{M}\p{N}_]/u) === 0;
 }
 
-const HEBREW_PREFIX = /^[ובכלמשה]\p{M}*(?=[א-ת]\p{M}*[א-ת])/u;
+const HEBREW_PREFIX_LETTERS = new Set("ובכלמשה");
+const HEBREW_ABBREVIATION_MARKS = new Set(["'", '"', "׳", "״"]);
+
+function isHebrewMark(code: number): boolean {
+	return (
+		(code >= 0x0591 && code <= 0x05bd) ||
+		code === 0x05bf ||
+		code === 0x05c1 ||
+		code === 0x05c2 ||
+		code === 0x05c4 ||
+		code === 0x05c5 ||
+		code === 0x05c7 ||
+		code === 0xfb1e
+	);
+}
+
+function isHebrewLetter(code: number): boolean {
+	return code >= 0x05d0 && code <= 0x05ea;
+}
+
+function skipHebrewMarks(text: string, position: number, end: number): number {
+	while (position < end && isHebrewMark(text.charCodeAt(position))) position++;
+	return position;
+}
+
+function startsWithHebrewStem(
+	text: string,
+	start: number,
+	end: number,
+): boolean {
+	if (!isHebrewLetter(text.charCodeAt(start))) return false;
+	const next = skipHebrewMarks(text, start + 1, end);
+	return (
+		next < end &&
+		(isHebrewLetter(text.charCodeAt(next)) ||
+			HEBREW_ABBREVIATION_MARKS.has(text[next]))
+	);
+}
 
 /** UTF-16 offsets after up to two fused Hebrew prefix letters and their marks. */
 export function articleMentionPrefixEnds(quote: string): number[] {
 	const ends: number[] = [];
-	let end = 0;
+	let start = 0;
 	for (let count = 0; count < 2; count++) {
-		const prefix = HEBREW_PREFIX.exec(quote.slice(end))?.[0];
-		if (!prefix) break;
-		end += prefix.length;
+		if (!HEBREW_PREFIX_LETTERS.has(quote[start])) break;
+		const end = skipHebrewMarks(quote, start + 1, quote.length);
+		if (!startsWithHebrewStem(quote, end, quote.length)) break;
 		ends.push(end);
+		start = end;
 	}
 	return ends;
 }
 
 function startsAfterHebrewPrefix(text: string, start: number, end: number) {
+	const earliestPrefix = Math.max(0, start - MAX_ARTICLE_MENTION_QUOTE);
 	let wordStart = start;
 	for (let count = 0; count < 2; count++) {
 		wordStart--;
-		while (wordStart >= 0 && /\p{M}/u.test(text[wordStart])) wordStart--;
-		if (wordStart < 0 || !/[ובכלמשה]/u.test(text[wordStart])) return false;
+		while (
+			wordStart >= earliestPrefix &&
+			isHebrewMark(text.charCodeAt(wordStart))
+		)
+			wordStart--;
+		if (
+			wordStart < earliestPrefix ||
+			!HEBREW_PREFIX_LETTERS.has(text[wordStart])
+		)
+			return false;
 		if (!isWordPart(text[wordStart - 1]))
-			return articleMentionPrefixEnds(text.slice(wordStart, end)).includes(
-				start - wordStart,
-			);
+			return startsWithHebrewStem(text, start, end);
 	}
 	return false;
 }

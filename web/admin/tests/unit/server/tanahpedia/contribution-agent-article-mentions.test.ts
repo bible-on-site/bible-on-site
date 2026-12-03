@@ -267,6 +267,48 @@ describe("agent article mention candidates", () => {
 		expect(materializeAgentArticleMentionChanges(stale, grounded)).toBe(stale);
 	});
 
+	it("grounds an abbreviated title with its attached prefix and proposes the actual suffix", async () => {
+		const quote = "וּר׳ יצחק הקלמן";
+		const title = "ר' יצחק הקלמן";
+		const html = "<p>ועוד כתב וּר׳ יצחק הקלמן.</p>";
+		mocks.query.mockResolvedValue([
+			{
+				entryId,
+				title,
+				uniqueName: "יצחק-הקלמן",
+				matchedName: title,
+				disambiguation: null,
+				entityTypes: "PERSON",
+			},
+		]);
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			quote,
+			0,
+			1,
+		);
+		expect(mocks.query).toHaveBeenCalledWith(
+			conn,
+			expect.stringContaining("WITH matches"),
+			expect.arrayContaining([title]),
+		);
+		expect(result.occurrences).toEqual([
+			expect.objectContaining({ quote, prefix: "ועוד כתב " }),
+		]);
+		expect(result.narrowedLinks).toEqual([
+			{
+				classified: expect.objectContaining({ entryId, quote }),
+				link: expect.objectContaining({
+					entryId,
+					quote: "ר׳ יצחק הקלמן",
+					spanStart: html.indexOf("ר׳"),
+					prefix: "ועוד כתב וּ",
+				}),
+			},
+		]);
+	});
+
 	it("handles selected marks that have no normalized spelling", async () => {
 		const mark = "ְ";
 		const result = await readAgentArticleMentionCandidates(

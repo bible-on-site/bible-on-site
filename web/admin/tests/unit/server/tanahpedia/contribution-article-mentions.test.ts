@@ -207,6 +207,27 @@ it("offers Hebrew-prefix suffixes to editors and skips unrelated fragments", () 
 	).toHaveLength(1);
 });
 
+it.each([
+	{ source: "<p>ור' יצחק הקלמן כתב.</p>", quote: "ר' יצחק הקלמן", prefix: "ו" },
+	{ source: "<p>וּר׳ יצחק הקלמן כתב.</p>", quote: "ר׳ יצחק הקלמן", prefix: "וּ" },
+	{ source: '<p>ור" יצחק הקלמן כתב.</p>', quote: 'ר" יצחק הקלמן', prefix: "ו" },
+	{
+		source: "<p>ובְר״ יצחק הקלמן כתב.</p>",
+		quote: "ר״ יצחק הקלמן",
+		prefix: "ובְ",
+	},
+])(
+	"finds exact abbreviation spans after a Hebrew prefix",
+	({ source, quote, prefix }) => {
+		const [anchor, ...others] = findArticleMentionOccurrences(source, quote, {
+			includePrefixed: true,
+		});
+		expect(others).toHaveLength(0);
+		expect(anchor).toMatchObject({ prefix, quote });
+		expect(source.slice(anchor.spanStart, anchor.spanEnd)).toBe(quote);
+	},
+);
+
 it("rebases and publishes a narrowed Hebrew word while retaining the exact prefix and entity markup", async () => {
 	const source = "<p>הוא בא &#x5de;ִ&#x5d9;רושלים.</p>";
 	const [anchor] = findArticleMentionOccurrences(source, "ירושלים", {
@@ -219,7 +240,7 @@ it("rebases and publishes a narrowed Hebrew word while retaining the exact prefi
 		targetId: articleId,
 		after: { contentHash: hash(source), links: [{ entryId, ...anchor }] },
 	} satisfies ArticleMentionChangeInput;
-	const edited = `<p>הקדמה.</p>${source}`;
+	const edited = "<p>הקדמה.</p><p>הוא בא &#x5de;ִ&#x5d9;רושלים.</p>";
 	db.one.mockResolvedValue(currentArticle(edited));
 	const prepared = await prepareArticleMentionChange(conn, input, {
 		refresh: true,
