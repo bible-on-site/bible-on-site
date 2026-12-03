@@ -463,6 +463,39 @@ public sealed class NativeSnapshotTests
         Assert.Equal(1, executor.Lookups);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 4)]
+    [InlineData(true, 3)]
+    public void ScrollToStartTapsToolsUsingTheVisibleSnapshot(bool initiallyHidden, int expectedGestures)
+    {
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "ReaderMenuButton" => new object[]
+                {
+                    Entry("tools", displayed: !initiallyHidden || executor!.Actions.Count > 0,
+                        x: 8, y: 72, width: 52, height: 52)
+                },
+                "ReaderScrollToStart" when executor!.Actions.Count >= expectedGestures - 1
+                    => new object[] { Entry("scroll to start") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).ScrollReaderToStart();
+        Assert.Equal(expectedGestures, executor.Actions.Count);
+        // Only the action in the open sheet uses live hit-testing and geometry.
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementAttribute);
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementRect);
+        var menuTouch = JsonSerializer.SerializeToElement(executor.Actions[^2]);
+        var pointerMove = menuTouch.GetProperty("actions")[0].GetProperty("actions")[0];
+        Assert.Equal(34, pointerMove.GetProperty("x").GetInt32());
+        Assert.Equal(98, pointerMove.GetProperty("y").GetInt32());
+    }
+
     [Fact]
     public void TapReresolvesATargetRecycledBeforeTheGesture()
     {
@@ -528,14 +561,15 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
-    public void DismissPerushimSheetRetapsAfterTheFirstTapMisses()
+    public void DismissPerushimSheetUsesBackWhenTheDockIsCoveredAndRetriesAfterTheFirstTapMisses()
     {
         SnapshotExecutor? executor = null;
         executor = new SnapshotExecutor([])
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
+                "PerushimChevronButton" => throw new InvalidOperationException("The sheet covers the dock."),
                 "PerushimEmptyState" => executor!.Commands.Count(command => command == "actions") < 2
                     ? new object[] { Entry("empty state", displayed: false, x: 200) }
                     : Array.Empty<object>(),
@@ -554,7 +588,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" => new object[] { Entry("sheet") },
                 _ => Array.Empty<object>()
             }
@@ -574,7 +608,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" when !executor!.Commands.Contains("actions") =>
                     new object[] { Entry("sheet") },
                 _ => throw new WebDriverTimeoutException("The element observation timed out.")
@@ -607,9 +641,9 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "CircularMenuButton" => new object[] { Entry("menu", x: 25, y: 10, width: 50, height: 50) },
-                "TextButton" => new object[] { Entry("text", x: 0, y: 10, width: 50, height: 50) },
-                "FullScreenButton" => new object[] { Entry("full", x: 0, y: 10, width: 50, height: 50) },
+                "TextButton" => new object[] { Entry("picker", x: 50, y: 10, width: 50, height: 50) },
+                "ArticlesButton" => new object[] { Entry("articles", x: 0, y: 10, width: 50, height: 50) },
+                "PerushimChevronButton" => new object[] { Entry("commentary", x: 25, y: 42, width: 50, height: 44) },
                 _ => Array.Empty<object>()
             }
         };

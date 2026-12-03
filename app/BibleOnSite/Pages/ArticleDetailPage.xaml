@@ -27,13 +27,8 @@
                 </controls:ToolbarPill>
             </controls:SharedTopBar.CenterContent>
             <controls:SharedTopBar.TrailingContent>
-                <Button Text="{x:Static fonts:FluentUI.share_android_24_regular}"
-                        FontFamily="FluentIcons"
+                <Button Style="{x:Static controls:AppButtonStyles.Icon}" Text="{x:Static fonts:FluentUI.share_android_24_regular}"
                         FontSize="22"
-                        WidthRequest="40"
-                        Padding="0"
-                        BackgroundColor="Transparent"
-                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                         Command="{Binding ShareCommand}"
                         VerticalOptions="Center"
                         SemanticProperties.Description="שתף"/>
@@ -124,7 +119,7 @@
                        HorizontalOptions="Center"/>
 
                 <!-- Article Content (dynamic: HtmlView + MediaElement segments) -->
-                <VerticalStackLayout x:Name="ArticleContentContainer"
+                <VerticalStackLayout x:Name="ArticleContentContainer" AutomationId="ArticleDetailContent"
                                      IsVisible="{Binding HasContent}"
                                      Spacing="8"
                                      Margin="0,0,0,32"

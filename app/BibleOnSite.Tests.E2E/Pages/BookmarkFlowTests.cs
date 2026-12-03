@@ -1,6 +1,8 @@
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
@@ -12,14 +14,14 @@ public sealed class BookmarksFixture : AppFixture
     protected override bool RequiresApi => false;
 
     protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_PEREK", "10"), new("BIBLE_E2E_ISOLATED_PREFERENCES", "1")];
+        [new("BIBLE_E2E_ISOLATED_PREFERENCES", "1")];
 }
 
 [CollectionDefinition("Bookmarks", DisableParallelization = true)]
 public sealed class BookmarksCollection : ICollectionFixture<BookmarksFixture>;
 
 /// <summary>
-/// End-to-end bookmark evidence for #3884: phone-width RTL save feedback,
+/// End-to-end bookmark evidence for #3884: phone-width RTL reading tools,
 /// preferences management, rename, open, delete and empty state, plus a
 /// desktop-width manager capture. Screenshots land in the E2E artifacts
 /// directory and are attached to the PR rather than committed.
@@ -30,32 +32,29 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
     [Fact]
     public async Task Bookmark_SaveRenameOpenAndDelete_WorksInTheAppUi()
     {
-        await WaitForReaderAsync();
+        await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
         fixture.MainWindow.Patterns.Transform.Pattern.Resize(430, 900);
 
-        // The deterministic startup perek stays 10. Bookmark perek 11 instead,
-        // then return the underlying reader to 10 so the later open assertion
-        // cannot pass merely because startup already showed the target.
-        await ClickAsync("CircularMenuButton");
-        await ClickAsync("NextPerekButton");
+        // Bookmark perek 11 and return to 10 before opening the manager.
+        // The later open then has to perform a real chapter transition.
+        await NavigateUnitAsync(VirtualKeyShort.NEXT);
         (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
             "Next finishes navigating before the flow bookmarks the target");
 
-        var bookmark = await WaitByAutomationIdAsync("ReaderBookmarkButton", TimeSpan.FromSeconds(20));
-        bookmark.Should().NotBeNull("the reader exposes the one-tap bookmark action");
-        bookmark!.Name.Should().Contain("שמירת סימנייה");
-        CaptureScreenshot("3884-reader-phone-outline.png");
+        var save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        CaptureScreenshot("3884-reader-tools-save.png");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
 
-        Invoke(bookmark);
-        (await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderBookmarkButton"))
-                .FirstOrDefault(element => !element.IsOffscreen && element.Name.Contains("הסרת סימנייה"))))
-            .Should().NotBeNull("saving flips the action state and accessible name immediately");
-        CaptureScreenshot("3884-reader-phone-filled.png");
+        var remove = await OpenBookmarkActionAsync("הסרת סימנייה: בראשית יא");
+        CaptureScreenshot("3884-reader-tools-remove.png");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(remove);
 
-        await ClickAsync("CircularMenuButton");
-        await ClickAsync("PrevPerekButton");
+        // Verify removal restored Save, then save again for the manager flow.
+        save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
+
+        await NavigateUnitAsync(VirtualKeyShort.PRIOR);
         (await WaitForPerekSourceAsync("בראשית י")).Should().NotBeNull(
             "Previous finishes returning to the startup perek before the open assertion can prove navigation");
 
@@ -111,41 +110,42 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         CaptureScreenshot("3884-manager-phone-empty.png");
     }
 
-    private async Task WaitForReaderAsync()
+    private async Task NavigateUnitAsync(VirtualKeyShort key)
     {
+        var tools = await WaitByAutomationIdAsync("ReaderMenuButton");
+        tools.Should().NotBeNull("the reader toolbar gives focus to desktop unit navigation");
+        fixture.ActivateWindow();
+        tools!.Focus();
+        Keyboard.Type(key);
+    }
+
+    private async Task<AutomationElement> OpenBookmarkActionAsync(string expectedName)
+    {
+        await ClickAsync("ReaderMenuButton");
+        var bookmark = await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderToolsBookmark"))
+                .FirstOrDefault(element => !element.IsOffscreen && element.Name == expectedName));
+        bookmark.Should().NotBeNull($"reading tools exposes {expectedName} for the current chapter");
+        return bookmark!;
+    }
+
+    private async Task ToggleBookmarkAndWaitForToolsToCloseAsync(AutomationElement bookmark)
+    {
+        Invoke(bookmark);
         (await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(verse => !string.IsNullOrWhiteSpace(verse.Name) && !verse.IsOffscreen),
-            TimeSpan.FromSeconds(30))).Should().NotBeNull("the reader finishes startup");
+            window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderToolsBookmark"))
+                .All(element => element.IsOffscreen || element.BoundingRectangle is { Width: 0 } or { Height: 0 })
+                ? window : null))
+            .Should().NotBeNull("the bookmark action closes reading tools");
     }
 
     private async Task OpenPreferencesAsync()
     {
-        var preferences = await WaitForFlyoutPreferencesAsync(TimeSpan.FromSeconds(3));
-        if (preferences == null)
-        {
-            var hamburger = await WaitByAutomationIdAsync("TitleBarNavigationButton");
-            hamburger.Should().NotBeNull("the reader hamburger must be available");
-            fixture.ActivateWindow();
-            fixture.Click(hamburger!);
-            preferences = await WaitForFlyoutPreferencesAsync(TimeSpan.FromSeconds(10));
-        }
-        preferences.Should().NotBeNull("the flyout exposes העדפות");
-        Invoke(preferences!);
+        await ClickAsync("ReaderMenuButton");
+        await ClickAsync("ReaderPreferences");
         (await WaitByAutomationIdAsync("SettingsBookmarksRow", TimeSpan.FromSeconds(15)))
-            .Should().NotBeNull("העדפות finishes opening");
+            .Should().NotBeNull("reader tools open settings on the current reader stack");
     }
-
-    private async Task<AutomationElement?> WaitForFlyoutPreferencesAsync(TimeSpan timeout) =>
-        await fixture.WaitForElementAsync(window =>
-        {
-            var element = window.FindFirstDescendant(fixture.CF.ByAutomationId("FlyoutPreferences"));
-            if (element?.Patterns.ScrollItem.TryGetPattern(out var scrollItem) == true)
-            {
-                scrollItem.ScrollIntoView();
-            }
-            return element is { IsOffscreen: false } ? element : null;
-        }, timeout);
 
     private async Task<AutomationElement?> WaitForPerekSourceAsync(string expectedName) =>
         await fixture.WaitForElementAsync(window =>
@@ -159,8 +159,6 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
                 .FirstOrDefault(element => !element.IsOffscreen),
             timeout ?? TimeSpan.FromSeconds(10));
-
-
     private static void Invoke(AutomationElement element) => element.AsButton().Invoke();
 
     private async Task ClickAsync(string automationId)

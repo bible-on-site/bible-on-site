@@ -2,10 +2,12 @@ using FlaUI.Core.Conditions;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text.Json;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using FlaUI.Core.Input;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Fixtures;
@@ -18,6 +20,7 @@ namespace BibleOnSite.Tests.E2E.Fixtures;
 public class AppFixture : IAsyncLifetime
 {
     protected virtual bool RequiresApi => true;
+    protected virtual bool UseLegacyNavigation => false;
 
     /// <summary>Extra environment variables passed to the launched app —
     /// e2e mode presets the app reads at boot (e.g. BIBLE_E2E_TIKKUN).</summary>
@@ -36,6 +39,8 @@ public class AppFixture : IAsyncLifetime
     private DateTime _apiStartedAt;
 
     private const string ApiUrl = "http://localhost:3003";
+    private const string WindowsFramework = "net11.0-windows10.0.19041.0";
+    private const string WindowsRuntime = "win-x64";
 
     /// <summary>
     /// The FlaUI Application instance for UI automation.
@@ -77,32 +82,8 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// Path to the built MAUI Windows executable.
-    /// From: app\BibleOnSite.Tests.E2E\bin\Debug\net11.0-windows10.0.19041.0\win-x64\
-    /// To:   app\BibleOnSite\bin\Debug\net11.0-windows10.0.19041.0\win-x64\
-    /// </summary>
-    private static string AppPath
-    {
-        get
-        {
-            var baseDir = Path.GetDirectoryName(typeof(AppFixture).Assembly.Location)
-                ?? throw new InvalidOperationException("Cannot determine assembly location");
-
-            // Navigate from test output to app output (go up to app/, then into BibleOnSite/bin/...)
-            var appDir = Path.GetFullPath(Path.Join(baseDir, "..", "..", "..", "..", "..", "BibleOnSite", "bin", "Debug", "net11.0-windows10.0.19041.0", "win-x64"));
-            var exePath = Path.Join(appDir, "BibleOnSite.exe");
-
-            if (!File.Exists(exePath))
-            {
-                throw new FileNotFoundException(
-                    $"App executable not found at {exePath}. " +
-                    "Make sure to build the app first: dotnet build BibleOnSite/BibleOnSite.csproj -f net11.0-windows10.0.19041.0");
-            }
-
-            return exePath;
-        }
-    }
+    private static string AppDirectory =>
+        Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
     /// <summary>
     /// Checks if the API server is running by checking if the port is open.
@@ -198,6 +179,18 @@ public class AppFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        var projectDirectory = Path.Join(AppDirectory, "BibleOnSite");
+        var legacyArtifacts = Path.Join(AppDirectory, ".artifacts", "windows-e2e-legacy");
+        var configuration = typeof(AppFixture).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
+        var appOutput = UseLegacyNavigation
+            ? Path.Join(legacyArtifacts, "bin", "BibleOnSite", $"{configuration.ToLowerInvariant()}_{WindowsFramework}_{WindowsRuntime}")
+            : Path.Join(projectDirectory, "bin", configuration, WindowsFramework, WindowsRuntime);
+        var appPath = Path.Join(appOutput, "BibleOnSite.exe");
+        if (!File.Exists(appPath))
+        {
+            throw new FileNotFoundException($"App executable not found at {appPath}. Run the CompileE2E build target first.");
+        }
+
         SetProcessDPIAware(); //NOSONAR — process DPI awareness has no managed API; synthetic-input coordinates must map to physical pixels.
         // Keep the default 2s connection timeout: a slow provider attach is
         // retried by the caller's own budget — WaitForElementAsync already
@@ -216,36 +209,45 @@ public class AppFixture : IAsyncLifetime
         {
             try
             {
-                if (string.Equals(proc.MainModule?.FileName, AppPath, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(proc.MainModule?.FileName, appPath, StringComparison.OrdinalIgnoreCase))
                 { proc.Kill(); proc.WaitForExit(2000); }
             }
             catch { /* A process that exits during enumeration needs no further cleanup. */ }
         }
         await Task.Delay(1000); // Give time for processes to fully terminate
 
-        // Start the application using dotnet run (which handles Windows App SDK properly)
-        var projectDir = Path.GetFullPath(Path.Join(AppPath, "..", "..", "..", "..", "..")); // Go up to BibleOnSite project folder
+        // Both build outputs use dotnet run for Windows App SDK activation.
         var startInfo = new ProcessStartInfo
         {
             FileName = "dotnet",
-            Arguments = "run -f net11.0-windows10.0.19041.0 --no-build",
-            WorkingDirectory = projectDir,
+            WorkingDirectory = projectDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        foreach (var argument in new[] { "run", "--framework", WindowsFramework, "--configuration", configuration, "--no-build" })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+        if (UseLegacyNavigation)
+        {
+            startInfo.ArgumentList.Add("--runtime");
+            startInfo.ArgumentList.Add(WindowsRuntime);
+            startInfo.ArgumentList.Add("--artifacts-path");
+            startInfo.ArgumentList.Add(legacyArtifacts);
+        }
 
         // Offline fixtures use a closed endpoint even when a development API is running.
         var launchApiUrl = RequiresApi ? ApiUrl : "http://127.0.0.1:1";
-        startInfo.EnvironmentVariables["API_URL"] = launchApiUrl;
+        startInfo.EnvironmentVariables["BIBLE_E2E_API_URL"] = launchApiUrl;
         foreach (var pair in LaunchEnvironment)
         {
             startInfo.EnvironmentVariables[pair.Key] = pair.Value;
         }
 
-        Console.WriteLine($"Starting app from {projectDir} with API_URL={launchApiUrl}");
+        Console.WriteLine($"Starting {appPath} with BIBLE_E2E_API_URL={launchApiUrl}");
 
         _appProcess = Process.Start(startInfo);
 
@@ -261,7 +263,7 @@ public class AppFixture : IAsyncLifetime
         // sink. Collection fixtures initialize in parallel, so each fixture
         // type gets its own file instead of racing one shared path.
         var appLogName = $"app-log-{GetType().Name}.txt";
-        var appLogPath = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts", appLogName));
+        var appLogPath = Path.Join(AppDirectory, ".artifacts", appLogName);
         Directory.CreateDirectory(Path.GetDirectoryName(appLogPath)!);
         var appLog = new StreamWriter(appLogPath, append: false) { AutoFlush = true };
         _appLog = appLog;
@@ -284,7 +286,7 @@ public class AppFixture : IAsyncLifetime
                 try
                 {
                     proc.Refresh();
-                    if (!string.Equals(proc.MainModule?.FileName, AppPath, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(proc.MainModule?.FileName, appPath, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -429,9 +431,11 @@ public class AppFixture : IAsyncLifetime
         Interlocked.Exchange(ref _isDisposing, 1);
         try
         {
-            // Pull the app-process coverage snapshot while the instrumented
-            // app is still running (#1232); the endpoint dies with the process.
-            await CollectAppCoverageAsync();
+            if (!UseLegacyNavigation)
+            {
+                // The coverage template describes the instrumented Home build.
+                await CollectAppCoverageAsync();
+            }
             _app?.Close();
             await Task.Delay(500);
 
@@ -524,7 +528,7 @@ public class AppFixture : IAsyncLifetime
         try
         {
             var artifacts = Environment.GetEnvironmentVariable("E2E_ARTIFACTS")
-                ?? Path.GetFullPath(Path.Join(AppPath, "..", "..", "..", "..", "..", "..", ".artifacts", "e2e"));
+                ?? Path.Join(AppDirectory, ".artifacts", "e2e");
             var directory = Path.Join(artifacts, "app-coverage");
             Directory.CreateDirectory(directory);
             path = Path.Join(directory, $"windows-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
@@ -807,6 +811,110 @@ public class AppFixture : IAsyncLifetime
         }
 
         return null;
+    }
+
+    public Task<AutomationElement?> WaitForVisibleAsync(string id) =>
+        WaitForVisibleAsync(id, TimeSpan.FromSeconds(10));
+
+    public Task<AutomationElement?> WaitForVisibleAsync(string id, TimeSpan timeout) =>
+        WaitForElementAsync(window => window.FindAllDescendants(CF.ByAutomationId(id))
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled), timeout);
+
+    public void Invoke(AutomationElement element)
+    {
+        if (element.Patterns.Invoke.TryGetPattern(out var invoke))
+        {
+            invoke.Invoke();
+        }
+        else
+        {
+            ActivateWindow();
+            Click(element);
+        }
+    }
+
+    public static void InvokeContainingRow(AutomationElement content)
+    {
+        // A virtualized WinUI template can expose the label in the control
+        // tree while its native row button appears only through the parent chain.
+        for (var node = content; node is not null; node = node.Parent)
+        {
+            if (node.Patterns.Invoke.TryGetPattern(out var invoke))
+            {
+                invoke.Invoke();
+                return;
+            }
+        }
+        throw new InvalidOperationException($"No invocable row contains {content.Name}.");
+    }
+
+    public async Task OpenHomeAsync()
+    {
+        MainWindow.SetForeground();
+        var home = await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("HomePreferences").Or(CF.ByAutomationId("TopBarHomeButton")))
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled));
+        home.Should().NotBeNull("the dashboard or Home action must become available");
+        if (home!.AutomationId == "HomePreferences")
+        {
+            return;
+        }
+
+        Invoke(home);
+        (await WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Home returns to the dashboard");
+    }
+
+    public async Task OpenHomeTileAsync(string id)
+    {
+        await OpenHomeAsync();
+        var scrollView = FindByAutomationId("HomeScrollView");
+        var scroll = scrollView?.Patterns.Scroll.TryGetPattern(out var pattern) == true ? pattern : null;
+        if (scroll is not null && scroll.VerticallyScrollable.Value)
+        {
+            scroll.SetScrollPercent(-1, 0);
+        }
+
+        var tile = await WaitForElementAsync(window =>
+        {
+            var candidate = window.FindFirstDescendant(CF.ByAutomationId(id));
+            if (candidate is { IsOffscreen: false })
+            {
+                return candidate.IsEnabled ? candidate : null;
+            }
+
+            if (scroll is not null && scroll.VerticallyScrollable.Value && scroll.VerticalScrollPercent.Value < 100)
+            {
+                scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.LargeIncrement);
+            }
+            return null;
+        }, TimeSpan.FromSeconds(30));
+        tile.Should().NotBeNull($"{id} must be reachable on Home");
+        Invoke(tile!);
+    }
+
+    public async Task OpenDailyPerekAsync()
+    {
+        await OpenHomeTileAsync("HomeDailyPerek");
+        (await WaitForVisibleAsync("PerekSource", TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("the daily card opens the reader");
+    }
+
+    public async Task OpenChapterFromHomeAsync(string query, string chapterSource)
+    {
+        await OpenHomeTileAsync("HomeGlobalSearch");
+        var input = await WaitForVisibleAsync("PerekSearchInput");
+        input.Should().NotBeNull("Home opens the shared search");
+        input!.AsTextBox().Text = query;
+
+        var result = await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("SearchResultTitle").And(CF.ByName(chapterSource)))
+            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(45));
+        result.Should().NotBeNull("the packaged index resolves the requested chapter");
+        InvokeContainingRow(result!);
+        (await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
+            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("selecting the search result opens the requested chapter");
     }
 
     /// <summary>

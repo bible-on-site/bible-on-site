@@ -312,6 +312,11 @@ public sealed class ReaderPlatformChrome
     /// </summary>
     private void ConfigureStatusBar()
     {
+        if (Config.HomeUxPreview.Enabled)
+        {
+            _ui.Page.SetAppThemeColor(VisualElement.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
+            _ui.StatusBarColorSource?.SetAppThemeColor(VisualElement.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
+        }
 #if ANDROID || IOS
         if (_ui.StatusBarColorSource is { } colorSource &&
             (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
@@ -342,7 +347,7 @@ public sealed class ReaderPlatformChrome
     {
         var bottom = ReaderSafeArea.CurrentBottomInset();
         ReaderSafeArea.ApplyBottomBarInset(
-            _ui.Page, _ui.BottomBar, _ui.FanMenu, bottom, ReaderBottomBar.TotalHeight);
+            _ui.Page, _ui.BottomBar, _ui.FanMenu, bottom, ReaderSafeArea.BottomBarHeight);
     }
 
     /// <summary>

@@ -30,6 +30,7 @@ public sealed class IosStartupChannelTests
         Assert.Equal(2, session.Acquisitions);
         Assert.Equal(2, executor.Launches);
         Assert.Equal(2, executor.Terminations);
+        Assert.Single(executor.Commands, command => command == "actions");
         Assert.NotNull(test.StartupPage);
         Assert.Contains(_log, line => line.Contains("stayed bound to the terminated process"));
         Assert.DoesNotContain(_log, line => line.Contains("still faults"));
@@ -81,6 +82,7 @@ public sealed class IosStartupChannelTests
         Assert.Equal(2, session.Acquisitions);
         Assert.Equal(2, executor.Launches);
         Assert.Contains("still faults through a second launch", failure.Message);
+        Assert.DoesNotContain("actions", executor.Commands);
     }
 
     [Fact]
@@ -159,9 +161,8 @@ public sealed class IosStartupChannelTests
         public void WriteLine(string format, params object[] args) => lines.Add(string.Format(format, args));
     }
 
-    // A snapshot lookup always resolves the reader's source button with its
-    // non-empty text. The live label read answers only when the automation
-    // session is bound to the running process — exactly the incident's fault.
+    // Home and the reader remain visible in snapshots. Only the live Home
+    // tap is faulted until the automation session is re-pinned.
     private sealed class ChannelExecutor(string platformName) : ICommandExecutor
     {
         public bool Faulted { get; set; }
@@ -234,7 +235,7 @@ public sealed class IosStartupChannelTests
             {
                 value = "מלכים ב ז";
             }
-            else if (command.Name == DriverCommand.IsElementDisplayed)
+            else if (command.Name == DriverCommand.IsElementDisplayed || command.Name == DriverCommand.IsElementEnabled)
             {
                 value = true;
             }

@@ -2,6 +2,10 @@
 
 public partial class App : Application
 {
+#if WINDOWS
+    private const string DesktopTitle = "תנ\"ך על הפרק";
+#endif
+
     public App()
     {
         try
@@ -26,6 +30,7 @@ public partial class App : Application
             var window = new Window(shell);
             window.Stopped += (_, _) => Services.RecitationService.Instance.RequestPlaybackStop();
 #if WINDOWS
+            window.Title = DesktopTitle;
             // Window minimums + persisted bounds + shared keyboard/mouse
             // shortcuts are attached before the title bar so the window
             // opens at its desktop size (#2766).
@@ -58,8 +63,6 @@ public partial class App : Application
     /// </summary>
     private static TitleBar CreateTitleBar(AppShell shell, DesktopWindowChrome chrome)
     {
-        var navigation = CreateTitleBarButton(
-            Fonts.FluentUI.navigation_24_regular, 18, "TitleBarNavigationButton", "תפריט ניווט", "תפריט ניווט");
         var back = CreateTitleBarButton(
             Fonts.FluentUI.arrow_right_16_regular, 14, "TitleBarBackButton", "חזור", "חזור (Alt+Left)");
         back.IsEnabled = false;
@@ -74,14 +77,20 @@ public partial class App : Application
             FlowDirection = FlowDirection.RightToLeft,
             VerticalOptions = LayoutOptions.Center,
         };
-        navigationRow.Add(navigation);
+        if (!Config.HomeUxPreview.Enabled)
+        {
+            var navigation = CreateTitleBarButton(
+                Fonts.FluentUI.navigation_24_regular, 18, "TitleBarNavigationButton", "תפריט ניווט", "תפריט ניווט");
+            navigation.Clicked += (_, _) => Controls.SharedTopBar.RequestNavPane(shell);
+            navigationRow.Add(navigation);
+            chrome.SetTitleBarNavigationButton(navigation);
+        }
         navigationRow.Add(back);
 
         void RefreshBackEnabled() =>
             back.IsEnabled = Helpers.DesktopInputPlan.IsBackActionAvailable(
                 shell.IsFlyoutOverlayOpen, shell.Navigation.NavigationStack.Count > 1);
 
-        navigation.Clicked += (_, _) => Controls.SharedTopBar.RequestNavPane(shell);
         back.Clicked += (_, _) =>
         {
             chrome.RunBack();
@@ -95,11 +104,10 @@ public partial class App : Application
                 RefreshBackEnabled();
             }
         };
-        chrome.SetTitleBarNavigationButton(navigation);
         RefreshBackEnabled();
         return new TitleBar
         {
-            Title = "תנ\"ך על הפרק",
+            Title = DesktopTitle,
             FlowDirection = FlowDirection.RightToLeft,
             LeadingContent = navigationRow,
         };
@@ -116,7 +124,12 @@ public partial class App : Application
             WidthRequest = 42,
             HeightRequest = 32,
             Padding = 0,
+            // Title-bar chrome keeps its authored compact size: the shared
+            // Secondary outline and 48dp floor would stretch and ring it (#3454).
             BackgroundColor = Colors.Transparent,
+            BorderWidth = 0,
+            MinimumHeightRequest = 0,
+            MinimumWidthRequest = 0,
             AutomationId = automationId,
         };
         button.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);

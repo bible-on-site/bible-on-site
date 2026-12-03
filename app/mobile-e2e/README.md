@@ -81,8 +81,8 @@ compilation outside session startup; `bun run test` also prepares the agent loca
 See the [Appium prebuilt-agent guide](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/).
 
 The pilot covers packaged scripture and bottom navigation, adjacent perek
-navigation with matching source **and** pesukim, and native flyout/preferences
-navigation back to the original perek. The Debug app points to a closed local
+navigation with matching source **and** pesukim, and reader Tools navigation
+to preferences and back to the original perek. The Debug app points to a closed local
 endpoint for this pilot, so startup exercises offline behavior without relying
 on production or an external API. The build restores any local API override
 after packaging. Canonical content comes from the existing packaged database.
@@ -110,9 +110,9 @@ closes that gap: `bun run build:release-smoke` builds the **Release** pipeline
 compiled in) as an x86_64 APK — the ABI the CI emulator can run — and
 `bun run release-smoke` installs and launches it on the same cached AVD.
 
-Each launch must reach a genuinely usable reader (the same `PerekSource`
-readiness the Appium `WaitForStartup` uses), keep the process and foreground
-activity alive past the original crash window, and print
+Each launch must show an enabled daily chapter card on Home and open the
+matching `PerekSource` after a native tap, keep the process alive past the
+original crash window, and print
 `[Analytics] collection enabled=false`. That line proves the Release branch
 ran `Initialize` + `set_IsAnalyticsCollectionEnabled` — the exact member that
 NRE'd — while keeping suite traffic out of production analytics (#2120); a
@@ -167,9 +167,9 @@ exercises the real touch target of rounded floating controls while avoiding
 XCTest's automatic hit-point selection. Native device logs record menu press,
 release, click and completed animations to diagnose touch delivery. Android uses
 native element clicks. UI assertions and readiness deadlines remain shared.
-The startup gate requires a visible, nonempty perek source within the same
-45-second deadline as ordinary scenario lookups and navigation. A failure
-captures device diagnostics.
+The startup gate waits for the enabled Home daily chapter card, opens it,
+and requires a visible, nonempty perek source within one 45-second budget.
+A failure captures device diagnostics.
 On iOS a slow terminate can leave WebDriverAgent's automation session bound to
 the dead process: the relaunch reports success and snapshot lookups resolve the
 new app's tree, while every live hit-test attribute answers `false` forever

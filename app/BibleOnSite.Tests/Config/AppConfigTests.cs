@@ -20,19 +20,19 @@ public class AppConfigTests
     }
     private static readonly object ApiUrlEnvLock = new();
 
-    private static void WithApiUrl(string? value, Action action)
+    private static void WithApiUrl(string? value, Action action, string variableName = "API_URL")
     {
         lock (ApiUrlEnvLock)
         {
-            var previous = Environment.GetEnvironmentVariable("API_URL");
+            var previous = Environment.GetEnvironmentVariable(variableName);
             try
             {
-                Environment.SetEnvironmentVariable("API_URL", value);
+                Environment.SetEnvironmentVariable(variableName, value);
                 action();
             }
             finally
             {
-                Environment.SetEnvironmentVariable("API_URL", previous);
+                Environment.SetEnvironmentVariable(variableName, previous);
             }
         }
     }
@@ -171,6 +171,17 @@ public class AppConfigTests
 
                 _config.GetApiUrl().Should().Be("https://override.example.test");
             });
+        }
+
+        [Fact]
+        public void returns_windows_e2e_override_before_cached_build_time_value()
+        {
+            WithApiUrl("http://127.0.0.1:1", () =>
+            {
+                SetCachedApiOverride("https://override.example.test");
+
+                _config.GetApiUrl().Should().Be("http://127.0.0.1:1");
+            }, variableName: "BIBLE_E2E_API_URL");
         }
 
         [Fact]

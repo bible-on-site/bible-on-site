@@ -167,6 +167,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ReloadArticlesAsync = ShowUnitArticlesAsync,
                 CurrentUnit = () => _viewModel.Unit,
+                OpenNavigationAsync = () => { ParashaUnitPickerPopup.Show(_viewModel.UnitId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousUnit,
                 CanGoNext = () => _viewModel.CanGoToNextUnit,
@@ -176,6 +177,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
+        if (Config.HomeUxPreview.Enabled)
+        {
+            ReaderMenuOverlay.SearchRequested += async (_, _) =>
+                await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
+            ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
+            ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
+                await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
+        }
     }
 
     /// <summary>

@@ -50,7 +50,11 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
     }
 
     /// <summary>Ctrl+F lands in the author filter (#2766).</summary>
-    void IWindowsSearchSurface.OpenDesktopSearch() => AuthorsSearchInput.Focus();
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
+    {
+        AuthorsSearchInput.Focus();
+        return Task.CompletedTask;
+    }
 
     /// <summary>Esc in the focused filter clears the query first, then leaves
     /// the field — the desktop two-step, never navigation (#2766).</summary>

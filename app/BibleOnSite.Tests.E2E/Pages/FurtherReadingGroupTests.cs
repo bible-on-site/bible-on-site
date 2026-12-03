@@ -5,24 +5,16 @@ using FlaUI.Core.Capturing;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
-/// <summary>API-backed app instance booted onto בראשית ב — the test
+/// <summary>API-backed app instance for בראשית ב — the test
 /// database gives it no primary article but one verified covering source
 /// (article 1, owned by בראשית א), so its articles view is the לקריאה
 /// נוספת section alone (#3752).</summary>
-public sealed class FurtherReadingSecondaryFixture : AppFixture
-{
-    protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_PEREK", "2")];
-}
+public sealed class FurtherReadingSecondaryFixture : AppFixture;
 
-/// <summary>API-backed app instance booted onto בראשית א — the mirror
+/// <summary>API-backed app instance for בראשית א — the mirror
 /// case: primary articles but no secondary coverage, so the articles list
 /// stays flat and untitled (#3752).</summary>
-public sealed class FurtherReadingPrimaryFixture : AppFixture
-{
-    protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_PEREK", "1")];
-}
+public sealed class FurtherReadingPrimaryFixture : AppFixture;
 
 [CollectionDefinition("Further reading secondary", DisableParallelization = true)]
 public sealed class FurtherReadingSecondaryCollection : ICollectionFixture<FurtherReadingSecondaryFixture>;
@@ -36,8 +28,9 @@ public sealed class FurtherReadingPrimaryCollection : ICollectionFixture<Further
 public abstract class FurtherReadingViewProbe(AppFixture fixture)
 {
     /// <summary>Opens the articles view and returns its live root.</summary>
-    protected async Task<AutomationElement> OpenArticlesViewAsync()
+    protected async Task<AutomationElement> OpenArticlesViewAsync(string query, string chapterSource)
     {
+        await fixture.OpenChapterFromHomeAsync(query, chapterSource);
         await InvokeButtonAsync("ArticlesButton");
         var articles = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("ReaderArticlesView"))
@@ -45,31 +38,7 @@ public abstract class FurtherReadingViewProbe(AppFixture fixture)
                     && element.BoundingRectangle is { Height: > 200 }),
             TimeSpan.FromSeconds(15));
         articles.Should().NotBeNull("the articles button must swap in the article catalogue");
-        await DismissFlyoutAsync();
         return articles!;
-    }
-
-    /// <summary>The Shell flyout sometimes surfaces over the reader (a
-    /// covering desktop window refocuses the app mid-gesture); a live
-    /// destination row means it is presented — the hamburger toggles it
-    /// closed so it cannot occlude the captured view.</summary>
-    private async Task DismissFlyoutAsync()
-    {
-        var flyoutRow = fixture.MainWindow.FindAllDescendants(fixture.CF.ByName("העדפות"))
-            .FirstOrDefault(element => IsVisibleInTree(element)
-                && element.BoundingRectangle is { Width: > 0, Height: > 0 });
-        if (flyoutRow is null)
-        {
-            return;
-        }
-
-        await InvokeButtonAsync("TitleBarNavigationButton");
-        await fixture.WaitForElementAsync(_ =>
-            fixture.MainWindow.FindAllDescendants(fixture.CF.ByName("העדפות"))
-                .FirstOrDefault(element => IsVisibleInTree(element)
-                    && element.BoundingRectangle is { Width: > 0, Height: > 0 }) is null
-                ? fixture.MainWindow : null,
-            TimeSpan.FromSeconds(5));
     }
 
     /// <summary>Polls for a live descendant matching the condition under the
@@ -111,6 +80,10 @@ public abstract class FurtherReadingViewProbe(AppFixture fixture)
     {
         fixture.MainWindow.SetForeground();
         await Task.Delay(600);
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("FlyoutScrollView"))
+            .Where(element => IsVisibleInTree(element)
+                && element.BoundingRectangle is { Width: > 0, Height: > 0 })
+            .Should().BeEmpty("the Home navigation leaves the articles view unobstructed");
         var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
         Directory.CreateDirectory(artifacts);
         using var capture = Capture.Element(fixture.MainWindow);
@@ -147,7 +120,7 @@ public sealed class FurtherReadingGroupTests(FurtherReadingSecondaryFixture fixt
     [Fact]
     public async Task SecondaryOnlyPerek_GroupsRecommendationUnderTitledHeader()
     {
-        var articles = await OpenArticlesViewAsync();
+        var articles = await OpenArticlesViewAsync("בראשית 2", "בראשית ב");
 
         var header = await LiveDescendantAsync(articles, fixture.CF.ByName("לקריאה נוספת"));
         header.Should().NotBeNull(
@@ -172,7 +145,7 @@ public sealed class FurtherReadingFlatListTests(FurtherReadingPrimaryFixture fix
     [Fact]
     public async Task PrimaryOnlyPerek_KeepsFlatUntitledList()
     {
-        var articles = await OpenArticlesViewAsync();
+        var articles = await OpenArticlesViewAsync("בראשית 1", "בראשית א");
 
         var card = await LiveDescendantAsync(articles, fixture.CF.ByName("קרא עוד"));
         card.Should().NotBeNull("the perek's own articles still render");

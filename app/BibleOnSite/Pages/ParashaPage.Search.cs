@@ -32,7 +32,9 @@ public partial class ParashaPage
         _searchHeaderHeight = _searchHeader.HeightRequest;
     }
 
-    private async void OnParashaSourceClicked(object? sender, EventArgs e)
+    private async void OnParashaSourceClicked(object? sender, EventArgs e) => await OpenReaderSearchAsync();
+
+    private async Task OpenReaderSearchAsync()
     {
         ReaderMenuOverlay.Close();
         var sourceBounds = SearchIntroduction.IsVisible ? SearchIntroduction.Bounds : NormalNavigationTitle.Bounds;
@@ -210,7 +212,11 @@ public partial class ParashaPage
         _preserveSearchOnDisappear = true;
         try
         {
-            if (result is AuthorSearchResult author)
+            if (result is ScreenSearchResult screen)
+            {
+                await ShellAppNavigator.Instance.GoToAsync(screen.Destination.Route);
+            }
+            else if (result is AuthorSearchResult author)
             {
                 await ShellAppNavigator.Instance.GoToAsync($"ArticlesPage?authorId={author.Author.Id}&authorName={Uri.EscapeDataString(author.Author.Name)}");
             }

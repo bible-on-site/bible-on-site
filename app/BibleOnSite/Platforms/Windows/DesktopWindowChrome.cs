@@ -463,12 +463,12 @@ internal sealed class DesktopWindowChrome
 		args.Handled = RunEscape();
 	}
 
-	private void OnSearchAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+	private async void OnSearchAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
 	{
 		if (_shell.CurrentPage is IWindowsSearchSurface search)
 		{
 			args.Handled = true;
-			search.OpenDesktopSearch();
+			await search.OpenDesktopSearchAsync();
 		}
 	}
 
@@ -644,10 +644,9 @@ internal sealed class DesktopWindowChrome
 
 	/// <summary>
 	/// Initial focus after navigation: pages implementing
-	/// <see cref="IWindowsDesktopSurface"/> pick their own entry point; every
-	/// other page lands on its shared top-bar hamburger — the same first stop
-	/// the readers take — so a keyboard-only session always lands somewhere
-	/// real instead of nowhere (#2766).
+	/// <see cref="IWindowsDesktopSurface"/> pick their own entry point.
+	/// Other pages use their shared navigation control in Home navigation or the
+	/// title-bar navigation button when the pane is enabled (#2766).
 	/// </summary>
 	private void FocusPageInitialElement(Page page)
 	{
@@ -656,7 +655,14 @@ internal sealed class DesktopWindowChrome
 			return;
 		}
 
-		FocusTitleBarNavigation();
+		if (Config.HomeUxPreview.Enabled)
+		{
+			Controls.SharedTopBar.FocusNavigationButton(page);
+		}
+		else
+		{
+			FocusTitleBarNavigation();
+		}
 	}
 
 	private void OnPageHandlerChanged(object? sender, EventArgs e)

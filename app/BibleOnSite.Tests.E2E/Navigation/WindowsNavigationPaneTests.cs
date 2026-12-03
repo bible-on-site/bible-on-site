@@ -1,15 +1,24 @@
-using BibleOnSite.Tests.E2E.Pages;
+using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 
 namespace BibleOnSite.Tests.E2E.Navigation;
 
+public sealed class LegacyNavigationFixture : AppFixture
+{
+    protected override bool RequiresApi => false;
+    protected override bool UseLegacyNavigation => true;
+}
+
+[CollectionDefinition(nameof(LegacyNavigationCollection), DisableParallelization = true)]
+public sealed class LegacyNavigationCollection : ICollectionFixture<LegacyNavigationFixture>;
+
 /// <summary>
 /// #3923 device regression: opening the Windows navigation overlay or docking
 /// pane must neither swap the active perek nor expose adjacent carousel pages.
 /// </summary>
-[Collection("Offline reader")]
-public sealed class WindowsNavigationPaneTests(OfflineReaderFixture fixture)
+[Collection(nameof(LegacyNavigationCollection))]
+public sealed class WindowsNavigationPaneTests(LegacyNavigationFixture fixture)
 {
     [Fact]
     public async Task OverlayOpenAndBackClose_PreservesTheScrolledPerek()

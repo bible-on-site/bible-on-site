@@ -1,9 +1,11 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
 using FluentAssertions;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Helpers;
 
@@ -61,6 +63,7 @@ public class ReaderPlatformChromeTests : IDisposable
     {
         public readonly ContentPage Page = new();
         public readonly Grid Root = new();
+        public readonly Grid StatusBarSource = new();
         public readonly SharedTopBar NavigationBar = new();
         public readonly Grid BottomBar = new();
         public readonly ReaderFanMenu Fan = new();
@@ -74,13 +77,14 @@ public class ReaderPlatformChromeTests : IDisposable
         public bool OwnsSurface;
         public int TryHandleCalls;
 
-        public ReaderPlatformChrome CreateChrome(bool withSearchTriggers = true)
+        public ReaderPlatformChrome CreateChrome(bool withSearchTriggers = true, bool withStatusBarSource = true)
         {
             return new ReaderPlatformChrome(
                 new ReaderPlatformChromeSurfaces
                 {
                     Page = Page,
                     Root = Root,
+                    StatusBarColorSource = withStatusBarSource ? StatusBarSource : null,
                     NavigationBar = NavigationBar,
                     BottomBar = BottomBar,
                     FanMenu = Fan,
@@ -98,6 +102,18 @@ public class ReaderPlatformChromeTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Preview_UsesTheReaderBackgroundWithoutAnOptionalStatusBarSource()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var rig = new Rig();
+        rig.Page.BackgroundColor = Colors.Bisque;
+
+        _ = rig.CreateChrome(withStatusBarSource: false);
+
+        rig.Page.BackgroundColor.Should().Be(Colors.White);
+    }
+
     public ReaderPlatformChromeTests()
     {
         PreferencesService.Initialize(new InMemoryPreferencesStorage());
@@ -105,7 +121,27 @@ public class ReaderPlatformChromeTests : IDisposable
 
     public void Dispose()
     {
+        HomeUxPreview.TestEnabled = null;
         PreferencesService.ResetForTesting();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Preview_WhitesTheSafeAreaAndHeaderWithoutRecoloringRegularReaders(bool preview)
+    {
+        HomeUxPreview.TestEnabled = preview;
+        var rig = new Rig();
+        rig.Page.BackgroundColor = Colors.Bisque;
+        rig.StatusBarSource.BackgroundColor = Colors.Azure;
+
+        _ = rig.CreateChrome();
+
+        // Reader state changes reapply the shared band to the toolbar and Shell.
+        SharedTopBar.BandLight.Should().Be(preview ? Colors.White : Color.FromArgb("#F2F7FE"));
+        SharedTopBar.BandDark.Should().Be(Color.FromArgb(preview ? "#111C2C" : "#20304A"));
+        rig.Page.BackgroundColor.Should().Be(preview ? Colors.White : Colors.Bisque);
+        rig.StatusBarSource.BackgroundColor.Should().Be(preview ? Colors.White : Colors.Azure);
     }
 
     [Fact]
@@ -190,6 +226,7 @@ public class ReaderPlatformChromeTests : IDisposable
             rig.Search.RaiseOpenChanged();
             rig.SelectionBar.IsVisible = false; // real flips fire PropertyChanged
             rig.SelectionBar.IsVisible = true;
+            rig.SelectionBar.Opacity = 0.5;
         }).Should().NotThrow();
     }
 

@@ -6,7 +6,7 @@ using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
-/// <summary>Offline app instance booted straight into תיקון קוראים mode —
+/// <summary>Offline app instance with תיקון קוראים mode preset —
 /// driving the mode through the reader menu is unreliable under UIA
 /// (CarouselView leaves stale peers claiming the same AutomationIds), so
 /// the suite presets the flags at launch instead.</summary>
@@ -15,7 +15,7 @@ public sealed class TikkunModeFixture : AppFixture
     protected override bool RequiresApi => false;
 
     protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_TIKKUN", "1"), new("BIBLE_E2E_PEREK", "10")];
+        [new("BIBLE_E2E_TIKKUN", "1")];
 }
 
 [CollectionDefinition("Tikkun reader", DisableParallelization = true)]
@@ -32,8 +32,7 @@ public sealed class TikkunFlowModeTests(TikkunModeFixture fixture)
     [Fact]
     public async Task TikkunKorimMode_RendersTheContinuousFlow()
     {
-        // The fixture boots straight into תיקון קוראים on בראשית י — no
-        // navigation, so the first painted flow surface is the live one.
+        await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
         var flow = await WaitForTikkunFlowAsync(TimeSpan.FromSeconds(30));
         if (flow == null)
         {
@@ -93,12 +92,13 @@ public sealed class TikkunFlowModeTests(TikkunModeFixture fixture)
 
     private async Task OpenPushedReaderAsync()
     {
-        var source = await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSource"))
-                .FirstOrDefault(element => !element.IsOffscreen && RenderedAtCenter(element)));
-        source.Should().NotBeNull();
+        var tools = await fixture.WaitForVisibleAsync("ReaderMenuButton");
+        tools.Should().NotBeNull("the reader exposes its tools");
         fixture.ActivateWindow();
-        fixture.Click(source!);
+        fixture.Invoke(tools!);
+        var search = await fixture.WaitForVisibleAsync("ReaderGlobalSearch");
+        search.Should().NotBeNull("the tools expose the shared search");
+        fixture.Invoke(search!);
         var input = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
                 .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled && RenderedAtCenter(element)));

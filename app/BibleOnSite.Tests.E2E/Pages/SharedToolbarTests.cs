@@ -2,56 +2,52 @@ using BibleOnSite.Tests.E2E.Fixtures;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
-/// <summary>
-/// Toolbar parity guard for #2061: the רבנים page must render the same shared
-/// top bar as the על הפרק reader — identical band, hamburger and center pill
-/// geometry in the same build, theme and viewport.
-/// </summary>
+/// <summary>Authors and the chapter reader share the geometry and Home affordance
+/// of the toolbar even though the available trailing actions differ.</summary>
 [Collection(nameof(AppCollection))]
 public class SharedToolbarTests(AppFixture fixture)
 {
     [Fact]
-    public async Task WindowsTitleBarNavigation_IsNotDuplicatedInReaderOrAuthorsToolbars()
+    public async Task WindowsTitleBarBack_IsNotDuplicatedInReaderOrAuthorsToolbars()
     {
-        var navigation = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("TitleBarNavigationButton")), TimeSpan.FromSeconds(30));
-        navigation.Should().NotBeNull("Windows navigation lives in the window title bar");
-        var readerPill = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSource")));
-        readerPill.Should().NotBeNull("the reader center pill is present");
+        await fixture.OpenDailyPerekAsync();
+        (await fixture.WaitForVisibleAsync("TitleBarBackButton")).Should().NotBeNull("Windows exposes Back in the title bar");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("ReaderNavigationButton"))
-            .Where(button => !button.IsOffscreen)
-            .Should().BeEmpty("the reader band must not duplicate the title-bar hamburger (#3923)");
-
+            .Should().NotContain(button => !button.IsOffscreen, "the reader uses the shared desktop navigation");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("TopBarBackButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "Back has one visible location");
+        var readerHome = await fixture.WaitForVisibleAsync("TopBarHomeButton");
+        readerHome.Should().NotBeNull("the reader toolbar exposes Home");
+        var readerPill = await fixture.WaitForVisibleAsync("PerekSource");
+        readerPill.Should().NotBeNull("the reader center pill is present");
+        var homeBounds = readerHome!.BoundingRectangle;
         var pillBounds = readerPill!.BoundingRectangle;
-        fixture.Click(navigation!);
-        var authorsItem = await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByName("רבנים"))
-                .FirstOrDefault(item => !item.IsOffscreen), TimeSpan.FromSeconds(10));
-        authorsItem.Should().NotBeNull("the flyout lists רבנים");
-        fixture.Click(authorsItem!);
 
-        var authorsPill = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsSearchPill")), TimeSpan.FromSeconds(15));
-        authorsPill.Should().NotBeNull("רבנים renders the shared pill-shaped control");
+        await fixture.OpenHomeTileAsync("HomeAuthors");
+
+        (await fixture.WaitForVisibleAsync("TitleBarBackButton")).Should().NotBeNull();
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("AuthorsNavigationButton"))
-            .Where(button => !button.IsOffscreen)
-            .Should().BeEmpty("רבנים must not duplicate the title-bar hamburger (#3923)");
-        var searchField = await fixture.WaitForElementAsync(window =>
-            window.FindFirstDescendant(fixture.CF.ByAutomationId("AuthorsSearchInput")));
-        searchField.Should().NotBeNull("the pill hosts the רבנים search field");
+            .Should().NotContain(button => !button.IsOffscreen, "the authors page uses the shared desktop navigation");
+        fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("TopBarBackButton"))
+            .Should().NotContain(button => !button.IsOffscreen, "Back has one visible location");
+        var authorsHome = await fixture.WaitForVisibleAsync("TopBarHomeButton");
+        authorsHome.Should().NotBeNull("the authors page exposes the same Home action");
+        var authorsPill = await fixture.WaitForVisibleAsync("AuthorsSearchPill");
+        authorsPill.Should().NotBeNull("the authors page renders the shared pill-shaped control");
+        var searchField = await fixture.WaitForVisibleAsync("AuthorsSearchInput");
+        searchField.Should().NotBeNull("the pill hosts the authors search field");
 
-        authorsPill!.BoundingRectangle.Top.Should().BeInRange(pillBounds.Top - 4, pillBounds.Top + 4,
-            "the search pill aligns with the reader's title pill");
-        authorsPill.BoundingRectangle.Height.Should().BeInRange(pillBounds.Height - 4, pillBounds.Height + 4,
-            "the search pill keeps the reader's pill height");
+        authorsHome!.BoundingRectangle.Top.Should().BeInRange(homeBounds.Top - 4, homeBounds.Top + 4);
+        authorsHome.BoundingRectangle.Right.Should().BeInRange(homeBounds.Right - 4, homeBounds.Right + 4);
+        authorsHome.BoundingRectangle.Height.Should().BeInRange(homeBounds.Height - 4, homeBounds.Height + 4);
+        authorsPill!.BoundingRectangle.Top.Should().BeInRange(pillBounds.Top - 4, pillBounds.Top + 4);
+        authorsPill.BoundingRectangle.Height.Should().BeInRange(pillBounds.Height - 4, pillBounds.Height + 4);
         authorsPill.BoundingRectangle.Right.Should().BeInRange(pillBounds.Right - 4, pillBounds.Right + 4,
-            "the search pill spans the same width as the reader's pill");
+            "the pill stays aligned against the Home action when extra reader actions take the opposite edge");
 
         var fieldBounds = searchField!.BoundingRectangle;
         fieldBounds.Top.Should().BeGreaterThanOrEqualTo(authorsPill.BoundingRectangle.Top);
-        fieldBounds.Bottom.Should().BeLessThanOrEqualTo(authorsPill.BoundingRectangle.Bottom,
-            "the field stays inside the pill");
+        fieldBounds.Bottom.Should().BeLessThanOrEqualTo(authorsPill.BoundingRectangle.Bottom);
         fieldBounds.Left.Should().BeGreaterThanOrEqualTo(authorsPill.BoundingRectangle.Left);
         fieldBounds.Right.Should().BeLessThanOrEqualTo(authorsPill.BoundingRectangle.Right);
     }

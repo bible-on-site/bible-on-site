@@ -1,21 +1,176 @@
+using BibleOnSite.Config;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
+using BibleOnSite.Models;
+using BibleOnSite.Services;
+using BibleOnSite.ViewModels;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Controls;
 
 /// <summary>
 /// Articles-mode capability contract for <see cref="ReaderMenuPanel"/> (#3401):
-/// the ⋮ options menu shows only הסתר שם השם while the articles view is the
-/// active content. The XAML rows bind their visibility to
+/// הסתר שם השם remains available while the articles view is the active
+/// content. The XAML rows bind their visibility to
 /// <see cref="ReaderMenuPanel.IsArticlesMode"/>; these tests pin the surface
 /// the shared chrome drives (<see cref="IReaderMenuSurface"/>) and the
 /// stale-callback guard — a hidden scripture row must never flip its saved
 /// preference even if its activation somehow still fires. The row-hiding
 /// binding itself is device-rendered (FlaUI) plus the XAML contract checks.
 /// </summary>
-public class ReaderMenuPanelTests
+[Collection("Application state")]
+public class ReaderMenuPanelTests : IDisposable
 {
+    public void Dispose()
+    {
+        HomeUxPreview.TestEnabled = null;
+        DispatcherProvider.SetCurrent(null);
+    }
+
+    [Fact]
+    public void PreviewToolsBecomeAScrollableSheetAboveTheDock()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel { IsVisible = true };
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var target = rows.Children.OfType<TappableView>().Single();
+        var row = target.Content.Should().BeOfType<Grid>().Subject;
+
+        card.HorizontalOptions.Should().Be(LayoutOptions.Fill);
+        card.VerticalOptions.Should().Be(LayoutOptions.End);
+        card.Margin.Bottom.Should().Be(122, "the drawer clears the 108dp dock and its 14dp gap");
+        rows.Children.First().Should().BeOfType<Label>().Which.Text.Should().Be("כלי הקריאה");
+        target.MinimumHeightRequest.Should().Be(60);
+        row.Children.OfType<Grid>().Single().Children.OfType<Label>().Single().FontSize.Should().Be(18);
+
+        menu.Arrange(new Rect(0, 0, 400, 800));
+        card.MaximumHeightRequest.Should().Be(652);
+        menu.Arrange(new Rect(0, 0, 600, 330));
+        card.MaximumHeightRequest.Should().Be(220, "shorter layouts retain a usable scroll viewport");
+    }
+
+    [Theory]
+    [InlineData("ReaderGlobalSearch")]
+    [InlineData("ReaderScrollToStart")]
+    [InlineData("ReaderPreferences")]
+    public void ReaderActionClosesTheSheetBeforeRequestingItsOperation(string automationId)
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel();
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var action = rows.Children.OfType<Button>().Single(button => button.AutomationId == automationId);
+        var calls = 0;
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse("the button still dismisses when the reader has no listener");
+
+        void ObserveRequest(object? sender, EventArgs args)
+        {
+            sender.Should().BeSameAs(menu);
+            menu.IsOpen.Should().BeFalse("the operation must start after the tools no longer cover the reader");
+            calls++;
+        }
+        switch (automationId)
+        {
+            case "ReaderGlobalSearch":
+                menu.SearchRequested += ObserveRequest;
+                break;
+            case "ReaderScrollToStart":
+                menu.ScrollToStartRequested += ObserveRequest;
+                break;
+            case "ReaderPreferences":
+                menu.PreferencesRequested += ObserveRequest;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(automationId));
+        }
+
+        menu.Toggle();
+        action.SendClicked();
+        calls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BookmarkTheCurrentPerekDirectlyBelowTheToolsHeading(bool articlesMode)
+    {
+        HomeUxPreview.TestEnabled = true;
+        var dispatcher = new Mock<IDispatcher>();
+        var provider = new Mock<IDispatcherProvider>();
+        provider.Setup(p => p.GetForCurrentThread()).Returns(dispatcher.Object);
+        DispatcherProvider.SetCurrent(provider.Object);
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        var perek = new Perek
+        {
+            PerekId = 10,
+            PerekNumber = 1,
+            SeferName = "ויקרא",
+            SeferTanahUsName = "Leviticus",
+            Date = "2026-01-20",
+            HebDate = "טבת",
+            Tseit = "18:00"
+        };
+        var viewModel = new PerekViewModel(preferences, _ => perek);
+        viewModel.LoadByPerekId(perek.PerekId);
+        var menu = new ReaderMenuPanel { IsArticlesMode = articlesMode };
+
+        menu.ConfigurePreviewBookmark(viewModel);
+        var card = menu.Children.OfType<Border>().Single();
+        var scroll = card.Content.Should().BeOfType<ScrollView>().Subject;
+        var rows = scroll.Content.Should().BeOfType<VerticalStackLayout>().Subject;
+        var action = rows.Children[1].Should().BeOfType<Button>().Subject;
+        action.AutomationId.Should().Be("ReaderToolsBookmark");
+        action.IsVisible.Should().BeTrue();
+        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse();
+        preferences.IsBookmarked(perek.PerekId).Should().BeTrue();
+        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
+
+        menu.Toggle();
+        action.SendClicked();
+        menu.IsOpen.Should().BeFalse();
+        preferences.IsBookmarked(perek.PerekId).Should().BeFalse();
+        action.Text.Should().Be("שמירת סימנייה: ויקרא א");
+
+        preferences.AddBookmark(perek.PerekId);
+        action.Text.Should().Be("הסרת סימנייה: ויקרא א");
+    }
+
+    [Fact]
+    public void ToolsDismissOnTheBackdropAndOnActionsWithNoActiveListener()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var menu = new ReaderMenuPanel();
+        var backdrop = menu.Children.OfType<Grid>().Single();
+        var tap = backdrop.GestureRecognizers.OfType<TapGestureRecognizer>().Single();
+
+        menu.Toggle();
+        tap.SendTapped(backdrop, null);
+        menu.IsOpen.Should().BeFalse("tapping outside the scrollable card dismisses it");
+
+        var args = new TappedEventArgs(null);
+        menu.Toggle();
+        menu.OnShnayimMikraTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
+        menu.Toggle();
+        menu.OnTikkunKorimTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
+        menu.Toggle();
+        menu.OnDivineNameMaskingTapped(menu, args);
+        menu.IsOpen.Should().BeFalse();
+    }
+
     [Fact]
     public void IsArticlesMode_DefaultsToScriptureMenu()
     {

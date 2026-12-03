@@ -86,7 +86,7 @@
                                     </VerticalStackLayout>
                                 </controls:TappableView>
 
-                                <Button Grid.Column="1"
+                                <Button Grid.Column="1" Style="{x:Static controls:AppButtonStyles.Secondary}"
                                         AutomationId="{Binding RenameAutomationId}"
                                         SemanticProperties.Description="{Binding RenameAccessibilityDescription}"
                                         ToolTipProperties.Text="שינוי שם"
@@ -95,10 +95,8 @@
                                         Text="{x:Static fonts:FluentUI.edit_24_regular}"
                                         FontFamily="FluentIcons"
                                         FontSize="19"
-                                        WidthRequest="42" HeightRequest="42" Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
-                                <Button Grid.Column="2"
+                                        WidthRequest="48" HeightRequest="48" Padding="0"/>
+                                <Button Grid.Column="2" Style="{x:Static controls:AppButtonStyles.Destructive}"
                                         AutomationId="{Binding DeleteAutomationId}"
                                         SemanticProperties.Description="{Binding DeleteAccessibilityDescription}"
                                         ToolTipProperties.Text="מחיקה"
@@ -107,9 +105,7 @@
                                         Text="{x:Static fonts:FluentUI.delete_24_regular}"
                                         FontFamily="FluentIcons"
                                         FontSize="19"
-                                        WidthRequest="42" HeightRequest="42" Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Error}, Dark={StaticResource ErrorDark}}"/>
+                                        WidthRequest="48" HeightRequest="48" Padding="0"/>
                             </Grid>
 
                             <!-- Rename state: empty text is meaningful — it returns the row to source-only display. -->
@@ -125,7 +121,7 @@
                                        HorizontalTextAlignment="Start"
                                        ReturnType="Done"
                                        VerticalOptions="Center"/>
-                                <Button Grid.Column="1"
+                                <Button Grid.Column="1" Style="{x:Static controls:AppButtonStyles.Primary}"
                                         AutomationId="{Binding SaveAutomationId}"
                                         SemanticProperties.Description="שמירת שם הסימנייה"
                                         ToolTipProperties.Text="שמירה"
@@ -134,10 +130,8 @@
                                         Text="{x:Static fonts:FluentUI.save_24_regular}"
                                         FontFamily="FluentIcons"
                                         FontSize="19"
-                                        WidthRequest="42" HeightRequest="42" Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
-                                <Button Grid.Column="2"
+                                        WidthRequest="48" HeightRequest="48" Padding="0"/>
+                                <Button Grid.Column="2" Style="{x:Static controls:AppButtonStyles.Secondary}"
                                         AutomationId="{Binding CancelAutomationId}"
                                         SemanticProperties.Description="ביטול שינוי השם"
                                         ToolTipProperties.Text="ביטול"
@@ -146,9 +140,7 @@
                                         Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
                                         FontFamily="FluentIcons"
                                         FontSize="19"
-                                        WidthRequest="42" HeightRequest="42" Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                                        WidthRequest="48" HeightRequest="48" Padding="0"/>
                             </Grid>
                         </Grid>
                     </Border>

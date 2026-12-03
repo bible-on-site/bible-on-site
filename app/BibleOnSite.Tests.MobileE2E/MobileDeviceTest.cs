@@ -236,7 +236,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
             : null;
         AcquireSession(launchId);
         Page = new(Driver!, Platform);
-        AwaitReaderStartup(launchId);
+        var startupDeadline = AwaitHomeStartup(launchId);
         // An iOS terminate can leave WebDriverAgent's automation session bound
         // to the dead process: the relaunch then reports success and snapshot
         // lookups resolve the new app's tree, but every live attribute read
@@ -246,7 +246,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         // exactly as the next scenario's launch did in the incident.
         if (Configuration.Platform == MobilePlatform.IOS && LiveChannelFaulted())
         {
-            Output.WriteLine($"{Configuration.Platform}: the relaunched reader answers element " +
+            Output.WriteLine($"{Configuration.Platform}: the relaunched Home answers element " +
                 "lookups but its live attribute channel faults — the automation session stayed " +
                 "bound to the terminated process; launching once more to re-pin it.");
             launchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
@@ -254,7 +254,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
             // The acquire may have rebuilt the session around a new driver, so
             // the page object binds whatever the session answers now.
             Page = new(Driver!, Platform);
-            AwaitReaderStartup(launchId);
+            startupDeadline = AwaitHomeStartup(launchId);
             // A snapshot-only scenario could report green on a reader nothing
             // can tap, so the second proof fails the connect instead of
             // leaving a broken channel to masquerade as a pass.
@@ -262,6 +262,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
                 "channel still faults through a second launch; the automation session stayed " +
                 "bound to the terminated process.");
         }
+        Page.WaitForStartup(startupDeadline - DateTime.UtcNow);
         // Launch code (App.xaml.cs, MauiProgram, startup navigation) only ever
         // runs before the first reset; attribute it to a startup dump so the
         // merged report still counts it (#1232). Later connects overwrite it —
@@ -277,24 +278,20 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected virtual TimeSpan WaitForReaderReady(string launchId, TimeSpan budget) =>
         ReaderStartupReadiness.WaitForReady(launchId, budget);
 
-    private void AwaitReaderStartup(string? launchId)
+    private DateTime AwaitHomeStartup(string? launchId)
     {
-        if (launchId == null)
-        {
-            Page.WaitForStartup();
-            if (Configuration.Platform == MobilePlatform.IOS)
-            {
-                MobilePlatformAdapter.EnsurePortrait(Driver!);
-            }
-            return;
-        }
         var budget = TimeSpan.FromSeconds(45);
-        var startup = Stopwatch.StartNew();
-        _ = WaitForReaderReady(launchId, budget);
-        // Creation/recovery can inherit landscape. Read orientation only
-        // after readiness, counting correction in the same startup budget.
-        MobilePlatformAdapter.EnsurePortrait(Driver!);
-        Page.WaitForStartup(budget - startup.Elapsed);
+        var deadline = DateTime.UtcNow.Add(budget);
+        if (launchId != null)
+        {
+            _ = WaitForReaderReady(launchId, budget);
+        }
+        if (Configuration.Platform == MobilePlatform.IOS)
+        {
+            MobilePlatformAdapter.EnsurePortrait(Driver!);
+        }
+        Page.WaitForHome(deadline - DateTime.UtcNow);
+        return deadline;
     }
 
     // Snapshot reads cannot prove the automation channel is live: the stale
@@ -308,7 +305,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     {
         try
         {
-            Page.WaitFor("PerekSource", Platform.CanTap, LiveChannelProbe);
+            Page.WaitFor("HomeDailyPerek", Platform.CanTap, LiveChannelProbe);
             return false;
         }
         catch (WebDriverException exception) when (DeviceSessionDeath.Matches(exception)

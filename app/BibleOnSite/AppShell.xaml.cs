@@ -63,6 +63,12 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		Routing.RegisterRoute(AppRoutes.Masora, typeof(MasoraPage));
 		Routing.RegisterRoute(AppRoutes.Moadim, typeof(MoadimListPage));
 		Routing.RegisterRoute(AppRoutes.Moed, typeof(MoedPage));
+		if (HomeUxPreview.Enabled)
+		{
+			Routing.RegisterRoute(nameof(HomeSearchPage), typeof(HomeSearchPage));
+			FlyoutBehavior = FlyoutBehavior.Disabled;
+			ConfigureHomeUxLinks();
+		}
 
 		// One styled presenter for every blocking dialog — alerts, confirmations
 		// and the exit/stay prompt — so colors, order, radius and typography
@@ -207,6 +213,12 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 
 	private void ApplyNavPane(DesktopNavPaneState state, bool presented)
 	{
+		if (HomeUxPreview.Enabled)
+		{
+			FlyoutBehavior = FlyoutBehavior.Disabled;
+			FlyoutIsPresented = false;
+			return;
+		}
 		var pinChanged = state.PanePinned != _navPane.PanePinned;
 		_navPane = state;
 		FlyoutBehavior = state.Locked ? FlyoutBehavior.Locked : FlyoutBehavior.Flyout;
@@ -329,7 +341,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 
 	internal void CompleteStartup()
 	{
-		if (ReaderContent.Content is PerekPage)
+		if (ReaderContent.Content is PerekPage or HomePage)
 		{
 			return;
 		}
@@ -341,11 +353,11 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// Shell.Navigated is raised before that native pending navigation has
 		// necessarily completed. The loading page's Loaded event is the public
 		// signal tied to the native page actually reaching the frame.
-		if (CurrentPage is not { IsLoaded: true })
+		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { IsLoaded: false } startupPage)
 		{
-			_startupContentSwapPending = true;
-			if (CurrentPage is { } startupPage)
+			if (!_startupContentSwapPending)
 			{
+				_startupContentSwapPending = true;
 				startupPage.Loaded += OnStartupPageLoaded;
 			}
 			return;
@@ -353,15 +365,15 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 
 		// Reuse the startup ShellContent instead of creating a second native root.
 		// Clear the template first so MAUI replaces its cached loading page too.
-		var reader = new PerekPage();
+		ContentPage destination = HomeUxPreview.Enabled ? new HomePage() : new PerekPage();
 		ReaderContent.ContentTemplate = null;
-		ReaderContent.Content = reader;
 
 		// The content swap never passes through OnNavigated, so the startup
-		// reader would otherwise keep the capsule's platform default until the
+		// page would otherwise keep the capsule's platform default until the
 		// first navigation — the persisted Back preference must hold from the
 		// first frame (#2467). Loaded waits for the swapped visual tree.
-		reader.Loaded += (_, _) => BackChrome.Apply(reader);
+		destination.Loaded += (_, _) => BackChrome.Apply(destination);
+		ReaderContent.Content = destination;
 	}
 
 	private void OnStartupPageLoaded(object? sender, EventArgs e)

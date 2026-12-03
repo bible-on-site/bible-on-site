@@ -23,7 +23,7 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
     public void ConfirmReturnsToUndimmedReader_AndListsFillTheirColumns() => Scenario(() =>
     {
         Assert.NotEmpty(Page.FirstPasuk);
-        OpenPicker();
+        Page.OpenPerekPicker();
 
         // כתובים's first sefer is תהילים — a long chapter list that must overflow.
         TapItem("PickerGroupItem", "כתובים");
@@ -59,22 +59,19 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         // #2476: confirming completes navigation — no leftover dim or open menu.
         Page.Tap("PerekPickerConfirm");
         Page.WaitForHidden("PerekPickerPopup");
-        Page.WaitForHidden("CircularMenuScrim");
         AssertRegularReader();
     });
 
     [Fact]
-    public void CancelLeavesTheRadialMenuOpen() => Scenario(() =>
+    public void CancelReturnsToTheSameReader() => Scenario(() =>
     {
         Assert.NotEmpty(Page.FirstPasuk);
-        OpenPicker();
+        var source = Page.Source;
+        Page.OpenPerekPicker();
         Page.Tap("PerekPickerCancel");
         Page.WaitForHidden("PerekPickerPopup");
-        // Cancel is not a navigation: the menu the picker came from stays as it was.
-        Assert.NotEmpty(Page.RenderedElements("CircularMenuScrim"));
-        Page.Tap("CircularMenuButton");
-        Page.WaitForHidden("CircularMenuScrim");
         AssertRegularReader();
+        Assert.Equal(source, Page.Source);
     });
 
     // #3400: opening the picker positions the chapter column at the current
@@ -85,7 +82,7 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
     public void OpenCentersTheCurrentPerekInsideItsColumn() => Scenario(() =>
     {
         NavigateToPerek("תהילים", 119, "קיט");
-        OpenPicker();
+        Page.OpenPerekPicker();
 
         // Centered, not just inside: the item's center sits within one item
         // height of the column's center — an edge-pinned landing cannot pass.
@@ -107,7 +104,7 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
     public void ReopenAfterScrollingAwayRepositionsAtTheCurrentPerek() => Scenario(() =>
     {
         NavigateToPerek("תהילים", 119, "קיט");
-        OpenPicker();
+        Page.OpenPerekPicker();
         AssertItemFullyInsidePerekColumn("קיט");
 
         // Drag the column several screens back toward א and dismiss — the
@@ -121,16 +118,11 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         Assert.DoesNotContain(Page.RenderedElements("PickerPerekItem"), element => element.Text == "קיט");
         Page.Tap("PerekPickerCancel");
         Page.WaitForHidden("PerekPickerPopup");
-        // Cancel is not a navigation: the radial menu it came from is still open.
-        Page.Tap("CircularMenuButton");
-        Page.WaitForHidden("CircularMenuScrim");
 
-        OpenPicker();
+        Page.OpenPerekPicker();
         AssertItemFullyInsidePerekColumn("קיט");
         Page.Tap("PerekPickerCancel");
         Page.WaitForHidden("PerekPickerPopup");
-        Page.Tap("CircularMenuButton");
-        Page.WaitForHidden("CircularMenuScrim");
         AssertRegularReader();
     });
 
@@ -140,19 +132,17 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         // איכה's five chapters fit their column whole — the current perek is
         // inside with no scroll at all and both arrows stay at the boundary.
         NavigateToPerek("איכה", 5, "ה");
-        OpenPicker();
+        Page.OpenPerekPicker();
         AssertItemFullyInsidePerekColumn("ה");
         Assert.Equal(TopBoundary, Page.WaitForSpoken("PerekPickerPerekUp"));
         Assert.Equal(BottomBoundary, Page.WaitForSpoken("PerekPickerPerekDown"));
         Page.Tap("PerekPickerCancel");
         Page.WaitForHidden("PerekPickerPopup");
-        Page.Tap("CircularMenuButton");
-        Page.WaitForHidden("CircularMenuScrim");
 
         // A current-perek change: the long list's end clamps the centering —
         // קנ lands fully inside the bottom edge with only upward content left.
         NavigateToPerek("תהילים", 150, "קנ");
-        OpenPicker();
+        Page.OpenPerekPicker();
         AssertItemFullyInsidePerekColumn("קנ");
         Page.WaitForSpoken("PerekPickerPerekUp", spoken => spoken == MoreAbove);
         Assert.Equal(BottomBoundary, Page.WaitForSpoken("PerekPickerPerekDown"));
@@ -174,7 +164,7 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         if (!Driver!.FindElements(Platform.AutomationId("PerekSearchInput"))
                 .Any(element => element.Displayed))
         {
-            Page.Tap("PerekSource");
+            Page.OpenReaderSearch();
         }
         var bar = Page.WaitFor("PerekSearchInput", element => element.Enabled);
         Platform.Tap(Driver!, bar);
@@ -291,13 +281,6 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
 
     private static string FrameText((System.Drawing.Point Location, System.Drawing.Size Size) frame) =>
         $"({frame.Location.X},{frame.Location.Y} {frame.Size.Width}x{frame.Size.Height})";
-
-    private void OpenPicker()
-    {
-        Page.OpenCircularMenu();
-        Page.Tap("PerekPickerButton");
-        Page.WaitFor("PerekPickerPopup");
-    }
 
     private void AssertRegularReader()
     {

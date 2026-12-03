@@ -379,10 +379,13 @@ public class HtmlView : View
     /// line inside the rendered text, or null when the platform view has no
     /// layout yet or the platform cannot measure text positions.
     /// </summary>
-    public double? GetSearchMatchTop()
+    public double? GetSearchMatchTop() => GetSearchMatchBounds()?.Top;
+
+    /// <summary>Returns the first and last rendered match line edges in density-independent units.</summary>
+    internal (double Top, double Bottom)? GetSearchMatchBounds()
     {
 #if ANDROID || IOS || MACCATALYST
-        return (Handler as Handlers.HtmlViewHandler)?.GetSearchMatchTopDips();
+        return (Handler as Handlers.HtmlViewHandler)?.GetSearchMatchBoundsDips();
 #else
         return null;
 #endif

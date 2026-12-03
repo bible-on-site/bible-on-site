@@ -22,6 +22,9 @@
 
 		<!-- Define MAUI symbol for conditional compilation -->
 		<DefineConstants>$(DefineConstants);MAUI</DefineConstants>
+		<!-- The home navigation ships in ordinary builds. The build switch keeps a rollback path. -->
+		<UseHomeNavigation Condition="'$(UseHomeNavigation)' == ''">true</UseHomeNavigation>
+		<DefineConstants Condition="'$(UseHomeNavigation)' == 'true'">$(DefineConstants);HOME_NAVIGATION</DefineConstants>
 
 		<!-- Firebase emulator gating (#3185): CompileMobileE2E passes
 		     -p:FirebaseEmulator=true so FIREBASE_EMULATOR compiles the Auth and

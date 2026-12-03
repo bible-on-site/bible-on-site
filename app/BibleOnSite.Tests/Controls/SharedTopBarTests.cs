@@ -1,4 +1,5 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
@@ -24,8 +25,152 @@ public class SharedTopBarTests : IDisposable
 
     public void Dispose()
     {
+        HomeUxPreview.TestEnabled = null;
         BackChrome.TestPlatform = null;
         PreferencesService.ResetForTesting();
+    }
+
+    [Fact]
+    public void Preview_UsesLargeLabelledBackAndHomeActions()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar { NavigationAutomationId = "LegacyMenu", ShowBack = false };
+        var band = ((Grid)bar.Content!).Children.OfType<Grid>().Single();
+
+        band.HeightRequest.Should().Be(72);
+        band.BackgroundColor.Should().Be(Colors.White);
+        bar.NavigationButton.AutomationId.Should().Be("TopBarBackButton");
+        bar.BackButton.AutomationId.Should().Be("TopBarHomeButton");
+        bar.BackButton.IsVisible.Should().BeTrue("Home remains available when the old Back preference is hidden");
+        bar.BackButton.IsEnabled.Should().BeTrue();
+        bar.BackButton.Text.Should().Be(Fonts.FluentUI.home_24_regular);
+        SemanticProperties.GetDescription(bar.BackButton).Should().Be("מסך הבית");
+        SemanticProperties.GetDescription(bar.NavigationButton).Should().Be("חזרה");
+        var pill = new ToolbarPill();
+        pill.HeightRequest.Should().Be(bar.BackButton.HeightRequest);
+        pill.BackgroundColor.Should().Be(bar.BackButton.BackgroundColor);
+        pill.BackgroundColor.Should().Be(Colors.White);
+        var search = new Entry();
+        bar.CenterContent = search;
+        bar.CenterContent.Should().BeSameAs(search, "the search entry keeps its own styling");
+        var title = new Button { WidthRequest = 200, BackgroundColor = Colors.Blue };
+        bar.CenterContent = title;
+        title.BackgroundColor.Should().Be(Colors.White);
+        title.WidthRequest.Should().Be(200, "the shared treatment must preserve the title width");
+        band.ColumnDefinitions[2].Width.Value.Should().Be(0, "an empty action slot must not steal search width");
+        bar.TrailingContent = new Button();
+        band.ColumnDefinitions[2].Width.Should().Be(GridLength.Auto);
+        bar.TrailingContent.IsVisible = false;
+        band.ColumnDefinitions[2].Width.Value.Should().Be(0, "a hidden clear action must not reserve width either");
+        bar.TrailingContent.IsVisible = true;
+        band.ColumnDefinitions[2].Width.Should().Be(GridLength.Auto);
+        bar.TrailingContent = null;
+        band.ColumnDefinitions[2].Width.Value.Should().Be(0);
+        foreach (var button in new[] { bar.NavigationButton, bar.BackButton })
+        {
+            button.WidthRequest.Should().BeGreaterThanOrEqualTo(48);
+            button.HeightRequest.Should().BeGreaterThanOrEqualTo(48);
+        }
+    }
+
+    [Fact]
+    public void Preview_BackWithoutAnInjectedHandlerKeepsAnUnattachedBarUsable()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar { BackStateProvider = () => true };
+        bar.RefreshBackState();
+
+        bar.NavigationButton.SendClicked();
+
+        bar.NavigationButton.IsEnabled.Should().BeTrue();
+        bar.BackButton.IsEnabled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(InAppBackButtonPreference.PlatformDefault, true)]
+    [InlineData(InAppBackButtonPreference.Hide, false)]
+    [InlineData(InAppBackButtonPreference.Show, true)]
+    public void HomeNavigation_RespectsAndroidBackVisibilityBeforeAndAfterNavigation(
+        InAppBackButtonPreference preference, bool showBack)
+    {
+        HomeUxPreview.TestEnabled = true;
+        BackChrome.TestPlatform = BackChromePlatform.Android;
+        PreferencesService.Instance.InAppBackButton = preference;
+        var bar = new SharedTopBar();
+        var page = new ContentPage { Content = bar };
+        Shell.SetNavBarIsVisible(page, false);
+
+        bar.NavigationButton.IsVisible.Should().Be(showBack);
+        bar.BackButton.IsVisible.Should().BeTrue("Home stays visible independently of the Back preference");
+
+        BackChrome.Apply(page);
+
+        bar.NavigationButton.IsVisible.Should().Be(showBack, "navigation must not reflow the band");
+        bar.BackButton.IsVisible.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Preview_HomeReturnsToTheRootIndependentlyOfBackState()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var navigator = new Mock<IAppNavigator>();
+        navigator.Setup(n => n.GoToAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
+        var bar = new SharedTopBar { Navigator = navigator.Object, ShowBack = false };
+        bar.RefreshBackState(0);
+
+        bar.BackButton.SendClicked();
+
+        navigator.Verify(n => n.GoToAsync($"//{AppRoutes.Perek}"), Times.Once);
+        bar.NavigationButton.IsEnabled.Should().BeFalse();
+        bar.BackButton.IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Preview_BackRevalidatesTheLiveSurfaceAndNeverOpensADrawer()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar();
+        var ownsSurface = true;
+        var backCalls = 0;
+        var flyoutCalls = 0;
+        bar.BackStateProvider = () => ownsSurface;
+        bar.BackInvoker = () => { backCalls++; return true; };
+        bar.FlyoutOpener = () => flyoutCalls++;
+        bar.RefreshBackState();
+        bar.NavigationButton.SendClicked();
+        backCalls.Should().Be(1);
+
+        ownsSurface = false;
+        bar.NavigationButton.SendClicked();
+        backCalls.Should().Be(1, "a stale painted Back must not leave the root");
+        bar.NavigationButton.IsEnabled.Should().BeFalse();
+        bar.BackButton.IsEnabled.Should().BeTrue("Home is independent of the Back stack");
+        flyoutCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(FlowDirection.LeftToRight, Fonts.FluentUI.arrow_left_24_regular)]
+    [InlineData(FlowDirection.RightToLeft, Fonts.FluentUI.arrow_right_24_regular)]
+    public void Preview_BackArrowFollowsDirectionWithoutReplacingHome(FlowDirection direction, string glyph)
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar();
+        _ = new ContentPage { FlowDirection = direction, Content = bar };
+
+        bar.NavigationButton.Text.Should().Be(glyph);
+        bar.BackButton.Text.Should().Be(Fonts.FluentUI.home_24_regular);
+    }
+
+    [Fact]
+    public void Preview_DisablesLegacyDrawerRequests()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var shell = new AdaptiveShellStub();
+
+        SharedTopBar.RequestNavPane(shell);
+
+        shell.Toggles.Should().Be(0);
+        shell.FlyoutIsPresented.Should().BeFalse();
     }
 
     [Fact]
@@ -464,6 +609,7 @@ public class SharedTopBarTests : IDisposable
         var separator = container.Children.OfType<BoxView>().Single();
 
         bar.BarVisible = false;
+        bar.BarVisible.Should().BeFalse();
 
         container.Children.OfType<Grid>().Single().IsVisible.Should().BeFalse();
         separator.IsVisible.Should().BeTrue("the reader keeps the hairline under the search overlay");
@@ -476,7 +622,36 @@ public class SharedTopBarTests : IDisposable
     {
         var bar = new SharedTopBar { NavigationAutomationId = "AuthorsNavigationButton" };
 
+        bar.NavigationAutomationId.Should().Be("AuthorsNavigationButton");
         bar.NavigationButton.AutomationId.Should().Be("AuthorsNavigationButton");
+    }
+
+    [Fact]
+    public void HomeNavigation_KeyboardFocusUsesHomeEvenAtTheRoot()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar();
+        var page = new ContentPage { Content = bar };
+        bar.RefreshBackState(0);
+
+        bar.NavigationButton.IsEnabled.Should().BeFalse();
+        bar.NavigationFocusTarget.Should().BeSameAs(bar.BackButton);
+        SharedTopBar.FocusNavigationButton(page).Should().BeTrue();
+    }
+
+    [Fact]
+    public void HomeNavigation_SearchMeasuresTheActualCapsuleAndTrailingAction()
+    {
+        HomeUxPreview.TestEnabled = true;
+        var bar = new SharedTopBar { TrailingContent = new Button() };
+        var band = ((Grid)bar.Content!).Children.OfType<Grid>().Single();
+        var capsule = band.Children.OfType<Border>().Single();
+        var trailing = band.Children.OfType<ContentView>().Single(view => Grid.GetColumn(view) == 2);
+
+        capsule.Arrange(new Rect(0, 0, 112, 52));
+        trailing.Arrange(new Rect(0, 0, 52, 52));
+
+        bar.EdgeChromeWidth.Should().Be(164);
     }
 
     [Fact]
