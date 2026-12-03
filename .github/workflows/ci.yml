@@ -3015,8 +3015,18 @@ jobs:
             docker load --input /tmp/sefaria-mongo-image.tar
             rm -f /tmp/sefaria-mongo-image.tar
           else
-            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull "$SEFARIA_MONGO_IMAGE"
+            for attempt in 1 2 3 4 5; do
+              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
+                exit 1
+              fi
+              retry_delay=$((attempt * 5))
+              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
+              sleep "$retry_delay"
+            done
           fi
           df -h /
 
@@ -3248,8 +3258,18 @@ jobs:
             docker load --input /tmp/sefaria-mongo-image.tar
             rm -f /tmp/sefaria-mongo-image.tar
           else
-            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull "$SEFARIA_MONGO_IMAGE"
+            for attempt in 1 2 3 4 5; do
+              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
+                exit 1
+              fi
+              retry_delay=$((attempt * 5))
+              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
+              sleep "$retry_delay"
+            done
           fi
           df -h /
 
