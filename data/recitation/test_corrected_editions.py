@@ -186,6 +186,35 @@ class CorrectedEditionTests(unittest.TestCase):
         self.assertEqual(manifest["audioSha256"], replacement_sha)
         self.assertEqual(manifest["audioUrl"], f"{args.audio_base_url}/1_record.mp3")
 
+    def test_path_style_corrected_base_selects_and_repins_one_object_url(self):
+        replacement = b"replacement corrected edition narration"
+        replacement_sha = hashlib.sha256(replacement).hexdigest()
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True)
+        replacement_path.write_bytes(replacement)
+        parser_error = AssertionError("parser.error called")
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(parser_error)})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        args.audio_base_url = ("http://localhost:4566/bible-on-site-assets-dev"
+                               f"/recordings/corrected/{replacement_sha}")
+        chapters = {1: {"pesukim": self.chapter["pesukim"]}}
+        self.assertEqual(source_files(parser, args, chapters), [replacement_path])
+        with patch("recite.duration", return_value=1000):
+            self.assertIsNone(process_track(replacement_path, chapters, {}, args))
+        manifest = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["audioSha256"], replacement_sha)
+        self.assertEqual(manifest["audioUrl"], f"{args.audio_base_url}/1_record.mp3")
+        self.assertEqual(manifest["audioUrl"].count("/corrected/"), 1)
+        self.assertIsNotNone(corrected_identity(manifest))
+
+        args.audio_base_url = "http://localhost:4566/bible-on-site-assets-dev/recordings"
+        self.assertIsNone(process_track(self.recordings / "1_record.mp3", chapters, {}, args))
+        refreshed = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+        self.assertEqual(refreshed["audioSha256"], replacement_sha)
+        self.assertEqual(refreshed["audioUrl"], manifest["audioUrl"])
+
     def test_a_pin_disambiguates_multiple_nested_editions(self):
         replacement = b"replacement corrected edition narration"
         replacement_sha = hashlib.sha256(replacement).hexdigest()

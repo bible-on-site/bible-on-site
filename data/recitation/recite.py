@@ -371,7 +371,9 @@ def select_source(perek_id, flat, editions, explicit_corrected_sha, args, chapte
             # A hash-matching flat file is a valid local copy of the corrected object;
             # process_track verifies its bytes before using the hash-bound URL.
             return flat
-        parser.error(f"Corrected recording {explicit_corrected_sha} is unavailable locally for perek ID {perek_id}")
+        message = f"Corrected recording {explicit_corrected_sha} is unavailable locally for perek ID {perek_id}"
+        parser.error(message)
+        raise ValueError(message)
     if flat is not None:
         return flat
     if len(editions) == 1:
@@ -379,8 +381,10 @@ def select_source(perek_id, flat, editions, explicit_corrected_sha, args, chapte
     pinned = scan_corrected_pin(perek_id, args, chapters)
     if pinned:
         return next((path for path in editions if path.parent.name == pinned["audioSha256"]), editions[0])
-    parser.error(f"Multiple corrected recordings for perek ID {perek_id}; "
-                 "pass a hash-specific corrected --audio-base-url")
+    message = (f"Multiple corrected recordings for perek ID {perek_id}; "
+               "pass a hash-specific corrected --audio-base-url")
+    parser.error(message)
+    raise ValueError(message)
 
 
 def source_files(parser, args, chapters):

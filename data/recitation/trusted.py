@@ -139,13 +139,11 @@ def imperfect_boundary_context(words, matches, recognized, pasuk, boundary, land
 
 
 def boundary_recovery_requirement(words, matches, recognized, pasuk, duration_ms, landmarks=None):
-    """Describe the only automatic evidence that may replace an edge ASR anchor.
-
-    The imperfect edge token is never trusted as text. It may only bound an
-    analysis window when high-coverage interior anchors and the neighboring
-    verse anchor keep the complete ASR sequence monotonic. The pinned acoustic
-    aligner must then find the canonical edge word inside that bounded window.
-    """
+    """Describe the only automatic evidence that may replace an edge ASR anchor."""
+    # The imperfect edge token is never trusted as text. It may only bound an
+    # analysis window when high-coverage interior anchors and the neighboring
+    # verse anchor keep the complete ASR sequence monotonic. The pinned acoustic
+    # aligner must then find the canonical edge word inside that bounded window.
     if landmarks is None:
         landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
     indices, anchors = landmarks[pasuk]

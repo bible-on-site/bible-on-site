@@ -28,7 +28,7 @@ def corrected_base_sha(url):
         path = urlsplit(url).path.rstrip("/")
     except ValueError:
         return None
-    match = re.fullmatch(r"/recordings/corrected/([0-9a-f]{64})", path)
+    match = re.search(r"/recordings/corrected/([0-9a-f]{64})\Z", path)
     return match.group(1) if match else None
 
 
@@ -59,8 +59,8 @@ def corrected_url_sha(url, perek_id):
         path = urlsplit(url).path
     except ValueError:
         return None
-    pattern = rf"/recordings/corrected/([0-9a-f]{{64}})/{re.escape(str(perek_id))}_record\.mp3"
-    match = re.fullmatch(pattern, path)
+    pattern = rf"/recordings/corrected/([0-9a-f]{{64}})/{re.escape(str(perek_id))}_record\.mp3\Z"
+    match = re.search(pattern, path)
     return match.group(1) if match else None
 
 

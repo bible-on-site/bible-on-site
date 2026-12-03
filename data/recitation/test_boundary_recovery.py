@@ -12,6 +12,7 @@ from trusted import (BOUNDARY_RECOVERY_METHOD, TRUSTED_PIPELINE,
 
 class FakeAligner:
     def __init__(self, boundary_score=.9):
+        """Create deterministic acoustic evidence with one configurable boundary score."""
         self.boundary_score = boundary_score
 
     def align(self, clip, speech):
