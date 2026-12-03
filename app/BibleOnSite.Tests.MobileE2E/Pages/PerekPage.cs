@@ -44,8 +44,9 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void OpenPerekPicker()
     {
-        TapReaderControl("TextButton");
-        WaitFor("PerekPickerPopup");
+        const string picker = "PerekPickerPopup";
+        TapReaderControl("TextButton", picker);
+        WaitFor(picker);
     }
 
     public void SelectPerek(string group, string sefer, string perek)
@@ -99,8 +100,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         {
             if (openedLocator is not null && driver is IosSnapshotDriver)
             {
-                // Scroll to Start opens Tools from the reader toolbar, which
-                // can hide between the snapshot and extra live WDA queries.
+                // Reader chrome can hide between the snapshot and extra live WDA queries.
                 var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
                 driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
                 return;
