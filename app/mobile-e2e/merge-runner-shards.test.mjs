@@ -7,16 +7,16 @@ import { discoverShardInputs, mergeExecTrees, mergeRunnerArtifacts, validateRunn
 
 const sha = "a".repeat(40);
 const timing = { status: "completed", exitCode: 0, elapsedMs: 400000, deadlineMs: 900000 };
-const evidence = (test) => ({ test, platform: "ios", outcome: "passed" });
-const part = (...ids) => ({ timing, evidence: ids.map(evidence) });
+const evidence = (test, platform = "ios") => ({ test, platform, outcome: "passed" });
+const part = (...ids) => ({ timing, evidence: ids.map((id) => evidence(id)) });
 const plan = (...groups) => ({
   kind: "ios-shard-plan", schemaVersion: 1, suite: "app-mobile-e2e", platform: "ios",
   mode: "shadow", testedSha: sha, fingerprint: "fp",
   runSet: groups.flat().sort(),
   shards: groups.map((tests, index) => ({ shard: index + 1, tests, estimatedMs: 1000 })),
 });
-const caseManifest = (shard, tests, shards) => ({
-  schemaVersion: 1, suite: "app-mobile-e2e", platform: "ios", selectAll: false,
+const caseManifest = (shard, tests, shards, platform = "ios") => ({
+  schemaVersion: 1, suite: "app-mobile-e2e", platform, selectAll: false, testedSha: sha,
   shard, shards, selected: tests.map((id) => ({ id, reasons: [] })),
 });
 // The extractor emits this row for a case the shard's manifest skipped —
@@ -33,9 +33,9 @@ const ranNoDump = (id) => ({
   outcome: "passed", sessions: ["s-1"], nodes: [], files: [],
   visits: { sequence: 0, branch: 0, methodEntries: 0 },
 });
-function tree(id, hash, placeholders = []) {
+function tree(id, hash, placeholders = [], platform = "ios") {
   return {
-    kind: "exec-coverage-tree", schemaVersion: 1, suite: "app-mobile-e2e", platform: "ios",
+    kind: "exec-coverage-tree", schemaVersion: 1, suite: "app-mobile-e2e", platform,
     snapshotSha: sha, configuration: "Debug", collector: "altcover", collectorVersion: "9",
     envFingerprint: hash, collectedAtUtc: "2026-10-14T00:00:00Z", complete: false,
     modules: [{ name: "BibleOnSite", hash }], nodes: { "file:app/BibleOnSite/X.cs": { kind: "file", decl: "app/BibleOnSite/X.cs" } },
@@ -49,25 +49,25 @@ function tree(id, hash, placeholders = []) {
 }
 
 test("requires a disjoint successful union of every planned scenario", () => {
-  assert.deepEqual([...validateRunnerEvidence([part("a", "b"), part("c")], ["a", "b", "c"])], ["a", "b", "c"]);
-  assert.throws(() => validateRunnerEvidence([part("a"), part("b")], ["a", "b", "c"]), /missing=c/);
-  assert.throws(() => validateRunnerEvidence([part("a"), part("a")], ["a"]), /overlap/);
-  assert.throws(() => validateRunnerEvidence([part("a"), part("b")], ["a"]), /extra=b/);
-  assert.throws(() => validateRunnerEvidence([], ["a"]), /No iOS runners/);
+  assert.deepEqual([...validateRunnerEvidence([part("a", "b"), part("c")], ["a", "b", "c"], "ios")], ["a", "b", "c"]);
+  assert.throws(() => validateRunnerEvidence([part("a"), part("b")], ["a", "b", "c"], "ios"), /missing=c/);
+  assert.throws(() => validateRunnerEvidence([part("a"), part("a")], ["a"], "ios"), /overlap/);
+  assert.throws(() => validateRunnerEvidence([part("a"), part("b")], ["a"], "ios"), /extra=b/);
+  assert.throws(() => validateRunnerEvidence([], ["a"], "ios"), /No ios runners/);
 });
 
 test("a timed-out runner or failed scenario cannot publish a complete union", () => {
-  assert.throws(() => validateRunnerEvidence([{ ...part("a"), timing: { status: "timed-out", exitCode: 124 } }, part("b")], ["a", "b"]), /did not finish/);
-  assert.throws(() => validateRunnerEvidence([{ timing, evidence: [{ ...evidence("a"), outcome: "failed" }] }, part("b")], ["a", "b"]), /Unsuccessful/);
+  assert.throws(() => validateRunnerEvidence([{ ...part("a"), timing: { status: "timed-out", exitCode: 124 } }, part("b")], ["a", "b"], "ios"), /did not finish/);
+  assert.throws(() => validateRunnerEvidence([{ timing, evidence: [{ ...evidence("a"), outcome: "failed" }] }, part("b")], ["a", "b"], "ios"), /Unsuccessful/);
 });
 
 test("a single-shard plan reads the artifact download-artifact extracted into the inputs root", () => {
   const root = mkdtempSync(join(tmpdir(), "shard-inputs-"));
   try {
-    assert.throws(() => discoverShardInputs(root, plan(["a"])), /Missing artifacts for iOS shard 1/);
+    assert.throws(() => discoverShardInputs(root, plan(["a"])), /Missing artifacts for ios shard 1/);
     writeFileSync(join(root, "case-manifest.json"), "{}");
     assert.deepEqual(discoverShardInputs(root, plan(["a"])), [root]);
-    assert.throws(() => discoverShardInputs(root, plan(["a"], ["b"])), /Missing artifacts for iOS shard 1/);
+    assert.throws(() => discoverShardInputs(root, plan(["a"], ["b"])), /Missing artifacts for ios shard 1/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -82,7 +82,7 @@ test("locates shard artifact directories by the shard number in their name", () 
     const inputs = discoverShardInputs(root, plan(["a"], ["b", "c"]));
     assert.deepEqual(inputs.map((input) => input.split(/[\\/]/).pop()),
       ["app-mobile-e2e-shard.7.ios-shard1", "app-mobile-e2e-shard.7.ios-shard2"]);
-    assert.throws(() => discoverShardInputs(root, plan(["a"], ["b"], ["c"])), /Missing artifacts for iOS shard 3/);
+    assert.throws(() => discoverShardInputs(root, plan(["a"], ["b"], ["c"])), /Missing artifacts for ios shard 3/);
     mkdirSync(join(root, "app-mobile-e2e-shard.8.ios-shard1"), { recursive: true });
     assert.throws(() => discoverShardInputs(root, plan(["a"], ["b", "c"])), /Duplicate artifact/);
   } finally {
@@ -91,7 +91,7 @@ test("locates shard artifact directories by the shard number in their name", () 
 });
 
 test("retains independent build hashes, startup coverage and every test attribution", () => {
-  const merged = mergeExecTrees([tree("a", "hash-one"), tree("b", "hash-two"), tree("c", "hash-three")], sha, true);
+  const merged = mergeExecTrees([tree("a", "hash-one"), tree("b", "hash-two"), tree("c", "hash-three")], sha, true, "ios");
   assert.deepEqual(Object.keys(merged.tests), ["a", "b", "c"]);
   assert.equal(merged.modules.length, 3);
   assert.deepEqual(merged.shared.reasons, ["hash-one", "hash-three", "hash-two"].sort());
@@ -100,8 +100,8 @@ test("retains independent build hashes, startup coverage and every test attribut
 });
 
 test("refuses execution evidence from another commit or an overlapping test", () => {
-  assert.throws(() => mergeExecTrees([tree("a", "h1"), { ...tree("b", "h2"), snapshotSha: "b".repeat(40) }], sha, true), /snapshot SHA/);
-  assert.throws(() => mergeExecTrees([tree("a", "h1"), tree("a", "h2")], sha, true), /overlap/);
+  assert.throws(() => mergeExecTrees([tree("a", "h1"), { ...tree("b", "h2"), snapshotSha: "b".repeat(40) }], sha, true, "ios"), /snapshot SHA/);
+  assert.throws(() => mergeExecTrees([tree("a", "h1"), tree("a", "h2")], sha, true, "ios"), /overlap/);
 });
 
 // #2263 in-process manifest skips: each shard's report enumerates the whole
@@ -109,7 +109,7 @@ test("refuses execution evidence from another commit or an overlapping test", ()
 // shards own. Those ghosts must not collide with the shard that ran them.
 test("never-executed placeholders never collide with the executing shard's entry", () => {
   const merged = mergeExecTrees(
-    [tree("a", "h1", ["b", "c"]), tree("b", "h2", ["a", "c"])], sha, true);
+    [tree("a", "h1", ["b", "c"]), tree("b", "h2", ["a", "c"])], sha, true, "ios");
   assert.equal(merged.tests.a.measured, true);
   assert.equal(merged.tests.b.measured, true);
   // A case no shard executed survives as one unmeasured entry.
@@ -117,7 +117,7 @@ test("never-executed placeholders never collide with the executing shard's entry
   assert.equal(merged.tests.c.measured, false);
   // Order is irrelevant: the measured entry wins the ghost either way.
   const reversed = mergeExecTrees(
-    [tree("b", "h2", ["a"]), tree("a", "h1", ["b"])], sha, true);
+    [tree("b", "h2", ["a"]), tree("a", "h1", ["b"])], sha, true, "ios");
   assert.equal(reversed.tests.a.attribution, "per-test");
   assert.equal(reversed.tests.b.attribution, "per-test");
 });
@@ -131,22 +131,22 @@ test("a case that ran without a dump in one shard still claims it", () => {
   first.diagnostics.missingDumps = ["b", "c"];
   const second = tree("d", "h2", ["a", "b", "c"]);
   second.diagnostics.missingDumps = ["a", "b", "c"];
-  const merged = mergeExecTrees([first, second], sha, true);
+  const merged = mergeExecTrees([first, second], sha, true, "ios");
   assert.equal(merged.tests.b.outcome, "passed");
   assert.deepEqual(merged.diagnostics.missingDumps, ["b"]);
 });
 
 // JUnit case ids are `classname.name` — the same xUnit FQN form the planner
 // and the evidence records use.
-function writeShardInput(input, shard, shards, ids, junitTimes) {
+function writeShardInput(input, shard, shards, ids, junitTimes, platform = "ios") {
   mkdirSync(join(input, "coverage-evidence"), { recursive: true });
   mkdirSync(join(input, "app-coverage"), { recursive: true });
   mkdirSync(join(input, "coverage-app"), { recursive: true });
   mkdirSync(join(input, "results"), { recursive: true });
   writeFileSync(join(input, "pilot-timing.json"), JSON.stringify(timing));
-  writeFileSync(join(input, "case-manifest.json"), JSON.stringify(caseManifest(shard, ids, shards)));
+  writeFileSync(join(input, "case-manifest.json"), JSON.stringify(caseManifest(shard, ids, shards, platform)));
   for (const id of ids) {
-    writeFileSync(join(input, "coverage-evidence", `${id}.json`), JSON.stringify(evidence(id)));
+    writeFileSync(join(input, "coverage-evidence", `${id}.json`), JSON.stringify(evidence(id, platform)));
   }
   if (junitTimes) {
     writeFileSync(join(input, "results", "mobile-e2e.xml"),
@@ -154,7 +154,7 @@ function writeShardInput(input, shard, shards, ids, junitTimes) {
         `<testcase classname="Suite.Pilot" name="${name}" time="${seconds}"/>`).join("")}</testsuite>`);
   }
   writeFileSync(join(input, "app-coverage", "_startup-passed.json"), JSON.stringify({ source: shard }));
-  writeFileSync(join(input, "exec-coverage-tree.json"), JSON.stringify(tree(ids[0], `hash-${shard}`)));
+  writeFileSync(join(input, "exec-coverage-tree.json"), JSON.stringify(tree(ids[0], `hash-${shard}`, [], platform)));
   writeFileSync(join(input, "coverage-app", "lcov.info"), `SF:/runner/app/BibleOnSite/X.cs\nDA:1,${shard === 1 ? 1 : 0}\nDA:2,${shard === 2 ? 1 : 0}\nend_of_record\n`);
 }
 
@@ -181,10 +181,48 @@ test("merges LCOV, timings and evidence across every planned shard", () => {
     assert.equal(union.planFingerprint, "fp");
     assert.deepEqual(union.shards.map((shard) => [shard.shard, shard.observedMs]), [[1, 30_000], [2, 50_000]]);
     // A plan covering only part of the suite reports complete=false.
-    const partial = mergeRunnerArtifacts(inputs, root, sha, shardPlan,
+    const partial = mergeRunnerArtifacts(inputs, root, sha, { ...shardPlan, mode: "enforce" },
       ["Suite.Pilot.a", "Suite.Pilot.b", "Suite.Pilot.c"]);
     assert.equal(partial.complete, false);
     assert.equal(JSON.parse(readFileSync(join(root, "runner-union.json"), "utf8")).complete, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("merges both Android artifacts and retains the original reports with union metadata", () => {
+  const root = mkdtempSync(join(tmpdir(), "runner-shards-"));
+  try {
+    const inputs = ["android-shard1", "android-shard2"].map((name) =>
+      join(root, `app-mobile-e2e-shard.7.${name}`));
+    const ids = ["Suite.Pilot.a", "Suite.Pilot.b"];
+    const androidPlan = { ...plan([ids[0]], [ids[1]]), kind: "android-shard-plan", platform: "android" };
+    writeShardInput(inputs[0], 1, 2, [ids[0]], { a: 31 }, "android");
+    writeShardInput(inputs[1], 2, 2, [ids[1]], { b: 45 }, "android");
+    writeFileSync(join(inputs[1], "results", "mobile-e2e.trx"), "<TestRun />");
+    mkdirSync(join(root, "app-mobile-e2e-shard.7.ios-shard1"));
+    assert.deepEqual(discoverShardInputs(root, androidPlan), inputs);
+
+    const output = join(root, "combined");
+    assert.deepEqual(mergeRunnerArtifacts(inputs, output, sha, androidPlan, ids),
+      { complete: true, overheadMs: 362_000 });
+    const union = JSON.parse(readFileSync(join(output, "runner-union.json"), "utf8"));
+    assert.equal(union.platform, "android");
+    assert.deepEqual(union.tests, ids);
+    const exec = JSON.parse(readFileSync(join(output, "exec-coverage-tree.json"), "utf8"));
+    assert.equal(exec.platform, "android");
+    assert.equal(exec.complete, true);
+    assert.equal(exec.modules.length, 2);
+    assert.equal(readFileSync(join(output, "results", "shard2", "mobile-e2e.trx"), "utf8"), "<TestRun />");
+    assert.match(readFileSync(join(output, "results", "shard1", "mobile-e2e.xml"), "utf8"), /time="31"/);
+    assert.throws(() => mergeRunnerArtifacts(inputs, output, sha, androidPlan, [...ids, "Suite.Pilot.c"]),
+      /shadow android shard plan does not cover/);
+
+    const record = join(inputs[1], "coverage-evidence", `${ids[1]}.json`);
+    writeFileSync(record, JSON.stringify(evidence(ids[1])));
+    assert.throws(() => mergeRunnerArtifacts(inputs, output, sha, androidPlan, ids), /Unsuccessful android evidence/);
+    writeFileSync(record, JSON.stringify(evidence(ids[0], "android")));
+    assert.throws(() => mergeRunnerArtifacts(inputs, output, sha, androidPlan, ids), /outside its assignment/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

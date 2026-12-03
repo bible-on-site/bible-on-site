@@ -1,9 +1,11 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeShardEvidence, mergeShardAppCoverage } from "./shards.mjs";
+import { shardMatrix } from "./appium-matrix.mjs";
 import { loadEvidence } from "../../devops/github/ci/e2e-impact/collect-appium.ts";
 import { loadRules } from "../../devops/github/ci/e2e-impact/model.ts";
+import { applicableTests } from "../../devops/github/ci/e2e-impact/select.ts";
 import { discoverSuiteTests } from "../../devops/github/ci/e2e-impact/xunit-discovery.ts";
 import { junitDurations, evidenceDurations } from "../../devops/github/ci/e2e-impact/timings.ts";
 import { canonicalize, sha256, validateExecTree } from "../../devops/e2e-coverage-trees/model.ts";
@@ -13,24 +15,26 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const union = (...arrays) => [...new Set(arrays.flat())].sort();
 
 // Locates one downloaded artifact directory per planned shard, keyed by the
-// shard number in its name (app-mobile-e2e-shard.<run>.ios-shard<N>).
+// shard number in its name (app-mobile-e2e-shard.<run>.<platform>-shard<N>).
 // download-artifact extracts a pattern matching exactly one artifact straight
 // into its path, so a single-shard plan may find its files in inputsDir itself.
 export function discoverShardInputs(inputsDir, plan) {
   if (plan.shards.length === 1 && readdirSync(inputsDir).includes("case-manifest.json")) return [inputsDir];
   const byShard = new Map();
   for (const name of readdirSync(inputsDir)) {
-    const match = /ios-shard(\d+)$/.exec(name);
-    if (!match) continue;
-    const index = Number(match[1]);
-    if (byShard.has(index)) throw new Error(`Duplicate artifact for iOS shard ${index}.`);
+    const match = /(android|ios)-shard(\d+)$/.exec(name);
+    if (match?.[1] !== plan.platform) continue;
+    const index = Number(match[2]);
+    if (byShard.has(index)) throw new Error(`Duplicate artifact for ${plan.platform} shard ${index}.`);
     byShard.set(index, join(inputsDir, name));
   }
-  return plan.shards.map((shard) => {
+  const inputs = plan.shards.map((shard) => {
     const dir = byShard.get(shard.shard);
-    if (dir === undefined) throw new Error(`Missing artifacts for iOS shard ${shard.shard}.`);
+    if (dir === undefined) throw new Error(`Missing artifacts for ${plan.platform} shard ${shard.shard}.`);
     return dir;
   });
+  if (byShard.size !== inputs.length) throw new Error(`Unexpected ${plan.platform} shard artifact.`);
+  return inputs;
 }
 
 // An `unmeasured` entry whose outcome is skipped/NotExecuted records a case
@@ -45,15 +49,15 @@ const claimsExecution = (test) =>
 // Independent runners may produce distinct instrumented module hashes.
 // Execution evidence joins by source declaration; retain every module/hash
 // and each shard's diagnostics instead of attaching dumps to another build.
-export function mergeExecTrees(trees, snapshotSha, complete) {
-  if (trees.length === 0) throw new Error("No iOS runner trees to merge.");
+export function mergeExecTrees(trees, snapshotSha, complete, platform) {
+  if (trees.length === 0) throw new Error(`No ${platform} runner trees to merge.`);
   const result = structuredClone(trees[0]);
   result.nodes = {};
   result.tests = {};
   for (const tree of trees) {
-    const error = validateExecTree(tree, { suite: "app-mobile-e2e", platform: "ios" });
+    const error = validateExecTree(tree, { suite: "app-mobile-e2e", platform });
     if (error || tree.snapshotSha !== snapshotSha) {
-      throw new Error(`Incompatible iOS execution tree: ${error ?? "snapshot SHA"}`);
+      throw new Error(`Incompatible ${platform} execution tree: ${error ?? "snapshot SHA"}`);
     }
     for (const [id, node] of Object.entries(tree.nodes)) {
       const prior = result.nodes[id];
@@ -115,19 +119,19 @@ export function mergeExecTrees(trees, snapshotSha, complete) {
 }
 
 // Every shard must have finished its supervised pilot cleanly, produced only
-// passing iOS evidence, and together cover the planned run set exactly once.
+// passing evidence, and together cover the planned run set exactly once.
 // A failed, timed-out or incomplete shard therefore fails the merge — the
 // required check can never go green on a partial suite.
-export function validateRunnerEvidence(parts, expectedIds) {
-  if (parts.length === 0) throw new Error("No iOS runners to verify.");
+export function validateRunnerEvidence(parts, expectedIds, platform) {
+  if (parts.length === 0) throw new Error(`No ${platform} runners to verify.`);
   const seen = new Set();
   for (const part of parts) {
     if (part.timing.status !== "completed" || part.timing.exitCode !== 0) {
-      throw new Error("An iOS runner did not finish its supervised pilot.");
+      throw new Error(`A ${platform} runner did not finish its supervised pilot.`);
     }
     for (const record of part.evidence) {
-      if (record.platform !== "ios" || record.outcome !== "passed") {
-        throw new Error(`Unsuccessful iOS evidence: ${record.test}`);
+      if (record.platform !== platform || record.outcome !== "passed") {
+        throw new Error(`Unsuccessful ${platform} evidence: ${record.test}`);
       }
       if (seen.has(record.test)) throw new Error(`Scenario overlap: ${record.test}`);
       seen.add(record.test);
@@ -137,7 +141,7 @@ export function validateRunnerEvidence(parts, expectedIds) {
   const missing = [...expected].filter((id) => !seen.has(id));
   const extra = [...seen].filter((id) => !expected.has(id));
   if (missing.length || extra.length) {
-    throw new Error(`iOS runner union mismatch: missing=${missing.join(",")} extra=${extra.join(",")}`);
+    throw new Error(`${platform} runner union mismatch: missing=${missing.join(",")} extra=${extra.join(",")}`);
   }
   return seen;
 }
@@ -150,6 +154,20 @@ function shardDurations(input, evidence) {
 }
 
 export function mergeRunnerArtifacts(inputs, output, snapshotSha, plan, fullSuiteIds) {
+  const { platform } = plan;
+  shardMatrix(plan);
+  if (plan.suite !== "app-mobile-e2e" || plan.testedSha !== snapshotSha
+    || inputs.length !== plan.shards.length) {
+    throw new Error(`The ${platform} shard plan does not match this suite, commit or set of runners.`);
+  }
+  const fullSuite = new Set(fullSuiteIds);
+  if (!plan.runSet.every((id) => fullSuite.has(id))) {
+    throw new Error(`The ${platform} shard plan includes cases outside the discovered suite.`);
+  }
+  const complete = plan.runSet.length === fullSuite.size;
+  if (!complete && plan.mode === "shadow") {
+    throw new Error(`The shadow ${platform} shard plan does not cover the discovered suite.`);
+  }
   const parts = inputs.map((input) => ({
     timing: readJson(join(input, "pilot-timing.json")),
     evidence: loadEvidence(join(input, "coverage-evidence")),
@@ -161,13 +179,18 @@ export function mergeRunnerArtifacts(inputs, output, snapshotSha, plan, fullSuit
     const assignment = plan.shards[index];
     const executed = readJson(join(input, "case-manifest.json"));
     const executedIds = (executed.selected ?? []).map((entry) => entry.id).sort();
-    if (executed.shard !== assignment.shard
+    if (executed.suite !== plan.suite || executed.platform !== platform
+      || executed.testedSha !== snapshotSha || executed.selectAll !== false
+      || executed.shard !== assignment.shard || executed.shards !== plan.shards.length
       || canonicalize(executedIds) !== canonicalize(assignment.tests)) {
-      throw new Error(`iOS shard ${assignment.shard} did not run its assigned manifest.`);
+      throw new Error(`${platform} shard ${assignment.shard} did not run its assigned manifest.`);
+    }
+    const assigned = new Set(assignment.tests);
+    if (parts[index].evidence.some((record) => !assigned.has(record.test))) {
+      throw new Error(`${platform} shard ${assignment.shard} produced evidence outside its assignment.`);
     }
   });
-  const seen = validateRunnerEvidence(parts, plan.runSet);
-  const complete = seen.size === fullSuiteIds.length && fullSuiteIds.every((id) => seen.has(id));
+  const seen = validateRunnerEvidence(parts, plan.runSet, platform);
 
   // Timing evidence (#2263): merged per-case durations for the collector's
   // history update, and the mean of per-shard non-case pilot overhead —
@@ -176,13 +199,20 @@ export function mergeRunnerArtifacts(inputs, output, snapshotSha, plan, fullSuit
   const overheads = [];
   const shardReports = plan.shards.map((assignment, index) => {
     const durations = shardDurations(inputs[index], parts[index].evidence);
-    const observedMs = assignment.tests.reduce((sum, id) => sum + (durations.get(id) ?? 0), 0);
-    for (const [id, ms] of durations) caseTimings[id] = ms;
+    let observedMs = 0;
+    let measuredCases = 0;
+    for (const id of assignment.tests) {
+      const ms = durations.get(id);
+      if (!Number.isFinite(ms) || ms <= 0) continue;
+      caseTimings[id] = ms;
+      observedMs += ms;
+      measuredCases++;
+    }
     // A shard with no measured durations cannot split pilot time between
     // cases and overhead — skipping it keeps its elapsed from being charged
     // wholly to setup.
-    if (durations.size > 0) {
-      const overhead = parts[index].timing.elapsedMs - [...durations.values()].reduce((a, b) => a + b, 0);
+    if (measuredCases > 0) {
+      const overhead = parts[index].timing.elapsedMs - observedMs;
       if (overhead > 0) overheads.push(overhead);
     }
     return {
@@ -196,17 +226,25 @@ export function mergeRunnerArtifacts(inputs, output, snapshotSha, plan, fullSuit
   const overheadMs = overheads.length === 0 ? null
     : Math.round(overheads.reduce((a, b) => a + b, 0) / overheads.length);
 
-  const tree = mergeExecTrees(inputs.map((input) => readJson(join(input, "exec-coverage-tree.json"))), snapshotSha, complete);
+  const tree = mergeExecTrees(inputs.map((input) => readJson(join(input, "exec-coverage-tree.json"))), snapshotSha, complete, platform);
   mkdirSync(join(output, "coverage-app"), { recursive: true });
   mergeShardEvidence(inputs, join(output, "coverage-evidence"));
   mergeShardAppCoverage(inputs, join(output, "app-coverage"));
   writeFileSync(join(output, "case-timings.json"), JSON.stringify(caseTimings, null, 2));
   writeFileSync(join(output, "exec-coverage-tree.json"), JSON.stringify(tree, null, 2));
   const lcov = mergeLcovTexts(inputs.map((input) => readFileSync(join(input, "coverage-app", "lcov.info"), "utf8")), undefined, ["app/BibleOnSite/"]);
-  if (!lcov.includes("SF:")) throw new Error("Combined iOS LCOV has no source records.");
+  if (!lcov.includes("SF:")) throw new Error(`Combined ${platform} LCOV has no source records.`);
   writeFileSync(join(output, "coverage-app", "lcov.info"), lcov);
+  // Each raw TRX/JUnit includes skips for other shards. Keep those reports
+  // intact; the validated union records the complete set of executed cases.
+  for (const [index, input] of inputs.entries()) {
+    const reports = join(input, "results");
+    if (existsSync(reports)) {
+      cpSync(reports, join(output, "results", `shard${plan.shards[index].shard}`), { recursive: true });
+    }
+  }
   writeFileSync(join(output, "runner-union.json"), JSON.stringify({
-    snapshotSha, complete, planFingerprint: plan.fingerprint,
+    platform, snapshotSha, complete, planFingerprint: plan.fingerprint,
     tests: [...seen].sort(), shards: shardReports,
     timings: parts.map((part) => part.timing),
   }, null, 2));
@@ -223,23 +261,22 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const inputsDir = flags.get("inputs");
   const planPath = flags.get("plan");
   if (!outputArg || !snapshotSha || !inputsDir || !planPath) {
-    throw new Error("Usage: merge-runner-shards.mjs <output> <sha> --inputs <dir> --plan <ios-plan.json>");
+    throw new Error("Usage: merge-runner-shards.mjs <output> <sha> --inputs <dir> --plan <mobile-shard-plan.json>");
   }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const rules = loadRules(join(root, "app/mobile-e2e/e2e-impact.json"));
-  const full = discoverSuiteTests(root, rules.tests.root, rules.tests.glob, rules.tests.category)
-    .filter((test) => test.platform.toLowerCase() === "ios" || test.platform === "Shared")
-    .map((test) => test.id);
   const output = resolve(outputArg);
   const plan = readJson(planPath);
-  if (plan.kind !== "ios-shard-plan" || plan.testedSha !== snapshotSha) {
-    throw new Error("The iOS shard plan does not match this commit.");
+  if (!Object.hasOwn(rules.platforms, plan.platform) || plan.testedSha !== snapshotSha) {
+    throw new Error("The shard plan does not match a mobile platform at this commit.");
   }
+  const discovered = discoverSuiteTests(root, rules.tests.root, rules.tests.glob, rules.tests.category);
+  const full = applicableTests(discovered, plan.platform).map((test) => test.id);
   const inputs = discoverShardInputs(resolve(inputsDir), plan);
   const { complete, overheadMs } = mergeRunnerArtifacts(inputs, output, snapshotSha, plan, full);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `complete=${complete}\n`);
     if (overheadMs !== null) appendFileSync(process.env.GITHUB_OUTPUT, `overhead-ms=${overheadMs}\n`);
   }
-  console.log(`Merged ${inputs.length} iOS runners: ${plan.runSet.length} planned scenarios; full suite=${complete}.`);
+  console.log(`Merged ${inputs.length} ${plan.platform} runners: ${plan.runSet.length} planned scenarios; full suite=${complete}.`);
 }

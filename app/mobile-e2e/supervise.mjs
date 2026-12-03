@@ -9,8 +9,8 @@ export const MAX_PILOT_TIMEOUT_MS = 45 * 60 * 1000;
 // A planned iOS shard may carry the whole suite on one runner (fewer macOS
 // runner-minutes than parallel legs repeating setup), so its deadline scales
 // with the plan's estimate; unplanned runs keep the fixed 15-minute deadline.
-export function pilotTimeoutMs(estimatedMs) {
-  if (!Number.isFinite(estimatedMs) || estimatedMs <= 0) return PILOT_TIMEOUT_MS;
+export function pilotTimeoutMs(platform, estimatedMs) {
+  if (platform !== "ios" || !Number.isFinite(estimatedMs) || estimatedMs <= 0) return PILOT_TIMEOUT_MS;
   return Math.min(MAX_PILOT_TIMEOUT_MS,
     Math.max(PILOT_TIMEOUT_MS, Math.ceil(estimatedMs * 1.5) + 5 * 60 * 1000));
 }
@@ -156,7 +156,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     "../.artifacts/mobile-e2e", process.env.MOBILE_PLATFORM?.toLowerCase() ?? "unknown");
   mkdirSync(artifacts, { recursive: true });
   const selection = process.env.MOBILE_E2E_SELECTION;
-  const timeoutMs = pilotTimeoutMs(selection
+  const platform = process.env.MOBILE_PLATFORM?.toLowerCase();
+  const timeoutMs = pilotTimeoutMs(platform, selection && platform === "ios"
     ? JSON.parse(readFileSync(selection, "utf8")).estimatedMs : undefined);
   const started = Date.now();
   const timingPath = resolve(artifacts, "pilot-timing.json");

@@ -423,10 +423,11 @@ async function plan(flags: Map<string, string>): Promise<void> {
 	let history: CoverageTree | undefined;
 	if (historyPath !== undefined) {
 		const loaded = loadBaselineTree(historyPath);
-		if (loaded.kind === "ok") {
+		if (loaded.kind === "ok" && loaded.tree.suite === rules.suite && loaded.tree.platform === platform) {
 			history = loaded.tree;
 		} else {
-			console.warn(`[e2e-impact] timing history ignored: ${loaded.reason}`);
+			const reason = loaded.kind === "ok" ? "suite or platform mismatch" : loaded.reason;
+			console.warn(`[e2e-impact] timing history ignored: ${reason}`);
 		}
 	}
 	const fallbackMs = intFlag(flags, "fallback-seconds", DEFAULT_FALLBACK_MS / 1000) * 1000;
