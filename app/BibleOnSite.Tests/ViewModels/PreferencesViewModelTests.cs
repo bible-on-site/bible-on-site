@@ -1347,6 +1347,34 @@ public class PreferencesViewModelTests : IDisposable
         }
 
         [Fact]
+        public void MinhagPickers_MapIndependentIndexesAndReflectServiceChanges()
+        {
+            var viewModel = new PerekPreferencesViewModel(_service);
+            viewModel.AliyahCustomOptions.Should().Equal(BibleOnSite.Helpers.MinhagPreferences.AliyahCustomLabels);
+            viewModel.HaftaraCustomOptions.Should().Equal(BibleOnSite.Helpers.MinhagPreferences.HaftaraCustomLabels);
+            viewModel.AliyahCustomIndex.Should().Be(0);
+            viewModel.HaftaraCustomIndex.Should().Be(0);
+
+            viewModel.AliyahCustomIndex = 1;
+            viewModel.HaftaraCustomIndex = 3;
+            _service.AliyahCustom.Should().Be("חב\"ד");
+            _service.HaftaraCustom.Should().Be("temani");
+
+            var notified = new List<string?>();
+            viewModel.PropertyChanged += (_, args) => notified.Add(args.PropertyName);
+            _service.AliyahCustom = "אשכנז";
+            _service.HaftaraCustom = "sefaradi";
+
+            viewModel.AliyahCustomIndex.Should().Be(3);
+            viewModel.HaftaraCustomIndex.Should().Be(1);
+            notified.Should().Contain(nameof(PerekPreferencesViewModel.AliyahCustomIndex));
+            notified.Should().Contain(nameof(PerekPreferencesViewModel.HaftaraCustomIndex));
+
+            viewModel.AliyahCustomIndex = -1;
+            _service.AliyahCustom.Should().Be("אשכנז", "invalid picker indexes do not corrupt the saved custom");
+        }
+
+        [Fact]
         public void PerekToLoad_WhenSameValue_DoesNotFirePropertyChanged()
         {
             var viewModel = new PerekPreferencesViewModel(_service);

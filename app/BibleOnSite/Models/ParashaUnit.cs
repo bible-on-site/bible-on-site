@@ -36,6 +36,34 @@ public sealed class AuxiliaryReading
     public List<ScriptureRange> Ranges { get; set; } = [];
 }
 
+/// <summary>One inclusive aliyah boundary in a reading layer.</summary>
+public sealed class AliyahBoundary
+{
+    public int Ordinal { get; set; }
+    public required string Role { get; set; }
+    public required string Label { get; set; }
+    public int StartPerekId { get; set; }
+    public int StartPasuk { get; set; }
+}
+
+/// <summary>One complete aliyah division layer: base scheme or a custom substitute.</summary>
+public sealed class AliyahLayer
+{
+    public required string ReadingId { get; set; }
+    public required string ReadingKind { get; set; }
+    /// <summary>Hebrew context label — `פרשת …` standalone or the joined pair's names.</summary>
+    public required string ReadingLabel { get; set; }
+    /// <summary>Where a joined reading applies, when the catalogue restricts it.</summary>
+    public string? Applicability { get; set; }
+    public required string SchemeId { get; set; }
+    public required string SchemeLabel { get; set; }
+    public string? CustomId { get; set; }
+    public string? CustomLabel { get; set; }
+    /// <summary>Published customs the base division represents; null marks legacy/unclassified data that stays visible.</summary>
+    public List<string>? FallbackCustomIds { get; set; }
+    public List<AliyahBoundary> Boundaries { get; set; } = [];
+}
+
 /// <summary>
 /// A פרשה על הפרק unit: one weekly Torah parasha. The heading is the
 /// parasha name (unit identity, not a ref span); joined pairs keep
@@ -77,6 +105,9 @@ public sealed class ParashaUnit : INotifyPropertyChanged
 
     /// <summary>Ordered Haftarah custom variants.</summary>
     public List<AuxiliaryReading> Haftarot { get; set; } = [];
+
+    /// <summary>Published aliyah division layers (base schemes plus custom substitutes).</summary>
+    public List<AliyahLayer> AliyahLayers { get; set; } = [];
 
     /// <summary>Every reading range this unit renders, in display order (Torah first).</summary>
     public IEnumerable<ScriptureRange> AllRanges()

@@ -514,7 +514,7 @@ public partial class ParashaPage
 
     /// <summary>Whether any perek the unit reads has a downloaded recording.</summary>
     private bool CanPlayUnit => _viewModel.Unit is { } unit &&
-        ParashaUnitText.PerekIdsForUnit(unit).Any(id => RecitationService.Instance.HasAudio(id));
+        ParashaUnitText.PerekIdsForUnit(unit, PreferencesService.Instance.HaftaraCustom).Any(id => RecitationService.Instance.HasAudio(id));
 
     private async void OnSelectionRecitationClicked(object? sender, EventArgs e)
     {
@@ -602,7 +602,7 @@ public partial class ParashaPage
         }
 
         var segments = RecitationRangePlanner.SegmentsForSlices(
-            ParashaUnitText.PerekSlicesForUnit(unit),
+            ParashaUnitText.PerekSlicesForUnit(unit, PreferencesService.Instance.HaftaraCustom),
             _viewModel.GetLoadedPasukim,
             RecitationService.Instance.GetTrack,
             RecitationService.Instance.HasAudio,

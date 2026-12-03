@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -106,6 +107,37 @@ public partial class PerekPreferencesViewModel : ObservableObject
     private void SelectLastLearntPerek()
     {
         PerekToLoad = PerekToLoad.LastLearnt;
+    }
+
+    public string[] AliyahCustomOptions { get; } = MinhagPreferences.AliyahCustomLabels;
+    public string[] HaftaraCustomOptions { get; } = MinhagPreferences.HaftaraCustomLabels;
+
+    public int AliyahCustomIndex
+    {
+        get => Array.IndexOf(MinhagPreferences.AliyahCustoms, _preferencesService.AliyahCustom);
+        set
+        {
+            if (value >= 0 && value < MinhagPreferences.AliyahCustoms.Length
+                && _preferencesService.AliyahCustom != MinhagPreferences.AliyahCustoms[value])
+            {
+                _preferencesService.AliyahCustom = MinhagPreferences.AliyahCustoms[value];
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public int HaftaraCustomIndex
+    {
+        get => Array.IndexOf(MinhagPreferences.HaftaraCustoms, _preferencesService.HaftaraCustom);
+        set
+        {
+            if (value >= 0 && value < MinhagPreferences.HaftaraCustoms.Length
+                && _preferencesService.HaftaraCustom != MinhagPreferences.HaftaraCustoms[value])
+            {
+                _preferencesService.HaftaraCustom = MinhagPreferences.HaftaraCustoms[value];
+                OnPropertyChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -261,6 +293,8 @@ public partial class PerekPreferencesViewModel : ObservableObject
         OnPropertyChanged(nameof(PerekToLoad));
         OnPropertyChanged(nameof(IsPerekToLoadTodays));
         OnPropertyChanged(nameof(IsPerekToLoadLastLearnt));
+        OnPropertyChanged(nameof(AliyahCustomIndex));
+        OnPropertyChanged(nameof(HaftaraCustomIndex));
         OnPropertyChanged(nameof(MasoraMenuEnabled));
         OnPropertyChanged(nameof(QriynotEnabled));
         OnPropertyChanged(nameof(InlineCommentaryLimit));

@@ -17,7 +17,7 @@ public partial class ParashaViewModel //NOSONAR
     {
         _perushimController = new UnitPerushimController<ParashaUnit>(
             _catalogService, _notesService, _preferencesService, _navigator, _fileSystem, _share,
-            ParashaUnitText.PerekSlicesForUnit,
+            unit => ParashaUnitText.PerekSlicesForUnit(unit, _preferencesService.HaftaraCustom),
             unit => unit.UnitId,
             () => Unit?.UnitId ?? 0,
             unit => unit.Rows

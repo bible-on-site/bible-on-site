@@ -56,6 +56,46 @@ public class PreferencesServiceTests : IDisposable
     }
 
     [Fact]
+    public void MinhagPreferences_DefaultToAllNormalizeAndPersistIndependentlyAcrossRestart()
+    {
+        _service.Load();
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+
+        _service.AliyahCustom = "חב\"ד";
+        _service.HaftaraCustom = "temani";
+        _service.AliyahCustom.Should().Be("חב\"ד");
+        _service.HaftaraCustom.Should().Be("temani");
+        _storage.Get("aliyahCustom", "missing").Should().Be("חב\"ד");
+        _storage.Get("haftaraCustom", "missing").Should().Be("temani");
+
+        _service.AliyahCustom = "not-a-custom";
+        _service.HaftaraCustom = "also-invalid";
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+
+        _service.AliyahCustom = "עדות המזרח";
+        _service.HaftaraCustom = "ashkenazi";
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.AliyahCustom.Should().Be("עדות המזרח");
+        restored.HaftaraCustom.Should().Be("ashkenazi",
+            "the two minhag choices use independent keys and survive restart separately");
+    }
+
+    [Fact]
+    public void MinhagPreferences_Load_NormalizesLegacyInvalidValues()
+    {
+        _storage.Set("aliyahCustom", "legacy-invalid");
+        _storage.Set("haftaraCustom", 42);
+
+        _service.Load();
+
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+    }
+
+    [Fact]
     public void NarrationRejectsNonfiniteValuesAndClampsPersistedOrChangedValues()
     {
         _storage.Set("recitationSpeed", double.NaN);

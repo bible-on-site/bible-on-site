@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using SQLite;
 
@@ -64,6 +65,10 @@ public class ParashaDataService
             }
             var db = await _databaseService.GetDatabaseAsync();
             await LoadUnitsAsync(db);
+            if (_parashiot is { Count: > 0 } loadedUnits)
+            {
+                await LoadAliyahLayersAsync(db, loadedUnits);
+            }
             _isLoaded = true;
         }
         finally { _loadLock.Release(); }
@@ -190,6 +195,144 @@ public class ParashaDataService
         _isAvailable = units.Count > 0;
     }
 
+    private static async Task LoadAliyahLayersAsync(SQLiteAsyncConnection db, List<ParashaUnit> units)
+    {
+        List<AliyahBaseRow> baseRows;
+        List<AliyahAlternativeRow> alternativeRows;
+        try
+        {
+            // reading rowid preserves the shared catalogue's reading order and
+            // scheme_order the published שבת/חול order; grouping below keeps
+            // that deterministic standalone-then-joined layer order.
+            baseRows = await db.QueryAsync<AliyahBaseRow>(
+                "SELECT ru.unit_id AS unit_id, ru.unit_position AS unit_position, u.heading AS constituent_heading, " +
+                "r.id AS reading_id, r.kind AS reading_kind, r.applicability AS applicability, " +
+                "a.scheme_id AS scheme_id, s.label AS scheme_label, a.ordinal AS ordinal, " +
+                "a.role AS role, a.label AS label, a.start_perek_id AS start_perek_id, a.start_pasuk AS start_pasuk " +
+                "FROM tanah_parasha_reading_unit ru " +
+                "JOIN tanah_parasha_reading r ON r.id = ru.reading_id " +
+                "JOIN tanah_reading_unit u ON u.division_id = ru.division_id AND u.unit_id = ru.unit_id " +
+                "JOIN tanah_parasha_aliyah a ON a.reading_id = r.id " +
+                "JOIN tanah_parasha_aliyah_scheme s ON s.id = a.scheme_id " +
+                "ORDER BY ru.unit_id, r.rowid, s.scheme_order, a.ordinal");
+            alternativeRows = await db.QueryAsync<AliyahAlternativeRow>(
+                "SELECT reading_id, scheme_id, ordinal, start_perek_id, start_pasuk, custom, source " +
+                "FROM tanah_parasha_aliyah_alternative ORDER BY reading_id, scheme_id, ordinal, alternative");
+        }
+        catch (SQLiteException)
+        {
+            return; // Older content packs predate the boundary tables; readings still render without markers.
+        }
+
+        var readingLabels = baseRows.GroupBy(row => row.ReadingId).ToDictionary(
+            group => group.Key,
+            group =>
+            {
+                var constituents = group
+                    .Select(row => (row.UnitPosition, row.ConstituentHeading))
+                    .Distinct()
+                    .OrderBy(row => row.UnitPosition)
+                    .Select(row => row.ConstituentHeading)
+                    .ToList();
+                return group.First().ReadingKind == "joined"
+                    ? string.Join("-", constituents)
+                    : $"פרשת {constituents.FirstOrDefault() ?? string.Empty}";
+            });
+        var applicabilityByReading = baseRows.GroupBy(row => row.ReadingId)
+            .ToDictionary(group => group.Key, group => group.First().Applicability);
+        var alternativesByScheme = alternativeRows
+            .GroupBy(row => (row.ReadingId, row.SchemeId))
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        foreach (var schemeGroup in baseRows.GroupBy(row => (row.UnitId, row.ReadingId, row.ReadingKind, row.SchemeId, row.SchemeLabel)))
+        {
+            var unit = units.FirstOrDefault(candidate => candidate.UnitId == schemeGroup.Key.UnitId);
+            if (unit is null) { continue; }
+            var baseBoundaries = schemeGroup.Select(row => new AliyahBoundary
+            {
+                Ordinal = row.Ordinal,
+                Role = row.Role,
+                Label = row.Label,
+                StartPerekId = row.StartPerekId,
+                StartPasuk = row.StartPasuk
+            }).ToList();
+
+            var alternativesByKey = new Dictionary<string, (string? Custom, List<AliyahAlternativeRow> Rows)>();
+            var alternativeKeys = new List<string>();
+            if (alternativesByScheme.TryGetValue((schemeGroup.Key.ReadingId, schemeGroup.Key.SchemeId), out var schemeAlternatives))
+            {
+                foreach (var row in schemeAlternatives)
+                {
+                    var key = row.Custom ?? $"alt-{row.Source ?? "recorded"}";
+                    if (!alternativesByKey.TryGetValue(key, out var group))
+                    {
+                        group = (row.Custom, []);
+                        alternativesByKey[key] = group;
+                        alternativeKeys.Add(key);
+                    }
+                    group.Rows.Add(row);
+                }
+            }
+
+            var variantCustoms = new HashSet<string>();
+            var variants = new List<AliyahLayer>();
+            foreach (var key in alternativeKeys)
+            {
+                var group = alternativesByKey[key];
+                var replacementByOrdinal = new Dictionary<int, AliyahAlternativeRow>();
+                foreach (var row in group.Rows)
+                {
+                    replacementByOrdinal.TryAdd(row.Ordinal, row);
+                }
+                var boundaries = baseBoundaries.Select(boundary =>
+                    replacementByOrdinal.TryGetValue(boundary.Ordinal, out var replacement)
+                        ? new AliyahBoundary
+                        {
+                            Ordinal = boundary.Ordinal,
+                            Role = boundary.Role,
+                            Label = boundary.Label,
+                            StartPerekId = replacement.StartPerekId,
+                            StartPasuk = replacement.StartPasuk
+                        }
+                        : boundary).ToList();
+                var movesMarker = boundaries.Where((boundary, index) =>
+                    baseBoundaries[index].StartPerekId != boundary.StartPerekId ||
+                    baseBoundaries[index].StartPasuk != boundary.StartPasuk).Any();
+                if (!movesMarker)
+                {
+                    continue;
+                }
+                if (group.Custom is not null) { variantCustoms.Add(group.Custom); }
+                variants.Add(new AliyahLayer
+                {
+                    ReadingId = schemeGroup.Key.ReadingId,
+                    ReadingKind = schemeGroup.Key.ReadingKind,
+                    ReadingLabel = readingLabels[schemeGroup.Key.ReadingId],
+                    Applicability = applicabilityByReading[schemeGroup.Key.ReadingId],
+                    SchemeId = schemeGroup.Key.SchemeId,
+                    SchemeLabel = schemeGroup.Key.SchemeLabel,
+                    CustomId = key,
+                    CustomLabel = group.Custom ?? "חלוקה אחרת",
+                    Boundaries = boundaries
+                });
+            }
+
+            unit.AliyahLayers.Add(new AliyahLayer
+            {
+                ReadingId = schemeGroup.Key.ReadingId,
+                ReadingKind = schemeGroup.Key.ReadingKind,
+                ReadingLabel = readingLabels[schemeGroup.Key.ReadingId],
+                Applicability = applicabilityByReading[schemeGroup.Key.ReadingId],
+                SchemeId = schemeGroup.Key.SchemeId,
+                SchemeLabel = schemeGroup.Key.SchemeLabel,
+                FallbackCustomIds = MinhagPreferences.AliyahCustoms.Skip(1)
+                    .Where(custom => !variantCustoms.Contains(custom)).ToList(),
+                Boundaries = baseBoundaries
+            });
+            unit.AliyahLayers.AddRange(variants);
+        }
+    }
+
     /// <summary>Gets a parasha unit by its stable unit id, or null.</summary>
     public ParashaUnit? GetParasha(int unitId) =>
         _parashiot?.FirstOrDefault(unit => unit.UnitId == unitId);
@@ -269,6 +412,34 @@ public class ParashaDataService
     /// <summary>Distinct canonical perek ids a reading's ranges cover, in range order.</summary>
     public static List<int> PerekIdsForRange(ScriptureRange range) =>
         Enumerable.Range(range.StartPerekId, range.EndPerekId - range.StartPerekId + 1).ToList();
+
+    private class AliyahBaseRow
+    {
+        [Column("unit_id")] public int UnitId { get; set; }
+        [Column("unit_position")] public int UnitPosition { get; set; }
+        [Column("constituent_heading")] public string ConstituentHeading { get; set; } = string.Empty;
+        [Column("reading_id")] public string ReadingId { get; set; } = string.Empty;
+        [Column("reading_kind")] public string ReadingKind { get; set; } = string.Empty;
+        [Column("applicability")] public string? Applicability { get; set; }
+        [Column("scheme_id")] public string SchemeId { get; set; } = string.Empty;
+        [Column("scheme_label")] public string SchemeLabel { get; set; } = string.Empty;
+        [Column("ordinal")] public int Ordinal { get; set; }
+        [Column("role")] public string Role { get; set; } = string.Empty;
+        [Column("label")] public string Label { get; set; } = string.Empty;
+        [Column("start_perek_id")] public int StartPerekId { get; set; }
+        [Column("start_pasuk")] public int StartPasuk { get; set; }
+    }
+
+    private class AliyahAlternativeRow
+    {
+        [Column("reading_id")] public string ReadingId { get; set; } = string.Empty;
+        [Column("scheme_id")] public string SchemeId { get; set; } = string.Empty;
+        [Column("ordinal")] public int Ordinal { get; set; }
+        [Column("start_perek_id")] public int StartPerekId { get; set; }
+        [Column("start_pasuk")] public int StartPasuk { get; set; }
+        [Column("custom")] public string? Custom { get; set; }
+        [Column("source")] public string? Source { get; set; }
+    }
 
     private class ReadingUnitRangeRow
     {

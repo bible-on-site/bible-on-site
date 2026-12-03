@@ -124,6 +124,8 @@ public class PreferencesService
     internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
     internal const string TaamimModeKey = "taamimMode";
+    internal const string AliyahCustomKey = "aliyahCustom";
+    internal const string HaftaraCustomKey = "haftaraCustom";
     // Deliberately NOT synced (#1095): an Android-only device override that
     // must never leak to other platforms.
     private const string InAppBackButtonKey = "inAppBackButton";
@@ -463,6 +465,36 @@ public class PreferencesService
 
     private bool _masoraMenuEnabled;
     private TaamimMode _taamimMode = TaamimMode.Meshulav;
+    private string _aliyahCustom = MinhagPreferences.AllCustoms;
+    private string _haftaraCustom = MinhagPreferences.AllCustoms;
+
+    /// <summary>Selected aliyah division custom; "all" keeps every published layer visible.</summary>
+    public string AliyahCustom
+    {
+        get => _aliyahCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeAliyahCustom(value);
+            if (_aliyahCustom == value) { return; }
+            _aliyahCustom = value;
+            _storage.Set(AliyahCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    /// <summary>Selected Haftarah reading custom; "all" keeps every published variant visible.</summary>
+    public string HaftaraCustom
+    {
+        get => _haftaraCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeHaftaraCustom(value);
+            if (_haftaraCustom == value) { return; }
+            _haftaraCustom = value;
+            _storage.Set(HaftaraCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
 
     /// <summary>עשרת הדברות cantillation display choice; display-only and persisted.</summary>
     public TaamimMode TaamimMode
@@ -709,6 +741,8 @@ public class PreferencesService
         _systemNotificationsEnabled = _storage.Get(SystemNotificationsEnabledKey, false);
         _alwaysOnTop = _storage.Get(AlwaysOnTopKey, false);
         _qriynotEnabled = _storage.Get(QriynotEnabledKey, true);
+        _aliyahCustom = MinhagPreferences.NormalizeAliyahCustom(_storage.Get(AliyahCustomKey, MinhagPreferences.AllCustoms));
+        _haftaraCustom = MinhagPreferences.NormalizeHaftaraCustom(_storage.Get(HaftaraCustomKey, MinhagPreferences.AllCustoms));
         var storedTaamim = _storage.Get(TaamimModeKey, (int)TaamimMode.Meshulav);
         _taamimMode = Enum.IsDefined((TaamimMode)storedTaamim) ? (TaamimMode)storedTaamim : TaamimMode.Meshulav;
         TaamimVariants.Apply(_taamimMode);
