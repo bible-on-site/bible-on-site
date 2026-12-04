@@ -1,4 +1,5 @@
 import "@/lib/download/register-tanach";
+import { BOOK_VIEW_BOOTSTRAP_JS } from "@/lib/book-view-bootstrap";
 import type React from "react";
 import { PageShell } from "@/app/components/PageShell";
 import PerekSwipeNavigation from "./components/PerekSwipeNavigation";
@@ -23,6 +24,13 @@ export default function PerekLayout({
 			header="solid"
 			className={`perek-layout ${hebrewSerif.variable} ${taameyD.variable}`}
 		>
+			{/* Inline on purpose: it must execute while the document parses,
+			    before first paint — a lazily loaded chunk would arrive after
+			    the flat chapter already entered the rendering pipeline. */}
+			<script
+				// biome-ignore lint/security/noDangerouslySetInnerHtml: static build-time constant, no user input
+				dangerouslySetInnerHTML={{ __html: BOOK_VIEW_BOOTSTRAP_JS }}
+			/>
 			<PerekSwipeNavigation>
 				<ReaderSettings />
 				{children}

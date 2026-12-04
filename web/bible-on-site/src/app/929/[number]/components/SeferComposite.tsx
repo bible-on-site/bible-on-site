@@ -238,7 +238,18 @@ const ClientWrapper = (props: {
 	// the SEO DOM from the rendering pipeline, eliminating the layout
 	// recalculation cost that was causing flip animation lag.
 	useEffect(() => {
-		const bookOpen = currentlyToggled && isWideEnough === true;
+		// `toggled` counts as open even before the activation effect applies
+		// it: the warm bootstrap already hid the flat chapter at module
+		// evaluation for a book deep link, and un-hiding it for the span of
+		// the activation cascade would make the browser lay out a chapter
+		// that is thrown away unread — the exact blocking work the bootstrap
+		// elimination removes (#3972). A user close rewrites the URL, so
+		// `toggled` cannot outlive the close.
+		// Before the hook reports, measure synchronously — the same value it
+		// will compute — so a narrow phone never hides its flat chapter.
+		const widthAllows =
+			isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
+		const bookOpen = (currentlyToggled || toggled) && widthAllows;
 		if (bookOpen) {
 			document.documentElement.dataset.bookView = "";
 		} else {
@@ -255,7 +266,7 @@ const ClientWrapper = (props: {
 		return () => {
 			delete document.documentElement.dataset.bookView;
 		};
-	}, [currentlyToggled, isWideEnough]);
+	}, [currentlyToggled, toggled, isWideEnough]);
 
 	const presentation =
 		bookPresentation?.sefer === props.perekObj.sefer
