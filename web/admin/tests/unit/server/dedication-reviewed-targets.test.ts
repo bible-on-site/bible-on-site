@@ -14,6 +14,7 @@ vi.mock("~/server/db", () => ({
 	query: vi.fn(),
 	queryOne: vi.fn(),
 	transaction: db.transaction,
+	txQuery: async () => [],
 	txQueryOne: db.one,
 	txExecute: db.execute,
 }));

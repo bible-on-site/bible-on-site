@@ -147,8 +147,9 @@ The **עדכוני האתר** button in admin shows the waiting changes by kind.
 **רענן את העמודים עכשיו** to expire the union of their cache dependencies.
 Affected public pages regenerate on their next visit. Failed runs keep their
 work, and new edits received during a run stay queued for the next batch.
-A queued dedication move or deletion preserves the original page scope for
-its scheduled expiry.
+A queued dedication move or deletion preserves outstanding expiry deadlines
+and their original page scopes. The scheduler records successful refreshes
+so later edits and task restarts do not replay those deadlines.
 
 A verified website deployment clears entries covered by the image's build
 snapshot. Edits made during the build stay queued. The cache handler

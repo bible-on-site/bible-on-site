@@ -141,7 +141,12 @@ let lastFailure: RevalidationFailure | null = null;
 let draining = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Callers awaiting the flush that carries the current generation. */
-let generation: { resolvers: ((applied: boolean) => void)[] } | null = null;
+let generation: {
+	resolvers: {
+		resolve: (applied: boolean) => void;
+		tracks: (post: RevalidateRequest) => boolean;
+	}[];
+} | null = null;
 
 /**
  * Test hook — clears the queue, retry backlog, status and the pending
@@ -159,7 +164,7 @@ export function __resetRevalidateForTests(): void {
 	}
 	const leftover = generation;
 	generation = null;
-	for (const resolve of leftover?.resolvers ?? []) {
+	for (const { resolve } of leftover?.resolvers ?? []) {
 		resolve(true);
 	}
 }
@@ -242,11 +247,14 @@ async function drain(): Promise<void> {
 					outcome: await postRevalidate(post),
 				})),
 			);
+			// Clock expiries have a durable scheduler. Only that scheduler can
+			// record their delivery receipts, so the editor retry list must
+			// never publish a failed expiry on its own.
 			const failed = outcomes
-				.filter((o) => o.outcome === "failed")
+				.filter((o) => !o.post.immediate && o.outcome === "failed")
 				.map((o) => o.post);
 			const skipped = outcomes
-				.filter((o) => o.outcome === "skipped")
+				.filter((o) => !o.post.immediate && o.outcome === "skipped")
 				.map((o) => o.post);
 			// Skipped requests are undelivered work too — an unconfigured endpoint
 			// must surface as a delivery failure, and the requests ride the next
@@ -262,21 +270,22 @@ async function drain(): Promise<void> {
 			} else {
 				lastFailure = null;
 			}
-			const applied = outcomes.every(
-				(outcome) => outcome.outcome === "applied",
-			);
 			/* istanbul ignore next -- a drain iteration only runs for queued
 			   work, which always carries a live generation of callers */
 			const resolvers = waiting?.resolvers ?? [];
-			for (const resolve of resolvers) {
-				resolve(unapplied.length === 0 && applied);
+			for (const { resolve, tracks } of resolvers) {
+				resolve(
+					outcomes.every(
+						({ post, outcome }) => !tracks(post) || outcome === "applied",
+					),
+				);
 			}
 		}
 		// Nothing flushed (e.g. an empty enqueue) — the generation's callers
 		// still need their promise resolved.
 		const leftover = generation;
 		generation = null;
-		for (const resolve of leftover?.resolvers ?? []) {
+		for (const { resolve } of leftover?.resolvers ?? []) {
 			resolve(pendingRetry.length === 0);
 		}
 	} finally {
@@ -296,9 +305,25 @@ export function revalidateWebsite(
 	queued.push(...requests);
 	if (!generation) generation = { resolvers: [] };
 	const current = generation;
-	const waiting = new Promise<boolean>((resolve) =>
-		current.resolvers.push(resolve),
+	const clockRequests = requests.filter((request) => request.immediate);
+	const tracksQueued =
+		requests.length === 0 || clockRequests.length < requests.length;
+	const clockChanges = new Set(
+		clockRequests.flatMap((request) => request.changes ?? []),
 	);
+	const tracksClockQuery = clockRequests.some(
+		(request) => !request.changes?.length,
+	);
+	const waiting = new Promise<boolean>((resolve) => {
+		current.resolvers.push({
+			resolve,
+			tracks: (post) =>
+				post.immediate
+					? tracksClockQuery ||
+						Boolean(post.changes?.some((change) => clockChanges.has(change)))
+					: tracksQueued,
+		});
+	});
 	if (!timer && !draining) {
 		timer = setTimeout(() => {
 			timer = null;

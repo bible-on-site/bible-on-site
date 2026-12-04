@@ -1,11 +1,17 @@
 import type { PoolConnection } from "mysql2/promise";
-import { execute, txExecute, txQuery, txQueryOne } from "./db";
+import { execute, transaction, txExecute, txQuery, txQueryOne } from "./db";
 import type { DedicationTargetInput } from "./dedications";
 import { isMysqlSchemaMissing } from "./mysql-errors";
 
 export interface DedicationExpirySnapshot {
 	id: string;
+	expiresAt: string;
 	targets: DedicationTargetInput[];
+}
+
+export interface DedicationExpiryReceipt {
+	expiresAt: string;
+	scopeKey: string;
 }
 
 // The API also writes this table. A snapshot must survive deletion of the
@@ -21,6 +27,12 @@ export function ensureDedicationExpirySnapshots(): Promise<void> {
 		INDEX dedication_expiry_snapshot_dedication (dedication_id, expires_at),
 		INDEX dedication_expiry_snapshot_deadline (expires_at)
 	) ENGINE=InnoDB`);
+		await execute(`CREATE TABLE IF NOT EXISTS website_dedication_expiry_receipt (
+			dedication_id INT NOT NULL,
+			expires_at DATETIME NOT NULL,
+			scope_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+			PRIMARY KEY (dedication_id, expires_at, scope_key)
+		) ENGINE=InnoDB`);
 	})().catch((error: unknown) => {
 		schemaReady = undefined;
 		throw error;
@@ -33,27 +45,49 @@ interface DedicationBindings {
 	targets: DedicationTargetInput[];
 }
 
-function effectiveExpiry(
-	binding: DedicationBindings,
+export function effectiveDedicationExpiry(
+	expiresAt: string | null,
 	target: DedicationTargetInput,
 ) {
-	if (!binding.expiresAt) return target.expiresAt ?? null;
-	if (!target.expiresAt || binding.expiresAt < target.expiresAt)
-		return binding.expiresAt;
+	if (!expiresAt) return target.expiresAt ?? null;
+	if (!target.expiresAt || expiresAt < target.expiresAt) return expiresAt;
 	return target.expiresAt;
 }
 
 export function dedicationTargetKey(target: DedicationTargetInput): string {
-	return JSON.stringify([
-		target.kind,
-		target.perekIdLow,
-		target.perekIdHigh,
-		target.seferId,
-		target.helekId,
-		target.parashaId,
-		target.articleId,
-		target.entryId?.trim().toLowerCase(),
-	]);
+	switch (target.kind) {
+		case "perek":
+			return `perek:${target.perekIdLow}:${target.perekIdHigh}`;
+		case "sefer":
+			return `sefer:${target.seferId}`;
+		case "helek":
+			return `helek:${target.helekId}`;
+		case "parasha":
+			return `parasha:${target.parashaId}`;
+		case "article":
+			return `article:${target.articleId}`;
+		case "entry":
+			return `entry:${target.entryId?.trim().toLowerCase()}`;
+		case "masora":
+			return "masora";
+	}
+}
+
+export function expiryReceiptKey(expiresAt: string, scopeKey: string): string {
+	return `${expiresAt}|${scopeKey}`;
+}
+
+export function readDedicationExpiryReceipts(
+	connection: PoolConnection,
+	id: number,
+): Promise<DedicationExpiryReceipt[]> {
+	return txQuery<DedicationExpiryReceipt>(
+		connection,
+		`SELECT
+		CAST(expires_at AS CHAR) AS expiresAt, scope_key AS scopeKey
+		FROM website_dedication_expiry_receipt WHERE dedication_id = ?`,
+		[id],
+	);
 }
 
 /** Preserve original clocks that the post-commit live rows can no longer supply. */
@@ -66,20 +100,31 @@ export async function preserveDedicationExpirySnapshots(
 	const current = new Map(
 		after.targets.map((target) => [
 			dedicationTargetKey(target),
-			effectiveExpiry(after, target),
+			effectiveDedicationExpiry(after.expiresAt, target),
 		]),
 	);
 	const deadlines = new Map<string, DedicationTargetInput[]>();
 	for (const target of before.targets) {
-		const expiry = effectiveExpiry(before, target);
+		const expiry = effectiveDedicationExpiry(before.expiresAt, target);
 		if (!expiry || expiry === current.get(dedicationTargetKey(target)))
 			continue;
 		const targets = deadlines.get(expiry) ?? [];
 		targets.push(target);
 		deadlines.set(expiry, targets);
 	}
+	if (!deadlines.size) return;
+	const delivered = new Set(
+		(await readDedicationExpiryReceipts(connection, dedicationId)).map(
+			({ expiresAt, scopeKey }) => expiryReceiptKey(expiresAt, scopeKey),
+		),
+	);
 	for (const [expiry, targets] of deadlines) {
-		await recordSnapshot(connection, dedicationId, expiry, targets);
+		const outstanding = targets.filter(
+			(target) =>
+				!delivered.has(expiryReceiptKey(expiry, dedicationTargetKey(target))),
+		);
+		if (outstanding.length)
+			await recordSnapshot(connection, dedicationId, expiry, outstanding);
 	}
 }
 
@@ -155,18 +200,49 @@ export async function preserveDeletedDedicationTarget(
 		target.kind === "entry"
 			? { ...target, entryId: String(exists.id) }
 			: target;
+	const outstanding = [];
+	const scopeKey = dedicationTargetKey(snapshotTarget);
 	for (const { id, expiry } of rows) {
+		const delivered = await txQuery<unknown>(
+			connection,
+			`SELECT 1
+			FROM website_dedication_expiry_receipt
+			WHERE dedication_id = ? AND expires_at = ? AND scope_key = ?`,
+			[id, expiry, scopeKey],
+		);
+		if (delivered.length > 0) continue;
 		await recordSnapshot(connection, id, expiry, [snapshotTarget]);
+		outstanding.push(id);
 	}
-	return rows.map(({ id }) => id);
+	return outstanding;
 }
 
-export async function completeDedicationExpirySnapshots(
+export async function acknowledgeDedicationExpiry(
+	dedicationId: number,
+	receipts: DedicationExpiryReceipt[],
 	snapshots: DedicationExpirySnapshot[],
 ): Promise<void> {
-	await execute(
-		`DELETE FROM website_dedication_expiry_snapshot
-		WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id CHAR(36) PATH '$')) ids)`,
-		[JSON.stringify(snapshots.map(({ id }) => id))],
-	);
+	await transaction(async (connection) => {
+		if (receipts.length > 0) {
+			await txExecute(
+				connection,
+				`INSERT IGNORE INTO website_dedication_expiry_receipt
+				(dedication_id, expires_at, scope_key)
+				SELECT ?, item.expires_at, item.scope_key
+				FROM JSON_TABLE(?, '$[*]' COLUMNS (
+					expires_at DATETIME PATH '$.expiresAt',
+					scope_key VARCHAR(96) PATH '$.scopeKey'
+				)) item`,
+				[dedicationId, JSON.stringify(receipts)],
+			);
+		}
+		if (snapshots.length > 0) {
+			await txExecute(
+				connection,
+				`DELETE FROM website_dedication_expiry_snapshot
+				WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id CHAR(36) PATH '$')) ids)`,
+				[JSON.stringify(snapshots.map(({ id }) => id))],
+			);
+		}
+	});
 }

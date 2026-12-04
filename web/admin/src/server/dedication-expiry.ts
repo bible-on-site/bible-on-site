@@ -1,11 +1,15 @@
 import type { PoolConnection } from "mysql2/promise";
 import { adminIsShuttingDown, onAdminShutdown } from "./admin-shutdown.server";
-import { query, txQuery } from "./db";
+import { query, transaction, txQuery } from "./db";
 import {
-	completeDedicationExpirySnapshots,
+	acknowledgeDedicationExpiry,
+	type DedicationExpiryReceipt,
 	type DedicationExpirySnapshot,
 	dedicationTargetKey,
+	effectiveDedicationExpiry,
 	ensureDedicationExpirySnapshots,
+	expiryReceiptKey,
+	readDedicationExpiryReceipts,
 } from "./dedication-expiry-snapshots.server";
 import type { AdminTarget, DedicationTargetInput } from "./dedications";
 import { dedicationChange, revalidateWebsite } from "./website-revalidate";
@@ -70,6 +74,8 @@ interface ExpiryState {
 	next: Date | null;
 	/** True when at least one stored expiry already elapsed. */
 	elapsed: boolean;
+	observedAt: string;
+	parentExpiry: string | null;
 	snapshots: DedicationExpirySnapshot[];
 }
 
@@ -183,15 +189,23 @@ export async function currentTargets(
 	});
 }
 
-async function dedicationExpiryState(id: number): Promise<ExpiryState> {
-	const rows = await query<{
+async function dedicationExpiryState(
+	connection: PoolConnection,
+	id: number,
+): Promise<ExpiryState> {
+	const rows = await txQuery<{
 		next_expiry: string | null;
 		has_elapsed: number;
+		observed_at: string;
+		parent_expiry: string | null;
 		snapshots: DedicationExpirySnapshot[] | null;
 	}>(
+		connection,
 		`SELECT CAST(MIN(CASE WHEN e.expires_at > UTC_TIMESTAMP() THEN e.expires_at END) AS CHAR) AS next_expiry,
 		        MAX(e.live_row AND e.expires_at <= UTC_TIMESTAMP()) AS has_elapsed,
-		        (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', id, 'targets', targets))
+		        CAST(UTC_TIMESTAMP() AS CHAR) AS observed_at,
+		        (SELECT CAST(expires_at AS CHAR) FROM tanah_dedication WHERE id = ?) AS parent_expiry,
+		        (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', id, 'expiresAt', CAST(expires_at AS CHAR), 'targets', targets))
 		         FROM website_dedication_expiry_snapshot
 		         WHERE dedication_id = ? AND expires_at <= UTC_TIMESTAMP()) AS snapshots
 		 FROM (
@@ -206,7 +220,7 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
 		     UNION ALL SELECT expires_at, 0 FROM website_dedication_expiry_snapshot WHERE dedication_id = ?
 		 ) e
 		 WHERE e.expires_at IS NOT NULL`,
-		[id, id, id, id, id, id, id, id, id, id],
+		[id, id, id, id, id, id, id, id, id, id, id],
 	);
 	const row = rows[0];
 	return {
@@ -214,6 +228,10 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
 			? new Date(`${row.next_expiry.replace(" ", "T")}Z`)
 			: null,
 		elapsed: row?.has_elapsed === 1,
+		observedAt:
+			row?.observed_at ??
+			new Date().toISOString().slice(0, 19).replace("T", " "),
+		parentExpiry: row?.parent_expiry ?? null,
 		snapshots: row?.snapshots ?? [],
 	};
 }
@@ -249,57 +267,37 @@ async function syncExpiry(
 ): Promise<void> {
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
+	let liveTargets: DedicationTargetInput[] | null = null;
+	let delivered: DedicationExpiryReceipt[] = [];
 	try {
 		await ensureDedicationExpirySnapshots();
-		state = await dedicationExpiryState(id);
+		state = await transaction(async (connection) => {
+			const read = await dedicationExpiryState(connection, id);
+			if (read.snapshots.length || (invalidateElapsed && read.elapsed))
+				delivered = await readDedicationExpiryReceipts(connection, id);
+			if (invalidateElapsed && read.elapsed) {
+				try {
+					liveTargets = await currentTargets(id, connection);
+				} catch (error) {
+					console.error(`dedication expiry flush failed for ${id}:`, error);
+				}
+			}
+			return read;
+		});
 	} catch (error) {
 		console.error(`dedication expiry state failed for ${id}:`, error);
 		return;
 	}
-	const targets = state.snapshots.flatMap((snapshot) => snapshot.targets);
-	let missingLiveTargets = false;
-	if (invalidateElapsed && state.elapsed) {
-		try {
-			const current = await currentTargets(id);
-			// A cascading delete can erase a published target before this wake.
-			// Send an unscoped change so the website expires every dedication cache.
-			missingLiveTargets = current.length === 0;
-			targets.push(...current);
-		} catch (error) {
-			console.error(`dedication expiry flush failed for ${id}:`, error);
-		}
-	}
-	let retrySnapshots = state.snapshots.length > 0;
-	if (targets.length > 0 || missingLiveTargets) {
-		try {
-			const scopes = new Map(
-				targets.map((target) => [dedicationTargetKey(target), target]),
-			);
-			const changes = [];
-			if (scopes.size > 0) {
-				changes.push({
-					...dedicationChange({
-						id,
-						...changeFromTargets([...scopes.values()]),
-					}),
-					immediate: true,
-				});
-			}
-			if (missingLiveTargets)
-				changes.push({ ...dedicationChange({ id }), immediate: true });
-			const delivered = await revalidateWebsite(changes);
-			if (delivered && retrySnapshots) {
-				await completeDedicationExpirySnapshots(state.snapshots);
-				retrySnapshots = false;
-			}
-		} catch (error) {
-			console.error(`dedication expiry flush failed for ${id}:`, error);
-		}
-	}
+	const retry = !(await publishOutstandingExpiries(
+		id,
+		state,
+		liveTargets,
+		delivered,
+	));
 	const now = Date.now();
 	const next = Math.min(
 		state.next?.getTime() ?? Infinity,
-		retrySnapshots ? now + SNAPSHOT_DISCOVERY_MS : Infinity,
+		retry ? now + SNAPSHOT_DISCOVERY_MS : Infinity,
 	);
 	if (Number.isFinite(next) && !adminIsShuttingDown()) {
 		const delay = Math.min(next - now, MAX_TIMER_MS);
@@ -309,6 +307,78 @@ async function syncExpiry(
 		}, delay);
 		timer.unref?.();
 		expiryTimers.set(id, { timer, at: now + delay });
+	}
+}
+
+async function publishOutstandingExpiries(
+	id: number,
+	state: ExpiryState,
+	liveTargets: DedicationTargetInput[] | null,
+	delivered: DedicationExpiryReceipt[],
+): Promise<boolean> {
+	const acknowledged = new Set(
+		delivered.map(({ expiresAt, scopeKey }) =>
+			expiryReceiptKey(expiresAt, scopeKey),
+		),
+	);
+	const receipts = new Map<string, DedicationExpiryReceipt>();
+	const scopes = new Map<string, DedicationTargetInput>();
+	const includeTarget = (target: DedicationTargetInput, expiresAt: string) => {
+		const scopeKey = dedicationTargetKey(target);
+		const key = expiryReceiptKey(expiresAt, scopeKey);
+		if (acknowledged.has(key)) return;
+		receipts.set(key, { expiresAt, scopeKey });
+		scopes.set(scopeKey, target);
+	};
+	for (const { targets, expiresAt } of state.snapshots) {
+		for (const target of targets) includeTarget(target, expiresAt);
+	}
+	for (const target of liveTargets ?? []) {
+		const expiry = effectiveDedicationExpiry(state.parentExpiry, target);
+		if (expiry && expiry <= state.observedAt) includeTarget(target, expiry);
+	}
+	const requests = [];
+	if (scopes.size > 0) {
+		requests.push({
+			...dedicationChange({ id, ...changeFromTargets([...scopes.values()]) }),
+			immediate: true,
+		});
+	}
+	if (
+		liveTargets?.length === 0 &&
+		state.parentExpiry &&
+		state.parentExpiry <= state.observedAt
+	) {
+		const expiresAt = state.parentExpiry;
+		const key = expiryReceiptKey(expiresAt, "*");
+		if (!acknowledged.has(key)) {
+			// A target deadline may precede its parent's. A recovered or delivered
+			// target with such a deadline covers the empty live assignment set.
+			const recovered = state.snapshots.some(
+				(snapshot) =>
+					snapshot.expiresAt <= expiresAt && snapshot.targets.length > 0,
+			);
+			const covered = delivered.some(
+				(receipt) => receipt.scopeKey !== "*" && receipt.expiresAt <= expiresAt,
+			);
+			if (!recovered && !covered)
+				requests.push({ ...dedicationChange({ id }), immediate: true });
+			receipts.set(key, { expiresAt, scopeKey: "*" });
+		}
+	}
+
+	try {
+		if (requests.length && !(await revalidateWebsite(requests))) return false;
+		if (receipts.size || state.snapshots.length)
+			await acknowledgeDedicationExpiry(
+				id,
+				[...receipts.values()],
+				state.snapshots,
+			);
+		return true;
+	} catch (error) {
+		console.error(`dedication expiry flush failed for ${id}:`, error);
+		return false;
 	}
 }
 

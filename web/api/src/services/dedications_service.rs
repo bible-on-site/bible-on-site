@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{NaiveDateTime, Utc};
 use sea_orm::{
@@ -687,17 +687,18 @@ async fn perek_bounds_exist(
         .is_some())
 }
 
-/// A target's dedup key: rejects "same target twice" inside one request, which
-/// would otherwise violate the link tables' primary keys.
+/// Stable scope key shared with the admin scheduler's expiry receipts.
 fn target_key(target: &ScopeTarget) -> String {
     match target {
-        ScopeTarget::Perek { low, high } => format!("PEREK:{low}:{high}"),
-        ScopeTarget::Sefer { sefer_id } => format!("SEFER:{sefer_id}"),
-        ScopeTarget::Helek { helek_id } => format!("HELEK:{helek_id}"),
-        ScopeTarget::Parasha { parasha_id } => format!("PARASHA:{parasha_id}"),
-        ScopeTarget::Article { article_id } => format!("ARTICLE:{article_id}"),
-        ScopeTarget::TanahpediaEntry { entry_id } => format!("ENTRY:{entry_id}"),
-        ScopeTarget::Masora => "MASORA".to_string(),
+        ScopeTarget::Perek { low, high } => format!("perek:{low}:{high}"),
+        ScopeTarget::Sefer { sefer_id } => format!("sefer:{sefer_id}"),
+        ScopeTarget::Helek { helek_id } => format!("helek:{helek_id}"),
+        ScopeTarget::Parasha { parasha_id } => format!("parasha:{parasha_id}"),
+        ScopeTarget::Article { article_id } => format!("article:{article_id}"),
+        ScopeTarget::TanahpediaEntry { entry_id } => {
+            format!("entry:{}", entry_id.trim().to_ascii_lowercase())
+        }
+        ScopeTarget::Masora => "masora".into(),
     }
 }
 
@@ -705,7 +706,7 @@ async fn validate_targets(
     txn: &impl ConnectionTrait,
     inputs: &[DedicationTargetInput],
 ) -> Result<Vec<ScopeMatch>, ServiceError> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(inputs.len());
     for input in inputs {
         let validated = validate_target(txn, input).await?;
@@ -979,6 +980,16 @@ pub async fn ensure_expiry_snapshot_schema(
         ) ENGINE=InnoDB",
     ))
     .await?;
+    conn.execute_raw(Statement::from_string(
+        DatabaseBackend::MySql,
+        "CREATE TABLE IF NOT EXISTS website_dedication_expiry_receipt (
+            dedication_id INT NOT NULL,
+            expires_at DATETIME NOT NULL,
+            scope_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            PRIMARY KEY (dedication_id, expires_at, scope_key)
+        ) ENGINE=InnoDB",
+    ))
+    .await?;
     Ok(())
 }
 
@@ -1004,8 +1015,38 @@ fn collect_expiry_snapshots<'a>(
 async fn record_expiry_snapshots(
     conn: &impl ConnectionTrait,
     dedication_id: i32,
-    snapshots: BTreeMap<NaiveDateTime, Vec<&ScopeTarget>>,
+    mut snapshots: BTreeMap<NaiveDateTime, Vec<&ScopeTarget>>,
 ) -> Result<(), ServiceError> {
+    if snapshots
+        .first_key_value()
+        .is_some_and(|(deadline, _)| *deadline <= Utc::now().naive_utc())
+    {
+        #[derive(FromQueryResult)]
+        struct Receipt {
+            expires_at: NaiveDateTime,
+            scope_key: String,
+        }
+        // A locking read sees deliveries committed after the ordinary scope
+        // read established the transaction snapshot. The worker also checks
+        // receipts when replaying, so concurrent acknowledgments stay safe.
+        let delivered: HashSet<_> = Receipt::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::MySql,
+            "SELECT expires_at, scope_key FROM website_dedication_expiry_receipt
+             WHERE dedication_id = ? AND expires_at <= UTC_TIMESTAMP() FOR SHARE",
+            [dedication_id.into()],
+        ))
+        .all(conn)
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(|receipt| (receipt.expires_at, receipt.scope_key))
+        .collect();
+        snapshots.retain(|deadline, targets| {
+            targets.retain(|target| !delivered.contains(&(*deadline, target_key(target))));
+            !targets.is_empty()
+        });
+    }
+
     for (deadline, targets) in snapshots {
         conn.execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::MySql,
@@ -1396,12 +1437,22 @@ mod tests {
             target_key(&ScopeTarget::Parasha { parasha_id: 2 }),
             target_key(&ScopeTarget::Article { article_id: 2 }),
             target_key(&ScopeTarget::TanahpediaEntry {
-                entry_id: "e".into(),
+                entry_id: " ABCDEFAB-1234-1234-1234-123456789ABC ".into(),
             }),
             target_key(&ScopeTarget::Masora),
         ];
-        let unique: std::collections::HashSet<_> = keys.iter().collect();
-        assert_eq!(unique.len(), keys.len());
+        assert_eq!(
+            keys,
+            [
+                "perek:1:2",
+                "sefer:2",
+                "helek:2",
+                "parasha:2",
+                "article:2",
+                "entry:abcdefab-1234-1234-1234-123456789abc",
+                "masora",
+            ]
+        );
     }
 
     #[tokio::test]
@@ -2120,27 +2171,67 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deletion_keeps_the_old_effective_deadline_in_the_write_transaction() {
+    async fn deletion_preserves_only_undelivered_scopes_for_the_old_deadline() {
         let deadline = ts("2026-11-30 10:00:00");
         let mock = MockDatabase::new(DatabaseBackend::MySql)
             .append_query_results([vec![dedication_model(7, "old", Some(deadline))]])
-            .append_query_results([vec![urow(KIND_ARTICLE, Some(7), Some(4), None, None, None)]])
+            .append_query_results([vec![
+                urow(KIND_ARTICLE, Some(7), Some(4), None, None, None),
+                urow(KIND_ARTICLE, Some(7), Some(5), None, None, None),
+            ]])
+            .append_query_results([vec![
+                BTreeMap::from([
+                    ("expires_at".to_string(), deadline.into()),
+                    ("scope_key".to_string(), "article:4".to_string().into()),
+                ]),
+                BTreeMap::from([
+                    ("expires_at".to_string(), ts("2026-11-30 09:00:00").into()),
+                    ("scope_key".to_string(), "article:5".to_string().into()),
+                ]),
+            ]])
             .append_exec_results(exec_results(10, 0, 1));
         let db = Database::from_connection(mock.into_connection());
 
         assert!(remove(&db, &rv(), 7).await.unwrap());
 
-        let transaction = format!("{:?}", db.get_connection().clone().into_transaction_log());
-        let insert = transaction
-            .find("INSERT INTO website_dedication_expiry_snapshot")
+        let transactions = db.get_connection().clone().into_transaction_log();
+        let statements = transactions[0].statements();
+        let receipt_read = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("FROM website_dedication_expiry_receipt")
+            })
             .unwrap();
-        let delete = transaction
-            .find("DELETE FROM `tanah_perek_dedication`")
+        let insert = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("INSERT INTO website_dedication_expiry_snapshot")
+            })
             .unwrap();
-        assert!(insert < delete, "{transaction}");
-        assert!(transaction.contains("FOR UPDATE"), "{transaction}");
-        assert!(transaction.contains("2026-11-30T10:00:00"), "{transaction}");
-        assert!(transaction.contains("articleId"), "{transaction}");
+        let delete = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("DELETE FROM `tanah_perek_dedication`")
+            })
+            .unwrap();
+        assert!(statements[1].sql.contains("FOR UPDATE"));
+        assert!(statements[receipt_read].sql.contains("FOR SHARE"));
+        assert!(receipt_read < insert && insert < delete);
+        let values = &statements[insert].values.as_ref().unwrap().0;
+        assert_eq!(values[2], deadline.into());
+        let Value::String(Some(targets)) = &values[3] else {
+            panic!("The snapshot target array must be JSON.");
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(targets).unwrap(),
+            serde_json::json!([{"kind": "article", "articleId": 5}]),
+        );
     }
 
     #[tokio::test]

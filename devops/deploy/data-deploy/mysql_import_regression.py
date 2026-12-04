@@ -51,6 +51,7 @@ OPERATIONAL_SNAPSHOT_EXCLUSIONS = frozenset({
     "tanahpedia_contribution_agent",
     "tanahpedia_contribution_agent_bundle",
     "tanahpedia_entry_revision",
+    "website_dedication_expiry_receipt",
     "website_dedication_expiry_snapshot",
     "website_revalidation_publication",
     "website_revalidation_queue",

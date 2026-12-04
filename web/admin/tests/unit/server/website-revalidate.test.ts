@@ -158,6 +158,35 @@ describe("revalidateWebsite", () => {
 		).toEqual([{ changes: edit.changes }, { changes: expiry.changes }]);
 	});
 
+	it("acknowledges delivered clock work independently of a rejected queued edit", async () => {
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		const edit = revalidateWebsite([articleChange({ id: 12, perekIds: [5] })]);
+		const expiry = revalidateWebsite([
+			{ ...dedicationChange({ id: 9, seferIds: [1] }), immediate: true },
+		]);
+		await vi.advanceTimersByTimeAsync(FLUSH_MS);
+		await expect(edit).resolves.toBe(false);
+		await expect(expiry).resolves.toBe(true);
+	});
+
+	it("lets the durable expiry scheduler retry its own failed delivery", async () => {
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		await expect(
+			flush(
+				revalidateWebsite([
+					{ ...dedicationChange({ id: 9, seferIds: [1] }), immediate: true },
+				]),
+			),
+		).resolves.toBe(false);
+		await expect(
+			flush(revalidateWebsite([articleChange({ id: 12, perekIds: [5] })])),
+		).resolves.toBe(true);
+		expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual([
+			"immediate",
+			"enqueue",
+		]);
+	});
+
 	it("debounces a burst of saves into one merged changes request", async () => {
 		const first = revalidateWebsite([
 			{ changes: [{ kind: "article", id: 1, perekIds: [1] }] },

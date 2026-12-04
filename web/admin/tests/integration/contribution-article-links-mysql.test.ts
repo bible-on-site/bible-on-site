@@ -267,7 +267,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await conn.query(
-		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM website_dedication_expiry_snapshot;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
+		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM website_dedication_expiry_snapshot;DELETE FROM website_dedication_expiry_receipt;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
 	);
 	loseResponse = false;
 	api.write.mockReset();

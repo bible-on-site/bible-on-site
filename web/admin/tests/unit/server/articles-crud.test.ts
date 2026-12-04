@@ -647,7 +647,9 @@ describe("article covering sources", () => {
 	it("stores an assignment-only expiry before deleting its article", async () => {
 		const expiry = "2030-01-01 00:00:00";
 		mocks.txQueryOne.mockResolvedValue({ id: 7 });
-		mocks.txQuery.mockResolvedValue([{ id: 9, expiry }]);
+		mocks.txQuery
+			.mockResolvedValueOnce([{ id: 9, expiry }])
+			.mockResolvedValueOnce([]);
 		mocks.txExecute.mockResolvedValue({});
 		await deleteArticle({ data: 7 });
 
