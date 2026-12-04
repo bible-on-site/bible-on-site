@@ -118,6 +118,15 @@ describe("website deployment acknowledgment", () => {
 		);
 	});
 
+	it("rejects an explicit empty operator header without falling through to OIDC", async () => {
+		process.env.REVALIDATE_SECRET = "deployment-fixture";
+		const request = deploymentRequest();
+		request.headers.set("x-revalidate-secret", "");
+		expect((await POST(request)).status).toBe(401);
+		expect(jwtVerify).not.toHaveBeenCalled();
+		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
+	});
+
 	it("treats an issuer key-service outage as a retryable deployment failure", async () => {
 		if (!keyTransport) throw new Error("Missing issuer transport");
 		jest

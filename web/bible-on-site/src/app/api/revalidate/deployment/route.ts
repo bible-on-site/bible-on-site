@@ -26,11 +26,12 @@ const githubKeys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks`), {
 });
 
 async function isWebsiteDeployment(request: Request): Promise<boolean> {
-	const secret = request.headers.get("x-revalidate-secret");
-	if (secret !== null) {
+	if (request.headers.has("x-revalidate-secret")) {
 		const expected = process.env.REVALIDATE_SECRET;
 		if (!expected) return false;
-		const received = createHash("sha256").update(secret).digest();
+		const received = createHash("sha256")
+			.update(request.headers.get("x-revalidate-secret") ?? "")
+			.digest();
 		const configured = createHash("sha256").update(expected).digest();
 		return timingSafeEqual(received, configured);
 	}
