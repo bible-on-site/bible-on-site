@@ -143,6 +143,36 @@ test.describe("Sefer view", () => {
 		expect(jsonStart).toBeLessThan(readerChunkEnd);
 	});
 
+	// Before the fix the activation cascade ended by hiding the flat chapter
+	// only after hydration, so the browser laid out and painted a whole
+	// chapter — pesukim, commentaries, carousels — that the overlay then
+	// discarded unread. On a loaded host that wasted rendering work starved
+	// the main thread past the activation deadlines (#3972). The bootstrap
+	// now hides the flat chapter at module evaluation, before hydration even
+	// starts, so the attribute must already be present when the document
+	// becomes interactive — hydration effects can only run after it.
+	test("an initial book navigation hides the flat chapter before hydration (#3972)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.addInitScript(() => {
+			document.addEventListener("DOMContentLoaded", () => {
+				(
+					window as unknown as { __bookViewAtInteractive?: boolean }
+				).__bookViewAtInteractive =
+					document.documentElement.hasAttribute("data-book-view");
+			});
+		});
+		await page.goto("/929/300?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		const hiddenBeforeHydration = await page.evaluate(
+			() =>
+				(window as unknown as { __bookViewAtInteractive?: boolean })
+					.__bookViewAtInteractive,
+		);
+		expect(hiddenBeforeHydration).toBe(true);
+	});
+
 	test("covered chapter panels inherit the pane visibility mask", async ({
 		page,
 	}) => {
