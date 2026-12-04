@@ -64,7 +64,7 @@
 		"jose": "6.2.19",
 		"jsdom": "31.0.1",
 		"leaflet": "1.9.4",
-		"mapbox-gl": "3.36.0",
+		"mapbox-gl": "3.36.1",
 		"moment-timezone": "0.6.6",
 		"monocart-coverage-reports": "3.3.1",
 		"mpg123-decoder": "1.0.3",
@@ -82,7 +82,7 @@
 	},
 	"devDependencies": {
 		"@aws-sdk/client-s3": "3.1184.0",
-		"@biomejs/biome": "2.6.9",
+		"@biomejs/biome": "2.6.10",
 		"@playwright/test": "1.65.2",
 		"@swc/core": "1.16.22",
 		"@swc/jest": "0.2.39",
