@@ -379,28 +379,26 @@ public partial class RecitationPacksViewModel : ObservableObject
         }
         using var cancellation = new CancellationTokenSource();
         _download = cancellation;
-        // Queued progress callbacks are only rejected once _download and
-        // IsDownloading are cleared, so the outcome is applied afterwards:
-        // a stale report that runs during the catch→finally window must not
-        // overwrite the completed or cancelled status.
+        // Apply the outcome after clearing the active download so a report
+        // that arrives during cleanup cannot overwrite it.
         string outcome;
         string? rowOutcome = null;
+        long displayedSequence = 0;
         try
         {
             Status = "מעדכן את חבילת ההקראה...";
             await _recitation.UpdateAsync(cancellation.Token);
             Status = "מוריד הקלטות...";
-            await _recitation.DownloadAsync(ids, new Progress<double>(p =>
+            await _recitation.DownloadAsync(ids, new SequencedProgress((sequence, p) =>
             {
-                // Queued progress must not replace the completed or cancelled status:
-                // the check and the write stay inside the gate so a callback that
-                // observed the download as active can still lose to the outcome.
+                // Keep the active download, callback ordering and write under the same gate.
                 lock (_statusGate)
                 {
-                    if (_download != cancellation || !IsDownloading)
+                    if (_download != cancellation || !IsDownloading || sequence <= displayedSequence)
                     {
                         return;
                     }
+                    displayedSequence = sequence;
                     Progress = p; Status = $"מוריד הקלטות... {p:P0}";
                     ApplyBookProgress(p, ids);
                 }
@@ -457,5 +455,16 @@ public partial class RecitationPacksViewModel : ObservableObject
                 book.Status = rowOutcome;
             }
         }
+    }
+
+    private sealed class SequencedProgress(Action<long, double> apply) : IProgress<double>
+    {
+        private readonly IProgress<(long Sequence, double Value)> _queued =
+            new Progress<(long Sequence, double Value)>(report => apply(report.Sequence, report.Value));
+        private long _sequence;
+
+        // Number reports before posting. A later delivery fallback can
+        // legitimately restart from a lower fraction within the same pack.
+        public void Report(double value) => _queued.Report((Interlocked.Increment(ref _sequence), value));
     }
 }

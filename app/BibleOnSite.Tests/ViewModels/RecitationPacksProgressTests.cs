@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -275,6 +276,92 @@ public class RecitationPacksProgressTests : IAsyncDisposable
         _recitation.HasAudio(1).Should().BeTrue();
         _recitation.HasAudio(2).Should().BeTrue();
         _viewModel.ShowAggregateProgress.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DownloadAll_IgnoresAnOlderProgressCallbackFromTheSameDownload()
+    {
+        PublishRecitation((1, 1, "one"u8.ToArray()), (2, 2, "two"u8.ToArray()));
+        await _recitation.InitializeAsync();
+        var first = AddRow("בראשית", 1);
+        var second = AddRow("שמות", 2);
+        _delivery.Reports = [0.75, 0.5];
+        _delivery.GateFetches(2);
+
+        var progress = new QueuedProgressContext();
+        var download = progress.Capture(() => _viewModel.DownloadAllCommand.ExecuteAsync(null));
+        try
+        {
+            await WaitForAsync(() => progress.Count == 2, "the first pack reported both transfer fractions");
+            var firstTransfer = progress.TakeNext();
+            firstTransfer.Callback(firstTransfer.Report);
+            _viewModel.Progress.Should().BeApproximately(0.3375, 0.001);
+            var fallbackTransfer = progress.TakeNext();
+            fallbackTransfer.Callback(fallbackTransfer.Report);
+            _viewModel.Progress.Should().BeApproximately(0.225, 0.001,
+                "a newer delivery fallback may restart from a lower fraction");
+
+            _delivery.Reports = [0.5];
+            _delivery.Gates[0].TrySetResult();
+
+            await WaitForAsync(() => progress.Count == 2, "the first pack finished and the second reported progress");
+            var firstCompletion = progress.TakeNext();
+            var secondTransfer = progress.TakeNext();
+            firstCompletion.Report.Value.Should().BeApproximately(0.5, 0.001);
+            secondTransfer.Report.Value.Should().BeApproximately(0.725, 0.001);
+
+            secondTransfer.Callback(secondTransfer.Report);
+            second.DownloadProgress.Should().BeApproximately(0.45, 0.001);
+            firstCompletion.Callback(firstCompletion.Report);
+
+            _viewModel.Progress.Should().BeApproximately(0.725, 0.001);
+            second.DownloadProgress.Should().BeApproximately(0.45, 0.001,
+                "a late callback for the preceding pack must not reset the active sefer's progress");
+            first.DownloadProgress.Should().Be(1);
+        }
+        finally
+        {
+            foreach (var gate in _delivery.Gates) { gate.TrySetResult(); }
+            await download;
+        }
+        _recitation.HasAudio(1).Should().BeTrue();
+        _recitation.HasAudio(2).Should().BeTrue();
+    }
+
+    private sealed class QueuedProgressContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, (long Sequence, double Value) Report)> _reports = new();
+        public int Count => _reports.Count;
+
+        public (SendOrPostCallback Callback, (long Sequence, double Value) Report) TakeNext()
+        {
+            Assert.True(_reports.TryDequeue(out var report));
+            return report;
+        }
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            if (state is ValueTuple<long, double> report)
+            {
+                _reports.Enqueue((callback, report));
+            }
+            else
+            {
+                base.Post(value => _ = Capture(() =>
+                {
+                    callback(value);
+                    return Task.CompletedTask;
+                }), state);
+            }
+        }
+
+        public Task Capture(Func<Task> start)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try { return start(); }
+            finally { SetSynchronizationContext(previous); }
+        }
     }
 
     [Fact]

@@ -463,6 +463,46 @@ public sealed class NativeSnapshotTests
         Assert.Equal(1, executor.Lookups);
     }
 
+    [Fact]
+    public void PickerRecoveryLooksUpTheVisibleControlBeforeAnotherDestinationProbe()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var lookups = new List<string>();
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria =>
+            {
+                lookups.Add((string)criteria!);
+                if (executor!.Actions.Count == 0 && criteria is "TextButton")
+                {
+                    now += TimeSpan.FromSeconds(2);
+                }
+                if (executor.Actions.Count == 1 && criteria is "PerekPickerPopup")
+                {
+                    now += TimeSpan.FromSeconds(6);
+                }
+                return criteria switch
+                {
+                    "TextButton" when executor.Actions.Count == 1 => new object[] { Entry("picker") },
+                    "PerekPickerPopup" when executor.Actions.Count == 2 => new object[] { Entry("popup") },
+                    _ => Array.Empty<object>(),
+                };
+            },
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now)).OpenPerekPicker();
+
+        Assert.Equal(new[] { "TextButton", "PerekPickerPopup", "TextButton", "PerekPickerPopup" }, lookups);
+        Assert.Equal(2, executor.Actions.Count);
+    }
+
+    private sealed class SnapshotClock(Func<DateTimeOffset> now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now();
+    }
+
     [Theory]
     [InlineData(false, 2)]
     [InlineData(false, 4)]
