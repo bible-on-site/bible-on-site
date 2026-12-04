@@ -32,3 +32,30 @@ test("the website builds directly into the Docker daemon without a remote deps c
 	);
 	assert.doesNotMatch(workflowText, /website-deps-cache/);
 });
+
+test("website ISR snapshot boundary is recorded before production data is read", () => {
+	const checkpoint = steps.findIndex((entry) => entry.id === "isr_snapshot");
+	const dump = steps.findIndex((entry) => entry.id === "dump_prod");
+	assert.ok(
+		checkpoint >= 0 && checkpoint < dump && dump < steps.indexOf(dockerizeStep),
+	);
+	assert.equal(
+		dockerizeStep.env.WEBSITE_ISR_CHECKPOINT,
+		"${{ steps.isr_snapshot.outputs.checkpoint }}",
+	);
+	assert.match(dockerizeStep.run, /--build-arg WEBSITE_ISR_CHECKPOINT=/);
+	const dockerfile = readFileSync(
+		new URL("../../../web/bible-on-site/Dockerfile", import.meta.url),
+		"utf8",
+	);
+	assert.equal(
+		dockerfile
+			.split("FROM base AS runner")[0]
+			.includes("WEBSITE_ISR_CHECKPOINT"),
+		false,
+	);
+	assert.match(
+		dockerfile,
+		/ENV WEBSITE_ISR_CHECKPOINT=\$WEBSITE_ISR_CHECKPOINT/,
+	);
+});

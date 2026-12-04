@@ -137,53 +137,40 @@ The website uses Next.js Static Site Generation (SSG) with the following pattern
 
 ## Content Freshness (On-Demand Revalidation)
 
-DB-backed reads are cached indefinitely (`unstable_cache` with
-`revalidate: false`) under the tags `articles`, `authors`, `perushim` and
-`tanahpedia-entity-refs`, and content pages are pre-rendered. A content
-change therefore becomes public only when the admin app calls
-`POST /api/revalidate` on the website after its DB commit:
+Admin and API edits commit to the database immediately. The website caches
+DB-backed reads and prerenders pages. After commit, the writer sends the
+change to `POST /api/revalidate`. The website resolves the affected tags
+and paths at intake, including the old dependencies carried by renames,
+moves and deletes, and records them in MySQL.
 
-- `?tag=<tag>` expires a cache tag with `{ expire: 0 }` so the next request
-  re-renders instead of being served stale output.
-- `?path=<route>` invalidates a prerendered route; dynamic route patterns
-  (e.g. `/pedia/[slug]`) also take `&type=page`.
-- `&url=<path>` (repeatable) names a changed public URL
-  (e.g. `/929/5/12`, `/pedia/משה`) for the IndexNow notification described
-  below. A call carrying only `url` params performs no invalidation — that
-  is the operator path for bulk/data changes made outside the admin
-  mutations.
-- In production the call must carry the `x-revalidate-secret: <REVALIDATE_SECRET>`
-  header; `?secret=` is still accepted for operator calls. An unset
-  secret rejects every call.
+The **עדכוני האתר** button in admin shows the waiting changes by kind. Press
+**רענן את העמודים עכשיו** to expire the union of their cache dependencies.
+Affected public pages regenerate on their next visit. Failed runs keep their
+work, and new edits received during a run stay queued for the next batch.
+Clock-driven dedication expiry still runs at the scheduled time.
 
-The admin side lives in `web/admin/src/server/website-revalidate.ts`
-(`VITE_WEBSITE_URL` + server-only `REVALIDATE_SECRET`; both unset = no-op for
-tests/tooling). Covered mutations: article and author CRUD, Tanahpedia
-entry CRUD and entity links, entry-revision approval/restore, and entity /
-person / place / family structural edits. Each mutation reports the exact
-public URLs it changed — including the old URL after a rename/move and the
-removed URL after a delete — so notification covers stale URLs too.
-Article, author and Tanahpedia entry changes also expire the prerendered
-`/sitemap.xml`, which lists those entities from uncached DB reads and would
-otherwise keep build-time URLs until the next deploy.
+A verified website deployment clears entries covered by the image's build
+snapshot. Edits made during the build stay queued. The cache handler
+restores published invalidations for the current snapshot after a website
+task replacement, including work published while that image was building.
 
-**Limits**: invalidation is local to the website instance that receives the
-call — the service normally runs a single task (`DesiredCount: 1`), but
-during a rolling deploy a second task serves briefly and can hold stale
-content until the next invalidation or task replacement. A failed call never
-fails the save but is logged, recorded, and shown as a warning banner in the
-admin UI until a later invalidation succeeds; the stale entry persists until
-then or until an operator `POST`s `/api/revalidate` directly.
+The website accepts entity changes as `{ "changes": [...] }`. Operators
+can still send `?tag=<tag>`, `?path=<route>`, and repeatable `&url=<path>`
+for immediate work. Set `action=enqueue` to batch those inputs. A dynamic
+route pattern such as `/pedia/[slug]` also accepts `type=page`.
+The admin uses `action=status` and `action=run`. The production endpoint
+requires the `x-revalidate-secret` header or the legacy `?secret=`
+parameter. Admin and API use the shared server-side secret and their
+configured website base URL.
 
 ## IndexNow (Search-Engine Notification)
 
 `src/lib/seo/indexnow.ts` notifies participating search engines (Bing & co)
 that public URLs changed, so they recrawl fresh content sooner. It is wired
-into the freshness lifecycle: `POST /api/revalidate` collects the reported
-`url` params (plus a literal `path`), and submits them to
+into the freshness lifecycle. The website collects changed URLs and submits them to
 `https://api.indexnow.org/indexnow` inside the `after` hook — only after
-invalidation succeeded, and after the response has gone out, so delivery
-never delays or fails the admin request.
+the batch publishes or a verified deployment covers it. Delivery runs after
+the response and leaves the admin request unaffected.
 
 - **Key**: `INDEXNOW_KEY` (server-only env, SSM `bible-on-site-indexnow-key`
   on the website task). Unset or non-conforming (protocol requires 8–128

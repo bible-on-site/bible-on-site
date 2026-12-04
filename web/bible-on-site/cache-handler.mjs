@@ -1,6 +1,24 @@
-// Keep Next's logical cache keys, metadata identity, tags and seed promotion
-// unchanged. Only map filesystem paths that Windows cannot represent.
+// Preserve the logical cache keys and seed promotion while mapping filenames
+// that Windows cannot represent and restoring published ISR tag expirations.
 import FileSystemCacheModule from "next/dist/server/lib/incremental-cache/file-system-cache.js";
+import TagsManifestModule from "next/dist/server/lib/incremental-cache/tags-manifest.external.js";
+
+const { tagsManifest } = TagsManifestModule;
+const refreshPublications = Symbol.for("bible-on-site.isr-cache-publications");
+// The build snapshot can predate both a publication and the build output
+// written using that snapshot. Treat pre-boot publications as effective at
+// process start so they expire even those newer build seeds.
+const serverStartedAt = Math.floor(performance.timeOrigin);
+
+function expirePublishedTags(tags, publishedAt) {
+	const expired = Math.max(serverStartedAt, publishedAt);
+	for (const tag of tags) {
+		const existing = tagsManifest.get(tag);
+		if ((existing?.expired ?? 0) < expired) {
+			tagsManifest.set(tag, { ...existing, expired });
+		}
+	}
+}
 
 const FileSystemCache = [
 	FileSystemCacheModule.default,
@@ -51,6 +69,14 @@ const encodePath = (key, preservePercent) =>
 export const filesystemSafeCacheKey = (key) => encodePath(key, false);
 
 export default class FilesystemSafeCacheHandler extends FileSystemCache {
+	async get(...args) {
+		// Use the same manifest as the external Next filesystem cache so the
+		// inherited reads apply the framework's normal route and fetch rules.
+		const pending = globalThis[refreshPublications]?.(expirePublishedTags);
+		if (pending) await pending;
+		return super.get(...args);
+	}
+
 	getFilePath(key, kind) {
 		// Immutable build seeds already contain literal percent-encoded params.
 		// Scoped mutable entries escape percent to keep quote/literal-percent

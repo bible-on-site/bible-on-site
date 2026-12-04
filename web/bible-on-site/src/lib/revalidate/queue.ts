@@ -1,0 +1,193 @@
+import type { PoolConnection } from "mysql2/promise";
+import {
+	execute,
+	lockedTransaction,
+	query,
+	txExecute,
+	txQuery,
+} from "@/lib/api-client";
+import type { WebsiteRevalidationQueueStatus } from "../../../../shared/revalidate";
+
+export interface InvalidationWork {
+	tags: string[];
+	paths: string[];
+	patterns: { path: string; type: "page" | "layout" }[];
+	urls: string[];
+}
+
+const RUN_LOCK = "bible-on-site:website-revalidation";
+const PAGE_SIZE = 200;
+let schema: Promise<void> | undefined;
+
+// Installed lazily by the website's existing database principal. No data
+// deployment, prerender, or health check is needed to create these tables.
+export function ensureRevalidationQueueSchema(): Promise<void> {
+	schema ??= (async () => {
+		await execute(`CREATE TABLE IF NOT EXISTS website_revalidation_queue (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			enqueued_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),
+			work JSON NOT NULL,
+			kinds JSON NOT NULL,
+			failed_at DATETIME(6) NULL,
+			INDEX website_revalidation_queue_time (enqueued_at)
+		) ENGINE=InnoDB`);
+		await execute(`CREATE TABLE IF NOT EXISTS website_revalidation_publication (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			published_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),
+			tags JSON NOT NULL,
+			INDEX website_revalidation_publication_time (published_at)
+		) ENGINE=InnoDB`);
+	})().catch((error: unknown) => {
+		schema = undefined;
+		throw error;
+	});
+	return schema;
+}
+
+export async function enqueueRevalidation(
+	work: InvalidationWork,
+	kinds: string[],
+): Promise<void> {
+	await ensureRevalidationQueueSchema();
+	await execute(
+		"INSERT INTO website_revalidation_queue (work, kinds) VALUES (?, ?)",
+		[JSON.stringify(work), JSON.stringify(kinds)],
+	);
+}
+
+export async function getRevalidationQueueStatus(): Promise<WebsiteRevalidationQueueStatus> {
+	await ensureRevalidationQueueSchema();
+	const [status] = await query<{
+		running: number;
+		lastFailure: string | null;
+		kinds: Record<string, number> | null;
+	}>(
+		`SELECT IS_USED_LOCK(?) IS NOT NULL AS running,
+			DATE_FORMAT(MAX(failed_at), '%Y-%m-%dT%H:%i:%s.%fZ') AS lastFailure,
+			(SELECT JSON_OBJECTAGG(kind, total) FROM (
+				SELECT changes.kind, COUNT(*) AS total
+				FROM website_revalidation_queue,
+					JSON_TABLE(kinds, '$[*]' COLUMNS (kind VARCHAR(32) PATH '$')) AS changes
+				GROUP BY changes.kind
+			) AS counts) AS kinds
+		FROM website_revalidation_queue`,
+		[RUN_LOCK],
+	);
+	const kinds = status?.kinds ?? {};
+	return {
+		pending: Object.values(kinds).reduce((sum, count) => sum + count, 0),
+		running: Boolean(status?.running),
+		lastFailure: status?.lastFailure ?? null,
+		kinds,
+	};
+}
+
+async function readBatch(connection: PoolConnection, before?: string) {
+	const tags = new Set<string>();
+	const paths = new Set<string>();
+	const patterns = new Map<string, InvalidationWork["patterns"][number]>();
+	const urls = new Set<string>();
+	const idPages: string[][] = [];
+	let afterId = "0";
+	for (;;) {
+		const rows = await txQuery<{ id: string; work: InvalidationWork }>(
+			connection,
+			`SELECT CAST(id AS CHAR) AS id, work
+			FROM website_revalidation_queue
+			WHERE id > CAST(? AS UNSIGNED) AND (? IS NULL OR enqueued_at < ?)
+			ORDER BY id LIMIT ?`,
+			[afterId, before ?? null, before ?? null, PAGE_SIZE],
+		);
+		if (rows.length === 0) break;
+		idPages.push(rows.map(({ id }) => id));
+		for (const { work } of rows) {
+			for (const tag of work.tags) tags.add(tag);
+			for (const path of work.paths) paths.add(path);
+			for (const pattern of work.patterns)
+				patterns.set(JSON.stringify(pattern), pattern);
+			for (const url of work.urls) urls.add(url);
+		}
+		if (rows.length < PAGE_SIZE) break;
+		afterId = rows[rows.length - 1].id;
+	}
+	const work: InvalidationWork = {
+		tags: [...tags],
+		paths: [...paths],
+		patterns: [...patterns.values()],
+		urls: [...urls],
+	};
+	return { work, idPages };
+}
+
+async function deleteSnapshot(connection: PoolConnection, idPages: string[][]) {
+	for (const ids of idPages) {
+		// Delete the exact snapshot. An edit inserted during the run must
+		// survive, even if its auto-increment ID precedes a visible row.
+		await txExecute(
+			connection,
+			`DELETE FROM website_revalidation_queue WHERE id IN (${ids.map(() => "?").join(", ")})`,
+			ids,
+		);
+	}
+}
+
+export async function runRevalidationQueue(
+	apply: (work: InvalidationWork) => string[],
+): Promise<InvalidationWork | null> {
+	await ensureRevalidationQueueSchema();
+	return lockedTransaction(RUN_LOCK, async (connection) => {
+		const { work, idPages } = await readBatch(connection);
+		if (idPages.length === 0) return null;
+		let tags: string[];
+		try {
+			tags = apply(work);
+		} catch (error) {
+			console.error("Queued website revalidation failed:", error);
+			await txExecute(
+				connection,
+				"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id = ?",
+				[idPages[0][0]],
+			);
+			return null;
+		}
+		if (tags.length > 0) {
+			await txExecute(
+				connection,
+				"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+				[JSON.stringify(tags)],
+			);
+		}
+		await deleteSnapshot(connection, idPages);
+		return work;
+	});
+}
+
+export async function publishRevalidation(tags: string[]): Promise<void> {
+	if (tags.length === 0) return;
+	await ensureRevalidationQueueSchema();
+	await lockedTransaction(RUN_LOCK, (connection) =>
+		txExecute(
+			connection,
+			"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+			[JSON.stringify(tags)],
+		),
+	);
+}
+
+export async function acknowledgeRevalidationThrough(
+	checkpoint: string,
+): Promise<string[]> {
+	await ensureRevalidationQueueSchema();
+	return lockedTransaction(RUN_LOCK, async (connection) => {
+		const { work, idPages } = await readBatch(connection, checkpoint);
+		await deleteSnapshot(connection, idPages);
+		// Publications made after the snapshot may contain changes made
+		// during the build and still need to expire its prerendered pages.
+		await txExecute(
+			connection,
+			"DELETE FROM website_revalidation_publication WHERE published_at < ?",
+			[checkpoint],
+		);
+		return work.urls;
+	});
+}

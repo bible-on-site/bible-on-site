@@ -509,7 +509,7 @@ export const createDedication = createServerFn({ method: "POST" })
 		void revalidateWebsite([
 			dedicationChange({ id, ...changeFromTargets(data.targets) }),
 		]);
-		void syncDedicationExpiry(id);
+		void syncDedicationExpiry(id, false);
 		return {
 			id,
 			subject: data.subject,
@@ -580,7 +580,7 @@ export const updateDedication = createServerFn({ method: "POST" })
 		void revalidateWebsite([
 			dedicationChange(mergeChanges(data.id, oldTargets, data.targets)),
 		]);
-		void syncDedicationExpiry(data.id);
+		void syncDedicationExpiry(data.id, false);
 		return { id: data.id };
 	});
 

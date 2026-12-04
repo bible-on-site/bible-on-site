@@ -85,6 +85,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG ASSETS_BASE_URL
 ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
 
+# Production packaging sets this before taking its DB snapshot. CD uses the
+# serving image's checkpoint only after the rollout has been verified.
+ARG WEBSITE_ISR_CHECKPOINT
+ENV WEBSITE_ISR_CHECKPOINT=$WEBSITE_ISR_CHECKPOINT
+
 # Install curl for ECS health checks
 RUN apk add --no-cache curl~=8
 

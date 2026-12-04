@@ -188,5 +188,5 @@ export async function invalidateMergedArticleLinks(
 			dedicationChange({ id, articleIds: [Number(change.targetId)] }),
 		),
 	]);
-	await Promise.all(dedicationIds.map(syncDedicationExpiry));
+	await Promise.all(dedicationIds.map((id) => syncDedicationExpiry(id, false)));
 }

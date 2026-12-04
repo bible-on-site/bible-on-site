@@ -20,8 +20,8 @@ import { dedicationChange, revalidateWebsite } from "./website-revalidate";
 // statically rendered route to ISR; src/lib/dedications/loaders.ts). The
 // admin server arms one wake-up per dedication at its earliest future
 // expiry (own row or any link row); on wake the dedication's *current*
-// scope set is emitted as the same change a save sends, and the website
-// expires those surfaces.
+// scope set is sent for immediate invalidation so published dedications
+// expire at the scheduled instant, independently of queued editor saves.
 //
 // State is re-derived from the DB on every call: mid-flight edits move
 // the next instant, deletes end the chain, and instants beyond the
@@ -218,11 +218,17 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
  * arms the next wake-up. Fire-and-forget from the mutation path — errors
  * are logged, never thrown into the editor's save response.
  */
-export function syncDedicationExpiry(id: number): Promise<void> {
-	return trackExpiryWork(() => syncExpiry(id));
+export function syncDedicationExpiry(
+	id: number,
+	invalidateElapsed = true,
+): Promise<void> {
+	return trackExpiryWork(() => syncExpiry(id, invalidateElapsed));
 }
 
-async function syncExpiry(id: number): Promise<void> {
+async function syncExpiry(
+	id: number,
+	invalidateElapsed: boolean,
+): Promise<void> {
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	try {
@@ -231,11 +237,14 @@ async function syncExpiry(id: number): Promise<void> {
 		console.error(`dedication expiry state failed for ${id}:`, error);
 		return;
 	}
-	if (state.elapsed) {
+	if (invalidateElapsed && state.elapsed) {
 		try {
 			const targets = await currentTargets(id);
 			void revalidateWebsite([
-				dedicationChange({ id, ...changeFromTargets(targets) }),
+				{
+					...dedicationChange({ id, ...changeFromTargets(targets) }),
+					immediate: true,
+				},
 			]);
 		} catch (error) {
 			console.error(`dedication expiry flush failed for ${id}:`, error);

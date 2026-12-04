@@ -32,6 +32,14 @@
 /** Max entity changes per `{changes}` request body — receiver rejects more. */
 export const MAX_CHANGES_PER_REQUEST = 64;
 
+/** Status returned by the website's authenticated queue status and run actions. */
+export interface WebsiteRevalidationQueueStatus {
+	pending: number;
+	running: boolean;
+	lastFailure: string | null;
+	kinds: Record<string, number>;
+}
+
 /** A pasuk-granular scripture span of verified article coverage (#2189). */
 export interface ArticleCoveringSpan {
 	perekId: number;
