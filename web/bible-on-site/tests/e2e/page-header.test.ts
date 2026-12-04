@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { expect, test } from "../util/playwright/test-fixture";
 
 /**
@@ -216,6 +216,21 @@ const boxOrFail = async (locator: Locator, what: string) => {
 	return box;
 };
 
+const logoImageMidpoint = async (page: Page) => {
+	const logo = page
+		.locator("nav.top-nav")
+		.getByRole("link", { name: 'תנ"ך על הפרק' })
+		.locator("img");
+	await expect(logo).toBeVisible();
+	const box = await boxOrFail(logo, "logo image");
+	return box.x + box.width / 2;
+};
+
+const expectLogoCentered = async (page: Page, viewportWidth: number) => {
+	const midpoint = await logoImageMidpoint(page);
+	expect(Math.abs(midpoint - viewportWidth / 2)).toBeLessThanOrEqual(0.5);
+};
+
 async function expectReadableHeader(
 	page: Page,
 	family: HeaderFamily,
@@ -245,12 +260,16 @@ async function expectReadableHeader(
 	// landmark and only opens on demand).
 	await expect(nav).toHaveCount(1);
 
-	// The bar fills the viewport's top edge.
+	// The bar fills the layout viewport's top edge. With a classic document
+	// scrollbar that width is narrower than the browser viewport; the logo
+	// assertion below is the one anchored to the browser viewport midpoint.
 	const navBox = await boxOrFail(nav, "top nav");
 	expect(navBox.y).toBe(0);
 	expect(navBox.x).toBe(0);
 	expect(navBox.height).toBe(NAV_HEIGHT);
-	expect(navBox.width).toBe(viewportWidth);
+	expect(navBox.width).toBe(
+		await page.evaluate(() => document.documentElement.clientWidth),
+	);
 
 	// Logo: real loaded bitmap inside a home link with a usable hit area —
 	// the readable-white check below covers what toBeVisible() cannot.
@@ -266,6 +285,7 @@ async function expectReadableHeader(
 		(el) => (el as HTMLImageElement).naturalWidth,
 	);
 	expect(naturalWidth).toBeGreaterThan(0);
+	await expectLogoCentered(page, viewportWidth);
 
 	if (family.policy === "solid") {
 		// Measured treatment — white foreground on the brand bar (~7.4:1).
@@ -415,6 +435,73 @@ test.describe("page header contract", () => {
 		await nav.getByRole("link", { name: 'תנ"ך על הפרק' }).click();
 		await page.waitForURL("**/");
 		await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	});
+
+	test("logo stays viewport-centered across scrollbar modes and client navigation", async ({
+		baseURL,
+	}, testInfo) => {
+		test.skip(
+			testInfo.project.name !== "Desktop",
+			"classic document scrollbar geometry is desktop-only",
+		);
+		const viewport = { width: 1696, height: 900 };
+		// Playwright hides scrollbars in its ordinary headless browser. Keep that
+		// default for the suite, then opt this geometry probe into real classic
+		// scrollbars so the document/layout viewport split is actually exercised.
+		const browser = await chromium.launch({
+			ignoreDefaultArgs: ["--hide-scrollbars"],
+		});
+		try {
+			const context = await browser.newContext({
+				baseURL,
+				viewport,
+				timezoneId: "Asia/Jerusalem",
+			});
+			const page = await context.newPage();
+			const nav = page.locator("nav.top-nav");
+
+			await page.goto("/929/328");
+			await expect(
+				page.getByRole("button", { name: "התאמות נגישות" }),
+			).toBeEnabled();
+			const readerMidpoint = await logoImageMidpoint(page);
+			expect(Math.abs(readerMidpoint - viewport.width / 2)).toBeLessThanOrEqual(
+				0.5,
+			);
+			await page.evaluate(() => {
+				(
+					window as unknown as { headerNavigationMarker?: boolean }
+				).headerNavigationMarker = true;
+			});
+
+			await nav.getByRole("link", { name: 'תנ"ך על הפרק' }).click();
+			await page.waitForURL("**/");
+			expect(
+				await page.evaluate(
+					() =>
+						(window as unknown as { headerNavigationMarker?: boolean })
+							.headerNavigationMarker,
+				),
+			).toBe(true);
+
+			const geometry = await page.evaluate(() => ({
+				innerWidth: window.innerWidth,
+				clientWidth: document.documentElement.clientWidth,
+				scrollHeight: document.documentElement.scrollHeight,
+			}));
+			expect(geometry.innerWidth).toBe(viewport.width);
+			expect(geometry.scrollHeight).toBeGreaterThan(geometry.innerWidth);
+			expect(geometry.clientWidth).toBeLessThan(geometry.innerWidth);
+
+			const homeMidpoint = await logoImageMidpoint(page);
+			expect(Math.abs(homeMidpoint - viewport.width / 2)).toBeLessThanOrEqual(
+				0.5,
+			);
+			expect(Math.abs(homeMidpoint - readerMidpoint)).toBeLessThanOrEqual(1);
+			await expectReadableHeader(page, family("homepage hero"), viewport.width);
+		} finally {
+			await browser.close();
+		}
 	});
 
 	test("narrow viewport keeps the declared treatment and hit areas", async ({

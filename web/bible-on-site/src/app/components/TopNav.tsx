@@ -91,7 +91,7 @@ export function TopNav() {
 
 	return (
 		<nav ref={navRef} className="top-nav" aria-label="ניווט עליון">
-			<Link href="/" onClick={scrollHome}>
+			<Link href="/" className="top-nav-logo" onClick={scrollHome}>
 				<Image
 					src="/images/logos/header-logo-reversed.svg"
 					alt='תנ"ך על הפרק'

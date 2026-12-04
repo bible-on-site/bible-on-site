@@ -251,6 +251,17 @@ html[data-a11y-contrast="high"] ::selection {
 	z-index: 3;
 }
 
+/* Viewport units intentionally include the document scrollbar while the
+   fixed bar's percentage width does not. Anchoring the logo in viewport
+   coordinates keeps its midpoint stable when a route family changes which
+   element scrolls. */
+.top-nav-logo {
+	position: absolute;
+	left: 50vw;
+	top: 50%;
+	transform: translate(-50%, -50%);
+}
+
 /* The shared page-shell wrapper every route family's outermost layout
    renders (components/PageShell.tsx) — one full-width overflow container,
    replacing the per-feature *-layout copies (issue #1270). */
