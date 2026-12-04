@@ -11,10 +11,21 @@
  * itself past its deadlines (#3972). Hiding it here keeps it out of the
  * rendering pipeline from the very first style resolution.
  *
+ * Hiding must never outlive the application it serves: if a chunk fails to
+ * load or hydration crashes, the composite never takes ownership and a flat
+ * chapter that stayed hidden would leave the deep link unreadable. So the
+ * bootstrap listens for script/resource errors and un-hides until the
+ * composite marks ownership (`data-book-view-owned`); a false positive only
+ * flashes the chapter for a moment, since a healthy effect re-hides it.
+ *
  * The gates mirror `warmSeferBookResources` and the composite's preference
  * effect: tablet+ width, `?book` in the URL or a stored book preference
  * without a pasuk citation. `SeferComposite`'s effect owns the attribute
  * from the first effect flush and clears it whenever the book is not open,
  * so a misfired gate self-corrects after hydration.
+ *
+ * A hand-written string rather than a serialized TypeScript function:
+ * coverage-instrumented builds rewrite function bodies with references to
+ * bundle-scoped counters that do not exist at parse time.
  */
-export const BOOK_VIEW_BOOTSTRAP_JS = `(function(){try{if(window.innerWidth<768)return;var book=new URLSearchParams(window.location.search).has("book");if(!book){if(/^#pasuk-[1-9]\\d*(?:-[1-9]\\d*)?$/.test(window.location.hash))return;book=localStorage.getItem("perekViewMode")==="book"}if(book)document.documentElement.dataset.bookView=""}catch(e){}})();`;
+export const BOOK_VIEW_BOOTSTRAP_JS = `(function(){try{if(window.innerWidth<768)return;var book=new URLSearchParams(window.location.search).has("book");if(!book){if(/^#pasuk-[1-9]\\d*(?:-[1-9]\\d*)?$/.test(window.location.hash))return;book=localStorage.getItem("perekViewMode")==="book"}if(!book)return;document.documentElement.dataset.bookView="";window.addEventListener("error",function(){if(document.documentElement.dataset.bookViewOwned===undefined)delete document.documentElement.dataset.bookView},true)}catch(e){}})();`;

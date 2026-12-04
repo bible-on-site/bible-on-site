@@ -27,10 +27,7 @@ export default function PerekLayout({
 			{/* Inline on purpose: it must execute while the document parses,
 			    before first paint — a lazily loaded chunk would arrive after
 			    the flat chapter already entered the rendering pipeline. */}
-			<script
-				// biome-ignore lint/security/noDangerouslySetInnerHtml: static build-time constant, no user input
-				dangerouslySetInnerHTML={{ __html: BOOK_VIEW_BOOTSTRAP_JS }}
-			/>
+			<script>{BOOK_VIEW_BOOTSTRAP_JS}</script>
 			<PerekSwipeNavigation>
 				<ReaderSettings />
 				{children}

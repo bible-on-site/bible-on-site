@@ -250,6 +250,10 @@ const ClientWrapper = (props: {
 		const widthAllows =
 			isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
 		const bookOpen = (currentlyToggled || toggled) && widthAllows;
+		// Ownership handoff from the parse-time bootstrap: once this effect
+		// runs the application is alive, so the bootstrap's error fallback
+		// must stop un-hiding the flat chapter.
+		document.documentElement.dataset.bookViewOwned = "";
 		if (bookOpen) {
 			document.documentElement.dataset.bookView = "";
 		} else {

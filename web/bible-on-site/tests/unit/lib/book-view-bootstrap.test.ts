@@ -1,9 +1,16 @@
-/** @jest-environment jsdom */
+/**
+ * @jest-environment jsdom
+ * @jest-environment-options {"runScripts": "dangerously"}
+ */
 import { BOOK_VIEW_BOOTSTRAP_JS } from "@/lib/book-view-bootstrap";
 
+// Execute the bootstrap exactly the way the document does: an inline script
+// element. No eval, no Function constructor — the same parser path that
+// production serves.
 function runBootstrap() {
-	// biome-ignore lint/security/noGlobalEval: the test evaluates the exact inline bootstrap the layout serves
-	eval(BOOK_VIEW_BOOTSTRAP_JS);
+	const el = document.createElement("script");
+	el.textContent = BOOK_VIEW_BOOTSTRAP_JS;
+	document.body.appendChild(el);
 }
 
 function setLocation(url: string) {
@@ -13,6 +20,7 @@ function setLocation(url: string) {
 beforeEach(() => {
 	localStorage.clear();
 	delete document.documentElement.dataset.bookView;
+	delete document.documentElement.dataset.bookViewOwned;
 	setLocation("/929/300");
 });
 
@@ -57,6 +65,22 @@ describe("book view bootstrap", () => {
 		} finally {
 			window.innerWidth = original;
 		}
+	});
+
+	it("un-hides the flat chapter when a script error arrives before ownership", () => {
+		setLocation("/929/300?book");
+		runBootstrap();
+		expect(document.documentElement.dataset.bookView).toBe("");
+		window.dispatchEvent(new Event("error"));
+		expect(document.documentElement.dataset.bookView).toBeUndefined();
+	});
+
+	it("keeps the flat chapter hidden through errors once the composite owns it", () => {
+		setLocation("/929/300?book");
+		runBootstrap();
+		document.documentElement.dataset.bookViewOwned = "";
+		window.dispatchEvent(new Event("error"));
+		expect(document.documentElement.dataset.bookView).toBe("");
 	});
 
 	it("survives a localStorage failure", () => {
