@@ -145,6 +145,11 @@ function stubQueries(rows: FixtureRows) {
 				id: String(row.id).toLowerCase(),
 			}));
 		if (sql.startsWith("SELECT DISTINCT")) return rows.ids ?? [];
+		if (
+			sql.includes("FROM website_dedication_expiry_snapshot") &&
+			sql.includes("GROUP BY dedication_id")
+		)
+			return [];
 		if (sql.includes("MIN(CASE")) return rows.state ?? [];
 		if (sql.includes("FROM website_dedication_expiry_receipt"))
 			return rows.receipts ?? [];
@@ -473,6 +478,12 @@ describe("dedication management regression cases", () => {
 		mocks.queryOne.mockResolvedValue({ id: 1 });
 		stubQueries({});
 		const expiry = "2030-01-02 03:04:00";
+		let createWrites = 0;
+		mocks.transaction.mockImplementationOnce(async (run) => {
+			const result = await run(mocks.conn);
+			createWrites = mocks.txExecute.mock.calls.length;
+			return result;
+		});
 		const result = await createDedication({
 			data: {
 				subject: " ראובן ",
@@ -516,7 +527,7 @@ describe("dedication management regression cases", () => {
 				writes.find((w) => w.sql.includes(`INTO ${table} (`))?.params,
 			).toEqual(params);
 		}
-		expect(mocks.transaction).toHaveBeenCalledTimes(1);
+		expect(createWrites).toBe(writes.length);
 		expect(mocks.dedicationChange).toHaveBeenCalledWith(
 			expect.objectContaining({
 				perekRanges: [{ low: 1, high: 2 }],
@@ -631,10 +642,18 @@ describe("expiry scheduling regression cases", () => {
 	});
 
 	it("re-arms a far-future expiry at the timer cap without prematurely invalidating", async () => {
+		const liveDeadline = "2031-01-01 00:00:00";
 		stubQueries({
-			state: [{ next_expiry: "2031-01-01 00:00:00", has_elapsed: 0 }],
+			state: [
+				{
+					next_expiry: liveDeadline,
+					next_live_expiry: liveDeadline,
+					has_elapsed: 1,
+				},
+			],
+			sefer: [{ sefer_id: 2, expires_at: "2029-12-01 00:00:00" }],
 		});
-		await syncDedicationExpiry(9);
+		await syncDedicationExpiry(9, false);
 		mocks.query.mockClear();
 		await vi.advanceTimersByTimeAsync(2_147_483_647);
 		expect(mocks.query).toHaveBeenCalledTimes(1);
@@ -714,7 +733,11 @@ describe("expiry scheduling regression cases", () => {
 
 	it("keeps an already-due clock when a save runs before the timer callback", async () => {
 		const expiry = "2030-01-01 00:00:10";
-		stubQueries({ state: [{ next_expiry: expiry, has_elapsed: 0 }] });
+		stubQueries({
+			state: [
+				{ next_expiry: expiry, next_live_expiry: expiry, has_elapsed: 0 },
+			],
+		});
 		await syncDedicationExpiry(9);
 		expect(vi.getTimerCount()).toBe(1);
 		vi.setSystemTime(new Date("2030-01-01T00:00:10Z"));
@@ -731,6 +754,151 @@ describe("expiry scheduling regression cases", () => {
 					expect.objectContaining({ kind: "dedication", id: 9, seferIds: [1] }),
 				],
 				immediate: true,
+			},
+		]);
+	});
+
+	it.each(["snapshot retry", "mutation resync"] as const)(
+		"includes the live scope when SQL for a %s crosses its deadline",
+		async (trigger) => {
+			vi.setSystemTime(new Date("2030-01-01T00:00:00.950Z"));
+			const liveDeadline = "2030-01-01 00:00:31";
+			const snapshot = {
+				id: "failed-bereshit",
+				expiresAt: "2030-01-01 00:00:00",
+				targets: [{ kind: "sefer", seferId: 1 }],
+			};
+			stubQueries({
+				state: [
+					{
+						next_expiry: liveDeadline,
+						next_live_expiry: liveDeadline,
+						has_elapsed: 0,
+						snapshots: [snapshot],
+					},
+				],
+			});
+			mocks.revalidateWebsite.mockResolvedValueOnce(false);
+			await syncDedicationExpiry(9, false);
+			expect(vi.getTimerCount()).toBe(1);
+
+			const pendingRead = deferred<unknown[]>();
+			stubQueries({
+				sefer: [{ sefer_id: 2, expires_at: liveDeadline }],
+			});
+			mocks.query.mockReturnValueOnce(pendingRead.promise);
+			let running: Promise<void> | undefined;
+			if (trigger === "snapshot retry") {
+				await vi.advanceTimersByTimeAsync(30_000);
+			} else {
+				await vi.advanceTimersByTimeAsync(29_999);
+				running = syncDedicationExpiry(9, false);
+				await flush();
+			}
+			expect(Date.now()).toBeLessThan(Date.parse("2030-01-01T00:00:31Z"));
+			expect(mocks.query).toHaveBeenLastCalledWith(
+				expect.stringContaining("MIN(CASE"),
+				expect.any(Array),
+			);
+			expect(mocks.revalidateWebsite).toHaveBeenCalledTimes(1);
+
+			pendingRead.resolve([
+				{
+					next_expiry: null,
+					next_live_expiry: null,
+					has_elapsed: 1,
+					observed_at: "2030-01-01 00:00:31",
+					snapshots: [snapshot],
+				},
+			]);
+			await running;
+			await flush();
+			expect(mocks.revalidateWebsite).toHaveBeenCalledTimes(2);
+			expect(mocks.revalidateWebsite).toHaveBeenLastCalledWith([
+				{
+					immediate: true,
+					changes: [expect.objectContaining({ id: 9, seferIds: [1, 2] })],
+				},
+			]);
+			expect(vi.getTimerCount()).toBe(0);
+		},
+	);
+
+	it("carries the live deadline through failed resync and callback reads", async () => {
+		const expiry = "2030-01-01 00:00:10";
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			stubQueries({
+				state: [
+					{ next_expiry: expiry, next_live_expiry: expiry, has_elapsed: 0 },
+				],
+			});
+			await syncDedicationExpiry(9, false);
+			mocks.query.mockRejectedValueOnce(
+				new Error("could not start the resync read"),
+			);
+			await syncDedicationExpiry(9, false);
+			mocks.query.mockRejectedValueOnce(
+				new Error("could not read the deadline"),
+			);
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(log).toHaveBeenCalledTimes(2);
+			expect(mocks.revalidateWebsite).not.toHaveBeenCalled();
+			expect(vi.getTimerCount()).toBe(1);
+
+			stubQueries({
+				state: [{ next_expiry: null, next_live_expiry: null, has_elapsed: 1 }],
+				sefer: [{ sefer_id: 2, expires_at: expiry }],
+			});
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+				{
+					immediate: true,
+					changes: [expect.objectContaining({ id: 9, seferIds: [2] })],
+				},
+			]);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("does not invalidate other elapsed scopes at a snapshot-only wake", async () => {
+		const expiry = "2030-01-01 00:00:10";
+		const sefer = [{ sefer_id: 2, expires_at: "2029-12-01 00:00:00" }];
+		stubQueries({
+			state: [
+				{
+					next_expiry: expiry,
+					next_live_expiry: null,
+					has_elapsed: 1,
+				},
+			],
+			sefer,
+		});
+		await syncDedicationExpiry(9, false);
+		stubQueries({
+			state: [
+				{
+					next_expiry: null,
+					next_live_expiry: null,
+					has_elapsed: 1,
+					snapshots: [
+						{
+							id: "snapshot-only",
+							expiresAt: expiry,
+							targets: [{ kind: "sefer", seferId: 1 }],
+						},
+					],
+				},
+			],
+			sefer,
+		});
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+			{
+				immediate: true,
+				changes: [expect.objectContaining({ id: 9, seferIds: [1] })],
 			},
 		]);
 	});
@@ -1041,10 +1209,101 @@ describe("expiry scheduling regression cases", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it("recovers a newly created deadline from its snapshot after the initial state read fails", async () => {
+		const expiresAt = "2030-01-01 00:00:10";
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			mocks.query.mockRejectedValueOnce(
+				new Error("could not read the new clock"),
+			);
+			await createDedication({
+				data: {
+					subject: "ראובן",
+					expiresAt,
+					purposeTypeIds: [],
+					targets: [{ kind: "masora" }],
+				},
+			});
+			await flush();
+			const snapshotWrite = mocks.txExecute.mock.calls.find(([, sql]) =>
+				sql.includes("INSERT INTO website_dedication_expiry_snapshot"),
+			);
+			expect(snapshotWrite?.[1]).toContain(
+				"CAST(? AS DATETIME) > UTC_TIMESTAMP()",
+			);
+			expect(snapshotWrite?.[2]?.slice(0, 3)).toEqual([
+				expect.any(String),
+				42,
+				expiresAt,
+			]);
+			const id = snapshotWrite?.[2]?.[0];
+			const targets = JSON.parse(String(snapshotWrite?.[2]?.[3]));
+			expect(targets).toEqual([{ kind: "masora", expiresAt: null }]);
+			expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+				{ changes: [expect.objectContaining({ id: 42, masora: true })] },
+			]);
+
+			stubQueries({
+				state: [
+					{
+						next_expiry: null,
+						next_live_expiry: null,
+						has_elapsed: 1,
+						parent_expiry: expiresAt,
+						snapshots: [{ id, expiresAt, targets }],
+					},
+				],
+			});
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(mocks.revalidateWebsite).toHaveBeenCalledTimes(2);
+			expect(mocks.revalidateWebsite).toHaveBeenLastCalledWith([
+				{
+					immediate: true,
+					changes: [expect.objectContaining({ id: 42, masora: true })],
+				},
+			]);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("uses indexed discovery after retrying a failed startup scan of live clocks", async () => {
+		const expiresAt = "2030-01-01 00:00:00";
+		stubQueries({
+			ids: [{ id: 9 }],
+			sefer: [{ sefer_id: 2, expires_at: expiresAt }],
+			state: [{ next_expiry: null, next_live_expiry: null, has_elapsed: 1 }],
+		});
+		mocks.query.mockRejectedValueOnce(
+			new Error("could not scan the live clocks at boot"),
+		);
+		startDedicationExpiryDiscovery();
+		await expect(rescanDedicationExpiries()).rejects.toThrow("at boot");
+		expect(mocks.revalidateWebsite).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+			{
+				immediate: true,
+				changes: [expect.objectContaining({ id: 9, seferIds: [2] })],
+			},
+		]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		const fullScans = mocks.query.mock.calls.filter(([sql]) =>
+			sql.startsWith("SELECT DISTINCT"),
+		);
+		expect(fullScans).toHaveLength(2);
+		expect(mocks.query).toHaveBeenLastCalledWith(
+			expect.stringContaining("GROUP BY dedication_id"),
+		);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledTimes(1);
+	});
+
 	it("discovers a deadline inserted by the API and waits until it is due", async () => {
 		const expiry = "2030-01-01 00:00:35";
 		const due = Date.parse("2030-01-01T00:00:35Z");
 		mocks.query.mockImplementation(async (sql) => {
+			if (sql.startsWith("SELECT DISTINCT")) return [];
 			if (sql.includes("GROUP BY dedication_id")) return [{ id: 9, expiry }];
 			if (sql.includes("FROM website_dedication_expiry_receipt")) return [];
 			if (Date.now() < due) return [{ next_expiry: expiry, has_elapsed: 0 }];
@@ -1063,6 +1322,7 @@ describe("expiry scheduling regression cases", () => {
 			];
 		});
 		mocks.revalidateWebsite.mockResolvedValue(true);
+		await rescanDedicationExpiries();
 		startDedicationExpiryDiscovery();
 		await vi.advanceTimersByTimeAsync(34_999);
 		expect(mocks.revalidateWebsite).not.toHaveBeenCalled();
@@ -1426,7 +1686,13 @@ describe("rescanDedicationExpiries", () => {
 			if (sql.includes("MIN(CASE")) {
 				stateCalls += 1;
 				return stateCalls === 1
-					? [{ next_expiry: "2030-01-01 00:00:00", has_elapsed: 0 }]
+					? [
+							{
+								next_expiry: "2030-01-01 00:00:00",
+								next_live_expiry: "2030-01-01 00:00:00",
+								has_elapsed: 0,
+							},
+						]
 					: [
 							{
 								next_expiry: null,
@@ -1484,7 +1750,7 @@ describe("changeFromTargets", () => {
 				{ kind: "helek", helekId: 5 },
 				{ kind: "parasha", parashaId: 6 },
 				{ kind: "article", articleId: 7 },
-				{ kind: "entry", entryId: "e-1" },
+				{ kind: "entry", entryId: " E-1 " },
 				{ kind: "masora" },
 			]),
 		).toEqual({

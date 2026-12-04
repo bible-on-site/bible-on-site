@@ -242,20 +242,18 @@ export async function setReviewedArticleDedicationTarget(
 		throw new Error("Conflict: dedication assignment changed since review");
 	const expiry = normalizeExpiry(params.after?.expiresAt);
 	const target = { kind: "article" as const, articleId: params.articleId };
-	if (current) {
-		await preserveDedicationExpirySnapshots(
-			connection,
-			params.dedicationId,
-			{
-				expiresAt: dedication.expiresAt,
-				targets: [{ ...target, expiresAt: current.expiresAt }],
-			},
-			{
-				expiresAt: dedication.expiresAt,
-				targets: params.after ? [{ ...target, expiresAt: expiry }] : [],
-			},
-		);
-	}
+	await preserveDedicationExpirySnapshots(
+		connection,
+		params.dedicationId,
+		{
+			expiresAt: dedication.expiresAt,
+			targets: current ? [{ ...target, expiresAt: current.expiresAt }] : [],
+		},
+		{
+			expiresAt: dedication.expiresAt,
+			targets: params.after ? [{ ...target, expiresAt: expiry }] : [],
+		},
+	);
 	if (params.after === null) {
 		if (current)
 			await txExecute(

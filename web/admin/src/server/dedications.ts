@@ -488,6 +488,7 @@ export const createDedication = createServerFn({ method: "POST" })
 	.validator((data: DedicationUpsert) => ({ ...data, ...validateUpsert(data) }))
 	.handler(async ({ data }): Promise<AdminDedication> => {
 		await validateReferenceTargets(data.targets);
+		await ensureDedicationExpirySnapshots();
 		const id = await transaction(async (connection) => {
 			const result = await txExecute(
 				connection,
@@ -505,6 +506,15 @@ export const createDedication = createServerFn({ method: "POST" })
 			for (const t of data.targets) {
 				await insertTarget(connection, insertId, t);
 			}
+			await preserveDedicationExpirySnapshots(
+				connection,
+				insertId,
+				{
+					expiresAt: null,
+					targets: [],
+				},
+				data,
+			);
 			return insertId;
 		});
 		// Post-commit: expire every scoped page that now renders it (#2731),

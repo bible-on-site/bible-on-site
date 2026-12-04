@@ -131,7 +131,21 @@ it("fails before child reads when any sorted dedication owner is missing", async
 it("locks the owning aggregate before adding one article assignment in the caller's transaction", async () => {
 	const untouched = new Map(rows);
 	await update(null, { expiresAt: "2028-02-01T01:02" });
-	expect(order).toEqual(["owner-lock", "assignment-lock", "write"]);
+	expect(order).toEqual(["owner-lock", "assignment-lock", "write", "write"]);
+	expect(db.execute).toHaveBeenNthCalledWith(
+		1,
+		conn,
+		expect.stringContaining("CAST(? AS DATETIME) > UTC_TIMESTAMP()"),
+		[
+			expect.any(String),
+			9,
+			"2028-02-01 01:02:00",
+			JSON.stringify([
+				{ kind: "article", articleId: 123, expiresAt: "2028-02-01 01:02:00" },
+			]),
+			"2028-02-01 01:02:00",
+		],
+	);
 	expect(rows.get(key(9, 123))).toBe("2028-02-01 01:02:00");
 	rows.delete(key(9, 123));
 	expect(rows).toEqual(untouched);

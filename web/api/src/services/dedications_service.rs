@@ -993,29 +993,53 @@ pub async fn ensure_expiry_snapshot_schema(
     Ok(())
 }
 
-fn collect_expiry_snapshots<'a>(
-    snapshots: &mut BTreeMap<NaiveDateTime, Vec<&'a ScopeTarget>>,
+type ExpirySnapshots<'a> = BTreeMap<NaiveDateTime, Vec<&'a ScopeTarget>>;
+type TimedScopes<'a> = BTreeMap<(NaiveDateTime, String), &'a ScopeTarget>;
+
+fn effective_expiry(
+    dedication_expiry: Option<NaiveDateTime>,
+    scope: &ScopeMatch,
+) -> Option<NaiveDateTime> {
+    dedication_expiry.into_iter().chain(scope.expires_at).min()
+}
+
+fn timed_scopes<'a>(
     dedication_expiry: Option<NaiveDateTime>,
     scopes: impl IntoIterator<Item = &'a ScopeMatch>,
-    future_only: Option<NaiveDateTime>,
-) {
-    for scope in scopes {
-        let deadline = dedication_expiry.into_iter().chain(scope.expires_at).min();
-        if let Some(deadline) = deadline
-            && future_only.is_none_or(|now| deadline > now)
-        {
-            let targets = snapshots.entry(deadline).or_default();
-            if !targets.contains(&&scope.target) {
-                targets.push(&scope.target);
-            }
-        }
+) -> TimedScopes<'a> {
+    scopes
+        .into_iter()
+        .filter_map(|scope| {
+            let expiry = effective_expiry(dedication_expiry, scope)?;
+            Some(((expiry, target_key(&scope.target)), &scope.target))
+        })
+        .collect()
+}
+
+fn changed_expiry_snapshots<'a>(
+    before: &TimedScopes<'a>,
+    after: &TimedScopes<'a>,
+    now: NaiveDateTime,
+) -> ExpirySnapshots<'a> {
+    // A replaced old deadline can still be needed by the currently published
+    // cache. A new deadline needs discovery across API and admin processes.
+    // If both sides carry the same effective deadline, the original timer
+    // or snapshot already covers that exact target.
+    let removed = before.iter().filter(|(key, _)| !after.contains_key(*key));
+    let introduced = after
+        .iter()
+        .filter(|(key, _)| key.0 > now && !before.contains_key(*key));
+    let mut snapshots: ExpirySnapshots = BTreeMap::new();
+    for ((expiry, _), &target) in removed.chain(introduced) {
+        snapshots.entry(*expiry).or_default().push(target);
     }
+    snapshots
 }
 
 async fn record_expiry_snapshots(
     conn: &impl ConnectionTrait,
     dedication_id: i32,
-    mut snapshots: BTreeMap<NaiveDateTime, Vec<&ScopeTarget>>,
+    mut snapshots: ExpirySnapshots<'_>,
 ) -> Result<(), ServiceError> {
     if snapshots
         .first_key_value()
@@ -1109,13 +1133,9 @@ pub async fn create(
     let id = inserted.last_insert_id;
     insert_purposes(&txn, id, &purpose_type_ids).await?;
     insert_targets(&txn, id, &validated).await?;
-    let mut expiry_snapshots = BTreeMap::new();
-    collect_expiry_snapshots(
-        &mut expiry_snapshots,
-        expires_at,
-        &validated,
-        Some(Utc::now().naive_utc()),
-    );
+    let after = timed_scopes(expires_at, &validated);
+    let expiry_snapshots =
+        changed_expiry_snapshots(&TimedScopes::new(), &after, Utc::now().naive_utc());
     record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
     txn.commit().await.map_err(internal)?;
 
@@ -1194,16 +1214,7 @@ pub async fn update(
         insert_purposes(&txn, id, purpose_type_ids).await?;
     }
 
-    let mut expiry_snapshots = BTreeMap::new();
-    // A pending regeneration can still serve the previous scope. Retain each
-    // previous deadline even when the saved edit removes or extends it.
-    collect_expiry_snapshots(
-        &mut expiry_snapshots,
-        previous_expiry,
-        old_matches.iter().map(|(_, scope)| scope),
-        None,
-    );
-    let now = Some(Utc::now().naive_utc());
+    let before = timed_scopes(previous_expiry, old_matches.iter().map(|(_, scope)| scope));
     let replacement = if let Some(targets) = &input.targets {
         let validated = validate_targets(&txn, targets).await?;
         delete_targets(&txn, id).await?;
@@ -1212,16 +1223,12 @@ pub async fn update(
     } else {
         None
     };
-    if let Some(scopes) = &replacement {
-        collect_expiry_snapshots(&mut expiry_snapshots, next_expiry, scopes, now);
+    let after = if let Some(scopes) = &replacement {
+        timed_scopes(next_expiry, scopes)
     } else {
-        collect_expiry_snapshots(
-            &mut expiry_snapshots,
-            next_expiry,
-            old_matches.iter().map(|(_, scope)| scope),
-            now,
-        );
-    }
+        timed_scopes(next_expiry, old_matches.iter().map(|(_, scope)| scope))
+    };
+    let expiry_snapshots = changed_expiry_snapshots(&before, &after, Utc::now().naive_utc());
     record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
 
     txn.commit().await.map_err(internal)?;
@@ -1258,13 +1265,12 @@ pub async fn remove(
     // Keep the exact scopes through their original deadlines even after
     // the assignment rows are removed and the ordinary edit stays queued.
     let old_matches = link_scopes(&txn, Some(id)).await?;
-    let mut expiry_snapshots = BTreeMap::new();
-    collect_expiry_snapshots(
-        &mut expiry_snapshots,
+    let before = timed_scopes(
         existing.expires_at,
         old_matches.iter().map(|(_, scope)| scope),
-        None,
     );
+    let expiry_snapshots =
+        changed_expiry_snapshots(&before, &TimedScopes::new(), Utc::now().naive_utc());
     record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
     delete_targets(&txn, id).await?;
     dedication_dedication_type::Entity::delete_many()
@@ -2069,75 +2075,81 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_applies_subject_and_clear_expiry() {
-        let mock = MockDatabase::new(DatabaseBackend::MySql)
-            .append_query_results::<dedication::Model, Vec<dedication::Model>, _>([vec![
-                dedication_model(9, "old", Some(ts("2031-01-01 00:00:00"))),
-            ]]);
-        let mock = mock
-            .append_query_results([vec![urow(KIND_PEREK, Some(9), Some(565), Some(565), None, None)]])
-            .append_exec_results(exec_results(2, 0, 1))
-            // find_aggregate: the row, then its union of link rows.
-            .append_query_results::<dedication::Model, Vec<dedication::Model>, _>([vec![
-                dedication_model(9, "new", None),
-            ]])
-            .append_query_results([vec![urow(
-                KIND_PEREK,
-                Some(9),
-                Some(565),
-                Some(565),
-                None,
-                None,
-            )]])
-            .append_query_results::<
-                dedication_dedication_type::Model,
-                Vec<dedication_dedication_type::Model>,
-                _,
-            >([vec![]])
-            .append_query_results::<
-                dedication_type::Model,
-                Vec<dedication_type::Model>,
-                _,
-            >([vec![]])
-            .into_connection();
-        let db = Database::from_connection(mock);
+    async fn subject_updates_only_snapshot_a_changed_effective_deadline() {
+        let tomorrow = Utc::now() + chrono::TimeDelta::days(1);
+        let deadline = chrono::DateTime::from_timestamp_secs(tomorrow.timestamp())
+            .unwrap()
+            .naive_utc();
+        for clear_expiry in [false, true] {
+            let next_expiry = (!clear_expiry).then_some(deadline);
+            let scopes = vec![urow(KIND_PEREK, Some(9), Some(565), Some(565), None, None)];
+            let mock = MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results([vec![dedication_model(9, "old", Some(deadline))]])
+                .append_query_results([scopes.clone()])
+                .append_exec_results(exec_results(1 + usize::from(clear_expiry), 0, 1))
+                .append_query_results([vec![dedication_model(9, "new", next_expiry)]])
+                .append_query_results([scopes])
+                .append_query_results::<dedication_dedication_type::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<dedication_type::Model, Vec<_>, _>([vec![]]);
+            let db = Database::from_connection(mock.into_connection());
 
-        let out = update(
-            &db,
-            &rv(),
-            9,
-            UpdateDedicationInput {
-                subject: Some("new".into()),
-                expires_at: None,
-                clear_expires_at: Some(true),
-                purpose_type_ids: None,
-                targets: None,
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(out.aggregate.dedication.id, 9);
-        assert_eq!(out.aggregate.dedication.expires_at, None);
-        let transaction = format!("{:?}", db.get_connection().clone().into_transaction_log());
-        assert!(transaction.contains("INSERT INTO website_dedication_expiry_snapshot"));
-        assert!(transaction.contains("2031-01-01T00:00:00"));
-        assert!(transaction.contains("perekIdLow"));
+            let out = update(
+                &db,
+                &rv(),
+                9,
+                UpdateDedicationInput {
+                    subject: Some("new".into()),
+                    expires_at: None,
+                    clear_expires_at: Some(clear_expiry),
+                    purpose_type_ids: None,
+                    targets: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(out.aggregate.dedication.subject, "new");
+            assert_eq!(out.aggregate.dedication.expires_at, next_expiry);
+            let transactions = db.get_connection().clone().into_transaction_log();
+            let snapshot = transactions[0].statements().iter().find(|statement| {
+                statement
+                    .sql
+                    .contains("INSERT INTO website_dedication_expiry_snapshot")
+            });
+            assert_eq!(snapshot.is_some(), clear_expiry);
+            if let Some(snapshot) = snapshot {
+                assert_eq!(snapshot.values.as_ref().unwrap().0[2], deadline.into());
+            }
+        }
     }
 
     #[test]
-    fn expiry_snapshots_group_effective_deadlines_and_keep_old_overdue_scopes() {
+    fn snapshots_changed_clocks_but_keeps_unchanged_effective_deadlines_scheduled() {
         let old_expiry = ts("2026-11-30 11:00:00");
         let current_time = ts("2026-11-30 12:00:00");
         let next_expiry = ts("2026-11-30 13:00:00");
         let whole_expiry = ts("2026-11-30 14:00:00");
-        let old_scopes = [ScopeMatch {
-            target: ScopeTarget::Perek { low: 10, high: 12 },
-            expires_at: Some(old_expiry),
-        }];
+        let old_scopes = [
+            ScopeMatch {
+                target: ScopeTarget::Perek { low: 10, high: 12 },
+                expires_at: Some(old_expiry),
+            },
+            ScopeMatch {
+                target: ScopeTarget::Article { article_id: 4 },
+                expires_at: Some(old_expiry),
+            },
+            ScopeMatch {
+                target: ScopeTarget::Sefer { sefer_id: 3 },
+                expires_at: Some(whole_expiry),
+            },
+        ];
         let new_scopes = [
             ScopeMatch {
                 target: ScopeTarget::Article { article_id: 4 },
                 expires_at: Some(next_expiry),
+            },
+            ScopeMatch {
+                target: ScopeTarget::Sefer { sefer_id: 3 },
+                expires_at: Some(ts("2026-11-30 15:00:00")),
             },
             ScopeMatch {
                 target: ScopeTarget::TanahpediaEntry {
@@ -2150,20 +2162,16 @@ mod tests {
                 expires_at: Some(old_expiry),
             },
         ];
-        let mut snapshots = BTreeMap::new();
-        collect_expiry_snapshots(&mut snapshots, None, &old_scopes, None);
-        collect_expiry_snapshots(
-            &mut snapshots,
-            Some(whole_expiry),
-            &new_scopes,
-            Some(current_time),
-        );
-        // Duplicates from the old and new representation share one target.
-        collect_expiry_snapshots(&mut snapshots, None, &old_scopes, None);
+        let before = timed_scopes(None, &old_scopes);
+        let after = timed_scopes(Some(whole_expiry), &new_scopes);
+        let snapshots = changed_expiry_snapshots(&before, &after, current_time);
         assert_eq!(
             serde_json::to_value(&snapshots).unwrap(),
             serde_json::json!({
-                "2026-11-30T11:00:00": [{"kind":"perek","perekIdLow":10,"perekIdHigh":12}],
+                "2026-11-30T11:00:00": [
+                    {"kind":"article","articleId":4},
+                    {"kind":"perek","perekIdLow":10,"perekIdHigh":12}
+                ],
                 "2026-11-30T13:00:00": [{"kind":"article","articleId":4}],
                 "2026-11-30T14:00:00": [{"kind":"entry","entryId":"id"}]
             }),

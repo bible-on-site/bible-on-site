@@ -90,41 +90,71 @@ export function readDedicationExpiryReceipts(
 	);
 }
 
-/** Preserve original clocks that the post-commit live rows can no longer supply. */
-export async function preserveDedicationExpirySnapshots(
-	connection: PoolConnection,
-	dedicationId: number,
-	before: DedicationBindings,
-	after: DedicationBindings,
-): Promise<void> {
+function changedDeadlines(
+	from: DedicationBindings,
+	to: DedicationBindings,
+): Map<string, DedicationTargetInput[]> {
 	const current = new Map(
-		after.targets.map((target) => [
+		to.targets.map((target) => [
 			dedicationTargetKey(target),
-			effectiveDedicationExpiry(after.expiresAt, target),
+			effectiveDedicationExpiry(to.expiresAt, target),
 		]),
 	);
 	const deadlines = new Map<string, DedicationTargetInput[]>();
-	for (const target of before.targets) {
-		const expiry = effectiveDedicationExpiry(before.expiresAt, target);
+	for (const target of from.targets) {
+		const expiry = effectiveDedicationExpiry(from.expiresAt, target);
 		if (!expiry || expiry === current.get(dedicationTargetKey(target)))
 			continue;
 		const targets = deadlines.get(expiry) ?? [];
 		targets.push(target);
 		deadlines.set(expiry, targets);
 	}
-	if (!deadlines.size) return;
-	const delivered = new Set(
-		(await readDedicationExpiryReceipts(connection, dedicationId)).map(
-			({ expiresAt, scopeKey }) => expiryReceiptKey(expiresAt, scopeKey),
+	return deadlines;
+}
+
+/** Preserve changed old deadlines and register newly introduced future clocks. */
+export async function preserveDedicationExpirySnapshots(
+	connection: PoolConnection,
+	dedicationId: number,
+	before: DedicationBindings,
+	after: DedicationBindings,
+): Promise<void> {
+	const removed = changedDeadlines(before, after);
+	const introduced = changedDeadlines(after, before);
+	const delivered = removed.size
+		? await readDedicationExpiryReceipts(connection, dedicationId)
+		: [];
+	const acknowledged = new Set(
+		delivered.map(({ expiresAt, scopeKey }) =>
+			expiryReceiptKey(expiresAt, scopeKey),
 		),
 	);
-	for (const [expiry, targets] of deadlines) {
+	for (const [expiry, targets] of removed) {
 		const outstanding = targets.filter(
 			(target) =>
-				!delivered.has(expiryReceiptKey(expiry, dedicationTargetKey(target))),
+				!acknowledged.has(
+					expiryReceiptKey(expiry, dedicationTargetKey(target)),
+				),
 		);
 		if (outstanding.length)
 			await recordSnapshot(connection, dedicationId, expiry, outstanding);
+	}
+	for (const [expiry, targets] of introduced) {
+		// A newly authored past date is an ordinary queued edit. Only the
+		// database's current clock can safely distinguish a new future deadline.
+		await txExecute(
+			connection,
+			`INSERT INTO website_dedication_expiry_snapshot
+			(id, dedication_id, expires_at, targets)
+			SELECT ?, ?, ?, ? WHERE CAST(? AS DATETIME) > UTC_TIMESTAMP()`,
+			[
+				crypto.randomUUID(),
+				dedicationId,
+				expiry,
+				JSON.stringify(targets),
+				expiry,
+			],
+		);
 	}
 }
 

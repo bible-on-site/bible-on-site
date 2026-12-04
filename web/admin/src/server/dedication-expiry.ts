@@ -43,12 +43,19 @@ const MAX_TIMER_MS = 2_147_483_647;
 const SNAPSHOT_DISCOVERY_MS = 30_000;
 const expiryTimers = new Map<
 	number,
-	{ timer: ReturnType<typeof setTimeout>; at: number; retryElapsed: boolean }
+	{
+		timer: ReturnType<typeof setTimeout>;
+		at: number;
+		liveDeadline: string | null;
+		retryElapsed: boolean;
+	}
 >();
 const expirySyncs = new Map<number, Promise<void>>();
 const activeExpiryWork = new Set<Promise<void>>();
 let discoveryTimer: ReturnType<typeof setInterval> | undefined;
 let discoveringSnapshots = false;
+let startupScan: Promise<void> | undefined;
+let startupScanComplete = false;
 
 function configured(): boolean {
 	return !!(process.env.VITE_WEBSITE_URL && process.env.REVALIDATE_SECRET);
@@ -71,8 +78,10 @@ async function trackExpiryWork(run: () => Promise<void>): Promise<void> {
 }
 
 interface ExpiryState {
-	/** Earliest still-future expiry instant across the row + its links (UTC). */
+	/** Earliest still-future expiry across live rows and retained snapshots. */
 	next: Date | null;
+	/** Earliest still-future live deadline in the database's UTC format. */
+	nextLiveDeadline: string | null;
 	/** True when at least one stored expiry already elapsed. */
 	elapsed: boolean;
 	observedAt: string;
@@ -97,7 +106,9 @@ export function changeFromTargets(
 		articleIds: raw
 			.filter((t) => t.kind === "article")
 			.map((t) => t.articleId ?? 0),
-		entryIds: raw.filter((t) => t.kind === "entry").map((t) => t.entryId ?? ""),
+		entryIds: raw
+			.filter((t) => t.kind === "entry")
+			.map((t) => t.entryId?.trim().toLowerCase() ?? ""),
 		masora: raw.some((t) => t.kind === "masora"),
 	};
 }
@@ -196,6 +207,7 @@ async function dedicationExpiryState(
 ): Promise<ExpiryState> {
 	const rows = await txQuery<{
 		next_expiry: string | null;
+		next_live_expiry: string | null;
 		has_elapsed: number;
 		observed_at: string;
 		parent_expiry: string | null;
@@ -203,6 +215,7 @@ async function dedicationExpiryState(
 	}>(
 		connection,
 		`SELECT CAST(MIN(CASE WHEN e.expires_at > UTC_TIMESTAMP() THEN e.expires_at END) AS CHAR) AS next_expiry,
+		        CAST(MIN(CASE WHEN e.live_row = 1 AND e.expires_at > UTC_TIMESTAMP() THEN e.expires_at END) AS CHAR) AS next_live_expiry,
 		        MAX(e.live_row AND e.expires_at <= UTC_TIMESTAMP()) AS has_elapsed,
 		        CAST(UTC_TIMESTAMP() AS CHAR) AS observed_at,
 		        (SELECT CAST(expires_at AS CHAR) FROM tanah_dedication WHERE id = ?) AS parent_expiry,
@@ -228,6 +241,7 @@ async function dedicationExpiryState(
 		next: row?.next_expiry
 			? new Date(`${row.next_expiry.replace(" ", "T")}Z`)
 			: null,
+		nextLiveDeadline: row?.next_live_expiry ?? null,
 		elapsed: row?.has_elapsed === 1,
 		observedAt:
 			row?.observed_at ??
@@ -266,13 +280,9 @@ async function syncExpiry(
 	id: number,
 	invalidateElapsed: boolean,
 ): Promise<void> {
-	// A mutation may arrive before an already-due callback runs, or while
-	// the scheduler owes an elapsed read that failed before capturing scopes.
 	const previous = expiryTimers.get(id);
-	const checkElapsed =
-		invalidateElapsed ||
-		(previous !== undefined &&
-			(previous.retryElapsed || previous.at <= Date.now()));
+	const liveDeadline = previous?.liveDeadline ?? null;
+	let checkElapsed = invalidateElapsed || previous?.retryElapsed === true;
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	let liveTargets: DedicationTargetInput[] | null = null;
@@ -281,6 +291,10 @@ async function syncExpiry(
 		await ensureDedicationExpirySnapshots();
 		state = await transaction(async (connection) => {
 			const read = await dedicationExpiryState(connection, id);
+			// Taking a connection can cross a live deadline even when a retry
+			// or editor resync began before it. Use the database observation,
+			// independently of why or when the local timer woke.
+			checkElapsed ||= liveDeadline !== null && liveDeadline <= read.observedAt;
 			if (read.snapshots.length || (checkElapsed && read.elapsed))
 				delivered = await readDedicationExpiryReceipts(connection, id);
 			if (checkElapsed && read.elapsed) {
@@ -294,10 +308,17 @@ async function syncExpiry(
 		});
 	} catch (error) {
 		console.error(`dedication expiry state failed for ${id}:`, error);
+		const now = Date.now();
+		const liveWake = liveDeadline
+			? Date.parse(`${liveDeadline.replace(" ", "T")}Z`)
+			: Infinity;
 		armExpiryTimer(
 			id,
-			Date.now() + SNAPSHOT_DISCOVERY_MS,
-			checkElapsed,
+			Math.min(
+				now + SNAPSHOT_DISCOVERY_MS,
+				liveWake > now ? liveWake : Infinity,
+			),
+			liveDeadline,
 			checkElapsed,
 		);
 		return;
@@ -319,7 +340,7 @@ async function syncExpiry(
 	armExpiryTimer(
 		id,
 		Math.min(next, retry),
-		next <= retry || retryElapsed,
+		state.nextLiveDeadline,
 		retryElapsed,
 	);
 }
@@ -327,18 +348,20 @@ async function syncExpiry(
 function armExpiryTimer(
 	id: number,
 	at: number,
-	invalidateElapsed: boolean,
+	liveDeadline: string | null,
 	retryElapsed: boolean,
 ) {
 	if (!Number.isFinite(at) || adminIsShuttingDown()) return;
 	const now = Date.now();
 	const delay = Math.min(Math.max(0, at - now), MAX_TIMER_MS);
 	const timer = setTimeout(() => {
-		expiryTimers.delete(id);
-		void syncDedicationExpiry(id, invalidateElapsed);
+		// Leave the known live deadline in place until the serialized sync
+		// consumes it. An editor resync may run first and use the same context.
+		if (expiryTimers.get(id)?.timer === timer)
+			void syncDedicationExpiry(id, false);
 	}, delay);
 	timer.unref?.();
-	expiryTimers.set(id, { timer, at: now + delay, retryElapsed });
+	expiryTimers.set(id, { timer, at: now + delay, liveDeadline, retryElapsed });
 }
 
 async function publishOutstandingExpiries(
@@ -453,6 +476,7 @@ export function clearDedicationExpiry(id: number): void {
 function clearExpiryScheduling(): void {
 	clearInterval(discoveryTimer);
 	discoveryTimer = undefined;
+	startupScanComplete = false;
 	for (const { timer } of expiryTimers.values()) clearTimeout(timer);
 	expiryTimers.clear();
 }
@@ -469,7 +493,11 @@ export const __resetDedicationExpiryForTests = clearExpiryScheduling;
  * revalidation is configured; the flushes ride the same debounced queue.
  */
 export function rescanDedicationExpiries(): Promise<void> {
-	return configured() ? trackExpiryWork(rescanExpiries) : Promise.resolve();
+	if (!configured() || adminIsShuttingDown()) return Promise.resolve();
+	startupScan ??= trackExpiryWork(rescanExpiries).finally(() => {
+		startupScan = undefined;
+	});
+	return startupScan;
 }
 
 async function rescanExpiries(): Promise<void> {
@@ -488,6 +516,7 @@ async function rescanExpiries(): Promise<void> {
 		 ) expiries WHERE expires_at IS NOT NULL`,
 	);
 	await Promise.all(rows.map((row) => syncDedicationExpiry(row.id)));
+	startupScanComplete = true;
 }
 
 /** Discover clocks written by the API without rescanning all live dedications. */
@@ -496,7 +525,10 @@ export function startDedicationExpiryDiscovery(): void {
 	discoveryTimer = setInterval(() => {
 		if (discoveringSnapshots) return;
 		discoveringSnapshots = true;
-		void trackExpiryWork(discoverExpirySnapshots)
+		const discovery = startupScanComplete
+			? trackExpiryWork(discoverExpirySnapshots)
+			: rescanDedicationExpiries();
+		void discovery
 			.catch((error: unknown) =>
 				console.error("dedication expiry snapshot discovery failed:", error),
 			)
