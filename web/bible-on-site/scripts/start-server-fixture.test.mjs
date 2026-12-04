@@ -15,9 +15,6 @@ import {
 const fixtureModule = new URL("./start-server-test-kit.mjs", import.meta.url)
 	.href;
 const silentServer = `console.log('CHILD ' + process.pid); setInterval(() => {}, 1000);`;
-const probeStartupMs = 10_000;
-const probeTestMs = 12_000;
-const probeCloseMs = 14_000;
 
 // A separate node:test process proves failure reporting and stdio really finish.
 // The outer test owns the probe's process group, including its failure cleanup.
@@ -31,14 +28,14 @@ async function probe(t, body) {
 		`import { test } from 'node:test';
 import { once } from 'node:events';
 import { fixture } from ${JSON.stringify(fixtureModule)};
-test('fixture lifecycle probe', { timeout: ${probeTestMs} }, async (t) => {
+test('fixture lifecycle probe', { timeout: 2000 }, async (t) => {
   const exitWait = new AbortController();
   const server = await fixture({
     after: t.after.bind(t),
     signal: AbortSignal.any([t.signal, exitWait.signal]),
   }, ${JSON.stringify(silentServer)});
   console.log('OWNED_WRAPPER ' + server.wrapper.pid);
-  await server.waitFor('CHILD ', ${probeStartupMs});
+  await server.waitFor('CHILD ');
   ${body}
 });`,
 	);
@@ -46,7 +43,8 @@ test('fixture lifecycle probe', { timeout: ${probeTestMs} }, async (t) => {
 	delete environment.NODE_TEST_CONTEXT;
 	const child = spawn(
 		process.execPath,
-		["--test", "--test-reporter=tap", file],
+		// This subprocess already isolates the one generated test file.
+		["--test", "--test-isolation=none", "--test-reporter=tap", file],
 		{
 			detached: true,
 			stdio: ["ignore", "pipe", "pipe"],
@@ -87,7 +85,7 @@ test('fixture lifecycle probe', { timeout: ${probeTestMs} }, async (t) => {
 	});
 	try {
 		const [code, signal] = await once(child, "close", {
-			signal: AbortSignal.any([t.signal, AbortSignal.timeout(probeCloseMs)]),
+			signal: AbortSignal.any([t.signal, AbortSignal.timeout(5_000)]),
 		});
 		return { code, signal, output };
 	} catch (cause) {
