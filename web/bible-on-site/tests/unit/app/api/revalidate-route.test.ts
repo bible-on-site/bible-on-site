@@ -45,6 +45,7 @@ jest.mock("../../../../src/lib/revalidate/contract", () => {
 });
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { NEXT_CACHE_SOFT_TAG_MAX_LENGTH } from "next/dist/lib/constants";
 import { NextRequest } from "next/server";
 import { POST } from "../../../../src/app/api/revalidate/route";
 import { parseEntityChanges } from "../../../../src/lib/revalidate/contract";
@@ -165,6 +166,15 @@ describe("POST /api/revalidate", () => {
 		expect(mockRevalidatePath).not.toHaveBeenCalled();
 	});
 
+	it("rejects an unsupported action without invalidating or enqueueing", async () => {
+		const res = await POST(req("/api/revalidate?action=unknown&tag=articles"));
+
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "Invalid action" });
+		expect(enqueueRevalidation).not.toHaveBeenCalled();
+		expect(mockRevalidateTag).not.toHaveBeenCalled();
+	});
+
 	it("returns the active run without starting another", async () => {
 		const running = {
 			pending: 2,
@@ -176,6 +186,26 @@ describe("POST /api/revalidate", () => {
 		const res = await POST(req("/api/revalidate?action=run"));
 		expect(await res.json()).toEqual(running);
 		expect(runRevalidationQueue).not.toHaveBeenCalled();
+	});
+
+	it("returns updated status without indexing when another operation already covered the batch", async () => {
+		const empty = {
+			pending: 0,
+			running: false,
+			lastFailure: null,
+			kinds: {},
+		};
+		jest
+			.mocked(getRevalidationQueueStatus)
+			.mockResolvedValueOnce({ ...empty, pending: 1, kinds: { article: 1 } })
+			.mockResolvedValueOnce(empty);
+		jest.mocked(runRevalidationQueue).mockResolvedValueOnce(null);
+
+		const res = await POST(req("/api/revalidate?action=run"));
+
+		expect(await res.json()).toEqual(empty);
+		expect(runRevalidationQueue).toHaveBeenCalledTimes(1);
+		expect(mockAfter).not.toHaveBeenCalled();
 	});
 
 	it("returns an unavailable status when the queue cannot be read", async () => {
@@ -471,7 +501,15 @@ describe("POST /api/revalidate", () => {
 				kinds: {},
 			};
 			status.mockResolvedValueOnce(empty);
-			const work = { ...resolvedOut, paths: [...resolvedOut.paths, "/"] };
+			const longPath = `/${"a".repeat(NEXT_CACHE_SOFT_TAG_MAX_LENGTH)}`;
+			const work = {
+				...resolvedOut,
+				paths: [...resolvedOut.paths, "/index", "/", longPath],
+				patterns: [
+					...resolvedOut.patterns,
+					{ path: "/", type: "layout" as const },
+				],
+			};
 			jest
 				.mocked(runRevalidationQueue)
 				.mockImplementationOnce(async (apply) => {
@@ -480,9 +518,10 @@ describe("POST /api/revalidate", () => {
 						"perek:5:articles",
 						"_N_T_/929/5",
 						"_N_T_/929/5/12",
-						"_N_T_/",
 						"_N_T_/index",
+						"_N_T_/",
 						"_N_T_/pedia/[slug]/page",
+						"_N_T_/layout",
 					]);
 					return work;
 				});

@@ -44,6 +44,11 @@ describe("WebsiteRevalidationQueue", () => {
 
 		fireEvent.keyDown(
 			screen.getByRole("button", { name: "סגירת תור עדכוני האתר" }),
+			{ key: "Tab" },
+		);
+		expect(opener).toHaveAttribute("aria-expanded", "true");
+		fireEvent.keyDown(
+			screen.getByRole("button", { name: "סגירת תור עדכוני האתר" }),
 			{
 				key: "Escape",
 			},
@@ -53,6 +58,11 @@ describe("WebsiteRevalidationQueue", () => {
 		expect(
 			screen.queryByRole("region", { name: "תור עדכוני האתר" }),
 		).toBeNull();
+		fireEvent.click(opener);
+		await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(2));
+		fireEvent.click(opener);
+		expect(opener).toHaveAttribute("aria-expanded", "false");
+		expect(mocks.status).toHaveBeenCalledTimes(2);
 	});
 
 	it("shows the pending kinds and runs the batch only after a click", async () => {
@@ -118,5 +128,70 @@ describe("WebsiteRevalidationQueue", () => {
 			screen.getByRole("button", { name: "רענן את העמודים עכשיו" }),
 		);
 		await waitFor(() => expect(mocks.run).toHaveBeenCalledOnce());
+	});
+
+	it.each([
+		["unconfigured", "החיבור לתור עדכוני האתר אינו מוגדר בשרת."],
+		["unreachable", "לא ניתן לטעון את מצב התור כעת."],
+	])(
+		"can check again when queue status is %s",
+		async (unavailable, message) => {
+			mocks.status.mockResolvedValueOnce({
+				...empty,
+				queue: null,
+				unavailable,
+			});
+			openQueue();
+			expect(await screen.findByRole("alert")).toHaveTextContent(message);
+			fireEvent.click(
+				screen.getByRole("button", { name: "בדיקה חוזרת של התור" }),
+			);
+			expect(await screen.findByText("התור ריק")).toBeVisible();
+			expect(screen.queryByRole("alert")).toBeNull();
+			expect(mocks.run).not.toHaveBeenCalled();
+		},
+	);
+
+	it("shows a running batch from another editor and disables a duplicate run", async () => {
+		mocks.status.mockResolvedValue({
+			...empty,
+			queue: {
+				...empty.queue,
+				pending: 2,
+				running: true,
+				kinds: { "new-kind": 2 },
+			},
+		});
+		openQueue();
+		expect(await screen.findByText("רענון העמודים מתבצע כעת")).toBeVisible();
+		expect(screen.getByText("new-kind")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "מרענן את העמודים…" }),
+		).toBeDisabled();
+		expect(mocks.run).not.toHaveBeenCalled();
+	});
+
+	it("preserves the pending work and allows a retry when requesting a run throws", async () => {
+		mocks.status.mockResolvedValue({
+			...empty,
+			queue: { ...empty.queue, pending: 1, kinds: { article: 1 } },
+		});
+		mocks.run
+			.mockRejectedValueOnce(new Error("connection reset"))
+			.mockResolvedValueOnce(empty);
+		openQueue();
+		expect(await screen.findByText("מאמרים")).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("button", { name: "רענן את העמודים עכשיו" }),
+		);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"לא התקבל אישור להפעלת הרענון.",
+		);
+		const retry = screen.getByRole("button", { name: "רענן את העמודים עכשיו" });
+		expect(retry).toBeEnabled();
+		mocks.status.mockResolvedValue(empty);
+		fireEvent.click(retry);
+		expect(await screen.findByText("התור ריק")).toBeVisible();
+		expect(mocks.run).toHaveBeenCalledTimes(2);
 	});
 });

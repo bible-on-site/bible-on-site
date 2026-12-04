@@ -24,6 +24,19 @@ jest.mock("next/server", () => ({ after: jest.fn() }));
 const { [customFetch]: keyTransport } =
 	jest.mocked(createRemoteJWKSet).mock.calls[0]?.[1] ?? {};
 
+const githubKeyUrl =
+	"https://token.actions.githubusercontent.com/.well-known/jwks";
+
+function fetchIssuerKeys() {
+	if (!keyTransport) throw new Error("Missing issuer transport");
+	return keyTransport(githubKeyUrl, {
+		method: "GET",
+		headers: new Headers(),
+		redirect: "manual",
+		signal: new AbortController().signal,
+	});
+}
+
 const releaseClaims = {
 	repository_id: "810119373",
 	ref: "refs/heads/master",
@@ -127,27 +140,51 @@ describe("website deployment acknowledgment", () => {
 		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
 	});
 
-	it("treats an issuer key-service outage as a retryable deployment failure", async () => {
-		if (!keyTransport) throw new Error("Missing issuer transport");
-		jest
-			.spyOn(globalThis, "fetch")
-			.mockResolvedValue(new Response(null, { status: 503 }));
-		jest.spyOn(console, "error").mockImplementation(() => {});
-		jest.mocked(jwtVerify).mockImplementation(async () => {
-			await keyTransport(
-				"https://token.actions.githubusercontent.com/.well-known/jwks",
-				{
-					method: "GET",
-					headers: new Headers(),
-					redirect: "manual",
-					signal: new AbortController().signal,
-				},
-			);
-			throw new Error("Fixture key service should fail");
-		});
-		expect((await POST(deploymentRequest())).status).toBe(503);
+	it("rejects an operator header when the serving task has no configured secret", async () => {
+		delete process.env.REVALIDATE_SECRET;
+		const request = deploymentRequest();
+		request.headers.set("x-revalidate-secret", "deployment-fixture");
+
+		expect((await POST(request)).status).toBe(401);
+		expect(jwtVerify).not.toHaveBeenCalled();
 		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
 	});
+
+	it("passes a successful key-service response to the verifier", async () => {
+		const response = Response.json({ keys: [] });
+		const fetch = jest.spyOn(globalThis, "fetch").mockResolvedValue(response);
+		jest.mocked(jwtVerify).mockImplementationOnce(async () => {
+			expect(await fetchIssuerKeys()).toBe(response);
+			return { payload: releaseClaims, protectedHeader: { alg: "RS256" } };
+		});
+
+		expect((await POST(deploymentRequest())).status).toBe(204);
+		expect(fetch).toHaveBeenCalledWith(
+			githubKeyUrl,
+			expect.objectContaining({ method: "GET" }),
+		);
+		expect(acknowledgeRevalidationThrough).toHaveBeenCalledTimes(1);
+	});
+
+	it.each(["HTTP error", "network error"])(
+		"treats an issuer key-service %s as a retryable deployment failure",
+		async (failure) => {
+			const fetch = jest.spyOn(globalThis, "fetch");
+			if (failure === "HTTP error") {
+				fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+			} else {
+				fetch.mockRejectedValueOnce(new TypeError("Issuer connection reset"));
+			}
+			jest.spyOn(console, "error").mockImplementation(() => {});
+			jest.mocked(jwtVerify).mockImplementationOnce(async () => {
+				await fetchIssuerKeys();
+				throw new Error("Fixture key service should fail");
+			});
+
+			expect((await POST(deploymentRequest())).status).toBe(503);
+			expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
 		{ repository_id: "111" },

@@ -137,10 +137,10 @@ export function mergeChanges(
 	};
 }
 
-/** The raw assignment set of a dedication, pre-commit readable (delete path). */
+/** Reads the raw assignment set from the caller's transaction snapshot. */
 export async function currentTargets(
 	id: number,
-	connection?: PoolConnection,
+	connection: PoolConnection,
 ): Promise<DedicationTargetInput[]> {
 	type TargetRow = {
 		kind: DedicationTargetInput["kind"];
@@ -170,9 +170,7 @@ export async function currentTargets(
 		UNION ALL SELECT 'masora', NULL, NULL, NULL, NULL, NULL, NULL, NULL, CAST(expires_at AS CHAR)
 		FROM tanah_masora_dedication WHERE dedication_id = ?`;
 	const params = [id, id, id, id, id, id, id];
-	const rows = connection
-		? await txQuery<TargetRow>(connection, sql, params)
-		: await query<TargetRow>(sql, params);
+	const rows = await txQuery<TargetRow>(connection, sql, params);
 	return rows.map((row) => {
 		const { kind, expires_at: expiresAt } = row;
 		switch (kind) {

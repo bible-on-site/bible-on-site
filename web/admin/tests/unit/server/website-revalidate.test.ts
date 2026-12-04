@@ -14,7 +14,11 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+const { queryMock, setResponseHeader } = vi.hoisted(() => ({
+	queryMock: vi.fn(),
+	setResponseHeader: vi.fn(),
+}));
+vi.mock("@tanstack/react-start/server", () => ({ setResponseHeader }));
 // The pedia senders resolve their change payload through the db layer;
 // the fixture test below drives the real builder, so query stays mocked.
 vi.mock("~/server/db", () => ({
@@ -34,8 +38,13 @@ import {
 	pediaEntryChange,
 	pediaEntryPath,
 	pediaInvalidation,
+	readWebsiteRevalidationFailure,
 	revalidateWebsite,
 } from "~/server/website-revalidate";
+import {
+	getWebsiteRevalidationQueue,
+	runWebsiteRevalidationQueue,
+} from "~/server/website-revalidation-queue";
 import { ENTITY_CHANGE_EXAMPLES } from "../../../../shared/revalidate/examples";
 
 const ENV_KEYS = ["VITE_WEBSITE_URL", "REVALIDATE_SECRET"] as const;
@@ -82,6 +91,121 @@ describe("revalidateWebsite", () => {
 			(call: unknown[]) => new URL(String(call[0])),
 		);
 	}
+
+	const queue = {
+		pending: 1,
+		running: false,
+		lastFailure: null,
+		kinds: { article: 1 },
+	};
+
+	it("reads the authenticated queue status with a no-store response", async () => {
+		fetchSpy.mockResolvedValueOnce(Response.json(queue));
+		await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+			queue,
+			deliveryFailed: false,
+			unavailable: null,
+		});
+		expect(setResponseHeader).toHaveBeenCalledWith(
+			"Cache-Control",
+			"private, no-store",
+		);
+		expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
+			"https://site.test/api/revalidate?action=status",
+			{
+				method: "POST",
+				headers: { "x-revalidate-secret": "s3cr3t" },
+				redirect: "error",
+				signal: expect.any(AbortSignal),
+			},
+		);
+	});
+
+	it.each(ENV_KEYS)(
+		"reports an unconfigured queue without contacting the website when %s is missing",
+		async (key) => {
+			delete process.env[key];
+			await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+				queue: null,
+				deliveryFailed: false,
+				unavailable: "unconfigured",
+			});
+			expect(fetchSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	it("reports a rejected status request and throws for an unavailable run", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			fetchSpy
+				.mockResolvedValueOnce(new Response(null, { status: 503 }))
+				.mockRejectedValueOnce(new TypeError("network unavailable"));
+			await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+				queue: null,
+				deliveryFailed: false,
+				unavailable: "unreachable",
+			});
+			await expect(runWebsiteRevalidationQueue()).rejects.toThrow(
+				"Website revalidation queue run unavailable",
+			);
+			expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual(
+				["status", "run"],
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it.each([true, false])(
+		"retries undelivered edits before running the queue (delivery succeeds: %s)",
+		async (succeeds) => {
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+				await expect(
+					flush(revalidateWebsite([{ tag: "articles" }])),
+				).resolves.toBe(false);
+				expect(readWebsiteRevalidationFailure()?.requests).toMatchObject([
+					{ tag: "articles" },
+				]);
+
+				fetchSpy
+					.mockResolvedValueOnce(Response.json(queue))
+					.mockResolvedValueOnce(
+						new Response(null, { status: succeeds ? 202 : 503 }),
+					)
+					.mockResolvedValueOnce(Response.json(queue));
+				await expect(getWebsiteRevalidationQueue()).resolves.toMatchObject({
+					queue,
+					deliveryFailed: true,
+				});
+				const running = runWebsiteRevalidationQueue();
+				expect(
+					calledUrls().map((url) => url.searchParams.get("action")),
+				).toEqual(["enqueue", "status"]);
+				await vi.advanceTimersByTimeAsync(FLUSH_MS);
+				await expect(running).resolves.toEqual({
+					queue,
+					deliveryFailed: !succeeds,
+					unavailable: null,
+				});
+				expect(
+					calledUrls().map((url) => url.searchParams.get("action")),
+				).toEqual(["enqueue", "status", "enqueue", "run"]);
+			} finally {
+				__resetRevalidateForTests();
+				log.mockRestore();
+			}
+		},
+	);
+
+	it("includes a direct clock tag in its own immediate delivery", async () => {
+		await expect(
+			flush(revalidateWebsite([{ tag: "dedications", immediate: true }])),
+		).resolves.toBe(true);
+		expect(calledUrls()[0]?.searchParams.get("action")).toBe("immediate");
+		expect(calledUrls()[0]?.searchParams.get("tag")).toBe("dedications");
+	});
 
 	it("POSTs the tag with the secret in a header, never the URL", async () => {
 		await expect(flush(revalidateWebsite([{ tag: "articles" }]))).resolves.toBe(
