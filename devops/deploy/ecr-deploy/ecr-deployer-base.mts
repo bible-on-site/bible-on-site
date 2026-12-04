@@ -1,4 +1,4 @@
-import { execSync, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -135,6 +135,25 @@ export abstract class ECRDeployerBase extends DeployerBase {
 
 	protected get dockerfilePath(): string {
 		return "Dockerfile";
+	}
+
+	protected get reuseLocalDockerImage(): boolean {
+		return true;
+	}
+
+	protected async buildLocalDockerImage(imageTag: string): Promise<void> {
+		execFileSync(
+			"docker",
+			[
+				"build",
+				"-t",
+				imageTag,
+				"-f",
+				this.dockerfilePath,
+				this.dockerBuildContext,
+			],
+			{ stdio: "inherit", cwd: this.getBuildCwd() },
+		);
 	}
 
 	protected async getRemoteVersion(): Promise<string | undefined> {
@@ -440,15 +459,16 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		} else {
 			this.info(`Building Docker image: ${imageTag}`);
 
-			// Check if image exists locally
-			try {
-				execSync(`docker image inspect ${imageTag}`, { stdio: "pipe" });
+			const localImage = this.reuseLocalDockerImage
+				? spawnSync("docker", ["image", "inspect", imageTag], {
+						stdio: "ignore",
+					})
+				: undefined;
+			if (localImage?.status === 0) {
 				this.info(`Using existing local image: ${imageTag}`);
-			} catch {
-				// Image doesn't exist, need to build it
-				this.info(`Local image not found. Building from Dockerfile...`);
-				const buildCommand = `docker build -t ${imageTag} -f ${this.dockerfilePath} ${this.dockerBuildContext}`;
-				execSync(buildCommand, { stdio: "inherit", cwd: this.getBuildCwd() });
+			} else {
+				this.info("Building from Dockerfile...");
+				await this.buildLocalDockerImage(imageTag);
 			}
 
 			// Tag for ECR

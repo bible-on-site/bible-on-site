@@ -21,6 +21,15 @@ bun run deploy:ecr -- --module-name website
 bun run deploy:ecr -- --module-name api
 ```
 
+For a manual production website deployment, prefer an archive from the website
+packaging workflow. The deployer waits for the released version in ECS and
+verifies public content before acknowledging the ISR edits covered by that
+archive. It uses the existing AWS SSO access to the website revalidation
+parameter in Systems Manager. A fresh local Docker build also needs access to
+production RDS and an ARM64-capable Buildx builder. It obtains the database
+connection through a BuildKit secret and records the snapshot boundary before
+rendering. Older archives without a snapshot boundary preserve pending work.
+
 ### 2. Data Deployment (Database Population)
 
 Populates the production database with SQL files from the `data/mysql/` directory.

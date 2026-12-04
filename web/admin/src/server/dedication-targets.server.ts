@@ -1,5 +1,6 @@
 import type { PoolConnection } from "mysql2/promise";
 import { query, txExecute, txQueryOne } from "./db";
+import { preserveDedicationExpirySnapshots } from "./dedication-expiry-snapshots.server";
 import type { DedicationTargetInput } from "./dedications";
 
 /**
@@ -223,9 +224,9 @@ export async function setReviewedArticleDedicationTarget(
 		after: { expiresAt: string | null } | null;
 	},
 ): Promise<void> {
-	const dedication = await txQueryOne<{ id: number }>(
+	const dedication = await txQueryOne<{ expiresAt: string | null }>(
 		connection,
-		"SELECT id FROM tanah_dedication WHERE id=? FOR UPDATE",
+		"SELECT CAST(expires_at AS CHAR) AS expiresAt FROM tanah_dedication WHERE id=? FOR UPDATE",
 		[params.dedicationId],
 	);
 	if (!dedication) throw new Error("Referenced dedication does not exist");
@@ -239,6 +240,22 @@ export async function setReviewedArticleDedicationTarget(
 		(current && current.expiresAt !== params.before?.expiresAt)
 	)
 		throw new Error("Conflict: dedication assignment changed since review");
+	const expiry = normalizeExpiry(params.after?.expiresAt);
+	const target = { kind: "article" as const, articleId: params.articleId };
+	if (current) {
+		await preserveDedicationExpirySnapshots(
+			connection,
+			params.dedicationId,
+			{
+				expiresAt: dedication.expiresAt,
+				targets: [{ ...target, expiresAt: current.expiresAt }],
+			},
+			{
+				expiresAt: dedication.expiresAt,
+				targets: params.after ? [{ ...target, expiresAt: expiry }] : [],
+			},
+		);
+	}
 	if (params.after === null) {
 		if (current)
 			await txExecute(
@@ -247,7 +264,6 @@ export async function setReviewedArticleDedicationTarget(
 				[params.dedicationId, params.articleId],
 			);
 	} else {
-		const expiry = normalizeExpiry(params.after.expiresAt);
 		if (current)
 			await txExecute(
 				connection,

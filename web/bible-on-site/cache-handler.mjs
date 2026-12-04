@@ -4,7 +4,6 @@ import FileSystemCacheModule from "next/dist/server/lib/incremental-cache/file-s
 import TagsManifestModule from "next/dist/server/lib/incremental-cache/tags-manifest.external.js";
 
 const { tagsManifest } = TagsManifestModule;
-const refreshPublications = Symbol.for("bible-on-site.isr-cache-publications");
 // The build snapshot can predate both a publication and the build output
 // written using that snapshot. Treat pre-boot publications as effective at
 // process start so they expire even those newer build seeds.
@@ -72,7 +71,8 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 	async get(...args) {
 		// Use the same manifest as the external Next filesystem cache so the
 		// inherited reads apply the framework's normal route and fetch rules.
-		const pending = globalThis[refreshPublications]?.(expirePublishedTags);
+		const pending =
+			globalThis.bibleOnSiteRefreshCachePublications?.(expirePublishedTags);
 		if (pending) await pending;
 		return super.get(...args);
 	}

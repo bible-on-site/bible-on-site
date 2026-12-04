@@ -1,15 +1,43 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { timingSafeEqual } from "node:crypto";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { after } from "next/server";
 import { acknowledgeRevalidationThrough } from "@/lib/revalidate/queue";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
 import packageJson from "../../../../../package.json";
 
 const issuer = "https://token.actions.githubusercontent.com";
-const githubKeys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks`));
 const releaseRef = "refs/heads/master";
 const repository = "bible-on-site/bible-on-site";
 
+class GitHubKeysUnavailable extends Error {}
+
+const githubKeys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks`), {
+	[customFetch]: async (input, options) => {
+		const response = await fetch(input, options).catch((error: unknown) => {
+			throw new GitHubKeysUnavailable("GitHub OIDC key request failed", {
+				cause: error,
+			});
+		});
+		if (!response.ok) {
+			throw new GitHubKeysUnavailable("GitHub OIDC key service unavailable");
+		}
+		return response;
+	},
+});
+
 async function isWebsiteDeployment(request: Request): Promise<boolean> {
+	const secret = request.headers.get("x-revalidate-secret");
+	if (secret !== null) {
+		const expected = process.env.REVALIDATE_SECRET;
+		if (!expected) return false;
+		const received = Buffer.from(secret);
+		const configured = Buffer.from(expected);
+		return (
+			received.length === configured.length &&
+			timingSafeEqual(received, configured)
+		);
+	}
+
 	const token = request.headers
 		.get("authorization")
 		?.match(/^Bearer (\S+)$/i)?.[1];
@@ -29,14 +57,20 @@ async function isWebsiteDeployment(request: Request): Promise<boolean> {
 				`${repository}/.github/workflows/cd-aws.yml@${releaseRef}` &&
 			payload.event_name === "repository_dispatch"
 		);
-	} catch {
+	} catch (error) {
+		if (error instanceof GitHubKeysUnavailable) throw error;
 		return false;
 	}
 }
 
 export async function POST(request: Request) {
-	if (!(await isWebsiteDeployment(request))) {
-		return new Response(null, { status: 401 });
+	try {
+		if (!(await isWebsiteDeployment(request))) {
+			return new Response(null, { status: 401 });
+		}
+	} catch (error) {
+		console.error("Could not verify website deployment credentials:", error);
+		return new Response(null, { status: 503 });
 	}
 	if (
 		new URL(request.url).searchParams.get("version") !== packageJson.version

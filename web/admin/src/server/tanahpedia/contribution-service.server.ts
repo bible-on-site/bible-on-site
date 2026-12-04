@@ -47,6 +47,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { ensureArticleSearchQueue } from "../article-content-write.server";
 import { query } from "../db";
+import { ensureDedicationExpirySnapshots } from "../dedication-expiry-snapshots.server";
 import {
 	articleChange,
 	pediaInvalidation,
@@ -1324,6 +1325,7 @@ export async function mergeContribution(
 			"./contribution-article-import.server"
 		);
 		await ensureArticleLinkPromotionSchema();
+		await ensureDedicationExpirySnapshots();
 		prepared = await withContributions(async (conn) => {
 			const item = await readContribution(conn, id, true);
 			assertVersion(item, prepared.version);

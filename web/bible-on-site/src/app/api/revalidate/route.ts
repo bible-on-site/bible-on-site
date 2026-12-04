@@ -24,11 +24,11 @@ import { seferPerekDedicationsTag } from "@/lib/revalidate/tags";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
 
 /**
- * On-demand invalidation for public content caches. Entity changes enqueue a
+ * On-demand invalidation for public content caches. Updated writers enqueue a
  * snapshot of their dependencies after commit. The admin can inspect and run
  * the union of queued work using action=status and action=run.
  *
- * Legacy operator tag/path requests run immediately unless sent with
+ * Legacy requests run immediately unless sent with
  * action=enqueue. action=immediate is also available to clock-driven
  * dedication expiry, which must continue to expire content on schedule.
  *
@@ -256,7 +256,7 @@ export async function POST(request: NextRequest) {
 				...urls,
 			],
 		};
-		if (action === "enqueue" || (action === null && kinds.length > 0)) {
+		if (action === "enqueue") {
 			await enqueueRevalidation(work, kinds.length > 0 ? kinds : ["manual"]);
 			return NextResponse.json({ queued: true }, { status: 202 });
 		}

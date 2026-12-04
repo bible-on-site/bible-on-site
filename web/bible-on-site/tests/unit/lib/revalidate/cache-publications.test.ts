@@ -5,18 +5,19 @@ import { registerCachePublications } from "@/lib/revalidate/cache-publications";
 
 jest.mock("@/lib/api-client", () => ({ query: jest.fn() }));
 
-const key = Symbol.for("bible-on-site.isr-cache-publications");
 type Refresh = (
 	apply: (tags: string[], at: number) => void,
 ) => Promise<void> | undefined;
-const runtime = globalThis as typeof globalThis & { [key]?: Refresh };
+const runtime = globalThis as typeof globalThis & {
+	bibleOnSiteRefreshCachePublications?: Refresh;
+};
 const mockQuery = jest.mocked(query);
 const checkpoint = "2026-12-04T06:12:00.123456Z";
 const sqlCheckpoint = "2026-12-04 06:12:00.123456";
 
 function register() {
 	registerCachePublications(checkpoint);
-	const refresh = runtime[key];
+	const refresh = runtime.bibleOnSiteRefreshCachePublications;
 	if (!refresh) throw new Error("Missing ISR publication reader");
 	return refresh;
 }
@@ -27,7 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	delete runtime[key];
+	delete runtime.bibleOnSiteRefreshCachePublications;
 	jest.restoreAllMocks();
 	jest.useRealTimers();
 });

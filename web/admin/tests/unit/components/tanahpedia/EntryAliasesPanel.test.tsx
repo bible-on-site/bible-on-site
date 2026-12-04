@@ -200,7 +200,7 @@ describe("EntryAliasesPanel", () => {
 			}),
 		);
 		expect(
-			await screen.findByText(/העדכון לאתר הציבורי נוסף לתור/),
+			await screen.findByText(/העדכון לאתר הציבורי התקבל/),
 		).toBeInTheDocument();
 	});
 

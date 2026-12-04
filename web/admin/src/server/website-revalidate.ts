@@ -83,8 +83,7 @@ async function postRevalidate(
 		return "skipped";
 	}
 	const query = new URLSearchParams();
-	if (request.immediate) query.set("action", "immediate");
-	else if (!request.changes?.length) query.set("action", "enqueue");
+	query.set("action", request.immediate ? "immediate" : "enqueue");
 	if (request.tag) query.set("tag", request.tag);
 	if (request.path) query.set("path", request.path);
 	if (request.type) query.set("type", request.type);

@@ -67,7 +67,17 @@ ENV NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=$MAPBOX_PUBLIC_KEY
 ARG ASSETS_BASE_URL
 ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
 
-RUN bun run build
+# A local source deployment uses a BuildKit secret for production RDS and
+# captures its own boundary before SSG. CI captures the earlier dump boundary.
+RUN --mount=type=secret,id=website_database \
+    set -eu; \
+    : > .website-isr-checkpoint; \
+    if [ -f /run/secrets/website_database ]; then \
+        DB_URL="$(cat /run/secrets/website_database)"; \
+        export DB_URL; \
+        node scripts/website-isr-checkpoint.mjs > .website-isr-checkpoint; \
+    fi; \
+    bun run build
 
 # Production image, copy all the files and run next
 FROM base AS runner
@@ -101,6 +111,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 # The shared contract imports (#3710) widen turbopack.root to web/, so the
 # traced app nests under standalone/bible-on-site/.
 COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/standalone/bible-on-site/ ./
+COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.website-isr-checkpoint ./
 COPY --chown=nextjs:nodejs bible-on-site/scripts/start-server.mjs ./start-server.mjs
 
 # Validate the traced runtime, rather than only the build-stage dependencies.

@@ -139,7 +139,7 @@ The website uses Next.js Static Site Generation (SSG) with the following pattern
 
 Admin and API edits commit to the database immediately. The website caches
 DB-backed reads and prerenders pages. After commit, the writer sends the
-change to `POST /api/revalidate`. The website resolves the affected tags
+change to `POST /api/revalidate?action=enqueue`. The website resolves the affected tags
 and paths at intake, including the old dependencies carried by renames,
 moves and deletes, and records them in MySQL.
 
@@ -147,16 +147,18 @@ The **עדכוני האתר** button in admin shows the waiting changes by kind.
 **רענן את העמודים עכשיו** to expire the union of their cache dependencies.
 Affected public pages regenerate on their next visit. Failed runs keep their
 work, and new edits received during a run stay queued for the next batch.
-Clock-driven dedication expiry still runs at the scheduled time.
+A queued dedication move or deletion preserves the original page scope for
+its scheduled expiry.
 
 A verified website deployment clears entries covered by the image's build
 snapshot. Edits made during the build stay queued. The cache handler
 restores published invalidations for the current snapshot after a website
 task replacement, including work published while that image was building.
 
-The website accepts entity changes as `{ "changes": [...] }`. Operators
-can still send `?tag=<tag>`, `?path=<route>`, and repeatable `&url=<path>`
-for immediate work. Set `action=enqueue` to batch those inputs. A dynamic
+The website accepts entity changes as `{ "changes": [...] }`. Requests
+without an action run immediately to support older writers and operators.
+Operators can send `?tag=<tag>`, `?path=<route>`, and repeatable `&url=<path>`
+with `action=enqueue` to batch those inputs. A dynamic
 route pattern such as `/pedia/[slug]` also accepts `type=page`.
 The admin uses `action=status` and `action=run`. The production endpoint
 requires the `x-revalidate-secret` header or the legacy `?secret=`

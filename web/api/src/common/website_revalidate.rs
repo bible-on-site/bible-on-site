@@ -279,7 +279,7 @@ impl WebsiteRevalidator {
             return Revalidation::Skipped;
         };
 
-        let url = format!("{}/api/revalidate", base.trim_end_matches('/'));
+        let url = format!("{}/api/revalidate?action=enqueue", base.trim_end_matches('/'));
         let client = match reqwest::Client::builder().timeout(TIMEOUT).build() {
             Ok(client) => client,
             Err(err) => {
@@ -432,7 +432,7 @@ mod tests {
 
         assert_eq!(outcome, Revalidation::Applied);
         let request = rx.recv().unwrap();
-        assert!(request.starts_with("POST /api/revalidate HTTP/1.1\r\n"));
+        assert!(request.starts_with("POST /api/revalidate?action=enqueue HTTP/1.1\r\n"));
         assert!(request.contains("x-revalidate-secret: sekret\r\n"));
         assert!(request.contains(
             r#"{"changes":[{"kind":"pedia-entries","uniqueNames":["משה","משה-רבנו"]}]}"#

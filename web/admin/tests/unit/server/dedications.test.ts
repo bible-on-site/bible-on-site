@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => {
 		conn,
 		query: vi.fn<(sql: string, params?: unknown[]) => Promise<unknown[]>>(),
 		queryOne: vi.fn(),
+		execute: vi.fn<(sql: string, params?: unknown[]) => Promise<void>>(),
 		txExecute: vi.fn<
 			(
 				conn: unknown,
@@ -38,6 +39,10 @@ const mocks = vi.hoisted(() => {
 vi.mock("~/server/db", () => ({
 	query: mocks.query,
 	queryOne: mocks.queryOne,
+	txQueryOne: mocks.queryOne,
+	txQuery: (_connection: unknown, sql: string, params?: unknown[]) =>
+		mocks.query(sql, params),
+	execute: mocks.execute,
 	transaction: mocks.transaction,
 	txExecute: mocks.txExecute,
 }));
@@ -64,6 +69,7 @@ import {
 	changeFromTargets,
 	clearDedicationExpiry,
 	rescanDedicationExpiries,
+	startDedicationExpiryDiscovery,
 	syncDedicationExpiry,
 } from "~/server/dedication-expiry";
 import {
@@ -170,9 +176,18 @@ async function drainDedicationExpiry(): Promise<void> {
 }
 
 beforeEach(() => {
+	vi.stubEnv("VITE_WEBSITE_URL", "http://website.test");
+	vi.stubEnv("REVALIDATE_SECRET", "test-secret");
 	shutdown.started = false;
-	for (const mock of [mocks.query, mocks.queryOne, mocks.txExecute])
+	for (const mock of [
+		mocks.query,
+		mocks.queryOne,
+		mocks.txExecute,
+		mocks.execute,
+	])
 		mock.mockReset();
+	mocks.queryOne.mockResolvedValue({ expiresAt: null });
+	mocks.execute.mockResolvedValue(undefined);
 	mocks.txExecute.mockResolvedValue({ insertId: 42, affectedRows: 1 });
 	mocks.transaction.mockClear();
 	mocks.revalidateWebsite.mockReset();
@@ -182,6 +197,7 @@ beforeEach(() => {
 afterEach(() => {
 	__resetDedicationExpiryForTests();
 	vi.useRealTimers();
+	vi.unstubAllEnvs();
 });
 
 describe("normalizeExpiry", () => {
@@ -550,7 +566,15 @@ describe("dedication management regression cases", () => {
 
 describe("expiry scheduling regression cases", () => {
 	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		vi.useFakeTimers({
+			toFake: [
+				"setTimeout",
+				"clearTimeout",
+				"setInterval",
+				"clearInterval",
+				"Date",
+			],
+		});
 		vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
 	});
 
@@ -573,7 +597,7 @@ describe("expiry scheduling regression cases", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it("clears a deleted dedication's wake without affecting another dedication", async () => {
+	it("clears an abandoned wake and re-derives a deleted dedication's state", async () => {
 		stubQueries({
 			state: [{ next_expiry: "2030-01-01 00:00:10", has_elapsed: 0 }],
 		});
@@ -582,7 +606,9 @@ describe("expiry scheduling regression cases", () => {
 		clearDedicationExpiry(9);
 		clearDedicationExpiry(999);
 		expect(vi.getTimerCount()).toBe(1);
+		stubQueries({});
 		await deleteDedication({ data: 10 });
+		await flush();
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
@@ -600,7 +626,10 @@ describe("expiry scheduling regression cases", () => {
 
 	it("drains a running expiry sync, cancels timers and rejects new work on shutdown", async () => {
 		const next = "2030-01-01 00:00:10";
-		stubQueries({ state: [{ next_expiry: next, has_elapsed: 0 }] });
+		stubQueries({
+			state: [{ next_expiry: next, has_elapsed: 0 }],
+			sefer: [{ sefer_id: 1, expires_at: null }],
+		});
 		await syncDedicationExpiry(9);
 		expect(vi.getTimerCount()).toBe(1);
 
@@ -657,6 +686,145 @@ describe("expiry scheduling regression cases", () => {
 		} finally {
 			log.mockRestore();
 		}
+	});
+
+	it("preserves old cross-sefer assignments and expiry through a restart", async () => {
+		const originalExpiry = "2030-01-01 00:00:10";
+		mocks.queryOne.mockResolvedValue({ expiresAt: originalExpiry });
+		stubQueries({
+			sefer: [{ sefer_id: 1, expires_at: "2030-01-01 00:00:20" }],
+			state: [{ next_expiry: originalExpiry, has_elapsed: 0 }],
+		});
+		await updateDedication({
+			data: {
+				id: 9,
+				subject: "שמעון",
+				purposeTypeIds: [],
+				expiresAt: "2030-01-01 00:00:30",
+				targets: [{ kind: "sefer", seferId: 2 }],
+			},
+		});
+		await flush();
+		const snapshotWrite = mocks.txExecute.mock.calls.find(([, sql]) =>
+			sql.startsWith("INSERT INTO website_dedication_expiry_snapshot"),
+		);
+		expect(snapshotWrite?.[2]).toEqual([
+			expect.any(String),
+			9,
+			originalExpiry,
+			JSON.stringify([
+				{ kind: "sefer", seferId: 1, expiresAt: "2030-01-01 00:00:20" },
+			]),
+		]);
+		expect(mocks.revalidateWebsite.mock.calls).toEqual([
+			[
+				[
+					{
+						changes: [expect.objectContaining({ seferIds: [1, 2] })],
+					},
+				],
+			],
+		]);
+		__resetDedicationExpiryForTests();
+		vi.setSystemTime(new Date("2030-01-01T00:00:11Z"));
+		const snapshotId = snapshotWrite?.[2]?.[0];
+		stubQueries({
+			ids: [{ id: 9 }],
+			sefer: [{ sefer_id: 2, expires_at: null }],
+			state: [
+				{
+					next_expiry: "2030-01-01 00:00:30",
+					has_elapsed: 0,
+					snapshots: [
+						{
+							id: snapshotId,
+							targets: [{ kind: "sefer", seferId: 1 }],
+						},
+					],
+				},
+			],
+		});
+		mocks.revalidateWebsite.mockResolvedValue(true);
+		await rescanDedicationExpiries();
+		expect(mocks.revalidateWebsite).toHaveBeenLastCalledWith([
+			{
+				immediate: true,
+				changes: [expect.objectContaining({ id: 9, seferIds: [1] })],
+			},
+		]);
+		expect(mocks.execute).toHaveBeenCalledWith(
+			expect.stringContaining("DELETE FROM website_dedication_expiry_snapshot"),
+			[JSON.stringify([snapshotId])],
+		);
+	});
+
+	it("keeps a deleted dedication's due snapshot until delivery succeeds", async () => {
+		stubQueries({
+			state: [
+				{
+					next_expiry: null,
+					has_elapsed: 0,
+					snapshots: [
+						{ id: "old-snapshot", targets: [{ kind: "sefer", seferId: 1 }] },
+					],
+				},
+			],
+		});
+		mocks.revalidateWebsite
+			.mockResolvedValueOnce(false)
+			.mockResolvedValue(true);
+		await syncDedicationExpiry(9);
+		expect(mocks.execute).not.toHaveBeenCalledWith(
+			expect.stringContaining("DELETE FROM website_dedication_expiry_snapshot"),
+			expect.any(Array),
+		);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledTimes(2);
+		expect(mocks.execute).toHaveBeenCalledWith(
+			expect.stringContaining("DELETE FROM website_dedication_expiry_snapshot"),
+			['["old-snapshot"]'],
+		);
+	});
+
+	it("does not start clock work without website transport configuration", async () => {
+		vi.stubEnv("REVALIDATE_SECRET", undefined);
+		startDedicationExpiryDiscovery();
+		await syncDedicationExpiry(9);
+		await rescanDedicationExpiries();
+		expect(mocks.query).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("discovers a deadline inserted by the API and waits until it is due", async () => {
+		const expiry = "2030-01-01 00:00:35";
+		const due = Date.parse("2030-01-01T00:00:35Z");
+		mocks.query.mockImplementation(async (sql) => {
+			if (sql.includes("GROUP BY dedication_id")) return [{ id: 9, expiry }];
+			if (Date.now() < due) return [{ next_expiry: expiry, has_elapsed: 0 }];
+			return [
+				{
+					next_expiry: null,
+					has_elapsed: 0,
+					snapshots: [
+						{
+							id: "api-snapshot",
+							targets: [{ kind: "sefer", seferId: 1 }],
+						},
+					],
+				},
+			];
+		});
+		mocks.revalidateWebsite.mockResolvedValue(true);
+		startDedicationExpiryDiscovery();
+		await vi.advanceTimersByTimeAsync(34_999);
+		expect(mocks.revalidateWebsite).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+			{
+				immediate: true,
+				changes: [expect.objectContaining({ id: 9, seferIds: [1] })],
+			},
+		]);
 	});
 });
 
@@ -901,6 +1069,8 @@ describe("rescanDedicationExpiries", () => {
 					? [{ next_expiry: "2030-01-01 00:00:00", has_elapsed: 0 }]
 					: [{ next_expiry: null, has_elapsed: 1 }];
 			}
+			if (sql.includes("FROM tanah_sefer_dedication"))
+				return [{ sefer_id: 1, expires_at: null }];
 			return [];
 		});
 

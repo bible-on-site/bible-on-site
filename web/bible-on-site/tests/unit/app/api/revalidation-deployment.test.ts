@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { jwtVerify } from "jose";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { after } from "next/server";
 import { POST } from "@/app/api/revalidate/deployment/route";
 import { acknowledgeRevalidationThrough } from "@/lib/revalidate/queue";
@@ -9,6 +9,7 @@ import packageJson from "../../../../package.json";
 
 jest.mock("jose", () => ({
 	createRemoteJWKSet: jest.fn(() => jest.fn()),
+	customFetch: Symbol("customFetch"),
 	jwtVerify: jest.fn(),
 }));
 jest.mock("@/lib/revalidate/queue", () => ({
@@ -19,6 +20,9 @@ jest.mock("@/lib/seo/indexnow", () => ({
 	submitIndexNow: jest.fn(),
 }));
 jest.mock("next/server", () => ({ after: jest.fn() }));
+
+const keyTransport =
+	jest.mocked(createRemoteJWKSet).mock.calls[0]?.[1]?.[customFetch];
 
 const releaseClaims = {
 	repository_id: "810119373",
@@ -40,6 +44,7 @@ function deploymentRequest(version = packageJson.version, authorized = true) {
 
 describe("website deployment acknowledgment", () => {
 	const configuredCheckpoint = process.env.WEBSITE_ISR_CHECKPOINT;
+	const configuredSecret = process.env.REVALIDATE_SECRET;
 
 	beforeEach(() => {
 		process.env.WEBSITE_ISR_CHECKPOINT = "2026-12-04T13:00:00.123456Z";
@@ -56,6 +61,9 @@ describe("website deployment acknowledgment", () => {
 		} else {
 			process.env.WEBSITE_ISR_CHECKPOINT = configuredCheckpoint;
 		}
+		if (configuredSecret === undefined) delete process.env.REVALIDATE_SECRET;
+		else process.env.REVALIDATE_SECRET = configuredSecret;
+		jest.restoreAllMocks();
 	});
 
 	it("acknowledges using the packaged database checkpoint", async () => {
@@ -92,6 +100,43 @@ describe("website deployment acknowledgment", () => {
 		expect(jwtVerify).not.toHaveBeenCalled();
 		jest.mocked(jwtVerify).mockRejectedValue(new Error("Invalid JWT"));
 		expect((await POST(deploymentRequest())).status).toBe(401);
+		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
+	});
+
+	it("accepts the existing deployment operator credential only in its header", async () => {
+		process.env.REVALIDATE_SECRET = "deployment-fixture";
+		const request = deploymentRequest(undefined, false);
+		request.headers.set("x-revalidate-secret", "incorrect-fixture");
+		expect((await POST(request)).status).toBe(401);
+		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
+
+		request.headers.set("x-revalidate-secret", "deployment-fixture");
+		expect((await POST(request)).status).toBe(204);
+		expect(jwtVerify).not.toHaveBeenCalled();
+		expect(acknowledgeRevalidationThrough).toHaveBeenCalledWith(
+			"2026-12-04 13:00:00.123456",
+		);
+	});
+
+	it("treats an issuer key-service outage as a retryable deployment failure", async () => {
+		if (!keyTransport) throw new Error("Missing issuer transport");
+		jest
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(null, { status: 503 }));
+		jest.spyOn(console, "error").mockImplementation(() => {});
+		jest.mocked(jwtVerify).mockImplementation(async () => {
+			await keyTransport(
+				"https://token.actions.githubusercontent.com/.well-known/jwks",
+				{
+					method: "GET",
+					headers: new Headers(),
+					redirect: "manual",
+					signal: new AbortController().signal,
+				},
+			);
+			throw new Error("Fixture key service should fail");
+		});
+		expect((await POST(deploymentRequest())).status).toBe(503);
 		expect(acknowledgeRevalidationThrough).not.toHaveBeenCalled();
 	});
 

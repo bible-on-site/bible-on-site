@@ -23,11 +23,11 @@ vi.mock("~/server/db", () => ({
 
 import { pediaChangesForEntities } from "~/server/tanahpedia/paths";
 import {
-	type EntityChange,
 	__resetRevalidateForTests,
 	articleChange,
 	authorChange,
 	dedicationChange,
+	type EntityChange,
 	getWebsiteRevalidationStatus,
 	mergeCoveringSpans,
 	moedChange,
@@ -93,6 +93,7 @@ describe("revalidateWebsite", () => {
 		const url = new URL(String(input));
 		expect(url.origin).toBe("https://site.test");
 		expect(url.pathname).toBe("/api/revalidate");
+		expect(url.searchParams.get("action")).toBe("enqueue");
 		expect(url.searchParams.get("tag")).toBe("articles");
 		// The secret must not ride the URL on the cluster's plaintext hop —
 		// URLs end up in access logs, headers do not.
@@ -111,21 +112,24 @@ describe("revalidateWebsite", () => {
 		expect(url.searchParams.get("type")).toBe("page");
 	});
 
-	it("sends typed changes as a JSON body, not query params", async () => {
-		await flush(
-			revalidateWebsite([
-				{
-					changes: [
-						{ kind: "article", id: 12, perekIds: [5, 7] },
-						{ kind: "author", id: 3, name: "רשי" },
-					],
-				},
-			]),
-		);
+	it("opts into the queue with a typed JSON body and accepts an older website's immediate response", async () => {
+		await expect(
+			flush(
+				revalidateWebsite([
+					{
+						changes: [
+							{ kind: "article", id: 12, perekIds: [5, 7] },
+							{ kind: "author", id: 3, name: "רשי" },
+						],
+					},
+				]),
+			),
+		).resolves.toBe(true);
 
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
 		const [input, init] = fetchSpy.mock.calls[0];
 		const url = new URL(String(input));
+		expect(url.searchParams.get("action")).toBe("enqueue");
 		expect(url.searchParams.get("tag")).toBeNull();
 		expect(new Headers(init?.headers).get("content-type")).toBe(
 			"application/json",
@@ -136,6 +140,22 @@ describe("revalidateWebsite", () => {
 				{ kind: "author", id: 3, name: "רשי" },
 			],
 		});
+	});
+
+	it("delivers clock-driven expiries separately from queued edits", async () => {
+		const edit = articleChange({ id: 12, perekIds: [5] });
+		const expiry = dedicationChange({ id: 9, seferIds: [1] });
+		await flush(revalidateWebsite([edit, { ...expiry, immediate: true }]));
+
+		expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual([
+			"enqueue",
+			"immediate",
+		]);
+		expect(
+			fetchSpy.mock.calls.map((call: unknown[]) =>
+				JSON.parse(String((call[1] as RequestInit | undefined)?.body)),
+			),
+		).toEqual([{ changes: edit.changes }, { changes: expiry.changes }]);
 	});
 
 	it("debounces a burst of saves into one merged changes request", async () => {

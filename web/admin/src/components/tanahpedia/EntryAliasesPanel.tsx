@@ -265,7 +265,7 @@ export function EntryAliasesPanel({
 			{notice && (
 				<p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg p-3">
 					{notice}
-					{websiteUpdateQueued && " העדכון לאתר הציבורי נוסף לתור."}
+					{websiteUpdateQueued && " העדכון לאתר הציבורי התקבל."}
 				</p>
 			)}
 			{websiteUpdateQueued === false && (

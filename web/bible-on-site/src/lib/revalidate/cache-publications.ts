@@ -1,17 +1,18 @@
 import { clearUnitSummaryPrefetch } from "@/app/components/reading/unit-summary-prefetch";
 import { query } from "@/lib/api-client";
 
-const refreshKey = Symbol.for("bible-on-site.isr-cache-publications");
 const POLL_INTERVAL_MS = 10_000;
 const READ_WAIT_MS = 500;
 const PAGE_SIZE = 200;
 
 type ApplyPublication = (tags: string[], publishedAt: number) => void;
 type Refresh = (apply: ApplyPublication) => Promise<void> | undefined;
-const runtime = globalThis as typeof globalThis & { [refreshKey]?: Refresh };
+const runtime = globalThis as typeof globalThis & {
+	bibleOnSiteRefreshCachePublications?: Refresh;
+};
 
 export function registerCachePublications(checkpoint: string): void {
-	if (runtime[refreshKey]) return;
+	if (runtime.bibleOnSiteRefreshCachePublications) return;
 
 	// Keep the snapshot boundary exact: SQL compares DATETIME(6) rather than
 	// rounding via a JavaScript Date or applying the local process timezone.
@@ -43,7 +44,7 @@ export function registerCachePublications(checkpoint: string): void {
 	// The standalone cache handler is loaded by Node outside Next's bundled
 	// instrumentation. Share the reader, without duplicating the pool or
 	// importing a second copy of the framework's tag manifest.
-	runtime[refreshKey] = (apply) => {
+	runtime.bibleOnSiteRefreshCachePublications = (apply) => {
 		if (pendingRead) return pendingRead;
 		if (performance.now() < nextReadAt) return;
 

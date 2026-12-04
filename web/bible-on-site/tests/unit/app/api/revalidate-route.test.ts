@@ -418,7 +418,7 @@ describe("POST /api/revalidate", () => {
 		it("queues the dependencies without invalidating or notifying on intake", async () => {
 			const res = await POST(
 				jsonReq(
-					"/api/revalidate",
+					"/api/revalidate?action=enqueue",
 					JSON.stringify({
 						changes: [{ kind: "article", id: 12, perekIds: [5] }],
 					}),
@@ -436,6 +436,24 @@ describe("POST /api/revalidate", () => {
 			expect(mockRevalidateTag).not.toHaveBeenCalled();
 			expect(mockRevalidatePath).not.toHaveBeenCalled();
 			expect(mockCollect).not.toHaveBeenCalled();
+		});
+
+		it("immediately refreshes typed changes from an older admin or API", async () => {
+			const res = await POST(
+				jsonReq(
+					"/api/revalidate",
+					JSON.stringify({
+						changes: [{ kind: "article", id: 12, perekIds: [5] }],
+					}),
+				),
+			);
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({ revalidated: true });
+			expect(mockRevalidateTag).toHaveBeenCalledWith("article:12", {
+				expire: 0,
+			});
+			expect(mockRevalidatePath).toHaveBeenCalledWith("/929/5");
+			expect(enqueueRevalidation).not.toHaveBeenCalled();
 		});
 
 		it("expires the union when run and records the exact Next cache keys", async () => {
@@ -490,7 +508,7 @@ describe("POST /api/revalidate", () => {
 			});
 			const res = await POST(
 				jsonReq(
-					"/api/revalidate?tag=perushim",
+					"/api/revalidate?action=enqueue&tag=perushim",
 					JSON.stringify({
 						changes: [{ kind: "article", id: 12, perekIds: [5] }],
 					}),

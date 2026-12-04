@@ -11,7 +11,10 @@ import {
 	verifyIdToken,
 	verifyServiceAccessToken,
 } from "./server/auth";
-import { rescanDedicationExpiries } from "./server/dedication-expiry";
+import {
+	rescanDedicationExpiries,
+	startDedicationExpiryDiscovery,
+} from "./server/dedication-expiry";
 import { ensureEmailWorkerStarted } from "./server/email-worker-runtime.server";
 import {
 	measureCovEnabled,
@@ -29,6 +32,7 @@ if (productionRuntime()) ensureContributionMigrationsStarted();
 // was down. Skipped when the website endpoint is not configured — every
 // flush would no-op on the same check anyway.
 if (process.env.VITE_WEBSITE_URL && process.env.REVALIDATE_SECRET) {
+	startDedicationExpiryDiscovery();
 	void rescanDedicationExpiries().catch((error) =>
 		console.error("dedication expiry rescan failed:", error),
 	);

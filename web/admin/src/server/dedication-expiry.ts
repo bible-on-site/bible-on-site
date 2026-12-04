@@ -1,5 +1,12 @@
+import type { PoolConnection } from "mysql2/promise";
 import { adminIsShuttingDown, onAdminShutdown } from "./admin-shutdown.server";
-import { query } from "./db";
+import { query, txQuery } from "./db";
+import {
+	completeDedicationExpirySnapshots,
+	type DedicationExpirySnapshot,
+	dedicationTargetKey,
+	ensureDedicationExpirySnapshots,
+} from "./dedication-expiry-snapshots.server";
 import type { AdminTarget, DedicationTargetInput } from "./dedications";
 import { dedicationChange, revalidateWebsite } from "./website-revalidate";
 
@@ -19,25 +26,31 @@ import { dedicationChange, revalidateWebsite } from "./website-revalidate";
 // bound — a positive `unstable_cache` `revalidate` would convert every
 // statically rendered route to ISR; src/lib/dedications/loaders.ts). The
 // admin server arms one wake-up per dedication at its earliest future
-// expiry (own row or any link row); on wake the dedication's *current*
-// scope set is sent for immediate invalidation so published dedications
-// expire at the scheduled instant, independently of queued editor saves.
+// expiry (own row, any link row, or an old scope snapshot). At the wake-up
+// the relevant scopes are invalidated independently of queued editor saves.
 //
-// State is re-derived from the DB on every call: mid-flight edits move
-// the next instant, deletes end the chain, and instants beyond the
-// setTimeout cap re-arm on wake. Timers are per-instance like the
-// revalidate queue (website-revalidate.ts): a restart replays the scan
-// (`rescanDedicationExpiries`), and an expiry that elapsed while the
-// admin was down flushes on that rescan — over-invalidation is the safe
-// direction everywhere here.
+// Mutations save any removed clocks with their old target scope before the
+// live rows change. Boot catch-up replays those snapshots after a restart,
+// and a discovery pass picks up clocks saved by the separate API service.
 
 /** Longest single `setTimeout` arm (~24.8 days); farther instants re-arm. */
 const MAX_TIMER_MS = 2_147_483_647;
-const expiryTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const SNAPSHOT_DISCOVERY_MS = 30_000;
+const expiryTimers = new Map<
+	number,
+	{ timer: ReturnType<typeof setTimeout>; at: number }
+>();
+const expirySyncs = new Map<number, Promise<void>>();
 const activeExpiryWork = new Set<Promise<void>>();
+let discoveryTimer: ReturnType<typeof setInterval> | undefined;
+let discoveringSnapshots = false;
+
+function configured(): boolean {
+	return !!(process.env.VITE_WEBSITE_URL && process.env.REVALIDATE_SECRET);
+}
 
 onAdminShutdown(async () => {
-	clearExpiryTimers();
+	clearExpiryScheduling();
 	await Promise.allSettled(activeExpiryWork);
 });
 
@@ -57,6 +70,7 @@ interface ExpiryState {
 	next: Date | null;
 	/** True when at least one stored expiry already elapsed. */
 	elapsed: boolean;
+	snapshots: DedicationExpirySnapshot[];
 }
 
 /** The `{changes}` payload members for one dedication's assignment set. */
@@ -108,40 +122,36 @@ export function mergeChanges(
 /** The raw assignment set of a dedication, pre-commit readable (delete path). */
 export async function currentTargets(
 	id: number,
+	connection?: PoolConnection,
 ): Promise<DedicationTargetInput[]> {
+	const read = <T>(sql: string) =>
+		connection ? txQuery<T>(connection, sql, [id]) : query<T>(sql, [id]);
 	const [perek, sefer, helek, parasha, article, entry, masora] =
 		await Promise.all([
-			query<{
+			read<{
 				perek_id_low: number;
 				perek_id_high: number;
 				expires_at: string | null;
 			}>(
 				"SELECT perek_id_low, perek_id_high, CAST(expires_at AS CHAR) AS expires_at FROM tanah_perek_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ sefer_id: number; expires_at: string | null }>(
+			read<{ sefer_id: number; expires_at: string | null }>(
 				"SELECT sefer_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_sefer_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ helek_id: number; expires_at: string | null }>(
+			read<{ helek_id: number; expires_at: string | null }>(
 				"SELECT helek_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_helek_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ parasha_id: number; expires_at: string | null }>(
+			read<{ parasha_id: number; expires_at: string | null }>(
 				"SELECT parasha_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_parasha_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ article_id: number; expires_at: string | null }>(
+			read<{ article_id: number; expires_at: string | null }>(
 				"SELECT article_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_article_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ entry_id: string; expires_at: string | null }>(
+			read<{ entry_id: string; expires_at: string | null }>(
 				"SELECT entry_id, CAST(expires_at AS CHAR) AS expires_at FROM tanahpedia_entry_dedication WHERE dedication_id = ?",
-				[id],
 			),
-			query<{ expires_at: string | null }>(
+			read<{ expires_at: string | null }>(
 				"SELECT CAST(expires_at AS CHAR) AS expires_at FROM tanah_masora_dedication WHERE dedication_id = ?",
-				[id],
 			),
 		]);
 	return [
@@ -187,21 +197,26 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
 	const rows = await query<{
 		next_expiry: string | null;
 		has_elapsed: number;
+		snapshots: DedicationExpirySnapshot[] | null;
 	}>(
 		`SELECT CAST(MIN(CASE WHEN e.expires_at > UTC_TIMESTAMP() THEN e.expires_at END) AS CHAR) AS next_expiry,
-		        MAX(e.expires_at <= UTC_TIMESTAMP()) AS has_elapsed
+		        MAX(e.live_row AND e.expires_at <= UTC_TIMESTAMP()) AS has_elapsed,
+		        (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', id, 'targets', targets))
+		         FROM website_dedication_expiry_snapshot
+		         WHERE dedication_id = ? AND expires_at <= UTC_TIMESTAMP()) AS snapshots
 		 FROM (
-		     SELECT expires_at FROM tanah_dedication WHERE id = ?
-		     UNION ALL SELECT expires_at FROM tanah_perek_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanah_sefer_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanah_helek_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanah_parasha_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanah_article_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanahpedia_entry_dedication WHERE dedication_id = ?
-		     UNION ALL SELECT expires_at FROM tanah_masora_dedication WHERE dedication_id = ?
+		     SELECT expires_at, 1 AS live_row FROM tanah_dedication WHERE id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_perek_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_sefer_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_helek_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_parasha_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_article_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanahpedia_entry_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 1 FROM tanah_masora_dedication WHERE dedication_id = ?
+		     UNION ALL SELECT expires_at, 0 FROM website_dedication_expiry_snapshot WHERE dedication_id = ?
 		 ) e
 		 WHERE e.expires_at IS NOT NULL`,
-		[id, id, id, id, id, id, id, id],
+		[id, id, id, id, id, id, id, id, id, id],
 	);
 	const row = rows[0];
 	return {
@@ -209,6 +224,7 @@ async function dedicationExpiryState(id: number): Promise<ExpiryState> {
 			? new Date(`${row.next_expiry.replace(" ", "T")}Z`)
 			: null,
 		elapsed: row?.has_elapsed === 1,
+		snapshots: row?.snapshots ?? [],
 	};
 }
 
@@ -222,7 +238,19 @@ export function syncDedicationExpiry(
 	id: number,
 	invalidateElapsed = true,
 ): Promise<void> {
-	return trackExpiryWork(() => syncExpiry(id, invalidateElapsed));
+	if (!configured()) return Promise.resolve();
+	return trackExpiryWork(async () => {
+		const previous = expirySyncs.get(id);
+		const work = previous
+			? previous.then(() => syncExpiry(id, invalidateElapsed))
+			: syncExpiry(id, invalidateElapsed);
+		expirySyncs.set(id, work);
+		try {
+			await work;
+		} finally {
+			if (expirySyncs.get(id) === work) expirySyncs.delete(id);
+		}
+	});
 }
 
 async function syncExpiry(
@@ -232,50 +260,76 @@ async function syncExpiry(
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	try {
+		await ensureDedicationExpirySnapshots();
 		state = await dedicationExpiryState(id);
 	} catch (error) {
 		console.error(`dedication expiry state failed for ${id}:`, error);
 		return;
 	}
+	const targets = state.snapshots.flatMap((snapshot) => snapshot.targets);
 	if (invalidateElapsed && state.elapsed) {
 		try {
-			const targets = await currentTargets(id);
-			void revalidateWebsite([
-				{
-					...dedicationChange({ id, ...changeFromTargets(targets) }),
-					immediate: true,
-				},
-			]);
+			targets.push(...(await currentTargets(id)));
 		} catch (error) {
 			console.error(`dedication expiry flush failed for ${id}:`, error);
 		}
 	}
-	if (state.next !== null && !adminIsShuttingDown()) {
-		const delay = Math.min(state.next.getTime() - Date.now(), MAX_TIMER_MS);
+	let retrySnapshots = state.snapshots.length > 0;
+	if (targets.length > 0) {
+		try {
+			const scopes = new Map(
+				targets.map((target) => [dedicationTargetKey(target), target]),
+			);
+			const delivered = await revalidateWebsite([
+				{
+					...dedicationChange({
+						id,
+						...changeFromTargets([...scopes.values()]),
+					}),
+					immediate: true,
+				},
+			]);
+			if (delivered && retrySnapshots) {
+				await completeDedicationExpirySnapshots(state.snapshots);
+				retrySnapshots = false;
+			}
+		} catch (error) {
+			console.error(`dedication expiry flush failed for ${id}:`, error);
+		}
+	}
+	const now = Date.now();
+	const next = Math.min(
+		state.next?.getTime() ?? Infinity,
+		retrySnapshots ? now + SNAPSHOT_DISCOVERY_MS : Infinity,
+	);
+	if (Number.isFinite(next) && !adminIsShuttingDown()) {
+		const delay = Math.min(next - now, MAX_TIMER_MS);
 		const timer = setTimeout(() => {
 			expiryTimers.delete(id);
 			void syncDedicationExpiry(id);
 		}, delay);
 		timer.unref?.();
-		expiryTimers.set(id, timer);
+		expiryTimers.set(id, { timer, at: now + delay });
 	}
 }
 
-/** Drops a pending wake-up — the delete's own invalidation already ran. */
+/** Drops the previous timer before re-reading the live and retained clocks. */
 export function clearDedicationExpiry(id: number): void {
 	const existing = expiryTimers.get(id);
-	if (existing) clearTimeout(existing);
+	if (existing) clearTimeout(existing.timer);
 	expiryTimers.delete(id);
 }
 
-function clearExpiryTimers(): void {
-	for (const timer of expiryTimers.values()) clearTimeout(timer);
+function clearExpiryScheduling(): void {
+	clearInterval(discoveryTimer);
+	discoveryTimer = undefined;
+	for (const { timer } of expiryTimers.values()) clearTimeout(timer);
 	expiryTimers.clear();
 }
 
 /** Test hook: drops every armed expiry wake-up (same convention as
  * `__resetRevalidateForTests` in website-revalidate.ts). */
-export const __resetDedicationExpiryForTests = clearExpiryTimers;
+export const __resetDedicationExpiryForTests = clearExpiryScheduling;
 
 /**
  * Boot catch-up: re-derives every dedication that stores any expiry —
@@ -285,10 +339,11 @@ export const __resetDedicationExpiryForTests = clearExpiryTimers;
  * revalidation is configured; the flushes ride the same debounced queue.
  */
 export function rescanDedicationExpiries(): Promise<void> {
-	return trackExpiryWork(rescanExpiries);
+	return configured() ? trackExpiryWork(rescanExpiries) : Promise.resolve();
 }
 
 async function rescanExpiries(): Promise<void> {
+	await ensureDedicationExpirySnapshots();
 	const rows = await query<{ id: number }>(
 		`SELECT DISTINCT dedication_id AS id FROM (
 		     SELECT id AS dedication_id, expires_at FROM tanah_dedication
@@ -299,7 +354,46 @@ async function rescanExpiries(): Promise<void> {
 		     UNION ALL SELECT dedication_id, expires_at FROM tanah_article_dedication
 		     UNION ALL SELECT dedication_id, expires_at FROM tanahpedia_entry_dedication
 		     UNION ALL SELECT dedication_id, expires_at FROM tanah_masora_dedication
+		     UNION ALL SELECT dedication_id, expires_at FROM website_dedication_expiry_snapshot
 		 ) expiries WHERE expires_at IS NOT NULL`,
 	);
 	await Promise.all(rows.map((row) => syncDedicationExpiry(row.id)));
+}
+
+/** Discover clocks written by the API without rescanning all live dedications. */
+export function startDedicationExpiryDiscovery(): void {
+	if (!configured() || discoveryTimer || adminIsShuttingDown()) return;
+	discoveryTimer = setInterval(() => {
+		if (discoveringSnapshots) return;
+		discoveringSnapshots = true;
+		void trackExpiryWork(discoverExpirySnapshots)
+			.catch((error: unknown) =>
+				console.error("dedication expiry snapshot discovery failed:", error),
+			)
+			.finally(() => {
+				discoveringSnapshots = false;
+			});
+	}, SNAPSHOT_DISCOVERY_MS);
+	discoveryTimer.unref?.();
+}
+
+async function discoverExpirySnapshots(): Promise<void> {
+	await ensureDedicationExpirySnapshots();
+	const rows = await query<{
+		id: number;
+		expiry: string;
+	}>(`SELECT dedication_id AS id,
+		CAST(MIN(expires_at) AS CHAR) AS expiry
+		FROM website_dedication_expiry_snapshot
+		WHERE expires_at <= UTC_TIMESTAMP() + INTERVAL 1 MINUTE
+		GROUP BY dedication_id`);
+	await Promise.all(
+		rows.flatMap(({ id, expiry }) => {
+			const deadline = new Date(`${expiry.replace(" ", "T")}Z`).getTime();
+			const scheduled = expiryTimers.get(id);
+			if (expirySyncs.has(id) || (scheduled && scheduled.at <= deadline))
+				return [];
+			return [syncDedicationExpiry(id, false)];
+		}),
+	);
 }

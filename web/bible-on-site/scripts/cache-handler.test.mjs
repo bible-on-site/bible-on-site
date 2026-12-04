@@ -403,7 +403,6 @@ test("scoped quote and literal-percent keys remain distinct on disk", async () =
 
 test("shared ISR publications expire build seeds through Next's own manifest", async () => {
 	const dist = mkdtempSync(join(tmpdir(), "route-cache-publications-"));
-	const refresh = Symbol.for("bible-on-site.isr-cache-publications");
 	const tag = "test-durable-article";
 	try {
 		const handler = new Handler({
@@ -438,14 +437,15 @@ test("shared ISR publications expire build seeds through Next's own manifest", a
 
 		// The publication occurred during packaging, before the cache file
 		// was generated from the older build database snapshot.
-		globalThis[refresh] = (apply) => apply([tag], beforeBoot - 1);
+		globalThis.bibleOnSiteRefreshCachePublications = (apply) =>
+			apply([tag], beforeBoot - 1);
 		assert.equal(await handler.get(key, ctx), null);
 
 		// ISR only invalidates until a render using the current data is saved.
 		await handler.set(key, page, ctx);
 		assert.equal((await handler.get(key, ctx)).value.html, page.html);
 	} finally {
-		delete globalThis[refresh];
+		delete globalThis.bibleOnSiteRefreshCachePublications;
 		rmSync(dist, { recursive: true, force: true });
 	}
 });

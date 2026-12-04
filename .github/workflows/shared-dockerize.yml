@@ -374,6 +374,7 @@ jobs:
             --ignore-table="$DB_NAME.tanahpedia_entry_revision" \
             --ignore-table="$DB_NAME.website_revalidation_queue" \
             --ignore-table="$DB_NAME.website_revalidation_publication" \
+            --ignore-table="$DB_NAME.website_dedication_expiry_snapshot" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
           # Row exclusion removes the table definition too. The deploy manifest

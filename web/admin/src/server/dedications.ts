@@ -1,12 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
-import { query, queryOne, transaction, txExecute } from "./db";
+import { query, transaction, txExecute, txQueryOne } from "./db";
 import {
 	changeFromTargets,
-	clearDedicationExpiry,
 	currentTargets,
 	mergeChanges,
 	syncDedicationExpiry,
 } from "./dedication-expiry";
+import {
+	ensureDedicationExpirySnapshots,
+	preserveDedicationExpirySnapshots,
+} from "./dedication-expiry-snapshots.server";
 import {
 	deleteTargetRows,
 	insertTarget,
@@ -550,16 +553,22 @@ export const updateDedication = createServerFn({ method: "POST" })
 		...validateUpsert(data),
 	}))
 	.handler(async ({ data }): Promise<{ id: number }> => {
-		if (
-			!(await queryOne("SELECT id FROM tanah_dedication WHERE id = ?", [
-				data.id,
-			]))
-		) {
-			throw new Error("ההקדשה לא נמצאה");
-		}
 		await validateReferenceTargets(data.targets);
-		const oldTargets = await currentTargets(data.id);
-		await transaction(async (connection) => {
+		await ensureDedicationExpirySnapshots();
+		const oldTargets = await transaction(async (connection) => {
+			const previous = await txQueryOne<{ expiresAt: string | null }>(
+				connection,
+				"SELECT CAST(expires_at AS CHAR) AS expiresAt FROM tanah_dedication WHERE id = ? FOR UPDATE",
+				[data.id],
+			);
+			if (!previous) throw new Error("ההקדשה לא נמצאה");
+			const targets = await currentTargets(data.id, connection);
+			await preserveDedicationExpirySnapshots(
+				connection,
+				data.id,
+				{ ...previous, targets },
+				data,
+			);
 			await txExecute(
 				connection,
 				"UPDATE tanah_dedication SET subject = ?, expires_at = ? WHERE id = ?",
@@ -576,6 +585,7 @@ export const updateDedication = createServerFn({ method: "POST" })
 			for (const t of data.targets) {
 				await insertTarget(connection, data.id, t);
 			}
+			return targets;
 		});
 		void revalidateWebsite([
 			dedicationChange(mergeChanges(data.id, oldTargets, data.targets)),
@@ -587,17 +597,33 @@ export const updateDedication = createServerFn({ method: "POST" })
 export const deleteDedication = createServerFn({ method: "POST" })
 	.validator((id: number) => id)
 	.handler(async ({ data: id }): Promise<{ id: number }> => {
-		// Capture the assignment set pre-commit — it cascades away with the row.
-		const oldTargets = await currentTargets(id);
-		await transaction(async (connection) => {
+		await ensureDedicationExpirySnapshots();
+		const oldTargets = await transaction(async (connection) => {
+			const previous = await txQueryOne<{ expiresAt: string | null }>(
+				connection,
+				"SELECT CAST(expires_at AS CHAR) AS expiresAt FROM tanah_dedication WHERE id = ? FOR UPDATE",
+				[id],
+			);
+			if (!previous) return [];
+			const targets = await currentTargets(id, connection);
+			await preserveDedicationExpirySnapshots(
+				connection,
+				id,
+				{
+					...previous,
+					targets,
+				},
+				{ expiresAt: null, targets: [] },
+			);
 			await txExecute(connection, "DELETE FROM tanah_dedication WHERE id = ?", [
 				id,
 			]);
+			return targets;
 		});
 		void revalidateWebsite([
 			dedicationChange({ id, ...changeFromTargets(oldTargets) }),
 		]);
-		clearDedicationExpiry(id);
+		void syncDedicationExpiry(id, false);
 		return { id };
 	});
 
