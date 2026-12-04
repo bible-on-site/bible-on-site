@@ -621,6 +621,37 @@ test("only the API EventBridge trigger is disabled for coordinated publication",
 	}
 });
 
+test("the ISR acknowledgment policy grants a regional read of the exact website service", () => {
+	const template = parse(
+		readFileSync(
+			new URL(
+				"../../../docs/aws/cloudformation/github-oidc.yaml",
+				import.meta.url,
+			),
+			"utf8",
+		),
+		{ logLevel: "silent" },
+	);
+	const role = template.Resources.GitHubActionsECRDeployRole;
+	const policy = role.Properties.Policies.find(
+		(entry) => entry.PolicyName === "GitHubActionsWebsiteISRDescribeService",
+	);
+	assert.deepEqual(policy?.PolicyDocument.Statement, [
+		{
+			Sid: "WebsiteISRDescribeService",
+			Effect: "Allow",
+			Action: "ecs:DescribeServices",
+			Resource:
+				"arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/bible-on-site-cluster/bible-on-site-website",
+			Condition: {
+				StringEquals: {
+					"aws:RequestedRegion": "AWS::Region",
+				},
+			},
+		},
+	]);
+});
+
 test("only master API releases assume the dedicated role with API-only image access", () => {
 	const template = readFileSync(
 		new URL(

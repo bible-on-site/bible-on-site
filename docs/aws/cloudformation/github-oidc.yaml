@@ -215,9 +215,9 @@ Resources:
                 token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}/${GitHubRepo}:*"
       ManagedPolicyArns:
         - !Ref GitHubActionsECRDeployPolicy
-      # Keep the ownership read on this exact role, leaving the existing shared
-      # managed policy untouched. This Describe API has no resource-level scope.
       Policies:
+        # Keep the ownership read on this exact role. This Describe API has no
+        # resource-level scope.
         - PolicyName: GitHubActionsSSGBuildRuleOwnershipRead
           PolicyDocument:
             Version: "2012-10-17"
@@ -226,6 +226,19 @@ Resources:
                 Effect: Allow
                 Action: ec2:DescribeSecurityGroupRules
                 Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+        # Website CD waits for the old tasks to drain before acknowledging its
+        # ISR snapshot. Scope that read to the production service and region.
+        - PolicyName: GitHubActionsWebsiteISRDescribeService
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WebsiteISRDescribeService
+                Effect: Allow
+                Action: ecs:DescribeServices
+                Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/bible-on-site-cluster/bible-on-site-website"
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: !Ref AWS::Region
