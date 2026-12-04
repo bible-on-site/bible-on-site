@@ -26,7 +26,8 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
 
         // פרשה על הפרק → בראשית — a foreign-division reader is now active.
         Page.ReturnHome();
-        Platform.Tap(Driver!, Page.ScrollToVisible("HomeParasha"));
+        Page.ScrollToVisible("HomeParasha");
+        Page.Tap("HomeParasha");
         // A row can appear after the page transition. The iOS snapshot's Text
         // is the announced label, while Android puts it in the description.
         var parashaDeadline = DateTime.UtcNow.AddSeconds(45);
