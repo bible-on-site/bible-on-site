@@ -1278,6 +1278,11 @@ jobs:
         # checkout.
         run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
 
+      # The launcher tests exercise short subprocess deadlines. Run their
+      # preflight at normal priority before starting the parallel CI work.
+      - name: Website unit test preflight
+        run: bun run precoverage:unit
+
       # The browser install only needs node_modules; it runs in the background
       # across lint/unit/MySQL/Rust and is gated before E2E. On a binary-cache
       # hit only the system dependencies are installed.
@@ -1341,7 +1346,7 @@ jobs:
       - name: Unit Test
         id: bun-unit-test
         background: true
-        run: nice -n 10 bun run coverage:unit
+        run: nice -n 10 node --run coverage:unit
 
       - name: Local flip-book workflow guards
         run: >-
