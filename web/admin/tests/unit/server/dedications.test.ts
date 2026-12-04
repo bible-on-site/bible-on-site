@@ -145,6 +145,21 @@ function stubQueries(rows: FixtureRows) {
 			}));
 		if (sql.startsWith("SELECT DISTINCT")) return rows.ids ?? [];
 		if (sql.includes("MIN(CASE")) return rows.state ?? [];
+		if (sql.startsWith("SELECT 'perek' AS kind")) {
+			return (
+				[
+					"perek",
+					"sefer",
+					"helek",
+					"parasha",
+					"article",
+					"entry",
+					"masora",
+				] as const
+			).flatMap((kind) =>
+				(rows[kind] ?? []).map((row) => ({ kind, ...(row as object) })),
+			);
+		}
 		if (sql.includes("FROM tanah_dedication ")) return rows.dedication ?? [];
 		if (sql.includes("tanah_dedication_dedication_type"))
 			return rows.purposeLink ?? [];
@@ -688,6 +703,14 @@ describe("expiry scheduling regression cases", () => {
 		}
 	});
 
+	it("invalidates all dedication caches when a cascade removed the last live scope", async () => {
+		stubQueries({ state: [{ next_expiry: null, has_elapsed: 1 }] });
+		await syncDedicationExpiry(9);
+		expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+			{ changes: [{ kind: "dedication", id: 9 }], immediate: true },
+		]);
+	});
+
 	it("preserves old cross-sefer assignments and expiry through a restart", async () => {
 		const originalExpiry = "2030-01-01 00:00:10";
 		mocks.queryOne.mockResolvedValue({ expiresAt: originalExpiry });
@@ -708,13 +731,13 @@ describe("expiry scheduling regression cases", () => {
 		const snapshotWrite = mocks.txExecute.mock.calls.find(([, sql]) =>
 			sql.startsWith("INSERT INTO website_dedication_expiry_snapshot"),
 		);
-		expect(snapshotWrite?.[2]).toEqual([
+		expect(snapshotWrite?.[2]?.slice(0, 3)).toEqual([
 			expect.any(String),
 			9,
 			originalExpiry,
-			JSON.stringify([
-				{ kind: "sefer", seferId: 1, expiresAt: "2030-01-01 00:00:20" },
-			]),
+		]);
+		expect(JSON.parse(String(snapshotWrite?.[2]?.[3]))).toEqual([
+			{ kind: "sefer", seferId: 1, expiresAt: "2030-01-01 00:00:20" },
 		]);
 		expect(mocks.revalidateWebsite.mock.calls).toEqual([
 			[
@@ -1069,8 +1092,8 @@ describe("rescanDedicationExpiries", () => {
 					? [{ next_expiry: "2030-01-01 00:00:00", has_elapsed: 0 }]
 					: [{ next_expiry: null, has_elapsed: 1 }];
 			}
-			if (sql.includes("FROM tanah_sefer_dedication"))
-				return [{ sefer_id: 1, expires_at: null }];
+			if (sql.startsWith("SELECT 'perek' AS kind"))
+				return [{ kind: "sefer", sefer_id: 1, expires_at: null }];
 			return [];
 		});
 

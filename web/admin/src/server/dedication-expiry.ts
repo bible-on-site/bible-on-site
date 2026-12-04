@@ -124,73 +124,63 @@ export async function currentTargets(
 	id: number,
 	connection?: PoolConnection,
 ): Promise<DedicationTargetInput[]> {
-	const read = <T>(sql: string) =>
-		connection ? txQuery<T>(connection, sql, [id]) : query<T>(sql, [id]);
-	const [perek, sefer, helek, parasha, article, entry, masora] =
-		await Promise.all([
-			read<{
-				perek_id_low: number;
-				perek_id_high: number;
-				expires_at: string | null;
-			}>(
-				"SELECT perek_id_low, perek_id_high, CAST(expires_at AS CHAR) AS expires_at FROM tanah_perek_dedication WHERE dedication_id = ?",
-			),
-			read<{ sefer_id: number; expires_at: string | null }>(
-				"SELECT sefer_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_sefer_dedication WHERE dedication_id = ?",
-			),
-			read<{ helek_id: number; expires_at: string | null }>(
-				"SELECT helek_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_helek_dedication WHERE dedication_id = ?",
-			),
-			read<{ parasha_id: number; expires_at: string | null }>(
-				"SELECT parasha_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_parasha_dedication WHERE dedication_id = ?",
-			),
-			read<{ article_id: number; expires_at: string | null }>(
-				"SELECT article_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_article_dedication WHERE dedication_id = ?",
-			),
-			read<{ entry_id: string; expires_at: string | null }>(
-				"SELECT entry_id, CAST(expires_at AS CHAR) AS expires_at FROM tanahpedia_entry_dedication WHERE dedication_id = ?",
-			),
-			read<{ expires_at: string | null }>(
-				"SELECT CAST(expires_at AS CHAR) AS expires_at FROM tanah_masora_dedication WHERE dedication_id = ?",
-			),
-		]);
-	return [
-		...perek.map((r) => ({
-			kind: "perek" as const,
-			perekIdLow: r.perek_id_low,
-			perekIdHigh: r.perek_id_high,
-			expiresAt: r.expires_at,
-		})),
-		...sefer.map((r) => ({
-			kind: "sefer" as const,
-			seferId: r.sefer_id,
-			expiresAt: r.expires_at,
-		})),
-		...helek.map((r) => ({
-			kind: "helek" as const,
-			helekId: r.helek_id,
-			expiresAt: r.expires_at,
-		})),
-		...parasha.map((r) => ({
-			kind: "parasha" as const,
-			parashaId: r.parasha_id,
-			expiresAt: r.expires_at,
-		})),
-		...article.map((r) => ({
-			kind: "article" as const,
-			articleId: r.article_id,
-			expiresAt: r.expires_at,
-		})),
-		...entry.map((r) => ({
-			kind: "entry" as const,
-			entryId: r.entry_id,
-			expiresAt: r.expires_at,
-		})),
-		...masora.map((r) => ({
-			kind: "masora" as const,
-			expiresAt: r.expires_at,
-		})),
-	];
+	type TargetRow = {
+		kind: DedicationTargetInput["kind"];
+		perek_id_low?: number;
+		perek_id_high?: number;
+		sefer_id?: number;
+		helek_id?: number;
+		parasha_id?: number;
+		article_id?: number;
+		entry_id?: string;
+		expires_at: string | null;
+	};
+	const sql = `SELECT 'perek' AS kind, perek_id_low, perek_id_high,
+		NULL AS sefer_id, NULL AS helek_id, NULL AS parasha_id, NULL AS article_id, NULL AS entry_id,
+		CAST(expires_at AS CHAR) AS expires_at
+		FROM tanah_perek_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'sefer', NULL, NULL, sefer_id, NULL, NULL, NULL, NULL, CAST(expires_at AS CHAR)
+		FROM tanah_sefer_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'helek', NULL, NULL, NULL, helek_id, NULL, NULL, NULL, CAST(expires_at AS CHAR)
+		FROM tanah_helek_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'parasha', NULL, NULL, NULL, NULL, parasha_id, NULL, NULL, CAST(expires_at AS CHAR)
+		FROM tanah_parasha_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'article', NULL, NULL, NULL, NULL, NULL, article_id, NULL, CAST(expires_at AS CHAR)
+		FROM tanah_article_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'entry', NULL, NULL, NULL, NULL, NULL, NULL, entry_id, CAST(expires_at AS CHAR)
+		FROM tanahpedia_entry_dedication WHERE dedication_id = ?
+		UNION ALL SELECT 'masora', NULL, NULL, NULL, NULL, NULL, NULL, NULL, CAST(expires_at AS CHAR)
+		FROM tanah_masora_dedication WHERE dedication_id = ?`;
+	const params = [id, id, id, id, id, id, id];
+	const rows = connection
+		? await txQuery<TargetRow>(connection, sql, params)
+		: await query<TargetRow>(sql, params);
+	return rows.map((row) => {
+		const { kind, expires_at: expiresAt } = row;
+		switch (kind) {
+			case "perek":
+				return {
+					kind,
+					expiresAt,
+					perekIdLow: row.perek_id_low,
+					perekIdHigh: row.perek_id_high,
+				};
+			case "sefer":
+				return { kind, expiresAt, seferId: row.sefer_id };
+			case "helek":
+				return { kind, expiresAt, helekId: row.helek_id };
+			case "parasha":
+				return { kind, expiresAt, parashaId: row.parasha_id };
+			case "article":
+				return { kind, expiresAt, articleId: row.article_id };
+			case "entry":
+				return { kind, expiresAt, entryId: row.entry_id };
+			case "masora":
+				return { kind, expiresAt };
+			default:
+				throw new Error("Unknown dedication assignment kind");
+		}
+	});
 }
 
 async function dedicationExpiryState(id: number): Promise<ExpiryState> {
@@ -267,28 +257,37 @@ async function syncExpiry(
 		return;
 	}
 	const targets = state.snapshots.flatMap((snapshot) => snapshot.targets);
+	let missingLiveTargets = false;
 	if (invalidateElapsed && state.elapsed) {
 		try {
-			targets.push(...(await currentTargets(id)));
+			const current = await currentTargets(id);
+			// A cascading delete can erase a published target before this wake.
+			// Send an unscoped change so the website expires every dedication cache.
+			missingLiveTargets = current.length === 0;
+			targets.push(...current);
 		} catch (error) {
 			console.error(`dedication expiry flush failed for ${id}:`, error);
 		}
 	}
 	let retrySnapshots = state.snapshots.length > 0;
-	if (targets.length > 0) {
+	if (targets.length > 0 || missingLiveTargets) {
 		try {
 			const scopes = new Map(
 				targets.map((target) => [dedicationTargetKey(target), target]),
 			);
-			const delivered = await revalidateWebsite([
-				{
+			const changes = [];
+			if (scopes.size > 0) {
+				changes.push({
 					...dedicationChange({
 						id,
 						...changeFromTargets([...scopes.values()]),
 					}),
 					immediate: true,
-				},
-			]);
+				});
+			}
+			if (missingLiveTargets)
+				changes.push({ ...dedicationChange({ id }), immediate: true });
+			const delivered = await revalidateWebsite(changes);
 			if (delivered && retrySnapshots) {
 				await completeDedicationExpirySnapshots(state.snapshots);
 				retrySnapshots = false;

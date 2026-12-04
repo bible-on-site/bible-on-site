@@ -370,7 +370,7 @@ async function readTagDigest(
 	return images[0].imageDigest;
 }
 
-async function readImageByDigest(
+export async function readImageByDigest(
 	client: ECRClient,
 	repositoryName: string,
 	digest: string,
@@ -405,7 +405,7 @@ async function readImageByDigest(
 	return { manifest, mediaType, digest };
 }
 
-async function readImage(
+export async function readImage(
 	client: ECRClient,
 	repositoryName: string,
 	tag: string,

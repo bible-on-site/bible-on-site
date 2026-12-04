@@ -21,8 +21,8 @@ jest.mock("@/lib/seo/indexnow", () => ({
 }));
 jest.mock("next/server", () => ({ after: jest.fn() }));
 
-const keyTransport =
-	jest.mocked(createRemoteJWKSet).mock.calls[0]?.[1]?.[customFetch];
+const { [customFetch]: keyTransport } =
+	jest.mocked(createRemoteJWKSet).mock.calls[0]?.[1] ?? {};
 
 const releaseClaims = {
 	repository_id: "810119373",

@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { after } from "next/server";
 import { acknowledgeRevalidationThrough } from "@/lib/revalidate/queue";
@@ -30,12 +30,9 @@ async function isWebsiteDeployment(request: Request): Promise<boolean> {
 	if (secret !== null) {
 		const expected = process.env.REVALIDATE_SECRET;
 		if (!expected) return false;
-		const received = Buffer.from(secret);
-		const configured = Buffer.from(expected);
-		return (
-			received.length === configured.length &&
-			timingSafeEqual(received, configured)
-		);
+		const received = createHash("sha256").update(secret).digest();
+		const configured = createHash("sha256").update(expected).digest();
+		return timingSafeEqual(received, configured);
 	}
 
 	const token = request.headers

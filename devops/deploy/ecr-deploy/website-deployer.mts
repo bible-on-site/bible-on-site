@@ -13,7 +13,10 @@ import {
 } from "../../github/release/acknowledge-website-isr.mjs";
 import type { ECRConfig } from "./ecr-client.mts";
 import { ECRDeployerBase } from "./ecr-deployer-base.mts";
-import { waitForWebsiteRollout } from "./website-rollout.mts";
+import {
+	waitForWebsiteRollout,
+	websiteSupportsIsrAcknowledgment,
+} from "./website-rollout.mts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,17 +54,18 @@ export class WebsiteECRDeployer extends ECRDeployerBase {
 	override async deploy(): Promise<void> {
 		if (!this.manualProductionRelease) return super.deploy();
 
-		// Check access before publishing latest, which triggers the ECS rollout.
-		const secret = await this.websiteParameter(
-			"bible-on-site-revalidate-secret",
-		);
 		await super.deploy();
+		const version = await this.getLocalVersion();
+		const supportsAcknowledgment = await websiteSupportsIsrAcknowledgment(
+			this.client,
+			this.ecrRepositoryName,
+			version,
+		);
 		const ecs = new ECSClient({
 			region: this.config.region,
 			credentials: this.client.config.credentials,
 		});
 		try {
-			const version = await this.getLocalVersion();
 			await waitForWebsiteRollout(version, async () => {
 				const result = await ecs.send(
 					new DescribeServicesCommand({
@@ -88,6 +92,15 @@ export class WebsiteECRDeployer extends ECRDeployerBase {
 						NODE_PATH: path.resolve(__dirname, "../../node_modules"),
 					},
 				},
+			);
+			if (!supportsAcknowledgment) {
+				this.info(
+					"This website image predates ISR checkpoints. Pending edits were preserved.",
+				);
+				return;
+			}
+			const secret = await this.websiteParameter(
+				"bible-on-site-revalidate-secret",
 			);
 			await acknowledgeWebsiteIsr(version, { "x-revalidate-secret": secret });
 		} finally {

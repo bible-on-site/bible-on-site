@@ -644,6 +644,34 @@ describe("article covering sources", () => {
 		expect(articleDelete).toBeGreaterThan(coveringDelete);
 	});
 
+	it("stores an assignment-only expiry before deleting its article", async () => {
+		const expiry = "2030-01-01 00:00:00";
+		mocks.txQueryOne.mockResolvedValue({ id: 7 });
+		mocks.txQuery.mockResolvedValue([{ id: 9, expiry }]);
+		mocks.txExecute.mockResolvedValue({});
+		await deleteArticle({ data: 7 });
+
+		const writes = mocks.txExecute.mock.calls;
+		const snapshotIndex = writes.findIndex(([, sql]) =>
+			String(sql).includes("INSERT INTO website_dedication_expiry_snapshot"),
+		);
+		const deleteIndex = writes.findIndex(([, sql]) =>
+			String(sql).includes("DELETE FROM tanah_article WHERE"),
+		);
+		expect(snapshotIndex).toBeGreaterThanOrEqual(0);
+		expect(deleteIndex).toBeGreaterThan(snapshotIndex);
+		expect(writes[snapshotIndex]).toEqual([
+			mocks.conn,
+			expect.any(String),
+			[
+				expect.any(String),
+				9,
+				expiry,
+				JSON.stringify([{ kind: "article", articleId: 7 }]),
+			],
+		]);
+	});
+
 	it("delete tolerates a pre-upgrade schema with no covering table", async () => {
 		mocks.txExecute.mockImplementation((_: unknown, sql: string) => {
 			if (String(sql).includes("tanah_article_covering_source")) {
