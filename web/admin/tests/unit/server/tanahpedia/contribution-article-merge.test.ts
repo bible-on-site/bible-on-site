@@ -452,7 +452,10 @@ it("invalidates old and current article routes plus every affected dedication on
 		{ kind: "dedication", value: { id: 9, articleIds: [123] } },
 		{ kind: "dedication", value: { id: 10, articleIds: [123] } },
 	]);
-	expect(deps.sync.mock.calls.map(([id]) => id)).toEqual([9, 10]);
+	expect(deps.sync.mock.calls).toEqual([
+		[9, false],
+		[10, false],
+	]);
 });
 
 it("does not hide a postcommit invalidation failure or continue expiry sync after it", async () => {

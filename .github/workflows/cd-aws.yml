@@ -281,6 +281,25 @@ jobs:
           # www/canonical host normalization and real-404 regression check (#2377).
           node web/bible-on-site/scripts/verify-canonical-hosts.mjs --domain xn--febl3a.co.il --domain xn--febl3a.com
 
+      - name: Acknowledge ISR edits covered by the deployed website snapshot
+        if: ${{ steps.guard.outputs.deploy == 'true' && env.MODULE_NAME == 'website' }}
+        run: |
+          set -euo pipefail
+          # Recovery may publish an image produced before checkpoint support.
+          test -f release-source/web/bible-on-site/src/app/api/revalidate/deployment/route.ts || exit 0
+
+          # A public request can reach the new task before ECS stops routing to
+          # the old task. Require the completed deployment before clearing rows.
+          service=(--cluster bible-on-site-cluster --services bible-on-site-website)
+          aws ecs wait services-stable "${service[@]}"
+          state=$(aws ecs describe-services "${service[@]}" --output json)
+          jq -e '.services | length == 1 and
+            all(.[]; .status == "ACTIVE" and .desiredCount > 0 and
+              .runningCount == .desiredCount and .pendingCount == 0 and
+              (.deployments | length == 1 and
+                all(.[]; .status == "PRIMARY" and .rolloutState == "COMPLETED")))' <<<"$state" >/dev/null
+          node devops/github/release/acknowledge-website-isr.mjs
+
       - name: Record deployment result
         if: ${{ always() && steps.guard.outputs.deployment_id != '' }}
         env:

@@ -175,6 +175,7 @@ describe("EntryAliasesPanel", () => {
 			name: "משה",
 			targetCount: 1,
 			kind: "alias",
+			websiteUpdateQueued: true,
 		});
 		renderPanel();
 		fireEvent.click(
@@ -199,16 +200,16 @@ describe("EntryAliasesPanel", () => {
 			}),
 		);
 		expect(
-			await screen.findByText(/«משה» מפנה ישירות לערך היעד/),
+			await screen.findByText(/העדכון לאתר הציבורי התקבל/),
 		).toBeInTheDocument();
 	});
 
-	it("warns when the save committed but the website invalidation did not apply", async () => {
+	it("warns when the save committed but queue delivery failed", async () => {
 		mocks.saveEntryAlias.mockResolvedValue({
 			name: "משה",
 			targetCount: 1,
 			kind: "alias",
-			websiteFresh: false,
+			websiteUpdateQueued: false,
 		});
 		renderPanel();
 		fireEvent.click(
@@ -223,10 +224,10 @@ describe("EntryAliasesPanel", () => {
 		fireEvent.click(screen.getByRole("button", { name: "שמור כתובת" }));
 
 		expect(
-			await screen.findByText(/«משה» מפנה ישירות לערך היעד/),
+			await screen.findByText(/נשמרה הפניה מהשם "משה" לערך היעד/),
 		).toBeInTheDocument();
 		expect(
-			await screen.findByText(/עדכון האתר הציבורי לא הוחל/),
+			await screen.findByText(/מסירת העדכון לתור נכשלה/),
 		).toBeInTheDocument();
 	});
 

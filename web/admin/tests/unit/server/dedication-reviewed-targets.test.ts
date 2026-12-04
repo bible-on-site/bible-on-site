@@ -14,6 +14,7 @@ vi.mock("~/server/db", () => ({
 	query: vi.fn(),
 	queryOne: vi.fn(),
 	transaction: db.transaction,
+	txQuery: async () => [],
 	txQueryOne: db.one,
 	txExecute: db.execute,
 }));
@@ -58,7 +59,7 @@ beforeEach(() => {
 			if (sql.includes("FROM tanah_dedication WHERE")) {
 				order.push("owner-lock");
 				expect(params).toHaveLength(1);
-				return ownerExists ? { id: params[0] } : null;
+				return ownerExists ? { id: params[0], expiresAt: null } : null;
 			}
 			if (
 				!sql.includes(
@@ -75,6 +76,9 @@ beforeEach(() => {
 		async (connection, sql: string, params: (number | string | null)[]) => {
 			expect(connection).toBe(conn);
 			order.push("write");
+			if (sql.startsWith("INSERT INTO website_dedication_expiry_snapshot")) {
+				return;
+			}
 			if (sql.startsWith("INSERT INTO tanah_article_dedication")) {
 				rows.set(
 					key(Number(params[1]), Number(params[0])),
@@ -127,7 +131,21 @@ it("fails before child reads when any sorted dedication owner is missing", async
 it("locks the owning aggregate before adding one article assignment in the caller's transaction", async () => {
 	const untouched = new Map(rows);
 	await update(null, { expiresAt: "2028-02-01T01:02" });
-	expect(order).toEqual(["owner-lock", "assignment-lock", "write"]);
+	expect(order).toEqual(["owner-lock", "assignment-lock", "write", "write"]);
+	expect(db.execute).toHaveBeenNthCalledWith(
+		1,
+		conn,
+		expect.stringContaining("CAST(? AS DATETIME) > UTC_TIMESTAMP()"),
+		[
+			expect.any(String),
+			9,
+			"2028-02-01 01:02:00",
+			JSON.stringify([
+				{ kind: "article", articleId: 123, expiresAt: "2028-02-01 01:02:00" },
+			]),
+			"2028-02-01 01:02:00",
+		],
+	);
 	expect(rows.get(key(9, 123))).toBe("2028-02-01 01:02:00");
 	rows.delete(key(9, 123));
 	expect(rows).toEqual(untouched);
@@ -147,7 +165,15 @@ it("changes an exact reviewed expiry without rewriting other targets", async () 
 			[key(9, 123), null],
 		]),
 	);
-	expect(db.execute.mock.calls[0][1]).toMatch(
+	expect(db.execute.mock.calls[0][2]).toEqual([
+		expect.any(String),
+		9,
+		"2027-01-01 00:00:00",
+		JSON.stringify([
+			{ kind: "article", articleId: 123, expiresAt: "2027-01-01 00:00:00" },
+		]),
+	]);
+	expect(db.execute.mock.calls[1][1]).toMatch(
 		/^UPDATE tanah_article_dedication SET expires_at=\? WHERE dedication_id=\? AND article_id=\?$/,
 	);
 });

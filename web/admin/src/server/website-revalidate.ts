@@ -28,17 +28,12 @@ export type { ArticleCoveringSpan, EntityChange };
  * - `tag`/`path`/`type` — the legacy query-parameter requests, still sent
  *   as query params for operator-style call sites.
  *
- * Debounce: enqueued requests merge into one flush per DEBOUNCE_MS window
- * (a burst of edits across entity screens becomes a handful of website
- * calls instead of a regeneration stampede), and each call resolves when
- * the flush carrying its requests completes. Requests that fail delivery
+ * Debounce: a burst of edits shares the POSTs that record work in the
+ * website's durable queue. The website applies that work on demand or
+ * clears it after a deployment that covers it. Requests that fail delivery
  * move to `pendingRetry` and ride along with the NEXT flush — recorded in
  * `lastFailure` until then so the editor UI can warn that the
  * public site may still be stale.
- *
- * shortcut: per-instance queue state, accurate on the single admin ECS
- * task; a durable DB-backed `website_revalidate_queue` (surviving task
- * replacement) is remaining scope requiring a schema deployment.
  *
  * Configured by `VITE_WEBSITE_URL` + `REVALIDATE_SECRET`; unset means
  * "no website to invalidate" (unit tests, tooling) and becomes a no-op.
@@ -62,6 +57,8 @@ export interface RevalidateRequest {
 	 * enumerates the changed paths itself.
 	 */
 	urls?: string[];
+	/** Clock-driven expiry bypasses the pending edits queue. */
+	immediate?: boolean;
 }
 
 const TIMEOUT_MS = 5000;
@@ -86,6 +83,7 @@ async function postRevalidate(
 		return "skipped";
 	}
 	const query = new URLSearchParams();
+	query.set("action", request.immediate ? "immediate" : "enqueue");
 	if (request.tag) query.set("tag", request.tag);
 	if (request.path) query.set("path", request.path);
 	if (request.type) query.set("type", request.type);
@@ -121,7 +119,7 @@ async function postRevalidate(
 export interface RevalidationFailure {
 	/** ISO timestamp of the most recent failed flush. */
 	failedAt: string;
-	/** The requests still unapplied (retried on the next flush). */
+	/** The requests still undelivered (retried on the next flush). */
 	requests: RevalidateRequest[];
 	/**
 	 * Some requests were skipped because the website endpoint is not
@@ -143,7 +141,12 @@ let lastFailure: RevalidationFailure | null = null;
 let draining = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Callers awaiting the flush that carries the current generation. */
-let generation: { resolvers: ((applied: boolean) => void)[] } | null = null;
+let generation: {
+	resolvers: {
+		resolve: (applied: boolean) => void;
+		tracks: (post: RevalidateRequest) => boolean;
+	}[];
+} | null = null;
 
 /**
  * Test hook — clears the queue, retry backlog, status and the pending
@@ -161,12 +164,16 @@ export function __resetRevalidateForTests(): void {
 	}
 	const leftover = generation;
 	generation = null;
-	for (const resolve of leftover?.resolvers ?? []) {
+	for (const { resolve } of leftover?.resolvers ?? []) {
 		resolve(true);
 	}
 }
 
 /** Editor-facing freshness status polled by the revalidation warning. */
+export function readWebsiteRevalidationFailure(): RevalidationFailure | null {
+	return lastFailure;
+}
+
 export const getWebsiteRevalidationStatus = createServerFn({
 	method: "GET",
 }).handler(async (): Promise<{ lastFailure: RevalidationFailure | null }> => {
@@ -179,12 +186,26 @@ export const getWebsiteRevalidationStatus = createServerFn({
  * chunk); legacy tag/path requests keep one query-parameter post each.
  */
 function batchToPosts(batch: RevalidateRequest[]): RevalidateRequest[] {
+	return [
+		...postGroup(batch.filter((request) => !request.immediate)),
+		...postGroup(
+			batch.filter((request) => request.immediate),
+			true,
+		),
+	];
+}
+
+function postGroup(
+	batch: RevalidateRequest[],
+	immediate?: true,
+): RevalidateRequest[] {
 	const changes = batch.flatMap((request) => request.changes ?? []);
 	const urls = batch.flatMap((request) => request.urls ?? []);
 	const posts: RevalidateRequest[] = [];
 	for (let i = 0; i < changes.length; i += MAX_CHANGES_PER_REQUEST) {
 		posts.push({
 			changes: changes.slice(i, i + MAX_CHANGES_PER_REQUEST),
+			...(immediate ? { immediate } : {}),
 			...(i === 0 && urls.length > 0 ? { urls } : {}),
 		});
 	}
@@ -194,6 +215,7 @@ function batchToPosts(batch: RevalidateRequest[]): RevalidateRequest[] {
 			tag: request.tag,
 			path: request.path,
 			type: request.type,
+			...(immediate ? { immediate } : {}),
 			...(changes.length === 0 && request.urls?.length
 				? { urls: request.urls }
 				: {}),
@@ -225,14 +247,17 @@ async function drain(): Promise<void> {
 					outcome: await postRevalidate(post),
 				})),
 			);
+			// Clock expiries have a durable scheduler. Only that scheduler can
+			// record their delivery receipts, so the editor retry list must
+			// never publish a failed expiry on its own.
 			const failed = outcomes
-				.filter((o) => o.outcome === "failed")
+				.filter((o) => !o.post.immediate && o.outcome === "failed")
 				.map((o) => o.post);
 			const skipped = outcomes
-				.filter((o) => o.outcome === "skipped")
+				.filter((o) => !o.post.immediate && o.outcome === "skipped")
 				.map((o) => o.post);
-			// Skipped requests are unapplied work too — an unconfigured endpoint
-			// must surface as stale content, and the requests ride the next
+			// Skipped requests are undelivered work too — an unconfigured endpoint
+			// must surface as a delivery failure, and the requests ride the next
 			// flush so they deliver once the config exists (#2763).
 			const unapplied = [...failed, ...skipped];
 			if (unapplied.length > 0) {
@@ -245,21 +270,22 @@ async function drain(): Promise<void> {
 			} else {
 				lastFailure = null;
 			}
-			const applied = outcomes.every(
-				(outcome) => outcome.outcome === "applied",
-			);
 			/* istanbul ignore next -- a drain iteration only runs for queued
 			   work, which always carries a live generation of callers */
 			const resolvers = waiting?.resolvers ?? [];
-			for (const resolve of resolvers) {
-				resolve(unapplied.length === 0 && applied);
+			for (const { resolve, tracks } of resolvers) {
+				resolve(
+					outcomes.every(
+						({ post, outcome }) => !tracks(post) || outcome === "applied",
+					),
+				);
 			}
 		}
 		// Nothing flushed (e.g. an empty enqueue) — the generation's callers
 		// still need their promise resolved.
 		const leftover = generation;
 		generation = null;
-		for (const resolve of leftover?.resolvers ?? []) {
+		for (const { resolve } of leftover?.resolvers ?? []) {
 			resolve(pendingRetry.length === 0);
 		}
 	} finally {
@@ -268,9 +294,9 @@ async function drain(): Promise<void> {
 }
 
 /**
- * Enqueue invalidation work for the debounced flush. Resolves `true` when
- * the flush carrying these requests fully applied; `false` while stale
- * content is still pending (failed requests retry on the next flush and
+ * Enqueue invalidation work for debounced delivery. Resolves `true` when
+ * the website accepted the requests; `false` when any requests remain
+ * undelivered (failed requests retry on the next flush and
  * remain visible via `getWebsiteRevalidationStatus`).
  */
 export function revalidateWebsite(
@@ -279,9 +305,25 @@ export function revalidateWebsite(
 	queued.push(...requests);
 	if (!generation) generation = { resolvers: [] };
 	const current = generation;
-	const waiting = new Promise<boolean>((resolve) =>
-		current.resolvers.push(resolve),
+	const clockRequests = requests.filter((request) => request.immediate);
+	const tracksQueued =
+		requests.length === 0 || clockRequests.length < requests.length;
+	const clockChanges = new Set(
+		clockRequests.flatMap((request) => request.changes ?? []),
 	);
+	const tracksClockQuery = clockRequests.some(
+		(request) => !request.changes?.length,
+	);
+	const waiting = new Promise<boolean>((resolve) => {
+		current.resolvers.push({
+			resolve,
+			tracks: (post) =>
+				post.immediate
+					? tracksClockQuery ||
+						Boolean(post.changes?.some((change) => clockChanges.has(change)))
+					: tracksQueued,
+		});
+	});
 	if (!timer && !draining) {
 		timer = setTimeout(() => {
 			timer = null;
@@ -290,6 +332,10 @@ export function revalidateWebsite(
 		timer.unref?.();
 	}
 	return waiting;
+}
+
+export function retryWebsiteRevalidationDelivery(): Promise<boolean> {
+	return revalidateWebsite([]);
 }
 
 /** Public path of a pedia entry page (`/pedia/<unique_name>`). */

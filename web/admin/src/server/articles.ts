@@ -27,6 +27,11 @@ import {
 	txQuery,
 	txQueryOne,
 } from "./db";
+import { syncDedicationExpiry } from "./dedication-expiry";
+import {
+	ensureDedicationExpirySnapshots,
+	preserveDeletedDedicationTarget,
+} from "./dedication-expiry-snapshots.server";
 import {
 	assertHebrewDateArticleEligible,
 	assertHebrewDatesAvailable,
@@ -628,6 +633,7 @@ export const deleteArticle = createServerFn({ method: "POST" })
 	.validator((data: number) => data)
 	.handler(async ({ data }) => {
 		await ensureArticleSearchQueue();
+		await ensureDedicationExpirySnapshots();
 		// Resolve the associations before the delete — afterwards the row,
 		// its perek/author and its covering rows can no longer be enumerated.
 		const deleted = await queryOne<{ perek_id: number; author_id: number }>(
@@ -648,7 +654,11 @@ export const deleteArticle = createServerFn({ method: "POST" })
 						deletedMoedIds,
 					)
 				: [];
-		await transaction(async (conn) => {
+		const affectedDedications = await transaction(async (conn) => {
+			const expiryIds = await preserveDeletedDedicationTarget(conn, {
+				kind: "article",
+				articleId: data,
+			});
 			// Coverage rows are removed with the article — explicitly (the FK
 			// ON DELETE CASCADE is the backstop) so cleanup does not depend on
 			// constraint enforcement order. A pre-upgrade database has no
@@ -666,7 +676,9 @@ export const deleteArticle = createServerFn({ method: "POST" })
 			// Enqueue the deleted id too: the worker observes the missing row and
 			// purges it from the index — deleted articles must stop matching.
 			await enqueueArticleSearch(conn, data);
+			return expiryIds;
 		});
+		for (const id of affectedDedications) void syncDedicationExpiry(id, false);
 		// The deleted row's perek/author/coverage surfaces expire; the
 		// destroyed associations ride along so no stale surface remains.
 		if (deleted) {

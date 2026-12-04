@@ -492,6 +492,17 @@ export function startServer({
 }
 
 if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+	if (!process.env.WEBSITE_ISR_CHECKPOINT) {
+		const filename = new URL("./.website-isr-checkpoint", import.meta.url);
+		const recorded = await readFile(filename, "utf8").catch((error) => {
+			if (error.code === "ENOENT") return "";
+			throw error;
+		});
+		const checkpoint = recorded.match(
+			/^checkpoint=(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)\s*$/,
+		)?.[1];
+		if (checkpoint) process.env.WEBSITE_ISR_CHECKPOINT = checkpoint;
+	}
 	startServer();
 	void reportImageSnapshotter();
 }

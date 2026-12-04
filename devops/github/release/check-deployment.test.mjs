@@ -571,6 +571,36 @@ test("AWS release replays retain current automation and isolate immutable artifa
 	);
 });
 
+test("website deployments acknowledge the snapshot after content verification and ECS stability", () => {
+	const workflow = readFileSync(
+		new URL("../../../.github/workflows/cd-aws.yml", import.meta.url),
+		"utf8",
+	).replace(/\r/g, "");
+	const steps = workflow.split("      - name: ").slice(1);
+	const verifyIndex = steps.findIndex((step) =>
+		step.startsWith("Verify website recitation after ECS rollout\n"),
+	);
+	const acknowledgeIndex = steps.findIndex((step) =>
+		step.startsWith(
+			"Acknowledge ISR edits covered by the deployed website snapshot\n",
+		),
+	);
+	assert.ok(verifyIndex >= 0 && acknowledgeIndex > verifyIndex);
+	const acknowledge = steps[acknowledgeIndex];
+	assert.match(
+		acknowledge,
+		/steps\.guard\.outputs\.deploy == 'true' && env\.MODULE_NAME == 'website'/,
+	);
+	assert.match(
+		acknowledge,
+		/release-source\/web\/bible-on-site\/src\/app\/api\/revalidate\/deployment\/route\.ts/,
+	);
+	assert.match(
+		acknowledge,
+		/aws ecs wait services-stable[\s\S]*\.rolloutState == "COMPLETED"[\s\S]*acknowledge-website-isr\.mjs/,
+	);
+});
+
 test("only the API EventBridge trigger is disabled for coordinated publication", () => {
 	const template = readFileSync(
 		new URL(

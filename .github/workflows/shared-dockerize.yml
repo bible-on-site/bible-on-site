@@ -295,6 +295,16 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d data/mysql
 
+      - name: Capture the website ISR snapshot boundary
+        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.db_url != '' }}
+        id: isr_snapshot
+        working-directory: web/bible-on-site
+        env:
+          DB_URL: ${{ steps.rds_creds.outputs.db_url }}
+        run: |
+          set -euo pipefail
+          node scripts/website-isr-checkpoint.mjs >> "$GITHUB_OUTPUT"
+
       - name: Dump production data into local MySQL
         if: ${{ env.IS_NPM == 'true' && inputs.perushim_data_artifact != '' && steps.rds_creds.outputs.db_url != '' }}
         id: dump_prod
@@ -362,6 +372,10 @@ jobs:
             --ignore-table="$DB_NAME.tanahpedia_contribution_agent" \
             --ignore-table="$DB_NAME.tanahpedia_contribution_agent_bundle" \
             --ignore-table="$DB_NAME.tanahpedia_entry_revision" \
+            --ignore-table="$DB_NAME.website_revalidation_queue" \
+            --ignore-table="$DB_NAME.website_revalidation_publication" \
+            --ignore-table="$DB_NAME.website_dedication_expiry_receipt" \
+            --ignore-table="$DB_NAME.website_dedication_expiry_snapshot" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
           # Row exclusion removes the table definition too. The deploy manifest
@@ -408,6 +422,7 @@ jobs:
           # S3 asset URLs; the build downloads opt-in uses ASSETS_BASE_URL and
           # stays a separate gate.
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
+          WEBSITE_ISR_CHECKPOINT: ${{ steps.isr_snapshot.outputs.checkpoint }}
         run: |
           CACHE_ARGS=()
           LABEL_ARGS=(--label "org.opencontainers.image.revision=$GITHUB_SHA"
@@ -423,6 +438,7 @@ jobs:
             # The website Dockerfile bakes this into static HTML and the
             # runner default; only the website consumes it.
             ASSETS_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")
+            ASSETS_ARGS+=(--build-arg WEBSITE_ISR_CHECKPOINT="${WEBSITE_ISR_CHECKPOINT}")
           else
             # type=gha cache needs the docker-container builder (docker driver cannot export it).
             CACHE_SCOPE="${MODULE_NAME}${{ inputs.image_arch == 'arm64' && '-arm64' || '' }}"

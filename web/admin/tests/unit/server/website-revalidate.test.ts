@@ -14,7 +14,11 @@ vi.mock("@tanstack/react-start", () => ({
 	}),
 }));
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+const { queryMock, setResponseHeader } = vi.hoisted(() => ({
+	queryMock: vi.fn(),
+	setResponseHeader: vi.fn(),
+}));
+vi.mock("@tanstack/react-start/server", () => ({ setResponseHeader }));
 // The pedia senders resolve their change payload through the db layer;
 // the fixture test below drives the real builder, so query stays mocked.
 vi.mock("~/server/db", () => ({
@@ -23,19 +27,24 @@ vi.mock("~/server/db", () => ({
 
 import { pediaChangesForEntities } from "~/server/tanahpedia/paths";
 import {
-	type EntityChange,
 	__resetRevalidateForTests,
 	articleChange,
 	authorChange,
 	dedicationChange,
+	type EntityChange,
 	getWebsiteRevalidationStatus,
 	mergeCoveringSpans,
 	moedChange,
 	pediaEntryChange,
 	pediaEntryPath,
 	pediaInvalidation,
+	readWebsiteRevalidationFailure,
 	revalidateWebsite,
 } from "~/server/website-revalidate";
+import {
+	getWebsiteRevalidationQueue,
+	runWebsiteRevalidationQueue,
+} from "~/server/website-revalidation-queue";
 import { ENTITY_CHANGE_EXAMPLES } from "../../../../shared/revalidate/examples";
 
 const ENV_KEYS = ["VITE_WEBSITE_URL", "REVALIDATE_SECRET"] as const;
@@ -83,6 +92,121 @@ describe("revalidateWebsite", () => {
 		);
 	}
 
+	const queue = {
+		pending: 1,
+		running: false,
+		lastFailure: null,
+		kinds: { article: 1 },
+	};
+
+	it("reads the authenticated queue status with a no-store response", async () => {
+		fetchSpy.mockResolvedValueOnce(Response.json(queue));
+		await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+			queue,
+			deliveryFailed: false,
+			unavailable: null,
+		});
+		expect(setResponseHeader).toHaveBeenCalledWith(
+			"Cache-Control",
+			"private, no-store",
+		);
+		expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
+			"https://site.test/api/revalidate?action=status",
+			{
+				method: "POST",
+				headers: { "x-revalidate-secret": "s3cr3t" },
+				redirect: "error",
+				signal: expect.any(AbortSignal),
+			},
+		);
+	});
+
+	it.each(ENV_KEYS)(
+		"reports an unconfigured queue without contacting the website when %s is missing",
+		async (key) => {
+			delete process.env[key];
+			await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+				queue: null,
+				deliveryFailed: false,
+				unavailable: "unconfigured",
+			});
+			expect(fetchSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	it("reports a rejected status request and throws for an unavailable run", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			fetchSpy
+				.mockResolvedValueOnce(new Response(null, { status: 503 }))
+				.mockRejectedValueOnce(new TypeError("network unavailable"));
+			await expect(getWebsiteRevalidationQueue()).resolves.toEqual({
+				queue: null,
+				deliveryFailed: false,
+				unavailable: "unreachable",
+			});
+			await expect(runWebsiteRevalidationQueue()).rejects.toThrow(
+				"Website revalidation queue run unavailable",
+			);
+			expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual(
+				["status", "run"],
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it.each([true, false])(
+		"retries undelivered edits before running the queue (delivery succeeds: %s)",
+		async (succeeds) => {
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+				await expect(
+					flush(revalidateWebsite([{ tag: "articles" }])),
+				).resolves.toBe(false);
+				expect(readWebsiteRevalidationFailure()?.requests).toMatchObject([
+					{ tag: "articles" },
+				]);
+
+				fetchSpy
+					.mockResolvedValueOnce(Response.json(queue))
+					.mockResolvedValueOnce(
+						new Response(null, { status: succeeds ? 202 : 503 }),
+					)
+					.mockResolvedValueOnce(Response.json(queue));
+				await expect(getWebsiteRevalidationQueue()).resolves.toMatchObject({
+					queue,
+					deliveryFailed: true,
+				});
+				const running = runWebsiteRevalidationQueue();
+				expect(
+					calledUrls().map((url) => url.searchParams.get("action")),
+				).toEqual(["enqueue", "status"]);
+				await vi.advanceTimersByTimeAsync(FLUSH_MS);
+				await expect(running).resolves.toEqual({
+					queue,
+					deliveryFailed: !succeeds,
+					unavailable: null,
+				});
+				expect(
+					calledUrls().map((url) => url.searchParams.get("action")),
+				).toEqual(["enqueue", "status", "enqueue", "run"]);
+			} finally {
+				__resetRevalidateForTests();
+				log.mockRestore();
+			}
+		},
+	);
+
+	it("includes a direct clock tag in its own immediate delivery", async () => {
+		await expect(
+			flush(revalidateWebsite([{ tag: "dedications", immediate: true }])),
+		).resolves.toBe(true);
+		expect(calledUrls()[0]?.searchParams.get("action")).toBe("immediate");
+		expect(calledUrls()[0]?.searchParams.get("tag")).toBe("dedications");
+	});
+
 	it("POSTs the tag with the secret in a header, never the URL", async () => {
 		await expect(flush(revalidateWebsite([{ tag: "articles" }]))).resolves.toBe(
 			true,
@@ -93,6 +217,7 @@ describe("revalidateWebsite", () => {
 		const url = new URL(String(input));
 		expect(url.origin).toBe("https://site.test");
 		expect(url.pathname).toBe("/api/revalidate");
+		expect(url.searchParams.get("action")).toBe("enqueue");
 		expect(url.searchParams.get("tag")).toBe("articles");
 		// The secret must not ride the URL on the cluster's plaintext hop —
 		// URLs end up in access logs, headers do not.
@@ -111,21 +236,24 @@ describe("revalidateWebsite", () => {
 		expect(url.searchParams.get("type")).toBe("page");
 	});
 
-	it("sends typed changes as a JSON body, not query params", async () => {
-		await flush(
-			revalidateWebsite([
-				{
-					changes: [
-						{ kind: "article", id: 12, perekIds: [5, 7] },
-						{ kind: "author", id: 3, name: "רשי" },
-					],
-				},
-			]),
-		);
+	it("opts into the queue with a typed JSON body and accepts an older website's immediate response", async () => {
+		await expect(
+			flush(
+				revalidateWebsite([
+					{
+						changes: [
+							{ kind: "article", id: 12, perekIds: [5, 7] },
+							{ kind: "author", id: 3, name: "רשי" },
+						],
+					},
+				]),
+			),
+		).resolves.toBe(true);
 
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
 		const [input, init] = fetchSpy.mock.calls[0];
 		const url = new URL(String(input));
+		expect(url.searchParams.get("action")).toBe("enqueue");
 		expect(url.searchParams.get("tag")).toBeNull();
 		expect(new Headers(init?.headers).get("content-type")).toBe(
 			"application/json",
@@ -136,6 +264,51 @@ describe("revalidateWebsite", () => {
 				{ kind: "author", id: 3, name: "רשי" },
 			],
 		});
+	});
+
+	it("delivers clock-driven expiries separately from queued edits", async () => {
+		const edit = articleChange({ id: 12, perekIds: [5] });
+		const expiry = dedicationChange({ id: 9, seferIds: [1] });
+		await flush(revalidateWebsite([edit, { ...expiry, immediate: true }]));
+
+		expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual([
+			"enqueue",
+			"immediate",
+		]);
+		expect(
+			fetchSpy.mock.calls.map((call: unknown[]) =>
+				JSON.parse(String((call[1] as RequestInit | undefined)?.body)),
+			),
+		).toEqual([{ changes: edit.changes }, { changes: expiry.changes }]);
+	});
+
+	it("acknowledges delivered clock work independently of a rejected queued edit", async () => {
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		const edit = revalidateWebsite([articleChange({ id: 12, perekIds: [5] })]);
+		const expiry = revalidateWebsite([
+			{ ...dedicationChange({ id: 9, seferIds: [1] }), immediate: true },
+		]);
+		await vi.advanceTimersByTimeAsync(FLUSH_MS);
+		await expect(edit).resolves.toBe(false);
+		await expect(expiry).resolves.toBe(true);
+	});
+
+	it("lets the durable expiry scheduler retry its own failed delivery", async () => {
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		await expect(
+			flush(
+				revalidateWebsite([
+					{ ...dedicationChange({ id: 9, seferIds: [1] }), immediate: true },
+				]),
+			),
+		).resolves.toBe(false);
+		await expect(
+			flush(revalidateWebsite([articleChange({ id: 12, perekIds: [5] })])),
+		).resolves.toBe(true);
+		expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual([
+			"immediate",
+			"enqueue",
+		]);
 	});
 
 	it("debounces a burst of saves into one merged changes request", async () => {

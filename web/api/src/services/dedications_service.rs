@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{NaiveDateTime, Utc};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult, QueryFilter, Set,
-    Statement, TransactionTrait, Value,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult, QueryFilter,
+    QuerySelect, Set, Statement, TransactionTrait, Value,
 };
 
 use crate::common::error_handling::{INTERNAL_SERVER_ERROR, ServiceError};
@@ -17,11 +17,18 @@ use entities::{
 };
 
 /// The concrete target one assignment row points at.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ScopeTarget {
     /// Inclusive canonical perek-id range.
     Perek {
+        #[serde(rename = "perekIdLow")]
         low: i32,
+        #[serde(rename = "perekIdHigh")]
         high: i32,
     },
     Sefer {
@@ -36,6 +43,7 @@ pub enum ScopeTarget {
     Article {
         article_id: i32,
     },
+    #[serde(rename = "entry")]
     TanahpediaEntry {
         entry_id: String,
     },
@@ -539,19 +547,13 @@ async fn hydrate(
     Ok(out)
 }
 
-/// Parsed + referentially validated assignment ready to insert.
-struct ValidatedTarget {
-    target: ScopeTarget,
-    expires_at: Option<NaiveDateTime>,
-}
-
 /// Validates one target input against the canonical identity tables —
 /// sefer/helek/perek-range/parasha ids are not FK-protected (deploys recreate
 /// the canonical tables), so the write path is where real-target checks live.
 async fn validate_target(
     txn: &impl ConnectionTrait,
     input: &DedicationTargetInput,
-) -> Result<ValidatedTarget, ServiceError> {
+) -> Result<ScopeMatch, ServiceError> {
     use crate::dtos::dedication::DedicationScopeKind as Kind;
     let expires_at = input.expires_at.as_deref().map(parse_expiry).transpose()?;
     let target = match input.kind {
@@ -662,7 +664,7 @@ async fn validate_target(
         }
         Kind::Masora => ScopeTarget::Masora,
     };
-    Ok(ValidatedTarget { target, expires_at })
+    Ok(ScopeMatch { target, expires_at })
 }
 
 async fn perek_bounds_exist(
@@ -685,25 +687,26 @@ async fn perek_bounds_exist(
         .is_some())
 }
 
-/// A target's dedup key: rejects "same target twice" inside one request, which
-/// would otherwise violate the link tables' primary keys.
+/// Stable scope key shared with the admin scheduler's expiry receipts.
 fn target_key(target: &ScopeTarget) -> String {
     match target {
-        ScopeTarget::Perek { low, high } => format!("PEREK:{low}:{high}"),
-        ScopeTarget::Sefer { sefer_id } => format!("SEFER:{sefer_id}"),
-        ScopeTarget::Helek { helek_id } => format!("HELEK:{helek_id}"),
-        ScopeTarget::Parasha { parasha_id } => format!("PARASHA:{parasha_id}"),
-        ScopeTarget::Article { article_id } => format!("ARTICLE:{article_id}"),
-        ScopeTarget::TanahpediaEntry { entry_id } => format!("ENTRY:{entry_id}"),
-        ScopeTarget::Masora => "MASORA".to_string(),
+        ScopeTarget::Perek { low, high } => format!("perek:{low}:{high}"),
+        ScopeTarget::Sefer { sefer_id } => format!("sefer:{sefer_id}"),
+        ScopeTarget::Helek { helek_id } => format!("helek:{helek_id}"),
+        ScopeTarget::Parasha { parasha_id } => format!("parasha:{parasha_id}"),
+        ScopeTarget::Article { article_id } => format!("article:{article_id}"),
+        ScopeTarget::TanahpediaEntry { entry_id } => {
+            format!("entry:{}", entry_id.trim().to_ascii_lowercase())
+        }
+        ScopeTarget::Masora => "masora".into(),
     }
 }
 
 async fn validate_targets(
     txn: &impl ConnectionTrait,
     inputs: &[DedicationTargetInput],
-) -> Result<Vec<ValidatedTarget>, ServiceError> {
-    let mut seen = std::collections::HashSet::new();
+) -> Result<Vec<ScopeMatch>, ServiceError> {
+    let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(inputs.len());
     for input in inputs {
         let validated = validate_target(txn, input).await?;
@@ -737,7 +740,7 @@ async fn validate_purposes(
 async fn insert_targets(
     txn: &impl ConnectionTrait,
     dedication_id: i32,
-    targets: &[ValidatedTarget],
+    targets: &[ScopeMatch],
 ) -> Result<(), ServiceError> {
     for validated in targets {
         let expires_at = validated.expires_at;
@@ -960,6 +963,132 @@ fn union_assignments(
     out
 }
 
+/// Shared with the admin expiry scheduler. The snapshot must survive removal
+/// of both the dedication and its assignments, so it has no foreign key.
+pub async fn ensure_expiry_snapshot_schema(
+    conn: &impl ConnectionTrait,
+) -> Result<(), sea_orm::DbErr> {
+    conn.execute_raw(Statement::from_string(
+        DatabaseBackend::MySql,
+        "CREATE TABLE IF NOT EXISTS website_dedication_expiry_snapshot (
+            id CHAR(36) CHARACTER SET ascii NOT NULL PRIMARY KEY,
+            dedication_id INT NOT NULL,
+            expires_at DATETIME NOT NULL,
+            targets JSON NOT NULL,
+            INDEX dedication_expiry_snapshot_dedication (dedication_id, expires_at),
+            INDEX dedication_expiry_snapshot_deadline (expires_at)
+        ) ENGINE=InnoDB",
+    ))
+    .await?;
+    conn.execute_raw(Statement::from_string(
+        DatabaseBackend::MySql,
+        "CREATE TABLE IF NOT EXISTS website_dedication_expiry_receipt (
+            dedication_id INT NOT NULL,
+            expires_at DATETIME NOT NULL,
+            scope_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            PRIMARY KEY (dedication_id, expires_at, scope_key)
+        ) ENGINE=InnoDB",
+    ))
+    .await?;
+    Ok(())
+}
+
+type ExpirySnapshots<'a> = BTreeMap<NaiveDateTime, Vec<&'a ScopeTarget>>;
+type TimedScopes<'a> = BTreeMap<(NaiveDateTime, String), &'a ScopeTarget>;
+
+fn effective_expiry(
+    dedication_expiry: Option<NaiveDateTime>,
+    scope: &ScopeMatch,
+) -> Option<NaiveDateTime> {
+    dedication_expiry.into_iter().chain(scope.expires_at).min()
+}
+
+fn timed_scopes<'a>(
+    dedication_expiry: Option<NaiveDateTime>,
+    scopes: impl IntoIterator<Item = &'a ScopeMatch>,
+) -> TimedScopes<'a> {
+    scopes
+        .into_iter()
+        .filter_map(|scope| {
+            let expiry = effective_expiry(dedication_expiry, scope)?;
+            Some(((expiry, target_key(&scope.target)), &scope.target))
+        })
+        .collect()
+}
+
+fn changed_expiry_snapshots<'a>(
+    before: &TimedScopes<'a>,
+    after: &TimedScopes<'a>,
+    now: NaiveDateTime,
+) -> ExpirySnapshots<'a> {
+    // A replaced old deadline can still be needed by the currently published
+    // cache. A new deadline needs discovery across API and admin processes.
+    // If both sides carry the same effective deadline, the original timer
+    // or snapshot already covers that exact target.
+    let removed = before.iter().filter(|(key, _)| !after.contains_key(*key));
+    let introduced = after
+        .iter()
+        .filter(|(key, _)| key.0 > now && !before.contains_key(*key));
+    let mut snapshots: ExpirySnapshots = BTreeMap::new();
+    for ((expiry, _), &target) in removed.chain(introduced) {
+        snapshots.entry(*expiry).or_default().push(target);
+    }
+    snapshots
+}
+
+async fn record_expiry_snapshots(
+    conn: &impl ConnectionTrait,
+    dedication_id: i32,
+    mut snapshots: ExpirySnapshots<'_>,
+) -> Result<(), ServiceError> {
+    if snapshots
+        .first_key_value()
+        .is_some_and(|(deadline, _)| *deadline <= Utc::now().naive_utc())
+    {
+        #[derive(FromQueryResult)]
+        struct Receipt {
+            expires_at: NaiveDateTime,
+            scope_key: String,
+        }
+        // A locking read sees deliveries committed after the ordinary scope
+        // read established the transaction snapshot. The worker also checks
+        // receipts when replaying, so concurrent acknowledgments stay safe.
+        let delivered: HashSet<_> = Receipt::find_by_statement(Statement::from_sql_and_values(
+            DatabaseBackend::MySql,
+            "SELECT expires_at, scope_key FROM website_dedication_expiry_receipt
+             WHERE dedication_id = ? AND expires_at <= UTC_TIMESTAMP() FOR SHARE",
+            [dedication_id.into()],
+        ))
+        .all(conn)
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(|receipt| (receipt.expires_at, receipt.scope_key))
+        .collect();
+        snapshots.retain(|deadline, targets| {
+            targets.retain(|target| !delivered.contains(&(*deadline, target_key(target))));
+            !targets.is_empty()
+        });
+    }
+
+    for (deadline, targets) in snapshots {
+        conn.execute_raw(Statement::from_sql_and_values(
+            DatabaseBackend::MySql,
+            "INSERT INTO website_dedication_expiry_snapshot (id, dedication_id, expires_at, targets)
+             VALUES (?, ?, ?, ?)",
+            [
+                uuid::Uuid::new_v4().to_string().into(),
+                dedication_id.into(),
+                deadline.into(),
+                serde_json::to_string(&targets).map_err(internal)?.into(),
+            ],
+        ))
+        .await
+        .map_err(internal)?;
+    }
+    Ok(())
+}
+
 /// Post-commit invalidation for a dedication write — expires every scoped
 /// surface the old ∪ new assignments render on (#3102). Logged on failure
 /// and reported to the caller so a stale public page is never silent.
@@ -1004,6 +1133,10 @@ pub async fn create(
     let id = inserted.last_insert_id;
     insert_purposes(&txn, id, &purpose_type_ids).await?;
     insert_targets(&txn, id, &validated).await?;
+    let after = timed_scopes(expires_at, &validated);
+    let expiry_snapshots =
+        changed_expiry_snapshots(&TimedScopes::new(), &after, Utc::now().naive_utc());
+    record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
     txn.commit().await.map_err(internal)?;
 
     let aggregate = find_aggregate(db, id).await?;
@@ -1043,6 +1176,7 @@ pub async fn update(
     let txn = db.get_connection().begin().await.map_err(internal)?;
 
     let existing = dedication::Entity::find_by_id(id)
+        .lock_exclusive()
         .one(&txn)
         .await
         .map_err(internal)?
@@ -1052,14 +1186,18 @@ pub async fn update(
     // surfaces since the dedication's text renders on them.
     let old_matches = link_scopes(&txn, Some(id)).await?;
 
+    let previous_expiry = existing.expires_at;
+    let mut next_expiry = previous_expiry;
     let mut model: dedication::ActiveModel = existing.into();
     if let Some(subject) = &input.subject {
         model.subject = Set(normalize_subject(subject)?);
     }
     if input.clear_expires_at.unwrap_or(false) {
-        model.expires_at = Set(None);
+        next_expiry = None;
+        model.expires_at = Set(next_expiry);
     } else if let Some(raw) = &input.expires_at {
-        model.expires_at = Set(Some(parse_expiry(raw)?));
+        next_expiry = Some(parse_expiry(raw)?);
+        model.expires_at = Set(next_expiry);
     }
     dedication::Entity::update(model)
         .exec_without_returning(&txn)
@@ -1076,11 +1214,22 @@ pub async fn update(
         insert_purposes(&txn, id, purpose_type_ids).await?;
     }
 
-    if let Some(targets) = &input.targets {
+    let before = timed_scopes(previous_expiry, old_matches.iter().map(|(_, scope)| scope));
+    let replacement = if let Some(targets) = &input.targets {
         let validated = validate_targets(&txn, targets).await?;
         delete_targets(&txn, id).await?;
         insert_targets(&txn, id, &validated).await?;
-    }
+        Some(validated)
+    } else {
+        None
+    };
+    let after = if let Some(scopes) = &replacement {
+        timed_scopes(next_expiry, scopes)
+    } else {
+        timed_scopes(next_expiry, old_matches.iter().map(|(_, scope)| scope))
+    };
+    let expiry_snapshots = changed_expiry_snapshots(&before, &after, Utc::now().naive_utc());
+    record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
 
     txn.commit().await.map_err(internal)?;
     let aggregate = find_aggregate(db, id).await?;
@@ -1104,9 +1253,25 @@ pub async fn remove(
     id: i32,
 ) -> Result<bool, ServiceError> {
     let txn = db.get_connection().begin().await.map_err(internal)?;
-    // The assignment set must be captured before the delete — the website
-    // expires the surfaces those targets render on.
+    let Some(existing) = dedication::Entity::find_by_id(id)
+        .lock_exclusive()
+        .one(&txn)
+        .await
+        .map_err(internal)?
+    else {
+        txn.rollback().await.map_err(internal)?;
+        return Ok(false);
+    };
+    // Keep the exact scopes through their original deadlines even after
+    // the assignment rows are removed and the ordinary edit stays queued.
     let old_matches = link_scopes(&txn, Some(id)).await?;
+    let before = timed_scopes(
+        existing.expires_at,
+        old_matches.iter().map(|(_, scope)| scope),
+    );
+    let expiry_snapshots =
+        changed_expiry_snapshots(&before, &TimedScopes::new(), Utc::now().naive_utc());
+    record_expiry_snapshots(&txn, id, expiry_snapshots).await?;
     delete_targets(&txn, id).await?;
     dedication_dedication_type::Entity::delete_many()
         .filter(dedication_dedication_type::Column::DedicationId.eq(id))
@@ -1278,12 +1443,22 @@ mod tests {
             target_key(&ScopeTarget::Parasha { parasha_id: 2 }),
             target_key(&ScopeTarget::Article { article_id: 2 }),
             target_key(&ScopeTarget::TanahpediaEntry {
-                entry_id: "e".into(),
+                entry_id: " ABCDEFAB-1234-1234-1234-123456789ABC ".into(),
             }),
             target_key(&ScopeTarget::Masora),
         ];
-        let unique: std::collections::HashSet<_> = keys.iter().collect();
-        assert_eq!(unique.len(), keys.len());
+        assert_eq!(
+            keys,
+            [
+                "perek:1:2",
+                "sefer:2",
+                "helek:2",
+                "parasha:2",
+                "article:2",
+                "entry:abcdefab-1234-1234-1234-123456789abc",
+                "masora",
+            ]
+        );
     }
 
     #[tokio::test]
@@ -1799,6 +1974,9 @@ mod tests {
 
     #[tokio::test]
     async fn create_persists_sefer_dedication_end_to_end() {
+        let deadline = (Utc::now().naive_utc() + chrono::TimeDelta::days(10))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
         let mock = MockDatabase::new(DatabaseBackend::MySql)
             // validate purpose id 1
             .append_query_results::<
@@ -1813,11 +1991,11 @@ mod tests {
             .append_query_results::<sefer::Model, Vec<sefer::Model>, _>([vec![
                 sefer_model(24, 565, 567),
             ]])
-            // insert dedication + purpose link + sefer link
-            .append_exec_results(exec_results(3, 42, 1))
+            // insert dedication, purpose link, sefer link, and expiry snapshot
+            .append_exec_results(exec_results(4, 42, 1))
             // find_aggregate: the new row, then its union of link rows.
             .append_query_results::<dedication::Model, Vec<dedication::Model>, _>([vec![
-                dedication_model(42, "מרדכי בן זאב", None),
+                dedication_model(42, "מרדכי בן זאב", Some(ts(&deadline))),
             ]])
             .append_query_results([vec![urow(
                 KIND_SEFER_DED,
@@ -1850,7 +2028,7 @@ mod tests {
             &db,
             &rv(),
             "מרדכי בן זאב".into(),
-            None,
+            Some(deadline),
             vec![1],
             vec![target_input(DedicationScopeKind::Sefer, |i| {
                 i.sefer_id = Some(24);
@@ -1859,6 +2037,9 @@ mod tests {
         .await
         .unwrap();
 
+        let transaction = format!("{:?}", db.get_connection().clone().into_transaction_log());
+        assert!(transaction.contains("INSERT INTO website_dedication_expiry_snapshot"));
+        assert!(transaction.contains("seferId"));
         assert_eq!(out.aggregate.dedication.id, 42);
         assert_eq!(out.aggregate.purposes, vec!["לע\"נ".to_string()]);
         assert_eq!(
@@ -1894,64 +2075,177 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_applies_subject_and_clear_expiry() {
-        let mock = MockDatabase::new(DatabaseBackend::MySql)
-            .append_query_results::<dedication::Model, Vec<dedication::Model>, _>([vec![
-                dedication_model(9, "old", Some(ts("2031-01-01 00:00:00"))),
-            ]]);
-        // The pre-write link read feeding the old∪new invalidation payload.
-        let mock = empty_link_tables(mock)
-            .append_exec_results([MockExecResult {
-                last_insert_id: 0,
-                rows_affected: 1,
-            }])
-            // find_aggregate: the row, then its union of link rows.
-            .append_query_results::<dedication::Model, Vec<dedication::Model>, _>([vec![
-                dedication_model(9, "new", None),
-            ]])
-            .append_query_results([vec![urow(
-                KIND_PEREK,
-                Some(9),
-                Some(565),
-                Some(565),
-                None,
-                None,
-            )]])
-            .append_query_results::<
-                dedication_dedication_type::Model,
-                Vec<dedication_dedication_type::Model>,
-                _,
-            >([vec![]])
-            .append_query_results::<
-                dedication_type::Model,
-                Vec<dedication_type::Model>,
-                _,
-            >([vec![]])
-            .into_connection();
-        let db = Database::from_connection(mock);
+    async fn subject_updates_only_snapshot_a_changed_effective_deadline() {
+        let tomorrow = Utc::now() + chrono::TimeDelta::days(1);
+        let deadline = chrono::DateTime::from_timestamp_secs(tomorrow.timestamp())
+            .unwrap()
+            .naive_utc();
+        for clear_expiry in [false, true] {
+            let next_expiry = (!clear_expiry).then_some(deadline);
+            let scopes = vec![urow(KIND_PEREK, Some(9), Some(565), Some(565), None, None)];
+            let mock = MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results([vec![dedication_model(9, "old", Some(deadline))]])
+                .append_query_results([scopes.clone()])
+                .append_exec_results(exec_results(1 + usize::from(clear_expiry), 0, 1))
+                .append_query_results([vec![dedication_model(9, "new", next_expiry)]])
+                .append_query_results([scopes])
+                .append_query_results::<dedication_dedication_type::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<dedication_type::Model, Vec<_>, _>([vec![]]);
+            let db = Database::from_connection(mock.into_connection());
 
-        let out = update(
-            &db,
-            &rv(),
-            9,
-            UpdateDedicationInput {
-                subject: Some("new".into()),
-                expires_at: None,
-                clear_expires_at: Some(true),
-                purpose_type_ids: None,
-                targets: None,
+            let out = update(
+                &db,
+                &rv(),
+                9,
+                UpdateDedicationInput {
+                    subject: Some("new".into()),
+                    expires_at: None,
+                    clear_expires_at: Some(clear_expiry),
+                    purpose_type_ids: None,
+                    targets: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(out.aggregate.dedication.subject, "new");
+            assert_eq!(out.aggregate.dedication.expires_at, next_expiry);
+            let transactions = db.get_connection().clone().into_transaction_log();
+            let snapshot = transactions[0].statements().iter().find(|statement| {
+                statement
+                    .sql
+                    .contains("INSERT INTO website_dedication_expiry_snapshot")
+            });
+            assert_eq!(snapshot.is_some(), clear_expiry);
+            if let Some(snapshot) = snapshot {
+                assert_eq!(snapshot.values.as_ref().unwrap().0[2], deadline.into());
+            }
+        }
+    }
+
+    #[test]
+    fn snapshots_changed_clocks_but_keeps_unchanged_effective_deadlines_scheduled() {
+        let old_expiry = ts("2026-11-30 11:00:00");
+        let current_time = ts("2026-11-30 12:00:00");
+        let next_expiry = ts("2026-11-30 13:00:00");
+        let whole_expiry = ts("2026-11-30 14:00:00");
+        let old_scopes = [
+            ScopeMatch {
+                target: ScopeTarget::Perek { low: 10, high: 12 },
+                expires_at: Some(old_expiry),
             },
-        )
-        .await
-        .unwrap();
-        assert_eq!(out.aggregate.dedication.id, 9);
-        assert_eq!(out.aggregate.dedication.expires_at, None);
+            ScopeMatch {
+                target: ScopeTarget::Article { article_id: 4 },
+                expires_at: Some(old_expiry),
+            },
+            ScopeMatch {
+                target: ScopeTarget::Sefer { sefer_id: 3 },
+                expires_at: Some(whole_expiry),
+            },
+        ];
+        let new_scopes = [
+            ScopeMatch {
+                target: ScopeTarget::Article { article_id: 4 },
+                expires_at: Some(next_expiry),
+            },
+            ScopeMatch {
+                target: ScopeTarget::Sefer { sefer_id: 3 },
+                expires_at: Some(ts("2026-11-30 15:00:00")),
+            },
+            ScopeMatch {
+                target: ScopeTarget::TanahpediaEntry {
+                    entry_id: "id".into(),
+                },
+                expires_at: None,
+            },
+            ScopeMatch {
+                target: ScopeTarget::Masora,
+                expires_at: Some(old_expiry),
+            },
+        ];
+        let before = timed_scopes(None, &old_scopes);
+        let after = timed_scopes(Some(whole_expiry), &new_scopes);
+        let snapshots = changed_expiry_snapshots(&before, &after, current_time);
+        assert_eq!(
+            serde_json::to_value(&snapshots).unwrap(),
+            serde_json::json!({
+                "2026-11-30T11:00:00": [
+                    {"kind":"article","articleId":4},
+                    {"kind":"perek","perekIdLow":10,"perekIdHigh":12}
+                ],
+                "2026-11-30T13:00:00": [{"kind":"article","articleId":4}],
+                "2026-11-30T14:00:00": [{"kind":"entry","entryId":"id"}]
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn deletion_preserves_only_undelivered_scopes_for_the_old_deadline() {
+        let deadline = ts("2026-11-30 10:00:00");
+        let mock = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results([vec![dedication_model(7, "old", Some(deadline))]])
+            .append_query_results([vec![
+                urow(KIND_ARTICLE, Some(7), Some(4), None, None, None),
+                urow(KIND_ARTICLE, Some(7), Some(5), None, None, None),
+            ]])
+            .append_query_results([vec![
+                BTreeMap::from([
+                    ("expires_at".to_string(), deadline.into()),
+                    ("scope_key".to_string(), "article:4".to_string().into()),
+                ]),
+                BTreeMap::from([
+                    ("expires_at".to_string(), ts("2026-11-30 09:00:00").into()),
+                    ("scope_key".to_string(), "article:5".to_string().into()),
+                ]),
+            ]])
+            .append_exec_results(exec_results(10, 0, 1));
+        let db = Database::from_connection(mock.into_connection());
+
+        assert!(remove(&db, &rv(), 7).await.unwrap());
+
+        let transactions = db.get_connection().clone().into_transaction_log();
+        let statements = transactions[0].statements();
+        let receipt_read = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("FROM website_dedication_expiry_receipt")
+            })
+            .unwrap();
+        let insert = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("INSERT INTO website_dedication_expiry_snapshot")
+            })
+            .unwrap();
+        let delete = statements
+            .iter()
+            .position(|statement| {
+                statement
+                    .sql
+                    .contains("DELETE FROM `tanah_perek_dedication`")
+            })
+            .unwrap();
+        assert!(statements[1].sql.contains("FOR UPDATE"));
+        assert!(statements[receipt_read].sql.contains("FOR SHARE"));
+        assert!(receipt_read < insert && insert < delete);
+        let values = &statements[insert].values.as_ref().unwrap().0;
+        assert_eq!(values[2], deadline.into());
+        let Value::String(Some(targets)) = &values[3] else {
+            panic!("The snapshot target array must be JSON.");
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(targets).unwrap(),
+            serde_json::json!([{"kind": "article", "articleId": 5}]),
+        );
     }
 
     #[tokio::test]
     async fn remove_returns_false_for_unknown_id() {
-        let mock = empty_link_tables(MockDatabase::new(DatabaseBackend::MySql))
-            .append_exec_results(exec_results(9, 0, 0))
+        let mock = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<dedication::Model, Vec<_>, _>([vec![]])
             .into_connection();
         let db = Database::from_connection(mock);
         assert!(!remove(&db, &rv(), 1234).await.unwrap());
@@ -1959,7 +2253,9 @@ mod tests {
 
     #[tokio::test]
     async fn remove_returns_true_when_row_deleted() {
-        let mock = empty_link_tables(MockDatabase::new(DatabaseBackend::MySql))
+        let mock = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results([vec![dedication_model(1, "ongoing", None)]]);
+        let mock = empty_link_tables(mock)
             .append_exec_results(exec_results(8, 0, 0))
             .append_exec_results([MockExecResult {
                 last_insert_id: 0,
@@ -2064,7 +2360,7 @@ mod tests {
                 insert_targets(
                     &conn,
                     17,
-                    &[ValidatedTarget {
+                    &[ScopeMatch {
                         target: target.clone(),
                         expires_at,
                     }],
@@ -2399,7 +2695,9 @@ mod tests {
     async fn remove_reports_a_failed_post_commit_revalidation() {
         // The delete committed; only the website expiry failed — the write
         // still reports success and the failure is logged.
-        let mock = empty_link_tables(MockDatabase::new(DatabaseBackend::MySql))
+        let mock = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results([vec![dedication_model(1, "ongoing", None)]]);
+        let mock = empty_link_tables(mock)
             .append_exec_results(exec_results(8, 0, 0))
             .append_exec_results([MockExecResult {
                 last_insert_id: 0,

@@ -210,14 +210,14 @@ beforeAll(async () => {
 	await conn.query(`CREATE TABLE tanah_article (id MEDIUMINT NOT NULL PRIMARY KEY,name TEXT NOT NULL,abstract TEXT NULL,content MEDIUMTEXT NULL,perek_id INT NOT NULL,author_id INT NOT NULL,priority SMALLINT NOT NULL DEFAULT 1,distributable BOOLEAN NOT NULL DEFAULT FALSE,coverage_verified BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB;
  CREATE TABLE tanah_article_covering_source (article_id MEDIUMINT NOT NULL,perek_id INT NOT NULL,pasuk INT NOT NULL,PRIMARY KEY(article_id,perek_id,pasuk),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_article_hebrew_date (article_id MEDIUMINT NOT NULL,hebrew_month TINYINT NOT NULL,hebrew_day TINYINT NOT NULL,PRIMARY KEY(article_id,hebrew_month,hebrew_day),FOREIGN KEY(article_id) REFERENCES tanah_article(id)) ENGINE=InnoDB;
- CREATE TABLE tanah_dedication (id INT NOT NULL PRIMARY KEY,subject VARCHAR(255) NOT NULL) ENGINE=InnoDB;
+ CREATE TABLE tanah_dedication (id INT NOT NULL PRIMARY KEY,subject VARCHAR(255) NOT NULL,expires_at DATETIME NULL) ENGINE=InnoDB;
  CREATE TABLE tanah_article_dedication (article_id MEDIUMINT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(article_id,dedication_id),FOREIGN KEY(article_id) REFERENCES tanah_article(id),FOREIGN KEY(dedication_id) REFERENCES tanah_dedication(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_sefer_dedication (sefer_id INT NOT NULL,dedication_id INT NOT NULL,expires_at DATETIME NULL,PRIMARY KEY(sefer_id,dedication_id)) ENGINE=InnoDB;
  CREATE TABLE tanah_moed (id INT NOT NULL PRIMARY KEY,name VARCHAR(255) NOT NULL) ENGINE=InnoDB;
  CREATE TABLE tanah_article_moed (article_id MEDIUMINT NOT NULL,moed_id INT NOT NULL,PRIMARY KEY(article_id,moed_id),FOREIGN KEY(article_id) REFERENCES tanah_article(id),FOREIGN KEY(moed_id) REFERENCES tanah_moed(id)) ENGINE=InnoDB;
  CREATE TABLE tanah_perek_view (id INT NOT NULL PRIMARY KEY,sefer_name VARCHAR(255) NOT NULL,additional_letter VARCHAR(2) NULL,perek_in_context INT NOT NULL,pasuk_count INT NULL) ENGINE=InnoDB;
  INSERT INTO tanah_perek_view VALUES (1,'בראשית',NULL,1,31),(2,'בראשית',NULL,2,25);
- INSERT INTO tanah_dedication VALUES (9,'הקדשת בדיקה');INSERT INTO tanah_moed VALUES (3,'מועד בדיקה');`);
+ INSERT INTO tanah_dedication (id,subject) VALUES (9,'הקדשת בדיקה');INSERT INTO tanah_moed VALUES (3,'מועד בדיקה');`);
 	await conn.query(
 		"ALTER TABLE tanah_perek_view ADD perek_id INT GENERATED ALWAYS AS(id) VIRTUAL",
 	);
@@ -260,10 +260,14 @@ beforeAll(async () => {
 		statusSchema.ensureArticleLinkStatusFence(),
 	]);
 	await importer.ensureArticleLinkPromotionSchema();
+	const { ensureDedicationExpirySnapshots } = await import(
+		"~/server/dedication-expiry-snapshots.server"
+	);
+	await ensureDedicationExpirySnapshots();
 });
 beforeEach(async () => {
 	await conn.query(
-		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
+		"DELETE FROM tanahpedia_article_link_import;DELETE FROM tanahpedia_article_link_import_lock;DELETE FROM tanahpedia_contribution;DELETE FROM tanahpedia_contribution_subject_lock;DELETE FROM tanah_article_link_checkpoint;DELETE FROM tanah_article_link_proposal;DELETE FROM tanah_article_covering_source;DELETE FROM tanah_article_hebrew_date;DELETE FROM tanah_article_moed;DELETE FROM tanah_article_dedication;DELETE FROM tanah_sefer_dedication;DELETE FROM website_dedication_expiry_snapshot;DELETE FROM website_dedication_expiry_receipt;DELETE FROM tanah_article;INSERT INTO tanah_article(id,name,abstract,content,perek_id,author_id) VALUES (1,'מאמר בדיקה',NULL,'<p>מקור בדיקה</p>',1,7),(2,'מאמר אחר',NULL,'<p>מקור אחר</p>',1,7)",
 	);
 	loseResponse = false;
 	api.write.mockReset();
@@ -1805,13 +1809,25 @@ describe("Article link contribution transactions", () => {
 		expect((await merge(pending)).state).toBe("merged");
 		expect(api.write).toHaveBeenCalledTimes(1);
 	});
-	it("retains recovery intent when the local marker fails after the API commit, rolling back dedication edits", async () => {
+	it("retains recovery intent when the local marker fails after the API commit, rolling back dedication edits and their snapshots", async () => {
+		const oldExpiry = "2028-12-01 00:00:00";
+		await conn.execute("INSERT INTO tanah_article_dedication VALUES (1,9,?)", [
+			oldExpiry,
+		]);
+		const readAssignment = () =>
+			db.query(
+				"SELECT CAST(expires_at AS CHAR) AS expiresAt FROM tanah_article_dedication WHERE article_id=1",
+			);
+		const readSnapshots = () =>
+			db.query(
+				"SELECT CAST(expires_at AS CHAR) AS expiresAt, targets FROM website_dedication_expiry_snapshot",
+			);
 		const item = await approved(
 			await proposed([
 				command,
 				{
 					relationshipKey: "dedicationAssignments",
-					action: "add",
+					action: "replace",
 					target: { dedicationId: 9, expiresAt: null },
 				},
 			]),
@@ -1828,18 +1844,17 @@ describe("Article link contribution transactions", () => {
 		}
 		const pending = await fresh(item);
 		expect(pending.articleLinkMerge).toBeTruthy();
-		expect(
-			await db.query(
-				"SELECT * FROM tanah_article_dedication WHERE article_id=1",
-			),
-		).toEqual([]);
+		expect(await readAssignment()).toEqual([{ expiresAt: oldExpiry }]);
+		expect(await readSnapshots()).toEqual([]);
 		expect((await merge(pending)).state).toBe("merged");
 		expect(api.write).toHaveBeenCalledTimes(1);
-		expect(
-			await db.query(
-				"SELECT * FROM tanah_article_dedication WHERE article_id=1",
-			),
-		).toHaveLength(1);
+		expect(await readAssignment()).toEqual([{ expiresAt: null }]);
+		expect(await readSnapshots()).toEqual([
+			{
+				expiresAt: oldExpiry,
+				targets: [{ kind: "article", articleId: 1, expiresAt: oldExpiry }],
+			},
+		]);
 	});
 	it("repairs interrupted content in the same PR through a fresh authored diff and review", async () => {
 		const item = await approved(await proposed());

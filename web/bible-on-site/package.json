@@ -61,6 +61,7 @@
 		"gematry": "1.0.2",
 		"html-flip-book-react": "0.0.0-alpha.124",
 		"isomorphic-dompurify": "4.9.0",
+		"jose": "6.2.19",
 		"jsdom": "31.0.1",
 		"leaflet": "1.9.4",
 		"mapbox-gl": "3.36.0",
