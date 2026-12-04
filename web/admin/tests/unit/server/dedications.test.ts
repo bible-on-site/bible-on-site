@@ -712,6 +712,29 @@ describe("expiry scheduling regression cases", () => {
 		}
 	});
 
+	it("keeps an already-due clock when a save runs before the timer callback", async () => {
+		const expiry = "2030-01-01 00:00:10";
+		stubQueries({ state: [{ next_expiry: expiry, has_elapsed: 0 }] });
+		await syncDedicationExpiry(9);
+		expect(vi.getTimerCount()).toBe(1);
+		vi.setSystemTime(new Date("2030-01-01T00:00:10Z"));
+		stubQueries({
+			state: [{ next_expiry: null, has_elapsed: 1, parent_expiry: expiry }],
+			sefer: [{ sefer_id: 1, expires_at: null }],
+		});
+
+		await syncDedicationExpiry(9, false);
+
+		expect(mocks.revalidateWebsite).toHaveBeenCalledExactlyOnceWith([
+			{
+				changes: [
+					expect.objectContaining({ kind: "dedication", id: 9, seferIds: [1] }),
+				],
+				immediate: true,
+			},
+		]);
+	});
+
 	it("retries an expired scope lookup even when there is no later expiry", async () => {
 		const error = new Error("target read failed");
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

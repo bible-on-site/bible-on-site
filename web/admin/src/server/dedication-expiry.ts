@@ -266,10 +266,13 @@ async function syncExpiry(
 	id: number,
 	invalidateElapsed: boolean,
 ): Promise<void> {
-	// A mutation may re-arm the timer while the scheduler owes an elapsed read
-	// that failed before it could capture any scopes for durable retry.
+	// A mutation may arrive before an already-due callback runs, or while
+	// the scheduler owes an elapsed read that failed before capturing scopes.
+	const previous = expiryTimers.get(id);
 	const checkElapsed =
-		invalidateElapsed || expiryTimers.get(id)?.retryElapsed === true;
+		invalidateElapsed ||
+		(previous !== undefined &&
+			(previous.retryElapsed || previous.at <= Date.now()));
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	let liveTargets: DedicationTargetInput[] | null = null;
