@@ -398,19 +398,49 @@ public sealed class NativeSnapshotTests
         var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
 
         Assert.Equal("tile", page.ScrollToVisible(automationId).Id);
-        // The recovery match is confirmed by one same-frame stability poll.
-        Assert.Equal(14, targetLookups);
+        // Visibility returns the recovery match without another post-deadline poll.
+        Assert.Equal(13, targetLookups);
     }
 
     [Fact]
-    public void ScrollToVisibleConfirmsAHomeTileFrameBeforeReturningDuringTheSeek()
+    public void HomeTapWaitsForASettledFrameBeforeTapping()
     {
-        var executor = new SnapshotExecutor([Entry("tile", x: 22, y: 20, width: 50, height: 50)]);
+        var tile = Entry("tile", x: 22, y: 20, width: 50, height: 50);
+        tile["hittable"] = true;
+        var executor = new SnapshotExecutor([tile]);
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         var page = new PerekPage(driver, new IosPlatformAdapter());
 
-        Assert.Equal("tile", page.ScrollToVisible("HomeParasha").Id);
+        page.Tap("HomeParasha");
+
         Assert.Equal(2, executor.Lookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
+    public void HomeTapReobservesAReplacedTileInsideTheSameTapBudget()
+    {
+        var moving = Entry("moving", x: 22, y: 20, width: 50, height: 50);
+        moving["hittable"] = true;
+        var settled = Entry("settled", x: 22, y: 20, width: 50, height: 50);
+        settled["hittable"] = true;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => ++targetLookups switch
+            {
+                1 => new object[] { moving },
+                2 => Array.Empty<object>(),
+                _ => new object[] { settled }
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.Tap("HomeParasha");
+
+        Assert.Equal(4, targetLookups);
+        Assert.Single(executor.Commands, command => command == "actions");
     }
 
     [Fact]
