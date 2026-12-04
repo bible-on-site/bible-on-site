@@ -249,7 +249,12 @@ const ClientWrapper = (props: {
 		// will compute — so a narrow phone never hides its flat chapter.
 		const widthAllows =
 			isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
-		const bookOpen = (currentlyToggled || toggled) && widthAllows;
+		// `toggled` covers the deep-link activation cascade only. Once the
+		// user has toggled, the URL lags the intent: closing navigates away
+		// from `?book` asynchronously, and keying the scroll lock on the stale
+		// param would keep the document locked until the navigation lands.
+		const pendingDeepLink = toggled && !handledUserToggle.current;
+		const bookOpen = (currentlyToggled || pendingDeepLink) && widthAllows;
 		// Ownership handoff from the parse-time bootstrap: once this effect
 		// runs the application is alive, so the bootstrap's error fallback
 		// must stop un-hiding the flat chapter.
