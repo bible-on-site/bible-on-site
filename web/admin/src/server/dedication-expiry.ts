@@ -10,6 +10,7 @@ import {
 	ensureDedicationExpirySnapshots,
 	expiryReceiptKey,
 	readDedicationExpiryReceipts,
+	retainFailedDedicationExpiries,
 } from "./dedication-expiry-snapshots.server";
 import type { AdminTarget, DedicationTargetInput } from "./dedications";
 import { dedicationChange, revalidateWebsite } from "./website-revalidate";
@@ -42,7 +43,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 const SNAPSHOT_DISCOVERY_MS = 30_000;
 const expiryTimers = new Map<
 	number,
-	{ timer: ReturnType<typeof setTimeout>; at: number }
+	{ timer: ReturnType<typeof setTimeout>; at: number; retryElapsed: boolean }
 >();
 const expirySyncs = new Map<number, Promise<void>>();
 const activeExpiryWork = new Set<Promise<void>>();
@@ -265,6 +266,10 @@ async function syncExpiry(
 	id: number,
 	invalidateElapsed: boolean,
 ): Promise<void> {
+	// A mutation may re-arm the timer while the scheduler owes an elapsed read
+	// that failed before it could capture any scopes for durable retry.
+	const checkElapsed =
+		invalidateElapsed || expiryTimers.get(id)?.retryElapsed === true;
 	clearDedicationExpiry(id);
 	let state: ExpiryState;
 	let liveTargets: DedicationTargetInput[] | null = null;
@@ -273,9 +278,9 @@ async function syncExpiry(
 		await ensureDedicationExpirySnapshots();
 		state = await transaction(async (connection) => {
 			const read = await dedicationExpiryState(connection, id);
-			if (read.snapshots.length || (invalidateElapsed && read.elapsed))
+			if (read.snapshots.length || (checkElapsed && read.elapsed))
 				delivered = await readDedicationExpiryReceipts(connection, id);
-			if (invalidateElapsed && read.elapsed) {
+			if (checkElapsed && read.elapsed) {
 				try {
 					liveTargets = await currentTargets(id, connection);
 				} catch (error) {
@@ -286,28 +291,51 @@ async function syncExpiry(
 		});
 	} catch (error) {
 		console.error(`dedication expiry state failed for ${id}:`, error);
+		armExpiryTimer(
+			id,
+			Date.now() + SNAPSHOT_DISCOVERY_MS,
+			checkElapsed,
+			checkElapsed,
+		);
 		return;
 	}
-	const retry = !(await publishOutstandingExpiries(
+	const outcome = await publishOutstandingExpiries(
 		id,
 		state,
 		liveTargets,
 		delivered,
-	));
-	const now = Date.now();
-	const next = Math.min(
-		state.next?.getTime() ?? Infinity,
-		retry ? now + SNAPSHOT_DISCOVERY_MS : Infinity,
 	);
-	if (Number.isFinite(next) && !adminIsShuttingDown()) {
-		const delay = Math.min(next - now, MAX_TIMER_MS);
-		const timer = setTimeout(() => {
-			expiryTimers.delete(id);
-			void syncDedicationExpiry(id);
-		}, delay);
-		timer.unref?.();
-		expiryTimers.set(id, { timer, at: now + delay });
-	}
+	const missedLiveScopes = checkElapsed && state.elapsed && !liveTargets;
+	const retryElapsed =
+		missedLiveScopes || (checkElapsed && outcome === "retry-live");
+	const next = state.next?.getTime() ?? Infinity;
+	const retry =
+		outcome === "complete" && !missedLiveScopes
+			? Infinity
+			: Date.now() + SNAPSHOT_DISCOVERY_MS;
+	armExpiryTimer(
+		id,
+		Math.min(next, retry),
+		next <= retry || retryElapsed,
+		retryElapsed,
+	);
+}
+
+function armExpiryTimer(
+	id: number,
+	at: number,
+	invalidateElapsed: boolean,
+	retryElapsed: boolean,
+) {
+	if (!Number.isFinite(at) || adminIsShuttingDown()) return;
+	const now = Date.now();
+	const delay = Math.min(Math.max(0, at - now), MAX_TIMER_MS);
+	const timer = setTimeout(() => {
+		expiryTimers.delete(id);
+		void syncDedicationExpiry(id, invalidateElapsed);
+	}, delay);
+	timer.unref?.();
+	expiryTimers.set(id, { timer, at: now + delay, retryElapsed });
 }
 
 async function publishOutstandingExpiries(
@@ -315,7 +343,7 @@ async function publishOutstandingExpiries(
 	state: ExpiryState,
 	liveTargets: DedicationTargetInput[] | null,
 	delivered: DedicationExpiryReceipt[],
-): Promise<boolean> {
+): Promise<"complete" | "retry" | "retry-live"> {
 	const acknowledged = new Set(
 		delivered.map(({ expiresAt, scopeKey }) =>
 			expiryReceiptKey(expiresAt, scopeKey),
@@ -323,19 +351,36 @@ async function publishOutstandingExpiries(
 	);
 	const receipts = new Map<string, DedicationExpiryReceipt>();
 	const scopes = new Map<string, DedicationTargetInput>();
-	const includeTarget = (target: DedicationTargetInput, expiresAt: string) => {
+	const retainedUnknownScopes = new Set<string>();
+	const retryCandidates = new Map<string, DedicationTargetInput[]>();
+	const unknownScopes = new Set<string>();
+	const includeTarget = (
+		target: DedicationTargetInput,
+		expiresAt: string,
+		snapshot: boolean,
+	) => {
 		const scopeKey = dedicationTargetKey(target);
 		const key = expiryReceiptKey(expiresAt, scopeKey);
-		if (acknowledged.has(key)) return;
+		if (acknowledged.has(key) || receipts.has(key)) return;
 		receipts.set(key, { expiresAt, scopeKey });
 		scopes.set(scopeKey, target);
+		if (!snapshot) {
+			const targets = retryCandidates.get(expiresAt) ?? [];
+			targets.push(target);
+			retryCandidates.set(expiresAt, targets);
+		}
 	};
 	for (const { targets, expiresAt } of state.snapshots) {
-		for (const target of targets) includeTarget(target, expiresAt);
+		if (!targets.length) {
+			unknownScopes.add(expiresAt);
+			retainedUnknownScopes.add(expiresAt);
+		}
+		for (const target of targets) includeTarget(target, expiresAt, true);
 	}
 	for (const target of liveTargets ?? []) {
 		const expiry = effectiveDedicationExpiry(state.parentExpiry, target);
-		if (expiry && expiry <= state.observedAt) includeTarget(target, expiry);
+		if (expiry && expiry <= state.observedAt)
+			includeTarget(target, expiry, false);
 	}
 	const requests = [];
 	if (scopes.size > 0) {
@@ -348,37 +393,50 @@ async function publishOutstandingExpiries(
 		liveTargets?.length === 0 &&
 		state.parentExpiry &&
 		state.parentExpiry <= state.observedAt
-	) {
-		const expiresAt = state.parentExpiry;
+	)
+		unknownScopes.add(state.parentExpiry);
+	let refreshUnscoped = false;
+	for (const expiresAt of unknownScopes) {
 		const key = expiryReceiptKey(expiresAt, "*");
 		if (!acknowledged.has(key)) {
 			// A target deadline may precede its parent's. A recovered or delivered
 			// target with such a deadline covers the empty live assignment set.
-			const recovered = state.snapshots.some(
-				(snapshot) =>
-					snapshot.expiresAt <= expiresAt && snapshot.targets.length > 0,
-			);
-			const covered = delivered.some(
+			const covered = [...receipts.values(), ...delivered].some(
 				(receipt) => receipt.scopeKey !== "*" && receipt.expiresAt <= expiresAt,
 			);
-			if (!recovered && !covered)
-				requests.push({ ...dedicationChange({ id }), immediate: true });
+			if (!covered) {
+				refreshUnscoped = true;
+				if (!retainedUnknownScopes.has(expiresAt))
+					retryCandidates.set(expiresAt, []);
+			}
 			receipts.set(key, { expiresAt, scopeKey: "*" });
 		}
 	}
+	if (refreshUnscoped)
+		requests.push({ ...dedicationChange({ id }), immediate: true });
 
 	try {
-		if (requests.length && !(await revalidateWebsite(requests))) return false;
-		if (receipts.size || state.snapshots.length)
-			await acknowledgeDedicationExpiry(
-				id,
-				[...receipts.values()],
-				state.snapshots,
-			);
-		return true;
+		if (!requests.length || (await revalidateWebsite(requests))) {
+			if (receipts.size || state.snapshots.length)
+				await acknowledgeDedicationExpiry(
+					id,
+					[...receipts.values()],
+					state.snapshots,
+				);
+			return "complete";
+		}
 	} catch (error) {
 		console.error(`dedication expiry flush failed for ${id}:`, error);
-		return false;
+	}
+	try {
+		await retainFailedDedicationExpiries(id, retryCandidates);
+		return "retry";
+	} catch (error) {
+		console.error(
+			`dedication expiry retry could not be retained for ${id}:`,
+			error,
+		);
+		return "retry-live";
 	}
 }
 

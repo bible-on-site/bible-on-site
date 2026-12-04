@@ -142,6 +142,18 @@ async function recordSnapshot(
 	);
 }
 
+/** Keep failed scheduler work independently of subsequent edits to its live rows. */
+export async function retainFailedDedicationExpiries(
+	dedicationId: number,
+	deadlines: ReadonlyMap<string, DedicationTargetInput[]>,
+): Promise<void> {
+	if (!deadlines.size) return;
+	await transaction(async (connection) => {
+		for (const [expiry, targets] of deadlines)
+			await recordSnapshot(connection, dedicationId, expiry, targets);
+	});
+}
+
 /** Keep expiry obligations that deletion will cascade off the live target. */
 export async function preserveDeletedDedicationTarget(
 	connection: PoolConnection,
