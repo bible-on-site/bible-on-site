@@ -311,7 +311,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var locator = platform.AutomationId(automationId);
         var timeout = TimeSpan.FromSeconds(45);
-        var match = ObserveStableFrame(locator, condition, DateTime.UtcNow.Add(timeout));
+        var match = ObserveStableFrame(locator, condition, UtcNow.Add(timeout));
         if (match is null)
         {
             throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
@@ -319,15 +319,21 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         return (match.Frame.Location, match.Frame.Size);
     }
 
+    // A lookup that starts inside the interaction budget can answer after it.
+    // Carry only the budget that was unused when that in-flight lookup began:
+    // its evidence is not discarded, and no extra interaction time is granted.
+    private DateTime CarryDeadlineAcrossLookup(DateTime deadline, DateTime lookupStarted) =>
+        UtcNow.Add(deadline - lookupStarted);
+
     private VisibleMatch? ObserveStableFrame(By locator, Func<AppiumElement, bool>? condition, DateTime deadline,
         VisibleMatch? initial = null)
     {
         var frame = initial?.Frame;
         var delay = TimeSpan.FromMilliseconds(250);
-        var nextPoll = initial is null ? DateTime.UtcNow : DateTime.UtcNow + delay;
-        while (DateTime.UtcNow < deadline)
+        var nextPoll = initial is null ? UtcNow : UtcNow + delay;
+        while (UtcNow < deadline)
         {
-            var remainingUntilPoll = nextPoll - DateTime.UtcNow;
+            var remainingUntilPoll = nextPoll - UtcNow;
             if (remainingUntilPoll > TimeSpan.Zero)
             {
                 if (nextPoll >= deadline) { break; }
@@ -353,7 +359,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 // A straggler lookup retries within the budget.
                 frame = null;
             }
-            nextPoll = DateTime.UtcNow + delay;
+            nextPoll = UtcNow + delay;
         }
         return null;
     }
@@ -567,22 +573,25 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private AppiumElement ScrollToVisible(string automationId, Action<bool> scroll, Func<AppiumElement, bool>? condition = null)
     {
         var locator = platform.AutomationId(automationId);
-        var deadline = DateTime.UtcNow.AddSeconds(45);
+        var deadline = UtcNow.AddSeconds(45);
         var seekDirection = new ScrollSeekDirection();
         var settleHomeTile = automationId.StartsWith("Home", StringComparison.Ordinal);
         var scrollingDown = true;
         var nativeSeek = condition == null;
-        for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
+        for (var attempt = 0; attempt < 12 && UtcNow < deadline; attempt++)
         {
             try
             {
+                var lookupStarted = UtcNow;
                 var visible = FindVisible(locator, condition, seekOffscreen: condition == null, out var targetDirection)
                     .FirstOrDefault();
                 if (visible != null)
                 {
                     // Home's native scroll view can still be moving after a
                     // drag. A click during that motion only stops the scroll.
-                    var ready = settleHomeTile ? ObserveStableFrame(locator, condition, deadline, visible) : visible;
+                    var ready = settleHomeTile
+                        ? ObserveStableFrame(locator, condition, CarryDeadlineAcrossLookup(deadline, lookupStarted), visible)
+                        : visible;
                     if (ready != null) { return ready.Element; }
                     continue;
                 }
@@ -608,10 +617,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 // An observation timeout can retry within this deadline.
             }
         }
+        var recoveryStarted = UtcNow;
         var found = FindVisible(locator, condition).FirstOrDefault();
         if (found != null && settleHomeTile)
         {
-            found = ObserveStableFrame(locator, condition, deadline, found);
+            found = ObserveStableFrame(locator, condition, CarryDeadlineAcrossLookup(deadline, recoveryStarted), found);
         }
         if (found != null)
         {

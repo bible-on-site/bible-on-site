@@ -365,6 +365,55 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void ScrollToVisibleAcceptsAHomeTileWhoseFinalLookupEndsAfterTheDeadline()
+    {
+        const string automationId = "HomeDailyPerek";
+        var now = DateTimeOffset.UnixEpoch;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="HomeScrollView" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return Array.Empty<object>();
+                }
+                targetLookups++;
+                if (targetLookups <= 12)
+                {
+                    now += TimeSpan.FromSeconds(3);
+                    return Array.Empty<object>();
+                }
+                if (targetLookups == 13)
+                {
+                    // The recovery lookup starts nine seconds before the deadline,
+                    // but its slow response lands one second after it.
+                    now += TimeSpan.FromSeconds(10);
+                }
+                return new object[] { Entry("tile", x: 22, y: 20, width: 50, height: 50) };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
+
+        Assert.Equal("tile", page.ScrollToVisible(automationId).Id);
+        // The recovery match is confirmed by one same-frame stability poll.
+        Assert.Equal(14, targetLookups);
+    }
+
+    [Fact]
+    public void ScrollToVisibleConfirmsAHomeTileFrameBeforeReturningDuringTheSeek()
+    {
+        var executor = new SnapshotExecutor([Entry("tile", x: 22, y: 20, width: 50, height: 50)]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        Assert.Equal("tile", page.ScrollToVisible("HomeParasha").Id);
+        Assert.Equal(2, executor.Lookups);
+    }
+
+    [Fact]
     public void PreloadedOffscreenElementsAreExcludedEvenWhenDisplayed()
     {
         var snapshot = Assert.Single(NativeElementSnapshot.Decode(new object[] { Entry("outside", x: 200) }));
