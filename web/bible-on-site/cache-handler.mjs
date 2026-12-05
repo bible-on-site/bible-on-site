@@ -7,6 +7,7 @@ import TagsManifestModule from "next/dist/server/lib/incremental-cache/tags-mani
 const { tagsManifest } = TagsManifestModule;
 const { NEXT_CACHE_TAGS_HEADER, NEXT_META_SUFFIX } = NextConstants;
 const MAX_TRACKED_HTML_READS = 64;
+const MAX_TRACKED_FETCH_READS = 256;
 const READ_WARNING_INTERVAL_MS = 60_000;
 const publishedTags = new Map();
 let appliedPublication = 0n;
@@ -38,11 +39,9 @@ function warnPublicationReadUnavailable() {
 	);
 }
 
-function latestTagPublication(headers, lastModified = -Infinity) {
-	const tags = headers?.[NEXT_CACHE_TAGS_HEADER];
-	if (typeof tags !== "string") return;
+function latestTagPublication(tags, lastModified = -Infinity) {
 	let latest;
-	for (const tag of tags.split(",")) {
+	for (const tag of tags) {
 		const publication = publishedTags.get(tag);
 		if (
 			publication &&
@@ -53,6 +52,23 @@ function latestTagPublication(headers, lastModified = -Infinity) {
 		}
 	}
 	return latest;
+}
+
+function responseTags(headers) {
+	const tags = headers?.[NEXT_CACHE_TAGS_HEADER];
+	return typeof tags === "string" ? tags.split(",") : [];
+}
+
+function cacheTimestamp() {
+	return Math.floor(performance.timeOrigin + performance.now());
+}
+
+async function waitForCacheTimestamp(expired) {
+	// Next stores whole milliseconds. A timer can fire before this clock
+	// crosses the fractional expiry, so check the actual clock after waking.
+	while (cacheTimestamp() < expired) {
+		await new Promise((resolve) => setTimeout(resolve, 1));
+	}
 }
 
 const FileSystemCache = [
@@ -105,6 +121,7 @@ export const filesystemSafeCacheKey = (key) => encodePath(key, false);
 
 export default class FilesystemSafeCacheHandler extends FileSystemCache {
 	#htmlReads = new Map();
+	#fetchReads = new Map();
 
 	async get(key, ctx) {
 		const refresh = globalThis.bibleOnSiteRefreshCachePublications;
@@ -118,6 +135,26 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 			else await pending;
 		}
 		const version = appliedPublication;
+		if (refresh && ctx.kind === "FETCH") {
+			// Next passes the fetch index on both sides of a data fill. Two
+			// callers for one cache key must keep their own starting version.
+			const fetchKey = `${ctx.fetchIdx}:${key}`;
+			if (this.#fetchReads.size === MAX_TRACKED_FETCH_READS) {
+				this.#fetchReads.delete(this.#fetchReads.keys().next().value);
+			}
+			const read = {
+				version,
+				tags: ctx.tags,
+				softTags: ctx.softTags,
+				reading: true,
+			};
+			this.#fetchReads.set(fetchKey, read);
+			try {
+				return await super.get(key, ctx);
+			} finally {
+				read.reading = false;
+			}
+		}
 		// Next's filesystem cache turns a matched hard-expired tag (including
 		// implicit path tags) into a miss, so its ResponseCache waits for HTML.
 		const cached = await super.get(key, ctx);
@@ -138,8 +175,38 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 	}
 
 	async set(key, data, ctx) {
-		const read = this.#htmlReads.get(key);
 		const refresh = globalThis.bibleOnSiteRefreshCachePublications;
+		if (refresh && data?.kind === "FETCH") {
+			const fetchKey = `${ctx.fetchIdx}:${key}`;
+			const read = this.#fetchReads.get(fetchKey);
+			// An unseen publication will expire this write when it is applied.
+			// An observed publication needs a fence before Next stamps the data
+			// as fresh. A fill with no read cannot recover its implicit tags.
+			if (!read && publishedTags.size > 0) return;
+			const tags = [
+				...(ctx.tags ?? []),
+				...(data.tags ?? []),
+				...(read?.tags ?? []),
+				...(read?.softTags ?? []),
+			];
+			const publication = latestTagPublication(tags);
+			if (read?.reading) {
+				// Next can update a disk entry's tag metadata during the read.
+				// Preserve its old timestamp when a publication may expire it.
+				if (publication) return;
+			} else {
+				this.#fetchReads.delete(fetchKey);
+				if (publication && (!read || publication.version > read.version))
+					return;
+				if (publication?.expired > cacheTimestamp()) {
+					await waitForCacheTimestamp(publication.expired);
+					const later = latestTagPublication(tags);
+					if (later && (!read || later.version > read.version)) return;
+				}
+			}
+			return super.set(key, data, ctx);
+		}
+		const read = this.#htmlReads.get(key);
 		this.#htmlReads.delete(key);
 		if (refresh && isHtml(data?.kind)) {
 			// A render started before a publication may gather old data. Verify
@@ -151,16 +218,12 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 				// unverified and must not become the subsequent cached response.
 				return;
 			}
-			const publication = latestTagPublication(data.headers);
+			const tags = responseTags(data.headers);
+			const publication = latestTagPublication(tags);
 			if (publication && (!read || publication.version > read.version)) return;
-			if (
-				publication?.expired >
-				Math.floor(performance.timeOrigin + performance.now())
-			) {
-				// Next writes a whole-millisecond timestamp. A replacement in
-				// the same millisecond must be newer than the fractional expiry.
-				await new Promise((resolve) => setTimeout(resolve, 1));
-				const laterPublication = latestTagPublication(data.headers);
+			if (publication?.expired > cacheTimestamp()) {
+				await waitForCacheTimestamp(publication.expired);
+				const laterPublication = latestTagPublication(tags);
 				if (
 					laterPublication &&
 					(!read || laterPublication.version > read.version)
@@ -212,7 +275,10 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 			}
 		}
 		if (lastModified === undefined) return;
-		const publication = latestTagPublication(headers, lastModified);
+		const publication = latestTagPublication(
+			responseTags(headers),
+			lastModified,
+		);
 		if (publication)
 			return { id: publication.id, startedAt: performance.now() };
 	}

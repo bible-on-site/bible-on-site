@@ -223,3 +223,28 @@ test("CLI supports a rolling UTC range with an exclusive end", () => {
 		/Use --month or both/,
 	);
 });
+
+test("UTC boundaries preserve supported fractional precision and reject noncanonical input", () => {
+	for (const [fraction, milliseconds] of [
+		[".1", "100"],
+		[".12", "120"],
+		[".123", "123"],
+	]) {
+		const report = summarizeIsrMonth([], {
+			from: `2026-12-15T08:00:00${fraction}Z`,
+			to: "2026-12-16",
+		});
+		assert.equal(report.startUtc, `2026-12-15T08:00:00.${milliseconds}Z`);
+	}
+	for (const from of [
+		"2026-12-15T24:00:00Z",
+		"2026-12-15T08:00:00+00:00",
+		"2026-12-15T08:00:00.1234Z",
+		`2026-12-15T08:00:00.${"0".repeat(4_096)}Z`,
+	]) {
+		assert.throws(
+			() => summarizeIsrMonth([], { from, to: "2026-12-17" }),
+			/--from must be YYYY-MM-DD or an ISO UTC timestamp ending in Z/,
+		);
+	}
+});

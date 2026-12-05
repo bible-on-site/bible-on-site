@@ -11,7 +11,8 @@ after invalidation waits for fresh HTML. When the ledger is unavailable, a
 task can serve cached HTML using the expirations it has already observed. If a
 render was already in flight when an invalidation was published, Next can
 complete that request. The cache write checks the ledger again to keep an older
-render from becoming the cached response.
+render from becoming the cached response. The task also checks for matching
+expirations before storing data loaded during an older render.
 
 The website logs one `website.isr.v1` invalidation per recorded publication and
 one regeneration per successfully stored page regeneration linked to a

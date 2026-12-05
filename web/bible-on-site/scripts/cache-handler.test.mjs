@@ -1,3 +1,4 @@
+import "next/dist/server/node-environment-baseline.js";
 import assert from "node:assert/strict";
 import {
 	existsSync,
@@ -10,12 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import implicitTagsModule from "next/dist/server/lib/implicit-tags.js";
 import IncrementalCacheModule from "next/dist/server/lib/incremental-cache/index.js";
 import nodeFsModule from "next/dist/server/lib/node-fs-methods.js";
 import routeCacheKeyModule from "next/dist/server/lib/route-cache-key.js";
 import RenderResultModule from "next/dist/server/render-result.js";
 import ResponseCacheModule from "next/dist/server/response-cache/index.js";
+import UnstableCacheModule from "next/dist/server/web/spec-extension/unstable-cache.js";
 import Handler, { filesystemSafeCacheKey } from "../cache-handler.mjs";
 
 const nodeFs = nodeFsModule.nodeFs;
@@ -652,4 +655,121 @@ test("an unavailable publication read preserves known expirations and refuses un
 		"cached HTML",
 	);
 	assert.equal(log.mock.callCount(), 1);
+});
+
+test("Next does not write a data fill that was in flight when its article changed", async (t) => {
+	const dist = mkdtempSync(join(tmpdir(), "route-cache-fetch-fill-"));
+	t.after(() => {
+		delete globalThis.__incrementalCache;
+		delete globalThis.bibleOnSiteRefreshCachePublications;
+		rmSync(dist, { recursive: true, force: true });
+	});
+	const cache = new IncrementalCacheModule.IncrementalCache({
+		fs: nodeFs,
+		flushToDisk: true,
+		serverDistDir: join(dist, "server"),
+		requestHeaders: {},
+		previewProps: { previewModeId: "test" },
+		prerenderManifest: { routes: {}, dynamicRoutes: {}, notFoundRoutes: [] },
+		CurCacheHandler: Handler,
+	});
+	globalThis.__incrementalCache = cache;
+	const tag = "article:in-flight-fetch-fill";
+	let published = false;
+	let loads = 0;
+	const enter = Promise.withResolvers();
+	const finish = Promise.withResolvers();
+	const getArticle = UnstableCacheModule.unstable_cache(
+		async () => {
+			loads++;
+			const row = published ? "updated article" : "old article";
+			if (loads === 1) {
+				enter.resolve();
+				await finish.promise;
+			}
+			return row;
+		},
+		["article-data-fill"],
+		{ tags: [tag] },
+	);
+	globalThis.bibleOnSiteRefreshCachePublications = async (apply, strict) => {
+		if (strict && published) apply([tag], 0, "6");
+	};
+	const oldFill = getArticle();
+	await enter.promise;
+	published = true;
+	await cache.cacheHandler.get(`${ROUTE_PREFIX}/observe-article`, {
+		kind: "APP_PAGE",
+	});
+	// Leave the publication's millisecond so the old write would outlive it.
+	await delay(2);
+	finish.resolve();
+	assert.equal(await oldFill, "old article");
+	assert.equal(await getArticle(), "updated article");
+	assert.equal(await getArticle(), "updated article");
+	assert.equal(loads, 2);
+});
+
+test("Next retains each fetch's implicit tags and avoids re-stamping expired data during a read", async (t) => {
+	const dist = mkdtempSync(join(tmpdir(), "route-cache-fetch-retag-"));
+	t.after(() => {
+		delete globalThis.bibleOnSiteRefreshCachePublications;
+		rmSync(dist, { recursive: true, force: true });
+	});
+	const handler = new Handler({
+		fs: nodeFs,
+		flushToDisk: true,
+		serverDistDir: join(dist, "server"),
+		revalidatedTags: [],
+	});
+	const key = "fetch-implicit-path";
+	const tag = "_N_T_/article/updated";
+	const entry = {
+		kind: "FETCH",
+		data: { headers: {}, body: "old article", status: 200, url: "" },
+		revalidate: 3600,
+	};
+	await handler.set(key, entry, { fetchCache: true, tags: ["old-tags"] });
+	let published = false;
+	globalThis.bibleOnSiteRefreshCachePublications = async (apply) => {
+		if (published) apply([tag], 0, "7");
+	};
+	const getCtx = { kind: "FETCH", tags: ["current-tags"], softTags: [tag] };
+	assert.equal(
+		await handler.get(`${key}-uncached`, { ...getCtx, fetchIdx: 1 }),
+		null,
+	);
+	published = true;
+	await handler.get(`${ROUTE_PREFIX}/observe-implicit-path`, {
+		kind: "APP_PAGE",
+	});
+	await delay(2);
+	assert.equal(await handler.get(key, { ...getCtx, fetchIdx: 2 }), null);
+	assert.equal(await handler.get(key, { ...getCtx, fetchIdx: 3 }), null);
+	assert.equal(
+		await handler.get(`${key}-uncached`, { ...getCtx, fetchIdx: 4 }),
+		null,
+	);
+	await handler.set(`${key}-uncached`, entry, {
+		fetchCache: true,
+		tags: ["current-tags"],
+		fetchIdx: 1,
+	});
+	assert.equal(
+		await handler.get(`${key}-uncached`, { ...getCtx, fetchIdx: 5 }),
+		null,
+	);
+	await handler.set(
+		key,
+		{ ...entry, data: { ...entry.data, body: "new" } },
+		{
+			fetchCache: true,
+			tags: ["current-tags"],
+			fetchIdx: 3,
+		},
+	);
+	assert.equal(
+		(await handler.get(key, { ...getCtx, fetchIdx: 6 })).value.data.body,
+		"new",
+	);
 });

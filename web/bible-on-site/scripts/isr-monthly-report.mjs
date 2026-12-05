@@ -63,17 +63,25 @@ function validateRecord(record) {
 }
 
 function parseUtcBoundary(value, option) {
-	const date = new Date(value);
+	// A calendar date has length 10. A UTC timestamp has length 20, or
+	// 22 to 24 when it includes one to three fractional second digits.
 	if (
-		!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(value) ||
-		!Number.isFinite(date.getTime()) ||
-		date.toISOString().slice(0, 10) !== value.slice(0, 10)
+		typeof value === "string" &&
+		[10, 20, 22, 23, 24].includes(value.length)
 	) {
-		throw new Error(
-			`${option} must be YYYY-MM-DD or an ISO UTC timestamp ending in Z`,
-		);
+		const date = new Date(value);
+		if (Number.isFinite(date.getTime())) {
+			const iso = date.toISOString();
+			const canonical =
+				value.length === 10
+					? iso.slice(0, 10)
+					: `${iso.slice(0, value.length - 1)}Z`;
+			if (iso.length === 24 && value === canonical) return date;
+		}
 	}
-	return date;
+	throw new Error(
+		`${option} must be YYYY-MM-DD or an ISO UTC timestamp ending in Z`,
+	);
 }
 
 function reportRange({ month, from, to }) {
