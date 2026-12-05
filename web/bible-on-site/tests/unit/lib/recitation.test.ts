@@ -118,6 +118,17 @@ test.each([
 	);
 });
 
+test("accepts a hash-bound corrected edition recording URL", () => {
+	const audioUrl = `https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings/corrected/${manifest.audioSha256}/1_record.mp3`;
+	expect(parseRecitation({ ...manifest, audioUrl }, 1, pesukim).audioUrl).toBe(
+		audioUrl,
+	);
+	const wrongHash = audioUrl.replace(manifest.audioSha256, "0".repeat(64));
+	expect(() =>
+		parseRecitation({ ...manifest, audioUrl: wrongHash }, 1, pesukim),
+	).toThrow("Invalid recitation manifest");
+});
+
 test.each([
 	"not a URL",
 	"http://example.com/recordings/1_record.mp3",

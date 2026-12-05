@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { WarmDerived } from "@/data/db/warm-derived";
-import { recitationPackage } from "@/lib/recitation-package";
+import { recitationPackage, recordingUrl } from "@/lib/recitation-package";
 
 const derivedKey = Symbol.for("bible-on-site.warm-derived");
 const environment = process.env;
@@ -13,9 +13,12 @@ function derivedFrom(tracks: ComputedTrack[]): WarmDerived {
 		corpusSha256: "test",
 		perakim: [],
 		pesukim: [],
-		// The stored artifact strips the deploy-time URL; the consumer must
-		// re-attach it from live storage settings.
-		recitations: tracks.map(({ audioUrl: _url, ...track }) => track),
+		// The stored artifact strips the deploy-time URL origin; the consumer
+		// re-attaches the immutable object key using live storage settings.
+		recitations: tracks.map(({ audioUrl, ...track }) => ({
+			...track,
+			audioKey: new URL(audioUrl).pathname.slice(1),
+		})),
 	};
 }
 
@@ -32,12 +35,24 @@ afterEach(() => {
 });
 
 describe("recitationPackage with the build artifact", () => {
+	it("preserves a corrected edition object key while re-deriving its origin", () => {
+		process.env.ASSETS_BASE_URL = "https://cdn.example";
+		const sha = "c".repeat(64);
+		const canonical = `https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings/corrected/${sha}/294_record.mp3`;
+		expect(recordingUrl(294, sha, canonical)).toBe(
+			`https://cdn.example/recordings/corrected/${sha}/294_record.mp3`,
+		);
+		expect(() =>
+			recordingUrl(294, sha, canonical.replace(sha, "0".repeat(64))),
+		).toThrow("Invalid recording object key");
+	});
+
 	it("re-attaches runtime recording URLs to stored tracks", () => {
 		process.env.ASSETS_BASE_URL = "https://cdn.example";
 		globalStore[derivedKey] = derivedFrom([
 			{
 				perekId: 2,
-				audioUrl: "https://build-time.invalid/stripped",
+				audioUrl: `https://build-time.invalid/recordings/corrected/${"a".repeat(64)}/2_record.mp3`,
 				audioSha256: "a".repeat(64),
 				textSha256: "b".repeat(64),
 				durationMs: 5000,
@@ -56,7 +71,7 @@ describe("recitationPackage with the build artifact", () => {
 		expect(recitationPackage().tracks).toEqual([
 			{
 				perekId: 2,
-				audioUrl: "https://cdn.example/recordings/2_record.mp3",
+				audioUrl: `https://cdn.example/recordings/corrected/${"a".repeat(64)}/2_record.mp3`,
 				audioSha256: "a".repeat(64),
 				textSha256: "b".repeat(64),
 				durationMs: 5000,

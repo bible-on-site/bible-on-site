@@ -50,7 +50,24 @@ export interface Recitation {
 	};
 }
 
-function validAudioUrl(value: string, perekId: number) {
+/** Canonical object key for an archival recording or a hash-bound corrected edition. */
+export function recordingKey(
+	perekId: number,
+	audioSha256: string,
+	sourceUrl?: string,
+) {
+	if (!/^[a-f0-9]{64}$/.test(audioSha256))
+		throw new Error("Invalid recitation audio hash");
+	const legacy = `recordings/${perekId}_record.mp3`;
+	if (!sourceUrl) return legacy;
+	const corrected = `recordings/corrected/${audioSha256}/${perekId}_record.mp3`;
+	const path = new URL(sourceUrl).pathname;
+	if (path.endsWith(`/${legacy}`)) return legacy;
+	if (path.endsWith(`/${corrected}`)) return corrected;
+	throw new Error("Invalid recording object key");
+}
+
+function validAudioUrl(value: string, perekId: number, audioSha256: string) {
 	try {
 		const url = new URL(value);
 		return (
@@ -61,7 +78,11 @@ function validAudioUrl(value: string, perekId: number) {
 			!url.password &&
 			!url.search &&
 			!url.hash &&
-			url.pathname.endsWith(`/recordings/${perekId}_record.mp3`)
+			/^[a-f0-9]{64}$/.test(audioSha256) &&
+			(url.pathname.endsWith(`/recordings/${perekId}_record.mp3`) ||
+				url.pathname.endsWith(
+					`/recordings/corrected/${audioSha256}/${perekId}_record.mp3`,
+				))
 		);
 	} catch {
 		return false;
@@ -87,6 +108,7 @@ export function parseRecitation(
 					`/recordings/${perekId}_record.mp3`,
 				),
 				perekId,
+				data.audioSha256,
 			) ||
 			!playback.audioUrl.endsWith(
 				`/recordings/opus-24k/${playback.audioSha256}.ogg`,
@@ -106,7 +128,7 @@ export function parseRecitation(
 		!Array.isArray(data.words) ||
 		!["pending", "needs_review", "ready"].includes(data.alignmentStatus) ||
 		typeof data.audioUrl !== "string" ||
-		!validAudioUrl(data.audioUrl, perekId)
+		!validAudioUrl(data.audioUrl, perekId, data.audioSha256)
 	)
 		throw new Error("Invalid recitation manifest");
 	const expected = pesukim.flatMap((verse, p) =>

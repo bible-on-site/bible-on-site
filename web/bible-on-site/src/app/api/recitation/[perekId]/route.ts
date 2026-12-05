@@ -18,7 +18,10 @@ export async function GET(
 		if (!data)
 			return Response.json({ error: "Recording unavailable" }, { status: 404 });
 		return Response.json(
-			{ ...data, audioUrl: recordingUrl(perekId) },
+			{
+				...data,
+				audioUrl: recordingUrl(perekId, data.audioSha256, data.audioUrl),
+			},
 			{
 				headers: {
 					"Cache-Control": "public, max-age=300",
