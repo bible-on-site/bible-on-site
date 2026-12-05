@@ -1,3 +1,5 @@
+import { NEXT_CACHE_IMPLICIT_TAG_ID } from "next/dist/lib/constants";
+import escapePathDelimiters from "next/dist/shared/lib/router/utils/escape-path-delimiters";
 import { getAllMasoraUnits } from "@/data/masora/masora-units";
 import { parashaCanonicalSlug } from "@/data/parasha/parasha-slugs";
 import {
@@ -138,6 +140,20 @@ function applyOverflowFallback(sink: Sink) {
 function categoryPath(entityType: string): string | null {
 	const slug = CATEGORY_SLUGS[entityType as CategoryKey];
 	return slug ? `/pedia/${slug}` : null;
+}
+
+function addPediaNamePath(sink: Sink, name: string) {
+	// Keep spaces and Unicode in the implicit path while escaping URL
+	// delimiters and literal percent signs in the eager request.
+	const segment = name.replace(/[/%?#\\]/g, encodeURIComponent);
+	addPath(sink, `/pedia/${segment}`);
+
+	// Next's decoded cache path leaves ordinary literal percent signs alone.
+	// Expire that spelling too when it differs from the URL-safe target.
+	const cacheSegment = escapePathDelimiters(name, true);
+	if (cacheSegment !== segment) {
+		addTag(sink, `${NEXT_CACHE_IMPLICIT_TAG_ID}/pedia/${cacheSegment}`);
+	}
 }
 
 // --- range-unit resolution -------------------------------------------------
@@ -630,7 +646,7 @@ async function addPediaEntryDeps(
 	refPerekIds: number[],
 ) {
 	for (const name of names) {
-		addPath(sink, `/pedia/${name}`);
+		addPediaNamePath(sink, name);
 	}
 	// The landing page's cached counts/recents/anniversaries, and the
 	// entry-page sibling/category summaries. Category tags are per entity
@@ -937,7 +953,7 @@ async function resolveDedication(
 			entryIds,
 		);
 		for (const entry of entries) {
-			addPath(sink, `/pedia/${entry.unique_name}`);
+			addPediaNamePath(sink, entry.unique_name);
 		}
 		scoped = true;
 	}

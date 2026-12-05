@@ -138,12 +138,20 @@ test("uses safe local URL paths and preserves exact percent/quote distinctions",
 		"/929/%2e%2e/other",
 		"/929/1?external=1",
 		"/929/1#content",
+		"/pedia/מי אמר?",
+		"/pedia/שם#כינוי",
 		"/929/%0d%0a",
 		"/929/%5cother",
 		"/929/%ff",
 	]) {
 		expect(normalizeWarmTargetPath(path)).toBeUndefined();
 	}
+	expect(normalizeWarmTargetPath("/pedia/מי אמר%3F")).toBe(
+		"/pedia/%D7%9E%D7%99%20%D7%90%D7%9E%D7%A8%3F",
+	);
+	expect(normalizeWarmTargetPath("/pedia/שם%23כינוי")).toBe(
+		"/pedia/%D7%A9%D7%9D%23%D7%9B%D7%99%D7%A0%D7%95%D7%99",
+	);
 });
 
 test("returns both public and source pathname tags for literal rewrites", () => {
