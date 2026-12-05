@@ -6,7 +6,8 @@ import { registerCachePublications } from "@/lib/revalidate/cache-publications";
 jest.mock("@/lib/api-client", () => ({ query: jest.fn() }));
 
 type Refresh = (
-	apply: (tags: string[], at: number) => void,
+	apply: (tags: string[], at: number, id: string) => void,
+	strict?: boolean,
 ) => Promise<void> | undefined;
 const runtime = globalThis as typeof globalThis & {
 	bibleOnSiteRefreshCachePublications?: Refresh;
@@ -50,7 +51,7 @@ test("uses the exact snapshot boundary, coalesces reads, and keeps the bigint cu
 		expect.stringContaining("published_at >= ?"),
 		["0", sqlCheckpoint, 200],
 	);
-	expect(apply).toHaveBeenCalledWith(["articles"], 1001);
+	expect(apply).toHaveBeenCalledWith(["articles"], 1001, id);
 
 	expect(refresh(apply)).toBeUndefined();
 	jest.advanceTimersByTime(10_000);
@@ -126,5 +127,70 @@ test("bounds waiting on a slow database while the shared refresh finishes", asyn
 
 	completeRead([{ id: "1", tags: ["articles"], publishedAt: 1 }]);
 	await Promise.resolve();
-	expect(apply).toHaveBeenCalledWith(["articles"], 1);
+	expect(apply).toHaveBeenCalledWith(["articles"], 1, "1");
+});
+
+test("strict lookups share only a read that begins after they arrive", async () => {
+	let completeRead: (rows: unknown[]) => void = () => {};
+	mockQuery
+		.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					completeRead = resolve;
+				}),
+		)
+		.mockResolvedValueOnce([{ id: "2", tags: ["articles"], publishedAt: 2 }]);
+	const apply = jest.fn();
+	const refresh = register();
+	const first = refresh(apply, true);
+	const sameBatch = refresh(apply, true);
+	await jest.advanceTimersByTimeAsync(1);
+	expect(mockQuery).toHaveBeenCalledTimes(1);
+
+	const later = refresh(apply, true);
+	await jest.advanceTimersByTimeAsync(1);
+	expect(mockQuery).toHaveBeenCalledTimes(1);
+	completeRead([{ id: "1", tags: ["articles"], publishedAt: 1 }]);
+	await Promise.all([first, sameBatch, later]);
+	expect(mockQuery).toHaveBeenCalledTimes(2);
+	expect(mockQuery).toHaveBeenLastCalledWith(expect.any(String), [
+		"1",
+		sqlCheckpoint,
+		200,
+	]);
+	expect(apply.mock.calls).toEqual([
+		[["articles"], 1, "1"],
+		[["articles"], 2, "2"],
+	]);
+});
+
+test("strict lookups fail on errors and timeouts and can recover", async () => {
+	const error = new Error("Database disconnected");
+	let completeRead: (rows: unknown[]) => void = () => {};
+	mockQuery
+		.mockRejectedValueOnce(error)
+		.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					completeRead = resolve;
+				}),
+		)
+		.mockResolvedValueOnce([]);
+	const apply = jest.fn();
+	const refresh = register();
+	const failure = expect(refresh(apply, true)).rejects.toThrow(error);
+	await jest.advanceTimersByTimeAsync(1);
+	await failure;
+
+	const timeout = expect(refresh(apply, true)).rejects.toThrow(
+		"Timed out reading website ISR publications",
+	);
+	await jest.advanceTimersByTimeAsync(500);
+	await timeout;
+	completeRead([]);
+
+	const recovered = expect(refresh(apply, true)).resolves.toBeUndefined();
+	await jest.advanceTimersByTimeAsync(1);
+	await recovered;
+	expect(mockQuery).toHaveBeenCalledTimes(3);
 });

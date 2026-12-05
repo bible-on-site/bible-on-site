@@ -13,6 +13,10 @@ jest.mock("../../src/data/db/sefarim", () => {
 	return { sefarim: g[EMPTY_FLAG] === true ? [] : [{ id: 1 }] };
 });
 
+jest.mock("../../src/lib/revalidate/warmup-worker", () => ({
+	registerWebsiteWarmup: jest.fn(),
+}));
+
 async function freshRegister() {
 	jest.resetModules();
 	const { register } = await import("../../src/instrumentation");
@@ -125,10 +129,14 @@ describe("sefarim corpus boot load", () => {
 describe("ISR publication reader", () => {
 	const runtime = globalThis as typeof globalThis & {
 		bibleOnSiteRefreshCachePublications?: unknown;
+		bibleOnSiteRecordISRCacheEvent?: unknown;
+		bibleOnSiteRegisterWarmTarget?: unknown;
 	};
 	afterEach(() => {
 		delete process.env.WEBSITE_ISR_CHECKPOINT;
 		delete runtime.bibleOnSiteRefreshCachePublications;
+		delete runtime.bibleOnSiteRecordISRCacheEvent;
+		delete runtime.bibleOnSiteRegisterWarmTarget;
 	});
 
 	it("registers the reader only for a production server with a build checkpoint", async () => {
@@ -137,10 +145,20 @@ describe("ISR publication reader", () => {
 		const register = await freshRegister();
 		await register();
 		expect(runtime.bibleOnSiteRefreshCachePublications).toBeUndefined();
+		expect(runtime.bibleOnSiteRecordISRCacheEvent).toBeUndefined();
 		process.env.WEBSITE_ISR_CHECKPOINT = "2026-12-04T06:12:00.123456Z";
 		await register();
 		expect(runtime.bibleOnSiteRefreshCachePublications).toBeInstanceOf(
 			Function,
+		);
+		expect(runtime.bibleOnSiteRecordISRCacheEvent).toBeInstanceOf(Function);
+		expect(runtime.bibleOnSiteRegisterWarmTarget).toBeInstanceOf(Function);
+		const { registerWebsiteWarmup } = await import(
+			"../../src/lib/revalidate/warmup-worker"
+		);
+		expect(registerWebsiteWarmup).toHaveBeenCalledWith(
+			process.env.WEBSITE_ISR_CHECKPOINT,
+			expect.any(Number),
 		);
 	});
 });

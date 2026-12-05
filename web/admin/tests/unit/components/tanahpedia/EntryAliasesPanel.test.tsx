@@ -227,7 +227,7 @@ describe("EntryAliasesPanel", () => {
 			await screen.findByText(/נשמרה הפניה מהשם "משה" לערך היעד/),
 		).toBeInTheDocument();
 		expect(
-			await screen.findByText(/מסירת העדכון לתור נכשלה/),
+			await screen.findByText(/מסירת העדכון לאתר נכשלה/),
 		).toBeInTheDocument();
 	});
 

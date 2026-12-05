@@ -21,16 +21,21 @@ import {
 	runRevalidationQueue,
 } from "@/lib/revalidate/queue";
 import { seferPerekDedicationsTag } from "@/lib/revalidate/tags";
+import { warmTargetPathAliases } from "@/lib/revalidate/warm-targets";
+import {
+	wakeWebsiteWarmup,
+	websiteWarmupStatus,
+} from "@/lib/revalidate/warmup-worker";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
 
 /**
- * On-demand invalidation for public content caches. Updated writers enqueue a
- * snapshot of their dependencies after commit. The admin can inspect and run
- * the union of queued work using action=status and action=run.
+ * On-demand invalidation for public content caches. Writers submit the
+ * dependencies of committed changes. Opt in to batching with
+ * WEBSITE_ISR_QUEUE_ENABLED=true. The admin can inspect and run pending work
+ * using action=status and action=run even when new work is published immediately.
  *
- * Legacy requests run immediately unless sent with
- * action=enqueue. action=immediate is also available to clock-driven
- * dedication expiry, which must continue to expire content on schedule.
+ * Only requests with action=enqueue can be batched. Legacy requests and
+ * clock-driven dedication expiry always publish immediately.
  *
  * Two ingress shapes:
  *
@@ -59,12 +64,9 @@ import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
  * plaintext hop). A `?secret=` query parameter is still accepted for
  * operator/manual calls.
  *
- * Tags are expired with `{ expire: 0 }` rather than the "max" profile: the
- * next request blocks on a fresh render instead of being served stale content
- * while it regenerates, so the editor sees the change on the first reload.
- * Revalidation itself is lazy — a `revalidateTag`/`revalidatePath` call marks
- * the entry stale; the HTML is rebuilt on the next visit to that route, not
- * eagerly inside this request.
+ * Each publication durably schedules eager regeneration. Website tasks rebuild
+ * their local static caches even when no reader visits the affected pages.
+ * Content saves can return once that work is recorded.
  */
 
 /** Body byte bound — a legitimate batch is a few KB of entity changes. */
@@ -87,10 +89,15 @@ function applyInvalidation(work: InvalidationWork) {
 
 // Next implements path revalidation with implicit tags. Persist equivalent
 // tag keys so a replacement task can expire its original build seeds too.
-function applyQueuedInvalidation(work: InvalidationWork): string[] {
+function applyPublishedInvalidation(work: InvalidationWork): string[] {
 	const tags = new Set(work.tags.map(encodeHeaderSafe));
 	for (const { path, type } of [
-		...work.paths.map((path) => ({ path, type: undefined })),
+		...work.paths.flatMap((path) =>
+			warmTargetPathAliases(path).map((alias) => ({
+				path: alias,
+				type: undefined,
+			})),
+		),
 		...work.patterns,
 	]) {
 		if (path.length > NEXT_CACHE_SOFT_TAG_MAX_LENGTH) continue;
@@ -111,15 +118,27 @@ function scheduleIndexNow(urls: string[]) {
 	after(() => submitIndexNow(notifyPaths));
 }
 
-async function queueAction(action: "run" | "status") {
+async function queueAction(action: "run" | "status", enabled: boolean) {
 	try {
-		const status = await getRevalidationQueueStatus();
-		if (action === "status" || status.running || status.pending === 0) {
-			return NextResponse.json(status);
+		let status = await getRevalidationQueueStatus();
+		if (action === "run") {
+			if (!status.running && status.pending > 0) {
+				const work = await runRevalidationQueue(applyPublishedInvalidation);
+				if (work) scheduleIndexNow(work.urls);
+				status = await getRevalidationQueueStatus();
+			}
+			wakeWebsiteWarmup(true);
 		}
-		const work = await runRevalidationQueue(applyQueuedInvalidation);
-		if (work) scheduleIndexNow(work.urls);
-		return NextResponse.json(await getRevalidationQueueStatus());
+		const warmup = websiteWarmupStatus();
+		return NextResponse.json({
+			...status,
+			enabled,
+			...(warmup && {
+				warming: warmup.warming,
+				running: status.running || warmup.running,
+				lastFailure: warmup.lastFailure ?? status.lastFailure,
+			}),
+		});
 	} catch (error) {
 		console.error("Website revalidation queue request failed:", error);
 		return NextResponse.json(
@@ -145,7 +164,9 @@ export async function POST(request: NextRequest) {
 	}
 
 	const action = searchParams.get("action");
-	if (action === "run" || action === "status") return queueAction(action);
+	const queueEnabled = process.env.WEBSITE_ISR_QUEUE_ENABLED === "true";
+	if (action === "run" || action === "status")
+		return queueAction(action, queueEnabled);
 	if (action !== null && action !== "enqueue" && action !== "immediate") {
 		return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 	}
@@ -256,20 +277,24 @@ export async function POST(request: NextRequest) {
 				...urls,
 			],
 		};
-		if (action === "enqueue") {
+		const queueEligible = action === "enqueue";
+		if (queueEligible && queueEnabled) {
 			await enqueueRevalidation(work, kinds.length > 0 ? kinds : ["manual"]);
 			return NextResponse.json({ queued: true }, { status: 202 });
 		}
-		if (action === "immediate") {
-			await publishRevalidation(applyQueuedInvalidation(work));
-		} else {
-			applyInvalidation(work);
-		}
+		await publishRevalidation(
+			applyPublishedInvalidation(work),
+			queueEligible,
+			work,
+			kinds.length || 1,
+		);
+		wakeWebsiteWarmup();
 
 		scheduleIndexNow(work.urls);
 
 		return NextResponse.json({
 			revalidated: true,
+			...(queueEligible ? { queued: false } : {}),
 			...(tag ? { tag } : {}),
 			...(path ? { path } : {}),
 			...(type ? { type } : {}),

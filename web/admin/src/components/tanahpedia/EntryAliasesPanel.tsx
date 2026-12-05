@@ -270,7 +270,7 @@ export function EntryAliasesPanel({
 			)}
 			{websiteUpdateQueued === false && (
 				<p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-					השינוי נשמר. מסירת העדכון לתור נכשלה. אפשר לנסות שוב מתור עדכוני האתר.
+					השינוי נשמר. מסירת העדכון לאתר נכשלה. אפשר לנסות שוב מתור עדכוני האתר.
 				</p>
 			)}
 			{actionError && (

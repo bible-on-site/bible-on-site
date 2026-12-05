@@ -1079,6 +1079,7 @@ test("production export overrides setup-mysql's local CA and verifies the RDS ho
 		"website_dedication_expiry_snapshot",
 		"website_revalidation_publication",
 		"website_revalidation_queue",
+		"website_revalidation_warmup",
 	]);
 	assert.ok(
 		!excludedTables.some((table) => ["parshan", "perush", "note"].includes(table)),

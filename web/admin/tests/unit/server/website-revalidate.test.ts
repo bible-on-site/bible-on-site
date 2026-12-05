@@ -121,6 +121,19 @@ describe("revalidateWebsite", () => {
 		);
 	});
 
+	it("receives a run accepted for asynchronous regeneration", async () => {
+		const running = { ...queue, enabled: false, warming: 12, running: true };
+		fetchSpy.mockResolvedValueOnce(Response.json(running, { status: 202 }));
+		await expect(runWebsiteRevalidationQueue()).resolves.toEqual({
+			queue: running,
+			deliveryFailed: false,
+			unavailable: null,
+		});
+		expect(calledUrls().map((url) => url.searchParams.get("action"))).toEqual([
+			"run",
+		]);
+	});
+
 	it.each(ENV_KEYS)(
 		"reports an unconfigured queue without contacting the website when %s is missing",
 		async (key) => {

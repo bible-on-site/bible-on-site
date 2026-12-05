@@ -27,7 +27,21 @@ export async function register(): Promise<void> {
 			const { registerCachePublications } = await import(
 				"@/lib/revalidate/cache-publications"
 			);
+			const { recordIsrRegeneration } = await import("../isr-telemetry.mjs");
+			const { registerRuntimeWarmTarget } = await import(
+				"@/lib/revalidate/warm-targets"
+			);
+			const { registerWebsiteWarmup } = await import(
+				"@/lib/revalidate/warmup-worker"
+			);
 			registerCachePublications(checkpoint);
+			const runtime = globalThis as typeof globalThis & {
+				bibleOnSiteRecordISRCacheEvent?: typeof recordIsrRegeneration;
+				bibleOnSiteRegisterWarmTarget?: typeof registerRuntimeWarmTarget;
+			};
+			runtime.bibleOnSiteRecordISRCacheEvent = recordIsrRegeneration;
+			runtime.bibleOnSiteRegisterWarmTarget = registerRuntimeWarmTarget;
+			registerWebsiteWarmup(checkpoint, Number(process.env.PORT ?? 3000));
 		}
 		// Load the canonical sefarim corpus during startup rather than inside the
 		// first sefer request: the ~4 MB Brotli decode + ~40 MB JSON.parse is
