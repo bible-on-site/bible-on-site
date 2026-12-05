@@ -176,6 +176,13 @@ public sealed class ParashaUnit : INotifyPropertyChanged
     /// The unit's logical pesukim (no headers, no שניים מקרא copies) for
     /// the תיקון קוראים continuous flow — assigned together with Rows.
     /// </summary>
+    /// <summary>
+    /// Inputs the display rows were built with (font factor, שניים מקרא,
+    /// aliyah and Haftarah minhag) — a mismatch means the cached rows are
+    /// stale and must rebuild even when <see cref="Rows"/> is nonempty.
+    /// </summary>
+    public string? RowsBuildKey { get; set; }
+
     private List<Pasuk> _tikkunPasukim = new();
     public List<Pasuk> TikkunPasukim
     {

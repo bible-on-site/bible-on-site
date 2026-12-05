@@ -90,6 +90,13 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ChapterSearch.SetSource(_viewModel.Source);
             }
+            if (e.PropertyName == nameof(ParashaViewModel.Articles) &&
+                _chrome.IsShowingArticles)
+            {
+                // A minhag change reloads the article list behind the open
+                // grid — the explicit ItemsSource must follow it.
+                ArticlesCollection.ItemsSource = _viewModel.Articles;
+            }
             if (e.PropertyName == nameof(ParashaViewModel.IsShnayimMikraEnabled) ||
                 e.PropertyName == nameof(ParashaViewModel.FontFactor))
             {

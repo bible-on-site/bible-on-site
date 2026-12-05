@@ -785,13 +785,16 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         CurrentCarouselUnit = unit;
     }
 
+    private string RowsBuildKey() =>
+        $"{FontFactor}|{IsShnayimMikraEnabled}|{_preferencesService.AliyahCustom}|{_preferencesService.HaftaraCustom}";
+
     /// <summary>
     /// Ensures the unit's clipped display rows are loaded (idempotent —
     /// cached on the unit object).
     /// </summary>
     public async Task EnsureRowsLoadedAsync(ParashaUnit unit)
     {
-        if (unit.Rows.Count > 0)
+        if (unit.Rows.Count > 0 && unit.RowsBuildKey == RowsBuildKey())
         {
             return;
         }
@@ -806,6 +809,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             _preferencesService.HaftaraCustom);
         unit.TikkunPasukim = tikkunPasukim;
         unit.Rows = rows;
+        unit.RowsBuildKey = RowsBuildKey();
         unit.RangeLabel = RangeLabelOf(unit.TorahRange);
     }
 
@@ -847,6 +851,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
                 _preferencesService.HaftaraCustom);
             unit.TikkunPasukim = tikkunPasukim;
             unit.Rows = rows;
+            unit.RowsBuildKey = RowsBuildKey();
             unit.RangeLabel = RangeLabelOf(unit.TorahRange);
         }
         if (Unit != null)
@@ -874,11 +879,12 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         var start = Math.Max(0, index - RowsBufferHalf);
         var end = Math.Min(units.Count - 1, index + RowsBufferHalf);
 
+        var buildKey = RowsBuildKey();
         var toLoad = new List<ParashaUnit>();
         for (var i = start; i <= end; i++)
         {
             var u = units[i];
-            if (u.Rows.Count == 0)
+            if (u.Rows.Count == 0 || u.RowsBuildKey != buildKey)
             {
                 toLoad.Add(u);
             }
@@ -915,10 +921,11 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
         foreach (var (u, rows, tikkun) in loaded)
         {
-            if (u.Rows.Count == 0)
+            if (u.Rows.Count == 0 || u.RowsBuildKey != buildKey)
             {
                 u.TikkunPasukim = tikkun;
                 u.Rows = rows;
+                u.RowsBuildKey = buildKey;
                 u.RangeLabel = RangeLabelOf(u.TorahRange);
             }
         }

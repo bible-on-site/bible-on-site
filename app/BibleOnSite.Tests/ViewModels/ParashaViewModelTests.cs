@@ -42,6 +42,49 @@ public class ParashaViewModelTests
         fixture.Model.IsTaamimApplicable.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_CurrentRows_AreNotRebuilt()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        unit.Rows.Should().NotBeEmpty();
+        unit.RowsBuildKey.Should().NotBeNullOrEmpty(
+            "rows record the inputs they were built with so staleness is detectable");
+        var rowsBefore = unit.Rows;
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().BeSameAs(rowsBefore,
+            "rows matching the current display inputs must stay cached");
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_StaleMinhagRows_Rebuild()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        var freshKey = unit.RowsBuildKey;
+        freshKey.Should().NotBeNullOrEmpty();
+        var rowsBefore = unit.Rows;
+
+        // The process-wide catalogue retains unit rows after the reader
+        // closes — rows built before a minhag change must not survive a
+        // later session.
+        unit.RowsBuildKey = "stale-minhag";
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(rowsBefore,
+            "rows stamped with outdated display inputs must rebuild");
+        unit.RowsBuildKey.Should().Be(freshKey);
+        unit.Rows.Should().NotBeEmpty();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public TestStorage Storage { get; } = new();
