@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import Image from "next/image";
@@ -55,6 +56,7 @@ describe("TopNav", () => {
 
 		const logo = screen.getByRole("img", { name: 'תנ"ך על הפרק' });
 		expect(logo.closest("a")).toHaveAttribute("href", "/");
+		expect(logo.closest("a")).toHaveClass("top-nav-logo");
 
 		// Icon-only: the accessible name comes from aria-label, and the
 		// button renders no visible text (#2154).
@@ -171,6 +173,17 @@ describe("TopNav", () => {
 		expect(logo).toHaveAttribute("height", String(vector.height));
 		expect(logo.closest("a")).toHaveAttribute("href", "/");
 		expect(vector.format).toBe("svg");
+		const svg = readFileSync(
+			resolve(
+				__dirname,
+				"../../../../shared/branding/logos/header-logo-reversed.svg",
+			),
+			"utf8",
+		);
+		expect(svg).not.toContain("#F4F9FF");
+		expect(svg).toContain('fill="#FFFFFF"');
+		expect(svg).toContain('fill="#C6DFFF"');
+		expect(svg).toContain('fill="#65A5FF"');
 		const control = screen.getByRole("img", { name: "Optimizer control" });
 		expect(control.getAttribute("src")).toContain("/_next/image?");
 		expect(control).toHaveAttribute("srcset");
