@@ -25,7 +25,12 @@ public class ParashaDataServiceTests
         "CREATE TABLE tanah_pasuk_segment_qri_ktiv_offset (id INTEGER, qri_ktiv_offset INTEGER)",
         "CREATE TABLE tanah_reading_division (id TEXT PRIMARY KEY, contract_version INTEGER, root_path TEXT, menu_label TEXT)",
         "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id INTEGER, slug TEXT, sefer_id INTEGER, unit_order INTEGER, heading TEXT, closing_break TEXT)",
-        "CREATE TABLE tanah_reading_unit_range (id INTEGER PRIMARY KEY AUTOINCREMENT, division_id TEXT, unit_id INTEGER, range_index INTEGER, auxiliary_ordinal INTEGER, auxiliary_id TEXT, auxiliary_label TEXT, start_perek_id INTEGER, start_pasuk INTEGER, start_segment_index INTEGER, end_perek_id INTEGER, end_pasuk INTEGER, end_segment_index INTEGER)"
+        "CREATE TABLE tanah_reading_unit_range (id INTEGER PRIMARY KEY AUTOINCREMENT, division_id TEXT, unit_id INTEGER, range_index INTEGER, auxiliary_ordinal INTEGER, auxiliary_id TEXT, auxiliary_label TEXT, start_perek_id INTEGER, start_pasuk INTEGER, start_segment_index INTEGER, end_perek_id INTEGER, end_pasuk INTEGER, end_segment_index INTEGER)",
+        "CREATE TABLE tanah_parasha_aliyah_scheme (id TEXT PRIMARY KEY, label TEXT NOT NULL, description TEXT NOT NULL, scheme_order INTEGER NOT NULL)",
+        "CREATE TABLE tanah_parasha_reading (id TEXT PRIMARY KEY, kind TEXT NOT NULL, sefer_id INTEGER NOT NULL, applicability TEXT)",
+        "CREATE TABLE tanah_parasha_reading_unit (reading_id TEXT NOT NULL, unit_position INTEGER NOT NULL, division_id TEXT NOT NULL, unit_id INTEGER NOT NULL)",
+        "CREATE TABLE tanah_parasha_aliyah (reading_id TEXT NOT NULL, scheme_id TEXT NOT NULL, ordinal INTEGER NOT NULL, role TEXT NOT NULL, label TEXT NOT NULL, start_perek_id INTEGER NOT NULL, start_pasuk INTEGER NOT NULL, end_perek_id INTEGER NOT NULL, end_pasuk INTEGER NOT NULL)",
+        "CREATE TABLE tanah_parasha_aliyah_alternative (reading_id TEXT NOT NULL, scheme_id TEXT NOT NULL, ordinal INTEGER NOT NULL, alternative INTEGER NOT NULL, start_perek_id INTEGER NOT NULL, start_pasuk INTEGER NOT NULL, end_perek_id INTEGER NOT NULL, end_pasuk INTEGER NOT NULL, custom TEXT, source TEXT)"
     ];
 
     /// <summary>
@@ -34,9 +39,9 @@ public class ParashaDataServiceTests
     /// א ב - ג ד with an ordered אשכנזים two-range Haftarah (a perek
     /// jump) and a תימנים variant; unit 2 follows it.
     /// </summary>
-    internal static async Task<TestStorage> SeedAsync(TestStorage storage)
+    internal static async Task<TestStorage> SeedAsync(TestStorage storage, string[]? schema = null)
     {
-        var db = await storage.CreateDatabaseAsync(DbName, Schema);
+        var db = await storage.CreateDatabaseAsync(DbName, schema ?? Schema);
         await db.ExecuteAsync("INSERT INTO tanah_sefer VALUES (1,'בראשית','Genesis',1,3),(16,'ישעיהו','Isaiah',4,5)");
         await db.ExecuteAsync("INSERT INTO tanah_perek VALUES (1,1,'h1'),(2,2,'h2'),(3,3,'h3'),(4,40,'h40'),(5,41,'h41')");
         var segmentId = 0;
@@ -74,6 +79,38 @@ public class ParashaDataServiceTests
             "('parasha',2,0,NULL,NULL,NULL,3,5,NULL,3,5,NULL)," +
             "('parasha',2,0,0,'haftara-sefaradi','ספרדים',4,1,NULL,4,1,NULL)");
         return storage;
+    }
+
+    /// <summary>
+    /// Adds a compact aliyah catalogue over the two seeded units: standalone
+    /// שבת/חול schemes, a custom substitute whose start moves, an unattributed
+    /// recorded split, and a restricted joined reading shared by both units.
+    /// </summary>
+    internal static async Task SeedAliyahLayersAsync(TestStorage storage)
+    {
+        var db = await storage.CreateDatabaseAsync(DbName);
+        await db.ExecuteAsync("INSERT INTO tanah_parasha_aliyah_scheme VALUES " +
+            "('shabbat','שבת','שבעה עולים',1),('weekday','חול','שלושה עולים',2)");
+        await db.ExecuteAsync("INSERT INTO tanah_parasha_reading VALUES " +
+            "('Standalone','standalone',1,NULL),('Joined','joined',1,'למעט מנהג תימן הבלדי')");
+        await db.ExecuteAsync("INSERT INTO tanah_parasha_reading_unit VALUES " +
+            "('Standalone',1,'parasha',1),('Joined',1,'parasha',1),('Joined',2,'parasha',2)");
+        await db.ExecuteAsync("INSERT INTO tanah_parasha_aliyah VALUES " +
+            "('Standalone','shabbat',1,'aliyah','ראשון',1,2,1,2)," +
+            "('Standalone','shabbat',2,'aliyah','שני',1,3,1,4)," +
+            "('Standalone','shabbat',3,'aliyah','שלישי',2,1,3,4)," +
+            "('Standalone','weekday',1,'aliyah','ראשון',1,2,1,3)," +
+            "('Standalone','weekday',2,'aliyah','שני',1,4,3,4)," +
+            "('Joined','shabbat',1,'aliyah','ראשון',1,2,2,2)," +
+            "('Joined','shabbat',2,'aliyah','שני',2,3,3,2)," +
+            "('Joined','shabbat',3,'aliyah','שלישי',3,3,3,4)," +
+            "('Joined','shabbat',4,'maftir','מפטיר',3,4,3,5)");
+        await db.ExecuteAsync("INSERT INTO tanah_parasha_aliyah_alternative VALUES " +
+            "('Standalone','shabbat',2,1,1,4,1,5,'חב\"ד','opentorah')," +
+            "('Standalone','shabbat',3,1,2,1,3,4,'חב\"ד','opentorah')," +
+            "('Standalone','shabbat',3,1,2,2,3,4,NULL,'hebcal')," +
+            "('Standalone','weekday',2,1,1,4,3,3,'חב\"ד','opentorah')," +
+            "('Joined','shabbat',2,1,2,4,3,2,'אשכנז','opentorah')");
     }
 
     /// <summary>
@@ -164,6 +201,22 @@ public class ParashaDataServiceTests
     }
 
     [Fact]
+    public async Task Load_ReadingUnitsWithoutAliyahTables_KeepsReadingsAvailableWithoutMarkers()
+    {
+        await using var storage = new TestStorage();
+        var legacySchema = Schema.Where(statement =>
+            !statement.Contains("tanah_parasha_aliyah", StringComparison.Ordinal)).ToArray();
+        await SeedAsync(storage, legacySchema);
+        var (parasha, _) = Services(storage);
+
+        await parasha.LoadAsync();
+
+        parasha.IsAvailable.Should().BeTrue("older content packs still render their readings");
+        parasha.GetParasha(1)!.AliyahLayers.Should().BeEmpty();
+        parasha.GetParasha(1)!.Haftarot.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Load_MapsUnits_PrimaryRange_AndOrderedAuxiliaries()
     {
         await using var storage = new TestStorage();
@@ -206,14 +259,188 @@ public class ParashaDataServiceTests
         parasha.GetParasha(99).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Load_AliyahLayers_BuildsOrderedBaseAndSubstituteLayers()
+    {
+        await using var storage = new TestStorage();
+        await SeedAsync(storage);
+        await SeedAliyahLayersAsync(storage);
+        var (parasha, _) = Services(storage);
+
+        await parasha.LoadAsync();
+
+        var first = parasha.GetParasha(1)!;
+        first.AliyahLayers.Select(layer => $"{layer.ReadingId}:{layer.SchemeId}:{layer.CustomId ?? "base"}")
+            .Should().Equal(
+                "Standalone:shabbat:base",
+                "Standalone:shabbat:חב\"ד",
+                "Standalone:shabbat:alt-hebcal",
+                "Standalone:weekday:base",
+                "Joined:shabbat:base",
+                "Joined:shabbat:אשכנז");
+
+        var shabbatBase = first.AliyahLayers[0];
+        shabbatBase.ReadingLabel.Should().Be("פרשת בראשית");
+        shabbatBase.FallbackCustomIds.Should().Equal(new[] { "עדות המזרח", "אשכנז" },
+            because: "a moving חב\"ד substitute replaces the common שבת division only for חב\"ד");
+
+        var chabad = first.AliyahLayers[1];
+        chabad.CustomLabel.Should().Be("חב\"ד");
+        chabad.Boundaries.Select(boundary => (boundary.Ordinal, boundary.StartPerekId, boundary.StartPasuk))
+            .Should().Equal(new[] { (1, 1, 2), (2, 1, 4), (3, 2, 1) },
+                because: "the substitute is a full division: replacement ordinals move, shared ordinals stay base");
+
+        var unattributed = first.AliyahLayers[2];
+        unattributed.CustomLabel.Should().Be("חלוקה אחרת");
+        unattributed.Boundaries.Single(boundary => boundary.Ordinal == 3).StartPasuk.Should().Be(2);
+
+        var weekdayBase = first.AliyahLayers[3];
+        weekdayBase.FallbackCustomIds.Should().Equal(new[] { "חב\"ד", "עדות המזרח", "אשכנז" },
+            because: "an alternative that moves no marker start is dropped, so the base remains the documented fallback");
+
+        var joined = first.AliyahLayers.Single(layer => layer.ReadingId == "Joined" && layer.CustomId is null);
+        joined.ReadingKind.Should().Be("joined");
+        joined.ReadingLabel.Should().Be("בראשית-נח");
+        joined.Applicability.Should().Be("למעט מנהג תימן הבלדי");
+        joined.FallbackCustomIds.Should().Equal(new[] { "חב\"ד", "עדות המזרח" },
+            because: "the joined reading has its own moving אשכנז division");
+        var joinedAshkenaz = first.AliyahLayers.Single(layer => layer.CustomId == "אשכנז");
+        joinedAshkenaz.Boundaries.Single(boundary => boundary.Ordinal == 2).StartPasuk.Should().Be(4);
+        parasha.GetParasha(2)!.AliyahLayers.Select(layer => $"{layer.ReadingId}:{layer.CustomId ?? "base"}")
+            .Should().Equal("Joined:base", "Joined:אשכנז");
+    }
+
+    [Fact]
+    public async Task ViewModel_AliyahMarkers_RenderMergedLayers_WithSchemesJoinedAndVariants()
+    {
+        await using var storage = new TestStorage();
+        await SeedAsync(storage);
+        await SeedAliyahLayersAsync(storage);
+        var (parasha, perakim) = Services(storage);
+        var viewModel = Reader(parasha, perakim, storage);
+
+        await viewModel.LoadByUnitIdAsync(1);
+
+        var markers = viewModel.Unit!.Rows.Where(row => row.IsAliyahMarker).Select(row => row.Text).ToList();
+        markers.Should().Contain("ראשון · שבת + חול + בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+        markers.Should().Contain("שני · שבת");
+        markers.Should().Contain("שלישי · חלוקה אחרת · שבת");
+        markers.Should().Contain("שני · בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+        markers.Should().Contain("שני · מנהג אשכנז · בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+        markers.Should().Contain("שלישי · בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+        markers.Should().Contain("מפטיר · בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+    }
+
+    [Fact]
+    public async Task ViewModel_SelectedAliyahCustom_UsesSubstituteAndDocumentedBaseFallbacks()
+    {
+        await using var storage = new TestStorage();
+        await SeedAsync(storage);
+        await SeedAliyahLayersAsync(storage);
+        var (parasha, perakim) = Services(storage);
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences.Load();
+        preferences.AliyahCustom = "חב\"ד";
+        var viewModel = Reader(parasha, perakim, storage, preferences);
+
+        await viewModel.LoadByUnitIdAsync(1);
+
+        var markers = viewModel.Unit!.Rows.Where(row => row.IsAliyahMarker).Select(row => row.Text).ToList();
+        markers.Should().Contain("שני · מנהג חב\"ד · שבת + חול");
+        markers.Should().Contain("שני · בראשית-נח (למעט מנהג תימן הבלדי) · שבת");
+        markers.Should().NotContain(text => text.Contains("חלוקה אחרת", StringComparison.Ordinal));
+        markers.Should().NotContain(text => text.Contains("מנהג עדות המזרח", StringComparison.Ordinal));
+
+        var chabadMarkerIndex = viewModel.Unit!.Rows.FindIndex(row => row.Text == "שני · מנהג חב\"ד · שבת + חול");
+        chabadMarkerIndex.Should().BeGreaterThan(0);
+        viewModel.Unit.Rows[chabadMarkerIndex + 1].PerekId.Should().Be(1);
+        viewModel.Unit.Rows[chabadMarkerIndex + 1].PasukNum.Should().Be(4,
+            "the substitute marker renders immediately before the pasuk where that aliyah begins");
+
+        var rowsUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnRowsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ParashaUnit.Rows)) { rowsUpdated.TrySetResult(); }
+        }
+        viewModel.Unit.PropertyChanged += OnRowsChanged;
+        try
+        {
+            preferences.AliyahCustom = "אשכנז";
+            await rowsUpdated.Task.WaitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            viewModel.Unit.PropertyChanged -= OnRowsChanged;
+        }
+
+        var rebuiltMarkers = viewModel.Unit.Rows.Where(row => row.IsAliyahMarker).Select(row => row.Text).ToList();
+        rebuiltMarkers.Should().Contain("שני · מנהג אשכנז · בראשית-נח (למעט מנהג תימן הבלדי) · שבת",
+            "a current reader rebuilds immediately when the saved aliyah custom changes");
+        rebuiltMarkers.Should().NotContain(text => text.Contains("מנהג חב\"ד", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ViewModel_HaftaraCustom_FiltersIndependentVariantsAndRebuildsOnChange()
+    {
+        await using var storage = new TestStorage();
+        await SeedAsync(storage);
+        var (parasha, perakim) = Services(storage);
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences.Load();
+        preferences.AliyahCustom = "אשכנז";
+        preferences.HaftaraCustom = "ashkenazi";
+        var viewModel = Reader(parasha, perakim, storage, preferences);
+
+        await viewModel.LoadByUnitIdAsync(1);
+        viewModel.Unit!.Rows.Select(row => row.Text).Should().Contain("הפטרה - אשכנזים");
+        viewModel.Unit.Rows.Select(row => row.Text).Should().NotContain("הפטרה - תימנים");
+        preferences.AliyahCustom.Should().Be("אשכנז", "the aliyah choice is independent of the Haftarah choice");
+
+        var rowsUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnRowsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ParashaUnit.Rows)) { rowsUpdated.TrySetResult(); }
+        }
+        viewModel.Unit.PropertyChanged += OnRowsChanged;
+        try
+        {
+            preferences.HaftaraCustom = "temani";
+            await rowsUpdated.Task.WaitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            viewModel.Unit.PropertyChanged -= OnRowsChanged;
+        }
+
+        viewModel.Unit.Rows.Select(row => row.Text).Should().Contain("הפטרה - תימנים");
+        viewModel.Unit.Rows.Select(row => row.Text).Should().NotContain("הפטרה - אשכנזים");
+    }
+
+    [Fact]
+    public async Task ViewModel_HaftaraCustomWithoutExplicitMatch_KeepsPublishedVariantsAvailable()
+    {
+        await using var storage = new TestStorage();
+        await SeedAsync(storage);
+        var (parasha, perakim) = Services(storage);
+        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences.Load();
+        preferences.HaftaraCustom = "sefaradi";
+        var viewModel = Reader(parasha, perakim, storage, preferences);
+
+        await viewModel.LoadByUnitIdAsync(1);
+
+        viewModel.Unit!.Rows.Select(row => row.Text).Should().Contain(["הפטרה - אשכנזים", "הפטרה - תימנים"]);
+    }
+
     /// <summary>
     /// Builds a reader view-model against the seeded storage — injects the
     /// perush services so the singletons never touch a real filesystem.
     /// </summary>
     private static BibleOnSite.ViewModels.ParashaViewModel Reader(
-        ParashaDataService parasha, PerekDataService perakim, TestStorage storage)
+        ParashaDataService parasha, PerekDataService perakim, TestStorage storage,
+        PreferencesService? preferences = null)
     {
-        var preferences = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        preferences ??= PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         preferences.Load();
         return new BibleOnSite.ViewModels.ParashaViewModel(
             parasha, perakim, preferences,
