@@ -169,6 +169,14 @@ async function populateDatabase(): Promise<void> {
 	log("[DB Setup] cargo-make is available");
 	log(`[DB Setup] Running: cargo make mysql-populate in ${dataDirectory}`);
 
+	// Invalidate any marker before touching the database: the populator uses
+	// CREATE DATABASE IF NOT EXISTS, so a marker written by an earlier perf or
+	// CI populate survives re-population. Without this, editing a fixture and
+	// then reverting it would match the stale marker while the database still
+	// holds the edited fixtures. Modes that write a fresh marker after the
+	// post-populate verification restore it there.
+	await clearPopulateMarker(dbUrl);
+
 	try {
 		log("[DB Setup] Starting database population...");
 		execSync("cargo make mysql-populate", {
@@ -258,6 +266,22 @@ async function readPopulateMarker(dbUrl: string): Promise<string | null> {
 	} catch {
 		// Missing database or marker table means "never populated here".
 		return null;
+	}
+}
+
+/** Drops the populate marker so a stale hash can never match again. */
+async function clearPopulateMarker(dbUrl: string): Promise<void> {
+	try {
+		const connection = await connectTestDatabase(dbUrl);
+		try {
+			await connection.execute(
+				`DROP TABLE IF EXISTS \`${POPULATE_MARKER_TABLE}\``,
+			);
+		} finally {
+			await connection.end();
+		}
+	} catch (error) {
+		log(`[DB Setup] Could not clear populate marker: ${error}`, "warn");
 	}
 }
 
