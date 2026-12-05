@@ -1188,16 +1188,29 @@ export function ContributionComposer({
 									className="flex flex-wrap items-center gap-x-3 gap-y-1"
 									key={issueId}
 								>
-									<Link
-										className="contribution-link break-words"
-										to="/"
-										search={{ id: issueId, tab: "issues" }}
-										target="_blank"
-										rel="noopener"
-										title="פתיחה בלשונית חדשה"
-									>
-										{label}
-									</Link>
+									{issue ? (
+										<Link
+											className="contribution-link break-words"
+											to="/issue/$number"
+											params={{ number: String(issue.number) }}
+											target="_blank"
+											rel="noopener"
+											title="פתיחה בלשונית חדשה"
+										>
+											{label}
+										</Link>
+									) : (
+										<Link
+											className="contribution-link break-words"
+											to="/"
+											search={{ id: issueId, tab: "issues" }}
+											target="_blank"
+											rel="noopener"
+											title="פתיחה בלשונית חדשה"
+										>
+											{label}
+										</Link>
+									)}
 									<label>
 										<span>
 											<input

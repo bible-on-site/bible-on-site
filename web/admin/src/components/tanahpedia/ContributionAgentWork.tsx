@@ -9,7 +9,6 @@ import type {
 	ContributionEvent,
 	ContributionGeneration,
 } from "~/lib/tanahpedia/contributions";
-import type { ContributionHomeSearch } from "./ContributionWorkspace";
 
 export { latestContributionAgentResponses as latestAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 
@@ -108,15 +107,17 @@ export function agentReviewHandoff(
 export function AgentWorkStatus({
 	item,
 	agents = [],
+	proposals = [],
 	showProposals = true,
 	showError = true,
-	discussionSearch,
+	detailSearch,
 }: {
 	item: Contribution;
 	agents?: ContributionAgentSummary[];
+	proposals?: Contribution[];
 	showProposals?: boolean;
 	showError?: boolean;
-	discussionSearch?: ContributionHomeSearch;
+	detailSearch?: Record<string, unknown>;
 }) {
 	const job = item.generation;
 	if (!job) return null;
@@ -173,20 +174,29 @@ export function AgentWorkStatus({
 					{job.triggerEventIds?.map((id, index) => {
 						const hash = `contribution-event-${encodeURIComponent(id)}`;
 						const label = `אירוע ${index + 1}`;
-						return discussionSearch ? (
+						const params = { number: String(item.number) };
+						return item.kind === "pr" ? (
 							<Link
 								className="contribution-link"
 								key={id}
-								to="/"
-								search={discussionSearch}
+								to="/pr/$number"
+								params={params}
+								search={detailSearch}
 								hash={hash}
 							>
 								{label}
 							</Link>
 						) : (
-							<a className="contribution-link" key={id} href={`#${hash}`}>
+							<Link
+								className="contribution-link"
+								key={id}
+								to="/issue/$number"
+								params={params}
+								search={detailSearch}
+								hash={hash}
+							>
 								{label}
-							</a>
+							</Link>
 						);
 					})}
 				</p>
@@ -213,17 +223,33 @@ export function AgentWorkStatus({
 				</p>
 			)}
 			{showProposals &&
-				job.prIds.map((id, index) => (
-					<p key={id}>
-						<Link
-							className="contribution-link"
-							to="/pull-requests"
-							search={{ id }}
-						>
-							פתיחת הצעה {index + 1} לסקירה
-						</Link>
-					</p>
-				))}
+				job.prIds.map((id, index) => {
+					const proposal = proposals.find(
+						(candidate) => candidate.id === id && candidate.kind === "pr",
+					);
+					return (
+						<p key={id}>
+							{proposal ? (
+								<Link
+									className="contribution-link"
+									to="/pr/$number"
+									params={{ number: String(proposal.number) }}
+									search={detailSearch}
+								>
+									פתיחת הצעה {index + 1} לסקירה
+								</Link>
+							) : (
+								<Link
+									className="contribution-link"
+									to="/pull-requests"
+									search={{ id }}
+								>
+									פתיחת הצעה {index + 1} לסקירה
+								</Link>
+							)}
+						</p>
+					);
+				})}
 		</section>
 	);
 }

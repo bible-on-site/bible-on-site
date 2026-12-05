@@ -215,6 +215,46 @@ function hasVisualMigrationRepair(item: Contribution): boolean {
 	}
 }
 
+export const resolveContributionNumber = createServerFn({ method: "GET" })
+	.validator((value: unknown) => {
+		const input = record(value);
+		if (input.kind !== "issue" && input.kind !== "pr")
+			throw new Error("Issue or PR not found");
+		const number = Number(input.number);
+		if (!Number.isSafeInteger(number) || number < 1)
+			throw new Error("Issue or PR not found");
+		return { kind: input.kind, number };
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ id: string; kind: string }>(
+				conn,
+				"SELECT id, kind FROM tanahpedia_contribution WHERE number = ?",
+				[data.number],
+			);
+			const row = rows[0];
+			if (row?.kind !== data.kind) throw new Error("Issue or PR not found");
+			return { id: row.id, kind: data.kind, number: data.number };
+		});
+	});
+
+export const resolveContributionId = createServerFn({ method: "GET" })
+	.validator((id: unknown) => uuidField(id, "id"))
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ kind: "issue" | "pr"; number: number }>(
+				conn,
+				"SELECT kind, number FROM tanahpedia_contribution WHERE id = ?",
+				[data],
+			);
+			const row = rows[0];
+			if (!row) throw new Error("Issue or PR not found");
+			return { id: data, kind: row.kind, number: Number(row.number) };
+		});
+	});
+
 export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
@@ -251,6 +291,11 @@ export const getContribution = createServerFn({ method: "GET" })
 			}
 			if (!migrationBlocked(stored)) {
 				for (const change of reviewedContributionChanges(stored)) {
+					if (
+						change.kind === "article_links" ||
+						change.kind === "article_mentions"
+					)
+						articleIds.add(String(change.targetId));
 					if (change.kind !== "source_reference") continue;
 					for (const state of [change.before, change.after]) {
 						const location = contributionCommentaryLocation(state);
@@ -258,6 +303,8 @@ export const getContribution = createServerFn({ method: "GET" })
 					}
 				}
 			}
+			if (stored.legacyArticleLinks)
+				articleIds.add(String(stored.legacyArticleLinks.articleId));
 			if (articleIds.size) {
 				const articles = await txQuery<{ id: number; perekId: number }>(
 					conn,

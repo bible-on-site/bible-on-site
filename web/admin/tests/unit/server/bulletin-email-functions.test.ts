@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	subscriber: vi.fn(),
 	rollout: vi.fn(),
 	engagement: vi.fn(),
+	recipients: vi.fn(),
 	confirm: vi.fn(),
 	identity: vi.fn(),
 }));
@@ -40,6 +41,7 @@ vi.mock("~/server/rollout-state.server", () => ({
 	setRolloutState: mocks.rollout,
 }));
 vi.mock("~/server/bulletin-engagement.server", () => ({
+	readBulletinEmailRecipients: mocks.recipients,
 	readEmailEngagementPanel: mocks.engagement,
 	confirmInactivityUnsubscribe: mocks.confirm,
 }));
@@ -52,6 +54,7 @@ import {
 	confirmDailyBulletinInactivityUnsubscribe,
 	getDailyBulletinEmail,
 	getDailyBulletinEmailEngagement,
+	getDailyBulletinEmailRecipients,
 	queueDailyBulletinEmail,
 	setDailyBulletinEmailAudience,
 	setDailyBulletinEmailRollout,
@@ -70,6 +73,7 @@ describe("bulletin email server functions", () => {
 		mocks.audience.mockReset();
 		mocks.subscriber.mockReset();
 		mocks.engagement.mockReset();
+		mocks.recipients.mockReset();
 		mocks.confirm.mockReset();
 		mocks.identity.mockReset().mockResolvedValue({ id: "admin-sub-1" });
 	});
@@ -80,6 +84,7 @@ describe("bulletin email server functions", () => {
 			"POST",
 			"POST",
 			"POST",
+			"GET",
 			"GET",
 			"POST",
 		]);
@@ -269,6 +274,25 @@ describe("bulletin email server functions", () => {
 			"מצב השליחה השתנה",
 		);
 		expect(mocks.queue).toHaveBeenCalledTimes(1);
+	});
+	it("validates and forwards the recipient table request", async () => {
+		const page = { rows: [], total: 0, page: 1, pageSize: 25 };
+		mocks.recipients.mockResolvedValue(page);
+		const data = {
+			date: request.date,
+			audience: "test",
+			q: "reader",
+			delivery: "delivered",
+			engagement: "opened",
+			page: 1,
+			pageSize: 25,
+		} as const;
+		await expect(
+			getDailyBulletinEmailRecipients({ data }),
+		).resolves.toEqual(page);
+		expect(mocks.recipients).toHaveBeenCalledExactlyOnceWith(data);
+		await getDailyBulletinEmailRecipients({ data: { ...data, page: -1 } });
+		expect(mocks.recipients).toHaveBeenLastCalledWith({ ...data, page: 0 });
 	});
 	it("serves the engagement panel and forwards the acting admin identity", async () => {
 		const panel = { editions: [], inactive: [] };

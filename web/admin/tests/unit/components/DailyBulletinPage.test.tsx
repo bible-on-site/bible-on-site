@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 	emailSend: vi.fn(),
 	audience: vi.fn(),
 	engagement: vi.fn(),
+	recipients: vi.fn(),
 	confirmUnsubscribe: vi.fn(),
 	telegramRead: vi.fn(),
 	telegramQueue: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("~/server/bulletin-email", () => ({
 	queueDailyBulletinEmail: mocks.emailSend,
 	setDailyBulletinEmailAudience: mocks.audience,
 	getDailyBulletinEmailEngagement: mocks.engagement,
+	getDailyBulletinEmailRecipients: mocks.recipients,
 	confirmDailyBulletinInactivityUnsubscribe: mocks.confirmUnsubscribe,
 }));
 vi.mock("~/server/bulletin-telegram", () => ({
@@ -170,6 +172,12 @@ describe("daily bulletin preview and SES delivery", () => {
 			return Promise.resolve(settings);
 		});
 		mocks.engagement.mockReset().mockResolvedValue(null);
+		mocks.recipients.mockReset().mockResolvedValue({
+			rows: [],
+			total: 0,
+			page: 0,
+			pageSize: 25,
+		});
 		mocks.confirmUnsubscribe.mockReset();
 		mocks.telegramRead.mockReset().mockResolvedValue({
 			settings: { audience: "test", revision: 0 },
@@ -199,6 +207,9 @@ describe("daily bulletin preview and SES delivery", () => {
 			}),
 		);
 		renderPage();
+		fireEvent.click(screen.getByRole("tab", { name: "ווטסאפ" }));
+		await screen.findByTestId("whatsapp-controls");
+		fireEvent.click(screen.getByRole("tab", { name: 'דוא"ל' }));
 		await loaded();
 		const props = () =>
 			mocks.whatsapp.mock.lastCall?.[0] as {
@@ -225,6 +236,7 @@ describe("daily bulletin preview and SES delivery", () => {
 	it("shows WhatsApp settings before preparation without authorizing a PDF send", async () => {
 		mocks.read.mockResolvedValue(null);
 		renderPage();
+		fireEvent.click(screen.getByRole("tab", { name: "ווטסאפ" }));
 		await screen.findByTestId("whatsapp-controls");
 		expect(mocks.whatsapp.mock.lastCall?.[0]).toMatchObject({
 			date: saved.input.date,
@@ -269,9 +281,17 @@ describe("daily bulletin preview and SES delivery", () => {
 			"srcdoc",
 			saved.emailHtml,
 		);
-		expect(screen.getByText('דוא"ל: טרם נשלח')).toBeInTheDocument();
-		expect(screen.getByText("טלגרם: נשלח")).toBeInTheDocument();
-		expect(screen.getByText("ווטסאפ: נדרשת בדיקה")).toBeInTheDocument();
+		expect(
+			screen.getByText('מצב ערוץ הדוא"ל בעלון זה: טרם נשלח'),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("tab", { name: "טלגרם" }));
+		expect(
+			await screen.findByText("מצב ערוץ הטלגרם בעלון זה: נשלח"),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("tab", { name: "ווטסאפ" }));
+		expect(
+			await screen.findByText("מצב ערוץ הווטסאפ בעלון זה: נדרשת בדיקה"),
+		).toBeInTheDocument();
 	});
 	it("locks the bulletin date and email actions while a private Telegram enqueue is pending", async () => {
 		let finish: (value: unknown) => void = () => {};
@@ -294,6 +314,7 @@ describe("daily bulletin preview and SES delivery", () => {
 		);
 		renderPage();
 		await loaded();
+		fireEvent.click(screen.getByRole("tab", { name: "טלגרם" }));
 		await screen.findByText("ערוץ ניסיון מקומי");
 		fireEvent.click(
 			screen.getByRole("button", { name: "שליחת ניסיון בטלגרם" }),
@@ -301,6 +322,7 @@ describe("daily bulletin preview and SES delivery", () => {
 		await waitFor(() =>
 			expect(screen.getByLabelText("תאריך העלון")).toBeDisabled(),
 		);
+		fireEvent.click(screen.getByRole("tab", { name: 'דוא"ל' }));
 		expect(send()).toBeDisabled();
 		expect(screen.getByLabelText("קהל השליחה")).toBeDisabled();
 		fireEvent.change(screen.getByLabelText("תאריך העלון"), {
@@ -323,7 +345,10 @@ describe("daily bulletin preview and SES delivery", () => {
 		);
 		expect(mocks.emailSend).not.toHaveBeenCalled();
 		expect(mocks.audience).not.toHaveBeenCalled();
-		expect(screen.getByText('דוא"ל: טרם נשלח')).toBeVisible();
+		fireEvent.click(screen.getByRole("tab", { name: 'דוא"ל' }));
+		expect(
+			screen.getByText('מצב ערוץ הדוא"ל בעלון זה: טרם נשלח'),
+		).toBeVisible();
 	});
 	it("reads a saved bulletin without preparing and handles a missing article", async () => {
 		mocks.read.mockResolvedValue({
@@ -448,7 +473,9 @@ describe("daily bulletin preview and SES delivery", () => {
 		expect(client.getQueryData(["daily-bulletin", saved.input.date])).toEqual(
 			saved,
 		);
-		expect(screen.getByText('דוא"ל: טרם נשלח')).toBeInTheDocument();
+		expect(
+			screen.getByText('מצב ערוץ הדוא"ל בעלון זה: טרם נשלח'),
+		).toBeInTheDocument();
 	});
 	it("locks date and mode while enqueueing and caches the result under its original date", async () => {
 		let resolveSend: (result: EmailJobSummary) => void = () => {};

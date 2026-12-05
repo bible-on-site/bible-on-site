@@ -303,6 +303,14 @@ function changeSubjects(
 	return refs.filter((ref) => ref !== undefined);
 }
 
+/** Subject references owned by one structured change, before cross-change deduplication. */
+export function contributionChangeSubjects(
+	change: ReviewedChange,
+	merged = false,
+): ContributionSubjectReference[] {
+	return changeSubjects(change, merged);
+}
+
 export function contributionSubjectReferenceKey(
 	reference: ContributionSubjectReference,
 ): string {

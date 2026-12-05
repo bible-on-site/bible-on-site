@@ -9,10 +9,16 @@ vi.mock("@tanstack/react-router", () => ({
 		options,
 		useSearch: () => route.search,
 	}),
+	notFound: () => ({ notFound: true }),
+	redirect: (options: unknown) => options,
 }));
 vi.mock("~/components/tanahpedia/ContributionWorkspace", () => ({
 	ContributionWorkspace: ({ kind }: { kind: string }) => <h1>{kind}</h1>,
+	contributionQueueSearch: () => ({}),
 	validateContributionHomeSearch: (search: unknown) => search,
+}));
+vi.mock("~/server/tanahpedia/contributions", () => ({
+	resolveContributionId: vi.fn(),
 }));
 
 import { Route } from "~/routes/index";
