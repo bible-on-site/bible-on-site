@@ -110,27 +110,27 @@ async function populateDatabase(): Promise<void> {
 	log("[DB Setup] Ensuring test database is populated...");
 	log("[DB Setup] DB_URL is configured");
 
-	// --standalone reuses a database only when it was populated from the
-	// exact current inputs: the marker is written after the post-populate
+	// Every mode reuses a database only when it was populated from the exact
+	// current inputs: the marker is written after the post-populate
 	// verification, so a match means schema and fixtures are current. Any
 	// populate-input change (SQL, populator code, deps, the cargo-make task)
 	// forces a rebuild instead of measuring a stale schema (#3251 review).
-	let inputsHash: string | undefined;
-	if (STANDALONE) {
-		inputsHash = await populateInputsHash();
-		if ((await readPopulateMarker(dbUrl)) === inputsHash) {
-			try {
-				await verifyTestDatabase(dbUrl);
-				log(
-					"[DB Setup] Database already populated from the current inputs — skipping cargo make mysql-populate.",
-				);
-				return;
-			} catch {
-				log(
-					"[DB Setup] Marker matched but verification failed — repopulating.",
-					"warn",
-				);
-			}
+	// The e2e suite relies on this in CI, where a dedicated workflow step
+	// populates and marks the database ahead of the Playwright run — keeping
+	// the minutes-long population out of the webServer readiness window.
+	const inputsHash = await populateInputsHash();
+	if ((await readPopulateMarker(dbUrl)) === inputsHash) {
+		try {
+			await verifyTestDatabase(dbUrl);
+			log(
+				"[DB Setup] Database already populated from the current inputs — skipping cargo make mysql-populate.",
+			);
+			return;
+		} catch {
+			log(
+				"[DB Setup] Marker matched but verification failed — repopulating.",
+				"warn",
+			);
 		}
 	}
 
