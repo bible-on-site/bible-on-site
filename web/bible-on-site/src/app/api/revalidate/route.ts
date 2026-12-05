@@ -21,6 +21,11 @@ import {
 	runRevalidationQueue,
 } from "@/lib/revalidate/queue";
 import { seferPerekDedicationsTag } from "@/lib/revalidate/tags";
+import { warmTargetPathAliases } from "@/lib/revalidate/warm-targets";
+import {
+	wakeWebsiteWarmup,
+	websiteWarmupStatus,
+} from "@/lib/revalidate/warmup-worker";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
 
 /**
@@ -59,12 +64,9 @@ import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
  * plaintext hop). A `?secret=` query parameter is still accepted for
  * operator/manual calls.
  *
- * Tags are expired with `{ expire: 0 }` rather than the "max" profile: the
- * next request blocks on a fresh render instead of being served stale content
- * while it regenerates, so the editor sees the change on the first reload.
- * Revalidation itself is lazy — a `revalidateTag`/`revalidatePath` call marks
- * the entry stale; the HTML is rebuilt on the next visit to that route, not
- * eagerly inside this request.
+ * Each publication durably schedules eager regeneration. Website tasks rebuild
+ * their local static caches even when no reader visits the affected pages.
+ * Content saves can return once that work is recorded.
  */
 
 /** Body byte bound — a legitimate batch is a few KB of entity changes. */
@@ -90,7 +92,12 @@ function applyInvalidation(work: InvalidationWork) {
 function applyPublishedInvalidation(work: InvalidationWork): string[] {
 	const tags = new Set(work.tags.map(encodeHeaderSafe));
 	for (const { path, type } of [
-		...work.paths.map((path) => ({ path, type: undefined })),
+		...work.paths.flatMap((path) =>
+			warmTargetPathAliases(path).map((alias) => ({
+				path: alias,
+				type: undefined,
+			})),
+		),
 		...work.patterns,
 	]) {
 		if (path.length > NEXT_CACHE_SOFT_TAG_MAX_LENGTH) continue;
@@ -113,15 +120,24 @@ function scheduleIndexNow(urls: string[]) {
 
 async function queueAction(action: "run" | "status", enabled: boolean) {
 	try {
-		const status = await getRevalidationQueueStatus();
-		if (action === "status" || status.running || status.pending === 0) {
-			return NextResponse.json({ ...status, enabled });
+		let status = await getRevalidationQueueStatus();
+		if (action === "run") {
+			if (!status.running && status.pending > 0) {
+				const work = await runRevalidationQueue(applyPublishedInvalidation);
+				if (work) scheduleIndexNow(work.urls);
+				status = await getRevalidationQueueStatus();
+			}
+			wakeWebsiteWarmup(true);
 		}
-		const work = await runRevalidationQueue(applyPublishedInvalidation);
-		if (work) scheduleIndexNow(work.urls);
+		const warmup = websiteWarmupStatus();
 		return NextResponse.json({
-			...(await getRevalidationQueueStatus()),
+			...status,
 			enabled,
+			...(warmup && {
+				warming: warmup.warming,
+				running: status.running || warmup.running,
+				lastFailure: warmup.lastFailure ?? status.lastFailure,
+			}),
 		});
 	} catch (error) {
 		console.error("Website revalidation queue request failed:", error);
@@ -266,7 +282,13 @@ export async function POST(request: NextRequest) {
 			await enqueueRevalidation(work, kinds.length > 0 ? kinds : ["manual"]);
 			return NextResponse.json({ queued: true }, { status: 202 });
 		}
-		await publishRevalidation(applyPublishedInvalidation(work), queueEligible);
+		await publishRevalidation(
+			applyPublishedInvalidation(work),
+			queueEligible,
+			work,
+			kinds.length || 1,
+		);
+		wakeWebsiteWarmup();
 
 		scheduleIndexNow(work.urls);
 

@@ -24,6 +24,10 @@ const empty = {
 	unavailable: null,
 };
 const disabledEmpty = { ...empty, queue: { ...empty.queue, enabled: false } };
+const automaticEmpty = {
+	...disabledEmpty,
+	queue: { ...disabledEmpty.queue, warming: 0 },
+};
 
 function renderQueue() {
 	const client = new QueryClient();
@@ -163,6 +167,77 @@ describe("WebsiteRevalidationQueue", () => {
 				screen.queryByRole("button", { name: /^תור עדכוני האתר/ }),
 			).toBeNull(),
 		);
+		expect(mocks.run).toHaveBeenCalledOnce();
+	});
+
+	it("discovers automatically scheduled regeneration while the panel is hidden", async () => {
+		vi.useFakeTimers();
+		try {
+			mocks.status.mockResolvedValue(automaticEmpty);
+			renderQueue();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(
+				screen.queryByRole("button", { name: /^תור עדכוני האתר/ }),
+			).toBeNull();
+
+			mocks.status.mockResolvedValue({
+				...automaticEmpty,
+				queue: { ...automaticEmpty.queue, warming: 3, running: true },
+			});
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(30_001);
+			});
+			const opener = screen.getByRole("button", {
+				name: "תור עדכוני האתר, נותרו 3 עמודים לרענון",
+			});
+			fireEvent.click(opener);
+			expect(screen.getByText("רענון העמודים מתבצע כעת")).toBeVisible();
+			expect(screen.getByText("נותרו 3 עמודים לרענון")).toBeVisible();
+			expect(
+				screen.getByRole("button", { name: "מרענן את העמודים…" }),
+			).toBeDisabled();
+
+			mocks.status.mockResolvedValue(automaticEmpty);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(3001);
+			});
+			expect(opener).not.toBeInTheDocument();
+			expect(mocks.run).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("retries failed regeneration while automatic mode has no pending edits", async () => {
+		mocks.status.mockResolvedValue({
+			...automaticEmpty,
+			queue: {
+				...automaticEmpty.queue,
+				warming: 1,
+				lastFailure: "2026-12-03T22:00:00.000Z",
+			},
+		});
+		const running = {
+			...automaticEmpty,
+			queue: { ...automaticEmpty.queue, warming: 1, running: true },
+		};
+		mocks.run.mockResolvedValue(running);
+		openQueue();
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"הרענון האחרון נכשל",
+		);
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"נותר עמוד אחד לרענון",
+		);
+		expect(screen.queryByText("התור ריק")).toBeNull();
+		mocks.status.mockResolvedValue(running);
+		fireEvent.click(
+			screen.getByRole("button", { name: "רענן את העמודים עכשיו" }),
+		);
+		expect(await screen.findByText("רענון העמודים מתבצע כעת")).toBeVisible();
+		await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 		expect(mocks.run).toHaveBeenCalledOnce();
 	});
 

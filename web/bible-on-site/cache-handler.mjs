@@ -30,6 +30,10 @@ function isHtml(kind) {
 	return kind === "APP_PAGE" || kind === "PAGES";
 }
 
+function isResponseCache(kind) {
+	return isHtml(kind) || kind === "APP_ROUTE";
+}
+
 function warnPublicationReadUnavailable() {
 	const now = performance.now();
 	if (now - lastReadWarning < READ_WARNING_INTERVAL_MS) return;
@@ -125,7 +129,12 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 
 	async get(key, ctx) {
 		const refresh = globalThis.bibleOnSiteRefreshCachePublications;
-		const strict = Boolean(refresh && isHtml(ctx.kind));
+		const track = Boolean(refresh && isResponseCache(ctx.kind));
+		const isWarmTarget = globalThis.bibleOnSiteIsWarmTarget;
+		// The background regeneration request synchronizes the ledger before
+		// rendering. Ordinary traffic can use the existing throttled check.
+		const strict =
+			track && (isWarmTarget ? isWarmTarget(key) : isHtml(ctx.kind));
 		const pending = refresh?.(expirePublishedTags, strict);
 		if (pending) {
 			// When the ledger is unavailable, retain cache availability for
@@ -158,8 +167,9 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 		// Next's filesystem cache turns a matched hard-expired tag (including
 		// implicit path tags) into a miss, so its ResponseCache waits for HTML.
 		const cached = await super.get(key, ctx);
-		if (strict) {
+		if (track) {
 			const regeneration =
+				isHtml(ctx.kind) &&
 				!cached &&
 				globalThis.bibleOnSiteRecordISRCacheEvent &&
 				publishedTags.size > 0
@@ -170,6 +180,14 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 				this.#htmlReads.delete(this.#htmlReads.keys().next().value);
 			}
 			this.#htmlReads.set(key, { version, regeneration });
+			if (cached) {
+				globalThis.bibleOnSiteObserveWarmCache?.({
+					cacheKey: key,
+					publicationId: String(version),
+					kind: ctx.kind,
+					written: false,
+				});
+			}
 		}
 		return cached;
 	}
@@ -208,7 +226,7 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 		}
 		const read = this.#htmlReads.get(key);
 		this.#htmlReads.delete(key);
-		if (refresh && isHtml(data?.kind)) {
+		if (refresh && isResponseCache(data?.kind)) {
 			// A render started before a publication may gather old data. Verify
 			// it cannot overwrite the cache with a newer timestamp after commit.
 			try {
@@ -233,6 +251,18 @@ export default class FilesystemSafeCacheHandler extends FileSystemCache {
 		}
 
 		await super.set(key, data, ctx);
+		if (isResponseCache(data?.kind) && (data.status ?? 200) < 400) {
+			globalThis.bibleOnSiteRegisterWarmTarget?.({
+				cacheKey: key,
+				tags: responseTags(data.headers),
+			});
+			globalThis.bibleOnSiteObserveWarmCache?.({
+				cacheKey: key,
+				publicationId: String(read?.version ?? appliedPublication),
+				kind: data.kind,
+				written: true,
+			});
+		}
 		const regeneration = read?.regeneration;
 		if (regeneration && isHtml(data?.kind)) {
 			globalThis.bibleOnSiteRecordISRCacheEvent?.({

@@ -37,6 +37,8 @@ export interface WebsiteRevalidationQueueStatus {
 	/** Older websites omit this field and always accept queued changes. */
 	enabled?: boolean;
 	pending: number;
+	/** Concrete page targets still awaiting regeneration on this website task. */
+	warming?: number;
 	running: boolean;
 	lastFailure: string | null;
 	kinds: Record<string, number>;

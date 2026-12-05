@@ -24,6 +24,7 @@ function isInactiveQueue(
 	return (
 		view?.queue?.enabled === false &&
 		view.queue.pending === 0 &&
+		(view.queue.warming ?? 0) === 0 &&
 		!view.queue.running &&
 		!view.queue.lastFailure &&
 		!view.deliveryFailed
@@ -43,9 +44,13 @@ export function WebsiteRevalidationQueue() {
 		staleTime: 0,
 		retry: false,
 		refetchInterval: (query) => {
-			if (isInactiveQueue(query.state.data)) return false;
-			if (!open) return 30_000;
-			return query.state.data?.queue?.running ? 3000 : 10_000;
+			const view = query.state.data;
+			if (view?.unavailable === "unconfigured") return false;
+			// An older website in immediate mode has no background work to track.
+			if (view?.queue?.warming === undefined && isInactiveQueue(view))
+				return false;
+			if (view?.queue?.running) return 3000;
+			return open ? 10_000 : 30_000;
 		},
 	});
 	const run = useMutation({
@@ -58,6 +63,7 @@ export function WebsiteRevalidationQueue() {
 	});
 	const queue = status.data?.queue;
 	const pending = queue?.pending ?? 0;
+	const warming = queue?.warming ?? 0;
 	const running = run.isPending || queue?.running;
 	const unavailable = status.data?.unavailable || status.isError;
 	const deliveryFailed = status.data?.deliveryFailed;
@@ -65,12 +71,22 @@ export function WebsiteRevalidationQueue() {
 		unavailable || deliveryFailed || queue?.lastFailure || run.isError;
 	const hidden = !running && !failed && isInactiveQueue(status.data);
 	const canRun =
-		!running && !unavailable && !!queue && (pending > 0 || deliveryFailed);
+		!running &&
+		!unavailable &&
+		!!queue &&
+		(pending > 0 || warming > 0 || queue.lastFailure || deliveryFailed);
+	const remainingPages =
+		warming === 1 ? "נותר עמוד אחד לרענון" : `נותרו ${warming} עמודים לרענון`;
+	const buttonDetails = pending
+		? `${pending} שינויים ממתינים`
+		: warming > 0
+			? remainingPages
+			: null;
 	let statusMessage = "";
 	if (running) statusMessage = "רענון העמודים מתבצע כעת";
 	else if (pending > 0)
 		statusMessage = `שינויים שממתינים לעדכון האתר (${pending})`;
-	else if (queue) statusMessage = "התור ריק";
+	else if (queue && warming === 0) statusMessage = "התור ריק";
 	else if (status.isLoading) statusMessage = "טוען את מצב התור…";
 	const close = useCallback(() => {
 		setOpen(false);
@@ -101,8 +117,8 @@ export function WebsiteRevalidationQueue() {
 				aria-expanded={open}
 				aria-controls={panelId}
 				aria-label={
-					pending
-						? `תור עדכוני האתר, ${pending} שינויים ממתינים`
+					buttonDetails
+						? `תור עדכוני האתר, ${buttonDetails}`
 						: "תור עדכוני האתר"
 				}
 				className="flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-800 shadow-md hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-600"
@@ -121,9 +137,9 @@ export function WebsiteRevalidationQueue() {
 					<Layers size={16} aria-hidden="true" />
 				)}
 				<span className="max-[360px]:sr-only">עדכוני האתר</span>
-				{pending > 0 && (
+				{(pending > 0 || warming > 0) && (
 					<span className="min-w-5 rounded-full bg-blue-100 px-1.5 text-center text-xs leading-5 text-blue-800">
-						{pending}
+						{pending || warming}
 					</span>
 				)}
 			</button>
@@ -146,9 +162,10 @@ export function WebsiteRevalidationQueue() {
 						<X size={18} aria-hidden="true" />
 					</button>
 				</div>
-				<p role="status" className="text-gray-600">
-					{statusMessage}
-				</p>
+				<div role="status" className="space-y-1 text-gray-600">
+					{statusMessage && <p>{statusMessage}</p>}
+					{warming > 0 && <p>{remainingPages}</p>}
+				</div>
 				{queue?.enabled === false && (
 					<p className="text-gray-600">שינויים חדשים נשלחים לרענון מיידי.</p>
 				)}

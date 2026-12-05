@@ -34,6 +34,11 @@ jest.mock("../../../../src/lib/revalidate/queue", () => ({
 	runRevalidationQueue: jest.fn(),
 }));
 
+jest.mock("../../../../src/lib/revalidate/warmup-worker", () => ({
+	wakeWebsiteWarmup: jest.fn(),
+	websiteWarmupStatus: jest.fn(),
+}));
+
 // The real contract stays in place — the mock only exists so one test can
 // make the parser throw a non-validation error (the route's rethrow arm).
 jest.mock("../../../../src/lib/revalidate/contract", () => {
@@ -56,6 +61,10 @@ import {
 	publishRevalidation,
 	runRevalidationQueue,
 } from "../../../../src/lib/revalidate/queue";
+import {
+	wakeWebsiteWarmup,
+	websiteWarmupStatus,
+} from "../../../../src/lib/revalidate/warmup-worker";
 import {
 	collectSubmissionPaths,
 	submitIndexNow,
@@ -218,6 +227,30 @@ describe("POST /api/revalidate", () => {
 		jest.spyOn(console, "error").mockImplementation(() => {});
 		const res = await POST(req("/api/revalidate?action=status"));
 		expect(res.status).toBe(503);
+	});
+
+	it("reports and retries eager work even when batching is off", async () => {
+		jest.mocked(getRevalidationQueueStatus).mockResolvedValueOnce({
+			pending: 0,
+			running: false,
+			lastFailure: null,
+			kinds: {},
+		});
+		jest.mocked(websiteWarmupStatus).mockReturnValueOnce({
+			warming: 2,
+			running: true,
+			lastFailure: "2026-12-05T18:00:00Z",
+		});
+		const res = await POST(req("/api/revalidate?action=run"));
+		expect(await res.json()).toMatchObject({
+			enabled: false,
+			pending: 0,
+			warming: 2,
+			running: true,
+			lastFailure: "2026-12-05T18:00:00Z",
+		});
+		expect(wakeWebsiteWarmup).toHaveBeenCalledWith(true);
+		expect(runRevalidationQueue).not.toHaveBeenCalled();
 	});
 
 	it("invalidates a literal path on the next visit", async () => {
@@ -497,7 +530,10 @@ describe("POST /api/revalidate", () => {
 					"_N_T_/pedia/[slug]/page",
 				],
 				true,
+				resolvedOut,
+				1,
 			);
+			expect(wakeWebsiteWarmup).toHaveBeenCalledTimes(1);
 			expect(mockCollect).toHaveBeenCalledWith(resolvedOut.urls);
 		});
 
@@ -612,6 +648,8 @@ describe("POST /api/revalidate", () => {
 			expect(publishRevalidation).toHaveBeenCalledWith(
 				expect.any(Array),
 				false,
+				resolvedOut,
+				1,
 			);
 			expect(enqueueRevalidation).not.toHaveBeenCalled();
 		});

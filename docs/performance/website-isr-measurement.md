@@ -1,23 +1,32 @@
 # Website ISR measurement
 
-Website saves publish invalidations immediately by default. Set the website
+Website saves publish invalidations and start regenerating affected static
+routes immediately by default. Set the website
 process environment variable `WEBSITE_ISR_QUEUE_ENABLED=true` to accept new
-edits into the operator's queue. An existing queue can be run in either mode.
+edits into the operator's queue. A queue run regenerates the union of affected
+routes. An existing queue can be run in either mode.
 A completed website deployment acknowledges queued edits covered by its build
 checkpoint, and edits newer than that point remain pending.
 
-HTML lookups check the shared publication ledger so the first origin lookup
-after invalidation waits for fresh HTML. When the ledger is unavailable, a
-task can serve cached HTML using the expirations it has already observed. If a
-render was already in flight when an invalidation was published, Next can
-complete that request. The cache write checks the ledger again to keep an older
-render from becoming the cached response. The task also checks for matching
-expirations before storing data loaded during an older render.
+The publication and the regeneration work are recorded together. Each website
+task reads the shared work and makes on-demand requests to its own Next.js
+server. The worker starts on publication and checks for work from other tasks
+every five seconds. It runs up to two regenerations concurrently per task and
+retries failures. A replacement task replays publications newer than its build
+checkpoint. The build includes an index of concrete static routes and their
+cache tags. Each task adds newly generated routes to that index.
 
-The website logs one `website.isr.v1` invalidation per recorded publication and
-one regeneration per successfully stored page regeneration linked to a
-publication. Publication IDs are strings so large IDs stay exact. Cache keys
-are hashed, and invalidations log the number of distinct effective tags.
+A successful warm requires a fresh cache write. Redirected and retired routes
+and responses without a static cache entry have separate outcomes. Page and
+data cache writes check for intervening invalidations so an older render in
+flight cannot overwrite a fresh cached response.
+
+The website logs a `website.isr.v2` publication and a planned or terminal
+result for each eager target on each participating replica. Target events use
+hashed paths and record the cache kind where known, including `APP_ROUTE` for
+the cached sitemap. Publication IDs are strings so large IDs stay exact.
+Cache-handler regeneration records report tracked successful writes using hashed
+cache keys. Invalidations log the number of distinct effective tags.
 
 ## Monthly report
 
@@ -35,7 +44,7 @@ aws logs filter-log-events `
   --profile AdministratorAccess-250598594267 --region il-central-1 `
   --log-group-name /ecs/bible-on-site-website `
   --start-time $captureStart --end-time $captureEnd `
-  --filter-pattern '{ $.event = "website.isr.v1" }' `
+  --filter-pattern '{ ($.event = "website.isr.v1") || ($.event = "website.isr.v2") }' `
   --query 'events[].message' --output json --no-cli-pager |
   Set-Content -Path isr-events.json -Encoding utf8
 if ($LASTEXITCODE -ne 0) { throw 'Could not read website ISR logs.' }
@@ -56,31 +65,43 @@ be reproduced. The read command includes every results page in the capture.
 [AWS CLI pagination](https://docs.aws.amazon.com/cli/latest/reference/logs/filter-log-events.html)
 
 - `immediateEdits` counts queue-eligible edits published immediately.
-- `immediateExceptions` includes scheduled and manual invalidations that stay
+  `immediateExceptions` includes scheduled and manual invalidations that stay
   immediate. `queuedFlushes` reports observed manual queue runs.
-- `unmatched.regenerations` counts successful tracked writes with only one side
-  of the log join. Check how far back the log export reaches before comparing
-  periods with many unmatched records.
-- `regenerationElapsedMs` totals elapsed wall time from the expired cache read
-  to the successful replacement write. The same wall-clock interval can
-  contribute to multiple writes. Use CloudWatch ECS metrics for task time and
-  service CPU, and Cost Explorer for billed usage.
+- `plannedTargets` and `attemptedTargets` count distinct publication, route,
+  and replica combinations. `attempts` also counts retries. `outcomes.written`
+  counts attempts that confirmed a fresh cache write, with `warmWritesByKind`
+  showing the written cache kinds. Already-fresh targets, retired paths,
+  failures, superseded attempts, and non-cacheable responses have separate
+  outcome counts.
+- `regenerations` reports tracked cache-handler writes. An eager warm outcome
+  can describe the same write, so use each counter on its own. `unmatched`
+  contains records whose publication log was outside the export or missing.
+- `attemptElapsedMs` sums warm attempt wall time. `regenerationElapsedMs` sums
+  wall time from an expired cache read to a successful replacement write.
+  Concurrent requests can contribute overlapping time. Use CloudWatch ECS
+  metrics for task time and service CPU, and Cost Explorer for billed usage.
 
 ## Shadow batching estimate
 
-The report groups logged immediate edits by the UTC batch window containing the
-publication time. The default window is 1,440 minutes and starts at UTC
-midnight. Within a window, it counts each tracked page cache key once per
-process and cache kind. Additional observed publications that rebuilt that same
-key contribute to `potentiallyCoalesced`. Duplicate writes linked to the same
-publication remain in both the observed and projected counts.
+The report uses eager observations when the export contains eager data in the
+requested time range. It groups queue-eligible immediate publications by their
+UTC publication time. The default window is 1,440 minutes and starts at UTC
+midnight. Within each window, the estimate retains one target operation per
+distinct path and replica. Repeated planned operations contribute to
+`potentiallyCoalesced`. A recorded attempt can establish a target when its plan
+record is missing. `observedAttemptedOnlyTargets` shows how often that happens.
 
-This estimate uses the recorded immediate workload. Waiting until a flush
-changes when readers can trigger a rebuild, and deployments can replace the
-cache in between. These effects require live traffic observations to measure.
-The estimate excludes unrequested pages, regular cache expiry, first-time
-renders, failed regenerations, and writes with no matching publication. A
-`null` estimate means the capture contains no qualifying immediate data.
+`projectedTargets` estimates target operations for the captured plans. Actual
+cache writes depend on warm outcomes, task replacement, deployments that cover
+queue entries, and concurrent public requests. Coverage depends on the concrete
+routes and replicas the warmer planned. A `null` estimate indicates that the
+capture contains no eligible eager target observations.
+
+An export with eager and legacy data reports legacy results under `lazy`.
+Legacy-only exports use the original estimator, which groups actual observed
+immediate regenerations by cache key and process for each batch window. It
+excludes first-time and unrequested renders. Eager outcomes and legacy cache
+writes measure different workloads.
 
 ## Check the AWS bill
 

@@ -3,9 +3,11 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+	ISR_EAGER_TELEMETRY_EVENT,
 	ISR_TELEMETRY_EVENT,
 	recordIsrInvalidation,
 	recordIsrRegeneration,
+	recordIsrWarmTarget,
 } from "../isr-telemetry.mjs";
 import { parseIsrLog, summarizeIsrMonth } from "./isr-monthly-report.mjs";
 
@@ -45,6 +47,165 @@ test("logs an exact publication ID and never logs raw route keys or tags", (t) =
 	assert.match(regenerated.cacheKeyHash, /^[a-f0-9]{64}$/);
 	assert.equal(regenerated.cacheKeyHash, repeat.cacheKeyHash);
 	assert.notEqual(regenerated.cacheKeyHash, another.cacheKeyHash);
+});
+
+test("eager log records hash target paths and replica IDs and include cached route writes", (t) => {
+	const log = t.mock.method(console, "log", () => {});
+	recordIsrInvalidation({
+		publicationId: "9",
+		mode: "queued",
+		queueEligible: true,
+		tags: ["private-tag"],
+		strategy: "eager",
+		sourceEditCount: 3,
+	});
+	const target = {
+		publicationId: "9",
+		path: "/sitemap.xml",
+		replicaId: "private-replica",
+		kind: "APP_ROUTE",
+	};
+	recordIsrWarmTarget({ ...target, outcome: "planned" });
+	recordIsrWarmTarget({ ...target, outcome: "written", elapsedMs: 1.23456 });
+	recordIsrRegeneration({
+		publicationId: "9",
+		cacheKey: "private-key",
+		kind: "APP_ROUTE",
+		elapsedMs: 1.1,
+	});
+	const messages = log.mock.calls.map(({ arguments: [message] }) => message);
+	assert.doesNotMatch(
+		messages.join("\n"),
+		/private-tag|private-replica|private-key|sitemap\.xml/,
+	);
+	const [published, planned, written, regenerated] = parseIsrLog(
+		JSON.stringify(messages),
+	);
+	assert.equal(published.event, ISR_EAGER_TELEMETRY_EVENT);
+	assert.equal(published.strategy, "eager");
+	assert.equal(published.sourceEditCount, 3);
+	assert.equal(planned.pathHash, written.pathHash);
+	assert.equal(planned.replicaId, written.replicaId);
+	assert.equal(written.kind, "APP_ROUTE");
+	assert.equal(written.elapsedMs, 1.235);
+	assert.equal(regenerated.kind, "APP_ROUTE");
+});
+
+test("uses eager target plans for the primary estimate and keeps actual outcomes and legacy data separate", () => {
+	let sequence = 0;
+	const event = (fields) => ({
+		event: ISR_EAGER_TELEMETRY_EVENT,
+		processId: "emitter",
+		sequence: ++sequence,
+		...fields,
+	});
+	const publication = (publicationId, at, fields = {}) =>
+		event({
+			type: "invalidation",
+			publicationId,
+			at,
+			mode: "immediate",
+			strategy: "eager",
+			queueEligible: true,
+			tagCount: 5,
+			sourceEditCount: 1,
+			...fields,
+		});
+	const target = (publicationId, path, outcome, fields = {}) =>
+		event({
+			type: "warm-target",
+			publicationId,
+			outcome,
+			pathHash: path.repeat(64),
+			at: "2026-12-04T10:00:00.000Z",
+			replicaId: "replica-1",
+			...fields,
+		});
+	const appRouteWrite = target("1", "a", "written", {
+		kind: "APP_ROUTE",
+		elapsedMs: 11,
+	});
+	const result = summarizeIsrMonth(
+		[
+			appRouteWrite,
+			appRouteWrite,
+			target("1", "a", "planned"),
+			target("1", "a", "planned"),
+			target("1", "a", "failed", { elapsedMs: 8 }),
+			target("1", "b", "planned"),
+			target("1", "b", "retired", { elapsedMs: 4 }),
+			target("2", "a", "planned"),
+			target("2", "a", "already-fresh", { elapsedMs: 1 }),
+			target("2", "a", "planned", { replicaId: "replica-2" }),
+			target("2", "a", "superseded", { replicaId: "replica-2", elapsedMs: 2 }),
+			target("2", "c", "not-cacheable", { elapsedMs: 5 }),
+			target("3", "a", "planned"),
+			target("3", "a", "written", { kind: "APP_PAGE" }),
+			target("5", "a", "planned"),
+			target("5", "a", "failed"),
+			target("6", "a", "planned"),
+			target("7", "a", "failed"),
+			publication("1", "2026-12-02T04:00:00.000Z"),
+			publication("2", "2026-12-02T05:00:00.000Z"),
+			publication("3", "2026-12-02T06:00:00.000Z", {
+				mode: "queued",
+				sourceEditCount: 3,
+			}),
+			publication("4", "2026-12-02T06:00:00.000Z", {
+				event: ISR_TELEMETRY_EVENT,
+				strategy: undefined,
+			}),
+			publication("5", "2026-12-02T06:00:00.000Z", { queueEligible: false }),
+			publication("6", "2026-12-03T04:00:00.000Z"),
+			event({
+				event: ISR_TELEMETRY_EVENT,
+				type: "regeneration",
+				publicationId: "1",
+				at: "2026-12-04T10:00:00.000Z",
+				kind: "APP_ROUTE",
+				cacheKeyHash: "a".repeat(64),
+				elapsedMs: 9,
+			}),
+		],
+		{ month: "2026-12" },
+	);
+	assert.equal(result.strategy, "eager");
+	assert.equal(result.duplicateExportRecords, 1);
+	assert.deepEqual(result.shadowBatch, {
+		batchMinutes: 1440,
+		observedTargets: 6,
+		observedPlannedTargets: 5,
+		observedAttemptedOnlyTargets: 1,
+		potentiallyCoalesced: 1,
+		projectedTargets: 5,
+	});
+	const immediate = result.cohorts.immediateEdits;
+	assert.equal(immediate.plannedTargets, 5);
+	assert.equal(immediate.attemptedTargets, 5);
+	assert.equal(immediate.attempts, 6);
+	assert.equal(immediate.attemptElapsedMs, 31);
+	assert.equal(immediate.regenerations, 1);
+	assert.equal(immediate.regenerationElapsedMs, 9);
+	assert.deepEqual(immediate.warmWritesByKind, {
+		APP_PAGE: 0,
+		PAGES: 0,
+		APP_ROUTE: 1,
+		unknown: 0,
+	});
+	assert.deepEqual(immediate.outcomes, {
+		written: 1,
+		failed: 1,
+		"already-fresh": 1,
+		retired: 1,
+		superseded: 1,
+		"not-cacheable": 1,
+	});
+	assert.equal(result.cohorts.queuedFlushes.sourceEditsLogged, 3);
+	assert.equal(result.cohorts.queuedFlushes.warmWritesByKind.APP_PAGE, 1);
+	assert.equal(result.cohorts.immediateExceptions.outcomes.failed, 1);
+	assert.equal(result.cohorts.unmatched.outcomes.failed, 1);
+	assert.equal(result.lazy.cohorts.immediateEdits.publications, 1);
+	assert.equal(result.lazy.shadowBatch.observedRegenerations, 0);
 });
 
 test("keeps the same cache key on separate replicas, route kinds and UTC windows distinct", () => {

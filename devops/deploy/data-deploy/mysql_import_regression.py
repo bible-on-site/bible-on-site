@@ -55,6 +55,7 @@ OPERATIONAL_SNAPSHOT_EXCLUSIONS = frozenset({
     "website_dedication_expiry_snapshot",
     "website_revalidation_publication",
     "website_revalidation_queue",
+    "website_revalidation_warmup",
 })
 
 QUERIES = {

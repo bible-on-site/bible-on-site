@@ -15,6 +15,8 @@ let queue: typeof import("@/lib/revalidate/queue");
 let db: jest.Mocked<typeof import("@/lib/api-client")>;
 const connection = {} as PoolConnection;
 const runLock = "bible-on-site:website-revalidation";
+const insertWarmup =
+	"INSERT INTO website_revalidation_warmup (publication_id, work) VALUES (?, ?)";
 const empty: InvalidationWork = { tags: [], paths: [], patterns: [], urls: [] };
 
 beforeEach(async () => {
@@ -41,11 +43,17 @@ test("retries failed schema installation and shares one initialization", async (
 	expect(queue.ensureRevalidationQueueSchema()).toBe(installation);
 	await installation;
 	await queue.ensureRevalidationQueueSchema();
-	expect(db.execute).toHaveBeenCalledTimes(3);
+	expect(db.execute).toHaveBeenCalledTimes(4);
 	expect(db.execute).toHaveBeenNthCalledWith(
 		2,
 		expect.stringContaining(
 			"CREATE TABLE IF NOT EXISTS website_revalidation_queue",
+		),
+	);
+	expect(db.execute).toHaveBeenNthCalledWith(
+		4,
+		expect.stringContaining(
+			"CREATE TABLE IF NOT EXISTS website_revalidation_warmup",
 		),
 	);
 	expect(db.execute).toHaveBeenNthCalledWith(
@@ -142,8 +150,12 @@ test("unions work across pages and publishes before deleting exactly the selecte
 		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
 		[JSON.stringify(publishedTags)],
 	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+		"1",
+		JSON.stringify({ ...union, tags: publishedTags }),
+	]);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		2,
+		3,
 		connection,
 		expect.stringContaining(
 			"DELETE FROM website_revalidation_queue WHERE id IN (",
@@ -151,7 +163,7 @@ test("unions work across pages and publishes before deleting exactly the selecte
 		first.map(({ id }) => id),
 	);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		3,
+		4,
 		connection,
 		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
 		[second[0].id],
@@ -216,14 +228,18 @@ test("isolates rows in a failed batch and drains unaffected rows", async () => {
 		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
 		[JSON.stringify(["unaffected"])],
 	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+		"1",
+		JSON.stringify(unaffected),
+	]);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		2,
+		3,
 		connection,
 		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
 		["12"],
 	);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		3,
+		4,
 		connection,
 		expect.stringContaining(
 			"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (?)",
@@ -249,14 +265,18 @@ test("drains fresh rows before retrying a row that already failed", async () => 
 	expect(apply).toHaveBeenCalledTimes(2);
 	expect(apply).toHaveBeenNthCalledWith(1, fresh);
 	expect(apply).toHaveBeenNthCalledWith(2, poisoned);
+	expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+		"1",
+		JSON.stringify(fresh),
+	]);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		2,
+		3,
 		connection,
 		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
 		["12"],
 	);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		3,
+		4,
 		connection,
 		expect.stringContaining(
 			"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (?)",
@@ -278,15 +298,19 @@ test("retries a failed row and deletes it when recovery succeeds", async () => {
 		expect.stringContaining("failed_at IS NOT NULL AS failed"),
 		["0", null, null, 200],
 	);
-	expect(db.txExecute).toHaveBeenCalledTimes(2);
+	expect(db.txExecute).toHaveBeenCalledTimes(3);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
 		1,
 		connection,
 		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
 		[JSON.stringify(["recovered"])],
 	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+		"1",
+		JSON.stringify(recovered),
+	]);
 	expect(db.txExecute).toHaveBeenNthCalledWith(
-		2,
+		3,
 		connection,
 		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
 		["11"],
@@ -316,6 +340,7 @@ test("records immediate invalidations in the publication ledger when tags exist"
 	expect(db.txExecute).not.toHaveBeenCalled();
 
 	await queue.publishRevalidation(["active-dedications"]);
+	expect(db.txExecute).toHaveBeenCalledTimes(1);
 	expect(db.lockedTransaction).toHaveBeenCalledWith(
 		runLock,
 		expect.any(Function),
@@ -356,6 +381,59 @@ test("logs a persisted immediate edit only after commit and omits rolled-back pu
 	expect(log).not.toHaveBeenCalled();
 });
 
+test("persists an immediate warm plan before logging and omits telemetry when plan insertion fails", async () => {
+	jest.replaceProperty(process.env, "NODE_ENV", "production");
+	const log = jest.spyOn(console, "log").mockImplementation(() => {});
+	const work = {
+		...empty,
+		tags: ["article:12"],
+		paths: ["/929/1/12"],
+		urls: ["/929/1/12"],
+	};
+	const tags = [...work.tags, "_N_T_/929/1/12"];
+	db.txExecute.mockResolvedValueOnce({ insertId: 42 } as ResultSetHeader);
+	db.lockedTransaction.mockImplementationOnce(async (_name, transaction) => {
+		const result = await transaction(connection);
+		expect(log).not.toHaveBeenCalled();
+		return result;
+	});
+
+	await queue.publishRevalidation(tags, true, work, 2);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		1,
+		connection,
+		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+		[JSON.stringify(tags)],
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+		"42",
+		JSON.stringify({ ...work, tags }),
+	]);
+	expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+		event: "website.isr.v2",
+		type: "invalidation",
+		publicationId: "42",
+		mode: "immediate",
+		queueEligible: true,
+		strategy: "eager",
+		sourceEditCount: 2,
+		tagCount: 2,
+	});
+
+	log.mockClear();
+	db.txExecute
+		.mockResolvedValueOnce({ insertId: 43 } as ResultSetHeader)
+		.mockRejectedValueOnce(new Error("warm plan insertion failed"));
+	await expect(queue.publishRevalidation(tags, true, work, 2)).rejects.toThrow(
+		"warm plan insertion failed",
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(4, connection, insertWarmup, [
+		"43",
+		JSON.stringify({ ...work, tags }),
+	]);
+	expect(log).not.toHaveBeenCalled();
+});
+
 test("identifies a queued publication separately from immediate edits", async () => {
 	jest.replaceProperty(process.env, "NODE_ENV", "production");
 	const log = jest.spyOn(console, "log").mockImplementation(() => {});
@@ -365,9 +443,12 @@ test("identifies a queued publication separately from immediate edits", async ()
 		work,
 	);
 	expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
-		event: "website.isr.v1",
+		event: "website.isr.v2",
 		type: "invalidation",
 		mode: "queued",
+		queueEligible: true,
+		strategy: "eager",
+		sourceEditCount: 1,
 		publicationId: "1",
 		tagCount: 1,
 	});
