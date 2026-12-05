@@ -1344,7 +1344,7 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(page.getByRole("heading", { level: 1 })).toContainText(
 				title,
 			);
-			expect(new URL(page.url()).searchParams.get("id")).toBe(prId);
+			expect(await createdContributionId(page)).toBe(prId);
 			await changes.click();
 			await expect(review.locator("mark")).toHaveText("בן עמרם");
 			await expect(repair).toHaveCount(0);
