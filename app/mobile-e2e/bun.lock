@@ -6,7 +6,7 @@
       "name": "bible-on-site-mobile-e2e",
       "devDependencies": {
         "appium": "4.0.2",
-        "appium-uiautomator2-driver": "10.4.2",
+        "appium-uiautomator2-driver": "10.4.3",
         "appium-xcuitest-driver": "13.8.6",
       },
     },
@@ -139,7 +139,7 @@
 
     "appium": ["appium@4.0.2", "", { "dependencies": { "@appium/base-driver": "^11.0.2", "@appium/base-plugin": "^4.0.2", "@appium/docutils": "^4.0.2", "@appium/http-server": "^1.0.2", "@appium/logger": "3.0.0", "@appium/schema": "2.0.0", "@appium/support": "^8.0.2", "@appium/types": "^3.0.0", "@sidvind/better-ajv-errors": "7.0.0", "ajv": "8.20.0", "ajv-formats": "3.0.1", "argparse": "3.0.4", "asyncbox": "7.1.0", "axios": "1.21.1", "lilconfig": "3.1.5", "lru-cache": "11.5.3", "normalize-package-data": "9.0.0", "semver": "7.8.6", "teen_process": "5.0.1", "winston": "3.19.0", "ws": "8.23.0", "yaml": "2.9.1", "yocto-spinner": "1.2.2" }, "bin": { "appium": "index.js" } }, "sha512-TJTR93YTunlOJWewf1rolCXm4+ClsZPic/f8IwDm4ejG4K8K1BsWmJ38Y+ZC3bePKH6UByn+GcVPvkpXMVa6kQ=="],
 
-    "appium-uiautomator2-driver": ["appium-uiautomator2-driver@10.4.2", "", { "dependencies": { "@appium/css-locator-to-native": "2.0.1", "appium-adb": "17.0.6", "appium-android-driver": "16.1.11", "appium-uiautomator2-server": "11.6.3", "asyncbox": "7.1.0", "axios": "1.21.1", "io.appium.settings": "9.2.7", "teen_process": "5.0.2" }, "optionalDependencies": { "sharp": "0.35.6" }, "peerDependencies": { "appium": "^4.0.0-beta.8" } }, "sha512-vLWyFXXmoIGOjKUSCuhIRvHVLycw74uqBXMZLf+HtF6Uk5Un/Ja6rhky/j7fbbPwQAlQp7HHivfC1TmjOJkmbA=="],
+    "appium-uiautomator2-driver": ["appium-uiautomator2-driver@10.4.3", "", { "dependencies": { "@appium/css-locator-to-native": "2.0.1", "appium-adb": "17.1.0", "appium-android-driver": "16.2.0", "appium-uiautomator2-server": "11.6.5", "asyncbox": "7.1.0", "axios": "1.22.0", "io.appium.settings": "9.2.10", "teen_process": "5.0.2" }, "optionalDependencies": { "sharp": "0.35.6" }, "peerDependencies": { "appium": "^4.0.0-beta.8" } }, "sha512-vtgxPwMuhbBfhXDALJhvq4/nAnTixBnLQbN6lzM/65d2wTtBuxahV37A1QE1YQN7gihtTDvvNXg8WkZyPjiZrQ=="],
 
     "appium-xcuitest-driver": ["appium-xcuitest-driver@13.8.6", "", { "dependencies": { "@appium/css-locator-to-native": "2.0.1", "@appium/strongbox": "3.0.0", "appium-ios-remotexpc": "6.2.0", "appium-ios-simulator": "11.3.1", "appium-remote-debugger": "19.1.39", "appium-webdriveragent": "17.2.1", "appium-xcode": "8.0.5", "asyncbox": "7.1.0", "axios": "1.22.0", "dayjs": "1.11.23", "js2xmlparser2": "0.2.0", "lru-cache": "11.5.4", "node-devicectl": "3.0.4", "semver": "7.8.6", "teen_process": "5.0.2", "winston": "3.19.0", "ws": "8.23.1" }, "optionalDependencies": { "@appium/media-proxy": "1.2.0", "sharp": "0.35.6" }, "peerDependencies": { "appium": "^4.0.0" } }, "sha512-Ed8zlB7dJrmzTknQ8Q1VnXz1LuoFnHy4dVJGW4QwxatQygeOJjEtBetYtV0ZNSwdCckmBFJBdR3/qskvQrctBA=="],
 
@@ -587,13 +587,13 @@
 
     "appium-uiautomator2-driver/appium": ["appium@4.0.2", "", { "dependencies": { "@appium/base-driver": "^11.0.2", "@appium/base-plugin": "^4.0.2", "@appium/docutils": "^4.0.2", "@appium/http-server": "^1.0.2", "@appium/logger": "3.0.0", "@appium/schema": "2.0.0", "@appium/support": "^8.0.2", "@appium/types": "^3.0.0", "@sidvind/better-ajv-errors": "7.0.0", "ajv": "8.20.0", "ajv-formats": "3.0.1", "argparse": "3.0.4", "asyncbox": "7.1.0", "axios": "1.21.1", "lilconfig": "3.1.5", "lru-cache": "11.5.3", "normalize-package-data": "9.0.0", "semver": "7.8.6", "teen_process": "5.0.1", "winston": "3.19.0", "ws": "8.23.0", "yaml": "2.9.1", "yocto-spinner": "1.2.2" }, "bin": { "appium": "index.js" } }, "sha512-TJTR93YTunlOJWewf1rolCXm4+ClsZPic/f8IwDm4ejG4K8K1BsWmJ38Y+ZC3bePKH6UByn+GcVPvkpXMVa6kQ=="],
 
-    "appium-uiautomator2-driver/appium-adb": ["appium-adb@17.0.6", "", { "dependencies": { "@appium/support": "^8.0.0-beta.7", "asyncbox": "^7.0.0", "ini": "^7.0.0", "lru-cache": "^11.1.0", "semver": "^7.0.0", "teen_process": "^5.0.0" }, "bundled": true }, "sha512-4gjI3FunSziJAcEt4uvAmk24g9rlHCVvnpPwoKhnmKUolVpU2u6wDoVMLah5Mtbgu6nXnnX27eGVucTmGVUUAw=="],
+    "appium-uiautomator2-driver/appium-adb": ["appium-adb@17.1.0", "", { "dependencies": { "@appium/support": "^8.0.0-beta.7", "asyncbox": "^7.0.0", "ini": "^7.0.0", "lru-cache": "^11.1.0", "semver": "^7.0.0", "teen_process": "^5.0.0" }, "bundled": true }, "sha512-6+K/ebrnkFp1OS2QlqpTgUfK2n+gJIwkb5JxofC7UgGTZmgFqMSFrnWmnyl6tnwltyw2uLMmPeSXNNAaTwsGfg=="],
 
-    "appium-uiautomator2-driver/appium-android-driver": ["appium-android-driver@16.1.11", "", { "dependencies": { "@appium/support": "^8.0.0-beta.7", "appium-adb": "^17.0.6", "appium-chromedriver": "^11.2.1", "asyncbox": "^7.1.0", "axios": "^1.18.0", "dayjs": "^1.11.21", "io.appium.settings": "^9.2.7", "lru-cache": "^11.1.0", "semver": "^7.0.0", "teen_process": "^5.0.0", "ws": "^8.0.0" }, "peerDependencies": { "appium": "^4.0.0-beta.8" }, "bundled": true }, "sha512-NsIDVshB853gdpzlDaZ3BmIewBK94vMXYAIDC4woTOGndJCXy3QGqZoi/WBqHLSbJrrXNAGPK0/UuETY4nt18w=="],
+    "appium-uiautomator2-driver/appium-android-driver": ["appium-android-driver@16.2.0", "", { "dependencies": { "@appium/support": "^8.0.0-beta.7", "appium-adb": "^17.1.0", "appium-chromedriver": "^11.2.4", "asyncbox": "^7.1.0", "axios": "^1.18.0", "dayjs": "^1.11.21", "io.appium.settings": "^9.2.10", "lru-cache": "^11.1.0", "semver": "^7.0.0", "teen_process": "^5.0.0", "ws": "^8.0.0" }, "peerDependencies": { "appium": "^4.0.0-beta.8" }, "bundled": true }, "sha512-cgqlipaLUj4blqUI4uVdK6dI5CEmrC1IyBeyMZHhSZX0j647vJyicQJIj6KB9GnZN+IsCeRUgAHPKzmh/0bfLQ=="],
 
-    "appium-uiautomator2-driver/appium-chromedriver": ["appium-chromedriver@11.2.2", "", { "dependencies": { "@appium/base-driver": "^11.0.0-beta.7", "@appium/strongbox": "^3.0.0", "@appium/support": "^8.0.0-beta.7", "@xmldom/xmldom": "^0.x", "asyncbox": "^7.0.0", "axios": "^1.21.0", "semver": "^7.0.0", "teen_process": "^5.0.0", "xpath": "^0.x" } }, "sha512-rg71WNDx+0HsDsn8yrpbIQPDQTRf6iknwiWAPYqiJulIR92HkHor9rDr9zewGhRNIIG1ZmZa/g5FiEL8DT6wDw=="],
+    "appium-uiautomator2-driver/appium-chromedriver": ["appium-chromedriver@11.2.4", "", { "dependencies": { "@appium/base-driver": "^11.0.0-beta.7", "@appium/strongbox": "^3.0.0", "@appium/support": "^8.0.0-beta.7", "@xmldom/xmldom": "^0.x", "asyncbox": "^7.0.0", "axios": "^1.21.0", "semver": "^7.0.0", "teen_process": "^5.0.0", "xpath": "^0.x" } }, "sha512-NJGFBb0Gb1+9QR/PponsPieKzseBFRE3Urjzs/eduoJE80/RSm8dPFSbDIqsED7RZHK27VYzRvLX4uUtVyInKQ=="],
 
-    "appium-uiautomator2-driver/appium-uiautomator2-server": ["appium-uiautomator2-server@11.6.3", "", { "bundled": true }, "sha512-DZMhCGmcw3XDq9MaQzXl4KDP7w3ZsJMpfXEHonPUaB8KY63eZtQlW63YYtjTDEEMZG7g/n4UW6OqwBijhI2vow=="],
+    "appium-uiautomator2-driver/appium-uiautomator2-server": ["appium-uiautomator2-server@11.6.5", "", { "bundled": true }, "sha512-5q8jNgDNr1TqDVOvfyPW7V2Zedkd2lnez2wKFg9E4NaA+ap8jF4d5Ma5BlvpeeLplFrbCadU1tEvYrZRoRJYKA=="],
 
     "appium-uiautomator2-driver/archiver": ["archiver@8.0.0", "", { "dependencies": { "async": "^3.2.4", "buffer-crc32": "^1.0.0", "is-stream": "^4.0.0", "lazystream": "^1.0.0", "normalize-path": "^3.0.0", "readable-stream": "^4.0.0", "readdir-glob": "^3.0.0", "tar-stream": "^3.0.0", "zip-stream": "^7.0.2" } }, "sha512-fV1orZfsnPn9BaSByR/qE67rJCLJEy2Ox5bq7nJh+jquWaNh6Sfec75kJ2T6PtdGUbPQlrVoSVCEOa5SdiTQ1g=="],
 
@@ -605,7 +605,7 @@
 
     "appium-uiautomator2-driver/asynckit": ["asynckit@0.4.0", "", {}, "sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q=="],
 
-    "appium-uiautomator2-driver/axios": ["axios@1.21.1", "", { "dependencies": { "follow-redirects": "^1.16.2", "form-data": "^4.0.6", "https-proxy-agent": "^5.0.1", "proxy-from-env": "^2.1.0" }, "bundled": true }, "sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ=="],
+    "appium-uiautomator2-driver/axios": ["axios@1.22.0", "", { "dependencies": { "follow-redirects": "^1.16.2", "form-data": "^4.0.6", "https-proxy-agent": "^5.0.1" }, "bundled": true }, "sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g=="],
 
     "appium-uiautomator2-driver/b4a": ["b4a@1.9.0", "", { "peerDependencies": { "react-native-b4a": "*" }, "optionalPeers": ["react-native-b4a"] }, "sha512-dpfcF9fDNR6++cthXR67iyhgqWy9CBouAvIWhIntzBG6cvK/cnIPiZQjBwi/ZqjjBEDGfoNDtmB0kTjroOJ3pQ=="],
 
@@ -767,7 +767,7 @@
 
     "appium-uiautomator2-driver/ini": ["ini@7.0.0", "", {}, "sha512-ifK0CgjALofS5bkrcTy4RaQ9Vx2Knf/eLeIO+NaswQEpH1UblrtTSCIvN71qQDMq0PeQ/SSPojvEJp9vvvfr+w=="],
 
-    "appium-uiautomator2-driver/io.appium.settings": ["io.appium.settings@9.2.7", "", { "dependencies": { "@appium/logger": "^3.0.0-beta.2", "asyncbox": "^7.0.0", "semver": "^7.5.4", "teen_process": "^5.0.0" }, "peerDependencies": { "appium-adb": "^17.0.0" }, "bundled": true }, "sha512-VIbXWdFDHaEHQ5z42ahiVbqbiOGM0ijIir1BMmnRvfOVOoYb3BdKz56VQ+CtIBcGg3JL64kS8OU5M3z8ghe34w=="],
+    "appium-uiautomator2-driver/io.appium.settings": ["io.appium.settings@9.2.10", "", { "dependencies": { "@appium/logger": "^3.0.0-beta.2", "asyncbox": "^7.0.0", "semver": "^7.5.4", "teen_process": "^5.0.0" }, "peerDependencies": { "appium-adb": "^17.0.0" }, "bundled": true }, "sha512-3LLSl2S6v0g6yryDt+GcJusGK1utbEQVYM0haujReYLOCX+XvgwiKldgVB79nNteS7ZtfJjoj5xMbyax4nC2Ig=="],
 
     "appium-uiautomator2-driver/ipaddr.js": ["ipaddr.js@1.9.1", "", {}, "sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g=="],
 
@@ -1301,13 +1301,19 @@
 
     "zip-stream/readable-stream": ["readable-stream@4.8.0", "", { "dependencies": { "abort-controller": "^3.0.0", "buffer": "^6.0.3", "events": "^3.3.0", "process": "^0.11.10", "string_decoder": "^1.3.0" } }, "sha512-2jhTTU3Eilp/2DMT71gbcoqC35eQHasMJH0RHkYxwlxIv3+FR6Y5xAFZIwEGLxKkjZYEFlsiMNIdwUqjK2lLHQ=="],
 
+    "appium-uiautomator2-driver/@appium/base-driver/axios": ["axios@1.21.1", "", { "dependencies": { "follow-redirects": "^1.16.2", "form-data": "^4.0.6", "https-proxy-agent": "^5.0.1", "proxy-from-env": "^2.1.0" } }, "sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ=="],
+
     "appium-uiautomator2-driver/@appium/base-driver/lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
 
     "appium-uiautomator2-driver/@appium/docutils/teen_process": ["teen_process@5.0.1", "", { "dependencies": { "shell-quote": "^1.12.0" } }, "sha512-CKoQTxel3OsxvXXj4GX8vRXRVei3+y/SCIwNj+fxy0EkFPMZdpssGPpTWFocDTxNtWTglqNb67UpBO5PuEsZ8w=="],
 
     "appium-uiautomator2-driver/@appium/logger/lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
 
+    "appium-uiautomator2-driver/@appium/support/axios": ["axios@1.21.1", "", { "dependencies": { "follow-redirects": "^1.16.2", "form-data": "^4.0.6", "https-proxy-agent": "^5.0.1", "proxy-from-env": "^2.1.0" } }, "sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ=="],
+
     "appium-uiautomator2-driver/@appium/support/teen_process": ["teen_process@5.0.1", "", { "dependencies": { "shell-quote": "^1.12.0" } }, "sha512-CKoQTxel3OsxvXXj4GX8vRXRVei3+y/SCIwNj+fxy0EkFPMZdpssGPpTWFocDTxNtWTglqNb67UpBO5PuEsZ8w=="],
+
+    "appium-uiautomator2-driver/appium/axios": ["axios@1.21.1", "", { "dependencies": { "follow-redirects": "^1.16.2", "form-data": "^4.0.6", "https-proxy-agent": "^5.0.1", "proxy-from-env": "^2.1.0" } }, "sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ=="],
 
     "appium-uiautomator2-driver/appium/lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
 
