@@ -176,7 +176,118 @@ test("retains work and records the failure when applying invalidation throws", a
 	expect(db.txExecute).toHaveBeenCalledTimes(1);
 	expect(db.txExecute).toHaveBeenCalledWith(
 		connection,
-		"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id = ?",
+		expect.stringContaining(
+			"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (?, ?)",
+		),
+		["11", "12"],
+	);
+});
+
+test("isolates rows in a failed batch and drains unaffected rows", async () => {
+	const log = jest.spyOn(console, "error").mockImplementation(() => {});
+	const poisoned = { ...empty, tags: ["poisoned"] };
+	const unaffected = { ...empty, tags: ["unaffected"], urls: ["/929/1/21"] };
+	db.txQuery.mockResolvedValueOnce([
+		{ id: "11", work: poisoned },
+		{ id: "12", work: unaffected },
+	]);
+	const apply = jest.fn((work: InvalidationWork) => {
+		if (work.tags.includes("poisoned")) throw new Error("invalidation failed");
+		return work.tags;
+	});
+
+	expect(await queue.runRevalidationQueue(apply)).toEqual(unaffected);
+	expect(apply).toHaveBeenCalledTimes(3);
+	expect(apply).toHaveBeenNthCalledWith(1, {
+		...empty,
+		tags: ["poisoned", "unaffected"],
+		urls: ["/929/1/21"],
+	});
+	expect(apply).toHaveBeenNthCalledWith(2, poisoned);
+	expect(apply).toHaveBeenNthCalledWith(3, unaffected);
+	expect(log).toHaveBeenCalledWith(
+		"Queued website revalidation failed:",
+		expect.any(Error),
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		1,
+		connection,
+		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+		[JSON.stringify(["unaffected"])],
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		2,
+		connection,
+		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
+		["12"],
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		3,
+		connection,
+		expect.stringContaining(
+			"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (?)",
+		),
+		["11"],
+	);
+});
+
+test("drains fresh rows before retrying a row that already failed", async () => {
+	jest.spyOn(console, "error").mockImplementation(() => {});
+	const poisoned = { ...empty, tags: ["poisoned"] };
+	const fresh = { ...empty, tags: ["fresh"], urls: ["/929/1/22"] };
+	db.txQuery.mockResolvedValueOnce([
+		{ id: "11", work: poisoned, failed: 1 },
+		{ id: "12", work: fresh, failed: 0 },
+	]);
+	const apply = jest.fn((work: InvalidationWork) => {
+		if (work.tags.includes("poisoned")) throw new Error("invalidation failed");
+		return work.tags;
+	});
+
+	expect(await queue.runRevalidationQueue(apply)).toEqual(fresh);
+	expect(apply).toHaveBeenCalledTimes(2);
+	expect(apply).toHaveBeenNthCalledWith(1, fresh);
+	expect(apply).toHaveBeenNthCalledWith(2, poisoned);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		2,
+		connection,
+		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
+		["12"],
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		3,
+		connection,
+		expect.stringContaining(
+			"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (?)",
+		),
+		["11"],
+	);
+});
+
+test("retries a failed row and deletes it when recovery succeeds", async () => {
+	const recovered = { ...empty, tags: ["recovered"], urls: ["/929/1/23"] };
+	db.txQuery.mockResolvedValueOnce([{ id: "11", work: recovered, failed: 1 }]);
+	const apply = jest.fn(() => ["recovered"]);
+
+	expect(await queue.runRevalidationQueue(apply)).toEqual(recovered);
+	expect(apply).toHaveBeenCalledTimes(1);
+	expect(apply).toHaveBeenCalledWith(recovered);
+	expect(db.txQuery).toHaveBeenCalledWith(
+		connection,
+		expect.stringContaining("failed_at IS NOT NULL AS failed"),
+		["0", null, null, 200],
+	);
+	expect(db.txExecute).toHaveBeenCalledTimes(2);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		1,
+		connection,
+		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+		[JSON.stringify(["recovered"])],
+	);
+	expect(db.txExecute).toHaveBeenNthCalledWith(
+		2,
+		connection,
+		"DELETE FROM website_revalidation_queue WHERE id IN (?)",
 		["11"],
 	);
 });

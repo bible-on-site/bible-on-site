@@ -82,51 +82,79 @@ export async function getRevalidationQueueStatus(): Promise<WebsiteRevalidationQ
 	};
 }
 
-async function readBatch(connection: PoolConnection, before?: string) {
+interface QueueRow {
+	id: string;
+	work: InvalidationWork;
+	failed?: number | boolean;
+}
+
+function unionWork(rows: Pick<QueueRow, "work">[]): InvalidationWork {
 	const tags = new Set<string>();
 	const paths = new Set<string>();
 	const patterns = new Map<string, InvalidationWork["patterns"][number]>();
 	const urls = new Set<string>();
-	const idPages: string[][] = [];
-	let afterId = "0";
-	for (;;) {
-		const rows = await txQuery<{ id: string; work: InvalidationWork }>(
-			connection,
-			`SELECT CAST(id AS CHAR) AS id, work
-			FROM website_revalidation_queue
-			WHERE id > CAST(? AS UNSIGNED) AND (? IS NULL OR enqueued_at < ?)
-			ORDER BY id LIMIT ?`,
-			[afterId, before ?? null, before ?? null, PAGE_SIZE],
-		);
-		if (rows.length === 0) break;
-		idPages.push(rows.map(({ id }) => id));
-		for (const { work } of rows) {
-			for (const tag of work.tags) tags.add(tag);
-			for (const path of work.paths) paths.add(path);
-			for (const pattern of work.patterns)
-				patterns.set(JSON.stringify(pattern), pattern);
-			for (const url of work.urls) urls.add(url);
-		}
-		if (rows.length < PAGE_SIZE) break;
-		afterId = rows[rows.length - 1].id;
+	for (const { work } of rows) {
+		for (const tag of work.tags) tags.add(tag);
+		for (const path of work.paths) paths.add(path);
+		for (const pattern of work.patterns)
+			patterns.set(JSON.stringify(pattern), pattern);
+		for (const url of work.urls) urls.add(url);
 	}
-	const work: InvalidationWork = {
+	return {
 		tags: [...tags],
 		paths: [...paths],
 		patterns: [...patterns.values()],
 		urls: [...urls],
 	};
-	return { work, idPages };
 }
 
-async function deleteSnapshot(connection: PoolConnection, idPages: string[][]) {
-	for (const ids of idPages) {
+async function readBatch(connection: PoolConnection, before?: string) {
+	const rows: QueueRow[] = [];
+	const idPages: string[][] = [];
+	let afterId = "0";
+	for (;;) {
+		const page = await txQuery<QueueRow>(
+			connection,
+			`SELECT CAST(id AS CHAR) AS id, work, failed_at IS NOT NULL AS failed
+			FROM website_revalidation_queue
+			WHERE id > CAST(? AS UNSIGNED) AND (? IS NULL OR enqueued_at < ?)
+			ORDER BY id LIMIT ?`,
+			[afterId, before ?? null, before ?? null, PAGE_SIZE],
+		);
+		if (page.length === 0) break;
+		rows.push(...page);
+		idPages.push(page.map(({ id }) => id));
+		if (page.length < PAGE_SIZE) break;
+		afterId = page[page.length - 1].id;
+	}
+	return { work: unionWork(rows), idPages, rows };
+}
+
+async function deleteRows(connection: PoolConnection, ids: string[]) {
+	for (let offset = 0; offset < ids.length; offset += PAGE_SIZE) {
+		const page = ids.slice(offset, offset + PAGE_SIZE);
 		// Delete the exact snapshot. An edit inserted during the run must
 		// survive, even if its auto-increment ID precedes a visible row.
 		await txExecute(
 			connection,
-			`DELETE FROM website_revalidation_queue WHERE id IN (${ids.map(() => "?").join(", ")})`,
-			ids,
+			`DELETE FROM website_revalidation_queue WHERE id IN (${page.map(() => "?").join(", ")})`,
+			page,
+		);
+	}
+}
+
+async function deleteSnapshot(connection: PoolConnection, idPages: string[][]) {
+	await deleteRows(connection, idPages.flat());
+}
+
+async function markRowsFailed(connection: PoolConnection, rows: QueueRow[]) {
+	const ids = rows.map(({ id }) => id);
+	for (let offset = 0; offset < ids.length; offset += PAGE_SIZE) {
+		const page = ids.slice(offset, offset + PAGE_SIZE);
+		await txExecute(
+			connection,
+			`UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id IN (${page.map(() => "?").join(", ")})`,
+			page,
 		);
 	}
 }
@@ -136,29 +164,51 @@ export async function runRevalidationQueue(
 ): Promise<InvalidationWork | null> {
 	await ensureRevalidationQueueSchema();
 	return lockedTransaction(RUN_LOCK, async (connection) => {
-		const { work, idPages } = await readBatch(connection);
-		if (idPages.length === 0) return null;
-		let tags: string[];
-		try {
-			tags = apply(work);
-		} catch (error) {
-			console.error("Queued website revalidation failed:", error);
-			await txExecute(
-				connection,
-				"UPDATE website_revalidation_queue SET failed_at = UTC_TIMESTAMP(6) WHERE id = ?",
-				[idPages[0][0]],
-			);
-			return null;
+		const { rows } = await readBatch(connection);
+		if (rows.length === 0) return null;
+
+		const freshRows = rows.filter(({ failed }) => !failed);
+		const retryRows = rows.filter(({ failed }) => Boolean(failed));
+		const successfulRows: QueueRow[] = [];
+		const failedRows: QueueRow[] = [];
+		const publicationTags = new Set<string>();
+		const applyRow = (row: QueueRow) => {
+			for (const tag of apply(row.work)) publicationTags.add(tag);
+			successfulRows.push(row);
+		};
+		const applyIsolatedRow = (row: QueueRow) => {
+			try {
+				applyRow(row);
+			} catch (error) {
+				console.error("Queued website revalidation failed:", error);
+				failedRows.push(row);
+			}
+		};
+
+		if (freshRows.length > 0) {
+			try {
+				for (const tag of apply(unionWork(freshRows))) publicationTags.add(tag);
+				successfulRows.push(...freshRows);
+			} catch (error) {
+				console.error("Queued website revalidation failed:", error);
+				for (const row of freshRows) applyIsolatedRow(row);
+			}
 		}
-		if (tags.length > 0) {
+		for (const row of retryRows) applyIsolatedRow(row);
+
+		if (publicationTags.size > 0) {
 			await txExecute(
 				connection,
 				"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
-				[JSON.stringify(tags)],
+				[JSON.stringify([...publicationTags])],
 			);
 		}
-		await deleteSnapshot(connection, idPages);
-		return work;
+		await deleteRows(
+			connection,
+			successfulRows.map(({ id }) => id),
+		);
+		await markRowsFailed(connection, failedRows);
+		return successfulRows.length > 0 ? unionWork(successfulRows) : null;
 	});
 }
 
