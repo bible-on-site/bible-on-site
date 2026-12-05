@@ -1,7 +1,12 @@
 /** @jest-environment node */
 
 import { readFile } from "node:fs/promises";
+import {
+	NEXT_CACHE_IMPLICIT_TAG_ID,
+	NEXT_CACHE_SOFT_TAG_MAX_LENGTH,
+} from "next/dist/lib/constants";
 import { encodeHeaderSafe } from "next/dist/server/lib/encode-header-safe";
+import { getImplicitTags } from "next/dist/server/lib/implicit-tags";
 import { getRouteCacheKey } from "next/dist/server/lib/route-cache-key";
 import {
 	isIndexedWarmTarget,
@@ -281,5 +286,63 @@ test("a transient artifact read failure allows later resolution to retry", async
 		).toEqual(["/929/1"]);
 		expect(await targets.isIndexedWarmTarget("/929/1")).toBe(true);
 		expect(readFile).toHaveBeenCalledTimes(2);
+	});
+});
+
+test("matches the root layout and ignores out-of-scope cache slots and overlong patterns", async () => {
+	jest
+		.mocked(readFile)
+		.mockResolvedValueOnce(
+			JSON.stringify({ version: 1, tags: [], owners: [], entries: [] }),
+		);
+
+	await jest.isolateModulesAsync(async () => {
+		const targets = await import("@/lib/revalidate/warm-targets");
+		const rootLayoutTag = `${NEXT_CACHE_IMPLICIT_TAG_ID}/layout`;
+		const page = "/929/4";
+		const privatePage = owner("APP_PAGE", "/_not-found/page");
+		const { tags } = await getImplicitTags(article.sourceRoute, page, null);
+		targets.registerRuntimeWarmTarget({
+			cacheKey: getRouteCacheKey(page, article),
+			tags,
+		});
+		targets.registerRuntimeWarmTarget({
+			cacheKey: getRouteCacheKey("/_not-found", privatePage),
+			tags: [rootLayoutTag],
+		});
+		targets.registerRuntimeWarmTarget({
+			cacheKey: "/929/legacy-unscoped",
+			tags: [rootLayoutTag],
+		});
+		expect(
+			targets.warmPathFromCacheKey("/929/legacy-unscoped"),
+		).toBeUndefined();
+		expect(
+			await targets.resolveWarmTargets({
+				...noWork,
+				patterns: [{ path: "/", type: "layout" }],
+			}),
+		).toEqual([page]);
+
+		const directory = "/reading".repeat(
+			Math.floor(NEXT_CACHE_SOFT_TAG_MAX_LENGTH / "/reading".length) + 1,
+		);
+		const pattern = `${directory}/[slug]`;
+		const concrete = `${directory}/example`;
+		const route = owner("APP_PAGE", `${pattern}/page`);
+		const patternTag = `${NEXT_CACHE_IMPLICIT_TAG_ID}${route.sourceRoute}`;
+		targets.registerRuntimeWarmTarget({
+			cacheKey: getRouteCacheKey(concrete, route),
+			tags: [patternTag],
+		});
+		expect(
+			await targets.resolveWarmTargets({ ...noWork, tags: [patternTag] }),
+		).toEqual([concrete]);
+		expect(
+			await targets.resolveWarmTargets({
+				...noWork,
+				patterns: [{ path: pattern, type: "page" }],
+			}),
+		).toEqual([]);
 	});
 });

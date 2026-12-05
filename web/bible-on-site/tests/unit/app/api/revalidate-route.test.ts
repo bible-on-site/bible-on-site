@@ -253,6 +253,29 @@ describe("POST /api/revalidate", () => {
 		expect(runRevalidationQueue).not.toHaveBeenCalled();
 	});
 
+	it("reports warmup progress and preserves the queued failure on a status request", async () => {
+		const queued = {
+			pending: 2,
+			running: true,
+			lastFailure: "2026-12-05T17:00:00Z",
+			kinds: { article: 2 },
+		};
+		jest.mocked(getRevalidationQueueStatus).mockResolvedValueOnce(queued);
+		jest.mocked(websiteWarmupStatus).mockReturnValueOnce({
+			warming: 3,
+			running: false,
+			lastFailure: null,
+		});
+
+		const res = await POST(req("/api/revalidate?action=status"));
+
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ ...queued, enabled: false, warming: 3 });
+		expect(getRevalidationQueueStatus).toHaveBeenCalledTimes(1);
+		expect(runRevalidationQueue).not.toHaveBeenCalled();
+		expect(wakeWebsiteWarmup).not.toHaveBeenCalled();
+	});
+
 	it("invalidates a literal path on the next visit", async () => {
 		const res = await POST(req("/api/revalidate?path=/929/5"));
 

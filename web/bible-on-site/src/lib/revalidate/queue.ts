@@ -248,12 +248,8 @@ export async function runRevalidationQueue(
 
 		const work = successfulRows.length > 0 ? unionWork(successfulRows) : null;
 		const inserted =
-			publicationTags.size > 0 || hasTargets(work ?? undefined)
-				? await insertPublication(
-						connection,
-						[...publicationTags],
-						work ?? undefined,
-					)
+			work && (publicationTags.size > 0 || hasTargets(work))
+				? await insertPublication(connection, [...publicationTags], work)
 				: undefined;
 		await deleteRows(
 			connection,

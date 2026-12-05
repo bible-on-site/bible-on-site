@@ -325,6 +325,9 @@ test("leaves an empty queue untouched and drains URL-only work without publishin
 	expect(db.txExecute).not.toHaveBeenCalled();
 
 	const work = { ...empty, urls: ["/929/1/21"] };
+	await queue.publishRevalidation([], false, work);
+	expect(db.txExecute).not.toHaveBeenCalled();
+
 	db.txQuery.mockResolvedValueOnce([{ id: "11", work }]);
 	expect(await queue.runRevalidationQueue(apply)).toEqual(work);
 	expect(db.txExecute).toHaveBeenCalledTimes(1);
@@ -334,6 +337,45 @@ test("leaves an empty queue untouched and drains URL-only work without publishin
 		["11"],
 	);
 });
+
+test.each<{ scope: string; work: InvalidationWork }>([
+	{ scope: "literal path", work: { ...empty, paths: ["/929/1/21"] } },
+	{
+		scope: "route pattern",
+		work: { ...empty, patterns: [{ path: "/pedia/[slug]", type: "page" }] },
+	},
+])(
+	"persists a $scope warm plan without effective tags for immediate and queued work",
+	async ({ work }) => {
+		await queue.publishRevalidation([], false, work);
+		expect(db.txExecute).toHaveBeenCalledTimes(2);
+		expect(db.txExecute).toHaveBeenNthCalledWith(
+			1,
+			connection,
+			"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+			["[]"],
+		);
+		expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+			"1",
+			JSON.stringify(work),
+		]);
+
+		db.txExecute.mockClear();
+		db.txQuery.mockResolvedValueOnce([{ id: "11", work }]);
+		await expect(queue.runRevalidationQueue(() => [])).resolves.toEqual(work);
+		expect(db.txExecute).toHaveBeenCalledTimes(3);
+		expect(db.txExecute).toHaveBeenNthCalledWith(2, connection, insertWarmup, [
+			"1",
+			JSON.stringify(work),
+		]);
+		expect(db.txExecute).toHaveBeenNthCalledWith(
+			3,
+			connection,
+			"DELETE FROM website_revalidation_queue WHERE id IN (?)",
+			["11"],
+		);
+	},
+);
 
 test("records immediate invalidations in the publication ledger when tags exist", async () => {
 	await queue.publishRevalidation([]);
