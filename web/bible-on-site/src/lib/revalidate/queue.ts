@@ -7,6 +7,7 @@ import {
 	txQuery,
 } from "@/lib/api-client";
 import type { WebsiteRevalidationQueueStatus } from "../../../../shared/revalidate";
+import { recordIsrInvalidation } from "../../../isr-telemetry.mjs";
 
 export interface InvalidationWork {
 	tags: string[];
@@ -159,11 +160,26 @@ async function markRowsFailed(connection: PoolConnection, rows: QueueRow[]) {
 	}
 }
 
+function recordPublication(
+	insertId: number | undefined,
+	tags: Iterable<string>,
+	mode: "immediate" | "queued",
+	queueEligible: boolean,
+) {
+	if (process.env.NODE_ENV !== "production" || !insertId) return;
+	recordIsrInvalidation({
+		publicationId: String(insertId),
+		tags,
+		mode,
+		queueEligible,
+	});
+}
+
 export async function runRevalidationQueue(
 	apply: (work: InvalidationWork) => string[],
 ): Promise<InvalidationWork | null> {
 	await ensureRevalidationQueueSchema();
-	return lockedTransaction(RUN_LOCK, async (connection) => {
+	const publication = await lockedTransaction(RUN_LOCK, async (connection) => {
 		const { rows } = await readBatch(connection);
 		if (rows.length === 0) return null;
 
@@ -196,32 +212,44 @@ export async function runRevalidationQueue(
 		}
 		for (const row of retryRows) applyIsolatedRow(row);
 
-		if (publicationTags.size > 0) {
-			await txExecute(
-				connection,
-				"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
-				[JSON.stringify([...publicationTags])],
-			);
-		}
+		const inserted =
+			publicationTags.size > 0
+				? await txExecute(
+						connection,
+						"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
+						[JSON.stringify([...publicationTags])],
+					)
+				: undefined;
 		await deleteRows(
 			connection,
 			successfulRows.map(({ id }) => id),
 		);
 		await markRowsFailed(connection, failedRows);
-		return successfulRows.length > 0 ? unionWork(successfulRows) : null;
+		return {
+			work: successfulRows.length > 0 ? unionWork(successfulRows) : null,
+			insertId: inserted?.insertId,
+			tags: publicationTags,
+		};
 	});
+	if (!publication) return null;
+	recordPublication(publication.insertId, publication.tags, "queued", true);
+	return publication.work;
 }
 
-export async function publishRevalidation(tags: string[]): Promise<void> {
+export async function publishRevalidation(
+	tags: string[],
+	queueEligible = false,
+): Promise<void> {
 	if (tags.length === 0) return;
 	await ensureRevalidationQueueSchema();
-	await lockedTransaction(RUN_LOCK, (connection) =>
+	const publication = await lockedTransaction(RUN_LOCK, (connection) =>
 		txExecute(
 			connection,
 			"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
 			[JSON.stringify(tags)],
 		),
 	);
+	recordPublication(publication.insertId, tags, "immediate", queueEligible);
 }
 
 export async function acknowledgeRevalidationThrough(

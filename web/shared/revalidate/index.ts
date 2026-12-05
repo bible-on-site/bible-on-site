@@ -34,6 +34,8 @@ export const MAX_CHANGES_PER_REQUEST = 64;
 
 /** Status returned by the website's authenticated queue status and run actions. */
 export interface WebsiteRevalidationQueueStatus {
+	/** Older websites omit this field and always accept queued changes. */
+	enabled?: boolean;
 	pending: number;
 	running: boolean;
 	lastFailure: string | null;

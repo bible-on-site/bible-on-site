@@ -27,7 +27,12 @@ export async function register(): Promise<void> {
 			const { registerCachePublications } = await import(
 				"@/lib/revalidate/cache-publications"
 			);
+			const { recordIsrRegeneration } = await import("../isr-telemetry.mjs");
 			registerCachePublications(checkpoint);
+			const runtime = globalThis as typeof globalThis & {
+				bibleOnSiteRecordISRCacheEvent?: typeof recordIsrRegeneration;
+			};
+			runtime.bibleOnSiteRecordISRCacheEvent = recordIsrRegeneration;
 		}
 		// Load the canonical sefarim corpus during startup rather than inside the
 		// first sefer request: the ~4 MB Brotli decode + ~40 MB JSON.parse is

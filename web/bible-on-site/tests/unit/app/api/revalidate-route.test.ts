@@ -97,10 +97,12 @@ describe("POST /api/revalidate", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 		jest.replaceProperty(process.env, "NODE_ENV", "development");
+		delete process.env.WEBSITE_ISR_QUEUE_ENABLED;
 	});
 	afterEach(() => {
 		jest.restoreAllMocks();
 		delete process.env.REVALIDATE_SECRET;
+		delete process.env.WEBSITE_ISR_QUEUE_ENABLED;
 	});
 
 	it.each([
@@ -150,6 +152,7 @@ describe("POST /api/revalidate", () => {
 	});
 
 	it("queues explicitly batched legacy requests with their indexing URLs", async () => {
+		process.env.WEBSITE_ISR_QUEUE_ENABLED = "true";
 		const res = await POST(
 			req("/api/revalidate?action=enqueue&path=/929/5&tag=articles"),
 		);
@@ -184,7 +187,7 @@ describe("POST /api/revalidate", () => {
 		};
 		jest.mocked(getRevalidationQueueStatus).mockResolvedValueOnce(running);
 		const res = await POST(req("/api/revalidate?action=run"));
-		expect(await res.json()).toEqual(running);
+		expect(await res.json()).toEqual({ ...running, enabled: false });
 		expect(runRevalidationQueue).not.toHaveBeenCalled();
 	});
 
@@ -203,7 +206,7 @@ describe("POST /api/revalidate", () => {
 
 		const res = await POST(req("/api/revalidate?action=run"));
 
-		expect(await res.json()).toEqual(empty);
+		expect(await res.json()).toEqual({ ...empty, enabled: false });
 		expect(runRevalidationQueue).toHaveBeenCalledTimes(1);
 		expect(mockAfter).not.toHaveBeenCalled();
 	});
@@ -446,6 +449,7 @@ describe("POST /api/revalidate", () => {
 		});
 
 		it("queues the dependencies without invalidating or notifying on intake", async () => {
+			process.env.WEBSITE_ISR_QUEUE_ENABLED = "true";
 			const res = await POST(
 				jsonReq(
 					"/api/revalidate?action=enqueue",
@@ -466,6 +470,35 @@ describe("POST /api/revalidate", () => {
 			expect(mockRevalidateTag).not.toHaveBeenCalled();
 			expect(mockRevalidatePath).not.toHaveBeenCalled();
 			expect(mockCollect).not.toHaveBeenCalled();
+		});
+
+		it("publishes enqueue requests immediately by default and tracks their eligibility", async () => {
+			const res = await POST(
+				jsonReq(
+					"/api/revalidate?action=enqueue",
+					JSON.stringify({
+						changes: [{ kind: "article", id: 12, perekIds: [5] }],
+					}),
+				),
+			);
+
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({
+				revalidated: true,
+				queued: false,
+			});
+			expect(enqueueRevalidation).not.toHaveBeenCalled();
+			expect(publishRevalidation).toHaveBeenCalledWith(
+				[
+					"article:12",
+					"perek:5:articles",
+					"_N_T_/929/5",
+					"_N_T_/929/5/12",
+					"_N_T_/pedia/[slug]/page",
+				],
+				true,
+			);
+			expect(mockCollect).toHaveBeenCalledWith(resolvedOut.urls);
 		});
 
 		it("immediately refreshes typed changes from an older admin or API", async () => {
@@ -526,7 +559,7 @@ describe("POST /api/revalidate", () => {
 					return work;
 				});
 			const res = await POST(req("/api/revalidate?action=run"));
-			expect(await res.json()).toEqual(empty);
+			expect(await res.json()).toEqual({ ...empty, enabled: false });
 			expect(mockRevalidateTag).toHaveBeenCalledWith("article:12", {
 				expire: 0,
 			});
@@ -539,6 +572,7 @@ describe("POST /api/revalidate", () => {
 		});
 
 		it("combines typed changes with a legacy query tag", async () => {
+			process.env.WEBSITE_ISR_QUEUE_ENABLED = "true";
 			mockResolve.mockResolvedValue({
 				tags: [],
 				paths: ["/929/5"],
@@ -567,6 +601,7 @@ describe("POST /api/revalidate", () => {
 		});
 
 		it("continues to expire clock-driven dedications immediately", async () => {
+			process.env.WEBSITE_ISR_QUEUE_ENABLED = "true";
 			const res = await POST(
 				jsonReq(
 					"/api/revalidate?action=immediate",
@@ -574,7 +609,10 @@ describe("POST /api/revalidate", () => {
 				),
 			);
 			expect(res.status).toBe(200);
-			expect(publishRevalidation).toHaveBeenCalledTimes(1);
+			expect(publishRevalidation).toHaveBeenCalledWith(
+				expect.any(Array),
+				false,
+			);
 			expect(enqueueRevalidation).not.toHaveBeenCalled();
 		});
 

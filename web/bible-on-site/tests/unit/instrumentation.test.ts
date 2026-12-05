@@ -125,10 +125,12 @@ describe("sefarim corpus boot load", () => {
 describe("ISR publication reader", () => {
 	const runtime = globalThis as typeof globalThis & {
 		bibleOnSiteRefreshCachePublications?: unknown;
+		bibleOnSiteRecordISRCacheEvent?: unknown;
 	};
 	afterEach(() => {
 		delete process.env.WEBSITE_ISR_CHECKPOINT;
 		delete runtime.bibleOnSiteRefreshCachePublications;
+		delete runtime.bibleOnSiteRecordISRCacheEvent;
 	});
 
 	it("registers the reader only for a production server with a build checkpoint", async () => {
@@ -137,10 +139,12 @@ describe("ISR publication reader", () => {
 		const register = await freshRegister();
 		await register();
 		expect(runtime.bibleOnSiteRefreshCachePublications).toBeUndefined();
+		expect(runtime.bibleOnSiteRecordISRCacheEvent).toBeUndefined();
 		process.env.WEBSITE_ISR_CHECKPOINT = "2026-12-04T06:12:00.123456Z";
 		await register();
 		expect(runtime.bibleOnSiteRefreshCachePublications).toBeInstanceOf(
 			Function,
 		);
+		expect(runtime.bibleOnSiteRecordISRCacheEvent).toBeInstanceOf(Function);
 	});
 });

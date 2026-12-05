@@ -18,6 +18,18 @@ const KIND_LABELS: Record<string, string> = {
 	manual: "עדכונים נוספים",
 };
 
+function isInactiveQueue(
+	view: Awaited<ReturnType<typeof getWebsiteRevalidationQueue>> | undefined,
+): boolean {
+	return (
+		view?.queue?.enabled === false &&
+		view.queue.pending === 0 &&
+		!view.queue.running &&
+		!view.queue.lastFailure &&
+		!view.deliveryFailed
+	);
+}
+
 export function WebsiteRevalidationQueue() {
 	const client = useQueryClient();
 	const [open, setOpen] = useState(false);
@@ -31,6 +43,7 @@ export function WebsiteRevalidationQueue() {
 		staleTime: 0,
 		retry: false,
 		refetchInterval: (query) => {
+			if (isInactiveQueue(query.state.data)) return false;
 			if (!open) return 30_000;
 			return query.state.data?.queue?.running ? 3000 : 10_000;
 		},
@@ -50,6 +63,7 @@ export function WebsiteRevalidationQueue() {
 	const deliveryFailed = status.data?.deliveryFailed;
 	const failed =
 		unavailable || deliveryFailed || queue?.lastFailure || run.isError;
+	const hidden = !running && !failed && isInactiveQueue(status.data);
 	const canRun =
 		!running && !unavailable && !!queue && (pending > 0 || deliveryFailed);
 	let statusMessage = "";
@@ -63,6 +77,10 @@ export function WebsiteRevalidationQueue() {
 		opener.current?.focus();
 	}, []);
 	useEffect(() => {
+		if (hidden) {
+			if (open) setOpen(false);
+			return;
+		}
 		const element = container.current;
 		if (!open || !element) return;
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -72,8 +90,9 @@ export function WebsiteRevalidationQueue() {
 		};
 		element.addEventListener("keydown", onKeyDown);
 		return () => element.removeEventListener("keydown", onKeyDown);
-	}, [close, open]);
+	}, [close, hidden, open]);
 
+	if (hidden) return null;
 	return (
 		<div ref={container} className="fixed end-4 bottom-4 z-40">
 			<button
@@ -130,6 +149,9 @@ export function WebsiteRevalidationQueue() {
 				<p role="status" className="text-gray-600">
 					{statusMessage}
 				</p>
+				{queue?.enabled === false && (
+					<p className="text-gray-600">שינויים חדשים נשלחים לרענון מיידי.</p>
+				)}
 				{queue && pending > 0 && (
 					<dl className="space-y-1 rounded-md bg-gray-50 px-3 py-2">
 						{Object.entries(queue.kinds).map(([kind, count]) => (
@@ -152,7 +174,7 @@ export function WebsiteRevalidationQueue() {
 									: "לא ניתן לטעון את מצב התור כעת."}
 							</p>
 						)}
-						{deliveryFailed && <p>חלק מהשינויים עדיין ממתינים למסירה לתור.</p>}
+						{deliveryFailed && <p>חלק מהשינויים עדיין ממתינים למסירה לאתר.</p>}
 						{queue?.lastFailure && (
 							<p>הרענון האחרון נכשל. השינויים עדיין בתור.</p>
 						)}

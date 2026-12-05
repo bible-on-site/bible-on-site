@@ -24,13 +24,13 @@ import { seferPerekDedicationsTag } from "@/lib/revalidate/tags";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
 
 /**
- * On-demand invalidation for public content caches. Updated writers enqueue a
- * snapshot of their dependencies after commit. The admin can inspect and run
- * the union of queued work using action=status and action=run.
+ * On-demand invalidation for public content caches. Writers submit the
+ * dependencies of committed changes. Opt in to batching with
+ * WEBSITE_ISR_QUEUE_ENABLED=true. The admin can inspect and run pending work
+ * using action=status and action=run even when new work is published immediately.
  *
- * Legacy requests run immediately unless sent with
- * action=enqueue. action=immediate is also available to clock-driven
- * dedication expiry, which must continue to expire content on schedule.
+ * Only requests with action=enqueue can be batched. Legacy requests and
+ * clock-driven dedication expiry always publish immediately.
  *
  * Two ingress shapes:
  *
@@ -87,7 +87,7 @@ function applyInvalidation(work: InvalidationWork) {
 
 // Next implements path revalidation with implicit tags. Persist equivalent
 // tag keys so a replacement task can expire its original build seeds too.
-function applyQueuedInvalidation(work: InvalidationWork): string[] {
+function applyPublishedInvalidation(work: InvalidationWork): string[] {
 	const tags = new Set(work.tags.map(encodeHeaderSafe));
 	for (const { path, type } of [
 		...work.paths.map((path) => ({ path, type: undefined })),
@@ -111,15 +111,18 @@ function scheduleIndexNow(urls: string[]) {
 	after(() => submitIndexNow(notifyPaths));
 }
 
-async function queueAction(action: "run" | "status") {
+async function queueAction(action: "run" | "status", enabled: boolean) {
 	try {
 		const status = await getRevalidationQueueStatus();
 		if (action === "status" || status.running || status.pending === 0) {
-			return NextResponse.json(status);
+			return NextResponse.json({ ...status, enabled });
 		}
-		const work = await runRevalidationQueue(applyQueuedInvalidation);
+		const work = await runRevalidationQueue(applyPublishedInvalidation);
 		if (work) scheduleIndexNow(work.urls);
-		return NextResponse.json(await getRevalidationQueueStatus());
+		return NextResponse.json({
+			...(await getRevalidationQueueStatus()),
+			enabled,
+		});
 	} catch (error) {
 		console.error("Website revalidation queue request failed:", error);
 		return NextResponse.json(
@@ -145,7 +148,9 @@ export async function POST(request: NextRequest) {
 	}
 
 	const action = searchParams.get("action");
-	if (action === "run" || action === "status") return queueAction(action);
+	const queueEnabled = process.env.WEBSITE_ISR_QUEUE_ENABLED === "true";
+	if (action === "run" || action === "status")
+		return queueAction(action, queueEnabled);
 	if (action !== null && action !== "enqueue" && action !== "immediate") {
 		return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 	}
@@ -256,20 +261,18 @@ export async function POST(request: NextRequest) {
 				...urls,
 			],
 		};
-		if (action === "enqueue") {
+		const queueEligible = action === "enqueue";
+		if (queueEligible && queueEnabled) {
 			await enqueueRevalidation(work, kinds.length > 0 ? kinds : ["manual"]);
 			return NextResponse.json({ queued: true }, { status: 202 });
 		}
-		if (action === "immediate") {
-			await publishRevalidation(applyQueuedInvalidation(work));
-		} else {
-			applyInvalidation(work);
-		}
+		await publishRevalidation(applyPublishedInvalidation(work), queueEligible);
 
 		scheduleIndexNow(work.urls);
 
 		return NextResponse.json({
 			revalidated: true,
+			...(queueEligible ? { queued: false } : {}),
 			...(tag ? { tag } : {}),
 			...(path ? { path } : {}),
 			...(type ? { type } : {}),

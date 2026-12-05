@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import type { PoolConnection } from "mysql2/promise";
+import type { PoolConnection, ResultSetHeader } from "mysql2/promise";
 import type { InvalidationWork } from "@/lib/revalidate/queue";
 
 jest.mock("@/lib/api-client", () => ({
@@ -21,6 +21,7 @@ beforeEach(async () => {
 	jest.resetModules();
 	db = jest.mocked(await import("@/lib/api-client"));
 	queue = await import("@/lib/revalidate/queue");
+	db.txExecute.mockResolvedValue({ insertId: 1 } as ResultSetHeader);
 	db.lockedTransaction.mockImplementation(async (_name, transaction) =>
 		transaction(connection),
 	);
@@ -324,6 +325,52 @@ test("records immediate invalidations in the publication ledger when tags exist"
 		"INSERT INTO website_revalidation_publication (tags) VALUES (?)",
 		['["active-dedications"]'],
 	);
+});
+
+test("logs a persisted immediate edit only after commit and omits rolled-back publications", async () => {
+	jest.replaceProperty(process.env, "NODE_ENV", "production");
+	const log = jest.spyOn(console, "log").mockImplementation(() => {});
+	db.lockedTransaction.mockImplementationOnce(async (_name, transaction) => {
+		const result = await transaction(connection);
+		expect(log).not.toHaveBeenCalled();
+		return result;
+	});
+	await queue.publishRevalidation(["article:12", "article:12"], true);
+	expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+		event: "website.isr.v1",
+		type: "invalidation",
+		mode: "immediate",
+		queueEligible: true,
+		publicationId: "1",
+		tagCount: 1,
+	});
+
+	log.mockClear();
+	db.lockedTransaction.mockImplementationOnce(async (_name, transaction) => {
+		await transaction(connection);
+		throw new Error("commit failed");
+	});
+	await expect(queue.publishRevalidation(["article:12"], true)).rejects.toThrow(
+		"commit failed",
+	);
+	expect(log).not.toHaveBeenCalled();
+});
+
+test("identifies a queued publication separately from immediate edits", async () => {
+	jest.replaceProperty(process.env, "NODE_ENV", "production");
+	const log = jest.spyOn(console, "log").mockImplementation(() => {});
+	const work = { ...empty, tags: ["article:12"] };
+	db.txQuery.mockResolvedValueOnce([{ id: "11", work }]);
+	await expect(queue.runRevalidationQueue(() => work.tags)).resolves.toEqual(
+		work,
+	);
+	expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+		event: "website.isr.v1",
+		type: "invalidation",
+		mode: "queued",
+		publicationId: "1",
+		tagCount: 1,
+	});
 });
 
 test("acknowledges exact queue rows older than the checkpoint and retains newer publications", async () => {
