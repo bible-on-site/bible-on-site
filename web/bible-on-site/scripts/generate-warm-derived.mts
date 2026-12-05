@@ -46,9 +46,10 @@ const artifact = {
 	corpusSha256: createHash("sha256").update(corpusBr).digest("hex"),
 	perakim: getPerekIndex(),
 	pesukim: getPasukIndex(),
-	recitations: recitationPackage().tracks.map(
-		({ audioUrl: _stripped, ...track }) => track,
-	),
+	recitations: recitationPackage().tracks.map(({ audioUrl, ...track }) => ({
+		...track,
+		audioKey: new URL(audioUrl).pathname.slice(1),
+	})),
 };
 
 // Sanity bounds, not a schema: absurd sizes mean the corpus or a helper

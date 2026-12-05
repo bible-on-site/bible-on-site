@@ -54,7 +54,7 @@ def verify(origin, version, database=DATABASE, check_audio=False, check_playback
         if actual != reference:
             raise ValueError(f"{pid}: deployed metadata or canonical word intervals differ at "
                              f"{difference_path(reference, actual)}")
-        if not valid_audio_url(audio_url, pid):
+        if not valid_audio_url(audio_url, pid, expected["audioSha256"]):
             raise ValueError(f"{pid}: invalid recording URL")
         if playback is not None or check_playback:
             verify_playback(pid, expected["audioSha256"], playback, origin, check_audio)
@@ -73,7 +73,7 @@ def verify(origin, version, database=DATABASE, check_audio=False, check_playback
     actual_tracks = []
     for track in extension["tracks"]:
         audio_url = track.get("audioUrl")
-        if not valid_audio_url(audio_url, track.get("perekId")):
+        if not valid_audio_url(audio_url, track.get("perekId"), track.get("audioSha256")):
             raise ValueError("App recitation extension contains an invalid recording URL")
         actual_tracks.append({k: v for k, v in track.items() if k != "audioUrl"})
     if expected_tracks != actual_tracks:
@@ -112,13 +112,15 @@ def verify_original_audio(pid, audio_url, source_sha, origin):
             raise ValueError(f"{pid}: deployed recording hash differs from approved audio")
 
 
-def valid_audio_url(url, perek_id):
-    if not isinstance(url, str):
+def valid_audio_url(url, perek_id, audio_sha256):
+    if not isinstance(url, str) or not isinstance(audio_sha256, str):
         return False
     parts = urlsplit(url)
+    suffixes = (f"/recordings/{perek_id}_record.mp3",
+                f"/recordings/corrected/{audio_sha256}/{perek_id}_record.mp3")
     return (parts.scheme in ("http", "https") and bool(parts.hostname) and
             not (parts.username or parts.password or parts.query or parts.fragment) and
-            parts.path.endswith(f"/recordings/{perek_id}_record.mp3"))
+            parts.path.endswith(suffixes))
 
 
 def valid_playback_url(url, key):

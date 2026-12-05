@@ -113,6 +113,14 @@ short listening samples while processing every track with identical settings.
 `--database PATH` checkpoints to a separate intermediate DB for a background run;
 `--text PATH` can select a working copy of the canonical JSON.
 
+A published hash-bound corrected edition remains pinned during catalog refresh.
+The worker resolves `corrected/{audioSha256}/{perekId}_record.mp3` under
+`--recordings` first, or the flat `{perekId}_record.mp3` only when its bytes
+have that same SHA-256. If neither exact source exists, the archival flat file
+is not treated as a replacement: the approved track and timings stay unchanged.
+`--allow-archival-replacement` is the explicit operator override for deliberately
+replacing such an edition with archival audio.
+
 Overlapping verse windows are re-aligned together as one CTC sequence within
 the existing 45-second acoustic limit. The shared acoustic path determines the
 transition. Unresolved overlaps remain in review and cannot be published.
@@ -122,11 +130,16 @@ transition. Unresolved overlaps remain in review and cannot be published.
 `trusted.py` is an explicit publication step for the approved version 3 process.
 It verifies the original MP3 hash and duration, current canonical word identities,
 exact model snapshots and thresholds, matching diagnostic and ASR cache artifacts,
-ASR coverage and both boundary anchors in every verse, and complete, ordered,
-nonoverlapping intervals. Durations outside 40-3000 ms, missing scores, unknown
-warnings, or unresolved failures hold the entire chapter. Only low, uncalibrated
-acoustic-score warnings may pass; their scores and diagnostic rows are preserved.
-No timestamp is padded, clamped, inferred, or changed during acceptance.
+ASR coverage and boundary evidence in every verse, and complete, ordered,
+nonoverlapping intervals. Both boundary words normally need reliable ASR anchors.
+`boundary_recovery.py` may instead produce versioned evidence for an imperfect
+edge token only when interior coverage is sufficient, neighboring ASR anchors are
+monotone, the analysis window is bounded, pinned CUDA FP32 forced alignment replays
+exactly, and the acoustic edge score meets the normal threshold. Durations outside
+40-3000 ms hold the chapter, except that a word up to 5000 ms may pass only with
+acoustic score at least 0.85; its diagnostic remains explicit. Missing scores,
+unknown warnings, or unresolved failures hold the entire chapter. No timestamp is
+padded, clamped, inferred, or changed during acceptance.
 
 Accepted chapters have `reviewMethod: "trusted-process"` and versioned acceptance
 diagnostics. They never acquire a false word-level `reviewed` flag. Previously
@@ -392,7 +405,18 @@ Only the active player's decoded chapter is retained. Disabling recitation mode,
 chapter/player, hiding the document, or unmounting cancels playback and releases
 its audio context. Rapid clicks cannot revive an older download/play request.
 
-S3 uses `recordings/{perekId}_record.mp3`, `Content-Type: audio/mpeg`.
+An archival MP3 and its hash are never overwritten. When the archival narration
+itself is defective, a corrected edition is a new source object with its own
+hash and storage key; the track's provenance records the archival source, donor
+audio, exact edit coordinates and validation evidence. The same pinned
+full-quality alignment and acceptance gates then run against that corrected
+source. Alignment, acceptance, export and playback-inventory selection all use
+that hash-bound identity, so a routine refresh of the unchanged archival flat
+directory cannot silently reselect the defective narration.
+
+S3 uses `recordings/{perekId}_record.mp3` for archival recordings and
+`recordings/corrected/{audioSha256}/{perekId}_record.mp3` for explicit corrected
+editions, both with `Content-Type: audio/mpeg`.
 HTTP Range requests support streamed chapter playback. Decoding requires a full
 MP3 download and read-only CORS; `recordings-cors.json` contains the public-read
 configuration used on the existing public assets bucket. Preserve unrelated

@@ -3484,15 +3484,15 @@
     },
     "294": {
       "profile": "ogg-opus-24k-v1",
-      "encoder": "ffmpeg version 7.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2025 the FFmpeg developers",
-      "sourceSha256": "83c10028be51493fe0ed898c429f270950a0ef40c9e0a7265d7236d8d1466fcb",
-      "sha256": "42ea38466494262e11419114894d74de3bfb72d672710149d64dcbf649f46bd6",
-      "sizeBytes": 1657446,
+      "encoder": "ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSha256": "cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa",
+      "sha256": "0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1",
+      "sizeBytes": 1690654,
       "sampleRate": 48000,
-      "frames": 27294407,
+      "frames": 27882310,
       "channels": 1,
       "bitrate": 24000,
-      "key": "recordings/opus-24k/42ea38466494262e11419114894d74de3bfb72d672710149d64dcbf649f46bd6.ogg"
+      "key": "recordings/opus-24k/0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1.ogg"
     },
     "295": {
       "profile": "ogg-opus-24k-v1",
