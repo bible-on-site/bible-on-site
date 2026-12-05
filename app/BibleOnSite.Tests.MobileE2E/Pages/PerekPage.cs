@@ -182,6 +182,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
         VisibleMatch? initial = null, By? openedLocator = null, bool requireStableFrame = false)
     {
+        if (timeout < TimeSpan.Zero)
+        {
+            throw new WebDriverTimeoutException($"The deadline to find a visible element matching {locator} " +
+                $"elapsed {timeout.Negate().TotalSeconds:0.###} seconds before the wait began.");
+        }
         var deadline = UtcNow.Add(timeout);
         while (UtcNow < deadline)
         {

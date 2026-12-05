@@ -190,6 +190,23 @@ public sealed class NativeSnapshotTests
         Assert.Equal(0, executor.Lookups);
     }
 
+    // Merge-queue run 47570178471: the Home tap overran the startup deadline,
+    // so the reader wait received the elapsed remainder as a negative timeout.
+    [Fact]
+    public void ElapsedWaitDeadlineReportsHowLongAgoItPassed()
+    {
+        var executor = new SnapshotExecutor([Entry("ready")]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        var failure = Assert.Throws<WebDriverTimeoutException>(() =>
+            page.WaitFor("PerekSource", _ => true, TimeSpan.FromSeconds(-13.333357)));
+
+        Assert.Equal("The deadline to find a visible element matching ByAccessibilityId(PerekSource) " +
+            "elapsed 13.333 seconds before the wait began.", failure.Message);
+        Assert.Equal(0, executor.Lookups);
+    }
+
     [Theory]
     [InlineData("visible")]
     [InlineData("hidden")]
