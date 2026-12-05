@@ -82,7 +82,8 @@ public sealed class LearningCalendarTests(ITestOutputHelper output, MobileDevice
     {
         Assert.NotEmpty(Page.FirstPasuk);
         Page.ReturnHome();
-        Platform.Tap(Driver!, Page.ScrollToVisible("HomeCalendar"));
+        Page.ScrollToVisible("HomeCalendar");
+        Page.Tap("HomeCalendar");
         Page.Tap(viewButton);
         return CalendarSnapshot.WaitFor(Driver!, Platform,
             ["MiniMonthTitle", "MiniMonthWeek", "MiniMonthWeekday", "MiniMonthDayText", .. extraIds]);

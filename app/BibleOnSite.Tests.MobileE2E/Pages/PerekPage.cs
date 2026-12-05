@@ -180,7 +180,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         WaitForVisibleMatch(locator, condition, timeout).Element;
 
     private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
-        VisibleMatch? initial = null, By? openedLocator = null)
+        VisibleMatch? initial = null, By? openedLocator = null, bool requireStableFrame = false)
     {
         var deadline = UtcNow.Add(timeout);
         while (UtcNow < deadline)
@@ -205,6 +205,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 else
                 {
                     element = FindVisible(locator, condition).FirstOrDefault();
+                }
+                if (element != null && requireStableFrame)
+                {
+                    element = ObserveStableFrame(locator, condition, deadline, element);
                 }
                 if (element != null)
                 {
@@ -311,7 +315,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var locator = platform.AutomationId(automationId);
         var timeout = TimeSpan.FromSeconds(45);
-        var match = ObserveStableFrame(locator, condition, DateTime.UtcNow.Add(timeout));
+        var match = ObserveStableFrame(locator, condition, UtcNow.Add(timeout));
         if (match is null)
         {
             throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
@@ -324,10 +328,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     {
         var frame = initial?.Frame;
         var delay = TimeSpan.FromMilliseconds(250);
-        var nextPoll = initial is null ? DateTime.UtcNow : DateTime.UtcNow + delay;
-        while (DateTime.UtcNow < deadline)
+        var nextPoll = initial is null ? UtcNow : UtcNow + delay;
+        while (UtcNow < deadline)
         {
-            var remainingUntilPoll = nextPoll - DateTime.UtcNow;
+            var remainingUntilPoll = nextPoll - UtcNow;
             if (remainingUntilPoll > TimeSpan.Zero)
             {
                 if (nextPoll >= deadline) { break; }
@@ -353,18 +357,21 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 // A straggler lookup retries within the budget.
                 frame = null;
             }
-            nextPoll = DateTime.UtcNow + delay;
+            nextPoll = UtcNow + delay;
         }
         return null;
     }
 
-    public void Tap(string automationId) => Tap(platform.AutomationId(automationId));
+    public void Tap(string automationId) => Tap(automationId, _ => true);
 
     public void Tap(string automationId, Func<AppiumElement, bool> condition) =>
         Tap(automationId, condition, TimeSpan.FromSeconds(45));
 
+    // Home's native scroll view can still be moving after a drag; a tap during
+    // that motion only stops the scroll, so Home tile taps wait for a settled frame.
     public void Tap(string automationId, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
-        Tap(platform.AutomationId(automationId), element => condition(element) && platform.CanTap(element), timeout);
+        Tap(platform.AutomationId(automationId), element => condition(element) && platform.CanTap(element), timeout,
+            requireStableFrame: automationId.StartsWith("Home", StringComparison.Ordinal));
 
     public void DismissPerushimSheet() => DismissPerushimSheet(TimeSpan.FromSeconds(5));
 
@@ -456,7 +463,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void Tap(By locator) => Tap(locator, platform.CanTap, TimeSpan.FromSeconds(45));
 
-    private void Tap(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout, By? openedLocator = null)
+    private void Tap(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout, By? openedLocator = null,
+        bool requireStableFrame = false)
     {
         // platform.Tap reads the live frame for the gesture, so a view
         // recycled between the accepting poll and that read resolves again
@@ -468,7 +476,8 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             try
             {
                 var match = WaitForVisibleMatch(locator, condition,
-                    remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, openedLocator: openedLocator);
+                    remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, openedLocator: openedLocator,
+                    requireStableFrame: requireStableFrame);
                 if (!match.DestinationAlreadyOpen)
                 {
                     platform.Tap(driver, match.Element);
@@ -567,12 +576,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     private AppiumElement ScrollToVisible(string automationId, Action<bool> scroll, Func<AppiumElement, bool>? condition = null)
     {
         var locator = platform.AutomationId(automationId);
-        var deadline = DateTime.UtcNow.AddSeconds(45);
+        var deadline = UtcNow.AddSeconds(45);
         var seekDirection = new ScrollSeekDirection();
-        var settleHomeTile = automationId.StartsWith("Home", StringComparison.Ordinal);
         var scrollingDown = true;
         var nativeSeek = condition == null;
-        for (var attempt = 0; attempt < 12 && DateTime.UtcNow < deadline; attempt++)
+        for (var attempt = 0; attempt < 12 && UtcNow < deadline; attempt++)
         {
             try
             {
@@ -580,11 +588,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                     .FirstOrDefault();
                 if (visible != null)
                 {
-                    // Home's native scroll view can still be moving after a
-                    // drag. A click during that motion only stops the scroll.
-                    var ready = settleHomeTile ? ObserveStableFrame(locator, condition, deadline, visible) : visible;
-                    if (ready != null) { return ready.Element; }
-                    continue;
+                    return visible.Element;
                 }
                 if (nativeSeek)
                 {
@@ -609,10 +613,6 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             }
         }
         var found = FindVisible(locator, condition).FirstOrDefault();
-        if (found != null && settleHomeTile)
-        {
-            found = ObserveStableFrame(locator, condition, deadline, found);
-        }
         if (found != null)
         {
             return found.Element;

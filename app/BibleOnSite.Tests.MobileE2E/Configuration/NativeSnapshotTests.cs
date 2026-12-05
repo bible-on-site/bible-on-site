@@ -365,6 +365,85 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void ScrollToVisibleAcceptsAHomeTileWhoseFinalLookupEndsAfterTheDeadline()
+    {
+        const string automationId = "HomeDailyPerek";
+        var now = DateTimeOffset.UnixEpoch;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="HomeScrollView" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return Array.Empty<object>();
+                }
+                targetLookups++;
+                if (targetLookups <= 12)
+                {
+                    now += TimeSpan.FromSeconds(3);
+                    return Array.Empty<object>();
+                }
+                if (targetLookups == 13)
+                {
+                    // The recovery lookup starts nine seconds before the deadline,
+                    // but its slow response lands one second after it.
+                    now += TimeSpan.FromSeconds(10);
+                }
+                return new object[] { Entry("tile", x: 22, y: 20, width: 50, height: 50) };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
+
+        Assert.Equal("tile", page.ScrollToVisible(automationId).Id);
+        // Visibility returns the recovery match without another post-deadline poll.
+        Assert.Equal(13, targetLookups);
+    }
+
+    [Fact]
+    public void HomeTapWaitsForASettledFrameBeforeTapping()
+    {
+        var tile = Entry("tile", x: 22, y: 20, width: 50, height: 50);
+        tile["hittable"] = true;
+        var executor = new SnapshotExecutor([tile]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.Tap("HomeParasha");
+
+        Assert.Equal(2, executor.Lookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
+    public void HomeTapReobservesAReplacedTileInsideTheSameTapBudget()
+    {
+        var moving = Entry("moving", x: 22, y: 20, width: 50, height: 50);
+        moving["hittable"] = true;
+        var settled = Entry("settled", x: 22, y: 20, width: 50, height: 50);
+        settled["hittable"] = true;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => ++targetLookups switch
+            {
+                1 => new object[] { moving },
+                2 => Array.Empty<object>(),
+                _ => new object[] { settled }
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.Tap("HomeParasha");
+
+        Assert.Equal(4, targetLookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
     public void PreloadedOffscreenElementsAreExcludedEvenWhenDisplayed()
     {
         var snapshot = Assert.Single(NativeElementSnapshot.Decode(new object[] { Entry("outside", x: 200) }));
