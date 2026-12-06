@@ -409,11 +409,13 @@ jobs:
         if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          SHARD_PLAN_ARTIFACT: ${{ inputs.shard_plan_artifact }}
+          SHARD: ${{ inputs.shard }}
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
-            --name "${{ inputs.shard_plan_artifact }}" \
+            --name "$SHARD_PLAN_ARTIFACT" \
             --out "${{ runner.temp }}/shard-plan"
-          test -f "${{ runner.temp }}/shard-plan/shards/shard-${{ inputs.shard }}.json"
+          test -f "${{ runner.temp }}/shard-plan/shards/shard-$SHARD.json"
 
       - name: Stage assigned shard manifest
         if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
