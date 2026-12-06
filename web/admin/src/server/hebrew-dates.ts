@@ -177,8 +177,12 @@ export async function invalidateUnsentBulletinsForHebrewDates(
 	if (dates.length === 0) return;
 	try {
 		const keys = new Set(dates.map((d) => d.hebrew_month * 100 + d.hebrew_day));
+		// Only current/future bulletins can still be sent, so past rows are
+		// never worth regenerating — binding the scan keeps the table's whole
+		// history out of memory. UTC_DATE never runs ahead of the Jerusalem
+		// civil date the bulletins key on, so today's row is always included.
 		const prepared = await query<{ bulletin_date: string }>(
-			"SELECT DATE_FORMAT(bulletin_date, '%Y-%m-%d') AS bulletin_date FROM tanah_daily_bulletin",
+			"SELECT DATE_FORMAT(bulletin_date, '%Y-%m-%d') AS bulletin_date FROM tanah_daily_bulletin WHERE bulletin_date >= UTC_DATE()",
 		);
 		for (const row of prepared) {
 			const { hebrewMonth, hebrewDay } = hebrewBulletinMonthDay(
