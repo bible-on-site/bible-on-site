@@ -453,6 +453,13 @@ class ReviewDatabase:
             return {"entries": self._entries(db), "timingEdits": self._cut_edits(db),
                     "wordReviews": self._word_reviews(db)}
 
+    def feedback_revision(self):
+        """Cheaply detect appends to the immutable feedback streams."""
+        tables = ("entry", "cut_edit", "word_review")
+        with closing(sqlite3.connect(self.path)) as db:
+            return {table: db.execute(
+                f"SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM {table}").fetchone() for table in tables}
+
     def preparation_workload(self):
         """Expose only the inventory needed by the local never-offered refill job."""
         with closing(sqlite3.connect(self.path)) as db:
@@ -685,6 +692,11 @@ class QueueHandler(ListeningHandler):
                 **self.server.review_store.export_feedback(),
                 **({"actionResponses": self.server.action_store.responses()} if self.server.action_store else {}),
                 "publicationStatus": "held"})
+        if self.path == "/api/export-revision":
+            actions = self.server.action_store
+            return self.json_response(200, {"version": 1, "revision": digest_json({
+                "feedback": self.server.review_store.feedback_revision(),
+                "actionResponses": actions.response_revision() if actions else None})})
         if self.path == "/api/archive":
             entries = sorted([*self.server.review_store.all_entries(),
                               *self.server.review_store.all_word_reviews()], key=stamp)
