@@ -36,7 +36,7 @@ public class ReaderRecitationEngineTests
             clip with { SectionId = repeated.SectionId, RangeId = repeated.RangeId });
         rig.Surface.RaiseOpened();
 
-        rig.Decoder.ClipCalls.Should().Be(2, "another occurrence must prepare instead of toggling the old clip");
+        rig.Decoder.ClipCalls.Should().Be(1, "the bit-identical occurrence reuses the deterministic clip; the new section/range state still proves preparation");
         rig.Surface.PauseCount.Should().Be(1);
         rig.Engine.CurrentSegment!.SectionId.Should().Be(sectionId);
         rig.Engine.CurrentSegment.RangeId.Should().Be(rangeId);
@@ -298,17 +298,35 @@ public class ReaderRecitationEngineTests
     public async Task PlayPlanAsync_MediaEnded_ChainsNextSegment()
     {
         await using var rig = await StartedRig();
-        var segments = new[] { ClipFor(), ClipFor() };
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
 
         await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
         rig.Surface.RaiseOpened();
         rig.Surface.RaiseEnded();
 
-        // The engine dequeues the second segment and prepares its clip — the
-        // chain is fire-and-forget, so the decode lands a tick after MediaEnded.
+        // The engine dequeues the second segment and hands its prefetched clip
+        // to the player — the chain is fire-and-forget, so open lands a tick
+        // after MediaEnded.
         await WaitForAsync(() => rig.Decoder.ClipCalls >= 2 || rig.Alerts.Count > 0);
         rig.Decoder.ClipCalls.Should().Be(2);
         rig.Engine.Cursor.PlayingKey.Should().Be("unit:1");
+    }
+
+    [Fact]
+    public async Task MediaOpened_PrefetchesTheQueuedSuccessorBeforeCurrentEnds()
+    {
+        await using var rig = await StartedRig();
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
+        await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
+        rig.Decoder.ClipCalls.Should().Be(1);
+        rig.Decoder.ClipGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        rig.Surface.RaiseOpened();
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Decoder.ClipCalls.Should().Be(2,
+            "the successor decode overlaps the current clip instead of starting at MediaEnded");
+        rig.Decoder.ClipGate.TrySetResult();
     }
 
     [Fact]

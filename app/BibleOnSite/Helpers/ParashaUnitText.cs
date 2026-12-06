@@ -111,21 +111,11 @@ public static class ParashaUnitText
         {
             foreach (var slice in MasoraUnitText.PerekSlicesForRange(range))
             {
-                if (!pasukimCache.TryGetValue(slice.PerekId, out var pasukim))
-                {
-                    pasukim = await loadPasukim(slice.PerekId);
-                    pasukimCache[slice.PerekId] = pasukim;
-                }
+                var clippedPasukim = await MasoraUnitText.ClippedPasukimAsync(
+                    slice, pasukimCache, loadPasukim, cloneUnclipped: false);
                 rows.Add(ParashaDisplayItem.PerekHeader(perekSource(slice.PerekId) ?? string.Empty));
-                var endPasuk = Math.Min(slice.EndPasuk, pasukim.Count);
-                for (var pasukNum = slice.StartPasuk; pasukNum <= endPasuk; pasukNum++)
+                foreach (var (clipped, _, _) in clippedPasukim)
                 {
-                    var pasuk = pasukim[pasukNum - 1];
-                    var startIndex = pasukNum == slice.StartPasuk ? slice.StartSegmentIndex : null;
-                    var endIndex = pasukNum == slice.EndPasuk ? slice.EndSegmentIndex : null;
-                    var clipped = startIndex == null && endIndex == null
-                        ? pasuk
-                        : MasoraUnitText.ClipPasuk(pasuk, startIndex, endIndex);
                     tikkunPasukim.Add(clipped);
                     if (readingScope is null && aliyahMarkers.TryGetValue((slice.PerekId, pasukNum), out var markerTexts))
                     {

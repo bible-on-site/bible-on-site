@@ -255,4 +255,49 @@ public class RecitationRangePlannerTests
         segments.Should().ContainSingle().Which.PerekId.Should().Be(3);
     }
 
+    [Fact]
+    public void HasPlayableSegmentForSlices_MatchesTheFullPlannerAcrossSliceOutcomes()
+    {
+        var pasukim = CanonicalPerek();
+        var cases = new[]
+        {
+            (Slices: new[] { Slice(5, 2, 2) }, Status: "ready", Audio: true),
+            (Slices: new[] { Slice(5, 1, 1, startSegment: 10) }, Status: "ready", Audio: true),
+            (Slices: new[] { Slice(5, 2, 2) }, Status: "pending", Audio: true),
+            (Slices: new[] { Slice(5, 1, 3) }, Status: "pending", Audio: true),
+            (Slices: new[] { Slice(5, 1, 3) }, Status: "pending", Audio: false),
+        };
+
+        foreach (var (slices, status, audio) in cases)
+        {
+            var expected = RecitationRangePlanner.SegmentsForSlices(
+                slices, _ => pasukim, _ => Track(5, status), _ => audio, versePause: false).Count > 0;
+            RecitationRangePlanner.HasPlayableSegmentForSlices(
+                slices, _ => pasukim, _ => Track(5, status), _ => audio)
+                .Should().Be(expected, $"{status}/{audio} must follow the planner exactly");
+        }
+    }
+
+    [Fact]
+    public void HasPlayableSegmentForSlices_StopsBeforePlanningLaterSlices()
+    {
+        var laterSlicesRead = false;
+        var slices = new[] { Slice(5, 1, 3), Slice(9, 1, 3) };
+
+        var playable = RecitationRangePlanner.HasPlayableSegmentForSlices(
+            slices,
+            id =>
+            {
+                if (id == 9)
+                {
+                    laterSlicesRead = true;
+                }
+                return CanonicalPerek();
+            },
+            id => Track(id, "pending"),
+            _ => true);
+
+        playable.Should().BeTrue();
+        laterSlicesRead.Should().BeFalse("availability is a short-circuiting existence check");
+    }
 }

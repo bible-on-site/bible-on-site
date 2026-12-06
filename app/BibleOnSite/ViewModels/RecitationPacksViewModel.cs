@@ -185,11 +185,39 @@ public partial class RecitationPacksViewModel : ObservableObject
 
     private void Refresh()
     {
+        // Index catalog membership once per refresh instead of scanning every
+        // pack for every displayed book. Indexes (not record values) preserve
+        // even duplicate catalog entries exactly.
+        var packIndexesByPerek = new Dictionary<int, List<int>>();
+        for (var packIndex = 0; packIndex < _recitation.Books.Count; packIndex++)
+        {
+            foreach (var perekId in _recitation.Books[packIndex].PerekIds)
+            {
+                if (!packIndexesByPerek.TryGetValue(perekId, out var indexes))
+                {
+                    indexes = [];
+                    packIndexesByPerek[perekId] = indexes;
+                }
+                if (indexes.Count == 0 || indexes[^1] != packIndex)
+                {
+                    indexes.Add(packIndex);
+                }
+            }
+        }
+
         foreach (var book in Books)
         {
             var available = book.PerekIds.Count(id => _recitation.GetTrack(id) != null);
             var installed = book.PerekIds.Count(_recitation.HasAudio);
-            var size = _recitation.Books.Where(b => b.PerekIds.Any(book.PerekIds.Contains)).Sum(b => b.SizeBytes);
+            var matchingPackIndexes = new HashSet<int>();
+            foreach (var perekId in book.PerekIds)
+            {
+                if (packIndexesByPerek.TryGetValue(perekId, out var indexes))
+                {
+                    matchingPackIndexes.UnionWith(indexes);
+                }
+            }
+            var size = matchingPackIndexes.Sum(index => _recitation.Books[index].SizeBytes);
             // Unknown availability can be retried; a loaded catalog is authoritative.
             book.CanDownload = !IsInstalled || available > 0;
             book.AvailableCount = available;

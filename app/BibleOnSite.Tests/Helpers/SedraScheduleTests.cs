@@ -281,4 +281,14 @@ public class SedraScheduleTests
         slots.Last().ShabbatDate.Should().Be(57851227); // כז אלול, before ראש השנה 5786
         slots.Should().OnlyContain(s => s.ShabbatDate / 10000 == 5785);
     }
+
+    [Fact]
+    public void BuildYear_RepeatedLookupsShareTheYearSlots()
+    {
+        SedraSchedule.BuildYear(5785, israel: true)
+            .Should().BeSameAs(SedraSchedule.BuildYear(5785, israel: true),
+                "weekly lookups must not rebuild the same ~54-slot year");
+        SedraSchedule.BuildYear(5785, israel: false)
+            .Should().NotBeSameAs(SedraSchedule.BuildYear(5785, israel: true));
+    }
 }
