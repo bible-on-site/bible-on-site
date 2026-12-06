@@ -621,7 +621,7 @@ test("only the API EventBridge trigger is disabled for coordinated publication",
 	}
 });
 
-test("the ISR acknowledgment policy grants a regional read of the exact website service", () => {
+test("the master deploy role preserves the scoped website ISR acknowledgment grant", () => {
 	const template = parse(
 		readFileSync(
 			new URL(
@@ -633,6 +633,23 @@ test("the ISR acknowledgment policy grants a regional read of the exact website 
 		{ logLevel: "silent" },
 	);
 	const role = template.Resources.GitHubActionsECRDeployRole;
+	const trust = role.Properties.AssumeRolePolicyDocument;
+	assert.deepEqual(trust.Statement, [
+		{
+			Effect: "Allow",
+			Principal: {
+				Federated: "GitHubOIDCProvider.Arn",
+			},
+			Action: "sts:AssumeRoleWithWebIdentity",
+			Condition: {
+				StringEquals: {
+					"token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+					"token.actions.githubusercontent.com:sub":
+						"repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/master",
+				},
+			},
+		},
+	]);
 	const policy = role.Properties.Policies.find(
 		(entry) => entry.PolicyName === "GitHubActionsWebsiteISRDescribeService",
 	);

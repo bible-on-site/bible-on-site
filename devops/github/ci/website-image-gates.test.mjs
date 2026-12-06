@@ -7,9 +7,7 @@ const workflow = readFileSync(
 	new URL("../../../.github/workflows/ci.yml", import.meta.url),
 	"utf8",
 );
-const start = workflow.indexOf(
-	"          # Match the native website package job.",
-);
+const start = workflow.indexOf("          # Match the native website package jobs.");
 const end = workflow.indexOf(
 	"          # The artifacts job is only triggered",
 	start,
@@ -22,11 +20,9 @@ const shell =
 function check(overrides = {}, env = {}) {
 	const values = {
 		"github.event_name": "pull_request",
+		"github.ref": "refs/pull/123/merge",
 		"github.repository": "test/repo",
 		"github.event.pull_request.head.repo.full_name": "test/repo",
-		"needs.setup_env.outputs.is_master_branch": "false",
-		"needs.package_website.result": "success",
-		"needs.package_website.outputs.module_version": "0.2.600",
 		...overrides,
 	};
 	const compiled = script.replace(/\$\{\{ ([^}]+) \}\}/g, (_, key) => {
@@ -37,71 +33,69 @@ function check(overrides = {}, env = {}) {
 		encoding: "utf8",
 		env: {
 			...process.env,
+			GITHUB_REF: values["github.ref"],
 			WEBSITE_MODULE_CHANGED: "true",
 			WEBSITE_CI_CHANGED: "false",
+			RELEASE_WEBSITE_PACKAGE_RESULT: "success",
+			RELEASE_WEBSITE_PACKAGE_VERSION: "0.2.600",
+			PREVIEW_WEBSITE_PACKAGE_RESULT: "success",
+			PREVIEW_WEBSITE_PACKAGE_VERSION: "0.2.600",
 			...env,
 		},
 	});
 }
 
-// Website/admin ship a single native ARM64 release image (#3794); the one
-// package job carries the whole release contract.
+const master = { "github.ref": "refs/heads/master" };
 for (const state of ["failure", "cancelled", "skipped"]) {
-	test(`package_website ${state} blocks selected website release images`, () => {
-		const result = check({ "needs.package_website.result": state });
-		assert.equal(result.status, 1, result.stderr);
-		assert.match(result.stdout, /must pass/);
+	test(`${state} of the selected native website package blocks the gate`, () => {
+		for (const result of [
+			check({}, { PREVIEW_WEBSITE_PACKAGE_RESULT: state }),
+			check({ ...master, "github.event_name": "push" }, {
+				RELEASE_WEBSITE_PACKAGE_RESULT: state,
+			}),
+		]) {
+			assert.equal(result.status, 1, result.stderr);
+			assert.match(result.stdout, /must pass/);
+		}
 	});
 }
-test("trusted PR, merge queue and master images require a nonempty version", () => {
-	for (const trigger of [
-		{},
-		{ "github.event_name": "merge_group" },
-		{
-			"github.event_name": "push",
-			"needs.setup_env.outputs.is_master_branch": "true",
-		},
+test("each native website package path requires its own version", () => {
+	for (const [trigger, version] of [
+		[{}, "PREVIEW_WEBSITE_PACKAGE_VERSION"],
+		[{ "github.event_name": "merge_group" }, "PREVIEW_WEBSITE_PACKAGE_VERSION"],
+		[{ "github.event_name": "workflow_dispatch" }, "PREVIEW_WEBSITE_PACKAGE_VERSION"],
+		[{ ...master, "github.event_name": "push" }, "RELEASE_WEBSITE_PACKAGE_VERSION"],
+		[{ ...master, "github.event_name": "workflow_dispatch" }, "RELEASE_WEBSITE_PACKAGE_VERSION"],
 	]) {
 		assert.equal(check(trigger).status, 0);
-		assert.equal(
-			check({
-				...trigger,
-				"needs.package_website.outputs.module_version": "",
-			}).status,
-			1,
-		);
+		assert.equal(check(trigger, { [version]: "" }).status, 1);
 	}
 });
 test("a trusted workflow-only website change still gates the package job", () => {
 	assert.equal(
-		check(
-			{ "needs.package_website.result": "skipped" },
-			{ WEBSITE_MODULE_CHANGED: "false", WEBSITE_CI_CHANGED: "true" },
-		).status,
+		check({}, {
+			PREVIEW_WEBSITE_PACKAGE_RESULT: "skipped",
+			WEBSITE_MODULE_CHANGED: "false",
+			WEBSITE_CI_CHANGED: "true",
+		}).status,
 		1,
 	);
 });
-test("forks, unselected changes and nonmaster pushes do not require production SSG secrets", () => {
+test("forks, unselected changes and nonmaster pushes do not require website packaging", () => {
 	const skipped = {
-		"needs.package_website.result": "skipped",
+		RELEASE_WEBSITE_PACKAGE_RESULT: "skipped",
+		PREVIEW_WEBSITE_PACKAGE_RESULT: "skipped",
 	};
 	assert.equal(
-		check({
-			...skipped,
-			"github.event.pull_request.head.repo.full_name": "fork/repo",
-		}).status,
+		check({ "github.event.pull_request.head.repo.full_name": "fork/repo" }, skipped).status,
 		0,
 	);
-	assert.equal(check(skipped, { WEBSITE_MODULE_CHANGED: "false" }).status, 0);
-	assert.equal(check({ ...skipped, "github.event_name": "push" }).status, 0);
+	assert.equal(check({}, { ...skipped, WEBSITE_MODULE_CHANGED: "false" }).status, 0);
+	assert.equal(check({ "github.event_name": "push" }, skipped).status, 0);
 	assert.equal(
 		check(
-			{
-				...skipped,
-				"github.event_name": "push",
-				"needs.setup_env.outputs.is_master_branch": "true",
-			},
-			{ WEBSITE_MODULE_CHANGED: "false", WEBSITE_CI_CHANGED: "true" },
+			{ ...master, "github.event_name": "push" },
+			{ ...skipped, WEBSITE_MODULE_CHANGED: "false", WEBSITE_CI_CHANGED: "true" },
 		).status,
 		0,
 	);

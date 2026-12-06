@@ -84,8 +84,9 @@ Before activating this owner, validate and create only the dedicated
 `GitHubActionsAPIDeployRole` and its two inline policies documented in
 `github-oidc.yaml`. Its trust policy requires the exact repository `master`
 OIDC subject and the AWS audience. The API workflow selects that role;
-website/admin and PR/SSG builds keep their existing shared role. Preserve the
-shared managed policy and SSG ownership-read inline policy unchanged.
+website and admin production deployments use the shared master role. See the
+[production access runbook](github-actions-production-access.md) for the
+shared role's trust policy.
 
 The API role can publish only to the existing API ECR repository in
 `il-central-1`; it cannot create/delete repositories, alter policies or access

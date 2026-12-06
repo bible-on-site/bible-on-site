@@ -224,7 +224,7 @@ or fails before coverage publication, that commit still has no valid baseline;
 merging early does not create coverage evidence. Existing coverage thresholds
 and failure gates continue to apply. The README badge URLs stay branch-based.
 
-### 4. Packaging (Master `push`; API, Bulletin, Admin also pre-merge)
+### 4. Packaging and pre-merge builds
 
 `package_api`, `package_bulletin` and `package_admin` also run on PR, merge-queue and dispatch
 events whenever their module's `module_changed` or `ci_changed` fires. Those
@@ -234,11 +234,13 @@ or deployed; `cross_module_ci` gates them under the same triggers. Any
 Dockerfile under a module dir counts as `module_changed`; the shared
 `web/.dockerignore` context, `shared-dockerize.yml` (API) and
 `web/api/entities` (compiled into the Bulletin image) count as `ci_changed`.
-Website packaging also validates both native architectures on same-repository
-PRs and merge-queue events, without publishing release artifacts. Its SSG build
-uses the production DB through SSM and temporary RDS access. Fork PRs cannot
-run this privileged packaging path. Master pushes package website releases
-when website content changes; Website Performance validates the app pre-merge.
+`Package Website Preview` checks the native ARM64 image against local MySQL
+fixture data on same-repository PRs, merge-queue events and manual runs from
+other refs. The preview job has no AWS OIDC permission. Fork PRs run the
+credential-free architecture checks. `Package Website` uses the production
+database through SSM and temporary RDS access on `master` pushes and manual
+runs from `master` that trigger packaging. `master` pushes publish the
+corresponding release. Website Performance also validates the app before merge.
 The website build uses the daemon's docker driver, so the large image lands
 directly in the local image store instead of making an export/import round
 trip through a docker-container builder. No remote dependency cache is
@@ -246,7 +248,7 @@ maintained: native dependency installation is cheaper than the cache transfer
 and builder cleanup. The database-backed `builder` stage always runs fresh
 (`--no-cache-filter`).
 
-The shared package job normally removes its temporary database ingress in an
+The production package job normally removes its temporary database ingress in an
 `always()` step. If its hosted runner disappears, that step cannot run.
 [`rds-build-access-cleanup.yml`](../../../../.github/workflows/rds-build-access-cleanup.yml)
 therefore also cleans access after CI completes, using trusted default-branch

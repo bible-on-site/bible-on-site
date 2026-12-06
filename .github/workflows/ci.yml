@@ -557,19 +557,47 @@ jobs:
   package_website:
     name: Package Website
     needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && ((github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.website_module_changed == 'true') || (github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true'))) }}
+    if: >-
+      always() && !cancelled() && !failure() && github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'push' && needs.determine_changes.outputs.website_module_changed == 'true') ||
+      (github.event_name == 'workflow_dispatch' &&
+      (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true')))
     permissions:
-      contents: write
+      contents: write # The RDS lease registry records ownership in a Git ref.
       actions: read
-      id-token: write # Required for AWS OIDC authentication to access RDS during SSG build
-    secrets: inherit
+      id-token: write
+    secrets:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
     uses: ./.github/workflows/shared-dockerize.yml
     with:
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       image_arch: arm64
+      production_website_data: true
       # Prefer the perushim SQL generated in this run; fall back to the master
       # baseline. Empty means no artifact is available and the SSG build keeps
       # querying prod RDS directly.
+      perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
+
+  package_website_preview:
+    name: Package Website Preview
+    needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
+    if: >-
+      always() && !cancelled() && !failure() &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master')) &&
+      (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true')
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+    uses: ./.github/workflows/shared-dockerize.yml
+    with:
+      module_directory: ${{ needs.setup_env.outputs.website_directory }}
+      image_arch: arm64
       perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
 
   # Master pushes package the release; other events (PR, merge queue) build the
@@ -580,10 +608,7 @@ jobs:
     needs: [setup_env, determine_changes]
     if: ${{ (github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.api_module_changed == 'true') || (github.event_name != 'push' && (needs.determine_changes.outputs.api_module_changed == 'true' || needs.determine_changes.outputs.api_ci_changed == 'true')) }}
     permissions:
-      contents: write
-      actions: read
-      id-token: write # Required by shared-dockerize.yml
-    secrets: inherit
+      contents: read
     uses: ./.github/workflows/shared-dockerize.yml
     with:
       module_directory: ${{ needs.setup_env.outputs.api_directory }}
@@ -3491,6 +3516,7 @@ jobs:
         package_windows_pr,
         package_api,
         package_website,
+        package_website_preview,
         package_bulletin,
         package_admin,
         app_mobile_e2e,
@@ -3518,6 +3544,11 @@ jobs:
     steps:
       - name: Check Prerequisites
         id: check_prerequisites
+        env:
+          RELEASE_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website.result }}
+          RELEASE_WEBSITE_PACKAGE_VERSION: ${{ needs.package_website.outputs.module_version }}
+          PREVIEW_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website_preview.result }}
+          PREVIEW_WEBSITE_PACKAGE_VERSION: ${{ needs.package_website_preview.outputs.module_version }}
         # Always runs: the detection tier runs on docs-only changes too, so its
         # results must always be evaluated — a failed detector may never ride a
         # skipped gate to green. Suites that intentionally skip on docs-only
@@ -3631,15 +3662,29 @@ jobs:
             fi
           fi
 
-          # Match the native website package job. Fork PRs retain credential-free
-          # native dependency checks; full SSG requires the trusted repository secrets.
-          if { [ "${{ github.event_name }}" = push ] && [ "${{ needs.setup_env.outputs.is_master_branch }}" = true ] && [ "$WEBSITE_MODULE_CHANGED" = true ]; } ||
-             { [ "${{ github.event_name }}" != push ] && { [ "${{ github.event_name }}" != pull_request ] || [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; } && { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; }; then
-            if [ "${{ needs.package_website.result }}" != success ]; then
+          # Match the native website package jobs. Require the result from the
+          # selected data path, so a preview cannot stand in for a release build.
+          WEBSITE_PACKAGE_REQUIRED=false
+          if [ "$GITHUB_REF" = refs/heads/master ] &&
+             { { [ "${{ github.event_name }}" = push ] && [ "$WEBSITE_MODULE_CHANGED" = true ]; } ||
+               { [ "${{ github.event_name }}" = workflow_dispatch ] && { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; }; }; then
+            WEBSITE_PACKAGE_REQUIRED=true
+            WEBSITE_PACKAGE_RESULT="$RELEASE_WEBSITE_PACKAGE_RESULT"
+            WEBSITE_PACKAGE_VERSION="$RELEASE_WEBSITE_PACKAGE_VERSION"
+          elif { { [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; } ||
+                 [ "${{ github.event_name }}" = merge_group ] ||
+                 { [ "${{ github.event_name }}" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/master ]; }; } &&
+               { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; then
+            WEBSITE_PACKAGE_REQUIRED=true
+            WEBSITE_PACKAGE_RESULT="$PREVIEW_WEBSITE_PACKAGE_RESULT"
+            WEBSITE_PACKAGE_VERSION="$PREVIEW_WEBSITE_PACKAGE_VERSION"
+          fi
+          if [ "$WEBSITE_PACKAGE_REQUIRED" = true ]; then
+            if [ "$WEBSITE_PACKAGE_RESULT" != success ]; then
               echo "The native website release image must pass or the build did not run"
               exit 1
             fi
-            if [ -z "${{ needs.package_website.outputs.module_version }}" ]; then
+            if [ -z "$WEBSITE_PACKAGE_VERSION" ]; then
               echo "The website image must have a nonempty release version"
               exit 1
             fi

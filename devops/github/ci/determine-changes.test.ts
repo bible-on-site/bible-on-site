@@ -2236,9 +2236,9 @@ describe("merge-group workflow contract", () => {
 		return section.split(/\n {2}[a-z][a-z0-9_]*:\n/)[0];
 	};
 	const condition = (name: string) => {
-		const value = job(name).match(/^ {4}if: (.+)$/m)?.[1];
+		const value = job(name).match(/^ {4}if: (?:>-\n((?: {6}[^\n]+\n?)+)|(.+)$)/m);
 		assert.ok(value, `Missing condition for ${name}`);
-		return value;
+		return value[1]?.trim().replace(/\s+/g, " ") ?? value[2];
 	};
 
 	test("routing regressions run before selection on every event without package dependencies", () => {
@@ -2367,8 +2367,6 @@ describe("merge-group workflow contract", () => {
 						return apiVersion;
 					if (expression === "needs.package_admin.outputs.module_version")
 						return "0.1.96";
-					if (expression === "needs.package_website.outputs.module_version")
-						return "0.2.600";
 					if (expression.includes("_ci_changed")) return String(ciChanged);
 					if (expression.includes("_module_changed")) return "false";
 					if (expression.includes(".outputs.is_"))
@@ -2388,7 +2386,14 @@ describe("merge-group workflow contract", () => {
 			scenarios.push({
 				label: `${event}/${failedJob ?? "all"}`,
 				succeeds,
-				script,
+				script: [
+					`GITHUB_REF=${event === "push" || event === "workflow_dispatch" ? "refs/heads/master" : "refs/pull/123/merge"}`,
+					`RELEASE_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website" ? "skipped" : "success"}`,
+					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
+					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
+					"PREVIEW_WEBSITE_PACKAGE_VERSION=0.2.600",
+					script,
+				].join("\n"),
 			});
 		};
 		evaluate("merge_group", undefined, true, true, true);
@@ -2419,6 +2424,7 @@ describe("merge-group workflow contract", () => {
 			"perushim_data",
 			"package_windows_pr",
 			"package_api",
+			"package_website_preview",
 			"package_bulletin",
 			"package_admin",
 			"validate_website_architectures",
@@ -2471,8 +2477,12 @@ describe("merge-group workflow contract", () => {
 	});
 
 	test("queue validation cannot run production website packaging or release jobs", () => {
+		const releasePackage = condition("package_website");
+		assert.match(releasePackage, /github\.ref == 'refs\/heads\/master'/);
+		assert.match(releasePackage, /github\.event_name == 'push'/);
+		assert.doesNotMatch(releasePackage, /pull_request|merge_group/);
+		assert.match(condition("package_website_preview"), /github\.event_name == 'merge_group'/);
 		for (const name of [
-			"package_website",
 			"release_website",
 			"release_api",
 			"release_app",

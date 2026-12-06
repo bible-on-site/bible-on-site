@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parse } from "yaml";
 import {
 	cleanupAccess,
 	cleanupCompletedBuild,
@@ -1626,7 +1627,13 @@ test("recovery requires a revoke acknowledgment and independent absence proof", 
 	}
 });
 
-test("shared packaging and recovery tokens can write the lock registry branch", () => {
+test("production website packaging and cleanup can write the lock registry branch", () => {
+	const { jobs } = parse(
+		readFileSync(
+			new URL("../../../.github/workflows/ci.yml", import.meta.url),
+			"utf8",
+		),
+	);
 	const shared = readFileSync(
 		new URL("../../../.github/workflows/shared-dockerize.yml", import.meta.url),
 		"utf8",
@@ -1638,7 +1645,19 @@ test("shared packaging and recovery tokens can write the lock registry branch", 
 		),
 		"utf8",
 	).replace(/\r\n/g, "\n");
-	assert.match(shared, /^permissions:\n  contents: write/m);
+	assert.equal(parse(shared).permissions, undefined);
+	assert.deepEqual(jobs.package_website.permissions, {
+		contents: "write",
+		actions: "read",
+		"id-token": "write",
+	});
+	assert.deepEqual(jobs.package_website_preview.permissions, {
+		contents: "read",
+		actions: "read",
+	});
+	assert.deepEqual(jobs.package_website_preview.secrets, {
+		MAPBOX_PUBLIC_TOKEN: "${{ secrets.MAPBOX_PUBLIC_TOKEN }}",
+	});
 	assert.match(
 		cleanup,
 		/permissions:\n      actions: read\n      contents: write\n      id-token: write/,
@@ -1662,7 +1681,27 @@ test("privileged completion cleanup checks trusted default-branch code before AW
 		),
 		"utf8",
 	);
-	assert.match(workflow, /workflow_run:[\s\S]*types: \[completed\]/);
+	const configuration = parse(workflow);
+	assert.equal(configuration.concurrency, undefined);
+	assert.deepEqual(configuration.jobs.cleanup.concurrency, {
+		group: "${{ github.repository }}-rds-cleanup",
+		"cancel-in-progress": false,
+	});
+	assert.deepEqual(configuration.on.workflow_run, {
+		workflows: ["Continuous Integration"],
+		types: ["completed"],
+		branches: ["master"],
+	});
+	assert.equal(
+		configuration.jobs.cleanup.if,
+		[
+			"github.ref == 'refs/heads/master' &&",
+			"(github.event_name == 'workflow_dispatch' ||",
+			"(github.event_name == 'workflow_run' &&",
+			"github.event.workflow_run.head_repository.full_name == github.repository &&",
+			"(github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))",
+		].join(" "),
+	);
 	assert.match(
 		workflow,
 		/ref: \$\{\{ github\.event\.repository\.default_branch \}\}/,

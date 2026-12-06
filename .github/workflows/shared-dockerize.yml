@@ -6,10 +6,15 @@ on:
         required: true
         type: string
       perushim_data_artifact:
-        description: "perushim SQL artifact to load into the local SSG database ('' = build against prod RDS directly)"
+        description: Perushim SQL artifact to load into the local SSG database, when available
         required: false
         type: string
         default: ''
+      production_website_data:
+        description: Use production RDS on a master push or master workflow dispatch
+        required: false
+        type: boolean
+        default: false
       image_arch:
         description: Native API or website image architecture
         required: false
@@ -31,14 +36,11 @@ on:
       docker_artifact_name:
         description: The name of the Docker artifact.
         value: ${{ jobs.package.outputs.docker_artifact_name }}
-permissions:
-  contents: write
-  actions: read # Restores trusted master baseline artifacts
-  id-token: write # Required for AWS OIDC authentication
 env:
   MODULE_DIRECTORY: ${{ inputs.module_directory }}
   IS_NPM: ${{ inputs.module_directory == 'web/bible-on-site' }}
   IS_CARGO: ${{ inputs.module_directory == 'web/api' }}
+  USE_PRODUCTION_WEBSITE_DATA: ${{ inputs.module_directory == 'web/bible-on-site' && inputs.production_website_data && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
   SHARED_ROOT_DIR: web
   IMAGE_ARCH: ${{ inputs.image_arch }}
   MODULE_NAME: ${{ inputs.module_directory == 'web/bible-on-site' && 'website' || 'api' }}
@@ -67,7 +69,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Require a supported native image architecture
         run: |
@@ -129,7 +131,7 @@ jobs:
           key: ${{ steps.module-bun-cache.outputs.cache-primary-key }}
 
       - name: Setup Rust
-        if: ${{ env.IS_CARGO == 'true' }}
+        if: ${{ env.IS_CARGO == 'true' || (env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false') }}
         uses: dtolnay/rust-toolchain@stable
 
       - uses: taiki-e/install-action@v2
@@ -198,10 +200,10 @@ jobs:
             network=host
             image=moby/buildkit:v0.22.0
 
-      # --- RDS Access for SSG Build (Website only) ---
+      # --- RDS access for master website builds ---
       # Fetches DB_URL from SSM Parameter Store and dynamically whitelists runner IP
       - name: Configure AWS Credentials for RDS Access
-        if: ${{ env.IS_NPM == 'true' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' }}
         id: aws_creds
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -209,7 +211,7 @@ jobs:
           aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Fetch RDS credentials from AWS
-        if: ${{ env.IS_NPM == 'true' && steps.aws_creds.outcome == 'success' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.aws_creds.outcome == 'success' }}
         id: rds_creds
         run: |
           set -euo pipefail
@@ -233,7 +235,7 @@ jobs:
           echo "✓ Fetched DB_URL from SSM and security group $RDS_SG from RDS"
 
       - name: Grant owned runner access to RDS
-        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json
@@ -242,7 +244,7 @@ jobs:
         run: node devops/github/ci/rds-build-access.mjs grant
 
       - name: Test RDS connectivity
-        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
         run: |
@@ -257,16 +259,23 @@ jobs:
       # --- End RDS Access Setup ---
 
       # --- Local SSG database (website only) ---
-      # Bake SSG pages from the post-deploy data state: a prod RDS dump plus a
-      # replay of the deploy manifest carrying the fresh perushim artifact.
-      # Preserve commentary identities and chapters retained by that replay.
-      # Falls back to querying prod RDS when no perushim
-      # artifact is available (e.g. an expired baseline).
+      # Pre-merge builds use the same fixtures as Website Performance. Master
+      # builds restore a fresh production dump and replay the deploy manifest
+      # when commentary SQL is available, and query RDS directly otherwise.
       - name: Set up local MySQL for SSG build data
-        if: ${{ env.IS_NPM == 'true' && inputs.perushim_data_artifact != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && inputs.perushim_data_artifact != '' }}
         uses: shogo82148/actions-setup-mysql@v1
         with:
           mysql-version: ${{ steps.rds_creds.outputs.mysql_version }}
+          root-password: test_123
+          distribution: "mysql"
+          auto-start: true
+
+      - name: Set up MySQL for the isolated website fixture
+        if: ${{ env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false' }}
+        uses: shogo82148/actions-setup-mysql@v1
+        with:
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -295,8 +304,18 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d data/mysql
 
+      - name: Populate the isolated website build database
+        if: ${{ env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false' }}
+        id: website_fixture
+        working-directory: data/mysql/db-populator
+        env:
+          DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
+        run: |
+          cargo run --locked --release
+          echo "db_url=$DB_URL" >> "$GITHUB_OUTPUT"
+
       - name: Capture the website ISR snapshot boundary
-        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.db_url != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.db_url != '' }}
         id: isr_snapshot
         working-directory: web/bible-on-site
         env:
@@ -306,7 +325,7 @@ jobs:
           node scripts/website-isr-checkpoint.mjs >> "$GITHUB_OUTPUT"
 
       - name: Dump production data into local MySQL
-        if: ${{ env.IS_NPM == 'true' && inputs.perushim_data_artifact != '' && steps.rds_creds.outputs.db_url != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && inputs.perushim_data_artifact != '' && steps.rds_creds.outputs.db_url != '' }}
         id: dump_prod
         env:
           PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
@@ -417,7 +436,8 @@ jobs:
       - name: Dockerize ${{ env.MODULE_NAME_CAPITALIZED }}
         shell: bash
         env:
-          DB_URL: ${{ steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url || '' }}
+          LOCAL_DB_URL: ${{ steps.website_fixture.outputs.db_url || steps.dump_prod.outputs.local_db_url }}
+          PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
           # Browser-facing asset CDN opt-in (#2576). Unset/empty keeps direct
           # S3 asset URLs; the build downloads opt-in uses ASSETS_BASE_URL and
@@ -428,7 +448,7 @@ jobs:
           CACHE_ARGS=()
           LABEL_ARGS=(--label "org.opencontainers.image.revision=$GITHUB_SHA"
             --label "org.opencontainers.image.version=${{ steps.get_module_version.outputs.MODULE_VERSION }}")
-          ASSETS_ARGS=()
+          WEBSITE_ARGS=()
           if [ "$IS_NPM" = true ]; then
             # The database-backed builder stage must render fresh production
             # content even when the daemon has layers from an earlier attempt.
@@ -438,8 +458,16 @@ jobs:
             BUILD_COMMAND=(docker buildx build --builder default --load --progress=plain)
             # The website Dockerfile bakes this into static HTML and the
             # runner default; only the website consumes it.
-            ASSETS_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")
-            ASSETS_ARGS+=(--build-arg WEBSITE_ISR_CHECKPOINT="${WEBSITE_ISR_CHECKPOINT}")
+            WEBSITE_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")
+            WEBSITE_ARGS+=(--build-arg WEBSITE_ISR_CHECKPOINT="${WEBSITE_ISR_CHECKPOINT}")
+            if [ -n "$LOCAL_DB_URL" ]; then
+              WEBSITE_ARGS+=(--build-arg DB_URL="$LOCAL_DB_URL")
+            elif [ "$USE_PRODUCTION_WEBSITE_DATA" = true ] && [ -n "$PROD_DB_URL" ]; then
+              WEBSITE_ARGS+=(--secret id=website_database,env=PROD_DB_URL)
+            else
+              echo '::error::The website build database is unavailable.'
+              exit 1
+            fi
           else
             # type=gha cache needs the docker-container builder (docker driver cannot export it).
             CACHE_SCOPE="${MODULE_NAME}${{ inputs.image_arch == 'arm64' && '-arm64' || '' }}"
@@ -451,9 +479,8 @@ jobs:
             --network=host \
             "${LABEL_ARGS[@]}" \
             "${CACHE_ARGS[@]}" \
-            "${ASSETS_ARGS[@]}" \
+            "${WEBSITE_ARGS[@]}" \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
-            --build-arg DB_URL="${DB_URL}" \
             --build-arg MAPBOX_PUBLIC_KEY="${MAPBOX_PUBLIC_TOKEN}" \
             -f ${{ env.MODULE_DIRECTORY }}/Dockerfile \
             -t ${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }} \
@@ -475,7 +502,7 @@ jobs:
         timeout-minutes: 8
         shell: bash
         env:
-          DB_URL: ${{ steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url }}
+          DB_URL: ${{ steps.website_fixture.outputs.db_url || steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url }}
           PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
         run: |
@@ -499,9 +526,8 @@ jobs:
 
           # Exercise the cold release image at the deployed Fargate limits.
           # Corpus comparisons intentionally use the same snapshot as the static
-          # build; live production can advance while packaging runs. In parallel,
-          # a second cold start proves the exact image still becomes ready against
-          # production RDS, whose readiness endpoint performs a real content query.
+          # build. A master build also proves the exact image can become ready
+          # against RDS when the corpus check runs against the local snapshot.
           CONTAINERS=()
           cleanup_containers() {
             local c
@@ -514,7 +540,7 @@ jobs:
           CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m --network host -e DB_URL "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
           CONTAINERS+=("$CONTAINER")
           RDS_CHECK_PID=""
-          if [ "$DB_URL" != "$PROD_DB_URL" ]; then
+          if [ "$USE_PRODUCTION_WEBSITE_DATA" = true ] && [ "$DB_URL" != "$PROD_DB_URL" ]; then
             RDS_CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m -p 127.0.0.1:3001:3000 -e DB_URL="$PROD_DB_URL" "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
             CONTAINERS+=("$RDS_CONTAINER")
             wait_for_ready "$RDS_CONTAINER" http://127.0.0.1:3001 &
@@ -552,7 +578,7 @@ jobs:
 
       # --- RDS Cleanup (runs even if build fails) ---
       - name: Remove only this build's RDS access rule
-        if: ${{ always() && env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ always() && env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json

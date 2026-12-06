@@ -1,7 +1,6 @@
 # ============================================================================
-# ⚠️ DISCLAIMER: This CloudFormation template has NEVER been tested or deployed.
-# It is maintained as Infrastructure as Code DOCUMENTATION ONLY to reflect the
-# de-facto AWS configuration. Do not assume it will work without thorough testing.
+# Reference only. The AWS resources are managed directly in IAM.
+# See ../github-actions-production-access.md for the trust policy cutover.
 # ============================================================================
 
 AWSTemplateFormatVersion: "2010-09-09"
@@ -34,12 +33,6 @@ Parameters:
     Type: String
     Default: bible-on-site
     Description: GitHub repository name
-
-  # Optional: Restrict to specific branches
-  # GitHubBranch:
-  #   Type: String
-  #   Default: '*'
-  #   Description: GitHub branch pattern (e.g., 'main', 'refs/heads/main', or '*' for all)
 
 Resources:
   # =============================================================================
@@ -176,7 +169,7 @@ Resources:
             Resource:
               - !Sub "arn:aws:lambda:*:${AWS::AccountId}:function:bible-on-site-bulletin"
 
-          # EC2 Security Groups - dynamically whitelist GitHub runner IP for RDS access during SSG build
+          # EC2 Security Groups - lease runner access for the master SSG build
           # Note: Both security-group and security-group-rule resources are required
           - Sid: EC2SecurityGroupSSGBuild
             Effect: Allow
@@ -206,13 +199,8 @@ Resources:
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
               StringEquals:
-                # Ensure the token is intended for AWS
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              StringLike:
-                # Restrict to specific GitHub repository
-                # Format: repo:<org>/<repo>:<branch/ref>
-                # Using * allows any branch/ref in the repository
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}/${GitHubRepo}:*"
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/master"
       ManagedPolicyArns:
         - !Ref GitHubActionsECRDeployPolicy
       Policies:
@@ -248,9 +236,7 @@ Resources:
         - Key: Purpose
           Value: github-actions-ecr-deploy
 
-  # API releases use a separate role: enforce the exact master subject in its
-  # trust policy, without widening the shared role used by PR/SSG builds.
-  # Preserve shared managed policy v9 and the SSG ownership-read inline policy.
+  # API releases use a dedicated master role with API-specific permissions.
   GitHubActionsAPIDeployRole:
     Type: AWS::IAM::Role
     DependsOn: GitHubOIDCProvider
@@ -569,7 +555,7 @@ Outputs:
   # =============================================================================
   # GitHub Repository Configuration
   # =============================================================================
-  # After deploying this stack, configure your GitHub repository:
+  # After configuring the IAM role, configure your GitHub repository:
   #
   # 1. Go to: Repository Settings → Secrets and variables → Actions
   #
@@ -578,7 +564,7 @@ Outputs:
   #    - AWS_REGION: il-central-1
   #    - AWS_ACCOUNT_ID: (run: aws sts get-caller-identity --query Account --output text)
   #
-  # 3. In your GitHub Actions workflow:
+  # 3. In a GitHub Actions job running on master:
   #    ```yaml
   #    - uses: aws-actions/configure-aws-credentials@v4
   #      with:
