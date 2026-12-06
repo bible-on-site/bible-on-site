@@ -13,6 +13,7 @@ use crate::{
         TanahpediaPersonSex, TanahpediaPersonSummary, TanahpediaPersonUnionSummary,
     },
     providers::Database,
+    services::tanahpedia_entries_service::is_missing_mysql_schema,
 };
 use entities::perek;
 use entities::tanahpedia::{
@@ -61,7 +62,7 @@ const PERSON_DEPENDENCY_SQL: &str = r#"SELECT (
 const PERSON_DEPENDENCY_PERSON_BIND_COUNT: usize = 20;
 
 /// Same guard without the new place tables, retried when the pre-migration
-/// database rejects them (see `is_missing_person_places_schema`). The
+/// database rejects them (see `is_missing_mysql_schema`). The
 /// birthplace table predates the migration — it only gains a column — so it
 /// stays checked here; each new table is probed separately instead, so a
 /// partially applied migration skips only a table proven absent.
@@ -116,20 +117,15 @@ const ENTITY_DEPENDENCY_SQL: &str = r#"SELECT (
 ) AS dependency_count"#;
 const ENTITY_DEPENDENCY_BIND_COUNT: usize = 18;
 
-fn person_dependency_values(entity_id: &str, person_id: &str) -> Vec<Value> {
+fn person_dependency_values(
+    entity_id: &str,
+    person_id: &str,
+    person_bind_count: usize,
+) -> Vec<Value> {
     std::iter::once(entity_id.to_string().into())
         .chain(std::iter::repeat_n(
             person_id.to_string().into(),
-            PERSON_DEPENDENCY_PERSON_BIND_COUNT,
-        ))
-        .collect()
-}
-
-fn person_dependency_values_pre_places(entity_id: &str, person_id: &str) -> Vec<Value> {
-    std::iter::once(entity_id.to_string().into())
-        .chain(std::iter::repeat_n(
-            person_id.to_string().into(),
-            PERSON_DEPENDENCY_PRE_PLACES_BIND_COUNT,
+            person_bind_count,
         ))
         .collect()
 }
@@ -142,27 +138,49 @@ fn db_error(db_err: sea_orm::DbErr) -> ServiceError {
     ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
 }
 
-/// The person-places tables ship in their own data release, so a staggered
-/// rollout can reach an API that predates them. Surface ER_NO_SUCH_TABLE /
-/// ER_BAD_FIELD_ERROR as "no place facts", matching the website and admin
-/// loaders; any other failure keeps failing the request.
-fn is_missing_person_places_schema(err: &sea_orm::DbErr) -> bool {
-    let message = err.to_string();
-    message.contains("1146")
-        || message.contains("1054")
-        || message.contains("doesn't exist")
-        || message.contains("Unknown table")
-}
-
 /// The birthplace table predates the person-places migration, which only adds
 /// its `place_text` column. That specific failure still leaves the legacy
 /// `place_id` rows readable through the original columns, unlike a genuinely
-/// absent table. Check this before `is_missing_person_places_schema`, which
-/// matches the same error code.
+/// absent table. Check this before `is_missing_mysql_schema`, which matches
+/// the same error code.
 fn is_missing_place_text_column(err: &sea_orm::DbErr) -> bool {
     let message = err.to_string();
     message.contains("place_text")
         && (message.contains("1054") || message.contains("Unknown column"))
+}
+
+macro_rules! impl_person_place_conversion {
+    ($model:ty) => {
+        impl From<$model> for TanahpediaPersonPlace {
+            fn from(row: $model) -> Self {
+                Self {
+                    id: row.id,
+                    place_id: row.place_id,
+                    place_text: row.place_text,
+                    alt_group_id: row.alt_group_id,
+                }
+            }
+        }
+    };
+}
+
+impl_person_place_conversion!(person_birth_place::Model);
+impl_person_place_conversion!(person_death_place::Model);
+impl_person_place_conversion!(person_activity_place::Model);
+
+/// Additive place tables can lag the API during rollout; absent schema means
+/// no place facts, while genuine query failures still fail the request.
+fn person_places_from_result<T>(
+    query_result: Result<Vec<T>, sea_orm::DbErr>,
+) -> Result<Vec<TanahpediaPersonPlace>, ServiceError>
+where
+    T: Into<TanahpediaPersonPlace>,
+{
+    match query_result {
+        Ok(rows) => Ok(rows.into_iter().map(Into::into).collect()),
+        Err(err) if is_missing_mysql_schema(&err) => Ok(vec![]),
+        Err(err) => Err(db_error(err)),
+    }
 }
 
 /// Pre-migration birthplace projection: the original columns are still
@@ -580,7 +598,7 @@ pub async fn delete_orphan_person_node(
     let dependencies = PersonDependencyCount::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         PERSON_DEPENDENCY_SQL,
-        person_dependency_values(&entity_id, &person_id),
+        person_dependency_values(&entity_id, &person_id, PERSON_DEPENDENCY_PERSON_BIND_COUNT),
     ))
     .one(&transaction)
     .await;
@@ -592,12 +610,16 @@ pub async fn delete_orphan_person_node(
                 None::<&str>,
             ));
         }
-        Err(err) if is_missing_person_places_schema(&err) => {
+        Err(err) if is_missing_mysql_schema(&err) => {
             let mut dependencies =
                 PersonDependencyCount::find_by_statement(Statement::from_sql_and_values(
                     DatabaseBackend::MySql,
                     PERSON_DEPENDENCY_SQL_PRE_PLACES,
-                    person_dependency_values_pre_places(&entity_id, &person_id),
+                    person_dependency_values(
+                        &entity_id,
+                        &person_id,
+                        PERSON_DEPENDENCY_PRE_PLACES_BIND_COUNT,
+                    ),
                 ))
                 .one(&transaction)
                 .await
@@ -622,7 +644,7 @@ pub async fn delete_orphan_person_node(
                         ));
                     }
                     // Proven absent — the table contributes no dependencies.
-                    Err(err) if is_missing_person_places_schema(&err) => {}
+                    Err(err) if is_missing_mysql_schema(&err) => {}
                     Err(err) => return Err(db_error(err)),
                 }
             }
@@ -1382,17 +1404,16 @@ pub async fn get_person_details(
         .map(|row| row.death_cause)
         .collect();
 
-    let birth_place_rows = match person_birth_place::Entity::find()
+    let birth_places = match person_birth_place::Entity::find()
         .filter(person_birth_place::Column::PersonId.eq(person_id.clone()))
         .all(conn)
         .await
     {
-        Ok(rows) => rows,
         // Only `place_text` is missing: the legacy rows still carry place_id,
         // so re-read them through the original columns instead of degrading
         // to an empty list.
         Err(err) if is_missing_place_text_column(&err) => {
-            LegacyPersonBirthPlace::find_by_statement(Statement::from_sql_and_values(
+            let rows = LegacyPersonBirthPlace::find_by_statement(Statement::from_sql_and_values(
                 DatabaseBackend::MySql,
                 LEGACY_BIRTH_PLACE_SQL,
                 [person_id.clone().into()],
@@ -1408,60 +1429,29 @@ pub async fn get_person_details(
                 place_text: None,
                 alt_group_id: row.alt_group_id,
             })
-            .collect()
+            .collect();
+            person_places_from_result(Ok(rows))
         }
-        Err(err) if is_missing_person_places_schema(&err) => vec![],
-        Err(err) => return Err(db_error(err)),
-    };
-    let birth_place_ids = birth_place_rows
+        result => person_places_from_result(result),
+    }?;
+    let birth_place_ids = birth_places
         .iter()
         .filter_map(|row| row.place_id.clone())
         .collect();
-    let birth_places = birth_place_rows
-        .into_iter()
-        .map(|row| TanahpediaPersonPlace {
-            id: row.id,
-            place_id: row.place_id,
-            place_text: row.place_text,
-            alt_group_id: row.alt_group_id,
-        })
-        .collect();
 
-    let death_places = match person_death_place::Entity::find()
-        .filter(person_death_place::Column::PersonId.eq(person_id.clone()))
-        .all(conn)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(err) if is_missing_person_places_schema(&err) => vec![],
-        Err(err) => return Err(db_error(err)),
-    }
-    .into_iter()
-    .map(|row| TanahpediaPersonPlace {
-        id: row.id,
-        place_id: row.place_id,
-        place_text: row.place_text,
-        alt_group_id: row.alt_group_id,
-    })
-    .collect();
+    let death_places = person_places_from_result(
+        person_death_place::Entity::find()
+            .filter(person_death_place::Column::PersonId.eq(person_id.clone()))
+            .all(conn)
+            .await,
+    )?;
 
-    let activity_places = match person_activity_place::Entity::find()
-        .filter(person_activity_place::Column::PersonId.eq(person_id.clone()))
-        .all(conn)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(err) if is_missing_person_places_schema(&err) => vec![],
-        Err(err) => return Err(db_error(err)),
-    }
-    .into_iter()
-    .map(|row| TanahpediaPersonPlace {
-        id: row.id,
-        place_id: row.place_id,
-        place_text: row.place_text,
-        alt_group_id: row.alt_group_id,
-    })
-    .collect();
+    let activity_places = person_places_from_result(
+        person_activity_place::Entity::find()
+            .filter(person_activity_place::Column::PersonId.eq(person_id.clone()))
+            .all(conn)
+            .await,
+    )?;
 
     let tanah_sources = get_entity_tanah_sources(db, entity_row.id.clone()).await?;
 
@@ -1563,7 +1553,8 @@ mod tests {
         }
         assert!(PERSON_DEPENDENCY_SQL.contains("tanahpedia_entry_entity"));
         assert_eq!(
-            person_dependency_values("entity-1", "person-1").len(),
+            person_dependency_values("entity-1", "person-1", PERSON_DEPENDENCY_PERSON_BIND_COUNT)
+                .len(),
             PERSON_DEPENDENCY_SQL.matches('?').count()
         );
     }
@@ -1601,7 +1592,12 @@ mod tests {
         assert!(!PERSON_DEPENDENCY_SQL_PRE_PLACES.contains("tanahpedia_person_activity_place"));
         assert!(!PERSON_DEPENDENCY_SQL_PRE_PLACES.contains("tanahpedia_person_role_commentator"));
         assert_eq!(
-            person_dependency_values_pre_places("entity-1", "person-1").len(),
+            person_dependency_values(
+                "entity-1",
+                "person-1",
+                PERSON_DEPENDENCY_PRE_PLACES_BIND_COUNT,
+            )
+            .len(),
             PERSON_DEPENDENCY_SQL_PRE_PLACES.matches('?').count()
         );
         for sql in PERSON_LATE_TABLE_DEPENDENCY_SQLS {
