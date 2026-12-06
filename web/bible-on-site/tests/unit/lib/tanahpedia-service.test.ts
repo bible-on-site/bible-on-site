@@ -16,12 +16,11 @@ import {
 	getCategoryHomepage,
 	getEntitiesWithEntries,
 	getEntitiesWithEntriesByRole,
+	getEntityImagesForEntry,
 	getEntityTypeEntrySummaries,
 	getEntries,
 	getEntriesByEntityType,
 	getEntriesBySynonym,
-	getEntityImages,
-	getEntityImagesForEntry,
 	getEntryByUniqueName,
 	getEntryImages,
 	getEntryOccurrences,
@@ -437,19 +436,39 @@ describe("tanahpedia service", () => {
 			if (sql.includes("FROM tanahpedia_person ")) {
 				return Promise.resolve([{ personId: "person-1" }]);
 			}
+			if (sql.includes("tanahpedia_person_role_commentator")) {
+				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+			}
 			if (sql.includes("tanahpedia_person_role_prophet")) {
 				return Promise.resolve([{ one: 1 }]);
 			}
 			if (sql.includes("tanahpedia_person_role_king")) {
 				return Promise.resolve([]);
 			}
-			if (sql.includes("tanahpedia_person_role_commentator")) {
-				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
-			}
 			return Promise.resolve([]);
 		});
 
 		await expect(getPersonRoles("entity-person")).resolves.toEqual(["PROPHET"]);
+	});
+
+	it("reads all deployed roles in a single union round trip", async () => {
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("UNION ALL")) {
+				return Promise.resolve([{ role: "KING" }, { role: "PROPHET" }]);
+			}
+			return Promise.resolve([]);
+		});
+
+		await expect(getPersonRoles("entity-person")).resolves.toEqual([
+			"KING",
+			"PROPHET",
+		]);
+		expect(
+			mockQuery.mock.calls.filter(([sql]) => String(sql).includes("role_")),
+		).toHaveLength(1);
 	});
 
 	it("returns no person roles without a person row and rethrows real role failures", async () => {
@@ -1129,25 +1148,20 @@ describe("tanahpedia service", () => {
 		});
 
 		it("maps entity-scope rows and joins entry_entity for the entry gallery", async () => {
-			mockQuery
-				.mockResolvedValueOnce([
-					{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
-				])
-				.mockResolvedValueOnce([]);
+			mockQuery.mockResolvedValueOnce([
+				{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
+			]);
 
-			const entityLinks = await getEntityImages("entity-1");
+			const entityLinks = await getEntityImagesForEntry("entry-1");
 			expect(entityLinks[0]).toMatchObject({
 				ownerKind: "ENTITY",
 				isPrimary: false,
 				image: { isPublicDomain: true },
 			});
-			expect(mockQuery.mock.calls[0][0]).toContain("tanahpedia_entity_image");
-
-			await getEntityImagesForEntry("entry-1");
-			const sql = mockQuery.mock.calls[1][0] as string;
+			const sql = mockQuery.mock.calls[0][0] as string;
 			expect(sql).toContain("tanahpedia_entity_image");
 			expect(sql).toContain("tanahpedia_entry_entity");
-			expect(mockQuery.mock.calls[1][1]).toEqual(["entry-1"]);
+			expect(mockQuery.mock.calls[0][1]).toEqual(["entry-1"]);
 		});
 
 		it("reads as empty while the image tables are undeployed, rethrows other errors", async () => {
@@ -1165,12 +1179,7 @@ describe("tanahpedia service", () => {
 
 		it("degrades entity images on missing schema and rethrows otherwise", async () => {
 			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
-			await expect(getEntityImages("entity-1")).resolves.toEqual([]);
-
-			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
-			await expect(getEntityImages("entity-1")).rejects.toThrow(
-				"connection lost",
-			);
+			await expect(getEntityImagesForEntry("entry-1")).resolves.toEqual([]);
 
 			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
 			await expect(getEntityImagesForEntry("entry-1")).rejects.toThrow(

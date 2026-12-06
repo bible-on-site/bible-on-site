@@ -1066,11 +1066,17 @@ describe("batched article summary variants", () => {
 			expect(sql).toContain("unit_order");
 			expect(sql).toContain("a.coverage_verified = TRUE");
 			expect(sql).toContain("tanah_article_covering_source");
-			expect(sql).toContain("GROUP BY sm.unit_order");
-			expect(sql).toContain("ORDER BY sm.unit_order ASC");
+			// The disjoint verified/unverified coverage arms run as two
+			// indexable UNION ALL branches grouped back together, not as one
+			// OR-ed join with a correlated EXISTS probe per article×slice.
+			expect(sql).toContain("UNION ALL");
+			expect(sql).toContain("GROUP BY matched.unit_order");
+			expect(sql).toContain("ORDER BY matched.unit_order ASC");
 			// groupA slices (perek 1 pasuk 30-31, perek 2 pasuk 1-4) then
-			// groupB's single slice.
-			expect(params).toEqual([1, 30, 31, 2, 1, 4, 10, 1, 3]);
+			// groupB's single slice — repeated once per UNION ALL branch.
+			expect(params).toEqual([
+				1, 30, 31, 2, 1, 4, 10, 1, 3, 1, 30, 31, 2, 1, 4, 10, 1, 3,
+			]);
 			expect(result).toHaveLength(2);
 			expect(result[0]).toEqual([
 				expect.objectContaining({ id: 7, name: "unit0" }),

@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { resolveCalendarDay } from "@/data/learning-schedule";
 import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
+import { isPushSendAuthorized } from "@/lib/push-auth";
+import { pushSendStatus } from "@/lib/push-send-status";
 import {
 	isPushServiceEndpoint,
 	isWebPushConfigured,
@@ -18,14 +19,6 @@ import {
 } from "@/util/hebdates-util";
 
 export const dynamic = "force-dynamic";
-
-const digest = (value: string) => createHash("sha256").update(value).digest();
-
-function isAuthorized(request: Request): boolean {
-	const header = request.headers.get("authorization") ?? "";
-	const expected = `Bearer ${process.env.PUSH_SEND_SECRET}`;
-	return timingSafeEqual(digest(header), digest(expected));
-}
 
 /**
  * Sends today's perek to every push subscriber (#1096). Called on study mornings by
@@ -50,7 +43,7 @@ export async function POST(request: Request) {
 			{ status: 503 },
 		);
 	}
-	if (!isAuthorized(request)) {
+	if (!isPushSendAuthorized(request)) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
 	// An empty body is the broadcast path; anything non-empty must be
@@ -105,17 +98,7 @@ export async function POST(request: Request) {
 			endpoint,
 			getNextJerusalemNightfall(now),
 		);
-		// `curl --fail-with-body` is the only signal the scheduled workflow
-		// has: a run where every attempted send failed must come back
-		// non-2xx (#3499), and a targeted delivery check that matched
-		// nothing live (unknown or just-pruned endpoint) reports the miss
-		// rather than a green `{sent: 0}`.
-		const status =
-			result.sent === 0 && result.failed > 0
-				? 502
-				: endpoint !== undefined && result.sent === 0
-					? 404
-					: 200;
+		const status = pushSendStatus(result, endpoint !== undefined);
 		return NextResponse.json(
 			{
 				perekId: day.perekId,

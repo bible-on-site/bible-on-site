@@ -102,21 +102,6 @@ describe("app-push service", () => {
 		});
 	});
 
-	describe("isPushSendAuthorized", () => {
-		const request = (authorization?: string) =>
-			new Request("http://localhost/api/push/device/daily", {
-				method: "POST",
-				headers: authorization ? { authorization } : {},
-			});
-
-		it("accepts only the exact bearer secret", () => {
-			expect(service.isPushSendAuthorized(request("Bearer s3cret"))).toBe(true);
-			expect(service.isPushSendAuthorized(request("Bearer wrong"))).toBe(false);
-			expect(service.isPushSendAuthorized(request("s3cret"))).toBe(false);
-			expect(service.isPushSendAuthorized(request())).toBe(false);
-		});
-	});
-
 	describe("verifyFirebaseIdToken", () => {
 		const certificateResponse = () =>
 			new Response(JSON.stringify({ "test-kid": publicKey }), {

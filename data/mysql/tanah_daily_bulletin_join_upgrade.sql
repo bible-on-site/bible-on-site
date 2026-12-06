@@ -60,9 +60,27 @@ SET @joinSql = CONCAT('CREATE ', 'TABLE IF NOT EXISTS tanah_daily_bulletin_signu
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     KEY ix_bulletin_signup_email (email_hash, created_at),
     KEY ix_bulletin_signup_ses (status, ses_status, id),
+    KEY ix_bulletin_signup_created_at (created_at),
     CONSTRAINT fk_bulletin_signup_subscriber FOREIGN KEY (subscriber_id)
         REFERENCES tanah_daily_bulletin_subscriber(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+PREPARE joinUpgrade FROM @joinSql;
+EXECUTE joinUpgrade;
+DEALLOCATE PREPARE joinUpgrade;
+
+-- The hourly global signup throttle counts intents by created_at alone, and
+-- neither pre-existing index leads with that column — every signup scanned
+-- the whole durable audit history, including the rows attack traffic itself
+-- appends. The created-at key bounds the read to the hourly window. Guarded
+-- independently so databases created before this key existed converge in
+-- place while fresh databases (whose CREATE already carries it) no-op.
+SET @joinSql = (
+    SELECT IF(COUNT(*) > 0, 'SELECT 1',
+        'ALTER TABLE tanah_daily_bulletin_signup_intent ADD KEY ix_bulletin_signup_created_at (created_at)')
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_daily_bulletin_signup_intent'
+        AND INDEX_NAME = 'ix_bulletin_signup_created_at'
+);
 PREPARE joinUpgrade FROM @joinSql;
 EXECUTE joinUpgrade;
 DEALLOCATE PREPARE joinUpgrade;
