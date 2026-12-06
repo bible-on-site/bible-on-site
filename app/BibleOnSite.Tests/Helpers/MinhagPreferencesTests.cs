@@ -63,7 +63,7 @@ public class MinhagPreferencesTests
     [Fact]
     public void VisibleAliyahLayers_LegacyBaseWithoutFallbackMetadata_StaysVisible()
     {
-        var legacy = Layer("reading", "shabbat", fallback: null);
+        var legacy = Layer("reading", "shabbat");
         var variant = Layer("reading", "shabbat", custom: "אשכנז");
 
         MinhagPreferences.VisibleAliyahLayers([legacy, variant], "חב\"ד")
