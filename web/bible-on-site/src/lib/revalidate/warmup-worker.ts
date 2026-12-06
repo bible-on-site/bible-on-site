@@ -13,6 +13,7 @@ import {
 const POLL_MS = 5_000;
 const RETRY_LIMIT_MS = 60_000;
 const REQUEST_DEADLINE_MS = 20_000;
+const MAX_FAILURE_ATTEMPTS = 5;
 const CONCURRENCY = 2;
 const PAGE_SIZE = 25;
 
@@ -75,6 +76,8 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 	let previewId: Promise<string> | undefined;
 	let lastFailure: string | null = null;
 	let lastReadWarning = 0;
+	let terminalWarmupFailure = false;
+	let rewindWarmupLedger = false;
 
 	runtime.bibleOnSiteIsWarmTarget = (key) => {
 		const path = warmPathFromCacheKey(key);
@@ -140,9 +143,14 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 			recordIsrWarmTarget({ publicationId: job.id, path, outcome: "planned" });
 		}
 		let outcome: WarmOutcome | "failed" | "not-cacheable" = "failed";
+		let impossibleTarget = false;
 		try {
 			const url = new URL(path, origin);
-			if (url.origin !== origin.origin || url.search || url.hash) {
+			impossibleTarget =
+				url.origin !== origin.origin ||
+				Boolean(url.search) ||
+				Boolean(url.hash);
+			if (impossibleTarget) {
 				throw new Error("Invalid local regeneration target");
 			}
 			activeTargets.set(path, state);
@@ -177,8 +185,8 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 				outcome = "not-cacheable";
 			}
 		} catch {
-			// A failed local request remains scheduled. Do not include public
-			// route names or the underlying request URL in diagnostics.
+			// Failure handling decides whether the target remains scheduled. Do not
+			// include public route names or the underlying request URL in diagnostics.
 		} finally {
 			activeTargets.delete(path);
 		}
@@ -191,12 +199,17 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		});
 		if (outcome === "failed") {
 			target.attempts++;
-			target.retryAt =
-				Date.now() +
-				Math.min(
-					POLL_MS * 2 ** Math.min(4, target.attempts - 1),
-					RETRY_LIMIT_MS,
-				);
+			if (impossibleTarget || target.attempts >= MAX_FAILURE_ATTEMPTS) {
+				job.targets?.delete(path);
+				if (!impossibleTarget) terminalWarmupFailure = true;
+			} else {
+				target.retryAt =
+					Date.now() +
+					Math.min(
+						POLL_MS * 2 ** Math.min(4, target.attempts - 1),
+						RETRY_LIMIT_MS,
+					);
+			}
 			lastFailure = new Date().toISOString();
 		} else {
 			job.targets?.delete(path);
@@ -218,6 +231,10 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		collectingUrgent = woken;
 		woken = false;
 		if (collectingUrgent || performance.now() >= nextReadAt) {
+			if (rewindWarmupLedger) {
+				cursor = "0";
+				rewindWarmupLedger = false;
+			}
 			try {
 				pending = await collect();
 			} catch (error) {
@@ -263,7 +280,7 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		for (const job of jobs.values()) {
 			if (job.targets?.size === 0) jobs.delete(job.id);
 		}
-		if (jobs.size === 0) lastFailure = null;
+		if (jobs.size === 0 && !terminalWarmupFailure) lastFailure = null;
 		running = false;
 		schedule(woken || pending || batch.length > 0 ? 0 : POLL_MS);
 	}
@@ -271,6 +288,10 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 	runtime.bibleOnSiteWarmupWorker = {
 		wake(retry) {
 			if (retry) {
+				if (terminalWarmupFailure) {
+					rewindWarmupLedger = true;
+					terminalWarmupFailure = false;
+				}
 				for (const job of jobs.values()) {
 					job.resolveRetryAt = 0;
 					for (const target of job.targets?.values() ?? []) target.retryAt = 0;
