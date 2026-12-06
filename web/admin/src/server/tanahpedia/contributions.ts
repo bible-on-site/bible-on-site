@@ -49,10 +49,6 @@ import {
 } from "./contribution-article-mentions.server";
 import { contributionCatalogue } from "./contribution-changes.server";
 import { contributionIdentity } from "./contribution-identity.server";
-import {
-	contributionLlmStatus,
-	generateContributionPrs,
-} from "./contribution-llm.server";
 import { readCurrentContribution } from "./contribution-migrations.server";
 import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
@@ -479,15 +475,3 @@ export const recoverContributionItem = createServerFn({ method: "POST" })
 	.handler(async ({ data }) =>
 		recoverContributionSequence(data, await contributionIdentity()),
 	);
-export const getContributionLlmStatus = createServerFn({
-	method: "GET",
-}).handler(async () => {
-	await contributionIdentity();
-	return contributionLlmStatus();
-});
-export const generateIssuePrs = createServerFn({ method: "POST" })
-	.validator((data: unknown) => data)
-	.handler(async ({ data }) => {
-		await contributionIdentity();
-		return generateContributionPrs(data);
-	});

@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => ({
 	update: vi.fn(),
 	merge: vi.fn(),
 	recover: vi.fn(),
-	status: vi.fn(),
-	generate: vi.fn(),
 	agents: vi.fn(),
 	installAgent: vi.fn(),
 	updateAgent: vi.fn(),
@@ -103,10 +101,6 @@ vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	mergeContribution: mocks.merge,
 	recoverContributionSequence: mocks.recover,
 }));
-vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
-	contributionLlmStatus: mocks.status,
-	generateContributionPrs: mocks.generate,
-}));
 
 import {
 	activateContributionSubjectIndex,
@@ -114,13 +108,11 @@ import {
 	createContributionItem,
 	editContributionItem,
 	findContributionSubjects,
-	generateIssuePrs,
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
 	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
-	getContributionLlmStatus,
 	getContributionSession,
 	getContributions,
 	getOpenContributionForSubject,
@@ -477,19 +469,17 @@ describe("contribution RPC boundary", () => {
 	it("returns only a verified account session", async () => {
 		expect(await getContributionSession()).toEqual({ id: "verified" });
 	});
-	it("authenticates list, detail, catalogue and provider status reads", async () => {
+	it("authenticates list, detail and catalogue reads", async () => {
 		await getContributions({ data: {} });
 		await getContribution({ data: "00000000-0000-4000-8000-000000000001" });
 		await getContributionCatalogue();
-		await getContributionLlmStatus();
-		expect(mocks.identity).toHaveBeenCalledTimes(4);
+		expect(mocks.identity).toHaveBeenCalledTimes(3);
 		expect(mocks.list).toHaveBeenCalled();
 		expect(mocks.read).toHaveBeenCalledWith(
 			expect.anything(),
 			"00000000-0000-4000-8000-000000000001",
 		);
 		expect(mocks.catalogue).toHaveBeenCalled();
-		expect(mocks.status).toHaveBeenCalled();
 		expect(mocks.contexts).not.toHaveBeenCalled();
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
@@ -831,15 +821,6 @@ describe("contribution RPC boundary", () => {
 			{ test: "payload" },
 			{ id: "verified" },
 		);
-	});
-	it("authenticates generation before running a provider", async () => {
-		await generateIssuePrs({ data: { id: "issue" } });
-		expect(mocks.generate).toHaveBeenCalledWith({ id: "issue" });
-		mocks.identity.mockRejectedValue(new Error("unauthenticated"));
-		await expect(generateIssuePrs({ data: {} })).rejects.toThrow(
-			"unauthenticated",
-		);
-		expect(mocks.generate).toHaveBeenCalledTimes(1);
 	});
 	it("fails closed on account resolution failures", async () => {
 		mocks.identity.mockRejectedValue(new Error("unauthenticated"));

@@ -1,18 +1,31 @@
 /**
  * The admin's caller for the typed article-relationship write path (#3102):
  * `updateArticleRelationships` over the API's GraphQL endpoint, authorized
- * with `ARTICLE_API_KEY`. The link-proposal pipeline's apply step (#3103)
- * goes through here — never a private SQL shortcut — so every approved
- * write gets the contract's row lock, freshness checks, audit source and
- * website invalidation in one transaction.
+ * with `ARTICLE_API_KEY`. Reviewed article-link contribution PRs go through
+ * here — never a private SQL shortcut — so every approved write gets the
+ * contract's row lock, freshness checks, audit source and website
+ * invalidation in one transaction.
  *
  * Configured by `ARTICLE_API_URL` (default http://localhost:3003 — the
  * GraphQL endpoint is POST /) and `ARTICLE_API_KEY` (server-only secret;
  * never a VITE_* variable, which Vite inlines into the browser bundle).
  */
-import type { ArticleRelationshipsMutationInput } from "~/lib/article-linking/merge";
 import type { PasukCoordinate } from "~/lib/article-linking/types";
 import { canonicalJson } from "~/lib/canonical-json";
+
+/** Mirrors the API's UpdateArticleRelationshipsInput (camelCase wire). */
+export interface ArticleRelationshipsMutationInput {
+	source: string;
+	perekId?: number;
+	authorId?: number;
+	coveringSources?: PasukCoordinate[];
+	coverageVerified?: boolean;
+	expectedContentHash?: string;
+	expectedCoveringSources?: PasukCoordinate[];
+	moedIds?: number[];
+	expectedMoedIds?: number[];
+	expectedCoverageVerified?: boolean;
+}
 
 export interface ApiArticleRelationships {
 	perekId: number;
@@ -42,10 +55,6 @@ function apiBase(): string {
 		/\/+$/,
 		"",
 	);
-}
-
-export function articleApiConfigured(): boolean {
-	return Boolean(process.env.ARTICLE_API_KEY?.trim());
 }
 
 async function graphql<T>(
@@ -82,24 +91,6 @@ async function graphql<T>(
 		);
 	}
 	return body.data;
-}
-
-/** Reads the article's live relationship state through the contract. */
-export async function fetchArticleRelationships(
-	articleId: number,
-): Promise<ApiArticleRelationships | null> {
-	const data = await graphql<{
-		articleRelationships: ApiArticleRelationships | null;
-	}>(
-		`query Relationships($articleId: Int!) {
-			articleRelationships(articleId: $articleId) {
-				perekId authorId coverageVerified contentHash
-				coveringSources { perekId pasuk }
-			}
-		}`,
-		{ articleId },
-	);
-	return data.articleRelationships;
 }
 
 /** Applies one approved patch through the shared mutation. */

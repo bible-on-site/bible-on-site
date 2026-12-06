@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
 	event: vi.fn(),
 	send: vi.fn(),
 	destroy: vi.fn(),
-	fetch: vi.fn(),
 	clientSettings: vi.fn(),
 	scopeContext: vi.fn(),
 	grounding: vi.fn(),
@@ -99,11 +98,9 @@ import { contributionAgentActionSchema } from "~/server/tanahpedia/contribution-
 import {
 	assertGeneratedReferences,
 	awsGenerate,
-	contributionLlmStatus,
 	contributionOutputSchema,
 	contributionSystemPrompt,
 	createGeneratedContributionPrs,
-	generateContributionPrs,
 	prepareContributionGeneration,
 } from "~/server/tanahpedia/contribution-llm.server";
 import { ContributionSubjectConflict } from "~/server/tanahpedia/contribution-subjects-store.server";
@@ -127,15 +124,18 @@ const draft = {
 };
 const input = { id: ID, version: 1 };
 let issue: Contribution;
+let modelOutput: unknown;
 function localOutput(output: unknown) {
-	mocks.fetch.mockResolvedValue({
-		ok: true,
-		json: async () => ({
-			model: "local-actual",
-			message: {
-				content: typeof output === "string" ? output : JSON.stringify(output),
-			},
-		}),
+	modelOutput = output;
+}
+async function generatePrepared(raw: unknown = input) {
+	const context = await prepareContributionGeneration(raw);
+	return createGeneratedContributionPrs(context, {
+		content:
+			typeof modelOutput === "string"
+				? modelOutput
+				: JSON.stringify(modelOutput),
+		model: context.provider === "local_llm" ? "local-actual" : "aws-test",
 	});
 }
 
@@ -244,7 +244,6 @@ describe("issue-to-PR LLM generation", () => {
 			expect(JSON.parse(context.user).catalogue.targets).toEqual([
 				{ kind: "article_links", id: "27", current: state },
 			]);
-			expect(mocks.fetch).not.toHaveBeenCalled();
 		},
 	);
 	it("retains aliases selected through exact destination identity and their alternative group", async () => {
@@ -364,7 +363,6 @@ describe("issue-to-PR LLM generation", () => {
 			/סוכן מקומי/,
 		);
 		expect(mocks.catalogue).not.toHaveBeenCalled();
-		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 	it.each(["local_llm", "aws_llm"] as const)(
 		"creates a grounded %s article-link draft with source evidence even when the issue had no attachments",
@@ -498,35 +496,6 @@ describe("issue-to-PR LLM generation", () => {
 		).rejects.toThrow("outside the issue scope");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
-	it.each(["queued", "running", "completed"] as const)(
-		"does not bypass the registry through legacy generation for a %s assigned-agent job",
-		async (status) => {
-			issue.generation = {
-				id: ID,
-				status,
-				task: "issue_implementation",
-				requestedAt: "now",
-				requestedBy: "editor",
-				attempts: 0,
-				apiVersion: 4,
-				worker: null,
-				model: null,
-				leaseHash: null,
-				leaseExpiresAt: null,
-				claimedVersion: null,
-				contextHash: null,
-				outputHash: null,
-				prIds: [],
-				error: null,
-			};
-			await expect(generateContributionPrs(input)).rejects.toThrow(
-				"assigned-agent work",
-			);
-			expect(mocks.fetch).not.toHaveBeenCalled();
-			expect(mocks.send).not.toHaveBeenCalled();
-			expect(mocks.create).not.toHaveBeenCalled();
-		},
-	);
 	it("retains every issue comment rather than silently dropping the oldest after twenty", async () => {
 		issue.events = Array.from({ length: 25 }, (_, index) => ({
 			id: `${ID}-${index}`,
@@ -541,14 +510,6 @@ describe("issue-to-PR LLM generation", () => {
 		expect(discussion).toHaveLength(25);
 		expect(discussion[0]).toBe("Comment 0");
 		expect(discussion[24]).toBe("Comment 24");
-	});
-	it("reports absent provider configuration without inventing a model", () => {
-		vi.stubEnv("LOCAL_LLM_MODEL", undefined);
-		vi.stubEnv("BEDROCK_MODEL_ID", undefined);
-		expect(contributionLlmStatus()).toMatchObject({
-			local: { model: "" },
-			aws: { model: "", enabled: false },
-		});
 	});
 	it("retains an explicit deletion of a supplied existing structured fact", async () => {
 		issue.description = `Remove the unsupported fact ${ID}`;
@@ -572,30 +533,20 @@ describe("issue-to-PR LLM generation", () => {
 				},
 			],
 		});
-		await generateContributionPrs(input);
+		await generatePrepared(input);
 		expect(mocks.create.mock.calls[0][0].changes).toEqual([
 			{ kind: "person_birth_date", targetId: ID, after: null },
 		]);
 	});
-	it("does not match punctuation-only candidate names and retains the configured model when a local response omits it", async () => {
+	it("does not match punctuation-only candidate names", async () => {
 		mocks.catalogue.mockResolvedValue({
 			people: [{ id: ID, name: "---" }],
 			places: [],
 			entities: [],
 			targets: [],
 		});
-		mocks.fetch.mockResolvedValue({
-			ok: true,
-			json: async () => ({
-				message: { content: JSON.stringify({ pullRequests: [draft] }) },
-			}),
-		});
-		await generateContributionPrs(input);
-		const supplied = JSON.parse(
-			JSON.parse(mocks.fetch.mock.calls[0][1].body).messages[1].content,
-		);
-		expect(supplied.catalogue.people).toEqual([]);
-		expect(mocks.create.mock.calls[0][2].model).toBe("local-test");
+		const context = await prepareContributionGeneration(input);
+		expect(JSON.parse(context.user).catalogue.people).toEqual([]);
 	});
 	it.each([
 		["eu-west-1", "eu-west-1"],
@@ -603,7 +554,6 @@ describe("issue-to-PR LLM generation", () => {
 	])(
 		"uses the AWS region fallback %s and ignores non-text provider blocks",
 		async (region, expected) => {
-			issue.assignee = { kind: "aws_llm" };
 			vi.stubEnv("BEDROCK_REGION", "");
 			vi.stubEnv("AWS_REGION", region);
 			mocks.send.mockResolvedValue({
@@ -616,7 +566,7 @@ describe("issue-to-PR LLM generation", () => {
 					},
 				},
 			});
-			await generateContributionPrs(input);
+			await awsGenerate("system", "user", {});
 			expect(mocks.clientSettings).toHaveBeenCalledWith(
 				expect.objectContaining({ region: expected }),
 			);
@@ -907,9 +857,7 @@ describe("issue-to-PR LLM generation", () => {
 			],
 		});
 		// No target is supplied to the model unless a named issue reference selects it.
-		await expect(generateContributionPrs(input)).rejects.toThrow(
-			"not supplied",
-		);
+		await expect(generatePrepared(input)).rejects.toThrow("not supplied");
 		mocks.catalogue.mockResolvedValue({
 			people: [
 				{ id: ID, name: "אדם" },
@@ -939,7 +887,7 @@ describe("issue-to-PR LLM generation", () => {
 				},
 			],
 		});
-		await expect(generateContributionPrs(input)).rejects.toThrow(
+		await expect(generatePrepared(input)).rejects.toThrow(
 			"invented a citation",
 		);
 		expect(mocks.create).not.toHaveBeenCalled();
@@ -955,20 +903,15 @@ describe("issue-to-PR LLM generation", () => {
 			entities: [],
 			targets: [],
 		});
-		await generateContributionPrs(input);
-		const context = JSON.parse(
-			JSON.parse(mocks.fetch.mock.calls[0][1].body).messages[1].content,
-		);
+		const prepared = await prepareContributionGeneration(input);
+		const context = JSON.parse(prepared.user);
 		expect(
 			context.catalogue.people.map((person: { name: string }) => person.name),
 		).toEqual(["נחור"]);
 	});
 	beforeEach(() => {
-		vi.stubEnv("LOCAL_LLM_MODEL", "local-test");
-		vi.stubEnv("LOCAL_LLM_URL", "");
 		vi.stubEnv("BEDROCK_MODEL_ID", "aws-test");
 		vi.stubEnv("BEDROCK_REGION", "us-east-1");
-		vi.stubGlobal("fetch", mocks.fetch);
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		issue = {
 			id: ID,
@@ -1011,24 +954,8 @@ describe("issue-to-PR LLM generation", () => {
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
 	});
-	it("reports explicit provider configuration without exposing credentials", () => {
-		expect(contributionLlmStatus()).toEqual({
-			local: {
-				enabled: true,
-				model: "local-test",
-				execution: "workstation_worker",
-			},
-			aws: { enabled: true, model: "aws-test" },
-		});
-		vi.stubEnv("LOCAL_LLM_MODEL", "");
-		vi.stubEnv("BEDROCK_MODEL_ID", "");
-		expect(contributionLlmStatus()).toMatchObject({
-			local: { enabled: true, execution: "workstation_worker" },
-			aws: { enabled: false },
-		});
-	});
 	it("creates a model-authored local PR with inherited evidence and no review authority", async () => {
-		const result = await generateContributionPrs(input);
+		const result = await generatePrepared(input);
 		expect(result).toHaveLength(1);
 		expect(mocks.create).toHaveBeenCalledWith(
 			expect.objectContaining({ issueId: ID, evidence: issue.evidence }),
@@ -1048,14 +975,6 @@ describe("issue-to-PR LLM generation", () => {
 			"generated",
 			"PR #2",
 		);
-		const [url, request] = mocks.fetch.mock.calls[0];
-		expect(String(url)).toBe("http://127.0.0.1:11434/api/chat");
-		expect(JSON.parse(request.body)).toMatchObject({
-			model: "local-test",
-			stream: false,
-			options: { temperature: 0 },
-		});
-		expect(request.headers.Authorization).toBeUndefined();
 	});
 	it.each([false, true])(
 		"locks target and related PRs before the hook, regardless of authored order (%s)",
@@ -1281,7 +1200,7 @@ describe("issue-to-PR LLM generation", () => {
 					{ issueId: ID, closeOnMerge: initial ?? data.closeIssue },
 				],
 			}));
-			const [pr] = await generateContributionPrs(input);
+			const [pr] = await generatePrepared(input);
 			expect(pr).toMatchObject({
 				id: existingId,
 				issueId: primaryId,
@@ -1460,23 +1379,8 @@ describe("issue-to-PR LLM generation", () => {
 	});
 	it("separates multiple PR types without automatically resolving the source issue", async () => {
 		localOutput({ pullRequests: [draft, { ...draft, title: "הצעה אחרת" }] });
-		expect(await generateContributionPrs(input)).toHaveLength(2);
+		expect(await generatePrepared(input)).toHaveLength(2);
 		expect(mocks.create.mock.calls[0][0].closeIssue).toBe(false);
-	});
-	it("calls AWS Bedrock only for the AWS assignee and destroys the client", async () => {
-		issue.assignee = { kind: "aws_llm" };
-		await generateContributionPrs(input);
-		expect(mocks.fetch).not.toHaveBeenCalled();
-		expect(mocks.send.mock.calls[0][0].input).toMatchObject({
-			modelId: "aws-test",
-			inferenceConfig: { temperature: 0 },
-			system: [{ text: contributionSystemPrompt() }],
-		});
-		expect(mocks.create.mock.calls[0][1]).toMatchObject({
-			kind: "aws_llm",
-			isDoradsoft: false,
-		});
-		expect(mocks.destroy).toHaveBeenCalledOnce();
 	});
 	it("passes the same closed tool and outcome schemas through Bedrock Converse without flattening them", async () => {
 		const current = { ...issue, kind: "pr" as const, changes: [] };
@@ -1507,20 +1411,15 @@ describe("issue-to-PR LLM generation", () => {
 		expect(complete).toHaveProperty("properties.result.oneOf");
 	});
 	it("cleans up AWS clients on inference failures", async () => {
-		issue.assignee = { kind: "aws_llm" };
 		mocks.send.mockRejectedValue(new Error("Bedrock unavailable"));
-		await expect(generateContributionPrs(input)).rejects.toThrow("unavailable");
-		expect(mocks.destroy).toHaveBeenCalledOnce();
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
-	it("fails clearly when the selected provider is unconfigured", async () => {
-		vi.stubEnv("LOCAL_LLM_MODEL", "");
-		await expect(generateContributionPrs(input)).rejects.toThrow(
-			"LOCAL_LLM_MODEL",
+		await expect(awsGenerate("system", "user", {})).rejects.toThrow(
+			"unavailable",
 		);
-		issue.assignee = { kind: "aws_llm" };
+		expect(mocks.destroy).toHaveBeenCalledOnce();
+	});
+	it("fails clearly when Bedrock is unconfigured", async () => {
 		vi.stubEnv("BEDROCK_MODEL_ID", "");
-		await expect(generateContributionPrs(input)).rejects.toThrow(
+		await expect(awsGenerate("system", "user", {})).rejects.toThrow(
 			"BEDROCK_MODEL_ID",
 		);
 	});
@@ -1529,36 +1428,33 @@ describe("issue-to-PR LLM generation", () => {
 		{ kind: "human", id: "alice", name: "Alice" },
 	])("does not execute for %j assignment", async (assignee) => {
 		issue.assignee = assignee as Contribution["assignee"];
-		await expect(generateContributionPrs(input)).rejects.toThrow("Assign");
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		await expect(generatePrepared(input)).rejects.toThrow("Assign");
 	});
 	it("requires an open issue with evidence", async () => {
 		issue.state = "closed";
-		await expect(generateContributionPrs(input)).rejects.toThrow("open issue");
+		await expect(generatePrepared(input)).rejects.toThrow("open issue");
 		issue.state = "open";
 		issue.kind = "pr";
-		await expect(generateContributionPrs(input)).rejects.toThrow("open issue");
+		await expect(generatePrepared(input)).rejects.toThrow("open issue");
 		issue.kind = "issue";
 		issue.evidence = [];
-		await expect(generateContributionPrs(input)).rejects.toThrow("evidence");
+		await expect(generatePrepared(input)).rejects.toThrow("evidence");
 	});
 	it("rejects stale source versions before and after inference", async () => {
-		await expect(
-			generateContributionPrs({ ...input, version: 2 }),
-		).rejects.toThrow("Reload");
+		await expect(generatePrepared({ ...input, version: 2 })).rejects.toThrow(
+			"Reload",
+		);
 		mocks.read
 			.mockResolvedValueOnce(structuredClone(issue))
 			.mockResolvedValueOnce({ ...issue, version: 2 });
-		await expect(generateContributionPrs(input)).rejects.toThrow("Reload");
+		await expect(generatePrepared(input)).rejects.toThrow("Reload");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 	it.each(["not JSON", "```json\n{}\n```", null, []])(
 		"rejects invalid model JSON %j",
 		async (output) => {
 			localOutput(output);
-			await expect(generateContributionPrs(input)).rejects.toThrow(
-				"invalid JSON",
-			);
+			await expect(generatePrepared(input)).rejects.toThrow("invalid JSON");
 			expect(mocks.create).not.toHaveBeenCalled();
 		},
 	);
@@ -1566,7 +1462,7 @@ describe("issue-to-PR LLM generation", () => {
 		"rejects invalid batch structure %j",
 		async (output) => {
 			localOutput(output);
-			await expect(generateContributionPrs(input)).rejects.toThrow("1-5");
+			await expect(generatePrepared(input)).rejects.toThrow("1-5");
 			expect(mocks.create).not.toHaveBeenCalled();
 		},
 	);
@@ -1580,7 +1476,7 @@ describe("issue-to-PR LLM generation", () => {
 		"rejects nonexistent evidence references %j",
 		async ({ evidenceIndexes }) => {
 			localOutput({ pullRequests: [{ ...draft, evidenceIndexes }] });
-			await expect(generateContributionPrs(input)).rejects.toThrow("evidence");
+			await expect(generatePrepared(input)).rejects.toThrow("evidence");
 			expect(mocks.create).not.toHaveBeenCalled();
 		},
 	);
@@ -1599,39 +1495,20 @@ describe("issue-to-PR LLM generation", () => {
 				},
 			],
 		});
-		await expect(generateContributionPrs(input)).rejects.toThrow("Unsupported");
+		await expect(generatePrepared(input)).rejects.toThrow("Unsupported");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 	it("does not approve a model output that contains forged authority", async () => {
 		localOutput({
 			pullRequests: [{ ...draft, author: "doradsoft", approved: true }],
 		});
-		await generateContributionPrs(input);
+		await generatePrepared(input);
 		expect(mocks.create.mock.calls[0][1].isDoradsoft).toBe(false);
 		expect(mocks.create.mock.calls[0][0].approved).toBeUndefined();
 	});
-	it("propagates local HTTP failures without saving proposals", async () => {
-		mocks.fetch.mockResolvedValue({ ok: false, status: 503 });
-		await expect(generateContributionPrs(input)).rejects.toThrow("HTTP 503");
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
-	it("rejects unsafe local endpoint protocols", async () => {
-		vi.stubEnv("LOCAL_LLM_URL", "file:///private");
-		await expect(generateContributionPrs(input)).rejects.toThrow(
-			"Invalid local model URL",
-		);
-	});
-	it("rejects missing provider content", async () => {
-		mocks.fetch.mockResolvedValue({
-			ok: true,
-			json: async () => ({ message: {} }),
-		});
-		await expect(generateContributionPrs(input)).rejects.toThrow(
-			"model output",
-		);
-		issue.assignee = { kind: "aws_llm" };
+	it("rejects missing Bedrock content", async () => {
 		mocks.send.mockResolvedValue({});
-		await expect(generateContributionPrs(input)).rejects.toThrow(
+		await expect(awsGenerate("system", "user", {})).rejects.toThrow(
 			"model output",
 		);
 	});
@@ -1660,10 +1537,8 @@ describe("issue-to-PR LLM generation", () => {
 				},
 			],
 		});
-		await generateContributionPrs(input);
-		const user = JSON.parse(
-			JSON.parse(mocks.fetch.mock.calls[0][1].body).messages[1].content,
-		);
+		const prepared = await prepareContributionGeneration(input);
+		const user = JSON.parse(prepared.user);
 		expect(user.catalogue.people).toHaveLength(2);
 		expect(user.catalogue.targets[0].id).toBe("edge");
 		expect(user.issue.comments).toEqual(["Use the supplied source"]);
@@ -1705,10 +1580,8 @@ describe("issue-to-PR LLM generation", () => {
 				],
 			},
 		});
-		await generateContributionPrs(input);
-		const user = JSON.parse(
-			JSON.parse(mocks.fetch.mock.calls[0][1].body).messages[1].content,
-		);
+		const prepared = await prepareContributionGeneration(input);
+		const user = JSON.parse(prepared.user);
 		expect(user.catalogue.references.perek).toEqual([
 			{ id: 1, name: "בראשית א" },
 		]);
