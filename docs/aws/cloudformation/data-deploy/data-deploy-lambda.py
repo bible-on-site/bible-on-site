@@ -185,7 +185,7 @@ def handler(event, context):
         connection.close()
 
 
-def find_statement_end(buf):
+def find_statement_end(buf, start=0):
     """Find the index of the first ';' that is NOT inside a SQL string literal.
 
     Tracks single-quoted strings and skips semicolons that appear within
@@ -198,10 +198,10 @@ def find_statement_end(buf):
     * Any other ``\\X`` – skip the backslash and the next char
 
     Returns the index of the terminating ';', or -1 if no unquoted ';'
-    exists in *buf*.
+    exists in *buf* at or after *start*.
     """
     in_string = False
-    i = 0
+    i = start
     length = len(buf)
     while i < length:
         ch = buf[i]
@@ -299,17 +299,17 @@ def parse_statements(sql_content):
     out comments, USE statements, and MySQL dump artifacts.
     """
     statements = []
-    buf = sql_content
+    pos = 0
     while True:
-        idx = find_statement_end(buf)
+        idx = find_statement_end(sql_content, pos)
         if idx == -1:
             # Handle trailing statement without semicolon
-            remaining = buf.strip()
+            remaining = sql_content[pos:].strip()
             if remaining and _should_execute(remaining):
                 statements.append(remaining)
             break
-        stmt = buf[:idx].strip()
-        buf = buf[idx + 1 :]
+        stmt = sql_content[pos:idx].strip()
+        pos = idx + 1
         if stmt and _should_execute(stmt):
             statements.append(stmt)
     return statements
