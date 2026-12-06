@@ -1310,6 +1310,7 @@ mod tests {
 
         let target_row = |entry_id: &str| {
             [
+                ("name", Value::from("משה".to_string())),
                 ("entry_id", Value::from(entry_id.to_string())),
                 ("unique_name", Value::from("משה-רבנו".to_string())),
                 ("title", Value::from("משה רבנו".to_string())),

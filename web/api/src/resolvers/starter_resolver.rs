@@ -67,7 +67,14 @@ impl StarterQuery {
         // `coveringSources` gets the same treatment when selected so the
         // full-table list never becomes N+1.
         let mut articles: Vec<Article> = all_articles.into_iter().map(Article::from).collect();
-        super::articles_resolver::attach_article_reading_metrics(db, &mut articles).await?;
+        if ctx
+            .look_ahead()
+            .field("articles")
+            .field("readingMetric")
+            .exists()
+        {
+            super::articles_resolver::attach_article_reading_metrics(db, &mut articles).await?;
+        }
         if ctx
             .look_ahead()
             .field("articles")
@@ -134,10 +141,6 @@ mod tests {
                     article_model(1),
                     article_model(2),
                 ]])
-                .append_query_results::<tanah_article_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_article_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<article_covering_source::Model, Vec<_>, _>([vec![
                     article_covering_source::Model {
                         article_id: 1,

@@ -50,7 +50,9 @@ impl PerakimQuery {
                 .await
                 .map_err(|e| e.extend())?,
         );
-        attach_perek_reading_metrics(db, std::slice::from_mut(&mut perek)).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, std::slice::from_mut(&mut perek)).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, std::slice::from_mut(&mut perek)).await?;
         }
@@ -66,7 +68,9 @@ impl PerakimQuery {
             .into_iter()
             .map(Into::into)
             .collect();
-        attach_perek_reading_metrics(db, &mut perakim).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, &mut perakim).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, &mut perakim).await?;
         }
@@ -82,7 +86,9 @@ impl PerakimQuery {
             .into_iter()
             .map(Into::into)
             .collect();
-        attach_perek_reading_metrics(db, &mut perakim).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, &mut perakim).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, &mut perakim).await?;
         }
@@ -93,7 +99,7 @@ impl PerakimQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use entities::{perek, tanah_perek_metric};
+    use entities::perek;
     use sea_orm::{DatabaseBackend, MockDatabase, Value};
     use std::collections::BTreeMap;
 
@@ -151,10 +157,6 @@ mod tests {
                     perek_model(11, 1),
                     perek_model(12, 2),
                 ]])
-                .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_perek_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![count_row(1, 4)],
                 ])
@@ -184,10 +186,6 @@ mod tests {
                     perek_model(11, 1),
                     perek_model(12, 2),
                 ]])
-                .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_perek_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![count_row(2, 7)],
                 ])

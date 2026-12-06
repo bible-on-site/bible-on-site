@@ -1,4 +1,4 @@
-//! Derived-index persistence: three rebuildable tables owned by the API.
+//! Derived-index persistence: four rebuildable tables owned by the API.
 //!
 //! - `article_search_queue` — sync requests left by write paths (admin article
 //!   CRUD, future API mutations, and the periodic reconcile sweep). A row means
@@ -8,9 +8,14 @@
 //!   MySQL-side content hash used to detect drift.
 //! - `article_search_state` — singleton model row (vocabulary, idf, and the
 //!   quantized term-space basis) with an epoch counter that bumps on retrain.
+//! - `article_search_sync_state` — singleton high-water generation advanced
+//!   after committed incremental document batches so lock-losing replicas can
+//!   probe one integer instead of rebuilding an unchanged snapshot.
 //!
 //! None of these hold authoritative content — they are derived and rebuildable
 //! from `tanah_article` at any time.
+
+use std::collections::HashMap;
 
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement, Value};
 
@@ -45,6 +50,12 @@ const ENSURE_DOC: &str = "CREATE TABLE IF NOT EXISTS article_search_doc (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
+const ENSURE_SYNC: &str = "CREATE TABLE IF NOT EXISTS article_search_sync_state (
+    id TINYINT NOT NULL PRIMARY KEY,
+    generation BIGINT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
 const ENSURE_QUEUE: &str = "CREATE TABLE IF NOT EXISTS article_search_queue (
     article_id MEDIUMINT NOT NULL PRIMARY KEY,
     queued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -56,10 +67,10 @@ fn mysql(sql: &str, values: Vec<Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::MySql, sql, values)
 }
 
-/// Creates the three derived tables when absent. Idempotent; safe to run on
+/// Creates the four derived tables when absent. Idempotent; safe to run on
 /// every API boot.
 pub async fn ensure_schema<C: ConnectionTrait>(conn: &C) -> Result<(), DbErr> {
-    for ddl in [ENSURE_STATE, ENSURE_DOC, ENSURE_QUEUE] {
+    for ddl in [ENSURE_STATE, ENSURE_DOC, ENSURE_QUEUE, ENSURE_SYNC] {
         conn.execute_raw(Statement::from_string(DbBackend::MySql, ddl))
             .await?;
     }
@@ -93,11 +104,15 @@ pub async fn pending<C: ConnectionTrait>(conn: &C, limit: u32) -> Result<Vec<i32
         .collect())
 }
 
-/// Marks a queue row processed after a successful sync.
-pub async fn dequeue<C: ConnectionTrait>(conn: &C, article_id: i32) -> Result<(), DbErr> {
+/// Dequeues a batch of successfully processed rows in one statement.
+pub async fn dequeue_many<C: ConnectionTrait>(conn: &C, article_ids: &[i32]) -> Result<(), DbErr> {
+    if article_ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = vec!["?"; article_ids.len()].join(",");
     conn.execute_raw(mysql(
-        "DELETE FROM article_search_queue WHERE article_id = ?",
-        vec![article_id.into()],
+        &format!("DELETE FROM article_search_queue WHERE article_id IN ({placeholders})"),
+        article_ids.iter().map(|id| (*id).into()).collect(),
     ))
     .await?;
     Ok(())
@@ -135,28 +150,37 @@ fn read_hash(row: &sea_orm::QueryResult) -> [u8; 16] {
         .unwrap_or_default()
 }
 
-/// Fetches one public article for indexing; `None` when the article was
-/// deleted or has no canonical chapter (the queue consumer then removes the
-/// index row — the same path that purges deletions).
-pub async fn fetch_article<C: ConnectionTrait>(
+/// Batched article fetch, keyed by article id. Missing ids mean the
+/// article vanished or no longer has a canonical perek; callers key deletion
+/// by id rather than treating an absent row as a per-row fetch failure.
+pub async fn fetch_articles<C: ConnectionTrait>(
     conn: &C,
-    article_id: i32,
-) -> Result<Option<ArticleSource>, DbErr> {
-    let row = conn
-        .query_one_raw(mysql(
-            "SELECT id, name, abstract, content FROM tanah_article WHERE id = ? AND perek_id BETWEEN 1 AND 929",
-            vec![article_id.into()],
+    article_ids: &[i32],
+) -> Result<HashMap<i32, ArticleSource>, DbErr> {
+    if article_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = vec!["?"; article_ids.len()].join(",");
+    let rows = conn
+        .query_all_raw(mysql(
+            &format!(
+                "SELECT id, name, abstract, content FROM tanah_article \
+                 WHERE id IN ({placeholders}) AND perek_id BETWEEN 1 AND 929"
+            ),
+            article_ids.iter().map(|id| (*id).into()).collect(),
         ))
         .await?;
-    row.map(|row| {
-        Ok(ArticleSource {
-            id: row.try_get("", "id")?,
-            name: row.try_get("", "name")?,
-            article_abstract: row.try_get("", "abstract")?,
-            content: row.try_get("", "content")?,
+    rows.into_iter()
+        .map(|row| {
+            let article = ArticleSource {
+                id: row.try_get("", "id")?,
+                name: row.try_get("", "name")?,
+                article_abstract: row.try_get("", "abstract")?,
+                content: row.try_get("", "content")?,
+            };
+            Ok((article.id, article))
         })
-    })
-    .transpose()
+        .collect()
 }
 
 /// `(article_id, content_hash)` for every stored article — the reconcile sweep
@@ -204,6 +228,7 @@ pub struct StoredState {
     pub doc_count: i32,
     pub schema_version: i32,
     pub model_epoch: i32,
+    pub sync_generation: i64,
     pub blob: Vec<u8>,
 }
 
@@ -211,7 +236,11 @@ pub async fn load_state<C: ConnectionTrait>(conn: &C) -> Result<Option<StoredSta
     let row = conn
         .query_one_raw(Statement::from_string(
             DbBackend::MySql,
-            "SELECT schema_version, model_epoch, doc_count, model FROM article_search_state WHERE id = 1",
+            "SELECT s.schema_version, s.model_epoch, s.doc_count, s.model, \
+             COALESCE(g.generation, 0) AS sync_generation \
+             FROM article_search_state s \
+             LEFT JOIN article_search_sync_state g ON g.id = 1 \
+             WHERE s.id = 1",
         ))
         .await?;
     row.map(|row| {
@@ -219,6 +248,7 @@ pub async fn load_state<C: ConnectionTrait>(conn: &C) -> Result<Option<StoredSta
             doc_count: row.try_get("", "doc_count")?,
             schema_version: row.try_get("", "schema_version")?,
             model_epoch: row.try_get("", "model_epoch")?,
+            sync_generation: row.try_get("", "sync_generation").unwrap_or(0),
             blob: row.try_get("", "model")?,
         })
     })
@@ -250,22 +280,39 @@ pub async fn save_state<C: ConnectionTrait>(
     Ok(())
 }
 
-/// The current model epoch/doc-count without the blob — a cheap change probe.
-/// An older schema returns no state so startup rebuilds it before serving hits.
-pub async fn state_probe<C: ConnectionTrait>(conn: &C) -> Result<Option<(i32, i32)>, DbErr> {
+/// The current model epoch and incremental-write generation without the blob —
+/// one cheap change probe. An older schema returns no state so startup rebuilds
+/// it before serving hits.
+pub async fn change_probe<C: ConnectionTrait>(conn: &C) -> Result<Option<(i32, i64)>, DbErr> {
     let row = conn
         .query_one_raw(mysql(
-            "SELECT model_epoch, doc_count FROM article_search_state WHERE id = 1 AND schema_version = ?",
+            "SELECT s.model_epoch, COALESCE(g.generation, 0) AS sync_generation \
+             FROM article_search_state s \
+             LEFT JOIN article_search_sync_state g ON g.id = 1 \
+             WHERE s.id = 1 AND s.schema_version = ?",
             vec![SCHEMA_VERSION.into()],
         ))
         .await?;
     row.map(|row| {
         Ok((
             row.try_get::<i32>("", "model_epoch")?,
-            row.try_get::<i32>("", "doc_count")?,
+            row.try_get::<i64>("", "sync_generation").unwrap_or(0),
         ))
     })
     .transpose()
+}
+
+/// Advances the generation after a complete index-write batch. Only the
+/// lock-owning worker writes index rows, so the increment need not be atomic
+/// with every individual upsert/delete to be a safe high-water mark.
+pub async fn advance_sync_generation<C: ConnectionTrait>(conn: &C) -> Result<(), DbErr> {
+    conn.execute_raw(Statement::from_string(
+        DbBackend::MySql,
+        "INSERT INTO article_search_sync_state (id, generation) VALUES (1, 1)
+         ON DUPLICATE KEY UPDATE generation = generation + 1",
+    ))
+    .await?;
+    Ok(())
 }
 
 /// Indexed document row: unit embedding plus compressed term statistics.
@@ -415,11 +462,15 @@ pub(super) async fn upsert_docs<C: ConnectionTrait>(
     Ok(())
 }
 
-/// Deletes one indexed document (used when the source article is gone).
-pub async fn delete_doc<C: ConnectionTrait>(conn: &C, article_id: i32) -> Result<(), DbErr> {
+/// Deletes a batch of indexed documents whose source articles are gone.
+pub async fn delete_docs<C: ConnectionTrait>(conn: &C, article_ids: &[i32]) -> Result<(), DbErr> {
+    if article_ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = vec!["?"; article_ids.len()].join(",");
     conn.execute_raw(mysql(
-        "DELETE FROM article_search_doc WHERE article_id = ?",
-        vec![article_id.into()],
+        &format!("DELETE FROM article_search_doc WHERE article_id IN ({placeholders})"),
+        article_ids.iter().map(|id| (*id).into()).collect(),
     ))
     .await?;
     Ok(())
@@ -544,8 +595,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_schema_creates_all_three_tables() {
-        let conn = conn_with_execs(3);
+    async fn ensure_schema_creates_all_four_tables() {
+        let conn = conn_with_execs(4);
         ensure_schema(&conn)
             .await
             .expect("schema should be ensured");
@@ -555,7 +606,7 @@ mod tests {
     async fn enqueue_dequeue_and_mark_attempt_run_their_statements() {
         let conn = conn_with_execs(3);
         enqueue(&conn, 7).await.expect("enqueue");
-        dequeue(&conn, 7).await.expect("dequeue");
+        dequeue_many(&conn, &[7]).await.expect("dequeue");
         mark_attempt(&conn, 7, &"x".repeat(300))
             .await
             .expect("mark_attempt clips long errors");
@@ -582,21 +633,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_article_maps_a_row_and_none_when_absent() {
+    async fn fetch_articles_maps_rows_and_omits_missing_articles() {
         let conn = conn_with_queries(vec![vec![mock_row([
             ("id", 4_i32.into()),
             ("name", "שם".into()),
             ("abstract", Value::String(None)),
             ("content", "גוף".into()),
         ])]]);
-        let article = fetch_article(&conn, 4).await.expect("fetch").expect("row");
+        let articles = fetch_articles(&conn, &[4]).await.expect("fetch");
+        let article = articles.get(&4).expect("row");
         assert_eq!(article.id, 4);
         assert_eq!(article.name, "שם");
         assert_eq!(article.article_abstract, None);
         assert_eq!(article.content.as_deref(), Some("גוף"));
 
         let conn = conn_with_queries(vec![vec![]]);
-        assert!(fetch_article(&conn, 4).await.expect("fetch").is_none());
+        assert!(fetch_articles(&conn, &[4]).await.expect("fetch").is_empty());
     }
 
     #[tokio::test]
@@ -619,16 +671,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_state_and_state_probe_map_the_singleton_row() {
+    async fn load_state_and_change_probe_map_the_singleton_rows() {
         let conn = conn_with_queries(vec![vec![mock_row([
             ("schema_version", SCHEMA_VERSION.into()),
             ("doc_count", 42_i32.into()),
             ("model_epoch", 7_i32.into()),
+            ("sync_generation", 3_i64.into()),
             ("model", vec![9_u8, 8].into()),
         ])]]);
         let state = load_state(&conn).await.expect("state").expect("row");
         assert_eq!(state.model_epoch, 7);
         assert_eq!(state.doc_count, 42);
+        assert_eq!(state.sync_generation, 3);
         assert_eq!(state.blob, vec![9_u8, 8]);
 
         let conn = conn_with_queries(vec![vec![]]);
@@ -636,12 +690,12 @@ mod tests {
 
         let conn = conn_with_queries(vec![vec![mock_row([
             ("model_epoch", 3_i32.into()),
-            ("doc_count", 42_i32.into()),
+            ("sync_generation", 42_i64.into()),
         ])]]);
-        assert_eq!(state_probe(&conn).await.expect("probe"), Some((3, 42)));
+        assert_eq!(change_probe(&conn).await.expect("probe"), Some((3, 42)));
 
         let conn = conn_with_queries(vec![vec![]]);
-        assert_eq!(state_probe(&conn).await.expect("probe"), None);
+        assert_eq!(change_probe(&conn).await.expect("probe"), None);
     }
 
     #[tokio::test]
@@ -670,7 +724,7 @@ mod tests {
         upsert_doc(&conn, 5, 2, 11, vec![1_u8], vec![2_u8])
             .await
             .expect("upsert_doc");
-        delete_doc(&conn, 5).await.expect("delete_doc");
+        delete_docs(&conn, &[5]).await.expect("delete_docs");
     }
 
     #[tokio::test]

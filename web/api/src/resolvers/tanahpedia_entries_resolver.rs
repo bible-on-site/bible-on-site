@@ -104,8 +104,10 @@ impl TanahpediaEntriesQuery {
             .map_err(|e| e.extend())
     }
 
-    /// All entities of a category with the entries that describe them —
-    /// powers the 0/1/many-entry listing pages. `entityType` is a base entity
+    /// One bounded page of entities of a category with the entries that
+    /// describe them — powers the 0/1/many-entry listing pages. `limit`
+    /// defaults to 200 (maximum 500), `offset` pages by stable name/id order,
+    /// `entityType` is a base entity
     /// type (`PERSON`, `PLACE`, ...); `sub` optionally narrows it
     /// (`PROPHET`/`KING`/`TANAH_COMMENTATOR` under `PERSON`, `BEHEMA`/`CHAYA`/`OF`/`SHERETZ` or
     /// `TAHOR`/`TAMEH` under `ANIMAL`).
@@ -114,11 +116,15 @@ impl TanahpediaEntriesQuery {
         ctx: &Context<'_>,
         entity_type: String,
         sub: Option<String>,
+        limit: Option<i32>,
+        offset: Option<i32>,
     ) -> Result<Vec<TanahpediaEntityWithEntries>> {
         tanahpedia_entries_service::get_entities_with_entries(
             ctx.data::<Database>()?,
             &entity_type,
             sub.as_deref(),
+            limit,
+            offset,
         )
         .await
         .map_err(|e| e.extend())
