@@ -37,7 +37,7 @@ export async function getPerushimByPerekId(
 	perekId: number,
 ): Promise<PerushSummary[]> {
 	try {
-		const rows = await query<PerushSummaryRow>(
+		const rowsPromise = query<PerushSummaryRow>(
 			`SELECT
 				p.id AS perush_id,
 				p.name AS perush_name,
@@ -52,6 +52,16 @@ export async function getPerushimByPerekId(
 			 ORDER BY p.priority ASC, note_count DESC`,
 			[perekId],
 		);
+		// The metric read only needs perekId, so it races the summary query
+		// instead of waiting for it; metricOrFallback never rejects (a failed
+		// metric read degrades to an empty map), so a failing summary query
+		// cannot strand it.
+		const metricsPromise = metricOrFallback(
+			`perushim perek ${perekId}`,
+			new Map<number, ReadingMetric>(),
+			() => getPerushMetricsByPerekId(perekId),
+		);
+		const rows = await rowsPromise;
 
 		const summaries = rows.map((row) => ({
 			id: row.perush_id,
@@ -62,11 +72,7 @@ export async function getPerushimByPerekId(
 		// Attach stored perush×perek reading metrics (#2607); a missing schema
 		// or uncomputed row leaves `metric` absent (distinct from verified-empty
 		// zeros), and a failed metric read must not hide loaded commentaries.
-		const metrics = await metricOrFallback(
-			`perushim perek ${perekId}`,
-			new Map<number, ReadingMetric>(),
-			() => getPerushMetricsByPerekId(perekId),
-		);
+		const metrics = await metricsPromise;
 		return summaries.map((summary) => {
 			const metric = metrics.get(summary.id);
 			return metric ? { ...summary, metric } : summary;
@@ -588,7 +594,7 @@ export async function getPerushDetail(
 	perekId: number,
 ): Promise<PerushDetail | null> {
 	try {
-		const metaRows = await query<{
+		const metaRowsPromise = query<{
 			perush_name: string;
 			parshan_id: number;
 			parshan_name: string;
@@ -600,16 +606,24 @@ export async function getPerushDetail(
 			 WHERE p.id = ?`,
 			[perushId],
 		);
-
-		if (metaRows.length === 0) return null;
-
-		const notes = await getPerushNotes(perushId, perekId);
+		// Notes and metric only need perushId+perekId — they race the meta
+		// query and are simply discarded when the perush is unknown.
+		const notesPromise = getPerushNotes(perushId, perekId);
 		// Optional decoration: a failed metric read keeps the loaded detail.
-		const metric = await metricOrFallback(
+		const metricPromise = metricOrFallback(
 			`perush ${perushId} perek ${perekId}`,
 			null,
 			() => getPerushMetric(perushId, perekId),
 		);
+
+		const [metaRows, notes, metric] = await Promise.all([
+			metaRowsPromise,
+			notesPromise,
+			metricPromise,
+		]);
+
+		if (metaRows.length === 0) return null;
+
 		const r = metaRows[0];
 
 		return {

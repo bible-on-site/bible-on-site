@@ -4,8 +4,8 @@ import {
 	ENTITY_TYPE_LABELS,
 	ENTITY_TYPES,
 } from "../../../../shared/tanahpedia/index";
-import { isMissingMysqlSchema } from "../mysql-errors";
 import { query } from "../api-client";
+import { isMissingMysqlSchema } from "../mysql-errors";
 import { getEntryMetric, metricOrFallback } from "../reading-metrics";
 import type {
 	CategoryHomepage,
@@ -15,9 +15,9 @@ import type {
 	Entry,
 	EntryStub,
 	EntryWithEntities,
+	PediaImageLink,
 	PersonFamilyChildEdge,
 	PersonFamilyParentEdge,
-	PediaImageLink,
 	PersonFamilyRelatedPerson,
 	PersonFamilySpouseEdge,
 	PersonFamilySummary,
@@ -142,15 +142,18 @@ const PERSON_ROLE_TABLES: Record<PersonRole, string> = {
 	TANAH_COMMENTATOR: "tanahpedia_person_role_commentator",
 };
 
-/** Canonical role rows for one person entity. A not-yet-deployed additive
- * role table degrades independently instead of hiding roles that do exist. */
-export async function getPersonRoles(entityId: string): Promise<PersonRole[]> {
-	const personRows = await query<{ personId: string }>(
-		"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
-		[entityId],
-	);
-	if (personRows.length === 0) return [];
-	const personId = personRows[0].personId;
+const PERSON_ROLES_UNION_SQL = (
+	Object.entries(PERSON_ROLE_TABLES) as [PersonRole, string][]
+)
+	.map(
+		([role, table]) =>
+			`SELECT '${role}' AS role FROM ${table} WHERE person_id = ?`,
+	)
+	.join(" UNION ALL ");
+
+/** Per-table existence probes — rollout fallback while any additive role
+ * table is not deployed yet, so the roles that do exist stay visible. */
+async function personRolesByProbes(personId: string): Promise<PersonRole[]> {
 	const roles = await Promise.all(
 		(Object.entries(PERSON_ROLE_TABLES) as [PersonRole, string][]).map(
 			async ([role, table]) => {
@@ -166,6 +169,36 @@ export async function getPersonRoles(entityId: string): Promise<PersonRole[]> {
 		),
 	);
 	return roles.filter((role): role is PersonRole => role !== null);
+}
+
+/** All roles of one person in a single union read — one round-trip instead
+ * of one probe per role table against the shared connection pool. */
+async function personRolesForPersonId(personId: string): Promise<PersonRole[]> {
+	try {
+		const rows = await query<{ role: PersonRole }>(
+			PERSON_ROLES_UNION_SQL,
+			Object.keys(PERSON_ROLE_TABLES).map(() => personId),
+		);
+		// Branch order matches PERSON_ROLE_TABLES; dedupe guards a duplicated
+		// person row inside one role table (the probes only tested existence).
+		return rows
+			.map((row) => row.role)
+			.filter((role, index, all) => all.indexOf(role) === index);
+	} catch (error) {
+		if (isMissingMysqlSchema(error)) return personRolesByProbes(personId);
+		throw error;
+	}
+}
+
+/** Canonical role rows for one person entity. A not-yet-deployed additive
+ * role table degrades independently instead of hiding roles that do exist. */
+export async function getPersonRoles(entityId: string): Promise<PersonRole[]> {
+	const personRows = await query<{ personId: string }>(
+		"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+		[entityId],
+	);
+	if (personRows.length === 0) return [];
+	return personRolesForPersonId(personRows[0].personId);
 }
 
 export async function getEntitiesWithEntriesByRole(
@@ -307,6 +340,30 @@ export async function get3DModels(entityId: string): Promise<ThreeDModel[]> {
 	);
 }
 
+/**
+ * All 3D models for a set of entities in one indexed read — the preview
+ * hover otherwise issues one query per linked entity, all queueing on the
+ * same 5-connection pool. Rows are reordered by the input entity order so
+ * callers picking the first model see the same pick as the per-entity loop.
+ */
+export async function get3DModelsForEntities(
+	entityIds: string[],
+): Promise<ThreeDModel[]> {
+	if (entityIds.length === 0) return [];
+	const placeholders = entityIds.map(() => "?").join(", ");
+	const rows = await query<ThreeDModel>(
+		`SELECT id, entity_id AS entityId,
+		        blob_key AS blobKey, format, label, alt_group_id AS altGroupId
+		 FROM tanahpedia_3d_model
+		 WHERE entity_id IN (${placeholders})`,
+		entityIds,
+	);
+	const order = new Map(entityIds.map((id, index) => [id, index]));
+	return rows.sort(
+		(a, b) => (order.get(a.entityId) ?? 0) - (order.get(b.entityId) ?? 0),
+	);
+}
+
 export async function get3DModelById(id: string): Promise<ThreeDModel | null> {
 	const rows = await query<ThreeDModel>(
 		`SELECT id, entity_id AS entityId,
@@ -345,18 +402,24 @@ export async function getPlaceIdentifications(): Promise<
 	}));
 }
 
-function sqlFirstEntryUniqueNameForEntity(alias: string): string {
-	return `(SELECT ent.unique_name FROM tanahpedia_entry_entity ee2
-	         INNER JOIN tanahpedia_entry ent ON ent.id = ee2.entry_id
-	         WHERE ee2.entity_id = ${alias}.id
-	         ORDER BY ent.title LIMIT 1)`;
-}
-
-function sqlFirstEntryTitleForEntity(alias: string): string {
-	return `(SELECT ent.title FROM tanahpedia_entry_entity ee2
-	         INNER JOIN tanahpedia_entry ent ON ent.id = ee2.entry_id
-	         WHERE ee2.entity_id = ${alias}.id
-	         ORDER BY ent.title LIMIT 1)`;
+/**
+ * First linked entry (by title) per entity as one LEFT JOINed derived
+ * table — replaces the pair of correlated `ORDER BY ent.title LIMIT 1`
+ * scalar subqueries that otherwise scan the entity's linked entries
+ * twice per result row (once for unique_name, once for title). The
+ * ROW_NUMBER pass reproduces the same first-by-title pick (tie order
+ * stays arbitrary exactly as with LIMIT 1), and the LEFT JOIN keeps
+ * entities without any linked entry NULL like the subqueries did.
+ */
+function sqlFirstEntryJoin(alias: string): string {
+	return `LEFT JOIN (
+		SELECT entity_id, unique_name, title FROM (
+			SELECT ee2.entity_id, ent.unique_name, ent.title,
+			       ROW_NUMBER() OVER (PARTITION BY ee2.entity_id ORDER BY ent.title) AS fe_rank
+			FROM tanahpedia_entry_entity ee2
+			INNER JOIN tanahpedia_entry ent ON ent.id = ee2.entry_id
+		) fe_ranked WHERE fe_rank = 1
+	) fe_${alias} ON fe_${alias}.entity_id = ${alias}.id`;
 }
 
 function parseCoordinate(value: unknown): number {
@@ -421,21 +484,23 @@ function placeMarkersFromRows(rows: PlaceMarkerRow[]): PlaceMapMarker[] {
  * Places with coordinates for the public map (OpenStreetMap tiles — no API key).
  */
 export async function getPlaceMapMarkers(): Promise<PlaceMapMarker[]> {
-	const uq = sqlFirstEntryUniqueNameForEntity("e");
+	const fe = sqlFirstEntryJoin("e");
 	const rows = await queryPlaceRowsWithPolygonFallback<PlaceMarkerRow>(
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
 		        pi.latitude AS latitude, pi.longitude AS longitude, pi.polygon AS polygon,
-		        ${uq} AS entryUniqueName
+		        fe_e.unique_name AS entryUniqueName
 		 FROM tanahpedia_place_identification pi
 		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
 		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
+		 ${fe}
 		 WHERE ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL) OR pi.polygon IS NOT NULL)`,
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
 		        pi.latitude AS latitude, pi.longitude AS longitude, NULL AS polygon,
-		        ${uq} AS entryUniqueName
+		        fe_e.unique_name AS entryUniqueName
 		 FROM tanahpedia_place_identification pi
 		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
 		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
+		 ${fe}
 		 WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
 	);
 	return placeMarkersFromRows(rows);
@@ -518,24 +583,22 @@ export async function getPersonFamilySummary(
 	const pe = "parent_e";
 	const ce = "child_e";
 	const oe = "other_e";
-	const uqP = sqlFirstEntryUniqueNameForEntity(pe);
-	const tqP = sqlFirstEntryTitleForEntity(pe);
-	const uqC = sqlFirstEntryUniqueNameForEntity(ce);
-	const tqC = sqlFirstEntryTitleForEntity(ce);
-	const uqO = sqlFirstEntryUniqueNameForEntity(oe);
-	const tqO = sqlFirstEntryTitleForEntity(oe);
+	const feP = sqlFirstEntryJoin(pe);
+	const feC = sqlFirstEntryJoin(ce);
+	const feO = sqlFirstEntryJoin(oe);
 
 	const parentSql = `SELECT ppc.alt_group_id AS altGroupId,
 			pr.name AS parentRole, pct.name AS relationshipType,
 			ppc.source_citation AS sourceCitation,
 			parent_p.id AS relatedPersonId, ${pe}.id AS relatedEntityId,
 			${pe}.name AS displayName,
-			${uqP} AS entryUniqueName, ${tqP} AS entryTitle,
+			fe_${pe}.unique_name AS entryUniqueName, fe_${pe}.title AS entryTitle,
 			(SELECT sx.sex FROM tanahpedia_person_sex sx
 			 WHERE sx.person_id = parent_p.id AND sx.alt_group_id IS NULL LIMIT 1) AS relatedSex
 		FROM tanahpedia_person_parent_child ppc
 		INNER JOIN tanahpedia_person parent_p ON parent_p.id = ppc.parent_id
 		INNER JOIN tanahpedia_entity ${pe} ON ${pe}.id = parent_p.entity_id
+		${feP}
 		INNER JOIN tanahpedia_lookup_parent_role pr ON pr.id = ppc.parent_role_id
 		INNER JOIN tanahpedia_lookup_parent_child_type pct ON pct.id = ppc.relationship_type_id
 		WHERE ppc.child_id = ?`;
@@ -546,7 +609,7 @@ export async function getPersonFamilySummary(
 			ppc.birth_order AS birthOrder,
 			child_p.id AS relatedPersonId, ${ce}.id AS relatedEntityId,
 			${ce}.name AS displayName,
-			${uqC} AS entryUniqueName, ${tqC} AS entryTitle,
+			fe_${ce}.unique_name AS entryUniqueName, fe_${ce}.title AS entryTitle,
 			(SELECT sx.sex FROM tanahpedia_person_sex sx
 			 WHERE sx.person_id = child_p.id AND sx.alt_group_id IS NULL LIMIT 1) AS relatedSex,
 			co_e.id AS coParentEntityId,
@@ -557,6 +620,7 @@ export async function getPersonFamilySummary(
 		FROM tanahpedia_person_parent_child ppc
 		INNER JOIN tanahpedia_person child_p ON child_p.id = ppc.child_id
 		INNER JOIN tanahpedia_entity ${ce} ON ${ce}.id = child_p.entity_id
+		${feC}
 		INNER JOIN tanahpedia_lookup_parent_role pr ON pr.id = ppc.parent_role_id
 		INNER JOIN tanahpedia_lookup_parent_child_type pct ON pct.id = ppc.relationship_type_id
 		LEFT JOIN tanahpedia_person_parent_child ppc_co
@@ -574,7 +638,7 @@ export async function getPersonFamilySummary(
 			u.end_date AS unionEndDate,
 			op.id AS relatedPersonId, ${oe}.id AS relatedEntityId,
 			${oe}.name AS displayName,
-			${uqO} AS entryUniqueName, ${tqO} AS entryTitle,
+			fe_${oe}.unique_name AS entryUniqueName, fe_${oe}.title AS entryTitle,
 			(SELECT sx.sex FROM tanahpedia_person_sex sx
 			 WHERE sx.person_id = op.id AND sx.alt_group_id IS NULL LIMIT 1) AS relatedSex
 		FROM tanahpedia_person_union u
@@ -582,17 +646,14 @@ export async function getPersonFamilySummary(
 		LEFT JOIN tanahpedia_lookup_union_end_reason uer ON uer.id = u.end_reason_id
 		INNER JOIN tanahpedia_person op ON op.id = IF(u.person1_id = ?, u.person2_id, u.person1_id)
 		INNER JOIN tanahpedia_entity ${oe} ON ${oe}.id = op.entity_id
+		${feO}
 		WHERE u.person1_id = ? OR u.person2_id = ?`;
 
 	const siblingSql = `SELECT DISTINCT
 			other_p.id AS relatedPersonId, other_e.id AS relatedEntityId,
 			other_e.name AS displayName,
-			(SELECT ent.unique_name FROM tanahpedia_entry_entity ee2
-			 INNER JOIN tanahpedia_entry ent ON ent.id = ee2.entry_id
-			 WHERE ee2.entity_id = other_e.id ORDER BY ent.title LIMIT 1) AS entryUniqueName,
-			(SELECT ent.title FROM tanahpedia_entry_entity ee2
-			 INNER JOIN tanahpedia_entry ent ON ent.id = ee2.entry_id
-			 WHERE ee2.entity_id = other_e.id ORDER BY ent.title LIMIT 1) AS entryTitle,
+			fe_other_e.unique_name AS entryUniqueName,
+			fe_other_e.title AS entryTitle,
 			(SELECT sx.sex FROM tanahpedia_person_sex sx
 			 WHERE sx.person_id = other_p.id AND sx.alt_group_id IS NULL LIMIT 1) AS relatedSex,
 			(SELECT MIN(bd.birth_date) FROM tanahpedia_person_birth_date bd
@@ -604,6 +665,7 @@ export async function getPersonFamilySummary(
 		 AND other_edge.child_id <> my_edge.child_id
 		INNER JOIN tanahpedia_person other_p ON other_p.id = other_edge.child_id
 		INNER JOIN tanahpedia_entity other_e ON other_e.id = other_p.entity_id
+		${sqlFirstEntryJoin("other_e")}
 		WHERE my_edge.child_id = ? AND other_p.id <> ?`;
 
 	const focalBirthSql = `SELECT MIN(birth_date) AS focalBirthDate
@@ -755,17 +817,11 @@ export async function getPersonFamilySummary(
  * migration is not deployed yet — missing tables/columns degrade to "no
  * section", other query failures reject the render like the other loaders.
  */
-export async function getPersonPlaceFacts(
-	entityId: string,
+async function personPlaceFactsForPersonId(
+	personId: string,
 ): Promise<PersonPlaceFacts | null> {
 	try {
-		const personRows = await query<{ personId: string }>(
-			"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
-			[entityId],
-		);
-		if (personRows.length === 0) return null;
-		const personId = personRows[0].personId;
-		const uq = sqlFirstEntryUniqueNameForEntity("e");
+		const fe = sqlFirstEntryJoin("e");
 		const rows = await query<{
 			fact: "birth" | "death" | "activity";
 			placeName: string | null;
@@ -773,7 +829,7 @@ export async function getPersonPlaceFacts(
 			entryUniqueName: string | null;
 		}>(
 			`SELECT f.fact, e.name AS placeName, f.place_text AS placeText,
-			        ${uq} AS entryUniqueName
+			        fe_e.unique_name AS entryUniqueName
 			 FROM (
 			   SELECT 'birth' AS fact, id, place_id, place_text
 			     FROM tanahpedia_person_birth_place
@@ -789,6 +845,7 @@ export async function getPersonPlaceFacts(
 			 ) f
 			 LEFT JOIN tanahpedia_place p ON p.id = f.place_id
 			 LEFT JOIN tanahpedia_entity e ON e.id = p.entity_id
+			 ${fe}
 			 ORDER BY f.fact, f.id`,
 			[personId, personId, personId],
 		);
@@ -831,6 +888,50 @@ export async function getPersonPlaceFacts(
 		}
 		throw error;
 	}
+}
+
+export async function getPersonPlaceFacts(
+	entityId: string,
+): Promise<PersonPlaceFacts | null> {
+	try {
+		const personRows = await query<{ personId: string }>(
+			"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+			[entityId],
+		);
+		if (personRows.length === 0) return null;
+		return await personPlaceFactsForPersonId(personRows[0].personId);
+	} catch (error) {
+		if (isMissingMysqlSchema(error)) {
+			console.warn(
+				"tanahpedia person place facts are not deployed yet; hiding the places section",
+				error,
+			);
+			return null;
+		}
+		throw error;
+	}
+}
+
+/**
+ * Preview-hover person enrichment in one pass — resolves the person row
+ * once and shares it between the roles and place-facts reads instead of
+ * each loader repeating the lookup against the shared 5-connection pool.
+ */
+export async function getPersonPreviewFacts(entityId: string): Promise<{
+	roles: PersonRole[];
+	places: PersonPlaceFacts | null;
+}> {
+	const personRows = await query<{ personId: string }>(
+		"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+		[entityId],
+	);
+	if (personRows.length === 0) return { roles: [], places: null };
+	const personId = personRows[0].personId;
+	const [roles, places] = await Promise.all([
+		personRolesForPersonId(personId),
+		personPlaceFactsForPersonId(personId),
+	]);
+	return { roles, places };
 }
 
 export async function getCategoryCounts(): Promise<

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { selectedPediaImageLink } from "@/lib/tanahpedia/image-selection";
 import {
 	toPreviewHtml,
 	truncatePreviewSnippet,
@@ -7,15 +8,13 @@ import type {
 	TanahpediaPreviewData,
 	TanahpediaPreviewFact,
 } from "@/lib/tanahpedia/preview-types";
-import { selectedPediaImageLink } from "@/lib/tanahpedia/image-selection";
 import {
 	ENTITY_TYPE_LABELS,
-	get3DModels,
+	get3DModelsForEntities,
 	getEntityImagesForEntry,
 	getEntryByUniqueName,
 	getEntryImages,
-	getPersonPlaceFacts,
-	getPersonRoles,
+	getPersonPreviewFacts,
 	getPlaceMapMarkersForEntry,
 } from "@/lib/tanahpedia/service";
 import type { PediaImageLink, PersonRole } from "@/lib/tanahpedia/types";
@@ -91,82 +90,68 @@ export async function GET(
 	}
 	const personEntity = entry.entities.find((e) => e.entityType === "PERSON");
 	const enrichmentFailures: string[] = [];
-	const [
-		markers,
-		personPlaces,
-		personRoles,
-		entryImages,
-		entityImages,
-		modelsByEntity,
-	] = await Promise.all([
-		optional(
-			"map markers",
-			getPlaceMapMarkersForEntry(entry.id),
-			[],
-			enrichmentFailures,
-		),
-		personEntity
-			? optional(
-					"person facts",
-					getPersonPlaceFacts(personEntity.entityId),
-					null,
-					enrichmentFailures,
-				)
-			: Promise.resolve(null),
-		personEntity
-			? optional(
-					"person roles",
-					getPersonRoles(personEntity.entityId),
-					[],
-					enrichmentFailures,
-				)
-			: Promise.resolve([]),
-		optional(
-			"entry images",
-			getEntryImages(entry.id),
-			[],
-			enrichmentFailures,
-		),
-		optional(
-			"entity images",
-			getEntityImagesForEntry(entry.id),
-			[],
-			enrichmentFailures,
-		),
-		optional(
-			"3D models",
-			Promise.all(entry.entities.map((entity) => get3DModels(entity.entityId))),
-			[],
-			enrichmentFailures,
-		),
-	]);
+	const [markers, person, entryImages, entityImages, models] =
+		await Promise.all([
+			optional(
+				"map markers",
+				getPlaceMapMarkersForEntry(entry.id),
+				[],
+				enrichmentFailures,
+			),
+			personEntity
+				? optional(
+						"person facts",
+						getPersonPreviewFacts(personEntity.entityId),
+						{ roles: [], places: null },
+						enrichmentFailures,
+					)
+				: Promise.resolve({ roles: [], places: null }),
+			optional(
+				"entry images",
+				getEntryImages(entry.id),
+				[],
+				enrichmentFailures,
+			),
+			optional(
+				"entity images",
+				getEntityImagesForEntry(entry.id),
+				[],
+				enrichmentFailures,
+			),
+			optional(
+				"3D models",
+				get3DModelsForEntities(entry.entities.map((entity) => entity.entityId)),
+				[],
+				enrichmentFailures,
+			),
+		]);
 
 	const facts: TanahpediaPreviewFact[] = [];
-	if (personRoles.length > 0) {
+	if (person.roles.length > 0) {
 		facts.push({
 			label: "תפקיד",
-			value: personRoles.map((role) => ROLE_FACT_LABELS[role]).join(", "),
+			value: person.roles.map((role) => ROLE_FACT_LABELS[role]).join(", "),
 		});
 	}
-	if (personPlaces?.birth) {
+	if (person.places?.birth) {
 		facts.push({
 			label: "מקום לידה",
-			value: personPlaces.birth.label,
-			entryUniqueName: personPlaces.birth.entryUniqueName,
+			value: person.places.birth.label,
+			entryUniqueName: person.places.birth.entryUniqueName,
 		});
 	}
-	for (const activity of personPlaces?.activity.slice(0, 2) ?? []) {
+	for (const activity of person.places?.activity.slice(0, 2) ?? []) {
 		facts.push({
 			label: "מקום פעילות",
 			value: activity.label,
 			entryUniqueName: activity.entryUniqueName,
 		});
 	}
-	if (personPlaces?.death) {
+	if (person.places?.death) {
 		facts.push({
 			label: "מקום פטירה",
-			value: personPlaces.death.label,
-			entryUniqueName: personPlaces.death.entryUniqueName,
+			value: person.places.death.label,
+			entryUniqueName: person.places.death.entryUniqueName,
 		});
 	}
 	if (!personEntity && entry.entities.length > 0) {
@@ -181,7 +166,6 @@ export async function GET(
 		});
 	}
 
-	const models = modelsByEntity.flat();
 	const model = models.find((item) => item.altGroupId === null) ?? models[0];
 	const image = primaryPublishedImage(
 		entry.entities,

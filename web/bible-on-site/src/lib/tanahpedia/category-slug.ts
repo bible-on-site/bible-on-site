@@ -5,6 +5,7 @@ import type {
 	EntityType,
 	PersonRole,
 } from "./types";
+import { normalizedUniqueNameFromParam } from "./unique-name-param";
 
 /** Subcategories are always reached through a parent entity type listing. */
 export type SubCategoryKey = PersonRole | AnimalKind | AnimalPurity;
@@ -71,14 +72,7 @@ export function categoryHref(key: CategoryKey): string {
  * Next.js supplies decoded segments; percent-encoded input is decoded defensively.
  */
 function normalizeSlug(raw: string): string {
-	let value = raw.trim();
-	try {
-		value = decodeURIComponent(value);
-	} catch {
-		// Malformed escapes — match on the raw segment
-	}
-	return value
-		.normalize("NFC")
+	return normalizedUniqueNameFromParam(raw)
 		.toLowerCase()
 		.replace(/[\s_]+/g, "-")
 		.replace(/^-+|-+$/g, "");
