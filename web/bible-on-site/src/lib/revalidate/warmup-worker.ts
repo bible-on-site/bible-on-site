@@ -275,7 +275,7 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		for (const job of jobs.values()) {
 			if (job.targets?.size === 0) jobs.delete(job.id);
 		}
-		if (jobs.size === 0) lastFailure = null;
+		if (jobs.size === 0 && !terminalWarmupFailure) lastFailure = null;
 		running = false;
 		schedule(woken || pending || batch.length > 0 ? 0 : POLL_MS);
 	}

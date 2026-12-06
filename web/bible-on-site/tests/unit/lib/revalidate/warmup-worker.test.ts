@@ -426,13 +426,23 @@ test("drops a target after a bounded number of render verification failures", as
 	expect(recordIsrWarmTarget).toHaveBeenLastCalledWith(
 		expect.objectContaining({ path: work.paths[0], outcome: "failed" }),
 	);
-	expect(websiteWarmupStatus()?.warming).toBe(0);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: expect.any(String),
+	});
 
 	jest.mocked(query).mockResolvedValueOnce([{ id: "21", work }]);
+	fetch.mockImplementationOnce(async () => successfulWarm(work.paths[0], "21"));
 	wakeWebsiteWarmup(true);
 	await jest.runOnlyPendingTimersAsync();
 	expect(jest.mocked(query).mock.calls.at(-1)?.[1]?.[0]).toBe("0");
 	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: null,
+	});
 });
 
 test("ignores stale or unrelated cache writes and automatically retries an unpersisted render", async () => {
