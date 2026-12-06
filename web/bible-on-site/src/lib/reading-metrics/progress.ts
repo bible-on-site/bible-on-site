@@ -17,7 +17,11 @@
  * position, not a completion record.
  */
 
-import { READABLE_BLOCK_TAGS } from "../../../../shared/reading-metrics/text";
+import {
+	isFootnoteReferenceMarkup,
+	isFootnoteContainer as isSharedFootnoteContainer,
+	READABLE_BLOCK_TAGS,
+} from "../../../../shared/reading-metrics/text";
 
 /** Line-box geometry of one rendered text fragment, in content-axis px. */
 export interface UnitLineBox {
@@ -174,38 +178,19 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
  * reports CONTAINED_BY, not PRECEDING), so nested blocks split exactly
  * where the scanner's close tags did.
  */
-const FOOTNOTE_CONTAINER_TAGS = new Set(["ol", "ul", "section", "aside", "div"]);
-const FOOTNOTE_ARIA_LABELS = new Set([
-	"הערות",
-	"הערות שוליים",
-	"footnotes",
-	"endnotes",
-]);
-
-/**
- * DOM form of `stripArticleFootnoteContent`'s container recognition. Keep the
- * two twins aligned: class/role mark all five container tags, while the
- * legacy aria-label form is section-only.
- */
 function isFootnoteContainer(element: Element): boolean {
-	const tag = element.tagName.toLowerCase();
-	if (!FOOTNOTE_CONTAINER_TAGS.has(tag)) return false;
-	const classes = (element.getAttribute("class") ?? "")
-		.split(/\s+/)
-		.map((value) => value.toLowerCase());
-	if (classes.includes("footnotes") || classes.includes("endnotes")) return true;
-	if ((element.getAttribute("role") ?? "").toLowerCase() === "doc-endnotes") {
-		return true;
-	}
-	const label = element.getAttribute("aria-label");
-	return (
-		tag === "section" &&
-		label !== null &&
-		FOOTNOTE_ARIA_LABELS.has(label.toLowerCase())
-	);
+	return isSharedFootnoteContainer({
+		tagName: element.tagName,
+		className: element.getAttribute("class"),
+		role: element.getAttribute("role"),
+		ariaLabel: element.getAttribute("aria-label"),
+	});
 }
 
-function closestFootnoteContainer(root: Element, element: Element | null): Element | null {
+function closestFootnoteContainer(
+	root: Element,
+	element: Element | null,
+): Element | null {
 	for (let current = element; current; current = current.parentElement) {
 		if (current !== root && isFootnoteContainer(current)) return current;
 		if (current === root) break;
@@ -215,12 +200,7 @@ function closestFootnoteContainer(root: Element, element: Element | null): Eleme
 
 /** Whether a sup is a footnote reference rather than ordinary superscript. */
 function isFootnoteReferenceSup(sup: Element): boolean {
-	// The writer applies this recognition to the serialized sup. Serializing
-	// the DOM node back keeps the DOM twin on the same rule, including refs
-	// nested inside the sup.
-	return /doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(
-		sup.outerHTML,
-	);
+	return isFootnoteReferenceMarkup(sup.outerHTML);
 }
 
 export function readableDomSegments(
@@ -240,14 +220,20 @@ export function readableDomSegments(
 		// script/style bodies are stripped by sanitization already, but a
 		// stray one must not grow a readable segment the counter never saw.
 		const inert = text.parentElement?.closest("script,style,noscript");
-		if (excludeFootnotes && closestFootnoteContainer(root, text.parentElement)) {
+		if (
+			excludeFootnotes &&
+			closestFootnoteContainer(root, text.parentElement)
+		) {
 			// The stored counter cuts the source at the first recognized
 			// container, so nothing at or after that point has a metric row.
 			break;
 		}
 		const sup = text.parentElement?.closest("sup");
 		const footnoteReference =
-			excludeFootnotes && sup !== null && sup !== undefined && isFootnoteReferenceSup(sup);
+			excludeFootnotes &&
+			sup !== null &&
+			sup !== undefined &&
+			isFootnoteReferenceSup(sup);
 		if (!inert && !footnoteReference) {
 			while (
 				boundaryIdx < boundaries.length &&
