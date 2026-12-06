@@ -429,10 +429,9 @@ impl ArticleSearchIndex {
             let snapshot = self.inner.read().await;
             (snapshot.epoch, snapshot.sync_generation)
         };
-        let Some((epoch, _)) = store::state_probe(self.conn()).await? else {
+        let Some((epoch, generation)) = store::change_probe(self.conn()).await? else {
             return Ok(());
         };
-        let generation = store::sync_generation(self.conn()).await?;
         if epoch != current_epoch || generation != current_generation {
             self.load().await?;
         }
@@ -1565,14 +1564,13 @@ mod tests {
         index.refresh_if_stale().await.expect("probe without state");
         assert_eq!(index.doc_count().await, 0);
 
-        // Same epoch → the probe returns without touching docs.
+        // Same epoch and generation → the single probe returns without touching docs.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([
                     ("model_epoch", 1_i32.into()),
-                    ("doc_count", 5_i32.into()),
+                    ("sync_generation", 0_i64.into()),
                 ])],
-                vec![],
             ])
             .into_connection();
         let index = index_on(conn);
@@ -1588,9 +1586,8 @@ mod tests {
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([
                     ("model_epoch", 9_i32.into()),
-                    ("doc_count", 1_i32.into()),
+                    ("sync_generation", 0_i64.into()),
                 ])],
-                vec![],
                 vec![mock_row([
                     ("schema_version", store::SCHEMA_VERSION.into()),
                     ("doc_count", 1_i32.into()),
@@ -3184,9 +3181,8 @@ mod tests {
                 vec![mock_row([("acquired", 0_i64.into())])],
                 vec![mock_row([
                     ("model_epoch", 1_i32.into()),
-                    ("doc_count", 1_i32.into()),
-                ])], // state probe
-                vec![mock_row([("generation", 1_i64.into())])],
+                    ("sync_generation", 1_i64.into()),
+                ])], // combined epoch/generation probe
                 vec![mock_row([
                     ("schema_version", store::SCHEMA_VERSION.into()),
                     ("doc_count", 1_i32.into()),

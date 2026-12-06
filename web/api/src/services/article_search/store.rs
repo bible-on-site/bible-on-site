@@ -280,36 +280,26 @@ pub async fn save_state<C: ConnectionTrait>(
     Ok(())
 }
 
-/// The current model epoch/doc-count without the blob — a cheap change probe.
-/// An older schema returns no state so startup rebuilds it before serving hits.
-pub async fn state_probe<C: ConnectionTrait>(conn: &C) -> Result<Option<(i32, i32)>, DbErr> {
+/// The current model epoch and incremental-write generation without the blob —
+/// one cheap change probe. An older schema returns no state so startup rebuilds
+/// it before serving hits.
+pub async fn change_probe<C: ConnectionTrait>(conn: &C) -> Result<Option<(i32, i64)>, DbErr> {
     let row = conn
         .query_one_raw(mysql(
-            "SELECT model_epoch, doc_count FROM article_search_state WHERE id = 1 AND schema_version = ?",
+            "SELECT s.model_epoch, COALESCE(g.generation, 0) AS sync_generation \
+             FROM article_search_state s \
+             LEFT JOIN article_search_sync_state g ON g.id = 1 \
+             WHERE s.id = 1 AND s.schema_version = ?",
             vec![SCHEMA_VERSION.into()],
         ))
         .await?;
     row.map(|row| {
         Ok((
             row.try_get::<i32>("", "model_epoch")?,
-            row.try_get::<i32>("", "doc_count")?,
+            row.try_get::<i64>("", "sync_generation").unwrap_or(0),
         ))
     })
     .transpose()
-}
-
-/// Current incremental-write generation; zero when no batch has completed
-/// since the derived table was created.
-pub async fn sync_generation<C: ConnectionTrait>(conn: &C) -> Result<i64, DbErr> {
-    let row = conn
-        .query_one_raw(Statement::from_string(
-            DbBackend::MySql,
-            "SELECT generation FROM article_search_sync_state WHERE id = 1",
-        ))
-        .await?;
-    Ok(row
-        .and_then(|row| row.try_get::<i64>("", "generation").ok())
-        .unwrap_or(0))
 }
 
 /// Advances the generation after a complete index-write batch. Only the
@@ -681,16 +671,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_state_and_state_probe_map_the_singleton_row() {
+    async fn load_state_and_change_probe_map_the_singleton_rows() {
         let conn = conn_with_queries(vec![vec![mock_row([
             ("schema_version", SCHEMA_VERSION.into()),
             ("doc_count", 42_i32.into()),
             ("model_epoch", 7_i32.into()),
+            ("sync_generation", 3_i64.into()),
             ("model", vec![9_u8, 8].into()),
         ])]]);
         let state = load_state(&conn).await.expect("state").expect("row");
         assert_eq!(state.model_epoch, 7);
         assert_eq!(state.doc_count, 42);
+        assert_eq!(state.sync_generation, 3);
         assert_eq!(state.blob, vec![9_u8, 8]);
 
         let conn = conn_with_queries(vec![vec![]]);
@@ -698,12 +690,12 @@ mod tests {
 
         let conn = conn_with_queries(vec![vec![mock_row([
             ("model_epoch", 3_i32.into()),
-            ("doc_count", 42_i32.into()),
+            ("sync_generation", 42_i64.into()),
         ])]]);
-        assert_eq!(state_probe(&conn).await.expect("probe"), Some((3, 42)));
+        assert_eq!(change_probe(&conn).await.expect("probe"), Some((3, 42)));
 
         let conn = conn_with_queries(vec![vec![]]);
-        assert_eq!(state_probe(&conn).await.expect("probe"), None);
+        assert_eq!(change_probe(&conn).await.expect("probe"), None);
     }
 
     #[tokio::test]
