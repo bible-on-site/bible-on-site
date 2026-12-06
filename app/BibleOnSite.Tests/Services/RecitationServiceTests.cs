@@ -32,6 +32,8 @@ public class RecitationServiceTests
         pcm.CopyTo(wav, 44);
         return wav;
     }
+    private static byte[] PlainClipWav() => Wav("WAV"u8.ToArray());
+    private static byte[] PcmClipWav() => Wav("PCM WAV"u8.ToArray());
     private static List<Pasuk> Canonical() => [new() { PasukNum = 1, Text = "ברא אור", Segments = [
         new() { Type = SegmentType.Qri, Value = "ברא" }, new() { Type = SegmentType.Qri, Value = "אור" }] }];
     private static RecitationTrack Track(int id, byte[] audio, string status = "ready") => new(id,
@@ -228,16 +230,51 @@ public class RecitationServiceTests
         extension.Bundle(); var service = extension.Service;
         await service.DownloadAsync([1]);
         var decoder = new Mock<IRecitationAudioDecoder>();
+        var clipWav = Wav("clip PCM"u8.ToArray());
         decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("clip WAV"u8.ToArray());
+            .ReturnsAsync(clipWav);
         var clip = await service.PrepareAudioAsync(1, Canonical(), 100, 800, decoder: decoder.Object);
         Path.GetFileName(clip).Should().StartWith("clip-");
-        (await File.ReadAllBytesAsync(clip, TestContext.Current.CancellationToken)).Should().Equal("clip WAV"u8.ToArray());
+        (await File.ReadAllBytesAsync(clip, TestContext.Current.CancellationToken)).Should().Equal(clipWav);
         (double Start, double End)[] approved = [(100, 800)];
         decoder.Verify(d => d.CreateClipAsync(It.Is<string>(p => p.EndsWith(".ogg")),
             It.Is<IReadOnlyList<(double Start, double End)>>(r => r.SequenceEqual(approved)),
             It.IsAny<CancellationToken>()), Times.Once);
         decoder.Verify(d => d.CreateChapterAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ClipCacheReusesTheExactRangeKey_AndSeparatesPauseVariants()
+    {
+        await using var storage = new TestStorage(); var extension = new Extension(storage);
+        var source = "original alignment MP3"u8.ToArray();
+        var opus = "OggS derived playback"u8.ToArray();
+        var track = Track(1, source) with { Playback = new("ogg-opus", Hash(opus), opus.Length, 24000, Hash(source)) };
+        extension.Package = new(1, [track]);
+        extension.Audio["/recordings/1_record.mp3"] = opus;
+        extension.Bundle(); var service = extension.Service;
+        await service.DownloadAsync([1]);
+        var decoder = new Mock<IRecitationAudioDecoder>();
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Wav("plain clip"u8.ToArray()));
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>(), 250))
+            .ReturnsAsync(Wav("paused clip"u8.ToArray()));
+        (double Start, double End)[] ranges = [(100, 800), (900, 1800)];
+
+        var first = await service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, ranges, decoder.Object, 0);
+        var replay = await service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, ranges, decoder.Object, 0);
+        var paused = await service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, ranges, decoder.Object, 250);
+
+        replay.Should().Be(first, "the deterministic key hits the verified WAV instead of decoding again");
+        paused.Should().NotBe(first, "the generated-silence length is part of the key");
+        File.Exists(first + ".sha256").Should().BeTrue();
+        decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+            It.IsAny<CancellationToken>(), 250), Times.Once);
     }
 
     [Theory]
@@ -620,10 +657,10 @@ public class RecitationServiceTests
         var service = server.Service;
         server.Bundle(); await service.UpdateAsync(TestContext.Current.CancellationToken); await service.DownloadAsync([1]);
         var decoder = new Mock<IRecitationAudioDecoder>();
-        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>(), 2000)).ReturnsAsync("WAV"u8.ToArray());
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>(), 2000)).ReturnsAsync(PlainClipWav());
         var ranges = new List<(double Start, double End)> { (100, 1800) };
         var clip = await service.PrepareAudioAsync(1, Canonical(), null, null, CancellationToken.None, ranges, decoder.Object, 2000);
-        (await File.ReadAllBytesAsync(clip, TestContext.Current.CancellationToken)).Should().Equal("WAV"u8.ToArray());
+        (await File.ReadAllBytesAsync(clip, TestContext.Current.CancellationToken)).Should().Equal(PlainClipWav());
         decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.Is<IReadOnlyList<(double Start, double End)>>(r => r.SequenceEqual(ranges)), It.IsAny<CancellationToken>(), 2000), Times.Once);
         await service.Invoking(s => s.PrepareAudioAsync(1, Canonical(), null, null, CancellationToken.None, ranges, decoder.Object, double.NaN)).Should().ThrowAsync<InvalidDataException>();
     }
@@ -639,9 +676,9 @@ public class RecitationServiceTests
         server.Bundle(); await service.UpdateAsync(TestContext.Current.CancellationToken); await service.DownloadAsync([1]);
         var decoder = new Mock<IRecitationAudioDecoder>();
         decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("PCM WAV"u8.ToArray());
+            .ReturnsAsync(PcmClipWav());
         var word = await service.PrepareAudioAsync(1, Canonical(), 100, 800, decoder: decoder.Object);
-        (await File.ReadAllBytesAsync(word, TestContext.Current.CancellationToken)).Should().Equal("PCM WAV"u8.ToArray());
+        (await File.ReadAllBytesAsync(word, TestContext.Current.CancellationToken)).Should().Equal(PcmClipWav());
         (double Start, double End)[] approved = [(100, 800)];
         decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.Is<IReadOnlyList<(double Start, double End)>>(r => r.SequenceEqual(approved)), It.IsAny<CancellationToken>()), Times.Once);
         await service.Invoking(s => s.PrepareAudioAsync(1, Canonical(), 0, 800, decoder: decoder.Object)).Should().ThrowAsync<InvalidDataException>();
@@ -685,7 +722,7 @@ public class RecitationServiceTests
             new() { PasukNum = 2, Text = "ג", Segments = [new() { Type = SegmentType.Qri, Value = "ג" }] }];
         var decoder = new Mock<IRecitationAudioDecoder>();
         decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("PCM WAV"u8.ToArray());
+            .ReturnsAsync(PcmClipWav());
 
         var act = () => service.PrepareAudioAsync(1, pasukim, start, end, decoder: decoder.Object);
         if (approved)
@@ -729,10 +766,10 @@ public class RecitationServiceTests
             new() { PasukNum = 2, Text = "ג", Segments = [new() { Type = SegmentType.Qri, Value = "ג" }] }];
         var decoder = new Mock<IRecitationAudioDecoder>();
         decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("PCM WAV"u8.ToArray());
+            .ReturnsAsync(PcmClipWav());
         // The tapped word still plays only its own approved interval.
         var wordClip = await service.PrepareAudioAsync(1, pasukim, 900, 1800, decoder: decoder.Object);
-        (await File.ReadAllBytesAsync(wordClip, TestContext.Current.CancellationToken)).Should().Equal("PCM WAV"u8.ToArray());
+        (await File.ReadAllBytesAsync(wordClip, TestContext.Current.CancellationToken)).Should().Equal(PcmClipWav());
         (double Start, double End)[] wordRange = [(900, 1800)];
         decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.Is<IReadOnlyList<(double Start, double End)>>(r => r.SequenceEqual(wordRange)), It.IsAny<CancellationToken>()), Times.Once);
         // The main Play button prepares the whole perek as joined pasuk ranges...
