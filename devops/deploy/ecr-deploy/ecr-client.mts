@@ -112,6 +112,13 @@ export async function withRetry<T>(
 	throw lastError;
 }
 
+function credentialsFor(
+	useEnvCredentials: boolean | undefined,
+	profile: string | undefined,
+): AwsCredentialIdentityProvider {
+	return useEnvCredentials ? fromEnv() : fromSSO({ profile });
+}
+
 /**
  * Gets ECR configuration from environment variables.
  *
@@ -136,8 +143,8 @@ export async function getECRConfig(): Promise<ECRConfig> {
 	const profile = process.env.AWS_PROFILE;
 
 	// Detect CI mode: either explicit CI=true or AWS credentials are set (from OIDC)
-	const isCI = process.env.CI === "true" || !!process.env.AWS_ACCESS_KEY_ID;
-	const useEnvCredentials = isCI;
+	const useEnvCredentials =
+		process.env.CI === "true" || !!process.env.AWS_ACCESS_KEY_ID;
 
 	if (!region) {
 		throw new Error(
@@ -151,10 +158,7 @@ export async function getECRConfig(): Promise<ECRConfig> {
 		);
 	}
 
-	// Get credentials provider based on mode
-	const credentials: AwsCredentialIdentityProvider = useEnvCredentials
-		? fromEnv()
-		: fromSSO({ profile });
+	const credentials = credentialsFor(useEnvCredentials, profile);
 
 	// Get account ID from STS if not provided
 	let accountId = process.env.AWS_ACCOUNT_ID;
@@ -186,9 +190,7 @@ export async function getECRConfig(): Promise<ECRConfig> {
 }
 
 export function createECRClient(config: ECRConfig): ECRClient {
-	const credentials: AwsCredentialIdentityProvider = config.useEnvCredentials
-		? fromEnv()
-		: fromSSO({ profile: config.profile });
+	const credentials = credentialsFor(config.useEnvCredentials, config.profile);
 
 	return new ECRClient({
 		region: config.region,
