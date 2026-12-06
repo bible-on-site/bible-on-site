@@ -71,8 +71,8 @@ impl Database {
         })
     }
 
-    #[allow(dead_code)]
-    pub fn from_connection(connection: DatabaseConnection) -> Self {
+    #[cfg(test)]
+    pub(crate) fn from_connection(connection: DatabaseConnection) -> Self {
         Self {
             connection: Arc::new(connection),
         }

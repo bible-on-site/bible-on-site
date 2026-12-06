@@ -2,34 +2,16 @@
 //! Only includes the queries needed for PDF generation.
 
 use crate::db::Database;
-use entities::article::{Column as ArticleCol, Entity as ArticleEntity, Model as Article};
-use entities::author::{Entity as AuthorEntity, Model as Author};
+use entities::article::{Column as ArticleCol, Entity as ArticleEntity};
+use entities::author::Entity as AuthorEntity;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-
-/// Fetch all articles for a given perek.
-#[allow(dead_code)]
-pub async fn get_articles_by_perek(db: &Database, perek_id: i32) -> anyhow::Result<Vec<Article>> {
-    Ok(ArticleEntity::find()
-        .filter(ArticleCol::PerekId.eq(perek_id as i16))
-        .all(db.get_connection())
-        .await?)
-}
-
-/// Fetch author by ID.
-#[allow(dead_code)]
-pub async fn get_author(db: &Database, author_id: i32) -> anyhow::Result<Author> {
-    AuthorEntity::find_by_id(author_id)
-        .one(db.get_connection())
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Author {} not found", author_id))
-}
 
 /// Render rows per perek with the author name prepended.
 pub type ArticleRows = std::collections::HashMap<i16, Vec<(String, String, String)>>;
 
 /// Fetch every article (with its author) for all `perakim_ids` in two queries:
-/// one for the articles, one for all referenced authors. `article_ids`/`author_ids`
-/// filters match `get_articles_by_perek` + caller-side filtering in handlers.rs.
+/// one for the articles, one for all referenced authors. Optional `article_ids`
+/// and `author_ids` filters limit the article query.
 /// Returns an empty map when no database is configured (`db` is `None`).
 pub async fn get_articles_and_authors(
     db: Option<&Database>,
@@ -85,6 +67,7 @@ pub async fn get_articles_and_authors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use entities::{article::Model as Article, author::Model as Author};
     use sea_orm::{DatabaseBackend, MockDatabase};
 
     fn article_model(id: i32, perek_id: i16, author_id: i16) -> Article {
@@ -106,24 +89,6 @@ mod tests {
             name: format!("Author {id}"),
             details: format!("Details {id}"),
         }
-    }
-
-    #[tokio::test]
-    async fn get_articles_by_perek_returns_all_articles() {
-        let db = Database::from_connection(
-            MockDatabase::new(DatabaseBackend::MySql)
-                .append_query_results::<Article, Vec<Article>, _>([vec![
-                    article_model(1, 5, 10),
-                    article_model(2, 5, 11),
-                ]])
-                .into_connection(),
-        );
-
-        let articles = get_articles_by_perek(&db, 5).await.unwrap();
-
-        assert_eq!(articles.len(), 2);
-        assert_eq!(articles[0].perek_id, 5);
-        assert_eq!(articles[1].author_id, 11);
     }
 
     #[tokio::test]
@@ -195,21 +160,5 @@ mod tests {
         assert_eq!(rows.get(&5).unwrap().len(), 1);
         assert_eq!(rows.get(&5).unwrap()[0].1, "Author 10");
         assert_eq!(db.get_connection().clone().into_transaction_log().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn get_author_returns_author_or_not_found() {
-        let db = Database::from_connection(
-            MockDatabase::new(DatabaseBackend::MySql)
-                .append_query_results::<Author, Vec<Author>, _>([vec![author_model(4)]])
-                .append_query_results::<Author, Vec<Author>, _>([vec![]])
-                .into_connection(),
-        );
-
-        let author = get_author(&db, 4).await.unwrap();
-        assert_eq!(author.name, "Author 4");
-
-        let err = get_author(&db, 404).await.unwrap_err();
-        assert!(err.to_string().contains("Author 404 not found"));
     }
 }
