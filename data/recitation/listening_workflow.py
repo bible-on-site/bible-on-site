@@ -92,12 +92,13 @@ class ConcernWorkflow:
             raise ValueError("The local result mirror has no matching durable provenance")
         self.chapter_labels = chapter_labels(self.paths["canonicalPath"])
         self.actions = ActionDatabase(self.paths["actionStore"])
+        self.input_revision = None
         self.status = {"state": "starting", "policy": POLICY, "publicationStatus": "local-validated-results",
                        "automaticApprovals": 0, "originalSourceWrites": 0}
 
     def _fetch(self, suffix):
-        """Read only the two fixed local JSON endpoints, without redirects or URL schemes."""
-        if suffix not in ("/api/export", "/api/preparation-workload"):
+        """Read only the fixed local JSON endpoints, without redirects or URL schemes."""
+        if suffix not in ("/api/export", "/api/export-revision", "/api/preparation-workload"):
             raise ValueError("Unknown local workflow endpoint")
         with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)) as connection:
             connection.request("GET", suffix)
@@ -221,13 +222,16 @@ class ConcernWorkflow:
     def _process_contexts(self):
         """Only an actual saved source selection may trigger new local CUDA work."""
         latest = {row["taskId"]: row for row in self.actions.responses()}
+        outcomes_by_submission = defaultdict(list)
+        for row in self.actions.outcomes():
+            outcomes_by_submission[row.get("submissionId")].append(row)
         for task_id, response in latest.items():
             if response["kind"] != "locate-source-range":
                 continue
-            outcomes = [row for row in self.actions.outcomes() if row.get("submissionId") == response["submissionId"]]
+            outcomes = outcomes_by_submission[response["submissionId"]]
             if outcomes and outcomes[-1]["state"] != "preparing":
                 continue
-            if {row["taskId"]: row for row in self.actions.responses()}.get(task_id, {}).get("responseSha256") != response["responseSha256"]:
+            if self.actions.response_for(task_id).get("responseSha256") != response["responseSha256"]:
                 self.actions.record_outcome(response["submissionId"], "pending", {"reasonCode": "superseded_source_selection"})
                 continue
             task = self.actions.task(task_id)
@@ -248,7 +252,7 @@ class ConcernWorkflow:
                     with original_audio_errors("Selected original audio preparation failed"):
                         study = self.context_builder(task, response)
                         path = Path(self.context_writer(study, folder, task["label"]))
-                if {row["taskId"]: row for row in self.actions.responses()}.get(task_id, {}).get("responseSha256") != response["responseSha256"]:
+                if self.actions.response_for(task_id).get("responseSha256") != response["responseSha256"]:
                     self.actions.record_outcome(response["submissionId"], "pending", {"reasonCode": "superseded_source_selection"})
                     continue
                 approved = self._good_ref(task)
@@ -421,6 +425,7 @@ class ConcernWorkflow:
                 raise ValueError("A replacement concern candidate changed canonical word identities")
             self._task_state(task["taskId"], "review", {"caseRef": ref,
                 "reasonCode": "current_source_bound_verse_candidate"})
+            public_tasks[task["taskId"]].update(state="review", caseRef=deepcopy(ref))
             changed = True
         return changed
 
@@ -521,8 +526,7 @@ class ConcernWorkflow:
         recorded, ready = self._ready()
         tasks = self.actions.tasks(private=True)
         public_tasks = {row["taskId"]: row for row in self.actions.public_view()["tasks"]}
-        if self._link_current_candidates(tasks, public_tasks, cases):
-            public_tasks = {row["taskId"]: row for row in self.actions.public_view()["tasks"]}
+        self._link_current_candidates(tasks, public_tasks, cases)
         grouped = defaultdict(list)
         for task in tasks:
             grouped[task["perekId"]].append(task)
@@ -548,12 +552,16 @@ class ConcernWorkflow:
                 self._save(state="workflow_error", reasonCode="action_preparation_requires_attention")
                 raise
             while True:
-                try:
-                    self._process_contexts()
-                    self.refresh()
-                except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as error:
-                    write_state_json(self.state / "workflow-error.json", {"error": str(error), "recordedAt": now()})
-                    self._save(state="workflow_error", reasonCode="validation_requires_attention")
+                input_revision = self.fetch("/api/export-revision")["revision"]
+                if input_revision != self.input_revision:
+                    try:
+                        self._process_contexts()
+                        self.refresh()
+                    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as error:
+                        write_state_json(self.state / "workflow-error.json", {"error": str(error), "recordedAt": now()})
+                        self._save(state="workflow_error", reasonCode="validation_requires_attention")
+                    else:
+                        self.input_revision = input_revision
                 if once:
                     return self.status
                 time.sleep(self.config.get("pollSeconds", 5))

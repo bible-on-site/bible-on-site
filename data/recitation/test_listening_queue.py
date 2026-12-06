@@ -1054,6 +1054,10 @@ class AccumulatedQueueTests(unittest.TestCase):
         self.assertEqual(response.status, 403)
         response.read()
         headers["X-Review-Token"] = view["token"]
+        connection.request("GET", "/api/export-revision")
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        before_revision = json.loads(response.read())["revision"]
         connection.request("POST", "/api/reviews", json.dumps(self.payload), headers)
         response = connection.getresponse()
         self.assertEqual(response.status, 200)
@@ -1064,6 +1068,11 @@ class AccumulatedQueueTests(unittest.TestCase):
         response = connection.getresponse()
         self.assertEqual(json.loads(response.read()), {"version": 1, **self.db.export_feedback(),
                                                        "publicationStatus": "held"})
+        connection.request("GET", "/api/export-revision")
+        response = connection.getresponse()
+        after_revision = json.loads(response.read())
+        self.assertEqual(after_revision["version"], 1)
+        self.assertNotEqual(after_revision["revision"], before_revision)
         connection.request("GET", "/api/preparation-workload")
         response = connection.getresponse()
         workload = json.loads(response.read())

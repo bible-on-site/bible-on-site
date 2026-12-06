@@ -341,6 +341,18 @@ class ActionDatabase:
             return [json.loads(row[0]) for row in db.execute(
                 "SELECT body FROM action_response ORDER BY saved_at,rowid")]
 
+    def response_for(self, taskId):
+        """Return the latest human response for one task without scanning every response."""
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT body FROM action_response WHERE task_id=? "
+                             "ORDER BY saved_at DESC,rowid DESC LIMIT 1", (taskId,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def response_revision(self):
+        """Cheaply detect appends to the immutable human-response stream."""
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM action_response").fetchone()
+
     def outcomes(self):
         """Return actual append-only worker events separately from human responses."""
         with closing(sqlite3.connect(self.path)) as db:
