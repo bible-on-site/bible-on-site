@@ -101,7 +101,7 @@ public class PushNotificationServiceTests
                 throw new HttpRequestException("not deployed");
             }
             Registrations.Add((registration, authToken));
-            return Task.FromResult(new PushDeviceRegistrationResult(false, LegacyUnresolved));
+            return Task.FromResult(new PushDeviceRegistrationResult(LegacyUnresolved));
         }
         public Task UnregisterAsync(string userId, string? authToken, CancellationToken ct)
         {
@@ -212,7 +212,7 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(
+        var service = new PushNotificationService(
             platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         return (service, platform, prefs, store, registry);
     }
@@ -377,7 +377,7 @@ public class PushNotificationServiceTests
         // run even though the preference is off — otherwise the FCM topic
         // membership outlives the toggle and the device keeps receiving pushes.
         platform.FailUnsubscribe = false;
-        var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, new FakeRegistry(), () => "9.9.9", new FakeIdentity());
+        var relaunch = new PushNotificationService(platform, prefs, store, new FakeRegistry(), () => "9.9.9", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
@@ -430,7 +430,7 @@ public class PushNotificationServiceTests
         // Re-opt-in re-subscribed and cleared the marker, so this opt-out's
         // unsubscribe is a normal one — no deferred retry on the next launch.
         platform.Unsubscribed.Should().HaveCount(2);
-        var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var relaunch = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
         platform.Unsubscribed.Should().HaveCount(2);
     }
@@ -443,7 +443,7 @@ public class PushNotificationServiceTests
 
         // A fresh instance has no resolved _userId; the persisted identity
         // from the original registration must still drive the unregister.
-        var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var relaunch = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         var result = await relaunch.SetEnabledAsync(false, CancellationToken.None);
 
         result.Should().Be(PushEnableResult.Disabled);
@@ -518,12 +518,12 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var service = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         await service.SetEnabledAsync(true, CancellationToken.None);
 
         // Second launch (new instance, same stores): apply re-subscribes the
         // topic but must not re-POST an identical registration.
-        var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var relaunch = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
         registry.Registrations.Should().ContainSingle();
@@ -552,13 +552,13 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new ControlledRegistry();
-        using var service = PushNotificationService.CreateForTesting(
+        using var service = new PushNotificationService(
             platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
 
         var enableTask = service.SetEnabledAsync(true, CancellationToken.None);
         await registry.RegisterStarted.Task;
         var disableTask = service.SetEnabledAsync(false, CancellationToken.None);
-        registry.ReleaseRegister.SetResult(new PushDeviceRegistrationResult(false, false));
+        registry.ReleaseRegister.SetResult(new PushDeviceRegistrationResult(false));
 
         (await enableTask).Should().Be(PushEnableResult.Enabled);
         (await disableTask).Should().Be(PushEnableResult.Disabled);
@@ -574,7 +574,7 @@ public class PushNotificationServiceTests
         var store = new InMemoryPushStateStore();
         var registry = new FakeRegistry();
         var identity = new FakeIdentity();
-        using var service = PushNotificationService.CreateForTesting(
+        using var service = new PushNotificationService(
             platform, prefs, store, registry, () => "9.9.9", identity);
 
         identity.EmitUserChanged();
@@ -626,7 +626,7 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var service = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
 
         await service.SetEnabledAsync(true, CancellationToken.None);
         var firstId = registry.Registrations[0].Registration.UserId;
@@ -634,7 +634,7 @@ public class PushNotificationServiceTests
         // A rotating FID is registration metadata only; the verified auth uid
         // remains the row identity across the relaunch.
         var relaunchPlatform = new FakePlatformClient { InstallationId = "fid-new" };
-        var relaunch = PushNotificationService.CreateForTesting(relaunchPlatform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var relaunch = new PushNotificationService(relaunchPlatform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
         firstId.Should().Be("auth-uid-1");
@@ -800,7 +800,7 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
+        var service = new PushNotificationService(platform, prefs, store, registry, () => "9.9.9", new FakeIdentity());
 
         var result = await service.SetEnabledAsync(true, CancellationToken.None);
 
@@ -817,7 +817,7 @@ public class PushNotificationServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(
+        var service = new PushNotificationService(
             platform, prefs, new InMemoryPushStateStore(), registry, () => "9.9.9",
             new FakeIdentity { FailSignIn = true });
 
@@ -836,7 +836,7 @@ public class PushNotificationServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
         var registry = new FakeRegistry();
-        var service = PushNotificationService.CreateForTesting(
+        var service = new PushNotificationService(
             platform, prefs, new InMemoryPushStateStore(), registry, () => "9.9.9",
             new FakeIdentity { FailToken = true });
 
@@ -978,7 +978,7 @@ public class PushNotificationServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         var store = new FaultingStateStore { FailSetKey = "push.pending_unsubscribe" };
         var registry = new FakeRegistry();
-        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "1", new FakeIdentity());
+        using var service = new PushNotificationService(platform, prefs, store, registry, () => "1", new FakeIdentity());
         await service.SetEnabledAsync(true, CancellationToken.None);
         platform.FailUnsubscribe = true;
 
@@ -1004,7 +1004,7 @@ public class PushNotificationServiceTests
         registry.Registrations.Should().BeEmpty();
         platform.Permission = PushPermissionState.Granted;
         platform.FailSubscribe = false;
-        using var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "1", new FakeIdentity());
+        using var relaunch = new PushNotificationService(platform, prefs, store, registry, () => "1", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
         registry.Registrations.Should().ContainSingle();
     }
@@ -1022,7 +1022,7 @@ public class PushNotificationServiceTests
             .Should().Be(PushNotificationService.SystemAlertsTopic);
         prefs.SystemNotificationsEnabled.Should().BeFalse();
         platform.FailUnsubscribe = false;
-        using var relaunch = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "1", new FakeIdentity());
+        using var relaunch = new PushNotificationService(platform, prefs, store, registry, () => "1", new FakeIdentity());
         await relaunch.ApplyEnabledPreferenceAsync(CancellationToken.None);
         (await store.GetAsync("push.pending_unsubscribe", CancellationToken.None)).Should().BeNull();
         registry.Registrations.Should().BeEmpty();
@@ -1035,7 +1035,7 @@ public class PushNotificationServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         var store = new FaultingStateStore();
         var registry = new FakeRegistry();
-        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, registry, () => "1", new FakeIdentity());
+        using var service = new PushNotificationService(platform, prefs, store, registry, () => "1", new FakeIdentity());
         await service.SetEnabledAsync(true, CancellationToken.None);
         store.FailGetKey = "push.registration_fingerprint";
 
@@ -1144,7 +1144,7 @@ public class PushNotificationServiceTests
         var store = new FaultingStateStore();
         await store.Inner.SetAsync("push.pending_unsubscribe", PushNotificationService.SystemAlertsTopic, CancellationToken.None);
         store.FailGetKey = "push.pending_unsubscribe";
-        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
+        using var service = new PushNotificationService(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
 
         await service.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
@@ -1171,7 +1171,7 @@ public class PushNotificationServiceTests
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
         var store = new FaultingStateStore { FailSetKey = "push.pending_unsubscribe" };
-        using var service = PushNotificationService.CreateForTesting(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
+        using var service = new PushNotificationService(platform, prefs, store, new FakeRegistry(), () => "1", new FakeIdentity());
 
         (await service.RetireAsync(CancellationToken.None)).Should().BeFalse();
     }
@@ -1184,7 +1184,7 @@ public class PushNotificationServiceTests
         prefs.Load();
         var store = new InMemoryPushStateStore();
         var registry = new ControlledRegistry();
-        using var service = PushNotificationService.CreateForTesting(
+        using var service = new PushNotificationService(
             platform, prefs, store, registry, () => "1", new FakeIdentity());
 
         var enableTask = service.SetEnabledAsync(true, CancellationToken.None);
@@ -1192,7 +1192,7 @@ public class PushNotificationServiceTests
         platform.RaiseTokenRefreshed("fcm-token-2");
         var queuedResync = service.LastRegistrationResync;
         prefs.SystemNotificationsEnabled = false;
-        registry.ReleaseRegister.SetResult(new PushDeviceRegistrationResult(false, false));
+        registry.ReleaseRegister.SetResult(new PushDeviceRegistrationResult(false));
 
         (await enableTask).Should().Be(PushEnableResult.Enabled);
         await queuedResync!;
