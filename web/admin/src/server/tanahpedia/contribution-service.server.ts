@@ -165,10 +165,7 @@ function editedChanges(item: Contribution, value: unknown) {
 			previous &&
 			sameState(
 				reviewedPropertyValue(previous.after, replacement.property),
-				reviewedPropertyValue(
-					submitted.after as unknown as Contribution["changes"][number]["after"],
-					replacement.property,
-				),
+				reviewedPropertyValue(submitted.after, replacement.property),
 			)
 		)
 			throw new Error(

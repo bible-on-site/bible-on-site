@@ -163,7 +163,7 @@ export async function aliasReferenceLabels(
 	state: ChangeState,
 	validateDestination = true,
 ): Promise<Record<string, string>> {
-	const a = state as unknown as AliasMapping,
+	const a = state as AliasMapping,
 		labels: Record<string, string> = {};
 	const holder =
 		validateDestination &&
@@ -189,8 +189,8 @@ export async function applyAliasMapping(
 	conn: PoolConnection,
 	change: ReviewedChange,
 ): Promise<void> {
-	const a = change.after as unknown as AliasMapping | null,
-		b = change.before as unknown as AliasMapping | null;
+	const a = change.after as AliasMapping | null,
+		b = change.before as AliasMapping | null;
 	if (a && b && a.name !== b.name)
 		throw new Error("Create a separate alias to introduce another address");
 	if (change.after) await aliasReferenceLabels(conn, change.after);
@@ -254,7 +254,7 @@ export async function sourceReferenceLabels(
 	conn: PoolConnection,
 	state: ChangeState,
 ): Promise<Record<string, string>> {
-	const a = state as unknown as SourceReference,
+	const a = state as SourceReference,
 		table = sourceTable(a.targetKind),
 		labels: Record<string, string> = {};
 	if (isContributionRecordKind(a.targetKind)) {
@@ -353,7 +353,7 @@ export async function applySourceReference(
 	conn: PoolConnection,
 	change: ReviewedChange,
 ): Promise<void> {
-	const a = change.after as unknown as SourceReference | null;
+	const a = change.after as SourceReference | null;
 	if (change.after) await sourceReferenceLabels(conn, change.after);
 	// A source owns only its child row, even when the old group is shared.
 	await removeSourceChild(conn, change.targetId, "tanahpedia_tanah_source");

@@ -8,10 +8,7 @@ import {
 	placeOccurrenceKey,
 	placeProfileHasEffect,
 } from "~/lib/tanahpedia/contribution-place-profile";
-import type {
-	ChangeState,
-	ReviewedChange,
-} from "~/lib/tanahpedia/contributions";
+import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import { validateScriptureOccurrences } from "./contribution-scripture-occurrences.server";
 
@@ -122,7 +119,7 @@ export async function preparePlaceProfile(
 	const targetId = input.targetId ?? randomUUID();
 	const before = await readPlaceProfileBase(conn, targetId, input.after);
 	const words = await validateScriptureOccurrences(input.after.occurrences);
-	const after = input.after as unknown as ChangeState;
+	const after = input.after;
 	if (!refresh && !placeProfileHasEffect(before, input.after))
 		throw new Error("All proposed place facts are already present");
 	const labels: Record<string, string> = Object.fromEntries(
@@ -133,7 +130,7 @@ export async function preparePlaceProfile(
 	return {
 		kind: "place_profile",
 		targetId,
-		before: before as unknown as ChangeState | null,
+		before,
 		after,
 		labels,
 	};
