@@ -343,27 +343,33 @@ export default async function ArticlePage({
 	const isArticle = !Number.isNaN(id);
 
 	const perekObj = getPerekByPerekId(perekId);
-	const articles = await getCachedArticles(perekId);
-	const furtherArticles = await getCachedFurtherReading(perekId);
-	const perushim = await getCachedPerushim(perekId);
-
 	const sefer = getSeferByName(perekObj.sefer);
 	const perekIds = getPerekIdsForSefer(sefer);
-	const entityRefs = (await fetchAllEntityRefs([perekId]))[perekId] ?? [];
-	const imagesByPerek = await getPerekImagesByChapter();
+	const [
+		articles,
+		furtherArticles,
+		perushim,
+		entityRefsByPerek,
+		imagesByPerek,
+		perekPasukUnits,
+		perekMetric,
+	] = await Promise.all([
+		getCachedArticles(perekId),
+		getCachedFurtherReading(perekId),
+		getCachedPerushim(perekId),
+		fetchAllEntityRefs([perekId]),
+		getPerekImagesByChapter(),
+		metricOrFallback(`perek ${perekId} progress`, [], () =>
+			getCachedPerekProgressUnits(perekId),
+		),
+		metricOrFallback(`perek ${perekId} metric`, null, () =>
+			getCachedPerekMetric(perekId),
+		),
+	]);
+	const entityRefs = entityRefsByPerek[perekId] ?? [];
 	// The flipbook reads chapter text from its lazily loaded sefer payload;
 	// do not serialize another copy into every route's client props.
 	const bookPerekObj = { ...perekObj, pesukim: [], recitation: undefined };
-	const perekPasukUnits = await metricOrFallback(
-		`perek ${perekId} progress`,
-		[],
-		() => getCachedPerekProgressUnits(perekId),
-	);
-	const perekMetric = await metricOrFallback(
-		`perek ${perekId} metric`,
-		null,
-		() => getCachedPerekMetric(perekId),
-	);
 
 	if (isArticle) {
 		// Handle article view; mention decorations (#2516) resolve against

@@ -159,25 +159,36 @@ export default async function Perek({
 	const recitation = loadRecitation(perekObj);
 	const sefer = getSeferByName(perekObj.sefer);
 	const perekIds = getPerekIdsForSefer(sefer);
-	const articles = await getCachedArticleSummaries(perekId);
-	const furtherArticles = await getCachedFurtherReading(perekId);
-	const perushim = await getCachedPerushim(perekId);
 	// The metric is optional decoration — a failed read renders the page
 	// badge-less rather than erroring, and stays uncached so the next render
 	// retries. getCachedPerekMetric itself only caches a successful read.
-	const perekMetric = await metricOrFallback(`perek ${perekId}`, null, () =>
-		getCachedPerekMetric(perekId),
-	);
-	const perekProgressUnits = await metricOrFallback(
-		`perek ${perekId} progress`,
-		[],
-		() => getCachedPerekProgressUnits(perekId),
-	);
+	const [
+		articles,
+		furtherArticles,
+		perushim,
+		perekMetric,
+		perekProgressUnits,
+		entityRefsByPerek,
+		imagesByPerek,
+		perekDedications,
+	] = await Promise.all([
+		getCachedArticleSummaries(perekId),
+		getCachedFurtherReading(perekId),
+		getCachedPerushim(perekId),
+		metricOrFallback(`perek ${perekId}`, null, () =>
+			getCachedPerekMetric(perekId),
+		),
+		metricOrFallback(`perek ${perekId} progress`, [], () =>
+			getCachedPerekProgressUnits(perekId),
+		),
+		fetchAllEntityRefs(perekIds),
+		getPerekImagesByChapter(),
+		getPerekDedications(perekId),
+	]);
 	// Fetch through the same canonical sefer batches the reader uses. Only the
 	// current perek is serialized below; the broader result stays server-side and
 	// lets all perakim in a sefer share the existing warm batch cache entries.
-	const entityRefs = (await fetchAllEntityRefs(perekIds))[perekId] ?? [];
-	const imagesByPerek = await getPerekImagesByChapter();
+	const entityRefs = entityRefsByPerek[perekId] ?? [];
 	// The flipbook reads chapter text from its lazily loaded sefer payload;
 	// do not serialize another copy into every route's client props.
 	const bookPerekObj = { ...perekObj, pesukim: [], recitation: undefined };
@@ -185,7 +196,7 @@ export default async function Perek({
 
 	// Dedications (#2731): the flat page renders the perek's whole
 	// applicable set — direct perek scopes plus sefer/helek ancestors.
-	const flatPageLines = dedicationLines(await getPerekDedications(perekId));
+	const flatPageLines = dedicationLines(perekDedications);
 
 	return (
 		<>
