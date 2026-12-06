@@ -100,7 +100,12 @@ export function TopNav() {
 					width={1131}
 					height={340}
 					style={{
-						width: "clamp(80px, calc(100vw - 250px), 180px)",
+						// The floor must yield before the centered logo reaches the
+						// narrow-layout side controls: at ≤480px the leftmost control
+						// band ends at 104px, so an 80px floor overlapped it from
+						// 280px viewports down (#4000). The calc reserve already
+						// shrinks the logo ahead of the controls everywhere else.
+						width: "clamp(64px, calc(100vw - 250px), 180px)",
 						height: "auto",
 					}}
 				/>
