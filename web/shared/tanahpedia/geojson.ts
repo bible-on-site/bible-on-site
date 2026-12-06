@@ -59,19 +59,156 @@ function segmentsIntersect(
 	return o1 > 0 !== o2 > 0 && o3 > 0 !== o4 > 0;
 }
 
-function ringSegments(ring: GeoJsonPosition[]) {
-	return ring
-		.slice(0, -1)
-		.map((point, index) => [point, ring[index + 1]] as const);
+type RingSegment = {
+	a: GeoJsonPosition;
+	b: GeoJsonPosition;
+	index: number;
+	minX: number;
+	maxX: number;
+	minY: number;
+	maxY: number;
+};
+
+type SegmentNode = {
+	minX: number;
+	maxX: number;
+	minY: number;
+	maxY: number;
+	segments?: RingSegment[];
+	left?: SegmentNode;
+	right?: SegmentNode;
+};
+
+function ringSegments(ring: GeoJsonPosition[]): RingSegment[] {
+	return ring.slice(0, -1).map((point, index) => {
+		const next = ring[index + 1];
+		return {
+			a: point,
+			b: next,
+			index,
+			minX: Math.min(point[0], next[0]),
+			maxX: Math.max(point[0], next[0]),
+			minY: Math.min(point[1], next[1]),
+			maxY: Math.max(point[1], next[1]),
+		};
+	});
 }
 
-function selfIntersects(ring: GeoJsonPosition[]) {
-	const segments = ringSegments(ring);
-	for (let i = 0; i < segments.length; i++) {
-		for (let j = i + 1; j < segments.length; j++) {
+function segmentBounds(segments: RingSegment[]) {
+	let minX = Infinity;
+	let maxX = -Infinity;
+	let minY = Infinity;
+	let maxY = -Infinity;
+	for (const segment of segments) {
+		minX = Math.min(minX, segment.minX);
+		maxX = Math.max(maxX, segment.maxX);
+		minY = Math.min(minY, segment.minY);
+		maxY = Math.max(maxY, segment.maxY);
+	}
+	return { minX, maxX, minY, maxY };
+}
+
+const SEGMENT_LEAF_SIZE = 8;
+
+function buildSegmentNode(segments: RingSegment[]): SegmentNode {
+	const bounds = segmentBounds(segments);
+	if (segments.length <= SEGMENT_LEAF_SIZE) {
+		return { ...bounds, segments };
+	}
+	const width = bounds.maxX - bounds.minX;
+	const height = bounds.maxY - bounds.minY;
+	const coordinate =
+		width >= height
+			? (segment: RingSegment) => (segment.minX + segment.maxX) / 2
+			: (segment: RingSegment) => (segment.minY + segment.maxY) / 2;
+	const sorted = [...segments].sort(
+		(left, right) => coordinate(left) - coordinate(right),
+	);
+	const middle = Math.ceil(sorted.length / 2);
+	return {
+		...bounds,
+		left: buildSegmentNode(sorted.slice(0, middle)),
+		right: buildSegmentNode(sorted.slice(middle)),
+	};
+}
+
+function segmentBoxesOverlap(
+	segment: Pick<RingSegment, "minX" | "maxX" | "minY" | "maxY">,
+	other: Pick<RingSegment, "minX" | "maxX" | "minY" | "maxY">,
+) {
+	return (
+		segment.minX <= other.maxX &&
+		segment.maxX >= other.minX &&
+		segment.minY <= other.maxY &&
+		segment.maxY >= other.minY
+	);
+}
+
+class SegmentSpatialIndex {
+	private readonly root: SegmentNode;
+
+	constructor(readonly segments: RingSegment[]) {
+		this.root = buildSegmentNode(segments);
+	}
+
+	candidates(segment: RingSegment): RingSegment[] {
+		const matches: RingSegment[] = [];
+		this.collectCandidates(segment, this.root, matches);
+		return matches;
+	}
+
+	private collectCandidates(
+		segment: RingSegment,
+		node: SegmentNode,
+		matches: RingSegment[],
+	) {
+		if (!segmentBoxesOverlap(segment, node)) return;
+		if (node.segments) {
+			matches.push(...node.segments);
+			return;
+		}
+		if (node.left) this.collectCandidates(segment, node.left, matches);
+		if (node.right) this.collectCandidates(segment, node.right, matches);
+	}
+}
+
+function exactSegmentsIntersect(first: RingSegment, second: RingSegment) {
+	return (
+		segmentBoxesOverlap(first, second) &&
+		segmentsIntersect(first.a, first.b, second.a, second.b)
+	);
+}
+
+type RingGeometry = {
+	ring: GeoJsonPosition[];
+	segments: RingSegment[];
+	index: SegmentSpatialIndex;
+};
+
+function indexedSegmentsIntersect(first: RingGeometry, second: RingGeometry) {
+	const [outer, inner] =
+		first.segments.length <= second.segments.length
+			? [first, second]
+			: [second, first];
+	return outer.segments.some((segment) =>
+		inner.index
+			.candidates(segment)
+			.some((candidate) => exactSegmentsIntersect(segment, candidate)),
+	);
+}
+
+function selfIntersects(geometry: RingGeometry) {
+	const { segments, index } = geometry;
+	for (const segment of segments) {
+		for (const candidate of index.candidates(segment)) {
+			if (candidate.index <= segment.index) continue;
 			// Consecutive ring edges (including the closing/opening pair) share a vertex.
-			if (j === i + 1 || (i === 0 && j === segments.length - 1)) continue;
-			if (segmentsIntersect(...segments[i], ...segments[j])) return true;
+			if (
+				candidate.index === segment.index + 1 ||
+				(segment.index === 0 && candidate.index === segments.length - 1)
+			)
+				continue;
+			if (exactSegmentsIntersect(segment, candidate)) return true;
 		}
 	}
 	return false;
@@ -99,7 +236,7 @@ function ringArea(ring: GeoJsonPosition[]) {
 	return twiceArea / 2;
 }
 
-function validateRing(ring: unknown): ring is GeoJsonPosition[] {
+function validRingShape(ring: unknown): ring is GeoJsonPosition[] {
 	if (
 		!Array.isArray(ring) ||
 		ring.length < 4 ||
@@ -111,13 +248,21 @@ function validateRing(ring: unknown): ring is GeoJsonPosition[] {
 	)
 		return false;
 	const positions = ring.slice(0, -1) as GeoJsonPosition[];
-	if (
-		new Set(positions.map((position) => position.join(","))).size !==
+	return (
+		new Set(positions.map((position) => position.join(","))).size ===
 		positions.length
-	)
-		return false;
-	const typedRing = ring as GeoJsonPosition[];
-	return ringArea(typedRing) !== 0 && !selfIntersects(typedRing);
+	);
+}
+
+function validRingGeometry(ring: unknown): RingGeometry | null {
+	if (!validRingShape(ring)) return null;
+	const segments = ringSegments(ring);
+	const geometry = {
+		ring,
+		segments,
+		index: new SegmentSpatialIndex(segments),
+	};
+	return ringArea(ring) !== 0 && !selfIntersects(geometry) ? geometry : null;
 }
 
 /** Strictly validate a GeoJSON Polygon. Rings must be closed, non-self-intersecting
@@ -135,8 +280,12 @@ export function validateGeoJsonPolygon(
 	)
 		return { valid: false, error: "expected a GeoJSON Polygon object" };
 	const coordinates = (value as { coordinates: unknown[] }).coordinates;
-	if (!coordinates.every(validateRing))
-		return { valid: false, error: "invalid linear ring" };
+	const geometries: RingGeometry[] = [];
+	for (const ring of coordinates) {
+		const geometry = validRingGeometry(ring);
+		if (!geometry) return { valid: false, error: "invalid linear ring" };
+		geometries.push(geometry);
+	}
 
 	const polygon: GeoJsonPolygon = {
 		type: "Polygon",
@@ -144,26 +293,23 @@ export function validateGeoJsonPolygon(
 			ring.map((position) => [position[0], position[1]]),
 		),
 	};
-	const [exterior, ...holes] = polygon.coordinates;
+	const [exterior, ...holes] = geometries;
 	const holeSetsIntersect = holes.some((hole) =>
-		ringSegments(hole).some(([a, b]) =>
-			ringSegments(exterior).some(([c, d]) => segmentsIntersect(a, b, c, d)),
-		),
+		indexedSegmentsIntersect(hole, exterior),
 	);
 	if (holeSetsIntersect)
 		return { valid: false, error: "hole intersects exterior ring" };
 	for (const [holeIndex, hole] of holes.entries()) {
-		if (!pointInRing(hole[0], exterior))
+		if (!pointInRing(hole.ring[0], exterior.ring))
 			return { valid: false, error: "hole outside exterior ring" };
 		for (const [otherIndex, other] of holes.entries()) {
 			if (otherIndex === holeIndex) continue;
-			if (
-				ringSegments(hole).some(([a, b]) =>
-					ringSegments(other).some(([c, d]) => segmentsIntersect(a, b, c, d)),
-				)
-			)
+			if (indexedSegmentsIntersect(hole, other))
 				return { valid: false, error: "polygon holes intersect" };
-			if (pointInRing(hole[0], other) || pointInRing(other[0], hole))
+			if (
+				pointInRing(hole.ring[0], other.ring) ||
+				pointInRing(other.ring[0], hole.ring)
+			)
 				return { valid: false, error: "polygon holes nest" };
 		}
 	}
