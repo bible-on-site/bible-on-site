@@ -72,6 +72,7 @@ impl From<MoedAggregate> for Moed {
                 })
                 .collect(),
             explicit_article_ids: value.explicit_article_ids,
+            preloaded_articles: None,
         }
     }
 }
@@ -180,6 +181,81 @@ pub async fn list_all(conn: &impl ConnectionTrait) -> Result<Vec<Moed>, ServiceE
     list_where(conn, false).await
 }
 
+/// Loads sections, ranges and explicit links for a catalogue page in one
+/// query per table, then folds them by moed in memory. Catalogue cardinality
+/// is small, but the per-moed loop multiplied three round trips by every row.
+async fn load_aggregates_batch(
+    conn: &impl ConnectionTrait,
+    moadim: Vec<moed::Model>,
+) -> Result<Vec<Moed>, ServiceError> {
+    if moadim.is_empty() {
+        return Ok(Vec::new());
+    }
+    let moed_ids: Vec<u16> = moadim.iter().map(|model| model.id).collect();
+    let sections = moed_section::Entity::find()
+        .filter(moed_section::Column::MoedId.is_in(moed_ids.iter().copied()))
+        .order_by_asc(moed_section::Column::MoedId)
+        .order_by_asc(moed_section::Column::Position)
+        .all(conn)
+        .await
+        .map_err(db_error)?;
+    let section_ids: Vec<u32> = sections.iter().map(|section| section.id).collect();
+    let ranges = if section_ids.is_empty() {
+        Vec::new()
+    } else {
+        moed_range::Entity::find()
+            .filter(moed_range::Column::SectionId.is_in(section_ids))
+            .order_by_asc(moed_range::Column::SectionId)
+            .order_by_asc(moed_range::Column::Position)
+            .all(conn)
+            .await
+            .map_err(db_error)?
+    };
+    let links = article_moed::Entity::find()
+        .filter(article_moed::Column::MoedId.is_in(moed_ids.iter().copied()))
+        .order_by_asc(article_moed::Column::MoedId)
+        .order_by_asc(article_moed::Column::ArticleId)
+        .all(conn)
+        .await
+        .map_err(db_error)?;
+
+    let mut ranges_by_section: HashMap<u32, Vec<moed_range::Model>> = HashMap::new();
+    for range in ranges {
+        ranges_by_section
+            .entry(range.section_id)
+            .or_default()
+            .push(range);
+    }
+    let mut sections_by_moed: HashMap<u16, Vec<(moed_section::Model, Vec<moed_range::Model>)>> =
+        HashMap::new();
+    for section in sections {
+        let ranges = ranges_by_section.remove(&section.id).unwrap_or_default();
+        sections_by_moed
+            .entry(section.moed_id)
+            .or_default()
+            .push((section, ranges));
+    }
+    let mut links_by_moed: HashMap<u16, Vec<i32>> = HashMap::new();
+    for link in links {
+        links_by_moed
+            .entry(link.moed_id)
+            .or_default()
+            .push(link.article_id);
+    }
+
+    Ok(moadim
+        .into_iter()
+        .map(|model| {
+            MoedAggregate {
+                sections: sections_by_moed.remove(&model.id).unwrap_or_default(),
+                explicit_article_ids: links_by_moed.remove(&model.id).unwrap_or_default(),
+                moed: model,
+            }
+            .into()
+        })
+        .collect())
+}
+
 async fn list_where(
     conn: &impl ConnectionTrait,
     published_only: bool,
@@ -193,20 +269,7 @@ async fn list_where(
         .all(conn)
         .await
         .map_err(db_error)?;
-    let mut out = Vec::with_capacity(moadim.len());
-    for model in moadim {
-        let sections = load_sections(conn, model.id).await?;
-        let explicit_article_ids = load_explicit_article_ids(conn, model.id).await?;
-        out.push(
-            MoedAggregate {
-                moed: model,
-                sections,
-                explicit_article_ids,
-            }
-            .into(),
-        );
-    }
-    Ok(out)
+    load_aggregates_batch(conn, moadim).await
 }
 
 /// All ranges of a moed across its sections, flattened in display order —
@@ -282,8 +345,43 @@ fn slice_ordinal_selects(slices: &[Slice]) -> (String, Vec<sea_orm::Value>) {
     (selects.join(" UNION ALL "), params)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct BatchSlice {
+    moed_id: i32,
+    slice_order: i32,
+    perek_id: i32,
+    start_pasuk: i32,
+    end_pasuk: i32,
+}
+
+/// Numbered slice rows for a whole catalogue page. `moed_id` rides each row
+/// so one SQL round trip can compute every moed's range/explicit union.
+fn batch_slice_ordinal_selects(slices: &[BatchSlice]) -> (String, Vec<sea_orm::Value>) {
+    let mut params: Vec<sea_orm::Value> = Vec::new();
+    let selects: Vec<String> = slices
+        .iter()
+        .map(|slice| {
+            params.push(slice.moed_id.into());
+            params.push(slice.perek_id.into());
+            params.push(slice.start_pasuk.into());
+            params.push(slice.end_pasuk.into());
+            format!(
+                "SELECT ? AS moed_id, {} AS slice_order, ? AS perek_id, ? AS start_pasuk, ? AS end_pasuk",
+                slice.slice_order
+            )
+        })
+        .collect();
+    (selects.join(" UNION ALL "), params)
+}
+
 #[derive(Debug, FromQueryResult)]
 struct UnionRow {
+    id: i32,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct BatchUnionRow {
+    moed_id: i32,
     id: i32,
 }
 
@@ -301,7 +399,15 @@ struct UnionRow {
 /// order, editorial priority within that slice, then id — explicit-only
 /// links (no matched slice) follow all range matches under the same
 /// priority/id tie-breakers.
-pub async fn articles_for_moed(db: &Database, dto: &Moed) -> Result<Vec<Article>, ServiceError> {
+/// `articles_for_moed` with the caller-selected payload shape. Omitting the
+/// body avoids the largest MySQL→API transfer; omitting covering rows leaves
+/// the complex field's ordinary lazy path available without paying for it here.
+pub(crate) async fn articles_for_moed_projected(
+    db: &Database,
+    dto: &Moed,
+    include_content: bool,
+    include_covering_sources: bool,
+) -> Result<Vec<Article>, ServiceError> {
     let conn = db.get_connection();
     let ranges = all_ranges(dto);
     let perek_ids: Vec<i32> = {
@@ -370,31 +476,211 @@ pub async fn articles_for_moed(db: &Database, dto: &Moed) -> Result<Vec<Article>
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let articles = articles_service::find_by_ids(db, &ids).await?;
-    let mut covering_by_article =
-        articles_service::find_covering_sources_by_article_ids(db, &ids).await?;
-    let by_id: HashMap<i32, entities::article::Model> =
-        articles.into_iter().map(|a| (a.id, a)).collect();
+    let mut by_id: HashMap<i32, Article> = if include_content {
+        articles_service::find_by_ids(db, &ids)
+            .await?
+            .into_iter()
+            .map(|model| (model.id, Article::from(model)))
+            .collect()
+    } else {
+        articles_service::find_summaries_by_ids(db, &ids)
+            .await?
+            .into_iter()
+            .map(|model| (model.id, Article::from(model)))
+            .collect()
+    };
+    let mut covering_by_article = if include_covering_sources {
+        articles_service::find_covering_sources_by_article_ids(db, &ids).await?
+    } else {
+        HashMap::new()
+    };
     Ok(ids
         .into_iter()
         .filter_map(|id| {
-            by_id.get(&id).map(|model| {
-                let mut article = Article::from(model.clone());
-                article.covering_sources = Some(
-                    covering_by_article
-                        .remove(&id)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|row| crate::dtos::article::ArticleCoveringSource {
-                            perek_id: row.perek_id,
-                            pasuk: row.pasuk as i32,
-                        })
-                        .collect(),
-                );
+            by_id.remove(&id).map(|mut article| {
+                if include_covering_sources {
+                    article.covering_sources = Some(
+                        covering_by_article
+                            .remove(&id)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|row| crate::dtos::article::ArticleCoveringSource {
+                                perek_id: row.perek_id,
+                                pasuk: row.pasuk as i32,
+                            })
+                            .collect(),
+                    );
+                }
                 article
             })
         })
         .collect())
+}
+
+/// Batch-resolves the `articles` unions of a catalogue page and stores them
+/// on each DTO. The SQL starts from the covering-source/perek indexes per
+/// slice branch (not a full article scan), dedupes range/explicit hits in the
+/// outer aggregate, then hydrates every distinct article and covering-source
+/// set once for the page.
+pub async fn preload_articles_for_moadim(
+    db: &Database,
+    moadim: &mut [Moed],
+    include_content: bool,
+    include_covering_sources: bool,
+) -> Result<(), ServiceError> {
+    if moadim.is_empty() {
+        return Ok(());
+    }
+    let conn = db.get_connection();
+    let moed_ids: Vec<i32> = moadim.iter().map(|dto| dto.id).collect();
+    let perek_ids: BTreeSet<i32> = moadim
+        .iter()
+        .flat_map(all_ranges)
+        .flat_map(|range| range.perek_id_start..=range.perek_id_end)
+        .collect();
+    let counts = if perek_ids.is_empty() {
+        HashMap::new()
+    } else {
+        perek::Entity::find()
+            .filter(perek::Column::Id.is_in(perek_ids.iter().copied()))
+            .all(conn)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .filter_map(|model| model.pasuk_count.map(|count| (model.id, count as i32)))
+            .collect::<HashMap<i32, i32>>()
+    };
+    let mut slices = Vec::new();
+    for dto in moadim.iter() {
+        for slice in slices_for_ranges(&all_ranges(dto), &counts) {
+            slices.push(BatchSlice {
+                moed_id: dto.id,
+                slice_order: slice.slice_order,
+                perek_id: slice.perek_id,
+                start_pasuk: slice.start_pasuk,
+                end_pasuk: slice.end_pasuk,
+            });
+        }
+    }
+
+    let placeholders = vec!["?"; moed_ids.len()].join(",");
+    let (sql, params) = if slices.is_empty() {
+        let params: Vec<sea_orm::Value> = moed_ids.iter().map(|id| (*id).into()).collect();
+        (
+            format!(
+                "SELECT am.moed_id AS moed_id, a.id AS id \
+                 FROM tanah_article_moed am \
+                 JOIN tanah_article a ON a.id = am.article_id \
+                 WHERE am.moed_id IN ({placeholders}) AND a.perek_id BETWEEN 1 AND 929 \
+                 ORDER BY am.moed_id ASC, a.priority ASC, a.id ASC"
+            ),
+            params,
+        )
+    } else {
+        let (slices_sql, slice_params) = batch_slice_ordinal_selects(&slices);
+        let mut params = slice_params.clone();
+        params.extend(slice_params);
+        params.extend(moed_ids.iter().map(|id| (*id).into()));
+        (
+            format!(
+                "SELECT matched.moed_id AS moed_id, matched.id AS id FROM (\
+                     SELECT sm.moed_id AS moed_id, a.id AS id, MIN(sm.slice_order) AS slice_order, a.priority AS priority \
+                     FROM ({slices_sql}) sm \
+                     JOIN tanah_article_covering_source cs ON cs.perek_id = sm.perek_id \
+                         AND cs.pasuk BETWEEN sm.start_pasuk AND sm.end_pasuk \
+                     JOIN tanah_article a ON a.id = cs.article_id AND a.coverage_verified = TRUE \
+                     GROUP BY sm.moed_id, a.id, a.priority \
+                     UNION ALL \
+                     SELECT sm.moed_id AS moed_id, a.id AS id, MIN(sm.slice_order) AS slice_order, a.priority AS priority \
+                     FROM ({slices_sql}) sm \
+                     JOIN tanah_article a ON a.perek_id = sm.perek_id AND a.coverage_verified = FALSE \
+                         AND a.perek_id BETWEEN 1 AND 929 \
+                     GROUP BY sm.moed_id, a.id, a.priority \
+                     UNION ALL \
+                     SELECT am.moed_id AS moed_id, a.id AS id, NULL AS slice_order, a.priority AS priority \
+                     FROM tanah_article_moed am \
+                     JOIN tanah_article a ON a.id = am.article_id \
+                     WHERE am.moed_id IN ({placeholders}) AND a.perek_id BETWEEN 1 AND 929\
+                 ) matched \
+                 GROUP BY matched.moed_id, matched.id, matched.priority \
+                 ORDER BY matched.moed_id ASC, (MIN(matched.slice_order) IS NULL) ASC, \
+                     MIN(matched.slice_order) ASC, matched.priority ASC, matched.id ASC"
+            ),
+            params,
+        )
+    };
+    let rows = BatchUnionRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        sql,
+        params,
+    ))
+    .all(conn)
+    .await
+    .map_err(db_error)?;
+
+    let mut ids_by_moed: HashMap<i32, Vec<i32>> = HashMap::new();
+    let mut all_ids = Vec::new();
+    let mut seen = BTreeSet::new();
+    for row in rows {
+        ids_by_moed.entry(row.moed_id).or_default().push(row.id);
+        if seen.insert(row.id) {
+            all_ids.push(row.id);
+        }
+    }
+    if all_ids.is_empty() {
+        for dto in moadim {
+            dto.preloaded_articles = Some(Vec::new());
+        }
+        return Ok(());
+    }
+
+    let by_id: HashMap<i32, Article> = if include_content {
+        articles_service::find_by_ids(db, &all_ids)
+            .await?
+            .into_iter()
+            .map(|model| (model.id, Article::from(model)))
+            .collect()
+    } else {
+        articles_service::find_summaries_by_ids(db, &all_ids)
+            .await?
+            .into_iter()
+            .map(|model| (model.id, Article::from(model)))
+            .collect()
+    };
+    let covering_by_article = if include_covering_sources {
+        articles_service::find_covering_sources_by_article_ids(db, &all_ids).await?
+    } else {
+        HashMap::new()
+    };
+    for dto in moadim {
+        let articles = ids_by_moed
+            .remove(&dto.id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| {
+                by_id.get(&id).map(|article| {
+                    let mut article = article.clone();
+                    if include_covering_sources {
+                        article.covering_sources = Some(
+                            covering_by_article
+                                .get(&id)
+                                .cloned()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|row| crate::dtos::article::ArticleCoveringSource {
+                                    perek_id: row.perek_id,
+                                    pasuk: row.pasuk as i32,
+                                })
+                                .collect(),
+                        );
+                    }
+                    article
+                })
+            })
+            .collect();
+        dto.preloaded_articles = Some(articles);
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -929,6 +1215,29 @@ mod db_tests {
         [("id".to_string(), id.into())].into_iter().collect()
     }
 
+    fn batch_union_row(moed_id: i32, id: i32) -> BTreeMap<String, Value> {
+        [
+            ("moed_id".to_string(), moed_id.into()),
+            ("id".to_string(), id.into()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn article_summary_row(id: i32) -> BTreeMap<String, Value> {
+        [
+            ("id".to_string(), id.into()),
+            ("perek_id".to_string(), 1_i16.into()),
+            ("author_id".to_string(), 2_i16.into()),
+            ("article_abstract".to_string(), Value::String(None)),
+            ("name".to_string(), format!("article-{id}").into()),
+            ("priority".to_string(), 1_i8.into()),
+            ("coverage_verified".to_string(), false.into()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
     fn moed_dto(id: i32, sections: Vec<MoedSection>) -> Moed {
         Moed {
             id,
@@ -941,7 +1250,27 @@ mod db_tests {
             published: true,
             sections,
             explicit_article_ids: Vec::new(),
+            preloaded_articles: None,
         }
+    }
+
+    fn ranged_moed_dto(id: i32, perek_id: i32) -> Moed {
+        moed_dto(
+            id,
+            vec![MoedSection {
+                id,
+                label: "קריאה".to_string(),
+                position: 1,
+                ranges: vec![MoedRange {
+                    id,
+                    position: 1,
+                    perek_id_start: perek_id,
+                    pasuk_start: 1,
+                    perek_id_end: perek_id,
+                    pasuk_end: 2,
+                }],
+            }],
+        )
     }
 
     fn upsert_input() -> UpsertMoedInput {
@@ -1032,14 +1361,12 @@ mod db_tests {
                         moed_model(1),
                         moed_model(2),
                     ]])
-                    // moed 1: one section with one range, no explicit links
+                    // Batched catalogue load: every section, every range of
+                    // those sections, then every explicit link.
                     .append_query_results::<moed_section::Model, Vec<_>, _>([vec![section_model(
                         1, 1, 1,
                     )]])
                     .append_query_results::<moed_range::Model, Vec<_>, _>([vec![range_model(1, 1)]])
-                    .append_query_results::<article_moed::Model, Vec<_>, _>([vec![]])
-                    // moed 2: no sections, one explicit link
-                    .append_query_results::<moed_section::Model, Vec<_>, _>([vec![]])
                     .append_query_results::<article_moed::Model, Vec<_>, _>([vec![article_link(
                         5, 2,
                     )]]),
@@ -1097,7 +1424,9 @@ mod db_tests {
                     },
                 ]]),
         );
-        let articles = articles_for_moed(&db, &dto).await.unwrap();
+        let articles = articles_for_moed_projected(&db, &dto, true, true)
+            .await
+            .unwrap();
         assert_eq!(articles.len(), 2);
         assert_eq!(articles[0].id, 3);
         assert_eq!(articles[0].covering_sources.as_ref().unwrap()[0].pasuk, 12);
@@ -1116,7 +1445,9 @@ mod db_tests {
                 .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(9)]])
                 .append_query_results::<article_covering_source::Model, Vec<_>, _>([vec![]]),
         );
-        let articles = articles_for_moed(&db, &dto).await.unwrap();
+        let articles = articles_for_moed_projected(&db, &dto, true, true)
+            .await
+            .unwrap();
         assert_eq!(articles.len(), 1);
         assert_eq!(articles[0].id, 9);
     }
@@ -1129,7 +1460,81 @@ mod db_tests {
                 .append_query_results::<perek::Model, Vec<_>, _>([vec![]])
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![]]),
         );
-        assert!(articles_for_moed(&db, &dto).await.unwrap().is_empty());
+        assert!(
+            articles_for_moed_projected(&db, &dto, true, true)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn articles_for_moed_without_content_selection_uses_the_summary_projection() {
+        let dto = ranged_moed_dto(7, 100);
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<perek::Model, Vec<_>, _>([vec![perek_row(100, 30)]])
+                .append_query_results([vec![id_row(3)]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![
+                    article_summary_row(3),
+                ]]),
+        );
+
+        let articles = articles_for_moed_projected(&db, &dto, false, false)
+            .await
+            .unwrap();
+        assert_eq!(articles.len(), 1);
+        assert_eq!(articles[0].id, 3);
+        assert!(articles[0].article_content.is_none());
+        assert!(articles[0].covering_sources.is_none());
+    }
+
+    #[tokio::test]
+    async fn preload_articles_for_moadim_resolves_the_page_in_constant_queries() {
+        let mut moadim = vec![ranged_moed_dto(7, 100), ranged_moed_dto(8, 101)];
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<perek::Model, Vec<_>, _>([vec![
+                    perek_row(100, 30),
+                    perek_row(101, 25),
+                ]])
+                // One union read for both moadim; article 3 is shared and
+                // hydrated once, while each moed keeps its own ordering.
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![
+                    batch_union_row(7, 3),
+                    batch_union_row(7, 9),
+                    batch_union_row(8, 3),
+                    batch_union_row(8, 10),
+                ]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![
+                    article_summary_row(3),
+                    article_summary_row(9),
+                    article_summary_row(10),
+                ]]),
+        );
+
+        preload_articles_for_moadim(&db, &mut moadim, false, false)
+            .await
+            .unwrap();
+        let ids = |dto: &Moed| {
+            dto.preloaded_articles
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|article| article.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&moadim[0]), [3, 9]);
+        assert_eq!(ids(&moadim[1]), [3, 10]);
+        assert!(
+            moadim
+                .iter()
+                .flat_map(|dto| dto.preloaded_articles.as_ref().unwrap())
+                .all(|article| article.article_content.is_none()
+                    && article.covering_sources.is_none())
+        );
+        let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
+        assert_eq!(sql.matches("SELECT matched.moed_id").count(), 1, "{sql}");
     }
 
     #[tokio::test]

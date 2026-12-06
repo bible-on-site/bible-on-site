@@ -84,6 +84,23 @@ pub async fn find_by_ids(db: &Database, ids: &[i32]) -> Result<Vec<Model>, Servi
         .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
 }
 
+/// The no-body projection of `find_by_ids` for list/card payloads whose
+/// callers did not select `articleContent`.
+pub async fn find_summaries_by_ids(
+    db: &Database,
+    ids: &[i32],
+) -> Result<Vec<ArticleSummary>, ServiceError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Entity::find()
+        .filter(Column::Id.is_in(ids.iter().copied()))
+        .into_partial_model::<ArticleSummary>()
+        .all(db.get_connection())
+        .await
+        .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
+}
+
 pub async fn find_by_author_id(db: &Database, author_id: i32) -> Result<Vec<Model>, ServiceError> {
     tracing::info_span!("articles_service::find_by_author_id", %author_id);
     let articles = Entity::find()

@@ -16,9 +16,22 @@ impl MoedQuery {
     /// and `articles` resolves the deduplicated union of explicit links and
     /// scripture-range matches.
     async fn moadim(&self, ctx: &Context<'_>) -> Result<Vec<Moed>> {
-        moed_service::list_published(ctx.data::<Database>()?.get_connection())
+        let db = ctx.data::<Database>()?;
+        let mut moadim = moed_service::list_published(db.get_connection())
             .await
-            .map_err(|e| e.extend())
+            .map_err(|e| e.extend())?;
+        let articles_lookahead = ctx.look_ahead().field("articles");
+        if articles_lookahead.exists() {
+            moed_service::preload_articles_for_moadim(
+                db,
+                &mut moadim,
+                articles_lookahead.field("articleContent").exists(),
+                articles_lookahead.field("coveringSources").exists(),
+            )
+            .await
+            .map_err(|e| e.extend())?;
+        }
+        Ok(moadim)
     }
 
     /// One published moed by its canonical slug — null when no published
@@ -39,9 +52,22 @@ impl MoedQuery {
         ctx.data::<ApiAuth>()?
             .authorize_article_manager()
             .map_err(|e| e.extend())?;
-        moed_service::list_all(ctx.data::<Database>()?.get_connection())
+        let db = ctx.data::<Database>()?;
+        let mut moadim = moed_service::list_all(db.get_connection())
             .await
-            .map_err(|e| e.extend())
+            .map_err(|e| e.extend())?;
+        let articles_lookahead = ctx.look_ahead().field("articles");
+        if articles_lookahead.exists() {
+            moed_service::preload_articles_for_moadim(
+                db,
+                &mut moadim,
+                articles_lookahead.field("articleContent").exists(),
+                articles_lookahead.field("coveringSources").exists(),
+            )
+            .await
+            .map_err(|e| e.extend())?;
+        }
+        Ok(moadim)
     }
 }
 
