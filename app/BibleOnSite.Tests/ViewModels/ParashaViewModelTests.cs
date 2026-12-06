@@ -42,6 +42,49 @@ public class ParashaViewModelTests
         fixture.Model.IsTaamimApplicable.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_CurrentRows_AreNotRebuilt()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        unit.Rows.Should().NotBeEmpty();
+        unit.RowsBuildKey.Should().NotBeNullOrEmpty(
+            "rows record the inputs they were built with so staleness is detectable");
+        var rowsBefore = unit.Rows;
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().BeSameAs(rowsBefore,
+            "rows matching the current display inputs must stay cached");
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_StaleMinhagRows_Rebuild()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        var freshKey = unit.RowsBuildKey;
+        freshKey.Should().NotBeNullOrEmpty();
+        var rowsBefore = unit.Rows;
+
+        // The process-wide catalogue retains unit rows after the reader
+        // closes — rows built before a minhag change must not survive a
+        // later session.
+        unit.RowsBuildKey = "stale-minhag";
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(rowsBefore,
+            "rows stamped with outdated display inputs must rebuild");
+        unit.RowsBuildKey.Should().Be(freshKey);
+        unit.Rows.Should().NotBeEmpty();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public TestStorage Storage { get; } = new();
@@ -1011,6 +1054,42 @@ public class ParashaViewModelTests
         // any loaded unit — a perek reached only through preload must still
         // resolve, not come back null (#3261 review).
         fixture.Model.GetLoadedPasukim(1).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_SecondReaderWithDifferentRepeatMode_FirstReaderRevalidates()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        // A search-opened reader shares the process-wide catalogue with the
+        // original reader but starts with repeat mode off. Regression: the
+        // hidden reader's revalidation must restore rows matching its own
+        // display inputs (#3996 review).
+        fixture.Model.IsShnayimMikraEnabled = true;
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        var repeatKey = unit.RowsBuildKey;
+        var repeatRows = unit.Rows;
+        repeatKey.Should().NotBeNullOrEmpty();
+
+        var searchReader = new ParashaViewModel(
+            fixture.Parasha,
+            new PerekDataService(new LocalDatabaseService(fixture.Storage.FileSystem.Object)),
+            fixture.Preferences,
+            null, fixture.Notes, null, _ => false, () => 0);
+        searchReader.IsShnayimMikraEnabled.Should().BeFalse();
+        await searchReader.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(repeatRows,
+            "the search reader rebuilds shared rows with its own inputs");
+        unit.RowsBuildKey.Should().NotBe(repeatKey);
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.RowsBuildKey.Should().Be(repeatKey,
+            "revalidation must restore rows built from the visible reader's inputs");
+        unit.Rows.Should().NotBeEmpty();
     }
 
     [Fact]

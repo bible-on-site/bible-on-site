@@ -33,6 +33,8 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     private readonly Func<int, bool>? _hasPerekAudio;
     private readonly Func<int> _hebrewDateProvider;
     private readonly IDedicationService _dedicationService;
+    private string _aliyahCustom = Helpers.MinhagPreferences.AllCustoms;
+    private string _haftaraCustom = Helpers.MinhagPreferences.AllCustoms;
 
     /// <summary>Serializes dedication loads so a fast unit swipe cannot show a
     /// stale parasha's lines — the latest unit always wins (#2731).</summary>
@@ -257,7 +259,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     private void RefreshRecitationAvailability(ParashaUnit? unit)
     {
         HasCurrentUnitRecitation = _hasPerekAudio != null && unit is { } current &&
-            ParashaUnitText.PerekIdsForUnit(current).Any(_hasPerekAudio);
+            ParashaUnitText.PerekIdsForUnit(current, _preferencesService.HaftaraCustom).Any(_hasPerekAudio);
     }
 
     /// <summary>הסתר שם השם toggle — persisted through PreferencesService.</summary>
@@ -363,6 +365,8 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         // category percent) applies here like on the perek and masora
         // readers (#2461) — not the bare master.
         _fontFactor = _preferencesService.PasukFontFactor;
+        _aliyahCustom = _preferencesService.AliyahCustom;
+        _haftaraCustom = _preferencesService.HaftaraCustom;
         _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
     }
@@ -781,13 +785,16 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         CurrentCarouselUnit = unit;
     }
 
+    private string RowsBuildKey() =>
+        $"{FontFactor}|{IsShnayimMikraEnabled}|{_preferencesService.AliyahCustom}|{_preferencesService.HaftaraCustom}";
+
     /// <summary>
     /// Ensures the unit's clipped display rows are loaded (idempotent —
     /// cached on the unit object).
     /// </summary>
     public async Task EnsureRowsLoadedAsync(ParashaUnit unit)
     {
-        if (unit.Rows.Count > 0)
+        if (unit.Rows.Count > 0 && unit.RowsBuildKey == RowsBuildKey())
         {
             return;
         }
@@ -797,9 +804,12 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             LoadAndCachePasukimAsync,
             perekId => _perekService.GetPerekSource(perekId),
             FontFactor,
-            IsShnayimMikraEnabled);
+            IsShnayimMikraEnabled,
+            _preferencesService.AliyahCustom,
+            _preferencesService.HaftaraCustom);
         unit.TikkunPasukim = tikkunPasukim;
         unit.Rows = rows;
+        unit.RowsBuildKey = RowsBuildKey();
         unit.RangeLabel = RangeLabelOf(unit.TorahRange);
     }
 
@@ -823,7 +833,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
     /// <summary>
     /// Rebuilds rows of every already-loaded unit after a display-mode change
-    /// (שניים מקרא, font factor) — the same contract the perek reader's
+    /// (שניים מקרא, font factor, reading minhag) — the same contract the perek reader's
     /// ItemsSource converter applies automatically.
     /// </summary>
     public async Task RebuildLoadedRowsAsync()
@@ -836,9 +846,12 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
                 LoadAndCachePasukimAsync,
                 perekId => _perekService.GetPerekSource(perekId),
                 FontFactor,
-                IsShnayimMikraEnabled);
+                IsShnayimMikraEnabled,
+                _preferencesService.AliyahCustom,
+                _preferencesService.HaftaraCustom);
             unit.TikkunPasukim = tikkunPasukim;
             unit.Rows = rows;
+            unit.RowsBuildKey = RowsBuildKey();
             unit.RangeLabel = RangeLabelOf(unit.TorahRange);
         }
         if (Unit != null)
@@ -866,11 +879,12 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
         var start = Math.Max(0, index - RowsBufferHalf);
         var end = Math.Min(units.Count - 1, index + RowsBufferHalf);
 
+        var buildKey = RowsBuildKey();
         var toLoad = new List<ParashaUnit>();
         for (var i = start; i <= end; i++)
         {
             var u = units[i];
-            if (u.Rows.Count == 0)
+            if (u.Rows.Count == 0 || u.RowsBuildKey != buildKey)
             {
                 toLoad.Add(u);
             }
@@ -898,7 +912,8 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             {
                 var (rows, tikkun) = await ParashaUnitText.BuildRowsAsync(
                     u, LoadPasukimCached, perekId => _perekService.GetPerekSource(perekId),
-                    FontFactor, IsShnayimMikraEnabled);
+                    FontFactor, IsShnayimMikraEnabled,
+                    _preferencesService.AliyahCustom, _preferencesService.HaftaraCustom);
                 result.Add((u, rows, tikkun));
             }
             return result;
@@ -906,10 +921,11 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
         foreach (var (u, rows, tikkun) in loaded)
         {
-            if (u.Rows.Count == 0)
+            if (u.Rows.Count == 0 || u.RowsBuildKey != buildKey)
             {
                 u.TikkunPasukim = tikkun;
                 u.Rows = rows;
+                u.RowsBuildKey = buildKey;
                 u.RangeLabel = RangeLabelOf(u.TorahRange);
             }
         }
@@ -971,7 +987,7 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
             return;
         }
 
-        var perekIds = ParashaUnitText.PerekIdsForUnit(unit);
+        var perekIds = ParashaUnitText.PerekIdsForUnit(unit, _preferencesService.HaftaraCustom);
         // Per-perek fetches run in parallel; WhenAll preserves input order,
         // so the dedup sees them exactly as the sequential loop did.
         var perPerek = await Task.WhenAll(perekIds.Select(perekId => _articlesLoader(perekId)));
@@ -1004,7 +1020,24 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
 
     private void RefreshPreferences()
     {
-        var rebuild = Math.Abs(_fontFactor - _preferencesService.PasukFontFactor) > 0.001;
+        var haftaraChanged = _haftaraCustom != _preferencesService.HaftaraCustom;
+        var minhagChanged = _aliyahCustom != _preferencesService.AliyahCustom
+            || haftaraChanged;
+        var rebuild = Math.Abs(_fontFactor - _preferencesService.PasukFontFactor) > 0.001
+            || minhagChanged;
+        _aliyahCustom = _preferencesService.AliyahCustom;
+        _haftaraCustom = _preferencesService.HaftaraCustom;
+        if (haftaraChanged)
+        {
+            RefreshRecitationAvailability(Unit);
+#if MAUI
+            if (Unit is { } currentUnit)
+            {
+                _ = LoadPerushimAsync(currentUnit);
+                _ = LoadArticlesAsync(currentUnit);
+            }
+#endif
+        }
         if (rebuild)
         {
             FontFactor = _preferencesService.PasukFontFactor;
