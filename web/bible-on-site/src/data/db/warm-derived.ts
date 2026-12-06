@@ -69,12 +69,7 @@ export function loadWarmDerived({
 }: WarmDerivedOptions = {}): WarmDerived | null {
 	// Production-only: dev loads the corpus from the raw JSON module, so an
 	// artifact bound to the .br bytes could disagree with it there.
-	if (
-		env.IS_TEST_ENV ||
-		env.WARM_DERIVED_DISABLE ||
-		env.NODE_ENV !== "production"
-	)
-		return null;
+	if (env.IS_TEST_ENV || env.NODE_ENV !== "production") return null;
 	try {
 		const corpusSha256 = createHash("sha256")
 			.update(read(resolve(cwd, WARM_DERIVED_CORPUS_PATH)))

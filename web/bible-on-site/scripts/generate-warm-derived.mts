@@ -38,7 +38,6 @@ process.env.IS_TEST_ENV = "1";
 // Recitation URLs are stripped before storage and re-derived at runtime from
 // live storage settings; the placeholder only needs to pass URL validation.
 process.env.ASSETS_BASE_URL = "https://warm-derived.invalid";
-process.env.WARM_DERIVED_DISABLE = "1";
 
 const website = fileURLToPath(new URL("..", import.meta.url));
 const corpusBr = readFileSync(`${website}/${WARM_DERIVED_CORPUS_PATH}`);
