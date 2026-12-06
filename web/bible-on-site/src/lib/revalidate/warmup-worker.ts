@@ -185,8 +185,8 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 				outcome = "not-cacheable";
 			}
 		} catch {
-			// A failed local request remains scheduled. Do not include public
-			// route names or the underlying request URL in diagnostics.
+			// Failure handling decides whether the target remains scheduled. Do not
+			// include public route names or the underlying request URL in diagnostics.
 		} finally {
 			activeTargets.delete(path);
 		}
