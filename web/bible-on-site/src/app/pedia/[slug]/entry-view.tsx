@@ -36,7 +36,7 @@ import {
 	entryHref,
 	resolveSynonymSlug,
 } from "@/lib/tanahpedia/synonym-resolution";
-import type { CategoryKey, EntityType } from "@/lib/tanahpedia/types";
+import type { EntityType } from "@/lib/tanahpedia/types";
 import { normalizedUniqueNameFromParam } from "@/lib/tanahpedia/unique-name-param";
 import { EntryImageGallery } from "../components/EntryImageGallery";
 import { EntryOccurrencesTable } from "../components/EntryOccurrencesTable";
@@ -98,11 +98,8 @@ export async function EntryView({ slug }: { slug: string }) {
 		notFound();
 	}
 
-	// Get the primary entity type for breadcrumb (use first entity if available)
-	const primaryEntityType =
-		entry.entities.length > 0
-			? (entry.entities[0].entityType as CategoryKey)
-			: null;
+	const primaryEntity = entry.entities[0] ?? null;
+	const primaryEntityType = primaryEntity?.entityType ?? null;
 
 	// A load failure rejects the render rather than caching a page missing
 	// its breadcrumb/family/map/occurrence sections — the last good page
@@ -110,7 +107,6 @@ export async function EntryView({ slug }: { slug: string }) {
 	// All five loaders are independent once the entry row is loaded, so
 	// issue them in one batch instead of serial round-trips.
 	const personEntity = entry.entities.find((e) => e.entityType === "PERSON");
-	const primaryEntity = entry.entities[0] ?? null;
 	const [
 		siblingEntries,
 		personFamily,
@@ -122,7 +118,7 @@ export async function EntryView({ slug }: { slug: string }) {
 		entityImages,
 	] = await Promise.all([
 		primaryEntityType
-			? getCachedEntityTypeEntrySummaries(primaryEntityType as EntityType)
+			? getCachedEntityTypeEntrySummaries(primaryEntityType)
 			: getAllEntrySummaries(500, 0),
 		personEntity
 			? getPersonFamilySummary(personEntity.entityId, personEntity.entityName)
