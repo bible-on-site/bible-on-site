@@ -31,9 +31,7 @@ function fixture(partial: Partial<WarmDerived> = {}): WarmDerived {
 			{
 				perekId: 1,
 				pasukNum: 1,
-				text: "בְּרֵאשִׁית",
 				normalized: "בראשית",
-				reference: "בראשית א א",
 			},
 		],
 		recitations: [

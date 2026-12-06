@@ -110,8 +110,11 @@ describe("searchSite", () => {
 		expect(perek?.title).toBe("בראשית א");
 		expect(perek?.href).toBe("/929/1");
 		const pasuk = response.results.find((item) => item.type === "pasuk");
-		expect(pasuk?.href).toMatch(/^\/929\/\d+#pasuk-\d+$/);
+		expect(pasuk?.href).toBe("/929/1#pasuk-1");
+		// Display title and snippet are re-derived from the corpus per hit.
+		expect(pasuk?.title).toBe("בראשית א א");
 		expect(pasuk?.snippetHtml).toContain("<mark>");
+		expect(pasuk?.snippetHtml).toContain("בְּרֵאשִׁ֖ית");
 	});
 
 	it("normalizes the query and echoes it back", async () => {
