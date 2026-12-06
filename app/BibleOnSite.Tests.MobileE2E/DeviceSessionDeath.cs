@@ -5,8 +5,10 @@ namespace BibleOnSite.Tests.MobileE2E;
 // Appium reports a dead session through its HTTP proxy, not a typed status:
 // the instrumentation and logcat streams die together (exit 255) when the
 // device drops mid-scenario, and a crashed WebDriverAgent stops answering
-// while the session id stays allocated. Every signature here means Appium
-// already lost the session server-side, so a replacement has nothing to race.
+// while the session id stays allocated. Startup reports the preinstalled-agent
+// launch failure only after Appium stops the XCTest session and releases the
+// device connection. Every signature here means Appium already lost the session
+// server-side, so a replacement has nothing to race.
 // A dropped adb transport is deliberately NOT death — the server-side session
 // may still be tearing down, so DeviceTransportLoss keeps it ambiguous.
 // Ordinary element-wait timeouts never match. XCUITest's proxy-command timeout
@@ -24,6 +26,7 @@ internal static class DeviceSessionDeath
         "econnrefused",
         "connection refused",
         "to webdriveragent",
+        "Failed to start the preinstalled WebDriverAgent",
         "The driver did not receive any response from the '",
     ];
 
