@@ -110,27 +110,27 @@ async function populateDatabase(): Promise<void> {
 	log("[DB Setup] Ensuring test database is populated...");
 	log("[DB Setup] DB_URL is configured");
 
-	// --standalone reuses a database only when it was populated from the
-	// exact current inputs: the marker is written after the post-populate
+	// Every mode reuses a database only when it was populated from the exact
+	// current inputs: the marker is written after the post-populate
 	// verification, so a match means schema and fixtures are current. Any
 	// populate-input change (SQL, populator code, deps, the cargo-make task)
 	// forces a rebuild instead of measuring a stale schema (#3251 review).
-	let inputsHash: string | undefined;
-	if (STANDALONE) {
-		inputsHash = await populateInputsHash();
-		if ((await readPopulateMarker(dbUrl)) === inputsHash) {
-			try {
-				await verifyTestDatabase(dbUrl);
-				log(
-					"[DB Setup] Database already populated from the current inputs — skipping cargo make mysql-populate.",
-				);
-				return;
-			} catch {
-				log(
-					"[DB Setup] Marker matched but verification failed — repopulating.",
-					"warn",
-				);
-			}
+	// The e2e suite relies on this in CI, where a dedicated workflow step
+	// populates and marks the database ahead of the Playwright run — keeping
+	// the minutes-long population out of the webServer readiness window.
+	const inputsHash = await populateInputsHash();
+	if ((await readPopulateMarker(dbUrl)) === inputsHash) {
+		try {
+			await verifyTestDatabase(dbUrl);
+			log(
+				"[DB Setup] Database already populated from the current inputs — skipping cargo make mysql-populate.",
+			);
+			return;
+		} catch {
+			log(
+				"[DB Setup] Marker matched but verification failed — repopulating.",
+				"warn",
+			);
 		}
 	}
 
@@ -168,6 +168,14 @@ async function populateDatabase(): Promise<void> {
 
 	log("[DB Setup] cargo-make is available");
 	log(`[DB Setup] Running: cargo make mysql-populate in ${dataDirectory}`);
+
+	// Invalidate any marker before touching the database: the populator uses
+	// CREATE DATABASE IF NOT EXISTS, so a marker written by an earlier perf or
+	// CI populate survives re-population. Without this, editing a fixture and
+	// then reverting it would match the stale marker while the database still
+	// holds the edited fixtures. Modes that write a fresh marker after the
+	// post-populate verification restore it there.
+	await clearPopulateMarker(dbUrl);
 
 	try {
 		log("[DB Setup] Starting database population...");
@@ -258,6 +266,22 @@ async function readPopulateMarker(dbUrl: string): Promise<string | null> {
 	} catch {
 		// Missing database or marker table means "never populated here".
 		return null;
+	}
+}
+
+/** Drops the populate marker so a stale hash can never match again. */
+async function clearPopulateMarker(dbUrl: string): Promise<void> {
+	try {
+		const connection = await connectTestDatabase(dbUrl);
+		try {
+			await connection.execute(
+				`DROP TABLE IF EXISTS \`${POPULATE_MARKER_TABLE}\``,
+			);
+		} finally {
+			await connection.end();
+		}
+	} catch (error) {
+		log(`[DB Setup] Could not clear populate marker: ${error}`, "warn");
 	}
 }
 

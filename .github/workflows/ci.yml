@@ -1401,6 +1401,25 @@ jobs:
       - name: Wait for data crate build
         wait: crates
 
+      # Populate ahead of the Playwright run so the minutes-long database
+      # fixture load never sits inside the webServer readiness window. Runs
+      # in the background overlapped with the baseline/selection steps; the
+      # e2e launcher's populate-marker reuse then skips re-populating inside
+      # the window. The marker is recorded only after verification, so a
+      # populate-input change or a failed verify still re-populates at test
+      # time. Unconditional like the inline population it replaces: when the
+      # perushim fixture is unavailable the populator simply loads less data,
+      # and the marker hashes only the inputs that were present.
+      - name: Populate E2E test database
+        id: populate-e2e-db
+        background: true
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        env:
+          DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
+        run: |
+          cargo make mysql-populate
+          node ../web/bible-on-site/launch-e2e-server.mts --record-populate-marker
+
       # Saved after the wait: the cache key's payload is what the background
       # install produced. The upload itself backgrounds too — nothing writes
       # ~/.cache/ms-playwright afterwards.
@@ -1446,6 +1465,12 @@ jobs:
             --tested-sha "${{ github.sha }}" \
             --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/selection-manifest.json" \
             --compare "${BASELINE_ARGS[@]}"
+
+      # Gate before any Playwright launch: enforce mode's `--list` enumeration
+      # already spawns the webServer, so the marker must exist by then or the
+      # enumeration would race an in-progress population.
+      - name: Wait for E2E database population
+        wait: populate-e2e-db
 
       # coverage:e2e starts next dev; the production build and standalone-server
       # checks run in Website Performance, which remains a Cross Module CI gate.
