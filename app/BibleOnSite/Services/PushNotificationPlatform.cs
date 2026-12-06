@@ -139,7 +139,7 @@ public sealed class HttpPushDeviceRegistry : IPushDeviceRegistry
         var legacyUnresolved = root.TryGetProperty("legacyUnresolved", out var unresolved)
             ? unresolved.ValueKind == JsonValueKind.True
             : !legacyMigrated;
-        return new PushDeviceRegistrationResult(legacyMigrated, legacyUnresolved);
+        return new PushDeviceRegistrationResult(legacyUnresolved);
     }
 
     public async Task UnregisterAsync(string userId, string? authToken, CancellationToken ct)
