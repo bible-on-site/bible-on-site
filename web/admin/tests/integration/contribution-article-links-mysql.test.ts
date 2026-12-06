@@ -10,7 +10,6 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { ArticleRelationshipsMutationInput } from "~/lib/article-linking/merge";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
@@ -20,6 +19,7 @@ import {
 	type Contributor,
 	reviewStatus,
 } from "~/lib/tanahpedia/contributions";
+import type { ArticleRelationshipsMutationInput } from "~/server/article-relationships-api";
 import {
 	type ArticleReviewSource,
 	articleReviewToken,
@@ -40,7 +40,6 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 vi.mock("~/server/article-relationships-api", () => ({
-	articleApiConfigured: () => true,
 	updateArticleRelationships: api.write,
 }));
 vi.mock("~/server/website-revalidate", () => ({

@@ -7,6 +7,7 @@
 import { relationshipFor } from "~/lib/article-relationships";
 import {
 	cataloguePasukLabel,
+	cataloguePerekById,
 	cataloguePerekLabel,
 	type PerekRef,
 	pasukWithinBounds,
@@ -153,7 +154,7 @@ function resolvePerekTarget(
 	| { error: string; perekId?: undefined; label?: undefined } {
 	// Direct id form is accepted but only when it exists in the catalogue.
 	if (isInt(raw.perekId)) {
-		const found = catalogue.perakim.find((p) => p.id === raw.perekId);
+		const found = cataloguePerekById(catalogue, raw.perekId);
 		if (!found) return { error: `perek ${raw.perekId} does not exist` };
 		return { perekId: found.id, label: cataloguePerekLabel(found) };
 	}
@@ -186,10 +187,9 @@ export interface NormalizedTarget {
 }
 
 /**
- * Normalizes a raw target payload (model output OR a human review patch —
- * the same shape) against the live catalogue. Exported for the review
- * endpoint: an edited patch is validated identically before it can be
- * approved — a forged id or out-of-range pasuk can never reach apply.
+ * Normalizes a raw target payload against the live catalogue. Validation is
+ * deliberately repeated server-side: a forged id or out-of-range pasuk can
+ * never become a stored draft or contribution change.
  */
 export function normalizeTarget(
 	relationshipKey: string,
@@ -230,7 +230,7 @@ export function normalizeTarget(
 				if (isInt((item as { perekId?: unknown }).perekId)) {
 					const perekId = (item as { perekId: number }).perekId;
 					const pasuk = numeral((item as { pasuk?: unknown }).pasuk);
-					const perek = catalogue.perakim.find((p) => p.id === perekId);
+					const perek = cataloguePerekById(catalogue, perekId);
 					if (!perek) return { heldReason: `perek ${perekId} does not exist` };
 					if (pasuk === null || !pasukWithinBounds(perek, pasuk)) {
 						return {

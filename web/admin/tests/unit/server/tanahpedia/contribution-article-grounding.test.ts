@@ -205,6 +205,15 @@ describe("current literal grounding before generated PR writes", () => {
 		]);
 		expect(mocks.perek).toHaveBeenCalledTimes(1);
 	});
+	it("reuses the same locked article across multiple generated drafts", async () => {
+		await assertCurrentAgentArticleGrounding(
+			conn,
+			[change(), change([covering("replace")])],
+			catalogue(),
+		);
+		expect(mocks.article).toHaveBeenCalledTimes(1);
+		expect(mocks.article).toHaveBeenCalledWith(conn, "18", { current: true });
+	});
 	it("propagates a current read failure without treating it as canonical permission", async () => {
 		mocks.article.mockRejectedValue(new Error("current source unavailable"));
 		await expect(

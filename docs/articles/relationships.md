@@ -23,8 +23,7 @@ changes as evidence-backed drafts and never writes production rows directly.
 The matrix describes the relationship contract, not eligibility for AI
 suggestions. An article's author is explicitly selected during upload and is
 authoritative. The LLM/heuristic linking pipeline must never infer, assign or
-replace that attribution, even with a byline or human approval. It rejects
-author approvals and blocks application of legacy author proposals; explicit
+replace that attribution, even when the article contains a byline. Explicit
 upload and manual editor/API attribution workflows remain available. See
 [author attribution](./link-proposals.md#author-attribution).
 
@@ -96,5 +95,5 @@ owning issue. `getArticleRelationshipDetails` (server fn) aggregates the
 non-form links with the same SQL and semantics as the API projection.
 
 Relationship changes proposed by the LLM/heuristic linking pipeline are
-drafted, reviewed and applied through this contract — see
-[link-proposals.md](./link-proposals.md).
+promoted into ordinary contribution PRs; their review and merge execute
+through this contract — see [link-proposals.md](./link-proposals.md).
