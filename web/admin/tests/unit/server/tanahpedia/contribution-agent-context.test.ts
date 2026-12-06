@@ -23,7 +23,10 @@ import {
 	readContributionArticleGroundingContext,
 	readContributionIssueScopeContext,
 } from "~/server/tanahpedia/contribution-agent-context.server";
-import { CONTRIBUTION_PEREK_SELECT } from "~/server/tanahpedia/contribution-perek-reads.server";
+import {
+	_resetAgentPerekCatalogueForTests,
+	CONTRIBUTION_PEREK_SELECT,
+} from "~/server/tanahpedia/contribution-perek-reads.server";
 import {
 	type ContributionReference,
 	REFERENCE_SELECTS,
@@ -301,6 +304,7 @@ function relatedFixture(count: number) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	_resetAgentPerekCatalogueForTests();
 	references.clear();
 	proposals.clear();
 	item = {

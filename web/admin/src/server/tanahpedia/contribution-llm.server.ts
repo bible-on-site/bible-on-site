@@ -51,7 +51,17 @@ import {
 } from "./contribution-agent-place-profiles.server";
 import { appendAgentArticleEvidence } from "./contribution-article-evidence.server";
 import { assertCurrentAgentArticleGrounding } from "./contribution-article-grounding.server";
-import { contributionCatalogue } from "./contribution-changes.server";
+import {
+	loadContributionTargetChoices,
+	selectDemandReferenceCandidates,
+	selectDemandTargetIds,
+	selectDependentReferenceCandidates,
+	selectStaticReferenceCandidates,
+} from "./contribution-catalogue-search.server";
+import {
+	type ContributionReference,
+	REFERENCE_SELECTS,
+} from "./contribution-records.server";
 import {
 	addEvent,
 	assertVersion,
@@ -126,8 +136,8 @@ export function assertGeneratedReferences(
 				"The model referenced a target not supplied in the issue context",
 			);
 		if (!change.after) continue;
-		const altGroupId = (change.after as unknown as Record<string, unknown>)
-			.altGroupId;
+		const after: ChangeState = change.after;
+		const altGroupId = after.altGroupId;
 		if (
 			altGroupId &&
 			!(catalogue.references?.alternative ?? []).some(
@@ -584,20 +594,6 @@ export function contributionOutputSchema(
 	};
 }
 
-export function contributionLlmStatus() {
-	return {
-		local: {
-			enabled: true,
-			execution: "workstation_worker" as const,
-			model: process.env.LOCAL_LLM_MODEL?.trim() ?? "",
-		},
-		aws: {
-			enabled: Boolean(process.env.BEDROCK_MODEL_ID?.trim()),
-			model: process.env.BEDROCK_MODEL_ID?.trim() ?? "",
-		},
-	};
-}
-
 export function contributionSystemPrompt(): string {
 	return [
 		"Draft evidence-backed Tanahpedia pull requests from the issue. Return JSON only matching the output schema.",
@@ -622,46 +618,6 @@ export function contributionSystemPrompt(): string {
 		"Write review descriptions and titles in Hebrew. Explain uncertainty explicitly. Human review is mandatory.",
 		'Return shape: {"pullRequests":[{"title":"...","description":"...","evidenceIndexes":[0],"changes":[{"kind":"...","after":{}}]}]}. The decoder schema defines the permitted fields.',
 	].join("\n");
-}
-
-async function localGenerate(
-	system: string,
-	user: string,
-	schema: ReturnType<typeof contributionOutputSchema>,
-): Promise<{ content: string; model: string }> {
-	const model = process.env.LOCAL_LLM_MODEL?.trim();
-	if (!model)
-		throw new Error("LOCAL_LLM_MODEL is not configured on the admin server");
-	const base = new URL(
-		process.env.LOCAL_LLM_URL?.trim() || "http://127.0.0.1:11434",
-	);
-	if (!["http:", "https:"].includes(base.protocol))
-		throw new Error("Invalid local model URL");
-	const response = await fetch(new URL("/api/chat", base), {
-		method: "POST",
-		redirect: "error",
-		signal: AbortSignal.timeout(120000),
-		headers: { "Content-Type": "application/json" },
-		body: canonicalJson({
-			model,
-			stream: false,
-			think: false,
-			format: schema,
-			options: { temperature: 0, num_predict: 4096 },
-			messages: [
-				{ role: "system", content: system },
-				{ role: "user", content: user },
-			],
-		}),
-	});
-	if (!response.ok)
-		throw new Error(`Local model returned HTTP ${response.status}`);
-	const body = record(await response.json(), "local model response");
-	const message = record(body.message, "local model message");
-	return {
-		content: textField(message.content, "model output", 100000),
-		model: typeof body.model === "string" ? body.model : model,
-	};
 }
 
 export async function awsGenerate(
@@ -710,6 +666,212 @@ export async function awsGenerate(
 	}
 }
 
+type ReferenceRow = { id: string | number; name: string; ownerId?: string };
+
+function contributionNamePhrase(value: string) {
+	return (
+		value
+			.normalize("NFC")
+			.replace(/\p{M}/gu, "")
+			.toLowerCase()
+			.match(/[\p{L}\p{N}]+/gu)
+			?.join(" ") ?? ""
+	);
+}
+
+/** Build the model's narrowed catalogue through selective SQL predicates, then apply the unchanged in-memory matching rules to that bounded candidate set. */
+async function relevantContributionCatalogue(
+	conn: PoolConnection,
+	issueContext: Record<string, unknown>,
+	issueId: string,
+): Promise<
+	ModelCatalogue & { references: Record<string, ContributionReference[]> }
+> {
+	const searchable = canonicalJson(issueContext).normalize("NFC");
+	const searchableNames = ` ${contributionNamePhrase(searchable)} `;
+	// Pass every matching candidate (including duplicate names), bounded to avoid
+	// flooding a local model with unrelated corpus records. Never pick one of
+	// several same-name people on the model's behalf.
+	const matching = <T extends ReferenceRow>(
+		rows: T[],
+		idNames: string[] = [],
+	) =>
+		rows
+			.filter(
+				(row) =>
+					(typeof row.id === "string"
+						? searchable.includes(row.id)
+						: idNames.some((name) =>
+								searchableNames.includes(
+									` ${contributionNamePhrase(name)} ${row.id} `,
+								),
+							)) ||
+					Boolean(
+						contributionNamePhrase(row.name) &&
+							searchableNames.includes(` ${contributionNamePhrase(row.name)} `),
+					),
+			)
+			.slice(0, 100);
+	const staticRows = await selectStaticReferenceCandidates(conn);
+	const directRows = await selectDemandReferenceCandidates(
+		conn,
+		searchable,
+		searchableNames,
+	);
+	const rowsByKind = new Map<string, ReferenceRow[]>();
+	const addRows = (rows: ReferenceRow[]) => {
+		for (const row of rows) {
+			const kind = (row as ReferenceRow & { kind?: string }).kind;
+			if (!kind) continue;
+			if (!rowsByKind.has(kind)) rowsByKind.set(kind, []);
+			const existing = rowsByKind.get(kind) ?? [];
+			if (!existing.some((item) => String(item.id) === String(row.id)))
+				existing.push({ id: row.id, name: row.name, ownerId: row.ownerId });
+		}
+	};
+	addRows([...staticRows, ...directRows] as ReferenceRow[]);
+	const rows = (kind: string) => rowsByKind.get(kind) ?? [];
+	const people = matching(rows("person")) as { id: string; name: string }[];
+	const places = matching(rows("place")) as { id: string; name: string }[];
+	const entities = matching(rows("entity")) as { id: string; name: string }[];
+	const referenceKinds = [
+		...Object.keys(REFERENCE_SELECTS),
+		"place_identification",
+		"article",
+		"article_author",
+		"dedication",
+		"moed",
+	];
+	const idNames: Record<string, string[]> = {
+		perek: ["perekId", "perek_id"],
+		perush: ["perushId", "perush_id"],
+		tanah_sefer: ["tanahSeferId", "tanah_sefer_id"],
+		article: ["articleId", "article_id", "מאמר"],
+		dedication: ["dedicationId", "dedication_id", "הקדשה"],
+		moed: ["moedId", "moed_id", "מועד"],
+	};
+	const references = Object.fromEntries(
+		referenceKinds.map((kind) => [
+			kind,
+			matching(rows(kind), idNames[kind] ?? []),
+		]),
+	);
+	const referenced = new Set(
+		[
+			...people,
+			...places,
+			...entities,
+			...Object.values(references).flat(),
+		].flatMap((row) => (typeof row.id === "string" ? [row.id] : [])),
+	);
+	addRows(
+		(await selectDependentReferenceCandidates(conn, [
+			...referenced,
+		])) as ReferenceRow[],
+	);
+	for (const kind of referenceKinds) {
+		const selected = new Set(references[kind].map((row) => row.id));
+		references[kind] = rows(kind)
+			.filter(
+				(row) =>
+					selected.has(row.id) ||
+					(typeof row.id === "string" && referenced.has(row.id)) ||
+					(row.ownerId && referenced.has(row.ownerId)),
+			)
+			.slice(0, 100);
+	}
+	for (const row of Object.values(references).flat())
+		if (typeof row.id === "string") referenced.add(row.id);
+	const targetReferencedIds = [
+		...referenced,
+		...(references.article ?? []).map((row) => String(row.id)),
+	];
+	const candidateTargetIds = await selectDemandTargetIds(
+		conn,
+		searchable,
+		targetReferencedIds,
+	);
+	const targetOrder = [
+		"parent_child",
+		"union",
+		"place",
+		...Object.keys(CONTRIBUTION_RECORDS),
+		"alias_mapping",
+		"source_reference",
+		"article_links",
+	];
+	const candidateTargets: NonNullable<ModelCatalogue["targets"]> = [];
+	for (const kind of targetOrder) {
+		const ids = candidateTargetIds.get(kind) ?? [];
+		if (ids.length)
+			candidateTargets.push(
+				...(await loadContributionTargetChoices(conn, kind, ids)).flatMap(
+					(target) =>
+						target.after
+							? [
+									{
+										kind: target.kind,
+										id: target.id,
+										label: target.label,
+										after: target.after,
+									},
+								]
+							: [],
+				),
+			);
+	}
+	const targets = candidateTargets
+		.filter(
+			(target) =>
+				(target.kind === "article_links"
+					? (references.article ?? []).some(
+							(article) => String(article.id) === target.id,
+						)
+					: searchable.includes(target.id)) ||
+				Object.values(target.after ?? {}).some((value) =>
+					typeof value === "string"
+						? referenced.has(value)
+						: Array.isArray(value) &&
+							value.some(
+								(item) =>
+									item !== null &&
+									typeof item === "object" &&
+									!Array.isArray(item) &&
+									typeof item.entryId === "string" &&
+									referenced.has(item.entryId),
+							),
+				),
+		)
+		.slice(0, 150);
+	references.alternative = [
+		{ id: issueId, name: "קבוצת דעות חדשה לפנייה" },
+		...Array.from(
+			new Set(
+				targets.flatMap((target) =>
+					typeof target.after?.altGroupId === "string"
+						? [target.after.altGroupId]
+						: [],
+				),
+			),
+		)
+			.filter((id) => id !== issueId)
+			.map((id) => ({ id, name: "קבוצת דעות חלופיות" })),
+	];
+	return { people, places, entities, targets, references };
+}
+
+function generationIssueContext(issue: Contribution) {
+	return {
+		title: issue.title,
+		description: issue.description,
+		evidence: issue.evidence,
+		...(issue.scope ? { scope: issue.scope } : {}),
+		comments: issue.events
+			.filter((event) => event.kind === "comment")
+			.map((event) => event.body),
+	};
+}
+
 export async function prepareContributionGeneration(
 	raw: unknown,
 	existingConn?: PoolConnection,
@@ -736,7 +898,11 @@ export async function prepareContributionGeneration(
 			: undefined;
 		return {
 			issue,
-			catalogue: await contributionCatalogue(conn),
+			baseCatalogue: await relevantContributionCatalogue(
+				conn,
+				generationIssueContext(issue),
+				issue.id,
+			),
 			scopeContext,
 		};
 	};
@@ -744,128 +910,15 @@ export async function prepareContributionGeneration(
 		? await load(existingConn)
 		: await withContributions(load);
 	const provider = context.issue.assignee.kind;
-	const comments = context.issue.events
-		.filter((event) => event.kind === "comment")
-		.map((event) => event.body);
-	const issueContext = {
-		title: context.issue.title,
-		description: context.issue.description,
-		evidence: context.issue.evidence,
-		...(context.issue.scope ? { scope: context.issue.scope } : {}),
-		comments,
-	};
-	const searchable = canonicalJson(issueContext).normalize("NFC");
-	const namePhrase = (value: string) =>
-		value
-			.normalize("NFC")
-			.replace(/\p{M}/gu, "")
-			.toLowerCase()
-			.match(/[\p{L}\p{N}]+/gu)
-			?.join(" ") ?? "";
-	const searchableNames = ` ${namePhrase(searchable)} `;
-	// Pass every matching candidate (including duplicate names), bounded to avoid
-	// flooding a local model with unrelated corpus records. Never pick one of
-	// several same-name people on the model's behalf.
-	const matching = <T extends { id: string | number; name: string }>(
-		rows: T[],
-		idNames: string[] = [],
-	) =>
-		rows
-			.filter(
-				(row) =>
-					(typeof row.id === "string"
-						? searchable.includes(row.id)
-						: idNames.some((name) =>
-								searchableNames.includes(` ${namePhrase(name)} ${row.id} `),
-							)) ||
-					Boolean(
-						namePhrase(row.name) &&
-							searchableNames.includes(` ${namePhrase(row.name)} `),
-					),
-			)
-			.slice(0, 100);
-	const people = matching(context.catalogue.people),
-		places = matching(context.catalogue.places),
-		entities = matching(context.catalogue.entities);
-
-	const references = Object.fromEntries(
-		Object.entries(context.catalogue.references ?? {}).map(([kind, rows]) => {
-			const idNames: Record<string, string[]> = {
-				perek: ["perekId", "perek_id"],
-				perush: ["perushId", "perush_id"],
-				tanah_sefer: ["tanahSeferId", "tanah_sefer_id"],
-				article: ["articleId", "article_id", "מאמר"],
-				dedication: ["dedicationId", "dedication_id", "הקדשה"],
-				moed: ["moedId", "moed_id", "מועד"],
-			};
-			return [kind, matching(rows, idNames[kind] ?? [])];
-		}),
-	);
-	const referenced = new Set(
-		[
-			...people,
-			...places,
-			...entities,
-			...Object.values(references).flat(),
-		].flatMap((r) => (typeof r.id === "string" ? [r.id] : [])),
-	);
-	for (const [kind, rows] of Object.entries(
-		context.catalogue.references ?? {},
-	)) {
-		const selected = new Set(references[kind].map((r) => r.id));
-		references[kind] = rows
-			.filter(
-				(r) =>
-					selected.has(r.id) ||
-					(typeof r.id === "string" && referenced.has(r.id)) ||
-					(r.ownerId && referenced.has(r.ownerId)),
-			)
-			.slice(0, 100);
-	}
-	for (const row of Object.values(references).flat())
-		if (typeof row.id === "string") referenced.add(row.id);
-	const targets = context.catalogue.targets
-		.filter(
-			(target) =>
-				(target.kind === "article_links"
-					? (references.article ?? []).some(
-							(article) => String(article.id) === target.id,
-						)
-					: searchable.includes(target.id)) ||
-				Object.values(target.after).some((value) =>
-					typeof value === "string"
-						? referenced.has(value)
-						: Array.isArray(value) &&
-							value.some(
-								(target) =>
-									target !== null &&
-									typeof target === "object" &&
-									!Array.isArray(target) &&
-									typeof target.entryId === "string" &&
-									referenced.has(target.entryId),
-							),
-				),
-		)
-		.slice(0, 150);
-	references.alternative = [
-		{ id: context.issue.id, name: "קבוצת דעות חדשה לפנייה" },
-		...Array.from(
-			new Set(
-				targets.flatMap((t) =>
-					typeof t.after.altGroupId === "string" ? [t.after.altGroupId] : [],
-				),
-			),
-		)
-			.filter((id) => id !== context.issue.id)
-			.map((id) => ({ id, name: "קבוצת דעות חלופיות" })),
-	];
-
-	const baseCatalogue = { people, places, entities, targets, references };
+	const issueContext = generationIssueContext(context.issue);
 	let modelCatalogue: ModelCatalogue = context.scopeContext
 		? (
 				await import("./contribution-agent-context.server")
-			).mergeAgentCatalogues(baseCatalogue, context.scopeContext.catalogue)
-		: baseCatalogue;
+			).mergeAgentCatalogues(
+				context.baseCatalogue,
+				context.scopeContext.catalogue,
+			)
+		: context.baseCatalogue;
 	const articleIds = modelCatalogue.targets
 		.filter((target) => target.kind === "article_links")
 		.map((target) => target.id);
@@ -912,7 +965,7 @@ export async function prepareContributionGeneration(
 						...target,
 						current: target.current ?? after,
 					}))
-				: targets.map(({ after, ...target }) => ({
+				: modelCatalogue.targets.map(({ after, ...target }) => ({
 						...target,
 						current: after,
 					})),
@@ -935,25 +988,6 @@ export async function prepareContributionGeneration(
 			: contributionSystemPrompt(),
 		user,
 	};
-}
-
-export async function generateContributionPrs(
-	raw: unknown,
-): Promise<Contribution[]> {
-	const context = await prepareContributionGeneration(raw);
-	if (
-		context.issue.generation?.task ||
-		(context.issue.generation &&
-			["queued", "running"].includes(context.issue.generation.status))
-	) {
-		throw new Error(
-			"This issue uses assigned-agent work. Follow or rerun its saved agent task instead of generating another proposal.",
-		);
-	}
-	const result = await (context.provider === "local_llm"
-		? localGenerate
-		: awsGenerate)(context.system, context.user, context.schema);
-	return createGeneratedContributionPrs(context, result);
 }
 
 function enableGeneratedIssueClosure(proposal: Contribution, issueId: string) {
@@ -1040,14 +1074,13 @@ export async function createGeneratedContributionPrs(
 		);
 		for (const change of changes) {
 			if (!change.after) continue;
+			const after: ChangeState = change.after;
 			for (const key of [
 				"sourceCitation",
 				"personSourceCitation",
 				"sourceText",
 			] as const) {
-				const citation = (change.after as unknown as Record<string, unknown>)[
-					key
-				];
+				const citation = after[key];
 				if (citation && !allowedCitations.has(String(citation)))
 					throw new Error(
 						"The model invented a citation that is not supplied in the issue. No PRs were created.",

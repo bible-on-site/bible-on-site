@@ -129,6 +129,21 @@ function locallyImplementedJob(job: ContributionGeneration): boolean {
 const agentTask = (item: Contribution): ContributionAgentTask =>
 	item.kind === "issue" ? "issue_implementation" : "pr_resolution";
 const receiptHash = (value: unknown) => hash(canonicalJson(value));
+const immutableToolReads = new Map<
+	string,
+	{ hash: string; catalogue: AgentCatalogue }
+>();
+function cacheImmutableToolRead(
+	key: string,
+	value: { hash: string; catalogue: AgentCatalogue },
+) {
+	immutableToolReads.delete(key);
+	if (immutableToolReads.size >= 64) {
+		const oldest = immutableToolReads.keys().next().value;
+		if (oldest !== undefined) immutableToolReads.delete(oldest);
+	}
+	immutableToolReads.set(key, value);
+}
 interface ToolReceipt {
 	name: string;
 	arguments: Record<string, unknown>;
@@ -171,7 +186,7 @@ export async function claimContributionAgentWork(
 	const defaultAgentId =
 		provider === "local_llm" ? DEFAULT_LOCAL_AGENT_ID : DEFAULT_AWS_AGENT_ID;
 	const legacyJob =
-		"JSON_EXTRACT(c.data,'$.generation.task') IS NULL AND JSON_EXTRACT(c.data,'$.generation.bundleHash') IS NULL AND JSON_EXTRACT(c.data,'$.generation.bundleVersion') IS NULL";
+		"q.task IS NULL AND q.bundle_hash IS NULL AND q.bundle_version IS NULL";
 	return withContributions(async (conn) => {
 		const incompatibleIds: string[] = [];
 		for (let examined = 0; examined < 20; examined++) {
@@ -179,19 +194,20 @@ export async function claimContributionAgentWork(
 			// non-locking; agent locks follow contribution locks during execution.
 			const rows = await txQuery<{ id: string }>(
 				conn,
-				`SELECT c.id FROM tanahpedia_contribution c WHERE c.state='open'
-			AND JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.assignee.kind'))=?
-			AND ((c.kind='issue' AND ?=1) OR (c.kind='pr' AND ?=1))
-			AND (JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.status'))='queued'
-			OR (JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.status'))='running' AND JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.leaseExpiresAt'))<=?))
+				`SELECT c.id FROM tanahpedia_contribution_generation_queue q
+			JOIN tanahpedia_contribution c ON c.number=q.number WHERE c.state='open'
+			AND q.provider=?
+			AND ((q.kind='issue' AND ?=1) OR (q.kind='pr' AND ?=1))
+			AND (q.status='queued'
+			OR (q.status='running' AND q.lease_expires_at<=?))
 			AND ((${legacyJob}) OR (
-			JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.task'))=IF(c.kind='issue','issue_implementation','pr_resolution')
-			AND JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.bundleHash'))=?
-			AND JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.generation.bundleVersion'))=?
-			AND JSON_EXTRACT(c.data,'$.generation.apiVersion')=?))
+			q.task=IF(q.kind='issue','issue_implementation','pr_resolution')
+			AND q.bundle_hash=?
+			AND q.bundle_version=?
+			AND q.api_version=?))
 			AND (EXISTS (
 			SELECT 1 FROM tanahpedia_contribution_agent registered
-			WHERE registered.id=COALESCE(JSON_UNQUOTE(JSON_EXTRACT(c.data,'$.assignee.agentId')),?)
+			WHERE registered.id=COALESCE(q.agent_id,?)
 			AND JSON_UNQUOTE(JSON_EXTRACT(registered.data,'$.provider'))=?
 			AND JSON_UNQUOTE(JSON_EXTRACT(registered.data,'$.bundleHash'))=?
 			AND JSON_UNQUOTE(JSON_EXTRACT(registered.data,'$.installedVersion'))=?
@@ -199,11 +215,11 @@ export async function claimContributionAgentWork(
 			AND JSON_EXTRACT(registered.data,'$.bundle.apiVersion')=?
 			AND JSON_UNQUOTE(JSON_EXTRACT(registered.data,'$.bundle.hash'))=?
 			AND JSON_UNQUOTE(JSON_EXTRACT(registered.data,'$.bundle.version'))=?)
-			OR ((${legacyJob}) AND JSON_EXTRACT(c.data,'$.assignee.agentId') IS NULL
+			OR ((${legacyJob}) AND q.agent_id IS NULL
 			AND NOT EXISTS (SELECT 1 FROM tanahpedia_contribution_agent missing WHERE missing.id=?)))
 			${issueId ? "AND c.id=?" : ""}
 			${incompatibleIds.length ? `AND c.id NOT IN (${incompatibleIds.map(() => "?").join(",")})` : ""}
-			ORDER BY c.number LIMIT 1 FOR UPDATE SKIP LOCKED`,
+			ORDER BY q.number LIMIT 1 FOR UPDATE SKIP LOCKED`,
 				[
 					provider,
 					Number(tasks.includes("issue_implementation")),
@@ -376,6 +392,21 @@ async function prepareAgentLease(
 	for (const receipt of receipts) {
 		if (!agent.bundle.tools.some((tool) => tool.name === receipt.name))
 			throw new ContributionWorkerConflict("Unsupported agent tool");
+		const immutable =
+			receipt.name === "scripture_chapter" ||
+			receipt.name === "scripture_occurrences";
+		const cacheKey = immutable
+			? canonicalJson([receipt.name, receipt.arguments])
+			: null;
+		const cached = cacheKey ? immutableToolReads.get(cacheKey) : undefined;
+		if (cached) {
+			if (cached.hash !== receipt.hash)
+				throw new ContributionWorkerConflict(
+					"A tool-read record or discussion changed during execution",
+				);
+			catalogues.push(cached.catalogue);
+			continue;
+		}
 		const result = await readContributionAgentTool(
 			conn,
 			item,
@@ -383,10 +414,16 @@ async function prepareAgentLease(
 			receipt.arguments,
 			lock,
 		);
-		if (receiptHash(result) !== receipt.hash)
+		const resultHash = receiptHash(result);
+		if (resultHash !== receipt.hash)
 			throw new ContributionWorkerConflict(
 				"A tool-read record or discussion changed during execution",
 			);
+		if (cacheKey)
+			cacheImmutableToolRead(cacheKey, {
+				hash: resultHash,
+				catalogue: result.catalogue,
+			});
 		catalogues.push(result.catalogue);
 	}
 	return {
@@ -807,13 +844,13 @@ export async function claimContributionGeneration(raw: unknown) {
 		for (let examined = 0; examined < 20; examined++) {
 			const rows = await txQuery<{ id: string }>(
 				conn,
-				`SELECT id FROM tanahpedia_contribution WHERE kind = 'issue' AND state = 'open'
-			 AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.assignee.kind')) = 'local_llm'
-			 AND JSON_LENGTH(JSON_EXTRACT(data, '$.evidence')) > 0
-			 AND JSON_EXTRACT(data, '$.generation.task') IS NULL
-			 AND (JSON_UNQUOTE(JSON_EXTRACT(data, '$.generation.status')) = 'queued'
-			 OR (JSON_UNQUOTE(JSON_EXTRACT(data, '$.generation.status')) = 'running' AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.generation.leaseExpiresAt')) <= ?))
-			 ${issueId ? "AND id = ?" : ""} ORDER BY number LIMIT 1 FOR UPDATE SKIP LOCKED`,
+				`SELECT c.id FROM tanahpedia_contribution_generation_queue q
+			 JOIN tanahpedia_contribution c ON c.number=q.number
+			 WHERE q.kind='issue' AND c.state='open' AND q.provider='local_llm'
+			 AND q.evidence_count>0 AND q.task IS NULL
+			 AND (q.status='queued'
+			 OR (q.status='running' AND q.lease_expires_at<=?))
+			 ${issueId ? "AND c.id=?" : ""} ORDER BY q.number LIMIT 1 FOR UPDATE SKIP LOCKED`,
 				[new Date().toISOString(), ...(issueId ? [issueId] : [])],
 			);
 			if (!rows.length) return null;

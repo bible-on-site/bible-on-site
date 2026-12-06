@@ -12,10 +12,10 @@
 export type LinkProposalAction = "add" | "remove" | "replace" | "clear";
 
 /** One canonical pasuk coordinate (same shape as the write contract). */
-export interface PasukCoordinate {
+export type PasukCoordinate = {
 	perekId: number;
 	pasuk: number;
-}
+};
 
 /** Normalized target payloads — keyed by the registry relationship key.
  * Stored verbatim in `target_json`; legacy `review_patch_json` values retain

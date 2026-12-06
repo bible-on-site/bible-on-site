@@ -55,7 +55,7 @@ describe("durable contribution storage", () => {
 			store.ensureContributionSchema(),
 			store.ensureContributionSchema(),
 		]);
-		expect(mocks.execute).toHaveBeenCalledTimes(8);
+		expect(mocks.execute).toHaveBeenCalledTimes(10);
 		expect(mocks.execute.mock.calls.map(([sql]) => sql)).toEqual([
 			store.CONTRIBUTION_SCHEMA,
 			store.CONTRIBUTION_ISSUE_LINK_SCHEMA,
@@ -69,6 +69,8 @@ describe("durable contribution storage", () => {
 			expect.stringContaining(
 				"CREATE TABLE IF NOT EXISTS tanahpedia_contribution_subject_lock",
 			),
+			store.CONTRIBUTION_GENERATION_QUEUE_SCHEMA,
+			store.CONTRIBUTION_AFFECTED_INDEX_SCHEMA,
 		]);
 		expect(store.CONTRIBUTION_SCHEMA).not.toContain("DROP");
 	});
@@ -78,7 +80,7 @@ describe("durable contribution storage", () => {
 			"unavailable",
 		);
 		await store.ensureContributionSchema();
-		expect(mocks.execute).toHaveBeenCalledTimes(9);
+		expect(mocks.execute).toHaveBeenCalledTimes(11);
 	});
 	it("holds production queue operations until the cutover finishes", async () => {
 		mocks.productionRuntime.mockReturnValue(true);
@@ -87,7 +89,7 @@ describe("durable contribution storage", () => {
 			sql.includes("SELECT 1 AS active") && active ? [{ active: 1 }] : [],
 		);
 		mocks.execute.mockImplementation(async (sql: string) => {
-			if (sql.startsWith("INSERT INTO") && sql.includes("queue-v1"))
+			if (sql.startsWith("INSERT INTO") && sql.includes("queue-v2"))
 				active = true;
 			return {};
 		});
@@ -103,8 +105,10 @@ describe("durable contribution storage", () => {
 		expect(mocks.query.mock.calls.map(([sql]) => sql)).toEqual([
 			expect.stringContaining("SELECT 1 AS active"),
 			expect.stringContaining("s.source_version <> c.version"),
+			expect.stringContaining("FROM tanahpedia_contribution ORDER BY number"),
+			expect.stringContaining("FROM tanahpedia_contribution ORDER BY number"),
 		]);
-		expect(mocks.execute.mock.calls.at(-1)?.[0]).toContain("queue-v1");
+		expect(mocks.execute.mock.calls.at(-1)?.[0]).toContain("queue-v2");
 		await expect(store.withContributions(work)).resolves.toBe("ready");
 
 		const queryCount = mocks.query.mock.calls.length;
@@ -118,7 +122,7 @@ describe("durable contribution storage", () => {
 		await expect(store.activateContributionQueue()).rejects.toThrow(
 			"reconciliation failed",
 		);
-		expect(mocks.execute).toHaveBeenCalledTimes(8);
+		expect(mocks.execute).toHaveBeenCalledTimes(10);
 		await expect(store.ensureContributionSchema()).rejects.toBeInstanceOf(
 			store.ContributionQueueActivationPending,
 		);
@@ -188,11 +192,13 @@ describe("durable contribution storage", () => {
 	it("lists newest discussions after schema initialization", async () => {
 		mocks.query
 			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([{ open: 2, closed: 0, all: 2 }])
 			.mockResolvedValueOnce([{ issues: 2, prs: 0 }])
 			.mockResolvedValueOnce([row, { ...row, id: "other", data: { ...item } }]);
 		expect((await store.listContributions()).items).toHaveLength(2);
-		expect(mocks.query.mock.calls[3][0]).toContain("ORDER BY number DESC");
+		expect(mocks.query.mock.calls[5][0]).toContain("ORDER BY number DESC");
 	});
 	it("runs a contribution operation inside a dedicated transaction", async () => {
 		const work = vi.fn().mockResolvedValue("result");
@@ -201,6 +207,8 @@ describe("durable contribution storage", () => {
 	});
 	it("applies bound filters before the page limit and keeps counts independent of the cursor", async () => {
 		mocks.query
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([{ open: "501", closed: "3", all: "504" }])
 			.mockResolvedValueOnce([{ issues: "600", prs: "20" }])
@@ -230,16 +238,16 @@ describe("durable contribution storage", () => {
 			closed: 3,
 			all: 504,
 		});
-		expect(mocks.query.mock.calls[3][0]).toContain("state <> 'open'");
-		expect(mocks.query.mock.calls[3][0]).toContain("number < ?");
-		expect(mocks.query.mock.calls[3][0]).toMatch(
+		expect(mocks.query.mock.calls[5][0]).toContain("state <> 'open'");
+		expect(mocks.query.mock.calls[5][0]).toContain("number < ?");
+		expect(mocks.query.mock.calls[5][0]).toMatch(
 			/SELECT number FROM tanahpedia_contribution[\s\S]*ORDER BY number DESC LIMIT 101\s*\) AS page\s+JOIN/,
 		);
 		expect(mocks.query.mock.calls[3][0]).not.toContain("literal_%'");
 		expect(mocks.query.mock.calls[3][1]).toContain("literal_%'");
-		expect(mocks.query.mock.calls[1][0]).not.toContain("number < ?");
-		expect(mocks.query.mock.calls[1][0]).toContain("JSON_EXTRACT(data");
+		expect(mocks.query.mock.calls[4][0]).not.toContain("number < ?");
+		expect(mocks.query.mock.calls[5][0]).toContain("JSON_EXTRACT(data");
 		expect(mocks.query.mock.calls[0][0]).not.toContain("AS body");
-		expect(mocks.query.mock.calls[3][0]).toContain("AS body");
+		expect(mocks.query.mock.calls[5][0]).toContain("AS body");
 	});
 });

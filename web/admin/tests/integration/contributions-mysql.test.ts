@@ -7312,3 +7312,89 @@ describe("merge of a consolidated agent proposal", () => {
 		expect((await fresh(issue)).state).toBe("closed");
 	});
 });
+
+describe("demand-driven contribution catalogue reads", () => {
+	it("searches bounded pages, exact-loads selections, and narrows LLM candidates in MySQL", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const factId = randomUUID();
+		await conn.execute(
+			"INSERT INTO tanahpedia_person_birth_date (id,person_id,birth_date,alt_group_id) VALUES (?,?,?,NULL)",
+			[factId, ids.person, 57840101],
+		);
+		const poolConn = conn as unknown as PoolConnection;
+		const people = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"person",
+			"ילד בדיקה",
+			0,
+			25,
+		);
+		expect(people.items).toContainEqual(
+			expect.objectContaining({ id: ids.person, name: "ילד בדיקה" }),
+		);
+		expect(people.total).toBe(1);
+		const exact = await catalogue.loadContributionReferenceChoices(
+			poolConn,
+			"person",
+			[ids.person],
+		);
+		expect(exact).toEqual([
+			expect.objectContaining({ id: ids.person, name: "ילד בדיקה" }),
+		]);
+		const perakim = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"perek",
+			"בראשית",
+			0,
+			25,
+		);
+		expect(perakim.items).toEqual([
+			expect.objectContaining({ id: 1, name: "בראשית א" }),
+		]);
+		const targetPage = await catalogue.searchContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			"ילד בדיקה",
+			0,
+			25,
+		);
+		expect(targetPage.items).toEqual([
+			expect.objectContaining({
+				kind: "person_birth_date",
+				id: factId,
+				label: "תאריך לידה - ילד בדיקה",
+			}),
+		]);
+		expect(targetPage.items[0].after).toMatchObject({
+			personId: ids.person,
+			birthDate: 57840101,
+		});
+
+		const references = await catalogue.selectDemandReferenceCandidates(
+			poolConn,
+			"הערה על ילד בדיקה",
+			" הערה על ילד בדיקה ",
+		);
+		expect(references).toContainEqual(
+			expect.objectContaining({
+				kind: "person",
+				id: ids.person,
+				name: "ילד בדיקה",
+			}),
+		);
+		const targetIds = await catalogue.selectDemandTargetIds(
+			poolConn,
+			"אין מזהה ישיר כאן",
+			[ids.person],
+		);
+		expect(targetIds.get("person_birth_date")).toContain(factId);
+		const exactTargets = await catalogue.loadContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			[factId],
+		);
+		expect(exactTargets[0].label).toBe("תאריך לידה - ילד בדיקה");
+	});
+});

@@ -12,11 +12,12 @@ import {
 } from "~/lib/tanahpedia/contribution-subjects";
 import type {
 	ChangeInput,
+	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
 import { readChangeState } from "./contribution-changes.server";
-import { readContributionSourceFact } from "./contribution-specials.server";
+import { readContributionSourceFacts } from "./contribution-specials.server";
 
 interface SubjectRow {
 	id: string | number;
@@ -72,14 +73,22 @@ export async function loadContributionSubjects(
 ): Promise<ProjectedContributionSubject[]> {
 	const refs = contributionSubjectReferences(item);
 	const factOwners = new Map<string, ContributionSubjectReference>();
+	const factInputs = new Map<string, Set<string>>();
 	for (const ref of refs) {
 		if (ref.kind !== "fact") continue;
-		const state = await readContributionSourceFact(
-			conn,
-			ref.factKind,
-			ref.id,
-			current,
+		const ids = factInputs.get(ref.factKind) ?? new Set<string>();
+		ids.add(ref.id);
+		factInputs.set(ref.factKind, ids);
+	}
+	const factStates = new Map<string, Map<string, ChangeState>>();
+	for (const [factKind, ids] of factInputs)
+		factStates.set(
+			factKind,
+			await readContributionSourceFacts(conn, factKind, [...ids], current),
 		);
+	for (const ref of refs) {
+		if (ref.kind !== "fact") continue;
+		const state = factStates.get(ref.factKind)?.get(ref.id);
 		if (!state) continue;
 		const owner = contributionSourceFactOwner(ref.factKind, ref.id, state);
 		if (owner) factOwners.set(contributionSubjectReferenceKey(ref), owner);

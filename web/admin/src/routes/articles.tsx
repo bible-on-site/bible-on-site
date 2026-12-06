@@ -24,7 +24,6 @@ function ArticlesLayout() {
 		shouldThrow: false,
 	});
 
-	// If we're on a child route, render only the Outlet (child component)
 	if (articleMatch || perekMatch) {
 		return <Outlet />;
 	}

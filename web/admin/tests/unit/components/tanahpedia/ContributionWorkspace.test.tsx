@@ -27,6 +27,10 @@ const mocks = vi.hoisted(() => ({
 	session: vi.fn(),
 	detail: vi.fn(),
 	catalogue: vi.fn(),
+	catalogueReferenceSearch: vi.fn(),
+	catalogueReferenceLoad: vi.fn(),
+	catalogueTargetSearch: vi.fn(),
+	catalogueTargetLoad: vi.fn(),
 	articlePreview: vi.fn(),
 	articleSearch: vi.fn(),
 	subjectSearch: vi.fn(),
@@ -83,17 +87,19 @@ vi.mock("~/server/tanahpedia/contributions", () => ({
 	getContributionSession: mocks.session,
 	getContribution: mocks.detail,
 	getContributionCatalogue: mocks.catalogue,
+	searchContributionCatalogueReferences: mocks.catalogueReferenceSearch,
+	loadContributionCatalogueReferences: mocks.catalogueReferenceLoad,
+	searchContributionCatalogueTargets: mocks.catalogueTargetSearch,
+	loadContributionCatalogueTargets: mocks.catalogueTargetLoad,
 	getContributionArticleLinkPreview: mocks.articlePreview,
 	searchContributionArticles: mocks.articleSearch,
 	findContributionSubjects: mocks.subjectSearch,
-	getContributionLlmStatus: mocks.status,
 	getContributionAgents: mocks.agents,
 	createContributionItem: mocks.create,
 	editContributionItem: mocks.edit,
 	updateContributionItem: mocks.update,
 	mergeContributionItem: mocks.merge,
 	recoverContributionItem: mocks.recover,
-	generateIssuePrs: mocks.generate,
 }));
 vi.mock("~/server/article-link-proposals", () => ({
 	generateLinkProposals: mocks.articleGenerate,
@@ -278,6 +284,10 @@ describe("issues and PR administration", () => {
 			mocks.session,
 			mocks.detail,
 			mocks.catalogue,
+			mocks.catalogueReferenceSearch,
+			mocks.catalogueReferenceLoad,
+			mocks.catalogueTargetSearch,
+			mocks.catalogueTargetLoad,
 			mocks.articlePreview,
 			mocks.articleSearch,
 			mocks.subjectSearch,
@@ -367,6 +377,18 @@ describe("issues and PR administration", () => {
 			entities: [],
 			targets: [],
 		});
+		mocks.catalogueReferenceSearch.mockResolvedValue({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		});
+		mocks.catalogueReferenceLoad.mockResolvedValue([]);
+		mocks.catalogueTargetSearch.mockResolvedValue({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		});
+		mocks.catalogueTargetLoad.mockResolvedValue([]);
 		mocks.status.mockResolvedValue({
 			local: { enabled: true, model: "local" },
 			aws: { enabled: true, model: "aws" },

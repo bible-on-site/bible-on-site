@@ -14,21 +14,12 @@ import {
 	record,
 	rejectUnknown,
 } from "~/lib/tanahpedia/contributions";
+import { objectSchema } from "./contribution-agent-protocol";
 import type { ModelCatalogue } from "./contribution-llm.server";
-
-const object = (
-	properties: Record<string, unknown>,
-	required = Object.keys(properties),
-) => ({
-	type: "object",
-	additionalProperties: false,
-	properties,
-	required,
-});
 
 const text = (maxLength = 255) => ({ type: "string", minLength: 1, maxLength });
 const integer = (minimum: number) => ({ type: "integer", minimum });
-const occurrence = object({
+const occurrence = objectSchema({
 	perekId: integer(1),
 	pasukNumber: integer(1),
 	segmentStart: integer(0),
@@ -36,7 +27,7 @@ const occurrence = object({
 	text: text(500),
 });
 const nullValue = { type: "null" };
-const entry = object({
+const entry = objectSchema({
 	title: text(),
 	uniqueName: text(),
 	displayName: text(),
@@ -44,7 +35,7 @@ const entry = object({
 const identification = {
 	anyOf: [
 		nullValue,
-		object({
+		objectSchema({
 			modernName: text(),
 			latitude: { type: "number", minimum: -90, maximum: 90 },
 			longitude: { type: "number", minimum: -180, maximum: 180 },
@@ -73,7 +64,7 @@ export function agentPlaceProfileVariants(
 		? {
 				anyOf: [
 					explicit,
-					object(
+					objectSchema(
 						{
 							spellings: {
 								type: "array",
@@ -85,7 +76,7 @@ export function agentPlaceProfileVariants(
 								type: "array",
 								minItems: 1,
 								maxItems: MAX_PLACE_OCCURRENCES,
-								items: object({ from: integer(0), to: integer(0) }),
+								items: objectSchema({ from: integer(0), to: integer(0) }),
 							},
 							book: text(),
 							...(current ? { includeExisting: { type: "boolean" } } : {}),
@@ -96,10 +87,10 @@ export function agentPlaceProfileVariants(
 			}
 		: explicit;
 	const profile = (entryType: object, targetIds?: string[]) =>
-		object({
+		objectSchema({
 			kind: { const: "place_profile" },
 			...(targetIds ? { targetId: { enum: targetIds } } : {}),
-			after: object({ entry: entryType, occurrences, identification }),
+			after: objectSchema({ entry: entryType, occurrences, identification }),
 		});
 	if (current) {
 		return [
