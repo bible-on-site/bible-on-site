@@ -87,8 +87,24 @@ export function packScriptureCorpus(books: readonly CorpusBook[]): Chapter[] {
 	});
 }
 
-const consonants = (word: string) =>
-	word.normalize("NFKD").replace(/[^א-ת]/gu, "");
+const consonants = (word: string) => {
+	let letters = "";
+	let needsCompatibilityNormalization = false;
+	for (const ch of word) {
+		if (ch >= "א" && ch <= "ת") letters += ch;
+		else if (
+			(ch >= "\u2135" && ch <= "\u2138") ||
+			(ch >= "\ufb1d" && ch <= "\ufb4f")
+		)
+			needsCompatibilityNormalization = true;
+	}
+	// Compatibility-encoded Hebrew characters are the only Unicode characters
+	// whose NFKD decomposition produces additional Hebrew letters. Keep that
+	// exact path for them; the common pointed-text path only drops combining marks.
+	return needsCompatibilityNormalization
+		? word.normalize("NFKD").replace(/[^א-ת]/gu, "")
+		: letters;
+};
 const surface = (segment: Segment) =>
 	typeof segment === "string" ? segment : (segment?.[0] ?? "");
 const keyOf = (value: ScriptureOccurrence) =>
@@ -171,10 +187,16 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 		),
 	);
 	const words = new Map<string, Posting[]>();
+	const consonantsBySurface = new Map<string, string>();
 	for (const chapter of chapters) {
 		for (const [verse, segments] of chapter.verses.entries()) {
 			for (const [segment, value] of segments.entries()) {
-				const word = consonants(surface(value));
+				const text = surface(value);
+				let word = consonantsBySurface.get(text);
+				if (word === undefined) {
+					word = consonants(text);
+					consonantsBySurface.set(text, word);
+				}
 				if (!word) continue;
 				const entries = words.get(word) ?? [];
 				entries.push({ chapter, verse, segment });

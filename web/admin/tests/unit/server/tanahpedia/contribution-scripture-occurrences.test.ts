@@ -106,6 +106,28 @@ describe("canonical scripture occurrence candidates", () => {
 		expect(index.search({ spellings: ["כנען"] }).total).toBe(0);
 	});
 
+	it("normalizes Hebrew presentation forms through the compatibility path", () => {
+		const compatibilityIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "בראשית",
+					perekFrom: 1,
+					perakim: [perek([qri("\u2135ְ"), qri("\ufb2aָלוֹם")])],
+				},
+			]),
+		);
+		expect(
+			compatibilityIndex
+				.search({ spellings: ["א"] })
+				.items.map(({ text }) => text),
+		).toEqual(["\u2135ְ"]);
+		expect(
+			compatibilityIndex
+				.search({ spellings: ["שלום"] })
+				.items.map(({ text }) => text),
+		).toEqual(["\ufb2aָלוֹם"]);
+	});
+
 	it("deduplicates phrase variants while respecting maqaf and structural segments", () => {
 		const page = index.search({ spellings: ["ים סוף", "ים-סוף", "ים־סוף"] });
 		expect(
