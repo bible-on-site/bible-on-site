@@ -2353,11 +2353,6 @@ describe("merge-group workflow contract", () => {
 				/\$\{\{ ([^}]+) \}\}/g,
 				(_match, expression: string) => {
 					if (expression === "github.event_name") return event;
-					if (expression === "github.ref") {
-						return event === "push" || event === "workflow_dispatch"
-							? "refs/heads/master"
-							: "refs/pull/123/merge";
-					}
 					if (
 						expression === "github.repository" ||
 						expression === "github.event.pull_request.head.repo.full_name"
@@ -2392,6 +2387,7 @@ describe("merge-group workflow contract", () => {
 				label: `${event}/${failedJob ?? "all"}`,
 				succeeds,
 				script: [
+					`GITHUB_REF=${event === "push" || event === "workflow_dispatch" ? "refs/heads/master" : "refs/pull/123/merge"}`,
 					`RELEASE_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website" ? "skipped" : "success"}`,
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",

@@ -3665,7 +3665,7 @@ jobs:
           # Match the native website package jobs. Require the result from the
           # selected data path, so a preview cannot stand in for a release build.
           WEBSITE_PACKAGE_REQUIRED=false
-          if [ "${{ github.ref }}" = refs/heads/master ] &&
+          if [ "$GITHUB_REF" = refs/heads/master ] &&
              { { [ "${{ github.event_name }}" = push ] && [ "$WEBSITE_MODULE_CHANGED" = true ]; } ||
                { [ "${{ github.event_name }}" = workflow_dispatch ] && { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; }; }; then
             WEBSITE_PACKAGE_REQUIRED=true
@@ -3673,7 +3673,7 @@ jobs:
             WEBSITE_PACKAGE_VERSION="$RELEASE_WEBSITE_PACKAGE_VERSION"
           elif { { [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; } ||
                  [ "${{ github.event_name }}" = merge_group ] ||
-                 { [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ github.ref }}" != refs/heads/master ]; }; } &&
+                 { [ "${{ github.event_name }}" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/master ]; }; } &&
                { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; then
             WEBSITE_PACKAGE_REQUIRED=true
             WEBSITE_PACKAGE_RESULT="$PREVIEW_WEBSITE_PACKAGE_RESULT"

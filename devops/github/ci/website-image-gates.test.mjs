@@ -33,6 +33,7 @@ function check(overrides = {}, env = {}) {
 		encoding: "utf8",
 		env: {
 			...process.env,
+			GITHUB_REF: values["github.ref"],
 			WEBSITE_MODULE_CHANGED: "true",
 			WEBSITE_CI_CHANGED: "false",
 			RELEASE_WEBSITE_PACKAGE_RESULT: "success",
