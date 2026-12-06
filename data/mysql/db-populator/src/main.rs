@@ -1234,7 +1234,8 @@ fn make_insert_sql_ignore_duplicates(sql: String) -> String {
 }
 
 /// Execute a large SQL script statement-by-statement to stay under max_allowed_packet.
-/// Splits on single-line statements (line ends with ";") and multi-line note INSERTs (block ending with ");").
+/// Scans and executes one statement at a time so large imports do not retain a
+/// second copy of the script as an eager `Vec<String>`.
 async fn execute_script_chunked(
     conn: &mut MySqlConnection,
     script_path: &Path,
@@ -1248,107 +1249,279 @@ async fn execute_script_chunked(
     let script = std::fs::read_to_string(script_path)
         .with_context(|| format!("Failed to read {} script: {:?}", script_type, script_path))?;
 
-    let script = filter_use_statements(&script);
-    let statements = split_sql_script_statements(&script);
-
-    for (index, statement) in statements.iter().enumerate() {
+    let mut statement_count = 0usize;
+    for statement in SqlStatementScanner::new(&script) {
+        statement_count += 1;
         raw_sql(AssertSqlSafe(statement.as_str()))
             .execute(&mut *conn)
             .await
             .with_context(|| {
-                format!("Failed to execute {} statement #{}", script_type, index + 1)
+                format!(
+                    "Failed to execute {} statement #{}",
+                    script_type, statement_count
+                )
             })?;
     }
 
     println!(
         "{} script executed successfully ({} statements)",
-        script_type,
-        statements.len()
+        script_type, statement_count
     );
     Ok(())
 }
 
-fn split_sql_script_statements(script: &str) -> Vec<String> {
-    enum ScanState {
-        Normal,
-        Quote(char),
-        LineComment,
-        BlockComment,
+#[derive(Clone, Copy)]
+enum ScanState {
+    Normal,
+    Quote(char),
+    LineComment,
+    BlockComment,
+}
+
+enum StatementText<'a> {
+    Borrowed(&'a str),
+    Owned(String),
+}
+
+impl StatementText<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Borrowed(statement) => statement,
+            Self::Owned(statement) => statement,
+        }
+    }
+}
+
+/// The bytes collected since the previous statement terminator. Contiguous
+/// input stays borrowed; only a statement interrupted by a filtered USE line
+/// needs an owned concatenation.
+enum PendingStatement {
+    Empty,
+    Borrowed { start: usize, end: usize },
+    Owned(String),
+}
+
+impl PendingStatement {
+    fn push(&mut self, script: &str, start: usize, end: usize) {
+        match self {
+            Self::Empty => *self = Self::Borrowed { start, end },
+            Self::Borrowed {
+                end: current_end, ..
+            } if *current_end == start => *current_end = end,
+            Self::Borrowed {
+                start: current_start,
+                end: current_end,
+            } => {
+                let mut owned = String::with_capacity(end - *current_start);
+                owned.push_str(&script[*current_start..*current_end]);
+                owned.push_str(&script[start..end]);
+                *self = Self::Owned(owned);
+            }
+            Self::Owned(owned) => owned.push_str(&script[start..end]),
+        }
     }
 
-    let chars: Vec<char> = script.chars().collect();
-    let mut statements = Vec::new();
-    let mut buf = String::new();
-    let mut state = ScanState::Normal;
-    let mut escaped = false;
-    let mut has_sql_code = false;
-    let mut i = 0;
-
-    while i < chars.len() {
-        let c = chars[i];
-        buf.push(c);
-        match state {
-            ScanState::LineComment => {
-                if c == '\n' {
-                    state = ScanState::Normal;
-                }
+    fn finish<'a>(&mut self, script: &'a str) -> Option<StatementText<'a>> {
+        match std::mem::replace(self, Self::Empty) {
+            Self::Empty => None,
+            Self::Borrowed { start, end } => {
+                let statement = script[start..end].trim();
+                (!statement.is_empty()).then_some(StatementText::Borrowed(statement))
             }
-            ScanState::BlockComment => {
-                if c == '*' && chars.get(i + 1) == Some(&'/') {
-                    i += 1;
-                    buf.push(chars[i]);
-                    state = ScanState::Normal;
-                }
-            }
-            ScanState::Quote(active_quote) => {
-                if escaped {
-                    escaped = false;
-                } else if c == '\\' && active_quote != '`' {
-                    escaped = true;
-                } else if c == active_quote {
-                    // Doubled quote characters are the SQL escape form, not the
-                    // end of the string/backtick identifier.
-                    if chars.get(i + 1) == Some(&active_quote) {
-                        i += 1;
-                        buf.push(chars[i]);
-                    } else {
-                        state = ScanState::Normal;
-                    }
-                }
-            }
-            ScanState::Normal => {
-                if c == '-' && chars.get(i + 1) == Some(&'-') {
-                    i += 1;
-                    buf.push(chars[i]);
-                    state = ScanState::LineComment;
-                } else if c == '#' {
-                    state = ScanState::LineComment;
-                } else if c == '/' && chars.get(i + 1) == Some(&'*') {
-                    i += 1;
-                    buf.push(chars[i]);
-                    state = ScanState::BlockComment;
-                } else if c == '\'' || c == '"' || c == '`' {
-                    has_sql_code = true;
-                    state = ScanState::Quote(c);
-                } else if c == ';' {
-                    if has_sql_code {
-                        statements.push(buf.trim().to_string());
-                    }
-                    buf.clear();
-                    has_sql_code = false;
-                } else if !c.is_whitespace() {
-                    has_sql_code = true;
-                }
+            Self::Owned(buffer) => {
+                let statement = buffer.trim();
+                (!statement.is_empty()).then_some(StatementText::Owned(statement.to_string()))
             }
         }
-        i += 1;
     }
 
-    if has_sql_code && !buf.trim().is_empty() {
-        statements.push(buf.trim().to_string());
+    fn clear(&mut self) {
+        *self = Self::Empty;
     }
 
-    statements
+    fn is_whitespace_only(&self, script: &str) -> bool {
+        match self {
+            Self::Empty => true,
+            Self::Borrowed { start, end } => script[*start..*end].chars().all(char::is_whitespace),
+            Self::Owned(buffer) => buffer.chars().all(char::is_whitespace),
+        }
+    }
+}
+
+/// Streaming SQL splitter. It scans Unicode scalars directly from the source
+/// instead of expanding the whole script into a `Vec<char>`, and yields each
+/// statement as soon as its terminator is found. USE lines are skipped during
+/// the scan; quoted text and comments still obey the SQL state machine.
+struct SqlStatementScanner<'a> {
+    script: &'a str,
+    position: usize,
+    at_line_start: bool,
+    state: ScanState,
+    escaped: bool,
+    has_sql_code: bool,
+    pending: PendingStatement,
+    finished: bool,
+}
+
+impl<'a> SqlStatementScanner<'a> {
+    fn new(script: &'a str) -> Self {
+        Self {
+            script,
+            position: 0,
+            at_line_start: true,
+            state: ScanState::Normal,
+            escaped: false,
+            has_sql_code: false,
+            pending: PendingStatement::Empty,
+            finished: false,
+        }
+    }
+
+    fn char_at(&self, position: usize) -> Option<(char, usize)> {
+        self.script
+            .get(position..)
+            .and_then(|tail| tail.chars().next())
+            .map(|c| (c, c.len_utf8()))
+    }
+
+    /// Match the line-oriented USE filter used by the whole-script importer.
+    /// The scan skips the complete physical line only outside quoted text and
+    /// comments, avoiding both a full filtered copy and corruption of string
+    /// literals that happen to contain a line beginning with USE.
+    fn use_line_end(&self) -> Option<usize> {
+        if !matches!(self.state, ScanState::Normal) || !self.at_line_start {
+            return None;
+        }
+        let start = self.position;
+        let tail = &self.script[start..];
+        let line_len = tail.find('\n').map_or(tail.len(), |index| index + 1);
+        let line_end = start + line_len;
+        let mut content_end = line_end;
+        if line_len > 0 && tail.as_bytes()[line_len - 1] == b'\n' {
+            content_end -= 1;
+            if content_end > start && self.script.as_bytes()[content_end - 1] == b'\r' {
+                content_end -= 1;
+            }
+        }
+        let line = self.script[start..content_end].trim();
+        let bytes = line.as_bytes();
+        (bytes.len() >= 4
+            && bytes[..3].eq_ignore_ascii_case(b"use")
+            && (bytes[3] == b' ' || bytes[3] == b'`'))
+            .then_some(line_end)
+    }
+}
+
+impl<'a> Iterator for SqlStatementScanner<'a> {
+    type Item = StatementText<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished {
+            return None;
+        }
+
+        while self.position < self.script.len() {
+            if let Some(line_end) = self.use_line_end() {
+                if !self.has_sql_code && self.pending.is_whitespace_only(self.script) {
+                    self.pending.clear();
+                }
+                self.position = line_end;
+                self.at_line_start =
+                    line_end < self.script.len() && self.script.as_bytes()[line_end - 1] == b'\n';
+                continue;
+            }
+
+            let start = self.position;
+            let (c, char_len) = self.char_at(start)?;
+            let end = start + char_len;
+            let script = self.script;
+            self.pending.push(script, start, end);
+
+            let next = self.char_at(end);
+            let mut consumed_end = end;
+            let mut last_char = c;
+            let mut consume_next = |scanner: &mut Self| {
+                if let Some((next_char, next_len)) = next {
+                    scanner.pending.push(script, end, end + next_len);
+                    consumed_end = end + next_len;
+                    last_char = next_char;
+                }
+            };
+            let mut completed = None;
+
+            match self.state {
+                ScanState::LineComment => {
+                    if c == '\n' {
+                        self.state = ScanState::Normal;
+                    }
+                }
+                ScanState::BlockComment => {
+                    if c == '*' && next.is_some_and(|(next_char, _)| next_char == '/') {
+                        consume_next(self);
+                        self.state = ScanState::Normal;
+                    }
+                }
+                ScanState::Quote(active_quote) => {
+                    if self.escaped {
+                        self.escaped = false;
+                    } else if c == '\\' && active_quote != '`' {
+                        self.escaped = true;
+                    } else if c == active_quote {
+                        // Doubled quote characters are the SQL escape form, not the
+                        // end of the string/backtick identifier.
+                        if next.is_some_and(|(next_char, _)| next_char == active_quote) {
+                            consume_next(self);
+                        } else {
+                            self.state = ScanState::Normal;
+                        }
+                    }
+                }
+                ScanState::Normal => {
+                    if c == '-' && next.is_some_and(|(next_char, _)| next_char == '-') {
+                        consume_next(self);
+                        self.state = ScanState::LineComment;
+                    } else if c == '#' {
+                        self.state = ScanState::LineComment;
+                    } else if c == '/' && next.is_some_and(|(next_char, _)| next_char == '*') {
+                        consume_next(self);
+                        self.state = ScanState::BlockComment;
+                    } else if c == '\'' || c == '"' || c == '`' {
+                        self.has_sql_code = true;
+                        self.state = ScanState::Quote(c);
+                    } else if c == ';' {
+                        if self.has_sql_code {
+                            completed = self.pending.finish(script);
+                        }
+                        self.pending.clear();
+                        self.has_sql_code = false;
+                    } else if !c.is_whitespace() {
+                        self.has_sql_code = true;
+                    }
+                }
+            }
+
+            self.position = consumed_end;
+            self.at_line_start = last_char == '\n';
+            if completed.is_some() {
+                return completed;
+            }
+        }
+
+        self.finished = true;
+        if self.has_sql_code {
+            let script = self.script;
+            self.pending.finish(script)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+fn split_sql_script_statements(script: &str) -> Vec<String> {
+    SqlStatementScanner::new(script)
+        .map(|statement| statement.as_str().to_string())
+        .collect()
 }
 
 /// Filters out USE statements from SQL script.
@@ -1449,7 +1622,7 @@ still inside the value'),
 INSERT INTO parshan VALUES (1, 'Rashi');
 SELECT 1";
 
-        let statements = split_sql_script_statements(&filter_use_statements(sql));
+        let statements = split_sql_script_statements(sql);
 
         assert_eq!(
             statements,
@@ -1485,6 +1658,49 @@ SELECT 1"#;
         assert!(statements[0].contains("'it\\'s; still one'"));
         assert!(statements[0].contains("'don''t; split'"));
         assert!(statements[0].contains("\"a \\\"quoted;\\\" value\""));
+        assert_eq!(statements[1], "SELECT 1");
+    }
+
+    #[test]
+    fn sql_statement_scanner_borrows_contiguous_statements_without_use_lines() {
+        let sql = "SET FOREIGN_KEY_CHECKS = 0;\nINSERT INTO note (id, body) VALUES (1, 'תוכן');\nSELECT 1";
+
+        let statements: Vec<_> = SqlStatementScanner::new(sql).collect();
+
+        assert_eq!(statements.len(), 3);
+        assert!(
+            statements
+                .iter()
+                .all(|statement| matches!(statement, StatementText::Borrowed(_)))
+        );
+        assert_eq!(statements[0].as_str(), "SET FOREIGN_KEY_CHECKS = 0;");
+        assert_eq!(statements[2].as_str(), "SELECT 1");
+    }
+
+    #[test]
+    fn sql_statement_scanner_skips_use_lines_without_copying_following_statements() {
+        let sql = "USE `tanah`;\nSET FOREIGN_KEY_CHECKS = 0;\n  use tanah_test;\nSELECT 1";
+
+        let statements: Vec<_> = SqlStatementScanner::new(sql).collect();
+
+        assert_eq!(statements.len(), 2);
+        assert!(
+            statements
+                .iter()
+                .all(|statement| matches!(statement, StatementText::Borrowed(_)))
+        );
+        assert_eq!(statements[0].as_str(), "SET FOREIGN_KEY_CHECKS = 0;");
+        assert_eq!(statements[1].as_str(), "SELECT 1");
+    }
+
+    #[test]
+    fn sql_statement_scanner_preserves_use_text_inside_quoted_values() {
+        let sql = "INSERT INTO note (body) VALUES ('first\nUSE not_a_database_line\nstill one value');\nSELECT 1";
+
+        let statements = split_sql_script_statements(sql);
+
+        assert_eq!(statements.len(), 2);
+        assert!(statements[0].contains("\nUSE not_a_database_line\n"));
         assert_eq!(statements[1], "SELECT 1");
     }
 
