@@ -39,8 +39,7 @@ public static class HebrewDateHelper
         foreach (var kvp in perakim)
         {
             var perek = kvp.Value;
-            // HebDate is stored as formatted text like "כ"ח שבט תשפ"ו";
-            // compare through the raw numeric database date instead.
+            // HebDate is stored as formatted text, so compare the raw numeric database date instead.
             if (perek.HebDateNumeric == hebDateNum)
             {
                 return kvp.Key;
