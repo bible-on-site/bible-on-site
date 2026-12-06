@@ -20,6 +20,20 @@ vi.mock(
 			typeof import("~/server/tanahpedia/contribution-specials.server")
 		>()),
 		readContributionSourceFact: mocks.fact,
+		readContributionSourceFacts: async (
+			conn: unknown,
+			kind: string,
+			ids: readonly string[],
+			current: boolean,
+		) =>
+			new Map(
+				await Promise.all(
+					ids.map(
+						async (id) =>
+							[id, await mocks.fact(conn, kind, id, current)] as const,
+					),
+				),
+			),
 	}),
 );
 beforeEach(() => vi.resetAllMocks());
@@ -101,20 +115,20 @@ describe("canonical contribution subject projection", () => {
 	});
 
 	it("resolves a deletion's person owner before taking any SQL locks", async () => {
-		mocks.one.mockResolvedValue({ personId: person });
-		mocks.query.mockResolvedValue([
-			{ id: person, subjectId: entity, label: "משה" },
-		]);
+		mocks.fact.mockResolvedValue({ personId: person });
+		mocks.query
+			.mockResolvedValueOnce([{ id: fact, personId: person }])
+			.mockResolvedValueOnce([{ id: person, subjectId: entity, label: "משה" }]);
 		const subjects = await loadDraftContributionSubjects(conn, [
 			{ kind: "person_birth_date", targetId: fact, after: null },
 		]);
 		expect(subjects).toEqual([{ kind: "entity", id: entity, label: "משה" }]);
-		expect(mocks.one).toHaveBeenCalledExactlyOnceWith(
-			conn,
-			expect.stringContaining("FROM tanahpedia_person_birth_date"),
-			[fact],
+		expect(mocks.query.mock.calls[0][1]).toContain(
+			"FROM tanahpedia_person_birth_date",
 		);
-		expect(mocks.one.mock.calls[0][1]).not.toContain("FOR UPDATE");
+		expect(mocks.query.mock.calls[0][1]).not.toContain("FOR UPDATE");
+		expect(mocks.query.mock.calls[0][2]).toEqual([fact]);
+		expect(mocks.fact).not.toHaveBeenCalled();
 	});
 
 	it("resolves the existing owner of a source deletion using snapshot reads", async () => {

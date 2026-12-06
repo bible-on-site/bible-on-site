@@ -183,6 +183,64 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 		}
 	}
 
+	const reversedEntries = [...words.entries()]
+		.map(([word, postings]) => ({
+			reversed: [...word].reverse().join(""),
+			word,
+			postings,
+		}))
+		.sort((left, right) =>
+			left.reversed < right.reversed
+				? -1
+				: left.reversed > right.reversed
+					? 1
+					: 0,
+		);
+	function lowerBound(prefix: string) {
+		let low = 0,
+			high = reversedEntries.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (reversedEntries[middle].reversed < prefix) low = middle + 1;
+			else high = middle;
+		}
+		return low;
+	}
+	function suffixPostings(form: string) {
+		const prefix = [...form].reverse().join("");
+		const matches: Posting[] = [];
+		for (
+			let index = lowerBound(prefix);
+			index < reversedEntries.length &&
+			reversedEntries[index].reversed.startsWith(prefix);
+			index++
+		) {
+			const { word, postings } = reversedEntries[index];
+			// The historical Jerusalem importer searches these overt prefixes.
+			if (!/^[ובכלמשה]*$/u.test(word.slice(0, -form.length))) continue;
+			matches.push(...postings);
+		}
+		return matches;
+	}
+	const orderedCache = new Map<
+		string,
+		{ match: CitedOccurrence; verse: Segment[] }[]
+	>();
+	function pageOrdered(
+		ordered: { match: CitedOccurrence; verse: Segment[] }[],
+		cursor: number,
+		limit: number,
+	) {
+		return {
+			items: ordered.slice(cursor, cursor + limit).map(({ match, verse }) => ({
+				...match,
+				verseText: spokenText(verse),
+			})),
+			total: ordered.length,
+			nextCursor: cursor + limit < ordered.length ? cursor + limit : null,
+		};
+	}
+
 	function search({ spellings, book, cursor = 0, limit = 20 }: SearchInput): {
 		items: IndexedOccurrence[];
 		total: number;
@@ -192,51 +250,49 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 		if (book !== undefined && !books.has(book))
 			throw new ContributionAgentToolInputError("invalid_arguments");
 		assertPage(cursor, limit, 100);
+		const cacheKey = JSON.stringify([forms, book ?? null]);
+		const cached = orderedCache.get(cacheKey);
+		if (cached) {
+			orderedCache.delete(cacheKey);
+			orderedCache.set(cacheKey, cached);
+			return pageOrdered(cached, cursor, limit);
+		}
 		const matches = new Map<
 			string,
 			{ match: CitedOccurrence; verse: Segment[] }
 		>();
-		for (const [word, postings] of words) {
-			for (const form of forms) {
-				// The historical Jerusalem importer searches these overt
-				// prefixes. This yields candidates, not semantic identities.
+		for (const form of forms) {
+			for (const posting of suffixPostings(form[0])) {
+				const { chapter, verse: verseIndex, segment } = posting;
 				if (
-					!word.endsWith(form[0]) ||
-					!/^[ובכלמשה]*$/u.test(word.slice(0, -form[0].length))
+					book !== undefined &&
+					chapter.book !== book &&
+					chapter.parentBook !== book
 				)
 					continue;
-				for (const posting of postings) {
-					const { chapter, verse: verseIndex, segment } = posting;
-					if (
-						book !== undefined &&
-						chapter.book !== book &&
-						chapter.parentBook !== book
-					)
-						continue;
-					const verse = chapter.verses[verseIndex];
-					const end = segment + form.length - 1;
-					if (end >= verse.length) continue;
-					if (
-						form
-							.slice(1)
-							.some(
-								(expectedWord, i) =>
-									consonants(surface(verse[segment + i + 1])) !== expectedWord,
-							)
-					)
-						continue;
-					const text = selectedText(verse, segment, end);
-					if (!text) continue;
-					const match = {
-						perekId: chapter.perekId,
-						pasukNumber: verseIndex + 1,
-						segmentStart: segment,
-						segmentEnd: end,
-						text,
-						citation: cite(chapter, verseIndex + 1),
-					};
-					matches.set(keyOf(match), { match, verse });
-				}
+				const verse = chapter.verses[verseIndex];
+				const end = segment + form.length - 1;
+				if (end >= verse.length) continue;
+				if (
+					form
+						.slice(1)
+						.some(
+							(expectedWord, i) =>
+								consonants(surface(verse[segment + i + 1])) !== expectedWord,
+						)
+				)
+					continue;
+				const text = selectedText(verse, segment, end);
+				if (!text) continue;
+				const match = {
+					perekId: chapter.perekId,
+					pasukNumber: verseIndex + 1,
+					segmentStart: segment,
+					segmentEnd: end,
+					text,
+					citation: cite(chapter, verseIndex + 1),
+				};
+				matches.set(keyOf(match), { match, verse });
 			}
 		}
 		const ordered = [...matches.values()].sort(
@@ -246,14 +302,12 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 				a.segmentStart - b.segmentStart ||
 				a.segmentEnd - b.segmentEnd,
 		);
-		return {
-			items: ordered.slice(cursor, cursor + limit).map(({ match, verse }) => ({
-				...match,
-				verseText: spokenText(verse),
-			})),
-			total: ordered.length,
-			nextCursor: cursor + limit < ordered.length ? cursor + limit : null,
-		};
+		orderedCache.set(cacheKey, ordered);
+		if (orderedCache.size > 16) {
+			const oldest = orderedCache.keys().next().value;
+			if (oldest !== undefined) orderedCache.delete(oldest);
+		}
+		return pageOrdered(ordered, cursor, limit);
 	}
 
 	function readChapter(perekId: number, cursor = 0, limit = 10) {

@@ -11,7 +11,7 @@ import {
 	useSearch,
 } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import {
@@ -51,9 +51,13 @@ import {
 	getContributionCatalogue,
 	getContributionSession,
 	getContributions,
+	loadContributionCatalogueReferences,
+	loadContributionCatalogueTargets,
 	mergeContributionItem,
 	recoverContributionItem,
 	searchContributionArticles,
+	searchContributionCatalogueReferences,
+	searchContributionCatalogueTargets,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
 import {
@@ -1491,6 +1495,31 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		queryFn: () => getContributionCatalogue(),
 		enabled: search.id === "new" || Boolean(editing),
 	});
+	const catalogueAccess = useMemo(
+		() =>
+			catalogue.data
+				? {
+						...catalogue.data,
+						searchReferences: (kind: string, q: string, cursor = 0) =>
+							searchContributionCatalogueReferences({
+								data: { kind, q, cursor, limit: 25 },
+							}),
+						loadReferences: (kind: string, ids: readonly (string | number)[]) =>
+							loadContributionCatalogueReferences({
+								data: { kind, ids: [...ids] },
+							}),
+						searchTargets: (kind: string, q: string, cursor = 0) =>
+							searchContributionCatalogueTargets({
+								data: { kind, q, cursor, limit: 25 },
+							}),
+						loadTargets: (kind: string, ids: readonly string[]) =>
+							loadContributionCatalogueTargets({
+								data: { kind, ids: [...ids] },
+							}),
+					}
+				: undefined,
+		[catalogue.data],
+	);
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: ["contributions"] });
 		void queryClient.invalidateQueries({ queryKey: ["contribution"] });
@@ -1640,7 +1669,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 					</div>
 					{needsLinkedIssue && issue.data && !scopeCanCreate ? (
 						<p role="status">אפשר לפתוח PR מקושר רק לפנייה פתוחה.</p>
-					) : catalogue.data && (editing || scopeCanCreate) ? (
+					) : catalogueAccess && (editing || scopeCanCreate) ? (
 						<div className="contribution-card">
 							<div className="contribution-card-body">
 								<ContributionComposer
@@ -1654,7 +1683,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									relatedIssues={all.filter(
 										(related) => related.kind === "issue",
 									)}
-									catalogue={catalogue.data}
+									catalogue={catalogueAccess}
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })
 									}

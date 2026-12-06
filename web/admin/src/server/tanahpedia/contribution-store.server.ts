@@ -7,6 +7,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { execute, query, transaction, txExecute, txQueryOne } from "../db";
 import { productionRuntime } from "../environment.server";
+import { contributionAffectedness } from "./contribution-affectedness.server";
 import {
 	ensureContributionSubjectTables,
 	indexContributionSubjects,
@@ -59,6 +60,38 @@ export const ARTICLE_LINK_IMPORT_LOCK_SCHEMA = `CREATE TABLE IF NOT EXISTS tanah
 	article_id INT NOT NULL PRIMARY KEY
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
+export const CONTRIBUTION_AFFECTED_INDEX_SCHEMA = `CREATE TABLE IF NOT EXISTS tanahpedia_contribution_affected_index (
+	number BIGINT UNSIGNED NOT NULL,
+	reference_key VARCHAR(255) NOT NULL,
+	is_open BOOLEAN NOT NULL,
+	migration_blocked BOOLEAN NOT NULL,
+	address_sensitive BOOLEAN NOT NULL,
+	forced_refresh BOOLEAN NOT NULL,
+	collision_number BIGINT UNSIGNED NULL,
+	PRIMARY KEY (number, reference_key),
+	KEY idx_contribution_affected_reference (reference_key, is_open, number),
+	KEY idx_contribution_affected_flags (is_open, forced_refresh, migration_blocked, collision_number, number),
+	CONSTRAINT fk_contribution_affected_number FOREIGN KEY (number) REFERENCES tanahpedia_contribution(number) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+export const CONTRIBUTION_GENERATION_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS tanahpedia_contribution_generation_queue (
+	number BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+	id CHAR(36) NOT NULL UNIQUE,
+	kind VARCHAR(8) NOT NULL,
+	provider VARCHAR(16) NOT NULL,
+	status VARCHAR(16) NOT NULL,
+	lease_expires_at VARCHAR(40) NOT NULL DEFAULT '',
+	task VARCHAR(64) NULL,
+	bundle_hash VARCHAR(128) NULL,
+	bundle_version VARCHAR(100) NULL,
+	api_version INT UNSIGNED NULL,
+	agent_id VARCHAR(128) NULL,
+	evidence_count INT UNSIGNED NOT NULL DEFAULT 0,
+	KEY idx_contribution_generation_claim (provider, status, kind, number),
+	KEY idx_contribution_generation_expiry (status, lease_expires_at, number),
+	CONSTRAINT fk_contribution_generation_number FOREIGN KEY (number) REFERENCES tanahpedia_contribution(number) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
 export const CONTRIBUTION_ISSUE_LINK_SCHEMA = `CREATE TABLE IF NOT EXISTS tanahpedia_contribution_issue_link (
 	pr_id CHAR(36) NOT NULL,
 	issue_id CHAR(36) NOT NULL,
@@ -80,6 +113,8 @@ function ensureContributionTables(): Promise<void> {
 		await execute(ARTICLE_LINK_IMPORT_SCHEMA);
 		await execute(ARTICLE_LINK_IMPORT_LOCK_SCHEMA);
 		await ensureContributionSubjectTables();
+		await execute(CONTRIBUTION_GENERATION_QUEUE_SCHEMA);
+		await execute(CONTRIBUTION_AFFECTED_INDEX_SCHEMA);
 	})().catch((error: unknown) => {
 		schemaPromise = undefined;
 		throw error;
@@ -100,12 +135,14 @@ export async function ensureContributionSchema(): Promise<void> {
 	queuePromise ??= (async () => {
 		if (!productionRuntime()) {
 			await reconcileContributionSubjectIndex(decode);
+			await reconcileContributionGenerationQueue(decode);
+			await reconcileContributionAffectedIndex(decode);
 			return;
 		}
 		// The empty kind is reserved for schema metadata. Production has one
 		// cutover after the pre-index writers have stopped during deployment.
 		const [active] = await query<{ active: number }>(
-			"SELECT 1 AS active FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v1'",
+			"SELECT 1 AS active FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v2'",
 		);
 		if (!active) throw new ContributionQueueActivationPending();
 	})().catch((error: unknown) => {
@@ -118,8 +155,10 @@ export async function ensureContributionSchema(): Promise<void> {
 export async function activateContributionQueue(): Promise<{ active: true }> {
 	await ensureContributionTables();
 	await reconcileContributionSubjectIndex(decode);
+	await reconcileContributionGenerationQueue(decode);
+	await reconcileContributionAffectedIndex(decode);
 	await execute(
-		"INSERT INTO tanahpedia_contribution_subject_lock (subject_kind, subject_id, open_numbers) VALUES ('', 'queue-v1', JSON_ARRAY()) ON DUPLICATE KEY UPDATE subject_id = subject_id",
+		"INSERT INTO tanahpedia_contribution_subject_lock (subject_kind, subject_id, open_numbers) VALUES ('', 'queue-v2', JSON_ARRAY()) ON DUPLICATE KEY UPDATE subject_id = subject_id",
 	);
 	return { active: true };
 }
@@ -162,6 +201,110 @@ export async function readContribution(
 	return decode(row);
 }
 
+async function syncContributionAffectedIndex(
+	conn: PoolConnection,
+	item: Contribution,
+): Promise<void> {
+	await txExecute(
+		conn,
+		"DELETE FROM tanahpedia_contribution_affected_index WHERE number=?",
+		[item.number],
+	);
+	if (item.kind !== "pr") return;
+	const projection = contributionAffectedness(item);
+	const rows = ["", ...[...projection.references].sort()].map((reference) => [
+		item.number,
+		reference,
+		item.state === "open",
+		projection.migrationBlocked,
+		projection.addressSensitive,
+		projection.forcedRefresh,
+		projection.collisionNumber,
+	]);
+	for (const row of rows)
+		await txExecute(
+			conn,
+			`INSERT INTO tanahpedia_contribution_affected_index
+			(number,reference_key,is_open,migration_blocked,address_sensitive,forced_refresh,collision_number)
+			VALUES (?,?,?,?,?,?,?)`,
+			row,
+		);
+}
+
+export async function reconcileContributionAffectedIndex(
+	decodeContribution: (row: ContributionRow) => Contribution,
+): Promise<void> {
+	const rows = await query<ContributionRow>(
+		"SELECT id,number,kind,state,title,version,data FROM tanahpedia_contribution ORDER BY number",
+	);
+	await transaction(async (conn) => {
+		await txExecute(conn, "DELETE FROM tanahpedia_contribution_affected_index");
+		for (const row of rows)
+			await syncContributionAffectedIndex(conn, decodeContribution(row));
+	});
+}
+
+function generationQueueActive(item: Contribution) {
+	return (
+		item.state === "open" &&
+		item.generation &&
+		["queued", "running"].includes(item.generation.status)
+	);
+}
+
+async function syncContributionGenerationQueue(
+	conn: PoolConnection,
+	item: Contribution,
+): Promise<void> {
+	await txExecute(
+		conn,
+		"DELETE FROM tanahpedia_contribution_generation_queue WHERE number=?",
+		[item.number],
+	);
+	const job = item.generation;
+	if (!job || !generationQueueActive(item)) return;
+	const provider = job.provider ?? item.assignee.kind;
+	if (provider !== "local_llm" && provider !== "aws_llm") return;
+	await txExecute(
+		conn,
+		`INSERT INTO tanahpedia_contribution_generation_queue
+		(number,id,kind,provider,status,lease_expires_at,task,bundle_hash,bundle_version,api_version,agent_id,evidence_count)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		[
+			item.number,
+			item.id,
+			item.kind,
+			provider,
+			job.status,
+			job.leaseExpiresAt ?? "",
+			job.task ?? null,
+			job.bundleHash ?? null,
+			job.bundleVersion ?? null,
+			job.apiVersion ?? null,
+			job.agentId ??
+				("agentId" in item.assignee ? item.assignee.agentId : null) ??
+				null,
+			item.evidence.length,
+		],
+	);
+}
+
+export async function reconcileContributionGenerationQueue(
+	decodeContribution: (row: ContributionRow) => Contribution,
+): Promise<void> {
+	const rows = await query<ContributionRow>(
+		"SELECT id,number,kind,state,title,version,data FROM tanahpedia_contribution ORDER BY number",
+	);
+	await transaction(async (conn) => {
+		await txExecute(
+			conn,
+			"DELETE FROM tanahpedia_contribution_generation_queue",
+		);
+		for (const row of rows)
+			await syncContributionGenerationQueue(conn, decodeContribution(row));
+	});
+}
+
 export async function insertContribution(
 	conn: PoolConnection,
 	item: Contribution,
@@ -182,6 +325,8 @@ export async function insertContribution(
 	);
 	const stored = await readContribution(conn, item.id);
 	await indexContributionSubjects(conn, stored, { ...options, created: true });
+	await syncContributionGenerationQueue(conn, stored);
+	await syncContributionAffectedIndex(conn, stored);
 	return stored;
 }
 
@@ -207,6 +352,8 @@ export async function saveContribution(
 	if (result.affectedRows !== 1)
 		throw new Error("The issue or PR changed. Reload before retrying.");
 	await indexContributionSubjects(conn, item);
+	await syncContributionGenerationQueue(conn, item);
+	await syncContributionAffectedIndex(conn, item);
 	return item;
 }
 

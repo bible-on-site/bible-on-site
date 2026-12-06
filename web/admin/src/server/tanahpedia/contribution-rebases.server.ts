@@ -292,56 +292,51 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 		);
 		for (const row of rows) changed.add(contributionIdentifierKey(row.id));
 	}
-	const [{ lastNumber }] = await query<{ lastNumber: number }>(
-		"SELECT COALESCE(MAX(number),0) AS lastNumber FROM tanahpedia_contribution",
+	const conditions = [
+		"a.forced_refresh=TRUE",
+		"a.migration_blocked=TRUE",
+		"a.collision_number=?",
+	];
+	const values: (string | number)[] = [trigger.number];
+	if (addressesChanged) conditions.push("a.address_sensitive=TRUE");
+	if (changed.size) {
+		conditions.push(
+			`a.reference_key IN (${[...changed].map(() => "?").join(",")})`,
+		);
+		values.push(...changed);
+	}
+	const rows = await query<{ id: string; number: number }>(
+		`SELECT DISTINCT c.id,c.number FROM tanahpedia_contribution_affected_index a
+		JOIN tanahpedia_contribution c ON c.number=a.number
+		WHERE a.is_open=TRUE AND c.kind='pr' AND c.state='open'
+		AND (${conditions.join(" OR ")}) ORDER BY c.number`,
+		values,
 	);
 	const result = { scanned: 0, refreshed: 0, blocked: 0 };
-	let cursor = 0;
-	while (cursor < Number(lastNumber)) {
-		const rows = await query<{
-			id: string;
-			number: number;
-			data: Contribution | string;
-		}>(
-			"SELECT id,number,data FROM tanahpedia_contribution WHERE kind='pr' AND state='open' AND number>? AND number<=? ORDER BY number LIMIT 100",
-			[cursor, Number(lastNumber)],
-		);
-		if (!rows.length) break;
-		for (const row of rows) {
-			result.scanned++;
-			const candidate =
-				typeof row.data === "string"
-					? (JSON.parse(row.data) as Contribution)
-					: row.data;
+	for (const row of rows) {
+		result.scanned++;
+		const outcome = await withContributions(async (conn) => {
+			const item = await readContribution(conn, row.id, true);
+			if (item.kind !== "pr" || item.state !== "open") return "unchanged";
+			const incompatible = migrationBlocked(item);
 			if (
-				!affected(candidate, changed, addressesChanged, trigger.number) &&
-				!migrationBlocked(candidate)
+				!incompatible &&
+				!affected(item, changed, addressesChanged, trigger.number)
 			)
-				continue;
-			const outcome = await withContributions(async (conn) => {
-				const item = await readContribution(conn, row.id, true);
-				if (item.kind !== "pr" || item.state !== "open") return "unchanged";
-				const incompatible = migrationBlocked(item);
-				if (
-					!incompatible &&
-					!affected(item, changed, addressesChanged, trigger.number)
-				)
-					return "unchanged";
-				if (incompatible || item.articleLinkMerge || item.reviewDraft) {
-					if (!item.deferredContentMerge) {
-						item.deferredContentMerge = {
-							id: trigger.id,
-							number: trigger.number,
-						};
-						await saveContribution(conn, item);
-					}
-					return "unchanged";
+				return "unchanged";
+			if (incompatible || item.articleLinkMerge || item.reviewDraft) {
+				if (!item.deferredContentMerge) {
+					item.deferredContentMerge = {
+						id: trigger.id,
+						number: trigger.number,
+					};
+					await saveContribution(conn, item);
 				}
-				return refreshContributionBase(conn, item, trigger);
-			});
-			if (outcome !== "unchanged") result[outcome]++;
-		}
-		cursor = Number(rows[rows.length - 1].number);
+				return "unchanged";
+			}
+			return refreshContributionBase(conn, item, trigger);
+		});
+		if (outcome !== "unchanged") result[outcome]++;
 	}
 	return result;
 }

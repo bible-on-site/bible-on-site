@@ -46,6 +46,14 @@ import {
 	ContributionArticleMentionFields,
 	type FindArticleMentionOccurrences,
 } from "./ContributionArticleMentions";
+import {
+	CatalogueReferenceSelect,
+	CatalogueTargetSelect,
+	type LoadCatalogueReferences,
+	type LoadCatalogueTargets,
+	type SearchCatalogueReferences,
+	type SearchCatalogueTargets,
+} from "./ContributionCataloguePicker";
 import { contributionReviewFieldLabel } from "./ContributionDiff";
 import { ContributionIssueScopeFields } from "./ContributionIssueScope";
 import {
@@ -73,6 +81,10 @@ export interface ContributionCatalogue {
 		label: string;
 		after: ChangeState;
 	}[];
+	searchReferences?: SearchCatalogueReferences;
+	loadReferences?: LoadCatalogueReferences;
+	searchTargets?: SearchCatalogueTargets;
+	loadTargets?: LoadCatalogueTargets;
 }
 
 export function AssigneePicker({
@@ -559,6 +571,8 @@ function ChangeFields({
 					places={catalogue.places}
 					replacementProperties={replacementProperties}
 					replacementNoticeId={replacementNoticeId}
+					searchReferences={catalogue.searchReferences}
+					loadReferences={catalogue.loadReferences}
 					onChange={(placeProfile, targetId) =>
 						onChange({ ...value, placeProfile, targetId })
 					}
@@ -572,17 +586,25 @@ function ChangeFields({
 				"place_profile",
 			].includes(value.kind) && (
 				<>
-					<label>
-						{structured ? "רשומה קיימת" : "קשר או זיהוי קיים"}
-						<select
-							className="contribution-input"
+					<div>
+						<span>{structured ? "רשומה קיימת" : "קשר או זיהוי קיים"}</span>
+						<CatalogueTargetSelect
+							label={structured ? "רשומה קיימת" : "קשר או זיהוי קיים"}
+							kind={value.kind}
 							value={value.targetId}
-							onChange={(event) => {
-								const target = targets.find(
-									(item) => item.id === event.target.value,
-								);
+							emptyLabel={
+								updateOnly
+									? "בחירת רשומה"
+									: structured
+										? "יצירת רשומה חדשה"
+										: "יצירת קשר או זיהוי חדש"
+							}
+							staticTargets={targets}
+							searchTargets={catalogue.searchTargets}
+							loadTargets={catalogue.loadTargets}
+							onSelect={(target) =>
 								onChange(
-									target
+									target?.after
 										? {
 												...value,
 												targetId: target.id,
@@ -595,23 +617,10 @@ function ChangeFields({
 												),
 											}
 										: { ...newChange(value.kind), key: value.key },
-								);
-							}}
-						>
-							<option value="">
-								{updateOnly
-									? "בחירת רשומה"
-									: structured
-										? "יצירת רשומה חדשה"
-										: "יצירת קשר או זיהוי חדש"}
-							</option>
-							{targets.map((target) => (
-								<option key={target.id} value={target.id}>
-									{target.label}
-								</option>
-							))}
-						</select>
-					</label>
+								)
+							}
+						/>
+					</div>
 					{value.targetId && !updateOnly && (
 						<label>
 							<span>
@@ -629,28 +638,22 @@ function ChangeFields({
 				</>
 			)}
 			{value.kind === "metadata" && (
-				<label>
-					יישות
-					<select
-						className="contribution-input"
-						required
+				<div>
+					<span>יישות</span>
+					<CatalogueReferenceSelect
+						label="יישות"
+						kind="entity"
 						value={value.targetId}
-						onChange={(event) =>
-							onChange({ ...value, targetId: event.target.value })
+						required
+						staticChoices={catalogue.entities}
+						searchReferences={catalogue.searchReferences}
+						loadReferences={catalogue.loadReferences}
+						formatChoice={(entity) =>
+							`${entity.name} (${ENTITY_TYPE_LABELS[entity.entityType as keyof typeof ENTITY_TYPE_LABELS] ?? entity.entityType ?? ""})`
 						}
-					>
-						<option value="">בחירת יישות</option>
-						{catalogue.entities.map((entity) => (
-							<option key={entity.id} value={entity.id}>
-								{entity.name} (
-								{ENTITY_TYPE_LABELS[
-									entity.entityType as keyof typeof ENTITY_TYPE_LABELS
-								] ?? entity.entityType}
-								)
-							</option>
-						))}
-					</select>
-				</label>
+						onChange={(targetId) => onChange({ ...value, targetId })}
+					/>
+				</div>
 			)}
 			{!value.deleting && structured && (
 				<ContributionRecordFields
@@ -733,20 +736,16 @@ function ChangeFields({
 									<label key={field} htmlFor={`${value.key}-${field}`}>
 										{FIELD_LABELS[field] ?? field}
 										{choices ? (
-											<select
-												id={`${value.key}-${field}`}
-												className="contribution-input"
-												required
+											<CatalogueReferenceSelect
+												label={FIELD_LABELS[field] ?? field}
+												kind={field === "placeId" ? "place" : "person"}
 												value={current}
-												onChange={(event) => update(event.target.value)}
-											>
-												<option value="">בחירה</option>
-												{choices.map((choice) => (
-													<option key={choice.id} value={choice.id}>
-														{choice.name}
-													</option>
-												))}
-											</select>
+												required
+												staticChoices={choices}
+												searchReferences={catalogue.searchReferences}
+												loadReferences={catalogue.loadReferences}
+												onChange={update}
+											/>
 										) : OPTIONS[field] ? (
 											<select
 												id={`${value.key}-${field}`}

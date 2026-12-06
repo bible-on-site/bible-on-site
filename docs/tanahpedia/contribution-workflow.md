@@ -200,7 +200,7 @@ service identity. It backfills missing and outdated projections and activates
 the queue only after that succeeds. The public site, API, and other admin
 sections remain available. Subsequent index-aware admin versions can roll
 normally. If reverting to a pre-index writer, clear only the reserved
-activation row (empty subject kind, subject ID `queue-v1`) while that writer
+activation row (empty subject kind, subject ID `queue-v2`) while that writer
 is the sole active admin before deploying forward. Repeat the drain and
 activation so work from the older version is included.
 

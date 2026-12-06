@@ -40,11 +40,12 @@ import {
 	preparePlaceProfile,
 	readPlaceProfileBase,
 } from "./contribution-place-profile.server";
+import { selectStaticReferenceCandidates } from "./contribution-catalogue-search.server";
 import {
 	applyContributionRecord,
 	assertNoContributionDependents,
 	readContributionRecord,
-	structuredContributionCatalogue,
+	REFERENCE_SELECTS,
 	structuredReferenceLabels,
 } from "./contribution-records.server";
 import {
@@ -56,7 +57,6 @@ import {
 	readAliasMapping,
 	readSourceReference,
 	sourceReferenceLabels,
-	specialContributionTargets,
 } from "./contribution-specials.server";
 import { assertEntryFieldsValid } from "./revisions";
 import { isMissingMysqlSchemaOrColumn } from "./sql-helpers";
@@ -735,114 +735,23 @@ async function createEntryShell(
 	return { subtypeId };
 }
 
-async function contributionPlaceIdentificationRows(conn: PoolConnection) {
-	const select = (
-		polygonSelect: string,
-	) => `SELECT i.id, CONCAT(e.name, ' - ', COALESCE(i.modern_name, '')) AS label,
-		 i.place_id AS placeId, i.modern_name AS modernName, i.latitude, i.longitude, ${polygonSelect}, i.alt_group_id AS altGroupId
-		 FROM tanahpedia_place_identification i JOIN tanahpedia_place p ON p.id = i.place_id
-		 JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000`;
-	try {
-		return await txQuery<State & { id: string; label: string }>(
-			conn,
-			select("i.polygon"),
-		);
-	} catch (error) {
-		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
-		console.warn(
-			"tanahpedia place polygon column is not deployed yet; cataloguing pin-only contribution data",
-		);
-		return txQuery<State & { id: string; label: string }>(
-			conn,
-			select("NULL AS polygon"),
-		);
+export async function contributionCatalogue(conn: PoolConnection): Promise<{
+	people: { id: string; name: string }[];
+	places: { id: string; name: string; hasEntry?: number }[];
+	entities: { id: string; name: string; entityType: string }[];
+	references: Record<string, { id: string | number; name: string }[]>;
+	targets: { kind: string; id: string; label: string; after: State }[];
+}> {
+	// Composer bootstrap is intentionally small. Dynamic corpus rows are loaded by
+	// the bounded reference/target search endpoints only after an editor demands them.
+	const staticRows = await selectStaticReferenceCandidates(conn);
+	const references: Record<string, { id: string | number; name: string }[]> =
+		{};
+	for (const row of staticRows) {
+		references[row.kind] ??= [];
+		references[row.kind].push({ id: row.id, name: row.name });
 	}
-}
-
-export async function contributionCatalogue(conn: PoolConnection) {
-	const [people, places, entities] = await Promise.all([
-		txQuery<{ id: string; name: string }>(
-			conn,
-			"SELECT p.id, e.name FROM tanahpedia_person p JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000",
-		),
-		txQuery<{ id: string; name: string; hasEntry: number }>(
-			conn,
-			`SELECT p.id,e.name,EXISTS(
-				SELECT 1 FROM tanahpedia_entry_entity ee JOIN tanahpedia_entry entry ON entry.id=ee.entry_id
-				WHERE ee.entity_id=p.entity_id AND entry.unique_name<>''
-			) AS hasEntry FROM tanahpedia_place p JOIN tanahpedia_entity e ON e.id=p.entity_id ORDER BY e.name LIMIT 2000`,
-		),
-		txQuery<{ id: string; name: string; entityType: string }>(
-			conn,
-			"SELECT id, name, entity_type AS entityType FROM tanahpedia_entity ORDER BY name LIMIT 4000",
-		),
-	]);
-	const [parentChild, unions, identifications] = await Promise.all([
-		txQuery<State & { id: string; label: string }>(
-			conn,
-			`SELECT pc.id, CONCAT(e1.name, ' → ', e2.name) AS label,
-		 pc.parent_id AS parentId, pc.child_id AS childId, t.name AS relationshipType, r.name AS parentRole,
-		 pc.source_citation AS sourceCitation, pc.alt_group_id AS altGroupId, pc.birth_order AS birthOrder
-		 FROM tanahpedia_person_parent_child pc JOIN tanahpedia_person p1 ON p1.id = pc.parent_id
-		 JOIN tanahpedia_person p2 ON p2.id = pc.child_id JOIN tanahpedia_entity e1 ON e1.id = p1.entity_id
-		 JOIN tanahpedia_entity e2 ON e2.id = p2.entity_id JOIN tanahpedia_lookup_parent_child_type t ON t.id = pc.relationship_type_id
-		 JOIN tanahpedia_lookup_parent_role r ON r.id = pc.parent_role_id ORDER BY e1.name, e2.name LIMIT 3000`,
-		),
-		txQuery<State & { id: string; label: string }>(
-			conn,
-			`SELECT u.id, CONCAT(e1.name, ' ↔ ', e2.name) AS label,
-		 u.person1_id AS person1Id, u.person2_id AS person2Id, t.name AS unionType, u.union_order AS unionOrder,
-		 u.start_date AS startDate, u.end_date AS endDate, r.name AS endReason, u.source_citation AS sourceCitation,
-		 u.person_source_citation AS personSourceCitation, u.alt_group_id AS altGroupId FROM tanahpedia_person_union u
-		 JOIN tanahpedia_person p1 ON p1.id = u.person1_id JOIN tanahpedia_person p2 ON p2.id = u.person2_id
-		 JOIN tanahpedia_entity e1 ON e1.id = p1.entity_id JOIN tanahpedia_entity e2 ON e2.id = p2.entity_id
-		 JOIN tanahpedia_lookup_union_type t ON t.id = u.union_type_id LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id
-		 ORDER BY e1.name, e2.name LIMIT 3000`,
-		),
-		contributionPlaceIdentificationRows(conn),
-	]);
-	const targets = [
-		...parentChild.map(({ id, label, ...after }) => ({
-			kind: "parent_child",
-			id,
-			label,
-			after,
-		})),
-		...unions.map(({ id, label, ...after }) => ({
-			kind: "union",
-			id,
-			label,
-			after,
-		})),
-		...identifications.map(({ id, label, ...after }) => {
-			const polygon = parseGeoJsonPolygonColumn(after.polygon);
-			return {
-				kind: "place",
-				id,
-				label,
-				after: {
-					...after,
-					latitude: after.latitude === null ? null : Number(after.latitude),
-					longitude: after.longitude === null ? null : Number(after.longitude),
-					...(polygon
-						? { polygon }
-						: after.polygon == null
-							? { polygon: null }
-							: {}),
-				} as State,
-			};
-		}),
-	];
-	const structured = await structuredContributionCatalogue(conn);
-	const special = await specialContributionTargets(conn);
-	structured.references.place_identification = targets
-		.filter((t) => t.kind === "place")
-		.map((t) => ({ id: t.id, name: t.label }));
-	return {
-		people,
-		places,
-		entities,
-		references: structured.references,
-		targets: [...targets, ...structured.targets, ...special],
-	};
+	for (const kind of Object.keys(REFERENCE_SELECTS)) references[kind] ??= [];
+	references.place_identification ??= [];
+	return { people: [], places: [], entities: [], references, targets: [] };
 }

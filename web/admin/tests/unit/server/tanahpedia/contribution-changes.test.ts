@@ -711,75 +711,24 @@ describe("typed contribution domain API", () => {
 			mocks.execute.mock.calls.some((call) => call[1].includes("person_name")),
 		).toBe(entityType === "PERSON");
 	});
-	it("builds a batched catalogue of named existing targets", async () => {
-		mocks.query.mockImplementation(async (_conn, sql) =>
-			sql.includes("FROM tanahpedia_person_parent_child")
-				? [{ id: ID, label: "Parent → Child", ...parent }]
-				: sql.includes("FROM tanahpedia_person_union")
-					? [{ id: OTHER, label: "A ↔ B", person1Id: ID, person2Id: OTHER }]
-					: sql.includes("FROM tanahpedia_place_identification")
-						? [
-								{
-									id: "place",
-									label: "City",
-									placeId: ID,
-									latitude: "31.5",
-									longitude: "35.2",
-								},
-								{
-									id: "without-coordinates",
-									label: "Unlocated",
-									placeId: ID,
-									latitude: null,
-									longitude: null,
-								},
-							]
-						: [],
-		);
+	it("builds a small bootstrap without scanning dynamic catalogue tables", async () => {
+		mocks.query.mockResolvedValue([]);
 		const result = await contributionCatalogue(conn);
-		expect(result.targets).toHaveLength(4);
-		expect(result.targets[2].after).toMatchObject({
-			latitude: 31.5,
-			longitude: 35.2,
+		expect(result).toMatchObject({
+			people: [],
+			places: [],
+			entities: [],
+			targets: [],
 		});
 		expect(result.references).toHaveProperty("person");
 		expect(result.references).toHaveProperty("war_side");
-	});
-	it("catalogues pin-only place targets while the polygon column is undeployed", async () => {
-		const missingColumn = Object.assign(
-			new Error("Unknown column 'i.polygon' in 'field list'"),
-			{ code: "ER_BAD_FIELD_ERROR" },
-		);
-		mocks.query.mockImplementation(async (_conn, sql: string) => {
-			if (sql.includes("FROM tanahpedia_place_identification")) {
-				if (!sql.includes("NULL AS polygon")) throw missingColumn;
-				return [
-					{
-						id: "place",
-						label: "City",
-						placeId: ID,
-						modernName: null,
-						latitude: "31.5",
-						longitude: "35.2",
-						polygon: null,
-						altGroupId: null,
-					},
-				];
-			}
-			return [];
-		});
-
-		const result = await contributionCatalogue(conn);
-
-		expect(result.targets).toHaveLength(1);
-		expect(result.targets[0].after).toMatchObject({
-			placeId: ID,
-			polygon: null,
-		});
-		const identificationQueries = mocks.query.mock.calls.filter(([, sql]) =>
-			sql.includes("FROM tanahpedia_place_identification"),
-		);
-		expect(identificationQueries).toHaveLength(2);
-		expect(identificationQueries[1][1]).toContain("NULL AS polygon");
+		const sql = mocks.query.mock.calls
+			.map(([, query]) => String(query))
+			.join(String.fromCharCode(10));
+		expect(sql).not.toContain("FROM tanahpedia_person_parent_child");
+		expect(sql).not.toContain("FROM tanahpedia_person_union");
+		expect(sql).not.toContain("FROM tanahpedia_place_identification");
+		expect(sql).not.toContain("FROM tanahpedia_person_birth_date");
+		expect(sql).not.toContain("LIMIT 3000");
 	});
 });

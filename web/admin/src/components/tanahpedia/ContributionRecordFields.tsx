@@ -9,6 +9,10 @@ import {
 	SOURCE_TARGETS,
 } from "~/lib/tanahpedia/contribution-specials";
 import type { ChangeInput } from "~/lib/tanahpedia/contributions";
+import {
+	CatalogueReferenceSelect,
+	CatalogueTargetSelect,
+} from "./ContributionCataloguePicker";
 import type { ContributionCatalogue } from "./ContributionComposer";
 
 export const RECORD_OPTION_LABELS: Record<string, string> = {
@@ -167,31 +171,50 @@ function ReferenceField({
 	choices,
 	onChange,
 	required = false,
+	referenceKind,
+	catalogue,
+	targetMode = false,
 }: {
 	label: string;
 	value: string;
 	choices: { id: string | number; name: string }[];
 	onChange: (value: string) => void;
 	required?: boolean;
+	referenceKind: string;
+	catalogue: ContributionCatalogue;
+	targetMode?: boolean;
 }) {
 	return (
-		<label>
-			{label}
-			<select
-				className="contribution-input"
-				aria-label={label}
-				required={required}
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-			>
-				<option value="">בחירה</option>
-				{choices.map((row) => (
-					<option key={row.id} value={row.id}>
-						{row.name}
-					</option>
-				))}
-			</select>
-		</label>
+		<div>
+			<span>{label}</span>
+			{targetMode ? (
+				<CatalogueTargetSelect
+					label={label}
+					kind={referenceKind}
+					value={value}
+					emptyLabel="בחירה"
+					staticTargets={choices.map((choice) => ({
+						kind: referenceKind,
+						id: String(choice.id),
+						label: choice.name,
+					}))}
+					searchTargets={catalogue.searchTargets}
+					loadTargets={catalogue.loadTargets}
+					onSelect={(target) => onChange(target?.id ?? "")}
+				/>
+			) : (
+				<CatalogueReferenceSelect
+					label={label}
+					kind={referenceKind}
+					value={value}
+					required={required}
+					staticChoices={choices}
+					searchReferences={catalogue.searchReferences}
+					loadReferences={catalogue.loadReferences}
+					onChange={onChange}
+				/>
+			)}
+		</div>
 	);
 }
 function AliasFields({
@@ -239,6 +262,8 @@ function AliasFields({
 						required
 						value={target.entryId}
 						choices={catalogue.references?.entry ?? []}
+						referenceKind="entry"
+						catalogue={catalogue}
 						onChange={(v) => change(index, "entryId", v)}
 					/>
 					<label>
@@ -326,6 +351,12 @@ function SourceFields({
 				required
 				value={fields.targetId}
 				choices={choices}
+				referenceKind={kind}
+				catalogue={catalogue}
+				targetMode={
+					["parent_child", "union"].includes(kind) ||
+					isContributionRecordKind(kind)
+				}
 				onChange={(v) => update("targetId", v)}
 			/>
 			<label>
@@ -347,6 +378,8 @@ function SourceFields({
 						required
 						value={fields.perekId}
 						choices={catalogue.references?.perek ?? []}
+						referenceKind="perek"
+						catalogue={catalogue}
 						onChange={(v) => update("perekId", v)}
 					/>
 					<label>
@@ -365,6 +398,8 @@ function SourceFields({
 						label="פירוש"
 						value={fields.perushId}
 						choices={catalogue.references?.perush ?? []}
+						referenceKind="perush"
+						catalogue={catalogue}
 						onChange={(v) => update("perushId", v)}
 					/>
 				</>
@@ -437,6 +472,8 @@ export function ContributionRecordFields({
 							required={!field.nullable}
 							value={value}
 							choices={catalogue.references?.[field.reference ?? ""] ?? []}
+							referenceKind={field.reference ?? ""}
+							catalogue={catalogue}
 							onChange={(v) => update(key, v)}
 						/>
 					);

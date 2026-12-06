@@ -32,10 +32,20 @@ export async function readAgentPerek(
 			}
 		: null;
 }
-export async function searchAgentPerakim(conn: PoolConnection, query: string) {
-	const rows = await txQuery<CataloguePerek>(
+let agentPerekCatalogue: Promise<CataloguePerek[]> | null = null;
+export function _resetAgentPerekCatalogueForTests() {
+	agentPerekCatalogue = null;
+}
+export async function readAgentPerekCatalogue(conn: PoolConnection) {
+	agentPerekCatalogue ??= txQuery<CataloguePerek>(
 		conn,
 		`${CONTRIBUTION_PEREK_SELECT} ORDER BY p.id`,
-	);
-	return searchCataloguePerakim(rows, query);
+	).catch((error) => {
+		agentPerekCatalogue = null;
+		throw error;
+	});
+	return agentPerekCatalogue;
+}
+export async function searchAgentPerakim(conn: PoolConnection, query: string) {
+	return searchCataloguePerakim(await readAgentPerekCatalogue(conn), query);
 }
