@@ -109,7 +109,6 @@ import {
 	type CohortSnapshotMember,
 	planBulletinCohort,
 } from "~/server/bulletin-rollout-plan";
-import { readBulletinEmailRecipients } from "~/server/bulletin-engagement.server";
 import type { SesDeliveryEvent } from "~/server/ses-events.server";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -1051,6 +1050,12 @@ describe("recipient filter semantics", () => {
 		date: string,
 		recipients: { subscriberId: number; email: string; status: string; opened?: boolean }[],
 	): Promise<void> {
+		await db.execute(
+			`INSERT IGNORE INTO tanah_daily_bulletin
+			 (bulletin_date,perek_id,article_id,input_json,subject,source,email_html,pdf_data,filename)
+			 VALUES (?,1,1,?,'subject','source','<p>x</p>',?,'b.pdf')`,
+			[date, JSON.stringify({ date }), Buffer.from("%PDF-1.7")],
+		);
 		const jobId = `job-${randomBytes(6).toString("hex")}`;
 		await db.execute(
 			`INSERT INTO tanah_daily_bulletin_email_job
@@ -1077,7 +1082,7 @@ describe("recipient filter semantics", () => {
 			{ subscriberId: complainedId, email: "filter-complain@example.invalid", status: "complained", opened: true },
 		]);
 
-		const page = await readBulletinEmailRecipients({
+		const page = await engagement.readBulletinEmailRecipients({
 			date: "2026-12-07", audience: "real", engagement: "opened", delivery: "all", q: "", page: 0, pageSize: 25,
 		});
 
@@ -1094,7 +1099,7 @@ describe("recipient filter semantics", () => {
 			{ subscriberId: wildcardId, email: "firstXlast@example.invalid", status: "delivered" },
 		]);
 
-		const page = await readBulletinEmailRecipients({
+		const page = await engagement.readBulletinEmailRecipients({
 			date: "2026-12-08", audience: "real", engagement: "all", delivery: "all", q: "first_last", page: 0, pageSize: 25,
 		});
 

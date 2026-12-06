@@ -213,7 +213,9 @@ describe("Moed delete", () => {
 		render(<Page />);
 		fireEvent.click(screen.getByRole("button", { name: "מחק" }));
 
-		const toast = await screen.findByRole("status");
+		// Click within the same synchronous turn so the short test undo window
+		// cannot expire before the cancellation interaction.
+		const toast = screen.getByRole("status");
 		fireEvent.click(
 			within(toast).getByRole("button", { name: "ביטול" }),
 		);
