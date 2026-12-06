@@ -49,33 +49,14 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
         OnPropertyChanged(nameof(_viewModel.FilteredAuthors));
     }
 
-    /// <summary>Ctrl+F lands in the author filter (#2766).</summary>
-    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
-    {
-        AuthorsSearchInput.Focus();
-        return Task.CompletedTask;
-    }
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync() =>
+        DesktopSearchInput.OpenAsync(AuthorsSearchInput, true);
 
-    /// <summary>Esc in the focused filter clears the query first, then leaves
-    /// the field — the desktop two-step, never navigation (#2766).</summary>
-    bool IWindowsDesktopSurface.DismissTopmostSurface()
-    {
-        if (!AuthorsSearchInput.IsFocused)
-        {
-            return false;
-        }
-        if (AuthorsSearchInput.Text is { Length: > 0 })
-        {
-            AuthorsSearchInput.Text = string.Empty;
-        }
-        else
-        {
-            AuthorsSearchInput.Unfocus();
-        }
-        return true;
-    }
+    bool IWindowsDesktopSurface.DismissTopmostSurface() =>
+        DesktopSearchInput.Dismiss(AuthorsSearchInput);
 
-    bool IWindowsDesktopSurface.FocusInitialElement() => AuthorsSearchInput.IsFocused;
+    bool IWindowsDesktopSurface.FocusInitialElement() =>
+        DesktopSearchInput.HasInitialFocus(AuthorsSearchInput);
 
     private async void OnAuthorTapped(object? sender, TappedEventArgs e)
     {
