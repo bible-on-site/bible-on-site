@@ -460,8 +460,8 @@ export function ContributionPlaceProfileDiff({
 	replacementProperties?: ReadonlySet<string>;
 }) {
 	const [page, setPage] = useState(0);
-	const before = change.before as unknown as PlaceProfileBase | null;
-	const after = change.after as unknown as PlaceProfileChange | null;
+	const before = change.before as PlaceProfileBase | null;
+	const after = change.after as PlaceProfileChange | null;
 	if (!after) return null;
 	const existing = new Set(before?.occurrences.map(placeOccurrenceKey));
 	const added = after.occurrences.filter(

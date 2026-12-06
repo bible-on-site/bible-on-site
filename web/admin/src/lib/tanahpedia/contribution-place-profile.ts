@@ -3,29 +3,29 @@ import { record, rejectUnknown, textField } from "./contributions";
 
 export const MAX_PLACE_OCCURRENCES = 1600;
 
-export interface PlaceWordOccurrence {
+export type PlaceWordOccurrence = {
 	perekId: number;
 	pasukNumber: number;
 	segmentStart: number;
 	segmentEnd: number;
 	text: string;
-}
+};
 
 /** The canonical verse on either side of the exact word span, with spacing. */
-export interface PlaceOccurrenceContext {
+export type PlaceOccurrenceContext = {
 	before: string;
 	after: string;
-}
+};
 
-export interface ScriptureOccurrencePage {
+export type ScriptureOccurrencePage = {
 	spellings: string[];
 	book?: string;
 	cursor: number;
 	total: number;
 	items: PlaceWordOccurrence[];
-}
+};
 
-export interface PlaceProfileChange {
+export type PlaceProfileChange = {
 	entry: { title: string; uniqueName: string; displayName: string } | null;
 	occurrences: PlaceWordOccurrence[];
 	identification: {
@@ -36,13 +36,13 @@ export interface PlaceProfileChange {
 		citation: string;
 		coordinateCitation: string;
 	} | null;
-}
+};
 
-export interface PlaceProfileBase {
+export type PlaceProfileBase = {
 	entryAddresses: string[];
 	occurrences: PlaceWordOccurrence[];
 	identification: { id: string; citations: string[] } | null;
-}
+};
 
 export type PlaceProfileInput = {
 	kind: "place_profile";
@@ -196,7 +196,7 @@ function readIdentification(
 }
 
 export function validatePlaceProfile(
-	input: Record<string, unknown>,
+	input: { targetId?: unknown; after?: unknown },
 	allowEmpty = false,
 ): PlaceProfileInput {
 	const targetId =

@@ -11,10 +11,10 @@ import {
 	validateAliasSpec,
 } from "./pedia-names";
 
-export interface AliasMapping {
+export type AliasMapping = {
 	name: string;
 	targets: { entryId: string; label: string }[];
-}
+};
 export type SpecialChangeInput =
 	| { kind: "alias_mapping"; targetId?: string; after: AliasMapping | null }
 	| {
@@ -22,7 +22,7 @@ export type SpecialChangeInput =
 			targetId?: string;
 			after: SourceReference | null;
 	  };
-export interface SourceReference {
+export type SourceReference = {
 	targetKind: string;
 	targetId: string;
 	sourceType: "tanah" | "other";
@@ -30,7 +30,7 @@ export interface SourceReference {
 	pasukNumber: number | null;
 	perushId: number | null;
 	sourceText: string | null;
-}
+};
 const ROOT_SOURCE_TARGETS: Record<string, string> = {
 	entity: "tanahpedia_entity",
 	entry: "tanahpedia_entry",

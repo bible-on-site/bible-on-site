@@ -21,7 +21,6 @@ import {
 	reviewedPropertyValue,
 } from "./contribution-review-properties";
 import {
-	type ChangeState,
 	contributionHasEffect,
 	type ReviewedChange,
 	record,
@@ -248,8 +247,8 @@ function dismissPlaceFacts(
 	if (!placeProfileHasEffect(base, next)) return null;
 	return {
 		...change,
-		before: base as unknown as ChangeState | null,
-		after: next as unknown as ChangeState,
+		before: base,
+		after: next,
 		labels: Object.fromEntries(
 			Object.entries(change.labels).filter(
 				([key]) => !group.occurrences.has(key),
@@ -332,8 +331,8 @@ export function applyContributionDismissals(
 								entry.spanStart < link.spanEnd,
 						),
 					),
-				} as unknown as ChangeState,
-				after: { ...after, links } as unknown as ChangeState,
+				},
+				after: { ...after, links },
 			};
 			return contributionHasEffect(next) ? [next] : [];
 		}

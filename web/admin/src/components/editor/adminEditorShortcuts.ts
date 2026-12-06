@@ -69,9 +69,6 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
 	},
 ];
 
-/** @deprecated use SHORTCUT_SECTIONS */
-export const DEFAULT_SHORTCUT_HELP_ROWS: { keys: string; action: string }[] =
-	SHORTCUT_SECTIONS.flatMap((s) => s.rows);
 
 function runHeading(editor: Editor, level: 1 | 2 | 3 | 4 | 5 | 6): boolean {
 	return editor.chain().focus().toggleHeading({ level }).run();

@@ -1,5 +1,17 @@
 import type { ContributionAgentBundle } from "~/lib/tanahpedia/contribution-agents";
 
+export function objectSchema(
+	properties: Record<string, unknown>,
+	required = Object.keys(properties),
+) {
+	return {
+		type: "object",
+		additionalProperties: false,
+		properties,
+		required,
+	};
+}
+
 /** A JSON action protocol works with both constrained local decoders and Bedrock. */
 export function contributionAgentActionSchema(
 	bundle: ContributionAgentBundle,

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import type { PoolConnection } from "mysql2/promise";
 import {
 	validateArticleMentionBase,
@@ -18,11 +17,12 @@ import { aliasTargets } from "~/lib/tanahpedia/contribution-review-properties";
 import {
 	type ChangeInput,
 	type ChangeState,
-	type ReviewedChange,
 	changeStatesEqual,
+	type ReviewedChange,
 	sameState,
 	validateChange,
 } from "~/lib/tanahpedia/contributions";
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import { recomputeEntryMetrics } from "../reading-metrics";
 import {
@@ -142,22 +142,14 @@ export async function readChangeState(
 	current = true,
 ): Promise<State | null> {
 	if (kind === "article_links")
-		return (await readArticleLinkState(conn, targetId)) as unknown as State;
+		return await readArticleLinkState(conn, targetId);
 	if (kind === "article_mentions") {
 		const input = validateArticleMentionChange({ targetId, after: context });
-		return (await readArticleMentionState(
-			conn,
-			targetId,
-			input.after,
-		)) as unknown as State;
+		return await readArticleMentionState(conn, targetId, input.after);
 	}
 	if (kind === "place_profile") {
 		const input = validatePlaceProfile({ targetId, after: context });
-		return (await readPlaceProfileBase(
-			conn,
-			targetId,
-			input.after,
-		)) as unknown as State | null;
+		return await readPlaceProfileBase(conn, targetId, input.after);
 	}
 	if (isContributionRecordKind(kind))
 		return readContributionRecord(conn, kind, targetId, false, current);
@@ -203,20 +195,12 @@ async function referenceLabels(
 	const labels: Record<string, string> = {};
 	if (!change.after) return labels;
 	if (isContributionRecordKind(change.kind))
-		return structuredReferenceLabels(
-			conn,
-			change.kind,
-			change.after as unknown as State,
-		);
+		return structuredReferenceLabels(conn, change.kind, change.after);
 	if (change.kind === "alias_mapping")
-		return aliasReferenceLabels(
-			conn,
-			change.after as unknown as State,
-			validateDestination,
-		);
+		return aliasReferenceLabels(conn, change.after, validateDestination);
 	if (change.kind === "source_reference")
-		return sourceReferenceLabels(conn, change.after as unknown as State);
-	const after = change.after as unknown as State;
+		return sourceReferenceLabels(conn, change.after);
+	const after: State = change.after;
 	for (const key of [
 		"parentId",
 		"childId",
@@ -289,8 +273,8 @@ function refreshedRecord(
 	)
 		return input;
 
-	const proposed = input.after as unknown as State;
-	const after = { ...proposed };
+	const proposed: State = input.after;
+	const after: State = { ...proposed };
 	const preserveOmittedPolygon =
 		input.kind === "place" && !Object.hasOwn(proposed, "polygon");
 	const untouched = (field: string) => {
@@ -380,8 +364,8 @@ export async function prepareChanges(
 			});
 			changes.push({
 				...reviewed,
-				before: reviewed.before as unknown as State,
-				after: reviewed.after as unknown as State,
+				before: reviewed.before,
+				after: reviewed.after,
 			});
 			continue;
 		}
@@ -390,7 +374,7 @@ export async function prepareChanges(
 			conn,
 			input.kind,
 			targetId,
-			input.after as unknown as State,
+			input.after,
 		);
 		if (input.kind === "alias_mapping" && !input.targetId && before)
 			throw new Error(
@@ -422,7 +406,7 @@ export async function prepareChanges(
 					contributionIdentifierKey(targetId),
 		);
 		input = refreshedRecord(input, before, previous);
-		const after = input.after as unknown as State | null;
+		const after = input.after;
 		if (changeStatesEqual(input.kind, before, after) && !options.refresh)
 			throw new Error("This proposal does not change the target");
 		const labels = await referenceLabels(conn, input);
@@ -503,7 +487,7 @@ export async function applyChange(
 			conn,
 			placeId,
 			input.after,
-			change.before as unknown as PlaceProfileBase | null,
+			change.before as PlaceProfileBase | null,
 		);
 		return;
 	}
