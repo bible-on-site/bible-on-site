@@ -121,6 +121,33 @@
                 </VerticalStackLayout>
             </VerticalStackLayout>
 
+            <!-- ═══ מנהגי קריאה ═══ -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="מנהגי קריאה" FontSize="14" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}" Padding="4,0,0,0"/>
+                <Border Padding="16" StrokeShape="RoundRectangle 12"
+                        Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}" StrokeThickness="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
+                    <VerticalStackLayout Spacing="14">
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="מנהג חלוקת העליות" FontSize="15"/>
+                            <Picker ItemsSource="{Binding AliyahCustomOptions}" SelectedIndex="{Binding AliyahCustomIndex}"
+                                    AutomationId="AliyahMinhagPicker"
+                                    SemanticProperties.Description="מנהג חלוקת העליות"/>
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="מנהג קריאת ההפטרה" FontSize="15"/>
+                            <Picker ItemsSource="{Binding HaftaraCustomOptions}" SelectedIndex="{Binding HaftaraCustomIndex}"
+                                    AutomationId="HaftaraMinhagPicker"
+                                    SemanticProperties.Description="מנהג קריאת ההפטרה"/>
+                            <Label Text="אם לא פורסמה הפטרה נפרדת למנהג הנבחר, מוצגות ההפטרות הכלליות של הפרשה."
+                                   FontSize="12" LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+
             <!-- ═══ קריינות ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="קריינות"
