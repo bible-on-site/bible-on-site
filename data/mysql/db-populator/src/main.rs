@@ -183,12 +183,10 @@ async fn main() -> Result<()> {
 /// The full drop/populate flow, kept out of `main` so the MySQL-backed test
 /// can drive the real end-to-end path.
 async fn run(cli: Cli) -> Result<()> {
-    // Parse the database URL
     let options = MySqlConnectOptions::from_str(&cli.db_url)
         .context("Failed to parse database URL")?
         .disable_statement_logging();
 
-    // Extract database name from options
     let database_name = options
         .get_database()
         .map(|s| s.to_string())
@@ -212,7 +210,6 @@ async fn run(cli: Cli) -> Result<()> {
         .await
         .context("Failed to connect to MySQL server")?;
 
-    // Handle --drop-only mode
     if cli.drop_only {
         let drop_db_sql = format!("DROP DATABASE IF EXISTS `{}`", database_ident);
         raw_sql(AssertSqlSafe(drop_db_sql))
@@ -224,7 +221,6 @@ async fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
-    // Create database if it doesn't exist
     let create_db_sql = format!(
         "CREATE DATABASE IF NOT EXISTS `{}` CHARACTER SET utf8mb3",
         database_ident
@@ -235,10 +231,8 @@ async fn run(cli: Cli) -> Result<()> {
         .with_context(|| format!("Failed to create database '{}'", database_name))?;
     println!("Database '{}' ensured to exist", database_name);
 
-    // Close initial connection
     conn.close().await.ok();
 
-    // Reconnect to the specific database
     let mut conn = MySqlConnection::connect_with(&options)
         .await
         .context("Failed to connect to database")?;
@@ -1010,14 +1004,7 @@ async fn apply_normalized_name_upgrade(
 }
 
 async fn apply_place_polygon_upgrade(conn: &mut MySqlConnection, script_path: &Path) -> Result<()> {
-    apply_column_add_if_missing(
-        conn,
-        script_path,
-        "tanahpedia_place_identification",
-        "polygon",
-        "JSON NULL COMMENT 'Optional GeoJSON Polygon geometry, coordinates in longitude/latitude order' AFTER longitude",
-    )
-    .await
+    execute_optional_script(conn, script_path, "place-polygon-upgrade").await
 }
 
 async fn apply_column_add_if_missing(
@@ -2053,6 +2040,15 @@ SELECT 1"#;
             apply_tanahpedia_rebuild_structure(&mut conn, &scripts).await?;
             apply_tanahpedia_safe_baseline(&mut conn, &scripts, true).await?;
             apply_tanahpedia_safe_baseline(&mut conn, &scripts, true).await?;
+
+            // Simulate a database created before the polygon migration. The
+            // idempotent SQL artifact must restore the column and then no-op.
+            raw_sql("ALTER TABLE tanahpedia_place_identification DROP COLUMN polygon")
+                .execute(&mut conn)
+                .await?;
+            apply_place_polygon_upgrade(&mut conn, &scripts.place_polygon_upgrade).await?;
+            apply_place_polygon_upgrade(&mut conn, &scripts.place_polygon_upgrade).await?;
+            assert!(column_exists(&mut conn, "tanahpedia_place_identification", "polygon").await?);
 
             // Simulate a database created before the month_day anniversary
             // upgrade: drop the generated columns and their indexes, then
