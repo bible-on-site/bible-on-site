@@ -76,6 +76,10 @@ interface ServiceAccount {
 	privateKey: string;
 }
 
+const FIREBASE_PROJECT_ID =
+	process.env.FIREBASE_PROJECT_ID ?? "tanah-al-haperek";
+const FIREBASE_PROJECT_IDS = [FIREBASE_PROJECT_ID];
+
 let configWarned = false;
 
 function serviceAccount(): ServiceAccount | null {
@@ -99,17 +103,18 @@ function serviceAccount(): ServiceAccount | null {
 			clientEmail: parsed.client_email,
 			privateKey: parsed.private_key,
 		};
-		if (
-			typeof account.projectId !== "string" ||
-			!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(account.projectId) ||
-			typeof account.clientEmail !== "string" ||
-			!account.clientEmail.endsWith(".gserviceaccount.com") ||
-			typeof account.privateKey !== "string" ||
-			!account.privateKey.startsWith("-----BEGIN PRIVATE KEY-----")
-		) {
-			return malformed();
+		const validAccount =
+			typeof account.projectId === "string" &&
+			/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(account.projectId) &&
+			FIREBASE_PROJECT_IDS.includes(account.projectId) &&
+			typeof account.clientEmail === "string" &&
+			account.clientEmail.endsWith(".gserviceaccount.com") &&
+			typeof account.privateKey === "string" &&
+			account.privateKey.startsWith("-----BEGIN PRIVATE KEY-----");
+		if (validAccount) {
+			return account as ServiceAccount;
 		}
-		return account as ServiceAccount;
+		return malformed();
 	} catch {
 		return malformed();
 	}
@@ -125,8 +130,6 @@ export function isAppPushConfigured(): boolean {
 	return serviceAccount() !== null && Boolean(process.env.PUSH_SEND_SECRET);
 }
 
-const FIREBASE_PROJECT_ID =
-	process.env.FIREBASE_PROJECT_ID ?? "tanah-al-haperek";
 const FIREBASE_CERTIFICATES_URL =
 	"https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 const MAX_FIREBASE_ID_TOKEN_CHARS = 8192;
@@ -570,7 +573,6 @@ async function fcmAccessToken(account: ServiceAccount): Promise<string> {
 }
 
 interface FcmAccess {
-	projectId: string;
 	accessToken: string;
 }
 
@@ -580,7 +582,6 @@ async function fcmAccess(): Promise<FcmAccess> {
 		throw new Error("FCM service account is not configured");
 	}
 	return {
-		projectId: account.projectId,
 		accessToken: await fcmAccessToken(account),
 	};
 }
@@ -626,7 +627,7 @@ async function sendFcmMessage(
 	token?: string,
 ): Promise<AppPushSendResult> {
 	const response = await fetch(
-		`https://fcm.googleapis.com/v1/projects/${access.projectId}/messages:send`,
+		`https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`,
 		{
 			method: "POST",
 			headers: {
