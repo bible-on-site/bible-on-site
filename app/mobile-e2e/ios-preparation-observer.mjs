@@ -132,6 +132,11 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
         signal.throwIfAborted();
         if (bundleHash !== value.bundleSha256) throw new Error("Installer bundle differs from the parent's exact source.");
         report({ phase: "reserved", udid, nonce: value.nonce, state: value.state, transitionAllowed, at: new Date().toISOString() });
+        // Device-scoped log streams can attach as soon as the simulator is
+        // booted. Start them beside the install instead of serializing their
+        // slow CoreSimulator/XPC startup after the last simctl command; the
+        // ready phase still joins the same attachment before acknowledging.
+        if (value.state === "Booted") attachReaders(lifetime.signal).catch(() => {});
         return reply(response, 200, { kind: "ios-preparation-reservation/1", udid, nonce: value.nonce, transitionAllowed });
       }
       if (!reserved || reserved.ready || reserved.nonce !== value.nonce || reserved.hash !== value.bundleSha256 ||

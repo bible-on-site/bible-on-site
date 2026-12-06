@@ -95,12 +95,25 @@ class GitHubApiError extends Error {
 	}
 }
 
+const TRANSIENT_NETWORK_ERRORS = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENETRESET", "ECONNABORTED"]);
+
 async function apiGet(path: string, token: string): Promise<Buffer> {
 	const url = new URL(path, `https://${API_HOST}`);
 	if (url.hostname !== API_HOST) {
 		throw new Error(`Refusing API host ${url.hostname}`);
 	}
-	const result = await httpsGet(url, token, 0);
+	let result: HttpResult | undefined;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			result = await httpsGet(url, token, 0);
+			break;
+		} catch (error) {
+			const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+			if (!TRANSIENT_NETWORK_ERRORS.has(code) || attempt === 2) throw error;
+			await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+		}
+	}
+	if (result === undefined) throw new Error(`GitHub API request did not complete for ${path}`);
 	if (result.status < 200 || result.status >= 300) {
 		throw new GitHubApiError(result.status, path, result.body);
 	}

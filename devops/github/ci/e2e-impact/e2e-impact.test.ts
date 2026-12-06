@@ -33,7 +33,7 @@ import {
 	scanAutomationIds,
 } from "./collect-appium.ts";
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
-import { downloadArtifact, extractZip } from "./github.ts";
+import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
 import type {
 	ExecCoverageTest,
@@ -76,6 +76,58 @@ test("only optional baseline downloads can fall back when artifact storage is bu
 	} finally {
 		context.mock.restoreAll();
 		syncBuiltinESMExports();
+	}
+});
+
+test("artifact API reads retry transient connection resets before failing", async (context) => {
+	let calls = 0;
+	const mockRequest = (_options: unknown, onResponse: (response: EventEmitter) => void) => {
+		calls++;
+		const request = new EventEmitter() as EventEmitter & { end(): void };
+		request.end = () => {
+			queueMicrotask(() => {
+				if (calls < 3) {
+					request.emit("error", Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
+					return;
+				}
+				const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
+				onResponse(response);
+				response.emit("data", Buffer.from(JSON.stringify({ artifacts: [] })));
+				response.emit("end");
+			});
+		};
+		return request;
+	};
+	context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+	syncBuiltinESMExports();
+	try {
+		assert.equal(await findArtifact("owner/repo", "app-mobile-e2e-plan.1.ios", "fixture"), null);
+		assert.equal(calls, 3);
+	} finally {
+		context.mock.restoreAll();
+		syncBuiltinESMExports();
+	}
+});
+
+test("artifact API network retry stops on permanent errors and after the bounded attempts", async (context) => {
+	for (const [code, expectedCalls] of [["EINVAL", 1], ["ECONNRESET", 3]]) {
+		let calls = 0;
+		const mockRequest = () => {
+			calls++;
+			const request = new EventEmitter() as EventEmitter & { end(): void };
+			request.end = () => queueMicrotask(() =>
+				request.emit("error", Object.assign(new Error(`controlled ${code}`), { code })));
+			return request;
+		};
+		context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+		syncBuiltinESMExports();
+		try {
+			await assert.rejects(findArtifact("owner/repo", "artifact", "fixture"), new RegExp(code));
+			assert.equal(calls, expectedCalls);
+		} finally {
+			context.mock.restoreAll();
+			syncBuiltinESMExports();
+		}
 	}
 });
 

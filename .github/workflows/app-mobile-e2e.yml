@@ -141,10 +141,13 @@ jobs:
         with:
           node-version-file: devops/package.json
       - name: Download Android shard plan
-        uses: actions/download-artifact@v8
-        with:
-          name: app-mobile-e2e-plan.${{ github.run_id }}.android
-          path: app/.artifacts/mobile-e2e/android-plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "app-mobile-e2e-plan.${{ github.run_id }}.android" \
+            --out "app/.artifacts/mobile-e2e/android-plan"
+          test -f "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
       - name: Download Android runner artifacts
         uses: actions/download-artifact@v8
         with:
@@ -394,10 +397,13 @@ jobs:
         with:
           node-version-file: devops/package.json
       - name: Download iOS shard plan
-        uses: actions/download-artifact@v8
-        with:
-          name: app-mobile-e2e-plan.${{ github.run_id }}.ios
-          path: app/.artifacts/mobile-e2e/ios-plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "app-mobile-e2e-plan.${{ github.run_id }}.ios" \
+            --out "app/.artifacts/mobile-e2e/ios-plan"
+          test -f "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
       # One directory per shard artifact — the merge discovers them by their
       # ios-shard<N> names and requires exactly one per planned shard.
       - name: Download iOS runner artifacts
