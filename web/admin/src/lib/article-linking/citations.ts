@@ -203,7 +203,7 @@ const isDash = (atom: Atom | undefined) =>
 
 function cachedNumeral(
 	atom: Atom | undefined,
-	cache: Map<string, number | null>,
+	cache: Map<string, number>,
 ): number | null {
 	if (atom === undefined) return null;
 	const cached = cache.get(atom.text);
@@ -217,7 +217,7 @@ function cachedNumeral(
 function rangeTail(
 	atoms: Atom[],
 	i: number,
-	cache: Map<string, number | null>,
+	cache: Map<string, number>,
 ): { endIndex: number; pasukTo: number } | null {
 	const value = isDash(atoms[i]) ? cachedNumeral(atoms[i + 1], cache) : null;
 	return value === null ? null : { endIndex: i + 1, pasukTo: value };
@@ -287,7 +287,7 @@ function findSpans(
 	plainText: string,
 	trie: SeferNameNode,
 	lastLetters: ReadonlySet<string>,
-	numbers: Map<string, number | null>,
+	numbers: Map<string, number>,
 ): RawSpan[] {
 	const atoms = tokenize(plainText);
 	const slotCache = new Map<
