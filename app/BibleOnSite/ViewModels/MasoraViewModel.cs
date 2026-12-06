@@ -316,12 +316,11 @@ public partial class MasoraViewModel : ObservableObject, IPerushimSheetViewModel
         // unaligned track behind partial slices gets no clip, so offering
         // its play button would be dead UI.
         HasCurrentUnitRecitation = Unit is { } current &&
-            RecitationRangePlanner.SegmentsForSlices(
+            RecitationRangePlanner.HasPlayableSegmentForSlices(
                 MasoraUnitText.PerekSlicesForUnit(current),
                 GetLoadedPasukim,
                 _getTrack,
-                _hasPerekAudio,
-                _preferencesService.RecitationVersePauseMs >= 0).Count > 0;
+                _hasPerekAudio);
     }
 
     #endregion

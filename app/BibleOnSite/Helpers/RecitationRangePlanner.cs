@@ -45,6 +45,54 @@ public static class RecitationRangePlanner
             .ToList();
 
     /// <summary>
+    /// Whether any slice would produce a playable segment under the exact
+    /// track/alignment/whole-perek rules of <see cref="SegmentsForSlices"/>.
+    /// Availability checks stop at the first playable slice instead of
+    /// materializing the whole playback plan merely to count it.
+    /// </summary>
+    public static bool HasPlayableSegmentForSlices(
+        IEnumerable<MasoraUnitText.PerekSlice> slices,
+        Func<int, IReadOnlyList<Pasuk>?> pasukimFor,
+        Func<int, RecitationTrack?> getTrack,
+        Func<int, bool> hasAudio)
+    {
+        foreach (var slice in slices)
+        {
+            var pasukim = pasukimFor(slice.PerekId);
+            var track = getTrack(slice.PerekId);
+            if (pasukim == null || track == null || !hasAudio(slice.PerekId))
+            {
+                continue;
+            }
+
+            var endPasuk = Math.Min(slice.EndPasuk, pasukim.Count);
+            var wholePerek = slice.StartPasuk <= 1 && endPasuk >= pasukim.Count &&
+                slice.StartSegmentIndex is not > 0 && slice.EndSegmentIndex == null;
+            if (track.AlignmentStatus == "ready" && track.Matches(pasukim))
+            {
+                if (HasWordsForSlice(slice, track, pasukim.Count))
+                {
+                    return true;
+                }
+            }
+            else if (wholePerek)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasWordsForSlice(
+        MasoraUnitText.PerekSlice slice, RecitationTrack track, int perekPasukCount)
+    {
+        var endPasuk = Math.Min(slice.EndPasuk, perekPasukCount);
+        return track.GetWordsBetweenPasukim(slice.StartPasuk, endPasuk).Any(w =>
+            (w.Pasuk != slice.StartPasuk || slice.StartSegmentIndex is not int start || w.Segment - 1 >= start) &&
+            (w.Pasuk != slice.EndPasuk || slice.EndSegmentIndex is not int end || w.Segment - 1 <= end));
+    }
+
+    /// <summary>
     /// Plans perek clips for ordered unit slices. Aligned ("ready") tracks
     /// clip at exact word boundaries — including a slice that starts or ends
     /// inside a pasuk at a Masoretic break; verse-pause playback keeps the
