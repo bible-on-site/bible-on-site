@@ -122,7 +122,8 @@ test("artifact API network retry stops on permanent errors and after the bounded
 		context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
 		syncBuiltinESMExports();
 		try {
-			await assert.rejects(findArtifact("owner/repo", "artifact", "fixture"), new RegExp(code));
+			await assert.rejects(findArtifact("owner/repo", "artifact", "fixture"),
+				code === "EINVAL" ? /EINVAL/ : /ECONNRESET/);
 			assert.equal(calls, expectedCalls);
 		} finally {
 			context.mock.restoreAll();
