@@ -84,7 +84,6 @@ public class ReaderFanMenu : Grid
             WidthRequest = 56,
             HeightRequest = 56,
             CornerRadius = 28,
-            TextColor = Colors.White,
             Shadow = new Shadow
             {
                 Brush = Brush.Black,
@@ -96,11 +95,6 @@ public class ReaderFanMenu : Grid
         // Name + pointer label for the icon-only FAB (#2766).
         SemanticProperties.SetDescription(ToggleButton, "תפריט הניווט");
         ToolTipProperties.SetText(ToggleButton, "תפריט הניווט");
-        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("Primary", out var primary) == true
-            && primary is Color primaryColor)
-        {
-            ToggleButton.BackgroundColor = primaryColor;
-        }
         ToggleButton.Pressed += OnTogglePressed;
         ToggleButton.Released += OnToggleReleased;
         ToggleButton.Clicked += OnToggleClicked;
@@ -253,18 +247,21 @@ public class ReaderFanMenu : Grid
         DebugLog.Write($"[CircularMenu] Open animation complete: open={_isOpen}");
     }
 
+    private void ApplyPrimaryBackground()
+    {
+        if (ThemeResourceColor.Get("Primary") is { } primaryColor)
+        {
+            ToggleButton.BackgroundColor = primaryColor;
+        }
+    }
+
     /// <summary>Closes the fan with animated contraction.</summary>
     private async Task AnimateCloseAsync()
     {
         ToggleButton.Text = Fonts.FluentUI.navigation_24_regular;
-        // Same guard as the constructor: an awaited close can outlive the
-        // Application (teardown mid-animation), so the resource read must not
-        // assume Current is still alive.
-        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("Primary", out var primary) == true
-            && primary is Color primaryColor)
-        {
-            ToggleButton.BackgroundColor = primaryColor;
-        }
+        // An awaited close can outlive the Application (teardown mid-animation),
+        // so the resource read must not assume Current is still alive.
+        ApplyPrimaryBackground();
 
         var animations = new List<Task>
         {
@@ -320,11 +317,7 @@ public class ReaderFanMenu : Grid
             satellite.IsVisible = false;
         }
         ToggleButton.Text = Fonts.FluentUI.navigation_24_regular;
-        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("Primary", out var primary) == true
-            && primary is Color primaryColor)
-        {
-            ToggleButton.BackgroundColor = primaryColor;
-        }
+        ApplyPrimaryBackground();
         ToggleButton.Rotation = 0;
         _scrim.Opacity = 0;
         _scrim.IsVisible = false;
