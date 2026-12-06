@@ -1044,3 +1044,67 @@ describe("rollout interplay after admin removal", () => {
 		expect(consent?.consent_status).toBe("unsubscribed");
 	});
 });
+
+describe("recipient filter semantics", () => {
+	async function seedJobWithRecipients(
+		date: string,
+		recipients: { subscriberId: number; email: string; status: string; opened?: boolean }[],
+	): Promise<void> {
+		await db.execute(
+			`INSERT IGNORE INTO tanah_daily_bulletin
+			 (bulletin_date,perek_id,article_id,input_json,subject,source,email_html,pdf_data,filename)
+			 VALUES (?,1,1,?,'subject','source','<p>x</p>',?,'b.pdf')`,
+			[date, JSON.stringify({ date }), Buffer.from("%PDF-1.7")],
+		);
+		const jobId = `job-${randomBytes(6).toString("hex")}`;
+		await db.execute(
+			`INSERT INTO tanah_daily_bulletin_email_job
+			 (id, bulletin_date, audience, idempotency_key, settings_revision, status, cnt_delivered, cnt_accepted, tracked)
+			 VALUES (?, ?, 'real', ?, 0, 'delivered', ?, 0, 1)`,
+			[jobId, date, `k-${jobId}`, recipients.length],
+		);
+		for (const recipient of recipients) {
+			const token = `tok-${randomBytes(4).toString("hex")}`;
+			await db.execute(
+				`INSERT INTO tanah_daily_bulletin_email_recipient
+				 (job_id, subscriber_id, email, status, attempt_token, message_id, opened_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ${recipient.opened ? "UTC_TIMESTAMP(6)" : "NULL"})`,
+				[jobId, recipient.subscriberId, recipient.email, recipient.status, token, `msg-${token}`],
+			);
+		}
+	}
+
+	it("excludes opened-but-complained recipients from the opened filter while keeping delivered opens", async () => {
+		const deliveredId = await seedSubscriber("filter-open@example.invalid");
+		const complainedId = await seedSubscriber("filter-complain@example.invalid");
+		await seedJobWithRecipients("2026-12-07", [
+			{ subscriberId: deliveredId, email: "filter-open@example.invalid", status: "delivered", opened: true },
+			{ subscriberId: complainedId, email: "filter-complain@example.invalid", status: "complained", opened: true },
+		]);
+
+		const page = await engagement.readBulletinEmailRecipients({
+			date: "2026-12-07", audience: "real", engagement: "opened", delivery: "all", q: "", page: 0, pageSize: 25,
+		});
+
+		const emails = page.rows.map((row) => row.email);
+		expect(emails).toContain("filter-open@example.invalid");
+		expect(emails).not.toContain("filter-complain@example.invalid");
+	});
+
+	it("treats underscores in the address search as literals", async () => {
+		const literalId = await seedSubscriber("first_last@example.invalid");
+		const wildcardId = await seedSubscriber("firstXlast@example.invalid");
+		await seedJobWithRecipients("2026-12-08", [
+			{ subscriberId: literalId, email: "first_last@example.invalid", status: "delivered" },
+			{ subscriberId: wildcardId, email: "firstXlast@example.invalid", status: "delivered" },
+		]);
+
+		const page = await engagement.readBulletinEmailRecipients({
+			date: "2026-12-08", audience: "real", engagement: "all", delivery: "all", q: "first_last", page: 0, pageSize: 25,
+		});
+
+		const emails = page.rows.map((row) => row.email);
+		expect(emails).toContain("first_last@example.invalid");
+		expect(emails).not.toContain("firstXlast@example.invalid");
+	});
+});

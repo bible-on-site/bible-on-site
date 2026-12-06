@@ -39,6 +39,8 @@ const mocks = vi.hoisted(() => ({
 	merge: vi.fn(),
 	recover: vi.fn(),
 	generate: vi.fn(),
+	resolveId: vi.fn(),
+	resolveNumber: vi.fn(),
 }));
 vi.mock("@tanstack/react-router", () => ({
 	useNavigate: () => mocks.navigate,
@@ -47,36 +49,43 @@ vi.mock("@tanstack/react-router", () => ({
 		options.select({ hash: mocks.hash }),
 	Link: ({
 		to,
+		params,
 		search,
 		hash,
 		children,
 		...props
 	}: {
 		to: string;
+		params?: Record<string, unknown>;
 		search?: Record<string, unknown>;
 		hash?: string;
 		children: React.ReactNode;
-	}) => (
-		<a
-			href={`${to}${
-				search
-					? `?${new URLSearchParams(
-							Object.entries(search)
-								.filter(([, value]) => value !== undefined)
-								.map(([key, value]) => [key, String(value)]),
-						)}`
-					: ""
-			}${hash ? `#${hash}` : ""}`}
-			{...props}
-		>
-			{children}
-		</a>
-	),
+	}) => {
+		let path = to;
+		for (const [key, value] of Object.entries(params ?? {}))
+			path = path.replace(`$${key}`, encodeURIComponent(String(value)));
+		const query = search
+			? new URLSearchParams(
+					Object.entries(search)
+						.filter(([, value]) => value !== undefined)
+						.map(([key, value]) => [key, String(value)]),
+				).toString()
+			: "";
+		return (
+			<a
+				href={`${path}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`}
+				{...props}
+			>
+				{children}
+			</a>
+		);
+	},
 	createFileRoute: () => (config: object) => ({
 		...config,
 		useSearch: () => mocks.search,
 	}),
 	redirect: (options: unknown) => options,
+	notFound: () => ({ notFound: true }),
 }));
 vi.mock("~/server/tanahpedia/contributions", () => ({
 	getContributions: mocks.list,
@@ -94,6 +103,8 @@ vi.mock("~/server/tanahpedia/contributions", () => ({
 	mergeContributionItem: mocks.merge,
 	recoverContributionItem: mocks.recover,
 	generateIssuePrs: mocks.generate,
+	resolveContributionId: mocks.resolveId,
+	resolveContributionNumber: mocks.resolveNumber,
 }));
 vi.mock("~/server/article-link-proposals", () => ({
 	generateLinkProposals: mocks.articleGenerate,
@@ -222,8 +233,19 @@ function show(kind: "issue" | "pr" = "issue") {
 		</QueryClientProvider>
 	);
 	const mounted = render(view());
-	mocks.navigate.mockImplementation(({ search }) => {
-		if (Object.hasOwn(search, "view")) {
+	mocks.navigate.mockImplementation(({ to, params, search }) => {
+		if (
+			(to === "/pr/$number" || to === "/issue/$number") &&
+			params?.number !== undefined
+		) {
+			const resolved = [issue, pr, ...extraRows].find(
+				(row) =>
+					row.number === Number(params.number) &&
+					row.kind === (to === "/pr/$number" ? "pr" : "issue"),
+			);
+			mocks.search = { ...search, ...(resolved ? { id: resolved.id } : {}) };
+			mounted.rerender(view());
+		} else if (search && Object.hasOwn(search, "view")) {
 			mocks.search = search;
 			mounted.rerender(view());
 		}
@@ -290,6 +312,8 @@ describe("issues and PR administration", () => {
 			mocks.merge,
 			mocks.recover,
 			mocks.generate,
+			mocks.resolveId,
+			mocks.resolveNumber,
 		])
 			mock.mockReset();
 		issue = item();
@@ -375,6 +399,21 @@ describe("issues and PR administration", () => {
 		mocks.edit.mockResolvedValue(issue);
 		mocks.update.mockResolvedValue(issue);
 		mocks.merge.mockResolvedValue({ ...pr, state: "merged" });
+		mocks.resolveId.mockImplementation(async ({ data }) => {
+			const row = [issue, pr, ...extraRows].find(
+				(candidate) => candidate.id === data,
+			);
+			if (!row) throw new Error("Issue or PR not found");
+			return { id: data, kind: row.kind, number: row.number };
+		});
+		mocks.resolveNumber.mockImplementation(async ({ data }) => {
+			const row = [issue, pr, ...extraRows].find(
+				(candidate) =>
+					candidate.kind === data.kind && candidate.number === data.number,
+			);
+			if (!row) throw new Error("Issue or PR not found");
+			return { id: row.id, kind: row.kind, number: row.number };
+		});
 		mocks.navigate.mockResolvedValue(undefined);
 		mocks.generate.mockResolvedValue([pr]);
 		mocks.agents.mockResolvedValue([]);
@@ -399,8 +438,8 @@ describe("issues and PR administration", () => {
 			link.getAttribute("href") ?? "",
 			"https://fixture.invalid",
 		);
-		expect(url.searchParams.get("id")).toBe(additional.id);
-		expect(url.searchParams.get("tab")).toBe("issues");
+		expect(url.pathname).toBe(`/issue/${additional.number}`);
+		expect(url.search).toBe("");
 	});
 	it("edits the closing preference for each secondary issue independently", async () => {
 		const additional = item({
@@ -431,9 +470,8 @@ describe("issues and PR administration", () => {
 			namedLink.getAttribute("href") ?? "",
 			"https://fixture.invalid",
 		);
-		expect(namedUrl.pathname).toBe("/");
-		expect(namedUrl.searchParams.get("id")).toBe(additional.id);
-		expect(namedUrl.searchParams.get("tab")).toBe("issues");
+		expect(namedUrl.pathname).toBe(`/issue/${additional.number}`);
+		expect(namedUrl.search).toBe("");
 		expect(namedLink).toHaveAttribute("target", "_blank");
 		expect(namedLink.getAttribute("rel")?.split(/\s+/)).toContain("noopener");
 		const fallbackLink = editor.getByRole("link", { name: unlistedLabel });
@@ -644,8 +682,9 @@ describe("issues and PR administration", () => {
 		);
 		await waitFor(() =>
 			expect(mocks.navigate).toHaveBeenCalledWith({
-				to: "/",
-				search: { tab: "prs", id: PRID },
+				to: "/pr/$number",
+				params: { number: String(pr.number) },
+				search: {},
 			}),
 		);
 		expect(mocks.articleGenerate).toHaveBeenCalledWith({
@@ -656,6 +695,31 @@ describe("issues and PR administration", () => {
 				dryRun: false,
 			},
 		});
+	});
+	it("rejects a discovery result that resolves to an issue instead of a PR", async () => {
+		mocks.search = { id: "new" };
+		mocks.articleGenerate.mockResolvedValue({
+			runId: "discovery",
+			outcomes: [],
+			prIds: [PRID],
+		});
+		mocks.resolveId.mockResolvedValue({ id: PRID, kind: "issue", number: 1 });
+		show("pr");
+		fireEvent.change(await screen.findByLabelText("סוג שינוי"), {
+			target: { value: "article_links" },
+		});
+		fireEvent.change(screen.getByLabelText("מספר מאמר"), {
+			target: { value: "17" },
+		});
+		await act(async () =>
+			fireEvent.click(
+				screen.getByRole("button", { name: "איתור קישורים ופתיחת PR" }),
+			),
+		);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Generated proposal not found",
+		);
+		expect(mocks.navigate).not.toHaveBeenCalled();
 	});
 	it("leaves edit mode to show the PR detail when discovery reuses the PR being edited", async () => {
 		mocks.search = { id: PRID };
@@ -678,8 +742,9 @@ describe("issues and PR administration", () => {
 		);
 		await waitFor(() =>
 			expect(mocks.navigate).toHaveBeenCalledWith({
-				to: "/",
-				search: { tab: "prs", id: PRID },
+				to: "/pr/$number",
+				params: { number: String(pr.number) },
+				search: {},
 			}),
 		);
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
@@ -856,8 +921,9 @@ describe("issues and PR administration", () => {
 		fireEvent.click(screen.getByRole("button", { name: "פתיחת PR" }));
 		await waitFor(() =>
 			expect(mocks.navigate).toHaveBeenCalledWith({
-				to: "/",
-				search: { id: PRID, tab: "prs" },
+				to: "/pr/$number",
+				params: { number: String(pr.number) },
+				search: {},
 			}),
 		);
 	});
@@ -1194,6 +1260,339 @@ describe("issues and PR administration", () => {
 			}),
 		);
 	});
+	it("selects visible open rows, confirms bulk close, and retries only stale failures", async () => {
+		const second = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה נוספת",
+			version: 3,
+		});
+		const closed = item({
+			id: "00000000-0000-4000-8000-000000000004",
+			number: 4,
+			state: "closed",
+			title: "פנייה סגורה",
+		});
+		extraRows = [second, closed];
+		mocks.search = { state: "all" };
+		mocks.update.mockImplementation(async ({ data }) => {
+			if (data.id === second.id && data.version === 3) {
+				second.version = 4;
+				throw new Error("הדיון השתנה מאז הבחירה");
+			}
+			return {
+				...issue,
+				id: data.id,
+				version: data.version + 1,
+				state: data.action === "close" ? "closed" : "open",
+			};
+		});
+		show();
+		await screen.findByText(issue.title);
+
+		fireEvent.click(
+			screen.getByRole("checkbox", {
+				name: "בחירת כל הדיונים הפתוחים המוצגים",
+			}),
+		);
+		expect(screen.getByText("נבחרו 2 דיונים פתוחים")).toBeInTheDocument();
+		expect(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${closed.number}` }),
+		).toBeDisabled();
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		expect(screen.getByText("נבחרו 1 דיונים פתוחים")).toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "ניקוי בחירה" }));
+		expect(screen.getByText("נבחרו 0 דיונים פתוחים")).toBeInTheDocument();
+		const selectAll = screen.getByRole("checkbox", {
+			name: "בחירת כל הדיונים הפתוחים המוצגים",
+		});
+		fireEvent.click(selectAll);
+		fireEvent.click(selectAll);
+		expect(screen.getByText("נבחרו 0 דיונים פתוחים")).toBeInTheDocument();
+		fireEvent.click(selectAll);
+		expect(screen.getByText("נבחרו 2 דיונים פתוחים")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
+		expect(await screen.findByText("אישור סגירה מרובה")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+		expect(mocks.update).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "סגירת 2 דיונים" }),
+		);
+
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenCalledTimes(2);
+		expect(mocks.update).toHaveBeenCalledWith({
+			data: { id: issue.id, version: issue.version, action: "close" },
+		});
+		expect(screen.getByText(/נכשל: #3/)).toHaveTextContent(
+			"הדיון השתנה מאז הבחירה",
+		);
+		expect(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${second.number}` }),
+		).toBeChecked();
+		expect(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		).not.toBeChecked();
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "ניסיון חוזר לשורות שנכשלו" }),
+		);
+		await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(3));
+		expect(mocks.update).toHaveBeenLastCalledWith({
+			data: { id: second.id, version: 4, action: "close" },
+		});
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+	});
+
+	it("uses PR-specific wording in the bulk-close confirmation", async () => {
+		show("pr");
+		await screen.findByText(pr.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${pr.number}` }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
+		expect(
+			await screen.findByText(/הפעולה תסגור 1 הצעות ללא מיזוג/),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it("requires a human assignee name before bulk assignment", async () => {
+		show();
+		await screen.findByText(issue.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		fireEvent.change(screen.getByLabelText("אחראי"), {
+			target: { value: "human" },
+		});
+		const assign = screen.getByRole("button", { name: "שיוך מרובה" });
+		expect(assign).toBeDisabled();
+		fireEvent.change(screen.getByLabelText("שם משתמש אחראי"), {
+			target: { value: "doradsoft" },
+		});
+		expect(assign).toBeEnabled();
+		fireEvent.click(assign);
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+			data: {
+				id: issue.id,
+				version: issue.version,
+				action: "assign",
+				assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
+			},
+		});
+	});
+
+	it("bulk assigns selected rows and explains when assignment starts agent work", async () => {
+		const second = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה נוספת",
+		});
+		extraRows = [second];
+		show();
+		await screen.findByText(issue.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${second.number}` }),
+		);
+		fireEvent.change(screen.getByLabelText("אחראי"), {
+			target: { value: "aws_llm" },
+		});
+		expect(
+			screen.getByText("שיוך לסוכן מפעיל עבודה אוטומטית על כל דיון נבחר."),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "שיוך מרובה" }));
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+			data: {
+				id: second.id,
+				version: second.version,
+				action: "assign",
+				assignee: { kind: "aws_llm" },
+			},
+		});
+	});
+
+	it("retries a failed bulk assignment with its original agent assignee", async () => {
+		const second = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה נוספת",
+		});
+		extraRows = [second];
+		let failOnce = true;
+		mocks.update.mockImplementation(async ({ data }) => {
+			if (failOnce) {
+				failOnce = false;
+				throw "stale row";
+			}
+			return { ...second, id: data.id, version: data.version + 1 };
+		});
+		show();
+		await screen.findByText(issue.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${second.number}` }),
+		);
+		fireEvent.change(screen.getByLabelText("אחראי"), {
+			target: { value: "aws_llm" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "שיוך מרובה" }));
+		expect(await screen.findByText("לא עודכן אף דיון.")).toBeInTheDocument();
+		expect(screen.getByText(/נכשל: #3/)).toHaveTextContent("העדכון נכשל");
+		fireEvent.click(
+			screen.getByRole("button", { name: "ניסיון חוזר לשורות שנכשלו" }),
+		);
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenLastCalledWith({
+			data: {
+				id: second.id,
+				version: second.version,
+				action: "assign",
+				assignee: { kind: "aws_llm" },
+			},
+		});
+	});
+
+	it("summarizes mention additions, removals, empty command lists, and create/delete operations", async () => {
+		const mentionBefore = {
+			links: [
+				null,
+				[],
+				{ spanStart: 1, spanEnd: 2, entryId: "entry-a" },
+				{ spanStart: 3, spanEnd: 4 },
+			],
+		};
+		const mentionAfter = {
+			existing: [
+				{ spanStart: 1, spanEnd: 2, entryId: "entry-a" },
+				{ spanStart: 5, spanEnd: 6, entryId: "entry-b" },
+			],
+		};
+		pr.changes = [
+			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: mentionBefore,
+				after: mentionAfter,
+				labels: { "entry-a": "אברהם", "entryId:entry-b": "יצחק" },
+			},
+			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: {
+					links: [{ spanStart: 1, spanEnd: 2, entryId: "entry-a" }],
+				},
+				after: {
+					links: [{ spanStart: 1, spanEnd: 2, entryId: "entry-a" }],
+				},
+				labels: {},
+			},
+			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: null,
+				after: {
+					links: [{ spanStart: 7, spanEnd: 8, entryId: "unlabeled" }],
+				},
+				labels: {},
+			},
+			{
+				kind: "article_links",
+				targetId: "17",
+				before: {},
+				after: { commands: [] },
+				labels: {},
+			},
+			{
+				kind: "article_links",
+				targetId: "17",
+				before: {},
+				after: {},
+				labels: {},
+			},
+			{
+				kind: "metadata",
+				targetId: "created",
+				before: null,
+				after: { displayName: "חדש" },
+				labels: {},
+			},
+			{
+				kind: "metadata",
+				targetId: "deleted",
+				before: { displayName: "ישן" },
+				after: null,
+				labels: {},
+			},
+			null,
+			{
+				kind: "custom_kind",
+				targetId: "fallback",
+				before: {},
+				after: { value: 1 },
+				labels: {},
+			},
+		] as Contribution["changes"];
+		mocks.search = { id: PRID };
+		show("pr");
+		expect(
+			await screen.findByText(/הוספת 1 קישורים לתנכפדיה \(אברהם, יצחק\)/),
+		).toBeInTheDocument();
+		expect(screen.getByText(/הסרת 1 קישורים לתנכפדיה/)).toBeInTheDocument();
+		expect(
+			screen.getByText("שינוי: הוספת 1 קישורים לתנכפדיה"),
+		).toBeInTheDocument();
+		expect(screen.getByText(/עדכון קישורים לתנכפדיה/)).toBeInTheDocument();
+		expect(screen.getByText(/עדכון קישורי מאמר/)).toBeInTheDocument();
+		expect(screen.getByText(/יצירת/)).toBeInTheDocument();
+		expect(screen.getByText(/מחיקת/)).toBeInTheDocument();
+	});
+
+	it("ignores malformed non-array change data while grouping list rows", async () => {
+		pr.changes = null as unknown as Contribution["changes"];
+		show("pr");
+		expect(await screen.findByText(pr.title)).toBeInTheDocument();
+		expect(screen.queryByText(/רשומה:/)).not.toBeInTheDocument();
+	});
+
+	it("separates affected records from proposed operations and links article destinations", async () => {
+		pr.changes = [articleChange()];
+		(pr as ContributionDetail).articlePerekIds = { "17": 1 };
+		mocks.search = { id: PRID };
+		show("pr");
+
+		expect(
+			await screen.findByText(/רשומה: מאמר · מאמר לדוגמה/),
+		).toBeInTheDocument();
+		expect(screen.getByText(/שינוי: 1 פעולות קישור במאמר/)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "באתר" })).toHaveAttribute(
+			"href",
+			`${WEBSITE_BASE}/929/1/17#article-view`,
+		);
+		expect(screen.getByRole("link", { name: "בניהול" })).toHaveAttribute(
+			"href",
+			"/articles/17",
+		);
+	});
+
 	it("renders failed migrations gray and shows the original sequence instead of a visual diff", async () => {
 		pr.apiVersion = CONTRIBUTION_API_VERSION - 1;
 		pr.apiMigration = {
@@ -1660,13 +2059,13 @@ describe("issues and PR administration", () => {
 			link.getAttribute("href") ?? "",
 			"https://fixture.invalid",
 		);
-		expect(Object.fromEntries(destination.searchParams)).toEqual({
-			...filters,
-			id: PRID,
-			tab: "prs",
-		});
+		expect(destination.pathname).toBe(`/pr/${pr.number}`);
+		expect(Object.fromEntries(destination.searchParams)).toEqual(filters);
 		queue.unmount();
-		mocks.search = Object.fromEntries(destination.searchParams);
+		mocks.search = {
+			...Object.fromEntries(destination.searchParams),
+			id: PRID,
+		};
 		show("pr");
 		const back = await screen.findByRole("link", { name: /חזרה לרשימה/ });
 		const returnUrl = new URL(
@@ -1795,10 +2194,7 @@ describe("issues and PR administration", () => {
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
-		).toHaveAttribute(
-			"href",
-			`/?tab=prs&id=${PRID}&issueId=${ID}&state=all&view=changes`,
-		);
+		).toHaveAttribute("href", `/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`);
 		const linked = within(
 			screen.getByRole("region", { name: "הצעות השינוי של הפנייה" }),
 		);
@@ -1838,14 +2234,16 @@ describe("issues and PR administration", () => {
 			link.getAttribute("href") ?? "",
 			"https://fixture.invalid",
 		);
+		expect(destination.pathname).toBe(`/pr/${pr.number}`);
 		expect(Object.fromEntries(destination.searchParams)).toEqual({
 			...filters,
-			id: PRID,
-			tab: "prs",
 			view: "changes",
 		});
 		queue.unmount();
-		mocks.search = Object.fromEntries(destination.searchParams);
+		mocks.search = {
+			...Object.fromEntries(destination.searchParams),
+			id: PRID,
+		};
 		show("pr");
 		expect(
 			await screen.findByRole("tabpanel", { name: "שינויים 1" }),
@@ -1946,10 +2344,9 @@ describe("issues and PR administration", () => {
 			"https://fixture.invalid",
 		);
 		expect(destination.hash).toBe("#contribution-event-event");
+		expect(destination.pathname).toBe(`/pr/${pr.number}`);
 		expect(Object.fromEntries(destination.searchParams)).toEqual({
-			id: PRID,
 			issueId: ID,
-			tab: "prs",
 			q: "שינוי",
 			state: "all",
 		});
@@ -2833,8 +3230,9 @@ describe("issues and PR administration", () => {
 		fireEvent.submit(screen.getByRole("form"));
 		await waitFor(() => expect(mocks.create).toHaveBeenCalled());
 		expect(mocks.navigate).toHaveBeenCalledWith({
-			to: "/",
-			search: { id: ID, tab: "issues" },
+			to: "/issue/$number",
+			params: { number: String(issue.number) },
+			search: {},
 		});
 	});
 	it("edits an issue using its current optimistic version", async () => {
@@ -3063,7 +3461,7 @@ describe("issues and PR administration", () => {
 		).toBeUndefined();
 	});
 
-	it("validates deep-link and filter state and exposes both routes", () => {
+	it("validates deep-link and filter state and exposes both routes", async () => {
 		expect(
 			validateContributionSearch({
 				id: "not-an-id",
@@ -3100,22 +3498,30 @@ describe("issues and PR administration", () => {
 		expect(validateContributionHomeSearch({ tab: "invalid" }).tab).toBe(
 			"issues",
 		);
-		for (const [route, tab] of [
-			[IssueRoute, "issues"],
-			[PrRoute, "prs"],
+		for (const [route, id, to, number] of [
+			[IssueRoute, ID, "/issue/$number", issue.number],
+			[PrRoute, PRID, "/pr/$number", pr.number],
 		] as const) {
 			const beforeLoad = (
 				route as unknown as {
-					beforeLoad: (context: { search: Record<string, unknown> }) => never;
+					beforeLoad: (context: {
+						search: Record<string, unknown>;
+						location: { hash: string };
+					}) => Promise<never>;
 				}
 			).beforeLoad;
-			expect(() =>
-				beforeLoad({ search: { id: PRID, q: "term", state: "all" } }),
-			).toThrow(
+			await expect(
+				beforeLoad({
+					search: { id, q: "term", state: "all" },
+					location: { hash: "contribution-event-1" },
+				}),
+			).rejects.toEqual(
 				expect.objectContaining({
-					to: "/",
+					to,
 					replace: true,
-					search: { id: PRID, q: "term", state: "all", tab },
+					params: { number: String(number) },
+					search: { q: "term", state: "all" },
+					hash: "contribution-event-1",
 				}),
 			);
 		}
@@ -3164,7 +3570,7 @@ describe("issues and PR administration", () => {
 		);
 		expect(await screen.findByRole("link", { name: title })).toHaveAttribute(
 			"href",
-			`/?id=${tab === "prs" ? PRID : ID}&tab=${tab}`,
+			tab === "prs" ? `/pr/${pr.number}` : `/issue/${issue.number}`,
 		);
 	});
 });
