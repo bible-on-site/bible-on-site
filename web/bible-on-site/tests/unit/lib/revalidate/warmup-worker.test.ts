@@ -445,6 +445,46 @@ test("drops a target after a bounded number of render verification failures", as
 	});
 });
 
+test("keeps a forced ledger rewind requested during an active ledger read", async () => {
+	jest.mocked(resolveWarmTargets).mockImplementation(async ({ paths }) => paths);
+	const fetch = jest
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response("unverified"));
+
+	registerWebsiteWarmup(checkpoint, 3000);
+	await jest.runOnlyPendingTimersAsync();
+	await jest.advanceTimersByTimeAsync(5 * 60_000);
+	expect(fetch).toHaveBeenCalledTimes(5);
+
+	const inFlight = Promise.withResolvers<
+		{ id: string; work: typeof work }[]
+	>();
+	jest
+		.mocked(query)
+		.mockReset()
+		.mockImplementationOnce(() => inFlight.promise)
+		.mockImplementation(async (_sql, args) =>
+			args?.[0] === "0" ? [{ id: "21", work }] : [],
+		);
+	wakeWebsiteWarmup();
+	await jest.advanceTimersByTimeAsync(0);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	wakeWebsiteWarmup(true);
+	fetch.mockImplementationOnce(async () => successfulWarm(work.paths[0], "21"));
+	inFlight.resolve([{ id: "22", work: { ...work, paths: [] } }]);
+	await jest.runOnlyPendingTimersAsync();
+	await jest.runOnlyPendingTimersAsync();
+
+	expect(jest.mocked(query).mock.calls[1]?.[1]?.[0]).toBe("0");
+	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: null,
+	});
+});
+
 test("ignores stale or unrelated cache writes and automatically retries an unpersisted render", async () => {
 	const [path] = work.paths;
 	jest.mocked(resolveWarmTargets).mockResolvedValue(work.paths);

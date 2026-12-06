@@ -77,6 +77,7 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 	let lastFailure: string | null = null;
 	let lastReadWarning = 0;
 	let terminalWarmupFailure = false;
+	let rewindWarmupLedger = false;
 
 	runtime.bibleOnSiteIsWarmTarget = (key) => {
 		const path = warmPathFromCacheKey(key);
@@ -230,6 +231,10 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		collectingUrgent = woken;
 		woken = false;
 		if (collectingUrgent || performance.now() >= nextReadAt) {
+			if (rewindWarmupLedger) {
+				cursor = "0";
+				rewindWarmupLedger = false;
+			}
 			try {
 				pending = await collect();
 			} catch (error) {
@@ -284,7 +289,7 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		wake(retry) {
 			if (retry) {
 				if (terminalWarmupFailure) {
-					cursor = "0";
+					rewindWarmupLedger = true;
 					terminalWarmupFailure = false;
 				}
 				for (const job of jobs.values()) {
