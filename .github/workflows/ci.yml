@@ -2407,7 +2407,7 @@ jobs:
         determine_docker_image_availability,
         perushim_data,
       ]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || (needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false')) }}
+    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
     defaults:
       run:
         working-directory: ${{ env.APP_DIRECTORY }}
@@ -2712,10 +2712,10 @@ jobs:
     # pair package_app ships — the run artifact when the pipeline regenerated it,
     # the master baseline otherwise — never a stale committed fixture.
     # determine_baseline_availability: a missing app-coverage.master forces a
-    # full recovery run on master, the only ref that can publish that baseline;
-    # the rebuilt baseline must include the E2E layer (#1232).
+    # full recovery run, and the rebuilt baseline must include the E2E layer
+    # (#1232), not just unit+integration.
     needs: [setup_env, determine_changes, perushim_data, determine_baseline_availability]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || (needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false')) }}
+    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
     permissions:
       contents: read
       # Reads the master coverage-tree baseline artifacts through the REST API (#2085).
@@ -3734,8 +3734,7 @@ jobs:
             fi
           fi
           if [ "${{ needs.determine_baseline_availability.outputs.is_app_master_coverage_available }}" = "true" ]; then APP_MASTER_COVERAGE_AVAILABLE=true; else APP_MASTER_COVERAGE_AVAILABLE=false; fi
-          if [ "${{ needs.setup_env.outputs.is_master_branch }}" = "true" ] && [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then APP_RECOVERY_REQUIRED=true; else APP_RECOVERY_REQUIRED=false; fi
-          if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_RECOVERY_REQUIRED" = "true" ]; then
+          if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.app_ci.result }}" = "success" ]; then APP_STATUS=success; else APP_STATUS=failure; fi
             if [ "$APP_STATUS" = "failure" ]; then
               echo "Overall status: failure"
@@ -3743,7 +3742,7 @@ jobs:
             fi
           fi
 
-          if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_RECOVERY_REQUIRED" = "true" ]; then
+          if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.app_mobile_e2e.result }}" != "success" ]; then
               echo "Appium mobile E2E matrix failed or did not run"
               exit 1
