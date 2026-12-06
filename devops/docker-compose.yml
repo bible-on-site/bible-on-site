@@ -1,7 +1,7 @@
 services:
   mysql:
     profiles: ["mysql"]
-    image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+    image: mysql:9.7.4@sha256:c9a3824e69ce61f18b2573ec26639904bd83e772e922439523729983d0d12330
     ports:
       - "127.0.0.1:${LOCAL_MYSQL_PORT:-3306}:3306"
     environment:
