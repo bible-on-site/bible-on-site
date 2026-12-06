@@ -794,23 +794,33 @@ public partial class ParashaViewModel : ObservableObject, IPerushimSheetViewMode
     /// </summary>
     public async Task EnsureRowsLoadedAsync(ParashaUnit unit)
     {
-        if (unit.Rows.Count > 0 && unit.RowsBuildKey == RowsBuildKey())
+        var rowsAreCurrent = unit.Rows.Count > 0 && unit.RowsBuildKey == RowsBuildKey();
+        if (!rowsAreCurrent)
         {
-            return;
+            var (rows, tikkunPasukim) = await ParashaUnitText.BuildRowsAsync(
+                unit,
+                LoadAndCachePasukimAsync,
+                perekId => _perekService.GetPerekSource(perekId),
+                FontFactor,
+                IsShnayimMikraEnabled,
+                _preferencesService.AliyahCustom,
+                _preferencesService.HaftaraCustom);
+            unit.TikkunPasukim = tikkunPasukim;
+            unit.Rows = rows;
+            unit.RowsBuildKey = RowsBuildKey();
+            unit.RangeLabel = RangeLabelOf(unit.TorahRange);
         }
 
-        var (rows, tikkunPasukim) = await ParashaUnitText.BuildRowsAsync(
-            unit,
-            LoadAndCachePasukimAsync,
-            perekId => _perekService.GetPerekSource(perekId),
-            FontFactor,
-            IsShnayimMikraEnabled,
-            _preferencesService.AliyahCustom,
-            _preferencesService.HaftaraCustom);
-        unit.TikkunPasukim = tikkunPasukim;
-        unit.Rows = rows;
-        unit.RowsBuildKey = RowsBuildKey();
-        unit.RangeLabel = RangeLabelOf(unit.TorahRange);
+        // Fresh rows never carry inline notes, and structurally current shared
+        // rows may carry another reader's notes. Revalidating the visible unit
+        // therefore restores this reader's selection in both cases; unchanged
+        // displays are reused, so the matching-stamp path neither rebuilds nor
+        // repaints rows. Initial navigation leaves Unit pointed elsewhere here;
+        // LoadPerushimAsync fills the target after it loads that unit's chapters.
+        if (ReferenceEquals(Unit, unit))
+        {
+            FillFilteredPerushContents(unit);
+        }
     }
 
     /// <summary>
