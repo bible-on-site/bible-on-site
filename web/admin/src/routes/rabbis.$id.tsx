@@ -273,7 +273,7 @@ function RabbiEditPage() {
 							</div>
 						) : (
 							<ImageUpload
-								currentImageUrl={author?.imageUrl ?? undefined}
+								currentImageUrl={author?.imageUrl}
 								onUpload={handleImageUpload}
 							/>
 						)}

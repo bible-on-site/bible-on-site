@@ -8,7 +8,6 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createServerFn } from "@tanstack/react-start";
 
-// S3 configuration from environment
 const S3_ENDPOINT = process.env.S3_ENDPOINT; // Optional: for local S3 (RustFS)
 const S3_REGION = S3_ENDPOINT
 	? "us-east-1"
@@ -35,7 +34,6 @@ const s3Client = new S3Client({
 		}),
 });
 
-// Build the public URL based on configuration
 function getPublicUrl(key: string): string {
 	if (ASSETS_BASE_URL) {
 		// CDN domain (CloudFront) — bucket path is implicit
@@ -189,7 +187,10 @@ function noteLegacyJpegReplaced(authorId: number, etag: string | null): void {
 	}
 }
 
-async function resolveOnePortraitUrl(authorId: number): Promise<string> {
+/** Resolve the active portrait URL for one author (see module notes). */
+export async function resolveAuthorPortraitUrl(
+	authorId: number,
+): Promise<string> {
 	const legacyUrl = getAuthorImageUrl(authorId);
 	const entry = (await readPortraitManifest())?.get(String(authorId));
 	const etag = await headLegacyJpegEtag(authorId);
@@ -200,11 +201,6 @@ async function resolveOnePortraitUrl(authorId: number): Promise<string> {
 		return getPublicUrl(entry.key);
 	}
 	return etag ? `${legacyUrl}?v=${etag}` : legacyUrl;
-}
-
-/** Resolve the active portrait URL for one author (see module notes). */
-export function resolveAuthorPortraitUrl(authorId: number): Promise<string> {
-	return resolveOnePortraitUrl(authorId);
 }
 
 /**
@@ -222,7 +218,7 @@ export async function resolveAuthorPortraitUrls(
 		while (cursor < authorIds.length) {
 			const index = cursor;
 			cursor += 1;
-			urls[index] = await resolveOnePortraitUrl(authorIds[index]);
+			urls[index] = await resolveAuthorPortraitUrl(authorIds[index]);
 		}
 	}
 	await Promise.all(
@@ -339,13 +335,11 @@ interface UploadAuthorImageInput {
 	base64Data: string;
 }
 
-// Server function to upload author image
 export const uploadAuthorImage = createServerFn({ method: "POST" })
 	.validator((data: UploadAuthorImageInput) => data)
 	.handler(async ({ data }) => {
 		const { authorId, contentType, base64Data } = data;
 
-		// Convert base64 to buffer
 		const buffer = Buffer.from(base64Data, "base64");
 
 		// Upload to S3 — no DB update needed, URL is derived from the author ID

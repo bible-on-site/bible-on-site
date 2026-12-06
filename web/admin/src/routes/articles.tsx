@@ -15,7 +15,6 @@ export const Route = createFileRoute("/articles")({
 });
 
 function ArticlesLayout() {
-	// Check if we're on a child route
 	const articleMatch = useMatch({
 		from: "/articles/$id",
 		shouldThrow: false,
