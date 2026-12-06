@@ -1,4 +1,4 @@
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import {
 	CATEGORY_LABELS,
 	ENTITY_TYPE_LABELS,
@@ -398,7 +398,7 @@ export async function getPlaceIdentifications(): Promise<
 	);
 	return rows.map((row) => ({
 		...row,
-		polygon: parseGeoJsonPolygonColumn(row.polygon),
+		polygon: parseTrustedGeoJsonPolygonColumn(row.polygon),
 	}));
 }
 
@@ -464,7 +464,7 @@ function placeMarkersFromRows(rows: PlaceMarkerRow[]): PlaceMapMarker[] {
 	for (const r of rows) {
 		const lat = parseCoordinate(r.latitude);
 		const lng = parseCoordinate(r.longitude);
-		const polygon = parseGeoJsonPolygonColumn(r.polygon);
+		const polygon = parseTrustedGeoJsonPolygonColumn(r.polygon);
 		const hasPin = Number.isFinite(lat) && Number.isFinite(lng);
 		if (!hasPin && !polygon) continue;
 		out.push({

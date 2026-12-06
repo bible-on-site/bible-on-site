@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import type { PoolConnection } from "mysql2/promise";
 import {
 	validateArticleMentionBase,
@@ -176,7 +176,7 @@ export async function readChangeState(
 	if (row && kind === "place") {
 		for (const key of ["latitude", "longitude"])
 			if (row[key] !== null) row[key] = Number(row[key]);
-		row.polygon = parseGeoJsonPolygonColumn(row.polygon);
+		row.polygon = parseTrustedGeoJsonPolygonColumn(row.polygon);
 	}
 	return row;
 }
@@ -831,7 +831,7 @@ export async function contributionCatalogue(conn: PoolConnection) {
 			after,
 		})),
 		...identifications.map(({ id, label, ...after }) => {
-			const polygon = parseGeoJsonPolygonColumn(after.polygon);
+			const polygon = parseTrustedGeoJsonPolygonColumn(after.polygon);
 			return {
 				kind: "place",
 				id,

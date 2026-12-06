@@ -9,11 +9,11 @@ jest.mock("@/lib/api-client", () => ({
 // A passthrough keeps every call live so fixture rows apply per test,
 // while recording the stamped cache options for the wiring check (same
 // convention as tests/unit/lib/revalidate/tags.test.ts).
-const mockCacheDefinitions: { key: unknown; opts: unknown }[] = [];
+const mockCacheDefinitions: { key: unknown[]; opts: unknown }[] = [];
 jest.mock("next/cache", () => ({
 	unstable_cache: (
 		fn: (...a: unknown[]) => unknown,
-		key: unknown,
+		key: unknown[],
 		opts: unknown,
 	) => {
 		mockCacheDefinitions.push({ key, opts });

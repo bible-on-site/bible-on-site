@@ -660,6 +660,42 @@ describe("typed contribution diff", () => {
 		expect(container.querySelector('path[stroke="#1a7f37"]')).not.toBeNull();
 		expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
 	});
+	it("uses cheap trusted parsing for review polygons", () => {
+		const { container } = render(
+			<ContributionDiff
+				changes={[
+					{
+						kind: "place",
+						targetId: "place",
+						before: null,
+						after: {
+							placeId: "p",
+							modernName: "מקום",
+							latitude: null,
+							longitude: null,
+							polygon: {
+								type: "Polygon",
+								coordinates: [
+									[
+										[35.2, 31.7],
+										[35.4, 31.9],
+										[35.2, 31.9],
+										[35.4, 31.7],
+										[35.2, 31.7],
+									],
+								],
+							},
+						},
+						labels: {},
+					},
+				]}
+			/>,
+		);
+
+		expect(screen.getByRole("img", { name: /גבולות/ })).toBeInTheDocument();
+		expect(container.querySelector('path[stroke="#1a7f37"]')).not.toBeNull();
+	});
+
 	it("projects an omitted boundary as inherited while keeping explicit removal empty", () => {
 		const before = {
 			placeId: "p",

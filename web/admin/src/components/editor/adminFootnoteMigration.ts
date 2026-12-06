@@ -242,7 +242,11 @@ const BACKREF_LABEL = "↩";
 function parseFragment(html: string): Element {
 	const doc = document.implementation.createHTMLDocument("");
 	const root = doc.createElement("div");
-	root.appendChild(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
+	root.appendChild(
+		DOMPurify.sanitize(html, {
+			RETURN_DOM_FRAGMENT: true,
+		}) as DocumentFragment,
+	);
 	return root;
 }
 

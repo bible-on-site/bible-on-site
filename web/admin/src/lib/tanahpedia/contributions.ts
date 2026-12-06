@@ -11,7 +11,7 @@ import {
 } from "~/server/tanahpedia/family-api-spec";
 import {
 	type GeoJsonPolygon,
-	validateGeoJsonPolygon,
+	validateUntrustedGeoJsonPolygon,
 } from "../../../../shared/tanahpedia/geojson";
 import type { ContributionAgentRunStatus } from "./contribution-agent-activity";
 import { CONTRIBUTION_AGENT_TARGET_KINDS } from "./contribution-agent-read-kinds";
@@ -908,7 +908,7 @@ export function validateChange(value: unknown): ChangeInput {
 		if (after.polygon !== undefined) {
 			if (after.polygon === null) polygon = null;
 			else {
-				const validation = validateGeoJsonPolygon(after.polygon);
+				const validation = validateUntrustedGeoJsonPolygon(after.polygon);
 				if (!validation.valid)
 					throw new Error(
 						`Invalid identification polygon: ${validation.error}`,

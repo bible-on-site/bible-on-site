@@ -607,6 +607,41 @@ describe("tanahpedia service", () => {
 		]);
 	});
 
+	it("canonicalizes trusted stored polygon structure without rechecking topology", async () => {
+		const coordinates = [
+			[
+				[35.2, 31.7],
+				[35.4, 31.9],
+				[35.2, 31.9],
+				[35.4, 31.7],
+				[35.2, 31.7],
+			],
+		];
+		mockQuery.mockResolvedValueOnce([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				latitude: null,
+				longitude: null,
+				polygon: { type: "Polygon", coordinates, unexpected: true },
+				entryUniqueName: null,
+			},
+		]);
+
+		await expect(getPlaceMapMarkers()).resolves.toEqual([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				polygon: { type: "Polygon", coordinates },
+				lat: null,
+				lng: null,
+				entryUniqueName: null,
+			},
+		]);
+	});
+
 	it("maps place markers linked to one entry", async () => {
 		mockQuery.mockResolvedValueOnce([
 			{

@@ -1,4 +1,4 @@
-import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
+import { validateUntrustedGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import {
 	contributionArticleId,
 	validateArticleLinkState,
@@ -70,7 +70,7 @@ function canonicalSourceFactState(
 	for (const [key, value] of Object.entries(state)) {
 		if (scalarSourceFactValue(value)) continue;
 		if (key !== "polygon" || kind !== "place_identification") return null;
-		const validation = validateGeoJsonPolygon(value);
+		const validation = validateUntrustedGeoJsonPolygon(value);
 		if (!validation.valid) return null;
 		canonical ??= { ...state };
 		canonical[key] = validation.polygon;

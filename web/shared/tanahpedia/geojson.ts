@@ -254,8 +254,7 @@ function validRingShape(ring: unknown): ring is GeoJsonPosition[] {
 	);
 }
 
-function validRingGeometry(ring: unknown): RingGeometry | null {
-	if (!validRingShape(ring)) return null;
+function strictRingGeometry(ring: GeoJsonPosition[]): RingGeometry | null {
 	const segments = ringSegments(ring);
 	const geometry = {
 		ring,
@@ -265,12 +264,9 @@ function validRingGeometry(ring: unknown): RingGeometry | null {
 	return ringArea(ring) !== 0 && !selfIntersects(geometry) ? geometry : null;
 }
 
-/** Strictly validate a GeoJSON Polygon. Rings must be closed, non-self-intersecting
- * linear rings; holes must not intersect the exterior or each other and at least
- * one point of every hole must lie inside the exterior ring. */
-export function validateGeoJsonPolygon(
-	value: unknown,
-): GeoJsonPolygonValidation {
+/** Validate cheap polygon structure and return a canonical copy. This phase
+ * intentionally does not inspect ring area, self-intersections, or hole topology. */
+function validateGeoJsonPolygonShape(value: unknown): GeoJsonPolygonValidation {
 	if (
 		typeof value !== "object" ||
 		value === null ||
@@ -280,19 +276,61 @@ export function validateGeoJsonPolygon(
 	)
 		return { valid: false, error: "expected a GeoJSON Polygon object" };
 	const coordinates = (value as { coordinates: unknown[] }).coordinates;
-	const geometries: RingGeometry[] = [];
+	const polygon: GeoJsonPolygon = { type: "Polygon", coordinates: [] };
 	for (const ring of coordinates) {
-		const geometry = validRingGeometry(ring);
+		if (!validRingShape(ring))
+			return { valid: false, error: "invalid linear ring" };
+		polygon.coordinates.push(
+			ring.map((position): GeoJsonPosition => [position[0], position[1]]),
+		);
+	}
+	return { valid: true, polygon };
+}
+
+/** Canonicalize a polygon from a trusted, already write-validated source.
+ * This deliberately performs only the cheap structural shape checks; use
+ * validateUntrustedGeoJsonPolygon for untrusted input or any write boundary. */
+export function parseTrustedGeoJsonPolygon(
+	value: unknown,
+): GeoJsonPolygon | null {
+	const shape = validateGeoJsonPolygonShape(value);
+	return shape.valid ? shape.polygon : null;
+}
+
+/** Parse a trusted JSON column's driver representation. Database writes are
+ * strictly validated, so reads must not repeatedly pay for topology validation. */
+export function parseTrustedGeoJsonPolygonColumn(
+	value: unknown,
+): GeoJsonPolygon | null {
+	if (value == null) return null;
+	let parsed: unknown = value;
+	if (typeof value === "string") {
+		try {
+			parsed = JSON.parse(value);
+		} catch {
+			return null;
+		}
+	}
+	return parseTrustedGeoJsonPolygon(parsed);
+}
+
+/** Strictly validate untrusted GeoJSON Polygon input at write boundaries. Rings
+ * must be closed, non-self-intersecting linear rings; holes must not intersect
+ * the exterior or each other and at least one point of every hole must lie
+ * inside the exterior ring. */
+export function validateUntrustedGeoJsonPolygon(
+	value: unknown,
+): GeoJsonPolygonValidation {
+	const shape = validateGeoJsonPolygonShape(value);
+	if (!shape.valid) return shape;
+	const { polygon } = shape;
+	const geometries: RingGeometry[] = [];
+	for (const ring of polygon.coordinates) {
+		const geometry = strictRingGeometry(ring);
 		if (!geometry) return { valid: false, error: "invalid linear ring" };
 		geometries.push(geometry);
 	}
 
-	const polygon: GeoJsonPolygon = {
-		type: "Polygon",
-		coordinates: (coordinates as GeoJsonPosition[][]).map((ring) =>
-			ring.map((position) => [position[0], position[1]]),
-		),
-	};
 	const [exterior, ...holes] = geometries;
 	const holeSetsIntersect = holes.some((hole) =>
 		indexedSegmentsIntersect(hole, exterior),
@@ -314,21 +352,4 @@ export function validateGeoJsonPolygon(
 		}
 	}
 	return { valid: true, polygon };
-}
-
-/** Parse the JSON column's driver representation without weakening validation. */
-export function parseGeoJsonPolygonColumn(
-	value: unknown,
-): GeoJsonPolygon | null {
-	if (value == null) return null;
-	let parsed: unknown = value;
-	if (typeof value === "string") {
-		try {
-			parsed = JSON.parse(value);
-		} catch {
-			return null;
-		}
-	}
-	const validation = validateGeoJsonPolygon(parsed);
-	return validation.valid ? validation.polygon : null;
 }

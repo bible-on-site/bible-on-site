@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
 	type GeoJsonPolygon,
-	validateGeoJsonPolygon,
+	validateUntrustedGeoJsonPolygon,
 } from "../../../../shared/tanahpedia/geojson";
 import { createServerFn } from "@tanstack/react-start";
 import type { PoolConnection } from "mysql2/promise";
@@ -221,7 +221,7 @@ export const replacePlaceIdentifications = createServerFn({ method: "POST" })
 				if (r.polygon !== undefined) {
 					if (r.polygon === null) polygon = null;
 					else {
-						const validation = validateGeoJsonPolygon(r.polygon);
+						const validation = validateUntrustedGeoJsonPolygon(r.polygon);
 						if (!validation.valid)
 							throw new Error(`פוליגון הזיהוי אינו תקין: ${validation.error}`);
 						polygon = JSON.stringify(validation.polygon);

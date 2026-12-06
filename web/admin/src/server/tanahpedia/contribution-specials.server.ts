@@ -15,7 +15,7 @@ import type {
 	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import {
 	loadContributionReference,
@@ -69,7 +69,7 @@ export async function readContributionSourceFact(
 	for (const key of ["latitude", "longitude"])
 		if (row[key] !== null && row[key] !== undefined)
 			row[key] = Number(row[key]);
-	row.polygon = parseGeoJsonPolygonColumn(row.polygon);
+	row.polygon = parseTrustedGeoJsonPolygonColumn(row.polygon);
 	return row;
 }
 export async function captureContributionSourceTarget(

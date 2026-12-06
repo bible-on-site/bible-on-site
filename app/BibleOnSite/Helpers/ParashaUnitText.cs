@@ -117,7 +117,7 @@ public static class ParashaUnitText
                 foreach (var (clipped, _, _) in clippedPasukim)
                 {
                     tikkunPasukim.Add(clipped);
-                    if (readingScope is null && aliyahMarkers.TryGetValue((slice.PerekId, pasukNum), out var markerTexts))
+                    if (readingScope is null && aliyahMarkers.TryGetValue((slice.PerekId, clipped.PasukNum), out var markerTexts))
                     {
                         foreach (var markerText in markerTexts)
                         {
