@@ -5,17 +5,19 @@ Runtime: Python 3.15
 Handler: index.handler
 
 Deployment:
-    mkdir lambda-package
-    python -m pip install --requirement requirements.txt --target lambda-package
-    cp data-deploy-lambda.py lambda-package/index.py
-    curl --fail --silent --show-error \
-        https://truststore.pki.rds.amazonaws.com/il-central-1/il-central-1-bundle.pem \
-        --output lambda-package/rds-ca.pem
-    (cd lambda-package && zip -r ../lambda.zip .)
+    cd devops && bun run package:data-lambda
     aws lambda update-function-code \
         --function-name bible-on-site-db-populator \
         --zip-file fileb://lambda.zip \
         --region il-central-1
+
+    The packager (devops/deploy/data-deploy/package-lambda.mts) pip-installs
+    requirements.txt, copies this file as index.py, downloads the il-central-1
+    RDS CA bundle as rds-ca.pem, and verifies the zip layout — the
+    cross-platform replacement for the manual unix steps, which needed a zip
+    tool the Windows operator workstation does not have. The full bounded
+    procedure (rollback artifact, revision guard, verification, endpoint
+    retirement) is in devops/deploy/README.md.
 """
 
 import json
