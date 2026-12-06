@@ -18,10 +18,18 @@ function milliseconds(value: string): number {
 	);
 }
 
+function hasHebrewLetter(value: string) {
+	for (const char of value) {
+		const code = char.codePointAt(0);
+		if (code !== undefined && code >= 0x05d0 && code <= 0x05ea) return true;
+	}
+	return false;
+}
+
 function canonicalWords(pesukim: PerekObj["pesukim"]) {
 	return pesukim.flatMap((verse, p) =>
 		verse.segments.flatMap((segment, s) =>
-			segment.type === "qri" && /[א-ת]/.test(segment.value)
+			segment.type === "qri" && hasHebrewLetter(segment.value)
 				? [{ pasuk: p + 1, segment: s + 1, text: segment.value }]
 				: [],
 		),
@@ -113,7 +121,7 @@ export function loadRecitation(
 	if (!perek.recitation) return null;
 	const words = perek.pesukim.flatMap((verse, p) =>
 		verse.segments.flatMap((segment, s) => {
-			if (segment.type !== "qri" || !/[א-ת]/.test(segment.value)) return [];
+			if (segment.type !== "qri" || !hasHebrewLetter(segment.value)) return [];
 			if (!segment.recordingTimeFrame)
 				throw new Error("Canonical qri segment is missing recordingTimeFrame");
 			const start = milliseconds(segment.recordingTimeFrame.from);

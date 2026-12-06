@@ -59,12 +59,13 @@ const derivedTrack = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 const seedDerived = (tracks: unknown[]) => {
-	globalStore[derivedKey] = {
+	const derived = {
 		corpusSha256: "test",
 		perakim: [],
 		pesukim: [],
 		recitations: tracks,
 	};
+	Reflect.set(globalStore, derivedKey, derived);
 };
 
 const request = (perekId = "1") =>

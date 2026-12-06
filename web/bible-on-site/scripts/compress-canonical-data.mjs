@@ -37,9 +37,9 @@ function stableJson(value) {
 	if (Array.isArray(value)) return value.map(stableJson);
 	if (!value || typeof value !== "object") return value;
 	return Object.fromEntries(
-		Object.keys(value)
-			.sort()
-			.map((key) => [key, stableJson(value[key])]),
+		Object.entries(value)
+			.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+			.map(([key, child]) => [key, stableJson(child)]),
 	);
 }
 
@@ -72,25 +72,28 @@ export function recitationSha256(perek) {
 export function stripRuntimeRecitationData(value) {
 	if (Array.isArray(value)) return value.map(stripRuntimeRecitationData);
 	if (!value || typeof value !== "object") return value;
-	const result = {};
+	const entries = [];
 	for (const [key, child] of Object.entries(value)) {
 		if (key === "recordingTimeFrame") continue;
 		if (key === "recitation" && child && typeof child === "object") {
 			assertRecording(child);
-			result[key] = {
-				version: child.version,
-				audioUrl: child.audioUrl,
-				audioSha256: child.audioSha256,
-				textSha256: child.textSha256,
-				durationMs: child.durationMs,
-				alignmentStatus: child.alignmentStatus,
-				recitationSha256: recitationSha256({ ...value, recitation: child }),
-			};
+			entries.push([
+				key,
+				{
+					version: child.version,
+					audioUrl: child.audioUrl,
+					audioSha256: child.audioSha256,
+					textSha256: child.textSha256,
+					durationMs: child.durationMs,
+					alignmentStatus: child.alignmentStatus,
+					recitationSha256: recitationSha256({ ...value, recitation: child }),
+				},
+			]);
 			continue;
 		}
-		result[key] = stripRuntimeRecitationData(child);
+		entries.push([key, stripRuntimeRecitationData(child)]);
 	}
-	return result;
+	return Object.fromEntries(entries);
 }
 
 function scanCanonical(
