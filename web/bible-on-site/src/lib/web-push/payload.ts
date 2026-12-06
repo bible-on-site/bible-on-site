@@ -1,4 +1,4 @@
-import { getPerekByPerekId } from "@/data/perek-dto";
+import { getCanonicalPerekSource } from "@/data/canonical-perek-source";
 
 /**
  * Notification payload the service worker (`public/sw.js`) renders.
@@ -10,7 +10,7 @@ import { getPerekByPerekId } from "@/data/perek-dto";
 export function dailyPerekPayload(perekId: number) {
 	return {
 		title: 'הפרק היומי - תנ"ך על הפרק',
-		body: `הפרק של היום: ${getPerekByPerekId(perekId).source}`,
+		body: `הפרק של היום: ${getCanonicalPerekSource(perekId)}`,
 		url: `/929/${perekId}`,
 		tag: "daily-perek",
 	};

@@ -32,8 +32,9 @@ const booksDirectory = fileURLToPath(
 const sefarim = JSON.parse(readFileSync(source, "utf8"));
 const volumes = sefarim.flatMap((sefer) =>
 	(sefer.perakim ? [sefer] : sefer.additionals).map(
-		({ name, perekFrom, perakim }) => ({
+		({ name, letter, perekFrom, perakim }) => ({
 			name,
+			sourceName: letter ? `${sefer.name} ${letter}` : sefer.name,
 			perekFrom,
 			perekTo: perekFrom + perakim.length - 1,
 		}),

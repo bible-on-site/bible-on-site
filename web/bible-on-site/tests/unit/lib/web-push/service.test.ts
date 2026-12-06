@@ -217,11 +217,15 @@ describe("web-push service", () => {
 	});
 
 	describe("dailyPerekPayload", () => {
-		it("links to the perek and names its source", () => {
-			expect(dailyPerekPayload(1)).toEqual({
+		it.each([
+			[1, "בראשית א"],
+			[842, "עזרא ע א"],
+			[852, "עזרא נ א"],
+		])("links to perek %i and names its canonical source", (perekId, source) => {
+			expect(dailyPerekPayload(perekId)).toEqual({
 				title: 'הפרק היומי - תנ"ך על הפרק',
-				body: "הפרק של היום: בראשית א",
-				url: "/929/1",
+				body: `הפרק של היום: ${source}`,
+				url: `/929/${perekId}`,
 				tag: "daily-perek",
 			});
 		});
