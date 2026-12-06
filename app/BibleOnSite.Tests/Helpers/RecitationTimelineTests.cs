@@ -90,4 +90,31 @@ public class RecitationTimelineTests
         new RecitationTimeline(Track("needs_review")).PositionOf(1900).Should().BeNull();
         new RecitationTimeline(null).PositionOf(1900).Should().BeNull();
     }
+
+    [Fact]
+    public void many_ordered_ranges_resolve_every_contained_word_at_its_joined_position()
+    {
+        var words = Enumerable.Range(1, 120)
+            .Select(i => new RecitationWord(i, 1, $"ו{i}", i * 1000.0, i * 1000.0 + 500)).ToList();
+        var track = new RecitationTrack(1, "", "", "", 130000, "ready", words);
+        var ranges = words.Select(word => (word.StartMs!.Value, word.EndMs!.Value)).ToArray();
+
+        var timeline = new RecitationTimeline(track, ranges);
+
+        for (var i = 0; i < words.Count; i++)
+        {
+            timeline.WordAt(i * 500.0 + 100).Should().BeSameAs(words[i]);
+        }
+        timeline.PositionOf(words[119].StartMs!.Value + 100).Should().Be(119 * 500.0 + 100);
+    }
+
+    [Fact]
+    public void overlapping_ranges_keep_the_historical_duplicate_nested_filter_semantics()
+    {
+        var timeline = new RecitationTimeline(Track(), [(1200, 2000), (1200, 2000)]);
+
+        timeline.WordAt(0).Should().BeSameAs(First);
+        timeline.WordAt(800).Should().BeSameAs(First);
+        timeline.WordAt(1600).Should().BeNull();
+    }
 }
