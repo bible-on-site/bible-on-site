@@ -52,6 +52,17 @@ engines:
       # Polygon popup markup is assembled only after every dynamic label/URL
       # fragment passes escapeHtml; interpolation itself is not unescaped HTML.
       - "web/bible-on-site/src/app/pedia/components/PlacesMapClient.tsx"
+      # `Semgrep_javascript_pathtraversal_rule-non-literal-fs-filename` fires on
+      # every non-literal fs path. These two files are the operator-run Lambda
+      # packager and its node:test suite: dynamic paths are intrinsic to a
+      # packaging tool (parameterized build dir, mkdtemp fixtures), the operator
+      # invoking the CLI is the trust boundary, and no remote/user-controlled
+      # input reaches the fs calls. Literal-only paths would make the tool and
+      # its tests impossible, so the findings cannot be fixed by restructuring.
+      # Scoped to the Opengrep engine only — biome, the precommit gates and
+      # every other analyzer keep scanning both files.
+      - "devops/deploy/data-deploy/package-lambda.mts"
+      - "devops/deploy/data-deploy/package-lambda.test.mts"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors
