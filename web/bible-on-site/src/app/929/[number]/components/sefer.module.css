@@ -94,13 +94,6 @@
 	direction: rtl;
 }
 
-/* Lay out covered chapters at their scrollable width in one pass. The reader
-   restores auto overflow before revealing a page, so short chapters keep their
-   original full width and long chapters keep the same visible scrollbar. */
-:global(.flipbook-layout-dormant) .perekTextScrollWrapper {
-	overflow-y: scroll;
-}
-
 .pageHeaderRow {
 	display: flex;
 	justify-content: space-between;
