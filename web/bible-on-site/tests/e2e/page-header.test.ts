@@ -515,6 +515,50 @@ test.describe("page header contract", () => {
 		}
 	});
 
+	// #4000 — the centered logo must never reach the side controls, down to
+	// fold-class widths: the narrow control band ends 104px from the physical
+	// left, so the width floor has to yield before the boxes intersect.
+	test("logo stays centered and clear of the header controls down to 280px", async ({
+		page,
+	}) => {
+		type Box = { x: number; y: number; width: number; height: number };
+		const intersects = (a: Box, b: Box) =>
+			a.x < b.x + b.width &&
+			b.x < a.x + a.width &&
+			a.y < b.y + b.height &&
+			b.y < a.y + a.height;
+		for (const width of [390, 320, 280]) {
+			await page.setViewportSize({ width, height: 844 });
+			// The two left-edge control layouts: search + docked trigger on the
+			// homepage, preferences gear + re-docked trigger on the reader.
+			for (const name of ["homepage hero", "perek reader"]) {
+				await page.goto(family(name).url);
+				const logo = page.locator("nav.top-nav a.top-nav-logo img");
+				await expect(logo).toBeVisible();
+				const controls = [
+					page.locator("nav.top-nav .top-nav-search"),
+					page.locator("nav.top-nav .top-nav-accessibility"),
+					page.getByRole("button", { name: "תפריט ראשי" }).first(),
+					page.getByRole("button", { name: "הגדרות קריאה" }).first(),
+				];
+				const logoBox = await boxOrFail(logo, "logo image");
+				expect(
+					Math.abs(logoBox.x + logoBox.width / 2 - width / 2),
+				).toBeLessThanOrEqual(0.5);
+				for (const control of controls) {
+					if (!(await control.isVisible())) {
+						continue;
+					}
+					const controlBox = await boxOrFail(control, "header control");
+					expect(
+						intersects(logoBox, controlBox),
+						`logo intersects a header control at ${width}px on ${name}`,
+					).toBe(false);
+				}
+			}
+		}
+	});
+
 	test("shared bar persists and stays operable after scrolling on representative routes", async ({
 		page,
 	}, testInfo) => {
