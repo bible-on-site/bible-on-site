@@ -1057,6 +1057,42 @@ public class ParashaViewModelTests
     }
 
     [Fact]
+    public async Task EnsureRowsLoadedAsync_SecondReaderWithDifferentRepeatMode_FirstReaderRevalidates()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        // A search-opened reader shares the process-wide catalogue with the
+        // original reader but starts with repeat mode off. Regression: the
+        // hidden reader's revalidation must restore rows matching its own
+        // display inputs (#3996 review).
+        fixture.Model.IsShnayimMikraEnabled = true;
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        var repeatKey = unit.RowsBuildKey;
+        var repeatRows = unit.Rows;
+        repeatKey.Should().NotBeNullOrEmpty();
+
+        var searchReader = new ParashaViewModel(
+            fixture.Parasha,
+            new PerekDataService(new LocalDatabaseService(fixture.Storage.FileSystem.Object)),
+            fixture.Preferences,
+            null, fixture.Notes, null, _ => false, () => 0);
+        searchReader.IsShnayimMikraEnabled.Should().BeFalse();
+        await searchReader.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(repeatRows,
+            "the search reader rebuilds shared rows with its own inputs");
+        unit.RowsBuildKey.Should().NotBe(repeatKey);
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.RowsBuildKey.Should().Be(repeatKey,
+            "revalidation must restore rows built from the visible reader's inputs");
+        unit.Rows.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task ConvenienceCtor_WithoutDedicatedSeams_DelegatesToTheFullOne()
     {
         await using var fixture = new Fixture();

@@ -432,6 +432,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             // Perushim may have been installed (downloaded in Preferences) or cleared by the OS
             // since this page last appeared. Re-check and reload so they show without an app restart.
             await _displaySync.RefreshNotesIfAvailabilityChangedAsync();
+            // Rows live on the shared catalogue unit, so a search-opened
+            // reader may have rebuilt them with different display inputs
+            // (e.g. repeat mode off) while this page was hidden. The stamp
+            // check is a no-op when nothing changed.
+            if (_viewModel.Unit is { } visibleUnit)
+            {
+                await _viewModel.EnsureRowsLoadedAsync(visibleUnit);
+            }
             StartSearchIntroduction();
         }
         // Cold-start main-thread work is done — release the deferred e2e
