@@ -52,6 +52,22 @@ function pasukNumber(element: Element, attr: string): number | null {
 	return Number.isInteger(value) && value > 0 ? value : null;
 }
 
+interface PasukElementEntry {
+	element: Element;
+	pasuk: number;
+}
+
+function pasukElementEntries(
+	container: HTMLElement,
+	attr: string,
+): PasukElementEntry[] {
+	return [...container.querySelectorAll(`[${attr}]`)]
+		.map((element) => ({ element, pasuk: pasukNumber(element, attr) }))
+		.filter((entry): entry is PasukElementEntry =>
+			Number.isInteger(entry.pasuk),
+		);
+}
+
 /**
  * Pasuk whose start has reached the reading line. Pasuk elements are inline
  * and can span several lines, so their top edge — not their bottom — is the
@@ -60,6 +76,7 @@ function pasukNumber(element: Element, attr: string): number | null {
 export function pasukAtScrollAnchor(
 	container: HTMLElement,
 	attr: string,
+	elements = pasukElementEntries(container, attr),
 ): number | null {
 	const containerRect = container.getBoundingClientRect();
 	const anchor = containerRect.top + SEFER_SCROLL_SYNC_ANCHOR_OFFSET;
@@ -70,11 +87,6 @@ export function pasukAtScrollAnchor(
 	const atBottom =
 		maxScrollTop > 0 &&
 		container.scrollTop >= maxScrollTop - SCROLL_WRITE_TOLERANCE_PX;
-	const elements = [...container.querySelectorAll(`[${attr}]`)]
-		.map((element) => ({ element, pasuk: pasukNumber(element, attr) }))
-		.filter((entry): entry is { element: Element; pasuk: number } =>
-			Number.isInteger(entry.pasuk),
-		);
 	// Pasuk tops are monotone in reading order. Measure only the O(log n)
 	// binary-search path on ordinary scroll frames instead of forcing layout
 	// work for every pasuk in the chapter.
@@ -96,13 +108,14 @@ export function pasukAtScrollAnchor(
 	const current = currentIndex >= 0 ? elements[currentIndex].pasuk : null;
 	let deepestVisible: number | null = null;
 	if (atBottom) {
-		for (const { element, pasuk } of elements) {
+		for (let index = elements.length - 1; index >= 0; index--) {
+			const { element, pasuk } = elements[index];
 			const rect = element.getBoundingClientRect();
-			if (
-				rect.bottom > containerRect.top &&
-				rect.top < containerRect.bottom
-			)
+			if (rect.bottom <= containerRect.top) break;
+			if (rect.top < containerRect.bottom) {
 				deepestVisible = pasuk;
+				break;
+			}
 		}
 	}
 	// A clamped bottom can leave the closing pesukim below the reading line
@@ -181,14 +194,6 @@ export function findSeferScrollPanes(
 	return panes;
 }
 
-function findPasukTarget(
-	container: HTMLElement,
-	attr: string,
-	pasuk: number,
-): Element | null {
-	return container.querySelector(`[${attr}="${pasuk}"]`);
-}
-
 type AnimationFrameWindow = Pick<
 	Window,
 	"requestAnimationFrame" | "cancelAnimationFrame"
@@ -215,17 +220,39 @@ export function createSeferScrollSync(
 	let mutationReleaseFrame: number | null = null;
 	let commentaryLayoutMuted = false;
 	let destroyed = false;
+	// Pane identity keys the cache: a perek turn attaches a fresh sync closure,
+	// while commentary child-list mutations invalidate their own entry below.
+	const pasukElementsBySide = new Map<PaneSide, PasukElementEntry[]>();
+	const pasukTargetsBySide = new Map<PaneSide, Map<number, Element>>();
+	const pasukElements = (side: PaneSide) => {
+		const cached = pasukElementsBySide.get(side);
+		if (cached) return cached;
+		const entries = pasukElementEntries(panes[side], TARGET_ATTR[side]);
+		pasukElementsBySide.set(side, entries);
+		return entries;
+	};
+	const pasukTarget = (side: PaneSide, pasuk: number) => {
+		let targets = pasukTargetsBySide.get(side);
+		if (!targets) {
+			targets = new Map();
+			for (const { element, pasuk: elementPasuk } of pasukElements(side)) {
+				if (!targets.has(elementPasuk)) targets.set(elementPasuk, element);
+			}
+			pasukTargetsBySide.set(side, targets);
+		}
+		return targets.get(pasuk) ?? null;
+	};
 
 	const alignFrom = (source: PaneSide) => {
 		if (!commentaryPaneIsOpen(panes.commentary)) return;
-		const pasuk = pasukAtScrollAnchor(panes[source], TARGET_ATTR[source]);
+		const pasuk = pasukAtScrollAnchor(
+			panes[source],
+			TARGET_ATTR[source],
+			pasukElements(source),
+		);
 		if (pasuk == null) return;
 		const targetSide = OTHER_SIDE[source];
-		const target = findPasukTarget(
-			panes[targetSide],
-			TARGET_ATTR[targetSide],
-			pasuk,
-		);
+		const target = pasukTarget(targetSide, pasuk);
 		// Sparse commentary deliberately stays put on pesukim it does not cover.
 		if (!target) return;
 		writingSide = targetSide;
@@ -259,6 +286,8 @@ export function createSeferScrollSync(
 	};
 
 	const noteCommentaryMutation = () => {
+		pasukElementsBySide.delete("commentary");
+		pasukTargetsBySide.delete("commentary");
 		commentaryLayoutMuted = true;
 		if (mutationReleaseFrame != null) {
 			win.cancelAnimationFrame(mutationReleaseFrame);
