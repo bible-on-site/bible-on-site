@@ -1023,9 +1023,6 @@ export async function getEntriesBySynonym(
 export async function getAllEntityTypeParams(): Promise<
 	Array<{ entityType: string }>
 > {
-	// Return all base entity types
-	// Subcategories (person?role=prophet, animal?kind=behema, etc.) are handled
-	// via search params at runtime, not in generateStaticParams
 	return ENTITY_TYPES.map((entityType) => ({
 		entityType: entityType.toLowerCase(),
 	}));
@@ -1469,25 +1466,6 @@ export async function getEntryImages(
 		[entryId],
 	)
 		.then((rows) => rows.map((row) => rowToImageLink(row, "ENTRY")))
-		.catch((error) => {
-			if (isMissingMysqlSchema(error)) return [];
-			throw error;
-		});
-}
-
-/** Public image links attached to an entity — see `getEntryImages`. */
-export async function getEntityImages(
-	entityId: string,
-): Promise<PediaImageLink[]> {
-	return query<PediaImageLinkRow>(
-		`SELECT ${PUBLIC_IMAGE_SELECT.replace("OWNER", "entity_id")}
-		 FROM tanahpedia_entity_image l
-		 JOIN tanahpedia_image i ON i.id = l.image_id
-		 WHERE l.entity_id = ? AND i.is_public = 1
-		 ORDER BY l.sort_order, l.id`,
-		[entityId],
-	)
-		.then((rows) => rows.map((row) => rowToImageLink(row, "ENTITY")))
 		.catch((error) => {
 			if (isMissingMysqlSchema(error)) return [];
 			throw error;

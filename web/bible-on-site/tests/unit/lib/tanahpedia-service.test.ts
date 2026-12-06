@@ -20,7 +20,6 @@ import {
 	getEntries,
 	getEntriesByEntityType,
 	getEntriesBySynonym,
-	getEntityImages,
 	getEntityImagesForEntry,
 	getEntryByUniqueName,
 	getEntryImages,
@@ -1129,25 +1128,20 @@ describe("tanahpedia service", () => {
 		});
 
 		it("maps entity-scope rows and joins entry_entity for the entry gallery", async () => {
-			mockQuery
-				.mockResolvedValueOnce([
-					{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
-				])
-				.mockResolvedValueOnce([]);
+			mockQuery.mockResolvedValueOnce([
+				{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
+			]);
 
-			const entityLinks = await getEntityImages("entity-1");
+			const entityLinks = await getEntityImagesForEntry("entry-1");
 			expect(entityLinks[0]).toMatchObject({
 				ownerKind: "ENTITY",
 				isPrimary: false,
 				image: { isPublicDomain: true },
 			});
-			expect(mockQuery.mock.calls[0][0]).toContain("tanahpedia_entity_image");
-
-			await getEntityImagesForEntry("entry-1");
-			const sql = mockQuery.mock.calls[1][0] as string;
+			const sql = mockQuery.mock.calls[0][0] as string;
 			expect(sql).toContain("tanahpedia_entity_image");
 			expect(sql).toContain("tanahpedia_entry_entity");
-			expect(mockQuery.mock.calls[1][1]).toEqual(["entry-1"]);
+			expect(mockQuery.mock.calls[0][1]).toEqual(["entry-1"]);
 		});
 
 		it("reads as empty while the image tables are undeployed, rethrows other errors", async () => {
@@ -1165,12 +1159,7 @@ describe("tanahpedia service", () => {
 
 		it("degrades entity images on missing schema and rethrows otherwise", async () => {
 			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
-			await expect(getEntityImages("entity-1")).resolves.toEqual([]);
-
-			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
-			await expect(getEntityImages("entity-1")).rejects.toThrow(
-				"connection lost",
-			);
+			await expect(getEntityImagesForEntry("entry-1")).resolves.toEqual([]);
 
 			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
 			await expect(getEntityImagesForEntry("entry-1")).rejects.toThrow(
