@@ -76,12 +76,10 @@ import {
 	saveSeferBookmarkSettings,
 } from "@/lib/sefer-bookmark-settings";
 import {
-	DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
-	getSeferScrollSyncSettings,
-	SEFER_SCROLL_SYNC_EVENT,
-	SEFER_SCROLL_SYNC_KEY,
-	type SeferScrollSyncSettings,
+	getSeferScrollSyncServerSnapshot,
+	getSeferScrollSyncSnapshot,
 	saveSeferScrollSyncSettings,
+	subscribeSeferScrollSync,
 } from "@/lib/sefer-scroll-sync-settings";
 import styles from "./reader-settings.module.css";
 import SettingsIcon from "./SettingsIcon";
@@ -231,8 +229,10 @@ export default function ReaderSettings() {
 	const [bookmarks, setBookmarks] = useState<SeferBookmarkSettings>(
 		DEFAULT_SEFER_BOOKMARK_SETTINGS,
 	);
-	const [scrollSync, setScrollSync] = useState<SeferScrollSyncSettings>(
-		DEFAULT_SEFER_SCROLL_SYNC_SETTINGS,
+	const scrollSync = useSyncExternalStore(
+		subscribeSeferScrollSync,
+		getSeferScrollSyncSnapshot,
+		getSeferScrollSyncServerSnapshot,
 	);
 	const [scrollSyncCapable, setScrollSyncCapable] = useState(false);
 	// SeferComposite exposes the active bookmark-capable view through the
@@ -273,8 +273,6 @@ export default function ReaderSettings() {
 	};
 	const updateBookmarks = (patch: Partial<SeferBookmarkSettings>) =>
 		saveSeferBookmarkSettings({ ...bookmarks, ...patch });
-	const updateScrollSync = (enabled: boolean) =>
-		saveSeferScrollSyncSettings(enabled);
 	// Option edits while the layer is hidden would be invisible — the
 	// disabled fieldset mirrors masking's own guard.
 	const updateBookmarksChoice = (patch: Partial<SeferBookmarkSettings>) => {
@@ -340,7 +338,6 @@ export default function ReaderSettings() {
 		setRecitation(getRecitationSettings());
 		setMasking(getDivineNameMaskingSettings());
 		setBookmarks(getSeferBookmarkSettings());
-		setScrollSync(getSeferScrollSyncSettings());
 		const updated = (event: Event) =>
 			setRecitation((event as CustomEvent<RecitationSettings>).detail);
 		// Same-tab writes from the top-nav accessibility menu dispatch through
@@ -351,8 +348,6 @@ export default function ReaderSettings() {
 			setMasking((event as CustomEvent<DivineNameMaskingSettings>).detail);
 		const bookmarksUpdated = (event: Event) =>
 			setBookmarks((event as CustomEvent<SeferBookmarkSettings>).detail);
-		const scrollSyncUpdated = (event: Event) =>
-			setScrollSync((event as CustomEvent<SeferScrollSyncSettings>).detail);
 		// Cross-tab storage events fire for every key — only re-read the
 		// preferences this panel actually shows, so unrelated writes elsewhere
 		// in another tab don't churn its controls.
@@ -361,7 +356,6 @@ export default function ReaderSettings() {
 			RECITATION_SETTINGS_KEY,
 			DIVINE_NAME_MASKING_KEY,
 			SEFER_BOOKMARKS_KEY,
-			SEFER_SCROLL_SYNC_KEY,
 		]);
 		const stored = (event: StorageEvent) => {
 			if (!OWNED_KEYS.has(event.key ?? "")) return;
@@ -369,7 +363,6 @@ export default function ReaderSettings() {
 			setRecitation(getRecitationSettings());
 			setMasking(getDivineNameMaskingSettings());
 			setBookmarks(getSeferBookmarkSettings());
-			setScrollSync(getSeferScrollSyncSettings());
 			applyReaderSettings(getStoredReaderSettings());
 		};
 		const opened = (event: Event) => {
@@ -383,7 +376,6 @@ export default function ReaderSettings() {
 		window.addEventListener(READER_SETTINGS_EVENT, displayUpdated);
 		window.addEventListener(DIVINE_NAME_MASKING_EVENT, maskingUpdated);
 		window.addEventListener(SEFER_BOOKMARKS_EVENT, bookmarksUpdated);
-		window.addEventListener(SEFER_SCROLL_SYNC_EVENT, scrollSyncUpdated);
 		window.addEventListener("storage", stored);
 		return () => {
 			window.removeEventListener(OPEN_READER_SETTINGS_EVENT, opened);
@@ -391,7 +383,6 @@ export default function ReaderSettings() {
 			window.removeEventListener(READER_SETTINGS_EVENT, displayUpdated);
 			window.removeEventListener(DIVINE_NAME_MASKING_EVENT, maskingUpdated);
 			window.removeEventListener(SEFER_BOOKMARKS_EVENT, bookmarksUpdated);
-			window.removeEventListener(SEFER_SCROLL_SYNC_EVENT, scrollSyncUpdated);
 			window.removeEventListener("storage", stored);
 		};
 	}, []);
@@ -707,7 +698,7 @@ export default function ReaderSettings() {
 													type="checkbox"
 													checked={scrollSync.enabled}
 													onChange={(event) =>
-														updateScrollSync(event.target.checked)
+														saveSeferScrollSyncSettings(event.target.checked)
 													}
 												/>
 											</label>

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
-import { Suspense } from "react";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
 import { loadRecitation } from "@/lib/recitation-loader";
@@ -33,15 +32,13 @@ import {
 	dedicationLines,
 } from "../../components/dedications/DedicationLines";
 import { JsonLd } from "../../components/JsonLd";
-import { ArticlesSection } from "./components/ArticlesSection";
 import Breadcrumb from "./components/Breadcrumb";
-import { DailyArticlesSection } from "./components/DailyArticlesSection";
 import { PerekHeading } from "./components/PerekHeading";
 import { PerekIntro } from "./components/PerekIntro";
 import { PerekNav } from "./components/PerekNav";
+import { PerekRelatedSections } from "./components/PerekRelatedSections";
+import { PerekSeferComposite } from "./components/PerekSeferComposite";
 import { PerekText } from "./components/PerekText";
-import { PerushimSection } from "./components/PerushimSection";
-import SeferComposite from "./components/SeferComposite";
 import styles from "./page.module.css";
 // perakim are a closed list — no fallback rendering for unknown IDs.
 export const dynamicParams = false;
@@ -200,19 +197,17 @@ export default async function Perek({
 					perekMetric,
 				)}
 			/>
-			<Suspense>
-				<SeferComposite
-					perekObj={bookPerekObj}
-					articles={articles}
-					furtherArticles={furtherArticles}
-					perushim={perushim}
-					perekIds={perekIds}
-					entityRefsByPerek={{ [perekId]: entityRefs }}
-					imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
-					perekPasukUnits={perekProgressUnits}
-					perekMetric={perekMetric}
-				/>
-			</Suspense>
+			<PerekSeferComposite
+				perekObj={bookPerekObj}
+				articles={articles}
+				furtherArticles={furtherArticles}
+				perushim={perushim}
+				perekIds={perekIds}
+				entityRefs={entityRefs}
+				images={imagesByPerek[perekId] ?? []}
+				perekPasukUnits={perekProgressUnits}
+				perekMetric={perekMetric}
+			/>
 			<main className={`${styles.perekContainer} seo-content`}>
 				<ReadingProgress
 					units={perekProgressUnits}
@@ -231,32 +226,12 @@ export default async function Perek({
 				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 				<PerekNav prev={prevPerek} next={nextPerek} />
 
-				{/* Perushim section - commentaries carousel */}
-				<PerushimSection
+				<PerekRelatedSections
 					perekId={perekId}
 					perushim={perushim}
-					scrollStorageKey={`perushim-perek-${perekId}`}
-				/>
-
-				{/* Articles section - fetched directly from database for lower
-				    latency; the client swaps in the daily Hebrew-date override
-				    (#3098) only when this perek is today's resolved daily perek. */}
-				<DailyArticlesSection
-					perekId={perekId}
 					articles={articles}
-					scrollStorageKey={`articles-perek-${perekId}`}
+					furtherArticles={furtherArticles}
 				/>
-
-				{/* לקריאה נוספת (#3752) - secondary coverage recommendations
-				    below the regular list; hidden when no other perek's article
-				    covers a source in this one. */}
-				{furtherArticles.length > 0 && (
-					<ArticlesSection
-						articles={furtherArticles}
-						title="לקריאה נוספת"
-						scrollStorageKey={`further-reading-perek-${perekId}`}
-					/>
-				)}
 			</main>
 		</>
 	);
