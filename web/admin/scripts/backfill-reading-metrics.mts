@@ -69,11 +69,9 @@ const { values: args } = parseArgs({
 	},
 });
 
-const BATCH = Math.max(1, Number.parseInt(args.batch ?? "500", 10) || 500);
-const kinds = new Set(
-	(args.kinds ?? "perek,article,perush,entry").split(",").map((k) => k.trim()),
-);
-const force = args.force === true;
+const BATCH = Math.max(1, Number.parseInt(args.batch, 10) || 500);
+const kinds = new Set(args.kinds.split(",").map((k) => k.trim()));
+const force = args.force;
 
 /** Minimal queryable shape shared by Pool and PoolConnection. */
 interface Executor {
