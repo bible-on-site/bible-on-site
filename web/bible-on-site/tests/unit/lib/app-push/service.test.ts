@@ -76,6 +76,7 @@ describe("app-push service", () => {
 			"not json",
 			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "UPPER-CASE" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "x" }),
+			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "other-project" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, client_email: "a@example.com" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, private_key: "not-pem" }),
 			JSON.stringify({ client_email: SERVICE_ACCOUNT.client_email }),
