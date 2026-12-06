@@ -2,10 +2,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
+	resolveId: vi.fn(),
 	redirect: vi.fn((value: unknown) => value),
 }));
 vi.mock("~/server/article-link-proposals", () => ({
 	getArticleLinkContribution: mocks.resolve,
+}));
+vi.mock("~/server/tanahpedia/contributions", () => ({
+	resolveContributionId: mocks.resolveId,
 }));
 vi.mock("@tanstack/react-router", () => ({
 	createFileRoute: () => (config: unknown) => config,
@@ -24,22 +28,24 @@ const route = Route as unknown as {
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.resolve.mockResolvedValue(null);
+	mocks.resolveId.mockResolvedValue({ id: "ordinary-pr", kind: "pr", number: 32 });
 });
 it("redirects the legacy queue into the ordinary home PR tab", async () => {
 	await expect(
 		route.beforeLoad({ search: { articleId: undefined } }),
 	).rejects.toEqual({ to: "/", search: { tab: "prs" }, replace: true });
 });
-it("preserves a selected legacy article/proposal by resolving its stable ordinary PR", async () => {
+it("preserves a selected legacy article/proposal through its canonical PR URL", async () => {
 	mocks.resolve.mockResolvedValue("ordinary-pr");
 	const search = route.validateSearch({ articleId: "123", id: "legacy-id" });
 	expect(search).toEqual({ articleId: 123, id: "legacy-id" });
 	await expect(route.beforeLoad({ search })).rejects.toEqual({
-		to: "/",
-		search: { tab: "prs", id: "ordinary-pr" },
+		to: "/pr/$number",
+		params: { number: "32" },
 		replace: true,
 	});
 	expect(mocks.resolve).toHaveBeenCalledWith({ data: search });
+	expect(mocks.resolveId).toHaveBeenCalledWith({ data: "ordinary-pr" });
 });
 it.each([0, -1, "abc", 1.5])(
 	"discards invalid legacy article filter %s",
