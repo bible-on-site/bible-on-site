@@ -478,14 +478,11 @@ partial class Build
         RunAdb(GetAdbDeviceArgs("shell", "am", "force-stop", "com.tanah.daily929"));
         System.Threading.Thread.Sleep(500);
 
-        // Launch the app
         Serilog.Log.Information("Launching app...");
         RunAdb(GetAdbDeviceArgs("shell", "monkey", "-p", "com.tanah.daily929", "-c", "android.intent.category.LAUNCHER", "1"));
 
-        // Wait for app to start
         System.Threading.Thread.Sleep(3000);
 
-        // Verify app is running
         var (pidOutput, _, _) = RunAdb(GetAdbDeviceArgs("shell", "pidof", "com.tanah.daily929"));
         pidOutput = pidOutput.Trim();
 
@@ -497,10 +494,8 @@ partial class Build
         {
             Serilog.Log.Warning("App may have crashed - checking logcat...");
 
-            // Get crash info
             var (logcatOutput, _, _) = RunAdb(GetAdbDeviceArgs("logcat", "-d", "-t", "100"));
 
-            // Look for crash indicators
             if (logcatOutput.Contains("FATAL") || logcatOutput.Contains("AndroidRuntime") || logcatOutput.Contains("libmonosgen"))
             {
                 var crashLines = string.Join("\n",

@@ -933,7 +933,7 @@ export function createContributionWorker(
 					keep_alive: 0,
 					think: false,
 					format: job.schema,
-					options: { temperature: 0, num_predict: 4096, num_ctx: 16384 },
+					options: { temperature: 0, num_predict: MODEL_OUTPUT, num_ctx: MODEL_CONTEXT },
 					messages: [
 						{ role: "system", content: job.system },
 						{ role: "user", content: job.user },

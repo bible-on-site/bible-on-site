@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import yargs from "yargs";
@@ -527,12 +528,12 @@ export function createMergeQueueIO(
 					return await readOnce();
 				} catch (error) {
 					lastError = error;
-					await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+					await pause(retryDelayMs);
 				}
 			}
 			throw lastError;
 		},
-		delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+		delay: pause,
 		now: () => Date.now(),
 		log: (message) => console.log(message),
 	};

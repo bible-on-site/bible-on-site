@@ -13,6 +13,7 @@ import {
 import { configureRecordings, prepareRecitation } from "./local-recitation.mjs";
 import { withDevSyncIngress } from "./rds-sync-access.mts";
 import { assertLocalAssetTarget, assetBucketCreateArgs, localAssetEnvironment, syncLocalAssetMirror } from "./asset-mirror.mjs";
+import { rdsCa } from "../web/shared/mysql/rds-ca.ts";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
 const __dirname = path.dirname(__filename); // get the name of the directory
@@ -176,16 +177,10 @@ const DEV_S3_BUCKET_DEFAULT = "bible-on-site-assets-dev";
 async function withRdsMysqlTls<T>(
 	run: (tlsArgs: string[]) => Promise<T>,
 ): Promise<T> {
-	const response = await fetch(
-		"https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem",
-		{ signal: AbortSignal.timeout(30_000) },
-	);
-	if (!response.ok) throw new Error("Unable to download the RDS CA bundle");
-	const bundle = await response.text();
 	const directory = fs.mkdtempSync(path.join(tmpdir(), "bos-rds-ca-"));
 	const ca = path.join(directory, "rds-ca.pem");
 	try {
-		fs.writeFileSync(ca, bundle, { flag: "wx" });
+		fs.writeFileSync(ca, rdsCa, { flag: "wx" });
 		return await run(["--ssl-mode=VERIFY_IDENTITY", `--ssl-ca=${ca}`]);
 	} finally {
 		fs.rmSync(ca, { force: true });
