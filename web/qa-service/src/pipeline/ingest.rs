@@ -36,21 +36,28 @@ pub async fn load_perush_chunks(pool: &MySqlPool) -> Result<Vec<Chunk>> {
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| Chunk {
-            source_type: "perush".into(),
-            perek_id: r.perek_id,
-            text: strip_html(&r.text),
-            author: r.author,
-            perush_id: Some(r.perush_id),
-            perush_name: Some(r.perush_name),
-            pasuk: Some(r.pasuk),
-            note_idx: Some(r.note_idx),
-            article_id: None,
-            article_name: None,
-        })
-        .collect())
+    const MAX_CHUNK: usize = 600;
+
+    let mut out = Vec::new();
+    for r in rows {
+        // Long notes get the same chunking as articles — every piece keeps
+        // the note's citation identity so surfacing can still cite it.
+        for piece in chunk_text(&strip_html(&r.text), MAX_CHUNK) {
+            out.push(Chunk {
+                source_type: "perush".into(),
+                perek_id: r.perek_id,
+                text: piece,
+                author: r.author.clone(),
+                perush_id: Some(r.perush_id),
+                perush_name: Some(r.perush_name.clone()),
+                pasuk: Some(r.pasuk),
+                note_idx: Some(r.note_idx),
+                article_id: None,
+                article_name: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -66,15 +73,70 @@ struct PerushRow {
 
 // ─── Articles ──────────────────────────────────────────────────────────────
 
+fn is_block_tag(tag: &str) -> bool {
+    let name = tag
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "p" | "div"
+            | "br"
+            | "li"
+            | "ul"
+            | "ol"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "blockquote"
+            | "tr"
+            | "table"
+            | "section"
+            | "article"
+            | "header"
+            | "footer"
+            | "hr"
+    )
+}
+
+fn push_paragraph_break(out: &mut String) {
+    if out.ends_with("\n\n") || out.is_empty() {
+        return;
+    }
+    if out.ends_with('\n') {
+        out.push('\n');
+    } else {
+        out.push_str("\n\n");
+    }
+}
+
+/// Strip tags, emitting a paragraph break at every block-level boundary so
+/// adjacent `<p>` sections survive as separate paragraphs instead of joining
+/// into one unchunkable string.
 fn strip_html(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut in_tag = false;
+    let mut tag = String::new();
     for c in html.chars() {
         match c {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
+            '<' => {
+                in_tag = true;
+                tag.clear();
+            }
+            '>' => {
+                in_tag = false;
+                if is_block_tag(&tag) {
+                    push_paragraph_break(&mut out);
+                }
+            }
+            _ if in_tag => tag.push(c),
+            _ => out.push(c),
         }
     }
     out.replace("&nbsp;", " ")
@@ -113,6 +175,16 @@ fn chunk_text(text: &str, max_chunk_len: usize) -> Vec<String> {
         if current.len() + p.len() + 2 > max_chunk_len && !current.is_empty() {
             chunks.push(std::mem::take(&mut current).trim().to_string());
         }
+        if p.len() > max_chunk_len {
+            // An oversized paragraph must not stay whole — the QA extractor
+            // reads only the first few hundred tokens, so unsplit text after
+            // that boundary could never produce an answer.
+            if !current.is_empty() {
+                chunks.push(std::mem::take(&mut current).trim().to_string());
+            }
+            chunks.extend(split_oversized(p, max_chunk_len));
+            continue;
+        }
         if !current.is_empty() {
             current.push_str("\n\n");
         }
@@ -123,6 +195,51 @@ fn chunk_text(text: &str, max_chunk_len: usize) -> Vec<String> {
         chunks.push(tail);
     }
     chunks
+}
+
+/// Split an oversized paragraph into windows of at most `max_len` chars with
+/// an overlap, preferring whitespace boundaries so answers near a split
+/// survive whole in at least one window.
+fn split_oversized(text: &str, max_len: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_len {
+        return vec![text.to_string()];
+    }
+    let overlap = max_len / 7; // ~15%
+    let step = max_len - overlap;
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = (start + max_len).min(chars.len());
+        if end < chars.len() {
+            // Prefer breaking at whitespace within the trailing quarter.
+            let floor = start + max_len * 3 / 4;
+            let mut probe = end;
+            while probe > floor && !chars[probe - 1].is_whitespace() {
+                probe -= 1;
+            }
+            if probe > floor {
+                end = probe;
+            }
+        }
+        let piece: String = chars[start..end]
+            .iter()
+            .collect::<String>()
+            .trim()
+            .to_string();
+        if !piece.is_empty() {
+            out.push(piece);
+        }
+        if end >= chars.len() {
+            break;
+        }
+        start = (start + step).min(end);
+        // Skip whitespace at the window start.
+        while start < chars.len() && chars[start].is_whitespace() {
+            start += 1;
+        }
+    }
+    out
 }
 
 pub async fn load_article_chunks(pool: &MySqlPool) -> Result<Vec<Chunk>> {
@@ -188,9 +305,9 @@ mod tests {
 
     #[test]
     fn strip_html_removes_tags() {
-        assert_eq!(strip_html("<p>שלום <b>עולם</b></p>"), "שלום עולם");
+        assert_eq!(strip_html("<p>שלום <b>עולם</b></p>").trim(), "שלום עולם");
         assert_eq!(strip_html("plain"), "plain");
-        assert_eq!(strip_html("<div><br/></div>"), "");
+        assert_eq!(strip_html("<div><br/></div>").trim(), "");
     }
 
     #[test]
@@ -227,9 +344,33 @@ mod tests {
     }
 
     #[test]
-    fn chunk_text_keeps_an_oversize_paragraph_whole() {
-        // Paragraph splitting never breaks a single paragraph mid-text.
-        let text = "x".repeat(25);
-        assert_eq!(chunk_text(&text, 10), vec![text]);
+    fn chunk_text_splits_an_oversize_paragraph_with_overlap() {
+        // Words make whitespace-boundary splitting deterministic.
+        let text = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp";
+        let out = chunk_text(text, 20);
+        assert!(out.len() > 1, "oversized paragraph must split: {out:?}");
+        assert!(out.iter().all(|c| c.len() <= 20), "window bound: {out:?}");
+        // Overlapping windows keep boundary words whole in at least one chunk.
+        for word in text.split(' ') {
+            assert!(
+                out.iter().any(|c| c.split(' ').any(|w| w == word)),
+                "word {word} lost across splits: {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn chunk_text_oversize_after_normal_paragraphs() {
+        let long = "l".repeat(50);
+        let out = chunk_text(&format!("intro\n\n{long}"), 20);
+        assert_eq!(out[0], "intro");
+        assert!(out.len() > 2, "the long tail splits into windows: {out:?}");
+    }
+
+    #[test]
+    fn strip_html_separates_block_paragraphs() {
+        assert_eq!(strip_html("<p>one</p><p>two</p>").trim(), "one\n\ntwo");
+        assert_eq!(strip_html("<div>a</div><div>b</div>").trim(), "a\n\nb");
+        assert_eq!(strip_html("line<br/>next").trim(), "line\n\nnext");
     }
 }

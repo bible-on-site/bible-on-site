@@ -427,6 +427,18 @@ const Sefer = (props: {
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	}, [onContentPageFlipped, documentTitleResolver, perekIds]);
 
+	// Publish the settled chapter so the QA widget's "this perek" scope follows
+	// page turns — the widget is mounted outside the book and cannot receive
+	// this as a prop.
+	useEffect(() => {
+		if (activePerekId != null) {
+			document.documentElement.dataset.qaActivePerek = String(activePerekId);
+		}
+		return () => {
+			delete document.documentElement.dataset.qaActivePerek;
+		};
+	}, [activePerekId]);
+
 	const initialTurnedLeaves = useMemo(
 		() =>
 			initialBookPage === "front"

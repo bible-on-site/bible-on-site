@@ -272,5 +272,80 @@ describe("QaWidget", () => {
 			expect(events[0].detail.perekId).toBe(5);
 			expect(screen.queryByText("חיפוש במפרשים ובמאמרים")).toBeNull();
 		});
+
+		it("renders citations outside the sefer as real links, not book events", async () => {
+			const outsideResponse = {
+				answers: [
+					{
+						text: "תשובה מספר אחר",
+						confidence: 0.9,
+						source: {
+							type: "perush",
+							name: "רמב\"ן",
+							author: "רמב\"ן",
+							perekId: 42,
+							perushSlug: "ramban",
+							pasuk: 1,
+							noteIdx: 0,
+						},
+					},
+				],
+				noAnswer: false,
+			};
+			mockFetchJson(outsideResponse);
+			const events: CustomEvent[] = [];
+			document.addEventListener("qa-navigate-sefer", (e) =>
+				events.push(e as CustomEvent),
+			);
+
+			render(<QaWidget perekId={5} seferPerekIds={[5, 6, 7]} />);
+			await act(async () => Promise.resolve());
+			act(() => {
+				document.dispatchEvent(new Event("qa-widget-toggle"));
+			});
+			fireEvent.change(screen.getByLabelText("שאלה על הפרק"), {
+				target: { value: "שאלה" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "›" }));
+			await act(async () => Promise.resolve());
+
+			const link = screen.getByText('פירוש: רמב"ן — פסוק א').closest("a");
+			expect(link).not.toBeNull();
+			expect(link?.getAttribute("href")).toBe("/929/42/ramban#note-א-1");
+			fireEvent.click(link as Element);
+			expect(events).toHaveLength(0);
+		});
+
+		it("scopes this-perek questions to the published active perek after a page turn", async () => {
+			mockFetchJson({ answers: [], noAnswer: true });
+			document.documentElement.dataset.qaActivePerek = "9";
+			render(<QaWidget perekId={5} seferPerekIds={[5, 6, 7]} />);
+			await act(async () => Promise.resolve());
+			act(() => {
+				document.dispatchEvent(new Event("qa-widget-toggle"));
+			});
+			fireEvent.change(screen.getByLabelText("שאלה על הפרק"), {
+				target: { value: "שאלה" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "›" }));
+			await act(async () => Promise.resolve());
+			expect(fetchBody().perekIds).toEqual([9]);
+			delete document.documentElement.dataset.qaActivePerek;
+		});
+
+		it("falls back to the server-rendered perek when nothing is published", async () => {
+			mockFetchJson({ answers: [], noAnswer: true });
+			render(<QaWidget perekId={5} seferPerekIds={[5, 6, 7]} />);
+			await act(async () => Promise.resolve());
+			act(() => {
+				document.dispatchEvent(new Event("qa-widget-toggle"));
+			});
+			fireEvent.change(screen.getByLabelText("שאלה על הפרק"), {
+				target: { value: "שאלה" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "›" }));
+			await act(async () => Promise.resolve());
+			expect(fetchBody().perekIds).toEqual([5]);
+		});
 	});
 });

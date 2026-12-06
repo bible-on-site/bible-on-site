@@ -71,6 +71,7 @@ import { PerekHeading } from "../components/PerekHeading";
 import { PerekText } from "../components/PerekText";
 import { PerushimSection } from "../components/PerushimSection";
 import SeferComposite from "../components/SeferComposite";
+import { QaWidget } from "../components/QaWidget";
 import { ShareButton } from "../components/ShareButton";
 import styles from "./page.module.css";
 import { ScrollToSlug } from "./ScrollToArticle";
@@ -468,6 +469,7 @@ export default async function ArticlePage({
 						perekMetric={perekMetric}
 					/>
 				</Suspense>
+				<QaWidget perekId={perekId} seferPerekIds={perekIds} />
 				<div className={styles.articlePerekContainer}>
 					<Breadcrumb perekObj={perekObj} />
 					<PerekHeading perekObj={perekObj} level={2} />
@@ -605,6 +607,7 @@ export default async function ArticlePage({
 					perekMetric={perekMetric}
 				/>
 			</Suspense>
+			<QaWidget perekId={perekId} seferPerekIds={perekIds} />
 			<div className={styles.articlePerekContainer}>
 				<Breadcrumb perekObj={perekObj} />
 				<PerekHeading perekObj={perekObj} level={2} />

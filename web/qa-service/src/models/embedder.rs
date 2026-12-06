@@ -19,7 +19,32 @@ use tokenizers::Tokenizer;
 const EMBED_DIM: usize = 384;
 const MAX_TOKENS: usize = 512;
 const CACHE_MAGIC: u32 = 0x5141_454D; // "QAEM"
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
+/// Mixed into the cache fingerprint so a model or tokenizer swap invalidates
+/// cached embeddings even when passage texts are unchanged.
+const MODEL_IDENTITY: &str = "intfloat/multilingual-e5-small:onnx-v1";
+
+/// FNV-1a over the ordered passage texts — deterministic across builds, so a
+/// restart reuses the cache only when every passage text matches exactly.
+fn passages_fingerprint(texts: &[&str]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |byte: u8| {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    for byte in MODEL_IDENTITY.bytes() {
+        mix(byte);
+    }
+    for text in texts {
+        for byte in text.len().to_le_bytes() {
+            mix(byte);
+        }
+        for byte in text.bytes() {
+            mix(byte);
+        }
+    }
+    hash
+}
 
 /// Wraps the ONNX session + tokenizer. `Session::run` needs `&mut self`, so the
 /// session lives behind a mutex — the lock is only held for one inference call.
@@ -55,9 +80,12 @@ impl Embedder {
 
     /// Embed corpus passages in batches (E5 "passage: " prefix applied here),
     /// reading/writing a flat binary cache at `models/embeddings_cache.bin`.
-    /// The cache is reused only when its row count matches `texts.len()`.
+    /// The cache is reused only when its row count matches `texts.len()` and
+    /// its fingerprint matches the ordered texts — an edit that preserves the
+    /// chunk count must never pair old embeddings with new text.
     pub fn embed_passages_cached(&self, texts: &[&str], batch_size: usize) -> Result<Array2<f32>> {
-        if let Some(cached) = self.read_cache(texts.len())? {
+        let fingerprint = passages_fingerprint(texts);
+        if let Some(cached) = self.read_cache(texts.len(), fingerprint)? {
             return Ok(cached);
         }
 
@@ -69,7 +97,7 @@ impl Embedder {
             all.slice_mut(ndarray::s![start..start + embedded.nrows(), ..])
                 .assign(&embedded);
         }
-        self.write_cache(&all)?;
+        self.write_cache(&all, fingerprint)?;
         Ok(all)
     }
 
@@ -158,12 +186,12 @@ impl Embedder {
         Ok(out)
     }
 
-    fn read_cache(&self, rows: usize) -> Result<Option<Array2<f32>>> {
+    fn read_cache(&self, rows: usize, fingerprint: u64) -> Result<Option<Array2<f32>>> {
         let Ok(file) = File::open(&self.cache_path) else {
             return Ok(None);
         };
         let mut reader = BufReader::new(file);
-        let mut header = [0u8; 20];
+        let mut header = [0u8; 28];
         if reader.read_exact(&mut header).is_err() {
             return Ok(None);
         }
@@ -171,10 +199,12 @@ impl Embedder {
         let version = u32::from_le_bytes(header[4..8].try_into().unwrap());
         let cached_rows = u64::from_le_bytes(header[8..16].try_into().unwrap()) as usize;
         let cols = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
+        let cached_fingerprint = u64::from_le_bytes(header[20..28].try_into().unwrap());
         if magic != CACHE_MAGIC
             || version != CACHE_VERSION
             || cached_rows != rows
             || cols != EMBED_DIM
+            || cached_fingerprint != fingerprint
         {
             return Ok(None);
         }
@@ -197,7 +227,7 @@ impl Embedder {
         ))
     }
 
-    fn write_cache(&self, embeddings: &Array2<f32>) -> Result<()> {
+    fn write_cache(&self, embeddings: &Array2<f32>, fingerprint: u64) -> Result<()> {
         let file = File::create(&self.cache_path).with_context(|| {
             format!("creating embedding cache at {}", self.cache_path.display())
         })?;
@@ -206,6 +236,7 @@ impl Embedder {
         writer.write_all(&CACHE_VERSION.to_le_bytes())?;
         writer.write_all(&(embeddings.nrows() as u64).to_le_bytes())?;
         writer.write_all(&(EMBED_DIM as u32).to_le_bytes())?;
+        writer.write_all(&fingerprint.to_le_bytes())?;
         for row in embeddings.rows() {
             for v in row.iter() {
                 writer.write_all(&v.to_le_bytes())?;

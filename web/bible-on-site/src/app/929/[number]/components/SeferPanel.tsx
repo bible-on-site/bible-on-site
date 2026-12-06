@@ -606,16 +606,18 @@ export const SeferPanel = memo(function SeferPanel({
 		navigate(expandSlug);
 	}, [expandSlug, expandToken, expandNotePasuk, expandNoteIdx, navigate]);
 
-	// After a perush expands, scroll to the target note if one is pending
+	// After a perush expands, scroll to the target note once it exists. Notes
+	// load asynchronously, so the one-frame lookup of a cold chapter misses:
+	// keep the pending id until the element actually renders (this effect
+	// intentionally runs on every render — the lookup is a cheap id query).
 	useEffect(() => {
-		if (!deepPerush || !pendingScrollNote.current) return;
 		const noteId = pendingScrollNote.current;
+		if (!deepPerush || !noteId) return;
+		const el = document.getElementById(noteId);
+		if (!el) return;
 		pendingScrollNote.current = null;
-		requestAnimationFrame(() => {
-			const el = document.getElementById(noteId);
-			el?.scrollIntoView({ behavior: "smooth", block: "center" });
-		});
-	}, [deepPerush]);
+		el.scrollIntoView({ behavior: "smooth", block: "center" });
+	});
 	// חזרה למאמרים always lands on the articles grid — from the embedded view
 	// and from article fullscreen alike (#2786). The card it came from gets
 	// focus once the overlay clears.

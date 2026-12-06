@@ -110,7 +110,14 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 
 		const payload: Record<string, unknown> = { question: q };
 		if (scope === "perek") {
-			payload.perekIds = [perekId];
+			// In book view the server-rendered perek prop is stale after a page
+			// turn — the Sefer publishes its settled chapter instead.
+			const published = inBookView
+				? Number(document.documentElement.dataset.qaActivePerek)
+				: Number.NaN;
+			payload.perekIds = [
+				Number.isFinite(published) && published > 0 ? published : perekId,
+			];
 		} else if (scope === "sefer") {
 			payload.perekIds = seferPerekIds;
 		}
@@ -128,16 +135,15 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 		} finally {
 			setLoading(false);
 		}
-	}, [question, perekId, seferPerekIds, scope]);
+	}, [question, perekId, seferPerekIds, scope, inBookView]);
 
 	const handleCitationClick = useCallback(
 		(source: QaAnswerSource) => {
-			if (inBookView) {
-				document.dispatchEvent(
-					new CustomEvent("qa-navigate-sefer", { detail: source }),
-				);
-				setOpen(false);
-			}
+			if (!inBookView) return;
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", { detail: source }),
+			);
+			setOpen(false);
 		},
 		[inBookView],
 	);
@@ -236,7 +242,7 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 										>
 											<p className={styles.text}>{a.text}</p>
 											<footer className={styles.cardFooter}>
-												{inBookView ? (
+												{inBookView && seferPerekIds.includes(a.source.perekId) ? (
 													<button
 														type="button"
 														className={styles.citation}
@@ -245,6 +251,8 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 														{citationLabel(a.source)}
 													</button>
 												) : (
+													// Outside the open sefer the book navigation event cannot
+													// reach the citation — a real link must.
 													<Link
 														href={buildCitationHref(a.source)}
 														target="_blank"

@@ -6,6 +6,7 @@
  * Usage:  node scripts/ensure-qa-service.mjs
  */
 import { spawn, execSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnection } from "node:net";
@@ -38,6 +39,39 @@ async function main() {
 	if (await isPortOpen(QA_HOST, QA_PORT)) {
 		console.info(`  qa-service already running on ${QA_HOST}:${QA_PORT}`);
 		return;
+	}
+
+	// The ONNX models are gitignored — a fresh checkout has none, and the
+	// service exits during model load before binding. Provision them first so
+	// the dev workflow actually delivers a working QA widget.
+	const requiredModels = [
+		"models/embedder/model.onnx",
+		"models/embedder/tokenizer.json",
+		"models/qa/model.onnx",
+		"models/qa/tokenizer.json",
+	];
+	const modelPath = (rel) => resolve(qaServiceDir, rel);
+	const missing = requiredModels.filter((rel) => !existsSync(modelPath(rel)));
+	if (missing.length > 0) {
+		console.info("  Downloading QA ONNX models (first-time setup)...");
+		try {
+			execSync("node scripts/download-models-direct.mjs", {
+				cwd: qaServiceDir,
+				stdio: "inherit",
+			});
+		} catch {
+			console.warn("  qa-service model download failed — QA widget will be unavailable");
+			return;
+		}
+		const stillMissing = requiredModels.filter(
+			(rel) => !existsSync(modelPath(rel)) || statSync(modelPath(rel)).size === 0,
+		);
+		if (stillMissing.length > 0) {
+			console.warn(
+				`  qa-service models incomplete (${stillMissing.join(", ")}) — QA widget will be unavailable`,
+			);
+			return;
+		}
 	}
 
 	console.info("  Building qa-service (cargo build --release)...");
