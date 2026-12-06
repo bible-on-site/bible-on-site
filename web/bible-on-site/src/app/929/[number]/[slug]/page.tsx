@@ -61,13 +61,11 @@ import {
 } from "../../../components/dedications/DedicationLines";
 import { JsonLd } from "../../../components/JsonLd";
 import { ArticleActions } from "../components/ArticleActions";
-import { ArticlesSection } from "../components/ArticlesSection";
 import Breadcrumb from "../components/Breadcrumb";
-import { DailyArticlesSection } from "../components/DailyArticlesSection";
 import { PerekHeading } from "../components/PerekHeading";
+import { PerekRelatedSections } from "../components/PerekRelatedSections";
+import { PerekSeferComposite } from "../components/PerekSeferComposite";
 import { PerekText } from "../components/PerekText";
-import { PerushimSection } from "../components/PerushimSection";
-import SeferComposite from "../components/SeferComposite";
 import { ShareButton } from "../components/ShareButton";
 import styles from "./page.module.css";
 import { ScrollToSlug } from "./ScrollToArticle";
@@ -460,48 +458,30 @@ export default async function ArticlePage({
 						/>
 					</div>
 				</main>
-				<Suspense>
-					<SeferComposite
-						perekObj={bookPerekObj}
-						articles={articles}
-						furtherArticles={furtherArticles}
-						perushim={perushim}
-						perekIds={perekIds}
-						entityRefsByPerek={{ [perekId]: entityRefs }}
-						imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
-						initialSlug={slug}
-						perekPasukUnits={perekPasukUnits}
-						perekMetric={perekMetric}
-					/>
-				</Suspense>
+				<PerekSeferComposite
+					perekObj={bookPerekObj}
+					articles={articles}
+					furtherArticles={furtherArticles}
+					perushim={perushim}
+					perekIds={perekIds}
+					entityRefs={entityRefs}
+					images={imagesByPerek[perekId] ?? []}
+					initialSlug={slug}
+					perekPasukUnits={perekPasukUnits}
+					perekMetric={perekMetric}
+				/>
 				<div className={styles.articlePerekContainer}>
 					<Breadcrumb perekObj={perekObj} />
 					<PerekHeading perekObj={perekObj} level={2} />
 
 					<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 
-					{/* Perushim section - commentaries carousel */}
-					<PerushimSection
+					<PerekRelatedSections
 						perekId={perekId}
 						perushim={perushim}
-						scrollStorageKey={`perushim-perek-${perekId}`}
-					/>
-
-					{/* Articles carousel */}
-					<DailyArticlesSection
-						perekId={perekId}
 						articles={articles}
-						scrollStorageKey={`articles-perek-${perekId}`}
+						furtherArticles={furtherArticles}
 					/>
-
-					{/* לקריאה נוספת (#3752) — see the flat perek route. */}
-					{furtherArticles.length > 0 && (
-						<ArticlesSection
-							articles={furtherArticles}
-							title="לקריאה נוספת"
-							scrollStorageKey={`further-reading-perek-${perekId}`}
-						/>
-					)}
 				</div>
 			</>
 		);
@@ -601,48 +581,30 @@ export default async function ArticlePage({
 					</Link>
 				</div>
 			</main>
-			<Suspense>
-				<SeferComposite
-					perekObj={bookPerekObj}
-					articles={articles}
-					furtherArticles={furtherArticles}
-					perushim={perushim}
-					perekIds={perekIds}
-					entityRefsByPerek={{ [perekId]: entityRefs }}
-					imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
-					initialSlug={slug}
-					perekPasukUnits={perekPasukUnits}
-					perekMetric={perekMetric}
-				/>
-			</Suspense>
+			<PerekSeferComposite
+				perekObj={bookPerekObj}
+				articles={articles}
+				furtherArticles={furtherArticles}
+				perushim={perushim}
+				perekIds={perekIds}
+				entityRefs={entityRefs}
+				images={imagesByPerek[perekId] ?? []}
+				initialSlug={slug}
+				perekPasukUnits={perekPasukUnits}
+				perekMetric={perekMetric}
+			/>
 			<div className={styles.articlePerekContainer}>
 				<Breadcrumb perekObj={perekObj} />
 				<PerekHeading perekObj={perekObj} level={2} />
 
 				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 
-				{/* Perushim section - commentaries carousel */}
-				<PerushimSection
+				<PerekRelatedSections
 					perekId={perekId}
 					perushim={perushim}
-					scrollStorageKey={`perushim-perek-${perekId}`}
-				/>
-
-				{/* Articles carousel */}
-				<DailyArticlesSection
-					perekId={perekId}
 					articles={articles}
-					scrollStorageKey={`articles-perek-${perekId}`}
+					furtherArticles={furtherArticles}
 				/>
-
-				{/* לקריאה נוספת (#3752) — see the flat perek route. */}
-				{furtherArticles.length > 0 && (
-					<ArticlesSection
-						articles={furtherArticles}
-						title="לקריאה נוספת"
-						scrollStorageKey={`further-reading-perek-${perekId}`}
-					/>
-				)}
 			</div>
 		</>
 	);

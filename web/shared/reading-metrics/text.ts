@@ -340,25 +340,60 @@ function parseTagAttributes(raw: string, name: string): Map<string, string> {
 	return attributes;
 }
 
-function isFootnoteTag(tag: FootnoteTag): boolean {
-	if (!["ol", "ul", "section", "aside", "div"].includes(tag.name)) {
-		return false;
-	}
-	const classes = (tag.attributes.get("class") ?? "")
+const FOOTNOTE_CONTAINER_TAGS = new Set([
+	"ol",
+	"ul",
+	"section",
+	"aside",
+	"div",
+]);
+const FOOTNOTE_ARIA_LABELS = new Set([
+	"הערות",
+	"הערות שוליים",
+	"footnotes",
+	"endnotes",
+]);
+
+export interface FootnoteContainerAttributes {
+	tagName: string;
+	className?: string | null;
+	role?: string | null;
+	ariaLabel?: string | null;
+}
+
+/** Footnote/endnote container recognition shared by the HTML scanner and rendered-DOM mapper. */
+export function isFootnoteContainer({
+	tagName,
+	className,
+	role,
+	ariaLabel,
+}: FootnoteContainerAttributes): boolean {
+	const tag = tagName.toLowerCase();
+	if (!FOOTNOTE_CONTAINER_TAGS.has(tag)) return false;
+	const classes = (className ?? "")
 		.split(/\s+/)
 		.map((value) => value.toLowerCase());
 	if (classes.includes("footnotes") || classes.includes("endnotes")) {
 		return true;
 	}
-	if (tag.attributes.get("role")?.toLowerCase() === "doc-endnotes") {
-		return true;
-	}
-	const label = tag.attributes.get("aria-label")?.toLowerCase();
+	if (role?.toLowerCase() === "doc-endnotes") return true;
+	const label = ariaLabel?.toLowerCase();
 	return (
-		tag.name === "section" &&
-		label !== undefined &&
-		["הערות", "הערות שוליים", "footnotes", "endnotes"].includes(label)
+		tag === "section" && label !== undefined && FOOTNOTE_ARIA_LABELS.has(label)
 	);
+}
+
+/** Non-global matcher for a serialized sup that is a footnote reference, not ordinary superscript. */
+export const FOOTNOTE_REFERENCE_SUP_PATTERN =
+	/doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i;
+
+function isFootnoteTag(tag: FootnoteTag): boolean {
+	return isFootnoteContainer({
+		tagName: tag.name,
+		className: tag.attributes.get("class"),
+		role: tag.attributes.get("role"),
+		ariaLabel: tag.attributes.get("aria-label"),
+	});
 }
 
 function footnoteContainerStart(html: string): number {
@@ -397,9 +432,7 @@ export function stripArticleFootnoteContent(html: string): string {
 	const start = footnoteContainerStart(html);
 	const main = start === -1 ? html : html.slice(0, start);
 	return main.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, (sup) =>
-		/doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(sup)
-			? ""
-			: sup,
+		FOOTNOTE_REFERENCE_SUP_PATTERN.test(sup) ? "" : sup,
 	);
 }
 
