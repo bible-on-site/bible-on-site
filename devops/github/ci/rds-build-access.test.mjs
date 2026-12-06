@@ -1682,6 +1682,11 @@ test("privileged completion cleanup checks trusted default-branch code before AW
 		"utf8",
 	);
 	const configuration = parse(workflow);
+	assert.equal(configuration.concurrency, undefined);
+	assert.deepEqual(configuration.jobs.cleanup.concurrency, {
+		group: "${{ github.repository }}-rds-cleanup",
+		"cancel-in-progress": false,
+	});
 	assert.deepEqual(configuration.on.workflow_run, {
 		workflows: ["Continuous Integration"],
 		types: ["completed"],

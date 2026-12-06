@@ -18,12 +18,6 @@ on:
 
 permissions: {}
 
-# A single cleanup runs at a time and each run sweeps every stale build lease,
-# so a newer completion superseding the queued run loses no coverage.
-concurrency:
-  group: ${{ github.repository }}-rds-cleanup
-  cancel-in-progress: false
-
 jobs:
   cleanup:
     if: >-
@@ -32,6 +26,10 @@ jobs:
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    # Only eligible cleanup jobs enter this queue. Each one sweeps every stale lease.
+    concurrency:
+      group: ${{ github.repository }}-rds-cleanup
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

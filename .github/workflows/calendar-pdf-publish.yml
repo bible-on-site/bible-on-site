@@ -55,7 +55,7 @@ on:
 # Publications are strictly ordered (objects verified before the manifest
 # flip); never let two runs interleave writes.
 concurrency:
-  group: calendar-pdf-artifacts
+  group: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish_from_this_ref) && 'calendar-pdf-artifacts' || format('calendar-pdf-validation-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:
