@@ -117,7 +117,7 @@ pub async fn get_entry_detail(
         return Ok(None);
     };
 
-    let entities = LinkedEntityRow::find_by_statement(Statement::from_sql_and_values(
+    let entities_query = LinkedEntityRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         r#"SELECT ee.id, ee.entity_id, e.entity_type, e.name AS entity_name
            FROM tanahpedia_entry_entity ee
@@ -125,11 +125,8 @@ pub async fn get_entry_detail(
            WHERE ee.entry_id = ?"#,
         [model.id.clone().into()],
     ))
-    .all(db.get_connection())
-    .await
-    .map_err(db_error)?;
-
-    let occurrences = OccurrenceRow::find_by_statement(Statement::from_sql_and_values(
+    .all(db.get_connection());
+    let occurrences_query = OccurrenceRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         r#"SELECT DISTINCT
               ets.perek_id, ets.pasuk_number, ets.segment_start, ets.segment_end
@@ -139,9 +136,14 @@ pub async fn get_entry_detail(
            ORDER BY ets.perek_id, ets.pasuk_number, ets.segment_start, ets.segment_end"#,
         [model.id.clone().into()],
     ))
-    .all(db.get_connection())
-    .await
-    .map_err(db_error)?;
+    .all(db.get_connection());
+    let (entities, occurrences, reading_metric) = tokio::join!(
+        entities_query,
+        occurrences_query,
+        reading_metrics_service::metric_by_entry_id(db, &model.id),
+    );
+    let entities = entities.map_err(db_error)?;
+    let occurrences = occurrences.map_err(db_error)?;
 
     Ok(Some(TanahpediaEntryDetail {
         id: model.id.clone(),
@@ -167,9 +169,7 @@ pub async fn get_entry_detail(
                 segment_end: row.segment_end,
             })
             .collect(),
-        reading_metric: reading_metrics_service::metric_by_entry_id(db, &model.id)
-            .await?
-            .map(Into::into),
+        reading_metric: reading_metric?.map(Into::into),
     }))
 }
 
@@ -412,11 +412,25 @@ struct EntityWithEntriesRow {
     entry_title: Option<String>,
 }
 
-const SELECT_ENTITY_ENTRIES: &str = r#"SELECT e.id AS entity_id, e.name AS entity_name,
-        ent.id AS entry_id, ent.unique_name AS entry_unique_name, ent.title AS entry_title
-    FROM tanahpedia_entity e
-    LEFT JOIN tanahpedia_entry_entity ee ON ee.entity_id = e.id
-    LEFT JOIN tanahpedia_entry ent ON ent.id = ee.entry_id"#;
+/// Category pages are bounded like every other listing. The first page keeps
+/// current small categories intact; clients continue with `offset` while a
+/// page comes back full.
+pub const TANAHPEDIA_CATEGORY_DEFAULT_LIMIT: i32 = 200;
+pub const TANAHPEDIA_CATEGORY_MAX_LIMIT: i32 = 500;
+
+fn category_page(limit: Option<i32>, offset: Option<i32>) -> Result<(i32, i32), ServiceError> {
+    let limit = limit.unwrap_or(TANAHPEDIA_CATEGORY_DEFAULT_LIMIT);
+    let offset = offset.unwrap_or(0);
+    if !(1..=TANAHPEDIA_CATEGORY_MAX_LIMIT).contains(&limit) {
+        return Err(ServiceError::bad_request(&format!(
+            "limit must be between 1 and {TANAHPEDIA_CATEGORY_MAX_LIMIT}"
+        )));
+    }
+    if offset < 0 {
+        return Err(ServiceError::bad_request("offset must be non-negative"));
+    }
+    Ok((limit, offset))
+}
 
 fn group_entities(
     rows: Vec<EntityWithEntriesRow>,
@@ -453,15 +467,26 @@ fn group_entities(
         .collect()
 }
 
-/// All entities of a base entity type with their linked entries.
+/// One page of entities of a base entity type with their linked entries. The
+/// entity page is materialized in a derived table before the entry fan-out so
+/// LIMIT/OFFSET counts entities, not joined entry rows.
 async fn entities_with_entries(
     db: &Database,
     entity_type: &str,
+    limit: i32,
+    offset: i32,
 ) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
     let rows = EntityWithEntriesRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
-        format!("{SELECT_ENTITY_ENTRIES} WHERE e.entity_type = ? ORDER BY e.name"),
-        [entity_type.into()],
+        r#"SELECT e.id AS entity_id, e.name AS entity_name,
+               ent.id AS entry_id, ent.unique_name AS entry_unique_name, ent.title AS entry_title
+           FROM (SELECT id FROM tanahpedia_entity
+                 WHERE entity_type = ? ORDER BY name, id LIMIT ? OFFSET ?) page
+           JOIN tanahpedia_entity e ON e.id = page.id
+           LEFT JOIN tanahpedia_entry_entity ee ON ee.entity_id = e.id
+           LEFT JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
+           ORDER BY e.name, e.id"#,
+        [entity_type.into(), limit.into(), offset.into()],
     ))
     .all(db.get_connection())
     .await
@@ -474,23 +499,28 @@ async fn entities_with_entries(
 async fn entities_with_entries_by_role(
     db: &Database,
     role: &str,
+    limit: i32,
+    offset: i32,
 ) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
     // The caller validates `sub` is a person role before dispatching here.
     let role_table = person_role_table(role);
     let sql = format!(
         r#"SELECT e.id AS entity_id, e.name AS entity_name,
                ent.id AS entry_id, ent.unique_name AS entry_unique_name, ent.title AS entry_title
-        FROM {role_table} r
-        JOIN tanahpedia_person p ON p.id = r.person_id
-        JOIN tanahpedia_entity e ON e.id = p.entity_id
+        FROM (SELECT e2.id
+              FROM {role_table} r
+              JOIN tanahpedia_person p ON p.id = r.person_id
+              JOIN tanahpedia_entity e2 ON e2.id = p.entity_id
+              ORDER BY e2.name, e2.id LIMIT ? OFFSET ?) page
+        JOIN tanahpedia_entity e ON e.id = page.id
         LEFT JOIN tanahpedia_entry_entity ee ON ee.entity_id = e.id
         LEFT JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
-        ORDER BY e.name"#
+        ORDER BY e.name, e.id"#
     );
     let rows = match EntityWithEntriesRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         &sql,
-        [],
+        [limit.into(), offset.into()],
     ))
     .all(db.get_connection())
     .await
@@ -510,6 +540,8 @@ async fn entities_with_entries_by_animal_classification(
     db: &Database,
     dimension: &str,
     value: &str,
+    limit: i32,
+    offset: i32,
 ) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
     // The caller validates the subcategory dimension before dispatching here.
     let (table, column) = if dimension == "kind" {
@@ -524,18 +556,21 @@ async fn entities_with_entries_by_animal_classification(
     let sql = format!(
         r#"SELECT e.id AS entity_id, e.name AS entity_name,
                ent.id AS entry_id, ent.unique_name AS entry_unique_name, ent.title AS entry_title
-        FROM {table} ac
-        JOIN tanahpedia_animal a ON a.id = ac.animal_id
-        JOIN tanahpedia_entity e ON e.id = a.entity_id
+        FROM (SELECT e2.id
+              FROM {table} ac
+              JOIN tanahpedia_animal a ON a.id = ac.animal_id
+              JOIN tanahpedia_entity e2 ON e2.id = a.entity_id
+              WHERE ac.{column} = ?
+              ORDER BY e2.name, e2.id LIMIT ? OFFSET ?) page
+        JOIN tanahpedia_entity e ON e.id = page.id
         LEFT JOIN tanahpedia_entry_entity ee ON ee.entity_id = e.id
         LEFT JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
-        WHERE ac.{column} = ?
-        ORDER BY e.name"#
+        ORDER BY e.name, e.id"#
     );
     let rows = EntityWithEntriesRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         &sql,
-        [value.into()],
+        [value.into(), limit.into(), offset.into()],
     ))
     .all(db.get_connection())
     .await
@@ -551,20 +586,23 @@ pub async fn get_entities_with_entries(
     db: &Database,
     entity_type: &str,
     sub: Option<&str>,
+    limit: Option<i32>,
+    offset: Option<i32>,
 ) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
     tracing::info_span!("tanahpedia_entries_service::get_entities_with_entries", %entity_type, ?sub);
+    let (limit, offset) = category_page(limit, offset)?;
     match sub {
         Some(key) if entity_type == "PERSON" && PERSON_ROLE_CATEGORIES.contains(&key) => {
-            entities_with_entries_by_role(db, key).await
+            entities_with_entries_by_role(db, key, limit, offset).await
         }
         Some(key) if entity_type == "ANIMAL" && is_animal_kind_category(key) => {
-            entities_with_entries_by_animal_classification(db, "kind", key).await
+            entities_with_entries_by_animal_classification(db, "kind", key, limit, offset).await
         }
         Some(key) if entity_type == "ANIMAL" && is_animal_purity_category(key) => {
-            entities_with_entries_by_animal_classification(db, "purity", key).await
+            entities_with_entries_by_animal_classification(db, "purity", key, limit, offset).await
         }
         Some(_) => Ok(Vec::new()),
-        None => entities_with_entries(db, entity_type).await,
+        None => entities_with_entries(db, entity_type, limit, offset).await,
     }
 }
 
@@ -1112,7 +1150,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let entities = get_entities_with_entries(&db, "PERSON", None)
+        let entities = get_entities_with_entries(&db, "PERSON", None, None, None)
             .await
             .unwrap();
 
@@ -1140,7 +1178,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let entities = get_entities_with_entries(&db, "PERSON", Some("PROPHET"))
+        let entities = get_entities_with_entries(&db, "PERSON", Some("PROPHET"), None, None)
             .await
             .unwrap();
 
@@ -1165,7 +1203,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let entities = get_entities_with_entries(&db, "ANIMAL", Some("CHAYA"))
+        let entities = get_entities_with_entries(&db, "ANIMAL", Some("CHAYA"), None, None)
             .await
             .unwrap();
 
@@ -1190,7 +1228,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let entities = get_entities_with_entries(&db, "PERSON", Some("KING"))
+        let entities = get_entities_with_entries(&db, "PERSON", Some("KING"), None, None)
             .await
             .unwrap();
 
@@ -1216,7 +1254,7 @@ mod tests {
                 .into_connection(),
         );
 
-        let entities = get_entities_with_entries(&db, "ANIMAL", Some("TAHOR"))
+        let entities = get_entities_with_entries(&db, "ANIMAL", Some("TAHOR"), None, None)
             .await
             .unwrap();
 
@@ -1231,11 +1269,33 @@ mod tests {
         let db =
             Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
 
-        let entities = get_entities_with_entries(&db, "PERSON", Some("BOGUS"))
+        let entities = get_entities_with_entries(&db, "PERSON", Some("BOGUS"), None, None)
             .await
             .unwrap();
 
         assert!(entities.is_empty());
+    }
+
+    #[tokio::test]
+    async fn category_listing_rejects_invalid_page_arguments_before_database_access() {
+        let db =
+            Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
+        for (limit, offset) in [
+            (Some(0), None),
+            (Some(TANAHPEDIA_CATEGORY_MAX_LIMIT + 1), None),
+            (None, Some(-1)),
+        ] {
+            assert!(matches!(
+                get_entities_with_entries(&db, "PERSON", None, limit, offset).await,
+                Err(ServiceError::BadRequest(_))
+            ));
+        }
+        assert!(
+            db.get_connection()
+                .clone()
+                .into_transaction_log()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -1437,13 +1497,16 @@ mod tests {
                 )])
                 .into_connection(),
         );
-        let entities = get_entities_with_entries(&missing, "PERSON", Some("TANAH_COMMENTATOR"))
-            .await
-            .unwrap();
+        let entities =
+            get_entities_with_entries(&missing, "PERSON", Some("TANAH_COMMENTATOR"), None, None)
+                .await
+                .unwrap();
         assert!(entities.is_empty());
 
         let failing = mock_db_with_error("Connection lost");
-        let result = get_entities_with_entries(&failing, "PERSON", Some("TANAH_COMMENTATOR")).await;
+        let result =
+            get_entities_with_entries(&failing, "PERSON", Some("TANAH_COMMENTATOR"), None, None)
+                .await;
         assert!(matches!(result, Err(ServiceError::InternalServerError(_))));
     }
 }
