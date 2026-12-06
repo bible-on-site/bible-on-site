@@ -584,20 +584,6 @@ export function contributionOutputSchema(
 	};
 }
 
-export function contributionLlmStatus() {
-	return {
-		local: {
-			enabled: true,
-			execution: "workstation_worker" as const,
-			model: process.env.LOCAL_LLM_MODEL?.trim() ?? "",
-		},
-		aws: {
-			enabled: Boolean(process.env.BEDROCK_MODEL_ID?.trim()),
-			model: process.env.BEDROCK_MODEL_ID?.trim() ?? "",
-		},
-	};
-}
-
 export function contributionSystemPrompt(): string {
 	return [
 		"Draft evidence-backed Tanahpedia pull requests from the issue. Return JSON only matching the output schema.",
@@ -622,46 +608,6 @@ export function contributionSystemPrompt(): string {
 		"Write review descriptions and titles in Hebrew. Explain uncertainty explicitly. Human review is mandatory.",
 		'Return shape: {"pullRequests":[{"title":"...","description":"...","evidenceIndexes":[0],"changes":[{"kind":"...","after":{}}]}]}. The decoder schema defines the permitted fields.',
 	].join("\n");
-}
-
-async function localGenerate(
-	system: string,
-	user: string,
-	schema: ReturnType<typeof contributionOutputSchema>,
-): Promise<{ content: string; model: string }> {
-	const model = process.env.LOCAL_LLM_MODEL?.trim();
-	if (!model)
-		throw new Error("LOCAL_LLM_MODEL is not configured on the admin server");
-	const base = new URL(
-		process.env.LOCAL_LLM_URL?.trim() || "http://127.0.0.1:11434",
-	);
-	if (!["http:", "https:"].includes(base.protocol))
-		throw new Error("Invalid local model URL");
-	const response = await fetch(new URL("/api/chat", base), {
-		method: "POST",
-		redirect: "error",
-		signal: AbortSignal.timeout(120000),
-		headers: { "Content-Type": "application/json" },
-		body: canonicalJson({
-			model,
-			stream: false,
-			think: false,
-			format: schema,
-			options: { temperature: 0, num_predict: 4096 },
-			messages: [
-				{ role: "system", content: system },
-				{ role: "user", content: user },
-			],
-		}),
-	});
-	if (!response.ok)
-		throw new Error(`Local model returned HTTP ${response.status}`);
-	const body = record(await response.json(), "local model response");
-	const message = record(body.message, "local model message");
-	return {
-		content: textField(message.content, "model output", 100000),
-		model: typeof body.model === "string" ? body.model : model,
-	};
 }
 
 export async function awsGenerate(
@@ -935,25 +881,6 @@ export async function prepareContributionGeneration(
 			: contributionSystemPrompt(),
 		user,
 	};
-}
-
-export async function generateContributionPrs(
-	raw: unknown,
-): Promise<Contribution[]> {
-	const context = await prepareContributionGeneration(raw);
-	if (
-		context.issue.generation?.task ||
-		(context.issue.generation &&
-			["queued", "running"].includes(context.issue.generation.status))
-	) {
-		throw new Error(
-			"This issue uses assigned-agent work. Follow or rerun its saved agent task instead of generating another proposal.",
-		);
-	}
-	const result = await (context.provider === "local_llm"
-		? localGenerate
-		: awsGenerate)(context.system, context.user, context.schema);
-	return createGeneratedContributionPrs(context, result);
 }
 
 function enableGeneratedIssueClosure(proposal: Contribution, issueId: string) {

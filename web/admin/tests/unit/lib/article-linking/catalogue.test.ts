@@ -5,10 +5,7 @@ import {
 	resolvePerekRef,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
-import {
-	LINK_PROPOSAL_ACTIONS,
-	LINK_PROPOSAL_STATUSES,
-} from "~/lib/article-linking/types";
+import { LINK_PROPOSAL_ACTIONS } from "~/lib/article-linking/types";
 import { catalogue } from "./fixture";
 
 describe("resolvePerekRef", () => {
@@ -95,15 +92,7 @@ describe("catalogue labels", () => {
 });
 
 describe("proposal lifecycle constants", () => {
-	it("pins the status and action vocabulary", () => {
-		expect(LINK_PROPOSAL_STATUSES).toEqual([
-			"pending",
-			"held",
-			"approved",
-			"rejected",
-			"applied",
-			"stale",
-		]);
+	it("pins the action vocabulary", () => {
 		expect(LINK_PROPOSAL_ACTIONS).toEqual([
 			"add",
 			"remove",

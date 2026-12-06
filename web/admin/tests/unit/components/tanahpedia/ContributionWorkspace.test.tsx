@@ -31,14 +31,12 @@ const mocks = vi.hoisted(() => ({
 	articleSearch: vi.fn(),
 	subjectSearch: vi.fn(),
 	articleGenerate: vi.fn(),
-	status: vi.fn(),
 	agents: vi.fn(),
 	create: vi.fn(),
 	edit: vi.fn(),
 	update: vi.fn(),
 	merge: vi.fn(),
 	recover: vi.fn(),
-	generate: vi.fn(),
 	resolveId: vi.fn(),
 	resolveNumber: vi.fn(),
 }));
@@ -95,14 +93,12 @@ vi.mock("~/server/tanahpedia/contributions", () => ({
 	getContributionArticleLinkPreview: mocks.articlePreview,
 	searchContributionArticles: mocks.articleSearch,
 	findContributionSubjects: mocks.subjectSearch,
-	getContributionLlmStatus: mocks.status,
 	getContributionAgents: mocks.agents,
 	createContributionItem: mocks.create,
 	editContributionItem: mocks.edit,
 	updateContributionItem: mocks.update,
 	mergeContributionItem: mocks.merge,
 	recoverContributionItem: mocks.recover,
-	generateIssuePrs: mocks.generate,
 	resolveContributionId: mocks.resolveId,
 	resolveContributionNumber: mocks.resolveNumber,
 }));
@@ -304,14 +300,12 @@ describe("issues and PR administration", () => {
 			mocks.articleSearch,
 			mocks.subjectSearch,
 			mocks.articleGenerate,
-			mocks.status,
 			mocks.agents,
 			mocks.create,
 			mocks.edit,
 			mocks.update,
 			mocks.merge,
 			mocks.recover,
-			mocks.generate,
 			mocks.resolveId,
 			mocks.resolveNumber,
 		])
@@ -391,10 +385,6 @@ describe("issues and PR administration", () => {
 			entities: [],
 			targets: [],
 		});
-		mocks.status.mockResolvedValue({
-			local: { enabled: true, model: "local" },
-			aws: { enabled: true, model: "aws" },
-		});
 		mocks.create.mockResolvedValue(issue);
 		mocks.edit.mockResolvedValue(issue);
 		mocks.update.mockResolvedValue(issue);
@@ -415,7 +405,6 @@ describe("issues and PR administration", () => {
 			return { id: row.id, kind: row.kind, number: row.number };
 		});
 		mocks.navigate.mockResolvedValue(undefined);
-		mocks.generate.mockResolvedValue([pr]);
 		mocks.agents.mockResolvedValue([]);
 	});
 	afterEach(() => {
@@ -884,7 +873,6 @@ describe("issues and PR administration", () => {
 		expect(
 			await screen.findByRole("button", { name: "הפעלה נוספת" }),
 		).toBeEnabled();
-		expect(mocks.generate).not.toHaveBeenCalled();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
 	it("cancels a newly opened composer and returns to its queue", async () => {
@@ -2194,7 +2182,10 @@ describe("issues and PR administration", () => {
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
-		).toHaveAttribute("href", `/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`);
+		).toHaveAttribute(
+			"href",
+			`/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`,
+		);
 		const linked = within(
 			screen.getByRole("region", { name: "הצעות השינוי של הפנייה" }),
 		);
@@ -3113,7 +3104,6 @@ describe("issues and PR administration", () => {
 					}),
 				}),
 			);
-			expect(mocks.generate).not.toHaveBeenCalled();
 		},
 	);
 	it("keeps evidence and manual proposal creation available to an assigned issue", async () => {
@@ -3187,7 +3177,6 @@ describe("issues and PR administration", () => {
 				}),
 			}),
 		);
-		expect(mocks.generate).not.toHaveBeenCalled();
 	});
 	it("renders closed discussions and allows reopening", async () => {
 		mocks.search = { id: ID };

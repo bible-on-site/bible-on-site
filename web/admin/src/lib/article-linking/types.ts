@@ -4,21 +4,9 @@
  * Proposals are evidence-backed DRAFTS only — generation never publishes
  * relationships, verifies coverage, rewrites content, approves its own
  * output or executes relationship SQL. Every proposal flows through the
- * shared relationship registry (#3102) for validation, and an authorized
- * human applies the approved patch through the production write path.
+ * shared relationship registry (#3102) for validation and into an ordinary
+ * contribution PR for human review and merge.
  */
-
-/** Lifecycle — `held` means unresolved (missing/ambiguous target, pending
- * schema); `stale` means the article or base links changed since generation. */
-export const LINK_PROPOSAL_STATUSES = [
-	"pending",
-	"held",
-	"approved",
-	"rejected",
-	"applied",
-	"stale",
-] as const;
-export type LinkProposalStatus = (typeof LINK_PROPOSAL_STATUSES)[number];
 
 /** Registry operation names a proposal may carry. */
 export const LINK_PROPOSAL_ACTIONS = [
@@ -84,8 +72,7 @@ export interface ProposalEvidence {
 	spanEnd: number | null;
 }
 
-/** The relationship state a proposal was generated against — both the
- * base record and (post-apply) the exact after-record. */
+/** The relationship state a proposal was generated against. */
 export interface ArticleLinkSnapshot {
 	perekId: number;
 	authorId: number;
@@ -93,46 +80,6 @@ export interface ArticleLinkSnapshot {
 	coveringSources: PasukCoordinate[];
 	/** tanah_article_dedication ids currently assigned to the article. */
 	dedicationIds: number[];
-}
-
-/** One stored proposal row (camelCase mirror of tanah_article_link_proposal). */
-export interface LinkProposal {
-	id: string;
-	runId: string;
-	articleId: number;
-	relationshipKey: string;
-	action: LinkProposalAction;
-	target: ProposalTarget;
-	targetLabel: string;
-	evidence: ProposalEvidence[] | null;
-	rationale: string | null;
-	/** Advisory score — never an approval threshold. */
-	confidence: number | null;
-	conflict: string | null;
-	status: LinkProposalStatus;
-	dedupeKey: string;
-	decisionKey: string;
-	generator: string;
-	model: string | null;
-	promptVersion: string;
-	baseContentHash: string;
-	baseSnapshot: ArticleLinkSnapshot | null;
-	promptTokens: number | null;
-	completionTokens: number | null;
-	/** Human-edited final patch — separate from the model output. */
-	reviewPatch: ProposalTarget | null;
-	reviewNotes: string | null;
-	reviewer: string | null;
-	reviewedAt: string | null;
-	appliedAt: string | null;
-	appliedSnapshot: ArticleLinkSnapshot | null;
-	createdAt: string;
-	updatedAt: string;
-	/**
-	 * Computed at read/apply time: the article's current content hash no
-	 * longer equals `baseContentHash`. A stale proposal is never applied.
-	 */
-	staleNow: boolean;
 }
 
 /** A validated candidate before persistence — `status` is `pending` or

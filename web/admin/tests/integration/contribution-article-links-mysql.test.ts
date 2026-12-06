@@ -10,7 +10,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import type { ArticleRelationshipsMutationInput } from "~/lib/article-linking/merge";
+import type { ArticleRelationshipsMutationInput } from "~/server/article-relationships-api";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
@@ -40,7 +40,6 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 vi.mock("~/server/article-relationships-api", () => ({
-	articleApiConfigured: () => true,
 	updateArticleRelationships: api.write,
 }));
 vi.mock("~/server/website-revalidate", () => ({
