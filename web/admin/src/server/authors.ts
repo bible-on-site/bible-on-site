@@ -49,7 +49,6 @@ export const getAuthorOptions = createServerFn({ method: "GET" }).handler(
 		query<AuthorOption>("SELECT id, name FROM tanah_author ORDER BY name"),
 );
 
-// Get all authors
 export const getAuthors = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const rows = await query<AuthorRow>(
@@ -62,7 +61,6 @@ export const getAuthors = createServerFn({ method: "GET" }).handler(
 	},
 );
 
-// Get author by ID
 export const getAuthor = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
 	.handler(async ({ data: id }) => {
@@ -78,7 +76,6 @@ export const getAuthor = createServerFn({ method: "GET" })
 		return toResolvedAuthor(row);
 	});
 
-// Create author
 export const createAuthor = createServerFn({ method: "POST" })
 	.validator((data: AuthorFormData) => data)
 	.handler(async ({ data }) => {
@@ -109,7 +106,6 @@ export const createAuthor = createServerFn({ method: "POST" })
 		return author;
 	});
 
-// Update author
 export const updateAuthor = createServerFn({ method: "POST" })
 	.validator((data: { id: number } & AuthorFormData) => data)
 	.handler(async ({ data }) => {
@@ -150,7 +146,6 @@ export const updateAuthor = createServerFn({ method: "POST" })
 		return author;
 	});
 
-// Delete author
 export const deleteAuthor = createServerFn({ method: "POST" })
 	.validator((data: number) => data)
 	.handler(async ({ data: id }) => {

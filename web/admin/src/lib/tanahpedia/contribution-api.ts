@@ -205,7 +205,7 @@ export function validateApiSequence(value: unknown): ReviewedChange[] {
 			kind: input.kind,
 			targetId,
 			before: change.before as ReviewedChange["before"],
-			after: input.after as unknown as ReviewedChange["after"],
+			after: input.after,
 			labels: labels as Record<string, string>,
 			...(personNames ? { personNames } : {}),
 			...(sourceTarget ? { sourceTarget } : {}),

@@ -337,7 +337,7 @@ function prepareVisualRepair(change: Contribution["changes"][number]) {
 	return {
 		...change,
 		before: null,
-		after: input.after as unknown as ChangeState,
+		after: input.after,
 		labels,
 	};
 }
@@ -347,7 +347,7 @@ function fromReviewed(change: Contribution["changes"][number]): DraftChange {
 		return {
 			...newChange(change.kind),
 			targetId: change.targetId,
-			articleMentions: change.after as unknown as ArticleMentionChange,
+			articleMentions: change.after as ArticleMentionChange,
 			articleMentionLabels: change.labels,
 		};
 	}
@@ -359,7 +359,7 @@ function fromReviewed(change: Contribution["changes"][number]): DraftChange {
 			deleting: false,
 			fields: {},
 			placeProfile: placeProfileDraft(
-				change.after as unknown as PlaceProfileChange,
+				change.after as PlaceProfileChange,
 				change.labels,
 			),
 		};

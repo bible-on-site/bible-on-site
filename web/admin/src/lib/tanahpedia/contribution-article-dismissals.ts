@@ -1,5 +1,4 @@
 import type { PasukCoordinate } from "~/lib/article-linking/types";
-import { canonicalJson } from "~/lib/canonical-json";
 import {
 	type ArticleDedicationAssignment,
 	type ArticleLinkCommand,
@@ -8,7 +7,7 @@ import {
 	validateArticleLinkChange,
 	validateArticleLinkState,
 } from "./contribution-article-links";
-import type { ReviewedChange } from "./contributions";
+import { type ReviewedChange, sameState } from "./contributions";
 
 const SET_PROPERTIES = [
 	"coveringSources",
@@ -27,9 +26,6 @@ type ArticleMember = PasukCoordinate | ArticleDedicationAssignment | number;
 type ArticleLinkDismissal =
 	| { kind: "property"; property: string }
 	| { kind: "set_member"; property: string; memberKey: string };
-
-const equal = (left: unknown, right: unknown) =>
-	canonicalJson(left) === canonicalJson(right);
 
 export function articleLinkMemberKey(member: ArticleMember): string {
 	if (typeof member === "number") return String(member);
@@ -57,7 +53,7 @@ export function changedArticleLinkMembers(
 	const next = membersByKey<ArticleMember>(after[property]);
 	return new Set(
 		[...new Set([...old.keys(), ...next.keys()])].filter(
-			(key) => !equal(old.get(key), next.get(key)),
+			(key) => !sameState(old.get(key), next.get(key)),
 		),
 	);
 }
@@ -166,7 +162,7 @@ export function applyArticleLinkDismissals(
 		if (selection.kind === "property") {
 			if (setProperty(property) && members.has(property))
 				throw new Error("Article-link dismissal selections overlap");
-			if (equal(before[property], after[property]))
+			if (sameState(before[property], after[property]))
 				throw new Error("The selected article link did not change");
 			properties.add(property);
 			continue;
@@ -208,7 +204,7 @@ export function applyArticleLinkDismissals(
 			"אימות הכיסוי מחייב לפחות פסוק מקושר. יש להשאיר קישור או לקבל את ביטול האימות.",
 		);
 	const desired = validateArticleLinkState(next);
-	if (equal(before, desired)) return null;
+	if (sameState(before, desired)) return null;
 
 	const coverageNarrowed =
 		properties.has("coverageVerified") ||
@@ -247,9 +243,9 @@ export function applyArticleLinkDismissals(
 		...input,
 		after: { commands },
 	}).after;
-	if (!equal(projectArticleLinks(before, narrowed), desired))
+	if (!sameState(projectArticleLinks(before, narrowed), desired))
 		throw new Error(
 			"The remaining article links cannot reproduce the reviewed changes",
 		);
-	return { ...change, after: narrowed as unknown as ReviewedChange["after"] };
+	return { ...change, after: narrowed };
 }

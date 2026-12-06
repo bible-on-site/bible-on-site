@@ -30,10 +30,10 @@ export const LINK_PROPOSAL_ACTIONS = [
 export type LinkProposalAction = (typeof LINK_PROPOSAL_ACTIONS)[number];
 
 /** One canonical pasuk coordinate (same shape as the write contract). */
-export interface PasukCoordinate {
+export type PasukCoordinate = {
 	perekId: number;
 	pasuk: number;
-}
+};
 
 /** Normalized target payloads — keyed by the registry relationship key.
  * Stored verbatim in `target_json`; `review_patch_json` carries a human edit

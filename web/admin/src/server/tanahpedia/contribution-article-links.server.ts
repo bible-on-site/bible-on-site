@@ -11,10 +11,7 @@ import {
 	projectArticleLinks,
 	validateArticleLinkState,
 } from "~/lib/tanahpedia/contribution-article-links";
-import type {
-	ChangeState,
-	ReviewedChange,
-} from "~/lib/tanahpedia/contributions";
+import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import {
 	type ArticleReviewSource,
 	articleReviewToken,
@@ -263,8 +260,8 @@ export async function prepareArticleLinkChange(
 	return {
 		kind: "article_links",
 		targetId: input.targetId,
-		before: before as unknown as ChangeState,
-		after: input.after as unknown as ChangeState,
+		before,
+		after: input.after,
 		labels,
 	};
 }

@@ -126,8 +126,8 @@ export function assertGeneratedReferences(
 				"The model referenced a target not supplied in the issue context",
 			);
 		if (!change.after) continue;
-		const altGroupId = (change.after as unknown as Record<string, unknown>)
-			.altGroupId;
+		const after: ChangeState = change.after;
+		const altGroupId = after.altGroupId;
 		if (
 			altGroupId &&
 			!(catalogue.references?.alternative ?? []).some(
@@ -1040,14 +1040,13 @@ export async function createGeneratedContributionPrs(
 		);
 		for (const change of changes) {
 			if (!change.after) continue;
+			const after: ChangeState = change.after;
 			for (const key of [
 				"sourceCitation",
 				"personSourceCitation",
 				"sourceText",
 			] as const) {
-				const citation = (change.after as unknown as Record<string, unknown>)[
-					key
-				];
+				const citation = after[key];
 				if (citation && !allowedCitations.has(String(citation)))
 					throw new Error(
 						"The model invented a citation that is not supplied in the issue. No PRs were created.",

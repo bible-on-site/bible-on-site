@@ -307,7 +307,7 @@ export const getContribution = createServerFn({ method: "GET" })
 			return item;
 		const [place] = changes;
 		if (place.kind !== "place_profile") return item;
-		const after = place.after as unknown as PlaceProfileChange | null;
+		const after = place.after as PlaceProfileChange | null;
 		if (!after?.occurrences?.length) return item;
 		try {
 			const occurrenceContexts = await readScriptureOccurrenceContexts(

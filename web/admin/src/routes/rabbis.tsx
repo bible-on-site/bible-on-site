@@ -14,13 +14,11 @@ export const Route = createFileRoute("/rabbis")({
 });
 
 function RabbisLayout() {
-	// Check if we're on a child route (like /rabbis/1 or /rabbis/new)
 	const childMatch = useMatch({
 		from: "/rabbis/$id",
 		shouldThrow: false,
 	});
 
-	// If we're on a child route, render the Outlet (child component)
 	if (childMatch) {
 		return <Outlet />;
 	}
