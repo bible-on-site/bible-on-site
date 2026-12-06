@@ -5,10 +5,6 @@ import {
 	resolvePerekRef,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
-import {
-	LINK_PROPOSAL_ACTIONS,
-	LINK_PROPOSAL_STATUSES,
-} from "~/lib/article-linking/types";
 import { catalogue } from "./fixture";
 
 describe("resolvePerekRef", () => {
@@ -91,24 +87,5 @@ describe("catalogue labels", () => {
 		const perek = catalogue.perakim[0];
 		expect(cataloguePerekLabel(perek)).toContain("בראשית");
 		expect(cataloguePasukLabel(perek, 1)).toContain("א");
-	});
-});
-
-describe("proposal lifecycle constants", () => {
-	it("pins the status and action vocabulary", () => {
-		expect(LINK_PROPOSAL_STATUSES).toEqual([
-			"pending",
-			"held",
-			"approved",
-			"rejected",
-			"applied",
-			"stale",
-		]);
-		expect(LINK_PROPOSAL_ACTIONS).toEqual([
-			"add",
-			"remove",
-			"replace",
-			"clear",
-		]);
 	});
 });

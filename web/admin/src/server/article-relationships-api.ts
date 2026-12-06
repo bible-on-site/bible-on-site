@@ -1,18 +1,29 @@
 /**
  * The admin's caller for the typed article-relationship write path (#3102):
  * `updateArticleRelationships` over the API's GraphQL endpoint, authorized
- * with `ARTICLE_API_KEY`. The link-proposal pipeline's apply step (#3103)
- * goes through here — never a private SQL shortcut — so every approved
- * write gets the contract's row lock, freshness checks, audit source and
+ * with `ARTICLE_API_KEY`. Contribution merge execution goes through here —
+ * never a private SQL shortcut — so every approved write gets the contract's row lock, freshness checks, audit source and
  * website invalidation in one transaction.
  *
  * Configured by `ARTICLE_API_URL` (default http://localhost:3003 — the
  * GraphQL endpoint is POST /) and `ARTICLE_API_KEY` (server-only secret;
  * never a VITE_* variable, which Vite inlines into the browser bundle).
  */
-import type { ArticleRelationshipsMutationInput } from "~/lib/article-linking/merge";
 import type { PasukCoordinate } from "~/lib/article-linking/types";
 import { canonicalJson } from "~/lib/canonical-json";
+
+export interface ArticleRelationshipsMutationInput {
+	source: string;
+	perekId?: number;
+	authorId?: number;
+	coveringSources?: PasukCoordinate[];
+	coverageVerified?: boolean;
+	expectedContentHash?: string;
+	expectedCoveringSources?: PasukCoordinate[];
+	moedIds?: number[];
+	expectedMoedIds?: number[];
+	expectedCoverageVerified?: boolean;
+}
 
 export interface ApiArticleRelationships {
 	perekId: number;
@@ -29,6 +40,10 @@ export interface UpdateRelationshipsResult {
 	revalidation: string;
 }
 
+export function articleApiConfigured(): boolean {
+	return Boolean(process.env.ARTICLE_API_KEY?.trim());
+}
+
 const MUTATION = `mutation UpdateArticleRelationships($articleId: Int!, $input: UpdateArticleRelationshipsInput!) {
 	updateArticleRelationships(articleId: $articleId, input: $input) {
 		revalidation
@@ -42,10 +57,6 @@ function apiBase(): string {
 		/\/+$/,
 		"",
 	);
-}
-
-export function articleApiConfigured(): boolean {
-	return Boolean(process.env.ARTICLE_API_KEY?.trim());
 }
 
 async function graphql<T>(

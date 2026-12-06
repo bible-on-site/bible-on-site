@@ -187,10 +187,9 @@ export interface NormalizedTarget {
 }
 
 /**
- * Normalizes a raw target payload (model output OR a human review patch —
- * the same shape) against the live catalogue. Exported for the review
- * endpoint: an edited patch is validated identically before it can be
- * approved — a forged id or out-of-range pasuk can never reach apply.
+ * Normalizes a raw target payload against the live catalogue. Validation is
+ * deliberately repeated server-side: a forged id or out-of-range pasuk can
+ * never become a stored draft or contribution change.
  */
 export function normalizeTarget(
 	relationshipKey: string,
