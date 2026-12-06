@@ -383,13 +383,6 @@ export function DailyBulletinPage() {
 													(!realAvailable || !confirmReal))
 											}
 											onClick={() => {
-												if (
-													busy ||
-													!modeUnsaved ||
-													(selectedAudience === "real" &&
-														(!realAvailable || !confirmReal))
-												)
-													return;
 												changeAudience.mutate({
 													audience: selectedAudience,
 													revision: settings.revision,
@@ -496,7 +489,6 @@ export function DailyBulletinPage() {
 										type="button"
 										disabled={busy || email.isFetching || modeUnsaved}
 										onClick={() => {
-											if (busy) return;
 											attemptKeys.current.set(
 												attemptScope,
 												crypto.randomUUID(),

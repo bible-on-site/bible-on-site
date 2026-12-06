@@ -129,6 +129,7 @@ describe("agent work evidence", () => {
 			...item({
 				status: "completed",
 				agentId: "registered",
+				triggerEventIds: ["human-comment"],
 				result: {
 					outcome: "implemented",
 					summary: "Created a draft for review",
@@ -153,6 +154,10 @@ describe("agent work evidence", () => {
 		);
 		expect(screen.getByText("My workstation")).toBeInTheDocument();
 		expect(screen.getByText("Created a draft for review")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "אירוע 1" })).toHaveAttribute(
+			"href",
+			"/issue/1#contribution-event-human-comment",
+		);
 		expect(screen.queryByText(/ההצעה עודכנה לגרסה/)).not.toBeInTheDocument();
 	});
 	it("renders the result, current work version and exact triggering comments without granting approval", () => {

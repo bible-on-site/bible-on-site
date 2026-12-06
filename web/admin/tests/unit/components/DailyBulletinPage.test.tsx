@@ -233,15 +233,18 @@ describe("daily bulletin preview and SES delivery", () => {
 		await act(async () => finish(job()));
 		await waitFor(() => expect(props().disabled).toBe(false));
 	});
-	it("keeps disabled audience saves and busy new-test actions inert", async () => {
-		serverState = { ...serverState, job: job("failed") };
+	it("disables audience saves and busy new-test actions", async () => {
+		serverState = {
+			...serverState,
+			job: job("failed", { counts: { custom_status: 2 } }),
+		};
 		renderPage();
 		await loaded();
+		expect(screen.getByText(/custom_status: 2/)).toBeInTheDocument();
 		const saveAudience = screen.getByRole("button", {
 			name: "שמירת קהל השליחה",
 		});
 		expect(saveAudience).toBeDisabled();
-		fireEvent.click(saveAudience);
 		expect(mocks.audience).not.toHaveBeenCalled();
 
 		fireEvent.click(screen.getByRole("tab", { name: "ווטסאפ" }));
@@ -253,8 +256,18 @@ describe("daily bulletin preview and SES delivery", () => {
 		fireEvent.click(screen.getByRole("tab", { name: 'דוא"ל' }));
 		const newTest = screen.getByRole("button", { name: "ניסיון חדש" });
 		expect(newTest).toBeDisabled();
-		fireEvent.click(newTest);
 		expect(mocks.emailSend).not.toHaveBeenCalled();
+	});
+
+	it("falls back to an unknown channel delivery status", async () => {
+		mocks.read.mockResolvedValue({
+			...saved,
+			delivery: [{ channel: "email", status: "provider_custom" }],
+		});
+		renderPage();
+		expect(
+			await screen.findByText('מצב ערוץ הדוא"ל בעלון זה: provider_custom'),
+		).toBeInTheDocument();
 	});
 
 	it("shows WhatsApp settings before preparation without authorizing a PDF send", async () => {

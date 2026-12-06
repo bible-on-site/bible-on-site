@@ -1827,12 +1827,12 @@ export function ContributionWorkspace({
 	});
 	type BulkFailure = { id: string; number: number; message: string };
 	type BulkOperation = { action: "close" | "assign"; assignee?: Assignee };
-	const [bulkOutcome, setBulkOutcome] = useState<{
-		succeeded: number;
-		failures: BulkFailure[];
-	} | null>(null);
-	const [failedBulkOperation, setFailedBulkOperation] =
-		useState<BulkOperation | null>(null);
+	const [bulkOutcome, setBulkOutcome] = useState<
+		(BulkOperation & {
+			succeeded: number;
+			failures: BulkFailure[];
+		}) | null
+	>(null);
 	const [bulkCloseRequest, setBulkCloseRequest] = useState<{
 		rows: Contribution[];
 		opener: HTMLElement | null;
@@ -1845,13 +1845,13 @@ export function ContributionWorkspace({
 		search.subject,
 		scope,
 	]);
-	useEffect(() => {
-		if (filterScope) {
-			setSelectedIds([]);
-			setBulkOutcome(null);
-			setFailedBulkOperation(null);
-		}
-	}, [filterScope]);
+	const [selectionFilterScope, setSelectionFilterScope] =
+		useState(filterScope);
+	if (selectionFilterScope !== filterScope) {
+		setSelectionFilterScope(filterScope);
+		setSelectedIds([]);
+		setBulkOutcome(null);
+	}
 	const openSelected = all.filter(
 		(row) => selectedIds.includes(row.id) && row.state === "open",
 	);
@@ -1893,11 +1893,9 @@ export function ContributionWorkspace({
 		},
 		onMutate: () => {
 			setBulkOutcome(null);
-			setFailedBulkOperation(null);
 		},
 		onSuccess: async ({ succeeded, failures, action, assignee }) => {
-			setBulkOutcome({ succeeded, failures });
-			setFailedBulkOperation(failures.length ? { action, assignee } : null);
+			setBulkOutcome({ succeeded, failures, action, assignee });
 			setSelectedIds(failures.map((failure) => failure.id));
 			await refresh();
 		},
@@ -2231,7 +2229,6 @@ export function ContributionWorkspace({
 									onClick={() => {
 										setSelectedIds([]);
 										setBulkOutcome(null);
-										setFailedBulkOperation(null);
 									}}
 								>
 									ניקוי בחירה
@@ -2305,27 +2302,21 @@ export function ContributionWorkspace({
 													type="button"
 													className="contribution-button"
 													disabled={!retryRows.length || bulk.isPending}
-													onClick={() => {
-														if (!failedBulkOperation) return;
+													onClick={() =>
 														bulk.mutate({
-															action: failedBulkOperation.action,
-															...(failedBulkOperation.assignee
-																? { assignee: failedBulkOperation.assignee }
+															action: bulkOutcome.action,
+															...(bulkOutcome.assignee
+																? { assignee: bulkOutcome.assignee }
 																: {}),
 															rows: retryRows,
-														});
-													}}
+														})
+													}
 												>
 													ניסיון חוזר לשורות שנכשלו
 												</button>
 											</>
 										)}
 									</div>
-								)}
-								{bulk.error && (
-									<p className="contribution-error" role="alert">
-										{bulk.error.message}
-									</p>
 								)}
 							</section>
 						)}
@@ -2422,29 +2413,25 @@ export function ContributionWorkspace({
 						: "טעינת דיונים נוספים"}
 				</button>
 			)}
-			<ConfirmDialog
-				open={Boolean(bulkCloseRequest)}
-				title="אישור סגירה מרובה"
-				message={
-					bulkCloseRequest
-						? kind === "pr"
+			{bulkCloseRequest && (
+				<ConfirmDialog
+					open
+					title="אישור סגירה מרובה"
+					message={
+						kind === "pr"
 							? `הפעולה תסגור ${bulkCloseRequest.rows.length} הצעות ללא מיזוג. השינויים לא יוחלו בנתונים, ואפשר יהיה לפתוח אותן מחדש.`
 							: `הפעולה תסגור ${bulkCloseRequest.rows.length} פניות. אפשר יהיה לפתוח אותן מחדש.`
-						: ""
-				}
-				confirmLabel={
-					bulkCloseRequest
-						? `סגירת ${bulkCloseRequest.rows.length} דיונים`
-						: "סגירה"
-				}
-				opener={bulkCloseRequest?.opener}
-				onCancel={() => setBulkCloseRequest(null)}
-				onConfirm={() => {
-					const request = bulkCloseRequest;
-					setBulkCloseRequest(null);
-					if (request) bulk.mutate({ action: "close", rows: request.rows });
-				}}
-			/>
+					}
+					confirmLabel={`סגירת ${bulkCloseRequest.rows.length} דיונים`}
+					opener={bulkCloseRequest.opener}
+					onCancel={() => setBulkCloseRequest(null)}
+					onConfirm={() => {
+						const request = bulkCloseRequest;
+						setBulkCloseRequest(null);
+						bulk.mutate({ action: "close", rows: request.rows });
+					}}
+				/>
+			)}
 		</div>
 	);
 }

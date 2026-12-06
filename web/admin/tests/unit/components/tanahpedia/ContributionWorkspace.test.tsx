@@ -1354,6 +1354,49 @@ describe("issues and PR administration", () => {
 		).toBeInTheDocument();
 	});
 
+	it("uses PR-specific wording in the bulk-close confirmation", async () => {
+		show("pr");
+		await screen.findByText(pr.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${pr.number}` }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
+		expect(
+			await screen.findByText(/הפעולה תסגור 1 הצעות ללא מיזוג/),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it("requires a human assignee name before bulk assignment", async () => {
+		show();
+		await screen.findByText(issue.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		fireEvent.change(screen.getByLabelText("אחראי"), {
+			target: { value: "human" },
+		});
+		const assign = screen.getByRole("button", { name: "שיוך מרובה" });
+		expect(assign).toBeDisabled();
+		fireEvent.change(screen.getByLabelText("שם משתמש אחראי"), {
+			target: { value: "doradsoft" },
+		});
+		expect(assign).toBeEnabled();
+		fireEvent.click(assign);
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+			data: {
+				id: issue.id,
+				version: issue.version,
+				action: "assign",
+				assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
+			},
+		});
+	});
+
 	it("bulk assigns selected rows and explains when assignment starts agent work", async () => {
 		const second = item({
 			id: "00000000-0000-4000-8000-000000000003",
@@ -1463,10 +1506,26 @@ describe("issues and PR administration", () => {
 				labels: {},
 			},
 			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: null,
+				after: {
+					links: [{ spanStart: 7, spanEnd: 8, entryId: "unlabeled" }],
+				},
+				labels: {},
+			},
+			{
 				kind: "article_links",
 				targetId: "17",
 				before: {},
 				after: { commands: [] },
+				labels: {},
+			},
+			{
+				kind: "article_links",
+				targetId: "17",
+				before: {},
+				after: {},
 				labels: {},
 			},
 			{
@@ -1498,10 +1557,20 @@ describe("issues and PR administration", () => {
 			await screen.findByText(/הוספת 1 קישורים לתנכפדיה \(אברהם, יצחק\)/),
 		).toBeInTheDocument();
 		expect(screen.getByText(/הסרת 1 קישורים לתנכפדיה/)).toBeInTheDocument();
+		expect(
+			screen.getByText("שינוי: הוספת 1 קישורים לתנכפדיה"),
+		).toBeInTheDocument();
 		expect(screen.getByText(/עדכון קישורים לתנכפדיה/)).toBeInTheDocument();
 		expect(screen.getByText(/עדכון קישורי מאמר/)).toBeInTheDocument();
 		expect(screen.getByText(/יצירת/)).toBeInTheDocument();
 		expect(screen.getByText(/מחיקת/)).toBeInTheDocument();
+	});
+
+	it("ignores malformed non-array change data while grouping list rows", async () => {
+		pr.changes = null as unknown as Contribution["changes"];
+		show("pr");
+		expect(await screen.findByText(pr.title)).toBeInTheDocument();
+		expect(screen.queryByText(/רשומה:/)).not.toBeInTheDocument();
 	});
 
 	it("separates affected records from proposed operations and links article destinations", async () => {
