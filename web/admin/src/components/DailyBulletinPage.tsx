@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BulletinEmailEngagement } from "~/components/BulletinEmailEngagement";
 import { BulletinEmailRecipients } from "~/components/BulletinEmailRecipients";
 import { BulletinEmailRollout } from "~/components/BulletinEmailRollout";
@@ -90,6 +90,22 @@ export function DailyBulletinPage() {
 				? 5000
 				: false,
 	});
+	const emailJobStatus = email.data?.job?.status;
+	useEffect(() => {
+		if (!emailJobStatus) return;
+		// New sends must surface in the recipient table: refresh once when the
+		// job state moves, then keep pace while a send is active.
+		queryClient.invalidateQueries({ queryKey: ["bulletin-email-recipients"] });
+		if (!ACTIVE_EMAIL_STATUSES.has(emailJobStatus)) return;
+		const handle = window.setInterval(
+			() =>
+				queryClient.invalidateQueries({
+					queryKey: ["bulletin-email-recipients"],
+				}),
+			5000,
+		);
+		return () => window.clearInterval(handle);
+	}, [emailJobStatus, queryClient]);
 	const queueEmail = useMutation({
 		mutationFn: (value: QueueRequest) =>
 			queueDailyBulletinEmail({ data: value }),

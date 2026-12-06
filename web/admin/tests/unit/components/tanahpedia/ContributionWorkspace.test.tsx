@@ -1960,7 +1960,7 @@ describe("issues and PR administration", () => {
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
-		).toHaveAttribute("href", `/pr/${pr.number}?view=changes`);
+		).toHaveAttribute("href", `/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`);
 		const linked = within(
 			screen.getByRole("region", { name: "הצעות השינוי של הפנייה" }),
 		);

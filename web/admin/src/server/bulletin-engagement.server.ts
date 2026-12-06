@@ -166,8 +166,8 @@ export async function readBulletinEmailRecipients(
 	const where = ["s.audience = ?"];
 	const params: unknown[] = [input.audience];
 	if (input.q) {
-		where.push("LOWER(COALESCE(r.email, s.email)) LIKE ?");
-		params.push(`%${input.q.toLowerCase()}%`);
+		where.push("LOCATE(LOWER(?), LOWER(COALESCE(r.email, s.email))) > 0");
+		params.push(input.q);
 	}
 	const deliverySql: Record<
 		"not-sent" | "pending" | "delivered" | "failed" | "uncertain" | "suppressed",
@@ -185,9 +185,17 @@ export async function readBulletinEmailRecipients(
 	const clickColumn = support.engagement ? "r.clicked_at" : "NULL";
 	const deliveredColumn = support.engagement ? "r.delivered_at" : "NULL";
 	if (input.engagement === "opened")
-		where.push(support.engagement ? "r.opened_at IS NOT NULL" : "1 = 0");
+		where.push(
+			support.engagement
+				? "r.status = 'delivered' AND r.opened_at IS NOT NULL"
+				: "1 = 0",
+		);
 	else if (input.engagement === "clicked")
-		where.push(support.engagement ? "r.clicked_at IS NOT NULL" : "1 = 0");
+		where.push(
+			support.engagement
+				? "r.status = 'delivered' AND r.clicked_at IS NOT NULL"
+				: "1 = 0",
+		);
 	else if (input.engagement === "no-activity")
 		where.push(
 			support.engagement

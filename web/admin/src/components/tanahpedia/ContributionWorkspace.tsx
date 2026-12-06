@@ -819,7 +819,7 @@ function LinkedPullRequests({
 						<ContributionNumberedLink
 							className="contribution-row-title"
 							item={pr}
-							search={{ view: "changes" }}
+							search={{ issueId: issue.id, state: "all", view: "changes" }}
 						>
 							<bdi className="contribution-muted">#{pr.number}</bdi> {pr.title}
 						</ContributionNumberedLink>
