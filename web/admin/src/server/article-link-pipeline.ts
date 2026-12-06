@@ -14,6 +14,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type mysql from "mysql2/promise";
 import {
 	cataloguePasukLabel,
+	cataloguePerekById,
 	cataloguePerekLabel,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
@@ -586,7 +587,8 @@ export async function runLinkGeneration(
 			const contentHash = articleReviewToken(row);
 			const plainText = articlePlainText(row);
 			const snapshot = await loadSnapshot(row);
-			const literalCitations = extractCitations(plainText, catalogue).resolved;
+			const citationExtraction = extractCitations(plainText, catalogue);
+			const literalCitations = citationExtraction.resolved;
 			const grounding: ArticleLiteralGrounding = {
 				articleId: String(articleId),
 				sourceHash: articleSourceHash(row),
@@ -596,7 +598,7 @@ export async function runLinkGeneration(
 				]
 					.sort((a, b) => a - b)
 					.map((id) => {
-						const perek = catalogue.perakim.find((perek) => perek.id === id);
+						const perek = cataloguePerekById(catalogue, id);
 						if (!perek) throw new Error("Missing literal citation chapter");
 						return {
 							id,
@@ -649,8 +651,7 @@ export async function runLinkGeneration(
 
 			if (runHeuristic) {
 				const { drafts: heuristicDrafts } = buildHeuristicDrafts(
-					plainText,
-					catalogue,
+					citationExtraction,
 					snapshot,
 				);
 				for (const draft of heuristicDrafts) {
@@ -672,7 +673,7 @@ export async function runLinkGeneration(
 
 			if (runLlm) {
 				const generator = llmGenerator;
-				const perekModel = catalogue.perakim.find((p) => p.id === row.perekId);
+				const perekModel = cataloguePerekById(catalogue, row.perekId);
 				const perekLabel = perekModel
 					? cataloguePerekLabel(perekModel)
 					: `פרק ${row.perekId}`;
@@ -692,7 +693,7 @@ export async function runLinkGeneration(
 								null,
 							coverageVerified: row.coverage_verified === 1,
 							coveringSources: snapshot.coveringSources.map((c) => {
-								const perek = catalogue.perakim.find((p) => p.id === c.perekId);
+								const perek = cataloguePerekById(catalogue, c.perekId);
 								return {
 									perekId: c.perekId,
 									pasuk: c.pasuk,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { extractCitations } from "~/lib/article-linking/citations";
 import { buildHeuristicDrafts } from "~/lib/article-linking/heuristic";
 import { catalogue, snapshot } from "./fixture";
 
 describe("buildHeuristicDrafts", () => {
 	it("produces pending coveringSources drafts with anchored evidence", () => {
 		const { drafts, ambiguousQuotes } = buildHeuristicDrafts(
-			"המאמר דן בבראשית יח, ב לעניין זה.",
-			catalogue,
+			extractCitations("המאמר דן בבראשית יח, ב לעניין זה.", catalogue),
 			snapshot,
 		);
 		expect(ambiguousQuotes).toEqual([]);
@@ -21,8 +21,7 @@ describe("buildHeuristicDrafts", () => {
 
 	it("holds a draft whose cited pesukim are already covered", () => {
 		const { drafts } = buildHeuristicDrafts(
-			"המאמר מתחיל בבראשית א, א.",
-			catalogue,
+			extractCitations("המאמר מתחיל בבראשית א, א.", catalogue),
 			snapshot,
 		);
 		expect(drafts).toHaveLength(1);
@@ -32,8 +31,7 @@ describe("buildHeuristicDrafts", () => {
 
 	it("dedupes overlapping ranges inside one perek cluster", () => {
 		const { drafts } = buildHeuristicDrafts(
-			"ראה בראשית יח, א-ג ובראשית יח, ב.",
-			catalogue,
+			extractCitations("ראה בראשית יח, א-ג ובראשית יח, ב.", catalogue),
 			snapshot,
 		);
 		expect(drafts).toHaveLength(1);
@@ -49,8 +47,7 @@ describe("buildHeuristicDrafts", () => {
 
 	it("surfaces ambiguous citations as held drafts and quotes", () => {
 		const { drafts, ambiguousQuotes } = buildHeuristicDrafts(
-			"כמו שכתוב שמואל ה, ז ידוע.",
-			catalogue,
+			extractCitations("כמו שכתוב שמואל ה, ז ידוע.", catalogue),
 			snapshot,
 		);
 		expect(ambiguousQuotes).toHaveLength(1);

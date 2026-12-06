@@ -10,9 +10,11 @@
 
 import { toHebrewLetters } from "~/utils/hebrew";
 import {
+	catalogueAdditionalLetters,
+	catalogueCitationNames,
 	cataloguePasukLabel,
+	cataloguePerakimForSefer,
 	cataloguePerekLabel,
-	normalizeHebrewName,
 	resolvePerekRef,
 	SEFER_ALIASES,
 	type TargetCatalogue,
@@ -51,40 +53,74 @@ export interface CitationExtraction {
 /** Cap on a single citation's pasuk range — wider claims need human review. */
 export const MAX_CITATION_RANGE = 30;
 
-/** Canonical + alias names, normalized — the same set catalogue resolution
- * uses, so both paths agree on what counts as a sefer name. */
-function seferNameSet(catalogue: TargetCatalogue): Set<string> {
-	const names = new Set<string>();
-	for (const perek of catalogue.perakim) {
-		names.add(normalizeHebrewName(perek.seferName));
+interface SeferNameNode {
+	children: Map<string, SeferNameNode>;
+	terminal: boolean;
+}
+
+/** Reversed trie over the normalized sefer names, built once per extraction. */
+function seferNameTrie(names: ReadonlySet<string>): SeferNameNode {
+	const root: SeferNameNode = { children: new Map(), terminal: false };
+	for (const name of names) {
+		let node = root;
+		for (let i = name.length - 1; i >= 0; i -= 1) {
+			let child = node.children.get(name[i]);
+			if (!child) {
+				child = { children: new Map(), terminal: false };
+				node.children.set(name[i], child);
+			}
+			node = child;
+		}
+		node.terminal = true;
 	}
-	for (const alias of Object.keys(SEFER_ALIASES)) {
-		names.add(normalizeHebrewName(alias));
+	return root;
+}
+
+/** normalizeHebrewName plus the raw offset of every normalized letter. */
+function normalizeSlot(slot: string): { text: string; rawStarts: number[] } {
+	let text = "";
+	const rawStarts: number[] = [];
+	let pendingSpace = false;
+	for (let i = 0; i < slot.length; i += 1) {
+		const ch = slot[i];
+		if (ch === '"' || ch === "'" || ch === "׳" || ch === "״") continue;
+		if (/\s/.test(ch)) {
+			if (text.length > 0) pendingSpace = true;
+			continue;
+		}
+		if (pendingSpace) {
+			text += " ";
+			rawStarts.push(-1);
+			pendingSpace = false;
+		}
+		text += ch;
+		rawStarts.push(i);
 	}
-	return names;
+	return { text, rawStarts };
 }
 
 /**
  * Resolves a captured sefer slot to the surface form of a known sefer name.
- * Every letter-granular start position is tried left-to-right, so prefixed
- * surfaces ("בבראשית") resolve exactly like an alternation's leftmost match
- * and noise words before the name ("ראה שמואל") are skipped.
+ * The reversed trie tests the same letter-granular suffixes as the former
+ * scan — prefixed surfaces ("בבראשית") and leading noise words still resolve
+ * left-to-right — without normalizing every suffix separately.
  */
 function seferSuffix(
 	slot: string,
-	names: Set<string>,
+	trie: SeferNameNode,
 ): { sefer: string; offset: number } | null {
-	for (let i = 0; i < slot.length; i++) {
-		const ch = slot[i];
-		// A name starts on a letter — never on whitespace or a quote mark.
-		if (/\s/.test(ch) || ch === '"' || ch === "'" || ch === "׳" || ch === "״")
-			continue;
-		const candidate = slot.slice(i);
-		if (names.has(normalizeHebrewName(candidate))) {
-			return { sefer: candidate, offset: i };
-		}
+	const normalized = normalizeSlot(slot);
+	let node = trie;
+	let best = -1;
+	for (let i = normalized.text.length - 1; i >= 0; i -= 1) {
+		const child = node.children.get(normalized.text[i]);
+		if (!child) break;
+		node = child;
+		if (node.terminal) best = i;
 	}
-	return null;
+	if (best < 0) return null;
+	const offset = normalized.rawStarts[best];
+	return { sefer: slot.slice(offset), offset };
 }
 
 interface RawSpan {
@@ -165,12 +201,25 @@ function numeral(atom: Atom | undefined): number | null {
 const isDash = (atom: Atom | undefined) =>
 	atom !== undefined && (atom.text === "-" || atom.text === "–");
 
+function cachedNumeral(
+	atom: Atom | undefined,
+	cache: Map<string, number | null>,
+): number | null {
+	if (atom === undefined) return null;
+	const cached = cache.get(atom.text);
+	if (cached !== undefined) return cached < 0 ? null : cached;
+	const value = numeral(atom);
+	cache.set(atom.text, value ?? -1);
+	return value;
+}
+
 /** Consumes `-<num>` after `atoms[i]`; returns the end atom index + value. */
 function rangeTail(
 	atoms: Atom[],
 	i: number,
+	cache: Map<string, number | null>,
 ): { endIndex: number; pasukTo: number } | null {
-	const value = isDash(atoms[i]) ? numeral(atoms[i + 1]) : null;
+	const value = isDash(atoms[i]) ? cachedNumeral(atoms[i + 1], cache) : null;
 	return value === null ? null : { endIndex: i + 1, pasukTo: value };
 }
 
@@ -182,9 +231,22 @@ function rangeTail(
 function slotBefore(
 	atoms: Atom[],
 	numStart: number,
-	names: Set<string>,
+	trie: SeferNameNode,
+	lastLetters: ReadonlySet<string>,
 	plainText: string,
+	slotCache: Map<string, { sefer: string; offset: number } | null>,
 ): { sefer: string; spanStart: number } | null {
+	const finalText = atoms[numStart - 1]?.text ?? "";
+	let finalIndex = finalText.length - 1;
+	while (
+		finalIndex >= 0 &&
+		(finalText[finalIndex] === '"' ||
+			finalText[finalIndex] === "'" ||
+			finalText[finalIndex] === "׳" ||
+			finalText[finalIndex] === "״")
+	)
+		finalIndex -= 1;
+	if (finalIndex < 0 || !lastLetters.has(finalText[finalIndex])) return null;
 	let first = numStart - 1;
 	if (!isWord(atoms[first])) return null;
 	while (numStart - first < 3 && isWord(atoms[first - 1])) {
@@ -192,7 +254,12 @@ function slotBefore(
 	}
 	const slotStart = atoms[first].start;
 	const slotText = plainText.slice(slotStart, atoms[numStart - 1].end);
-	const hit = seferSuffix(slotText, names);
+	let hit: { sefer: string; offset: number } | null | undefined;
+	if (slotCache.has(slotText)) hit = slotCache.get(slotText) ?? null;
+	else {
+		hit = seferSuffix(slotText, trie);
+		slotCache.set(slotText, hit);
+	}
 	if (!hit) return null;
 	return { sefer: hit.sefer, spanStart: slotStart + hit.offset };
 }
@@ -216,21 +283,30 @@ function pushSpan(
 	});
 }
 
-function findSpans(plainText: string, names: Set<string>): RawSpan[] {
+function findSpans(
+	plainText: string,
+	trie: SeferNameNode,
+	lastLetters: ReadonlySet<string>,
+	numbers: Map<string, number | null>,
+): RawSpan[] {
 	const atoms = tokenize(plainText);
+	const slotCache = new Map<
+		string,
+		{ sefer: string; offset: number } | null
+	>();
 	const spans: RawSpan[] = [];
 
 	// Form A — `<sefer> [<num>] <num> , <num> (-<num>)?`, anchored on commas.
 	for (let i = 0; i < atoms.length; i += 1) {
 		if (atoms[i].text !== ",") continue;
-		const perek = numeral(atoms[i - 1]);
-		const pasuk = numeral(atoms[i + 1]);
+		const perek = cachedNumeral(atoms[i - 1], numbers);
+		const pasuk = cachedNumeral(atoms[i + 1], numbers);
 		if (perek === null || pasuk === null) continue;
-		const lead = numeral(atoms[i - 2]);
+		const lead = cachedNumeral(atoms[i - 2], numbers);
 		const numStart = lead === null ? i - 1 : i - 2;
-		const slot = slotBefore(atoms, numStart, names, plainText);
+		const slot = slotBefore(atoms, numStart, trie, lastLetters, plainText, slotCache);
 		if (!slot) continue;
-		const tail = rangeTail(atoms, i + 2);
+		const tail = rangeTail(atoms, i + 2, numbers);
 		pushSpan(
 			spans,
 			slot,
@@ -248,18 +324,18 @@ function findSpans(plainText: string, names: Set<string>): RawSpan[] {
 	for (let i = 0; i < atoms.length; i += 1) {
 		const word = atoms[i].text;
 		if (word !== "פסוק" && word !== "פסוקים") continue;
-		const pasuk = numeral(atoms[i + 1]);
+		const pasuk = cachedNumeral(atoms[i + 1], numbers);
 		if (pasuk === null) continue;
 		let perekIndex = i - 1;
 		if (atoms[perekIndex]?.text === ",") perekIndex -= 1;
-		const perek = numeral(atoms[perekIndex]);
+		const perek = cachedNumeral(atoms[perekIndex], numbers);
 		if (perek === null || atoms[perekIndex - 1]?.text !== "פרק") continue;
-		const lead = numeral(atoms[perekIndex - 2]);
+		const lead = cachedNumeral(atoms[perekIndex - 2], numbers);
 		// The sefer slot ends just before the additional lead or before פרק.
 		const numStart = lead === null ? perekIndex - 1 : perekIndex - 2;
-		const slot = slotBefore(atoms, numStart, names, plainText);
+		const slot = slotBefore(atoms, numStart, trie, lastLetters, plainText, slotCache);
 		if (!slot) continue;
-		const tail = rangeTail(atoms, i + 2);
+		const tail = rangeTail(atoms, i + 2, numbers);
 		pushSpan(
 			spans,
 			slot,
@@ -275,14 +351,14 @@ function findSpans(plainText: string, names: Set<string>): RawSpan[] {
 
 	// Form C — `<sefer> <num> <num> [<num>] (-<num>)?`, bare space-separated.
 	for (let i = 0; i + 1 < atoms.length; i += 1) {
-		const lead = numeral(atoms[i]);
-		const second = numeral(atoms[i + 1]);
+		const lead = cachedNumeral(atoms[i], numbers);
+		const second = cachedNumeral(atoms[i + 1], numbers);
 		if (lead === null || second === null) continue;
-		const slot = slotBefore(atoms, i, names, plainText);
+		const slot = slotBefore(atoms, i, trie, lastLetters, plainText, slotCache);
 		if (!slot) continue;
-		const third = numeral(atoms[i + 2]);
+		const third = cachedNumeral(atoms[i + 2], numbers);
 		const afterThird = third === null ? i + 2 : i + 3;
-		const tail = rangeTail(atoms, afterThird);
+		const tail = rangeTail(atoms, afterThird, numbers);
 		pushSpan(
 			spans,
 			slot,
@@ -306,24 +382,6 @@ function findSpans(plainText: string, names: Set<string>): RawSpan[] {
 	return spans;
 }
 
-/** The sefer's existing additional letters (שמואל→{א,ב}, עזרא→{ע,נ}). */
-function additionalLettersOf(
-	catalogue: TargetCatalogue,
-	seferName: string,
-): Set<string> {
-	const normalized = normalizeHebrewName(seferName);
-	const letters = new Set<string>();
-	for (const perek of catalogue.perakim) {
-		if (
-			normalizeHebrewName(perek.seferName) === normalized &&
-			perek.additionalLetter
-		) {
-			letters.add(perek.additionalLetter);
-		}
-	}
-	return letters;
-}
-
 function ambiguous(
 	span: RawSpan,
 	reason: string,
@@ -345,7 +403,7 @@ function interpret(
 ): ResolvedCitation | AmbiguousCitation | null {
 	const alias = SEFER_ALIASES[span.sefer];
 	const canonicalSefer = alias?.sefer ?? span.sefer;
-	const letters = additionalLettersOf(catalogue, canonicalSefer);
+	const letters = catalogueAdditionalLetters(catalogue, canonicalSefer);
 
 	let additional = alias?.additional ?? null;
 	let numbers = span.numbers;
@@ -361,15 +419,13 @@ function interpret(
 			return ambiguous(
 				span,
 				`"${span.quote}" — ${span.sefer} has additionals and the citation does not pin one unambiguously`,
-				catalogue.perakim
+				cataloguePerakimForSefer(catalogue, canonicalSefer)
 					.filter(
 						(p) =>
-							normalizeHebrewName(p.seferName) ===
-								normalizeHebrewName(canonicalSefer) &&
 							p.perekInContext ===
-								(span.bareForm
-									? parseHebrewNumber(span.leadToken ?? "")
-									: span.numbers[0]),
+							(span.bareForm
+								? parseHebrewNumber(span.leadToken ?? "")
+								: span.numbers[0]),
 					)
 					.map((p) => p.id),
 			);
@@ -445,10 +501,12 @@ export function extractCitations(
 	plainText: string,
 	catalogue: TargetCatalogue,
 ): CitationExtraction {
-	const names = seferNameSet(catalogue);
+	const names = catalogueCitationNames(catalogue);
+	const trie = seferNameTrie(names);
+	const lastLetters = new Set([...names].map((name) => name.at(-1) ?? ""));
 	const resolved: ResolvedCitation[] = [];
 	const ambiguous: AmbiguousCitation[] = [];
-	for (const span of findSpans(plainText, names)) {
+	for (const span of findSpans(plainText, trie, lastLetters, new Map())) {
 		const outcome = interpret(span, catalogue);
 		if (!outcome) continue;
 		if ("reason" in outcome) ambiguous.push(outcome);
