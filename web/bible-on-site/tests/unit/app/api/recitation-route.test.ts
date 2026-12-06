@@ -219,6 +219,21 @@ test("ready chapters cannot contain unaligned placeholders", async () => {
 	expect((await request()).status).toBe(500);
 });
 
+test("qri segments without Hebrew letters do not create recording words", async () => {
+	const data = chapter();
+	data.pesukim[0].segments.push({
+		type: "qri",
+		value: "׀",
+		recordingTimeFrame: { from: "00:00:02.144", to: "00:00:02.500" },
+	});
+	(getPerekByPerekId as jest.Mock).mockReturnValue(data);
+	const response = await request();
+	expect(response.status).toBe(200);
+	expect((await response.json()).words).toEqual([
+		{ pasuk: 1, segment: 1, text: "בראשית", startMs: 1442, endMs: 2144 },
+	]);
+});
+
 test.each(["00:60:00", "00:00:60", "1:02:03", "00:00:01.44", "invalid"])(
 	"invalid canonical recording timestamp %s returns a safe server error",
 	async (timestamp) => {
