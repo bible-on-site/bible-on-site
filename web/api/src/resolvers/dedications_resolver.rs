@@ -46,18 +46,27 @@ impl DedicationsQuery {
         .collect())
     }
 
-    /// Every dedication with every assignment, including expired — management
-    /// view. Requires `Authorization: Bearer <DEDICATION_API_KEY>`.
-    async fn dedications_admin(&self, ctx: &Context<'_>) -> Result<Vec<Dedication>> {
+    /// One bounded page of dedications with every assignment, including
+    /// expired — management view. `limit` defaults to 100 (maximum 500) and
+    /// `offset` pages by the stable dedication-id ordering.
+    /// Requires `Authorization: Bearer <DEDICATION_API_KEY>`.
+    async fn dedications_admin(
+        &self,
+        ctx: &Context<'_>,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<Vec<Dedication>> {
         ctx.data::<ApiAuth>()?
             .authorize_dedication_manager()
             .map_err(|e| e.extend())?;
-        Ok(dedications_service::list_all(ctx.data::<Database>()?)
-            .await
-            .map_err(|e| e.extend())?
-            .into_iter()
-            .map(Into::into)
-            .collect())
+        Ok(
+            dedications_service::list_all(ctx.data::<Database>()?, limit, offset)
+                .await
+                .map_err(|e| e.extend())?
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        )
     }
 }
 
@@ -151,6 +160,11 @@ mod tests {
             chrono::NaiveDateTime::parse_from_str("2020-01-02 03:04:05", "%Y-%m-%d %H:%M:%S")
                 .unwrap();
         MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results([vec![dedication::Model {
+                id: 7,
+                subject: "subject".into(),
+                expires_at: Some(expiry),
+            }]])
             // one UNION ALL read over the seven link tables
             .append_query_results([vec![
                 urow(KIND_PEREK, Some(7), Some(1), Some(3), None, Some(expiry)),
@@ -161,11 +175,6 @@ mod tests {
                 urow(KIND_ENTRY, Some(7), None, None, Some("entry-1"), None),
                 urow(KIND_MASORA, Some(7), None, None, None, None),
             ]])
-            .append_query_results([vec![dedication::Model {
-                id: 7,
-                subject: "subject".into(),
-                expires_at: Some(expiry),
-            }]])
             .append_query_results([vec![dedication_dedication_type::Model {
                 dedication_id: 7,
                 dedication_type_id: 1,
