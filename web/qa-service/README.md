@@ -10,7 +10,7 @@ See [docs/bot_on_site/integration-plan.md](../../docs/bot_on_site/integration-pl
 
 ```bash
 # Option A: Direct download (no Python needed)
-bash scripts/download-models-direct.sh
+node scripts/download-models-direct.mjs
 
 # Option B: Using Python + optimum
 pip install -r scripts/requirements.txt

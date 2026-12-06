@@ -17,6 +17,8 @@ pub struct AskBody {
     pub perek_ids: Option<Vec<i32>>,
 }
 
+const MAX_QUESTION_CHARS: usize = 500;
+const MAX_PEREK_IDS: usize = 1300;
 const MAX_RETRIEVE: usize = 16;
 const MAX_ANSWERS: usize = 8;
 const MIN_RETRIEVAL_SCORE: f32 = 0.3;
@@ -29,7 +31,23 @@ pub async fn ask(
     body: Json<AskBody>,
 ) -> actix_web::HttpResponse {
     let q = body.question.trim();
-    info!(question = q, perek_ids = ?body.perek_ids, total_chunks = chunks.len(), "ASK");
+    if q.chars().count() > MAX_QUESTION_CHARS {
+        return actix_web::HttpResponse::BadRequest()
+            .json(serde_json::json!({"error": "question too long"}));
+    }
+    let perek_id_count = body.perek_ids.as_ref().map_or(0, Vec::len);
+    if perek_id_count > MAX_PEREK_IDS {
+        return actix_web::HttpResponse::BadRequest()
+            .json(serde_json::json!({"error": "too many perek ids"}));
+    }
+    // Never log the question itself: readers may type personal details, and
+    // operators only need the shape of the request.
+    info!(
+        question_len = q.len(),
+        perek_id_count,
+        total_chunks = chunks.len(),
+        "ASK"
+    );
 
     // 1. Embed the query
     let query_vec = match embedder.embed_query(q) {
