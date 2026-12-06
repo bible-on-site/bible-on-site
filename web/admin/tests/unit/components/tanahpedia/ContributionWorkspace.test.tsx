@@ -696,6 +696,31 @@ describe("issues and PR administration", () => {
 			},
 		});
 	});
+	it("rejects a discovery result that resolves to an issue instead of a PR", async () => {
+		mocks.search = { id: "new" };
+		mocks.articleGenerate.mockResolvedValue({
+			runId: "discovery",
+			outcomes: [],
+			prIds: [PRID],
+		});
+		mocks.resolveId.mockResolvedValue({ id: PRID, kind: "issue", number: 1 });
+		show("pr");
+		fireEvent.change(await screen.findByLabelText("סוג שינוי"), {
+			target: { value: "article_links" },
+		});
+		fireEvent.change(screen.getByLabelText("מספר מאמר"), {
+			target: { value: "17" },
+		});
+		await act(async () =>
+			fireEvent.click(
+				screen.getByRole("button", { name: "איתור קישורים ופתיחת PR" }),
+			),
+		);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Generated proposal not found",
+		);
+		expect(mocks.navigate).not.toHaveBeenCalled();
+	});
 	it("leaves edit mode to show the PR detail when discovery reuses the PR being edited", async () => {
 		mocks.search = { id: PRID };
 		pr.changes = [articleChange()];
@@ -1274,9 +1299,31 @@ describe("issues and PR administration", () => {
 		expect(
 			screen.getByRole("checkbox", { name: `בחירת דיון #${closed.number}` }),
 		).toBeDisabled();
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		expect(screen.getByText("נבחרו 1 דיונים פתוחים")).toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${issue.number}` }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "ניקוי בחירה" }));
+		expect(screen.getByText("נבחרו 0 דיונים פתוחים")).toBeInTheDocument();
+		const selectAll = screen.getByRole("checkbox", {
+			name: "בחירת כל הדיונים הפתוחים המוצגים",
+		});
+		fireEvent.click(selectAll);
+		fireEvent.click(selectAll);
+		expect(screen.getByText("נבחרו 0 דיונים פתוחים")).toBeInTheDocument();
+		fireEvent.click(selectAll);
+		expect(screen.getByText("נבחרו 2 דיונים פתוחים")).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
 		expect(await screen.findByText("אישור סגירה מרובה")).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "סגירת 2 דיונים" }));
+		fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+		expect(mocks.update).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "סגירה מרובה" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "סגירת 2 דיונים" }),
+		);
 
 		expect(
 			await screen.findByText("1 דיונים עודכנו בהצלחה."),
@@ -1337,6 +1384,124 @@ describe("issues and PR administration", () => {
 				assignee: { kind: "aws_llm" },
 			},
 		});
+	});
+
+	it("retries a failed bulk assignment with its original agent assignee", async () => {
+		const second = item({
+			id: "00000000-0000-4000-8000-000000000003",
+			number: 3,
+			title: "פנייה נוספת",
+		});
+		extraRows = [second];
+		let failOnce = true;
+		mocks.update.mockImplementation(async ({ data }) => {
+			if (failOnce) {
+				failOnce = false;
+				throw "stale row";
+			}
+			return { ...second, id: data.id, version: data.version + 1 };
+		});
+		show();
+		await screen.findByText(issue.title);
+		fireEvent.click(
+			screen.getByRole("checkbox", { name: `בחירת דיון #${second.number}` }),
+		);
+		fireEvent.change(screen.getByLabelText("אחראי"), {
+			target: { value: "aws_llm" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "שיוך מרובה" }));
+		expect(await screen.findByText("לא עודכן אף דיון.")).toBeInTheDocument();
+		expect(screen.getByText(/נכשל: #3/)).toHaveTextContent("העדכון נכשל");
+		fireEvent.click(
+			screen.getByRole("button", { name: "ניסיון חוזר לשורות שנכשלו" }),
+		);
+		expect(
+			await screen.findByText("1 דיונים עודכנו בהצלחה."),
+		).toBeInTheDocument();
+		expect(mocks.update).toHaveBeenLastCalledWith({
+			data: {
+				id: second.id,
+				version: second.version,
+				action: "assign",
+				assignee: { kind: "aws_llm" },
+			},
+		});
+	});
+
+	it("summarizes mention additions, removals, empty command lists, and create/delete operations", async () => {
+		const mentionBefore = {
+			links: [
+				null,
+				[],
+				{ spanStart: 1, spanEnd: 2, entryId: "entry-a" },
+				{ spanStart: 3, spanEnd: 4 },
+			],
+		};
+		const mentionAfter = {
+			existing: [
+				{ spanStart: 1, spanEnd: 2, entryId: "entry-a" },
+				{ spanStart: 5, spanEnd: 6, entryId: "entry-b" },
+			],
+		};
+		pr.changes = [
+			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: mentionBefore,
+				after: mentionAfter,
+				labels: { "entry-a": "אברהם", "entryId:entry-b": "יצחק" },
+			},
+			{
+				kind: "article_mentions",
+				targetId: "17",
+				before: {
+					links: [{ spanStart: 1, spanEnd: 2, entryId: "entry-a" }],
+				},
+				after: {
+					links: [{ spanStart: 1, spanEnd: 2, entryId: "entry-a" }],
+				},
+				labels: {},
+			},
+			{
+				kind: "article_links",
+				targetId: "17",
+				before: {},
+				after: { commands: [] },
+				labels: {},
+			},
+			{
+				kind: "metadata",
+				targetId: "created",
+				before: null,
+				after: { displayName: "חדש" },
+				labels: {},
+			},
+			{
+				kind: "metadata",
+				targetId: "deleted",
+				before: { displayName: "ישן" },
+				after: null,
+				labels: {},
+			},
+			null,
+			{
+				kind: "custom_kind",
+				targetId: "fallback",
+				before: {},
+				after: { value: 1 },
+				labels: {},
+			},
+		] as Contribution["changes"];
+		mocks.search = { id: PRID };
+		show("pr");
+		expect(
+			await screen.findByText(/הוספת 1 קישורים לתנכפדיה \(אברהם, יצחק\)/),
+		).toBeInTheDocument();
+		expect(screen.getByText(/הסרת 1 קישורים לתנכפדיה/)).toBeInTheDocument();
+		expect(screen.getByText(/עדכון קישורים לתנכפדיה/)).toBeInTheDocument();
+		expect(screen.getByText(/עדכון קישורי מאמר/)).toBeInTheDocument();
+		expect(screen.getByText(/יצירת/)).toBeInTheDocument();
+		expect(screen.getByText(/מחיקת/)).toBeInTheDocument();
 	});
 
 	it("separates affected records from proposed operations and links article destinations", async () => {

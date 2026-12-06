@@ -294,6 +294,41 @@ describe("bulletin email server functions", () => {
 		await getDailyBulletinEmailRecipients({ data: { ...data, page: -1 } });
 		expect(mocks.recipients).toHaveBeenLastCalledWith({ ...data, page: 0 });
 	});
+	it("normalizes malformed recipient filters before invoking the service", async () => {
+		mocks.recipients.mockResolvedValue({ rows: [], total: 0, page: 0, pageSize: 25 });
+		await getDailyBulletinEmailRecipients({
+			data: {
+				date: request.date,
+				audience: "unexpected",
+				q: 42,
+				delivery: "unexpected",
+				engagement: "unexpected",
+				page: 1.5,
+				pageSize: "25",
+			},
+		});
+		expect(mocks.recipients).toHaveBeenLastCalledWith({
+			date: request.date,
+			audience: "real",
+			q: "",
+			delivery: "all",
+			engagement: "all",
+			page: 0,
+			pageSize: 25,
+		});
+		await getDailyBulletinEmailRecipients({
+			data: { date: request.date, page: 10001, pageSize: 0 },
+		});
+		expect(mocks.recipients).toHaveBeenLastCalledWith(
+			expect.objectContaining({ page: 10000, pageSize: 1 }),
+		);
+		await expect(
+			getDailyBulletinEmailRecipients({ data: null }),
+		).rejects.toThrow("יש לבחור תאריך תקין");
+		await expect(
+			getDailyBulletinEmailRecipients({ data: [] }),
+		).rejects.toThrow("יש לבחור תאריך תקין");
+	});
 	it("serves the engagement panel and forwards the acting admin identity", async () => {
 		const panel = { editions: [], inactive: [] };
 		mocks.engagement.mockResolvedValue(panel);

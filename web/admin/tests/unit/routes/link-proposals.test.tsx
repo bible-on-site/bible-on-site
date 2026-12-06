@@ -47,6 +47,13 @@ it("preserves a selected legacy article/proposal through its canonical PR URL", 
 	expect(mocks.resolve).toHaveBeenCalledWith({ data: search });
 	expect(mocks.resolveId).toHaveBeenCalledWith({ data: "ordinary-pr" });
 });
+it("keeps non-PR proposal evidence in the ordinary home PR tab", async () => {
+	mocks.resolve.mockResolvedValue("ordinary-issue");
+	mocks.resolveId.mockResolvedValue({ id: "ordinary-issue", kind: "issue", number: 33 });
+	await expect(
+		route.beforeLoad({ search: { articleId: 123 } }),
+	).rejects.toEqual({ to: "/", replace: true });
+});
 it.each([0, -1, "abc", 1.5])(
 	"discards invalid legacy article filter %s",
 	(value) => {

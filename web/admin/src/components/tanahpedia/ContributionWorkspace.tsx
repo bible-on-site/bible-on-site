@@ -1686,17 +1686,12 @@ export function ContributionWorkspace({
 		}),
 		...(view ? { view } : {}),
 	});
-	const detailCleanSearch = (view?: "changes"): ContributionSearch =>
-		view ? { view } : {};
 	const navigateToDetail = (
 		item: Pick<Contribution, "kind" | "number">,
 		view?: "changes",
-		restoreQueue = true,
 	) => {
 		const params = { number: String(item.number) };
-		const detailSearch = restoreQueue
-			? detailQueueSearch(view)
-			: detailCleanSearch(view);
+		const detailSearch = detailQueueSearch(view);
 		return item.kind === "pr"
 			? navigate({ to: "/pr/$number", params, search: detailSearch })
 			: navigate({ to: "/issue/$number", params, search: detailSearch });
@@ -2057,7 +2052,7 @@ export function ContributionWorkspace({
 										return navigate({
 											to: "/pr/$number",
 											params: { number: String(resolved.number) },
-											search: detailCleanSearch(),
+											search: {},
 										});
 									}}
 									busy={save.isPending}

@@ -233,6 +233,30 @@ describe("daily bulletin preview and SES delivery", () => {
 		await act(async () => finish(job()));
 		await waitFor(() => expect(props().disabled).toBe(false));
 	});
+	it("keeps disabled audience saves and busy new-test actions inert", async () => {
+		serverState = { ...serverState, job: job("failed") };
+		renderPage();
+		await loaded();
+		const saveAudience = screen.getByRole("button", {
+			name: "שמירת קהל השליחה",
+		});
+		expect(saveAudience).toBeDisabled();
+		fireEvent.click(saveAudience);
+		expect(mocks.audience).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByRole("tab", { name: "ווטסאפ" }));
+		await screen.findByTestId("whatsapp-controls");
+		const props = mocks.whatsapp.mock.lastCall?.[0] as {
+			onBusyChange: (value: boolean) => void;
+		};
+		await act(async () => props.onBusyChange(true));
+		fireEvent.click(screen.getByRole("tab", { name: 'דוא"ל' }));
+		const newTest = screen.getByRole("button", { name: "ניסיון חדש" });
+		expect(newTest).toBeDisabled();
+		fireEvent.click(newTest);
+		expect(mocks.emailSend).not.toHaveBeenCalled();
+	});
+
 	it("shows WhatsApp settings before preparation without authorizing a PDF send", async () => {
 		mocks.read.mockResolvedValue(null);
 		renderPage();

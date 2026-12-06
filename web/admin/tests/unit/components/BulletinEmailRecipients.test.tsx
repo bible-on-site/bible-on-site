@@ -103,6 +103,14 @@ describe("BulletinEmailRecipients", () => {
 				data: expect.objectContaining({ q: "reader@example.com", page: 0 }),
 			}),
 		);
+		fireEvent.change(screen.getByLabelText("קהל"), {
+			target: { value: "test" },
+		});
+		await waitFor(() =>
+			expect(mocks.recipients).toHaveBeenLastCalledWith({
+				data: expect.objectContaining({ audience: "test", page: 0 }),
+			}),
+		);
 		fireEvent.change(screen.getByLabelText("מסירה"), {
 			target: { value: "delivered" },
 		});
@@ -125,6 +133,78 @@ describe("BulletinEmailRecipients", () => {
 			expect(mocks.recipients).toHaveBeenLastCalledWith({
 				data: expect.objectContaining({ page: 1 }),
 			}),
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "הקודם" })).toBeEnabled(),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "הקודם" }));
+		await waitFor(() =>
+			expect(mocks.recipients).toHaveBeenLastCalledWith({
+				data: expect.objectContaining({ page: 0 }),
+			}),
+		);
+	});
+
+	it("renders fallback labels, untracked states, and delivery errors", async () => {
+		mocks.recipients.mockResolvedValue({
+			rows: [
+				row({
+					subscriberId: 10,
+					consentStatus: "custom-consent",
+					rolloutStatus:
+						"custom-rollout" as BulletinRecipientRow["rolloutStatus"],
+					rolloutPosition: null,
+					rolloutAdmissionDate: null,
+					delivery: {
+						email: "current@example.com",
+						status: "custom-delivery",
+						tracked: false,
+						startedAt: null,
+						deliveredAt: null,
+						openedAt: null,
+						clickedAt: null,
+						lastError: "smtp failure",
+					},
+				}),
+				row({
+					subscriberId: 11,
+					audience: "test",
+					rolloutStatus: null,
+					rolloutPosition: null,
+					rolloutAdmissionDate: null,
+					delivery: {
+						email: "failed@example.com",
+						status: "failed",
+						tracked: true,
+						startedAt: null,
+						deliveredAt: null,
+						openedAt: null,
+						clickedAt: null,
+						lastError: null,
+					},
+				}),
+			],
+			total: 2,
+			page: 0,
+			pageSize: 25,
+		});
+		renderTable();
+		expect(
+			await screen.findByText("custom-delivery · עלון ללא מדידה"),
+		).toBeInTheDocument();
+		expect(screen.getByText("smtp failure")).toBeInTheDocument();
+		expect(screen.getByText("custom-consent")).toBeInTheDocument();
+		expect(screen.getByText("custom-rollout")).toBeInTheDocument();
+		expect(screen.getByText("נמען ניסיון")).toBeInTheDocument();
+		expect(screen.getAllByText("לא נמדד")).not.toHaveLength(0);
+		expect(screen.getAllByText("נכשל")).not.toHaveLength(0);
+	});
+
+	it("shows recipient loading failures", async () => {
+		mocks.recipients.mockRejectedValue(new Error("recipient query failed"));
+		renderTable();
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"recipient query failed",
 		);
 	});
 });
