@@ -69,6 +69,10 @@ public class PerushimNotesService : IReaderNotesAvailability
     private int _deliveredIndexCopies;
     internal int DeliveredIndexCopyCount => _deliveredIndexCopies;
 
+    /// <summary>Times the batched search-body path read note_blob rows — a test seam for the single IN-query.</summary>
+    private int _noteBlobBatchQueries;
+    internal int NoteBlobBatchQueryCount => Volatile.Read(ref _noteBlobBatchQueries);
+
     /// <summary>
     /// Raised after initialization, a download or a removal releases the pack,
     /// so work deferred while notes were undetermined can settle.
@@ -1205,6 +1209,32 @@ public class PerushimNotesService : IReaderNotesAvailability
         return rows.Select(r => r.Id).ToList();
     }
 
+    /// <summary>
+    /// Reads several compressed perek blobs in one IN-query. Search hit-body
+    /// resolution decodes them selectively and in parallel; reader paths use
+    /// the narrower chapter APIs above.
+    /// </summary>
+    internal async Task<Dictionary<int, byte[]>> LoadNoteBlobsAsync(IReadOnlyCollection<int> perekIds)
+    {
+        var distinct = perekIds.Distinct().Order().ToArray();
+        if (distinct.Length == 0)
+        {
+            return [];
+        }
+
+        await InitializeAsync();
+        if (_connection == null)
+        {
+            return [];
+        }
+
+        Interlocked.Increment(ref _noteBlobBatchQueries);
+        var rows = await _connection.QueryAsync<PerekBlobRow>(
+            $"SELECT perek_id, data FROM note_blob WHERE perek_id IN ({string.Join(",", distinct.Select(_ => "?"))})",
+            distinct.Cast<object>().ToArray());
+        return rows.ToDictionary(row => row.PerekId, row => row.Data);
+    }
+
     /// <summary>Retains the compressed chapter and lightweight identities, with no note strings.</summary>
     internal async Task<PerushNoteChapter?> LoadChapterAsync(int perekId)
     {
@@ -1363,6 +1393,15 @@ public class PerushimNotesService : IReaderNotesAvailability
 
     private class BlobRow
     {
+        [Column("data")]
+        public byte[] Data { get; set; } = [];
+    }
+
+    private class PerekBlobRow
+    {
+        [Column("perek_id")]
+        public int PerekId { get; set; }
+
         [Column("data")]
         public byte[] Data { get; set; } = [];
     }
