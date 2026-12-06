@@ -11,12 +11,16 @@ import type { PasukIndexEntry, PerekIndexEntry } from "../../lib/search/corpus";
  * readiness critical path — several times more on the 0.5 vCPU task. The
  * prebuild writes this artifact beside the compressed corpus so a cold task
  * parses it instead of recomputing; sha256 over the corpus bytes proves the
- * artifact was derived from the exact corpus the image ships, and any miss or
- * mismatch falls back to the live computation unchanged.
+ * artifact was derived from the exact corpus the image ships. The compressed
+ * corpus keeps a recording fingerprint per recording even though timing objects
+ * themselves are stripped, so timing-only source edits still invalidate the
+ * artifact. Search data can fall back to live computation; recitation timings
+ * cannot be reconstructed from the stripped corpus and fail closed instead.
  */
 
 export interface WarmDerivedTrack {
 	perekId: number;
+	version: 1;
 	audioSha256: string;
 	textSha256: string;
 	durationMs: number;
@@ -28,6 +32,9 @@ export interface WarmDerivedTrack {
 		startMs: number | null;
 		endMs: number | null;
 	}[];
+	/** Brotli-compressed base64 JSON for provenance fields the public perek
+	 * endpoint must preserve but the package endpoint does not publish. */
+	sourceMetadata?: string;
 }
 
 export interface WarmDerived {
@@ -62,12 +69,7 @@ export function loadWarmDerived({
 }: WarmDerivedOptions = {}): WarmDerived | null {
 	// Production-only: dev loads the corpus from the raw JSON module, so an
 	// artifact bound to the .br bytes could disagree with it there.
-	if (
-		env.IS_TEST_ENV ||
-		env.WARM_DERIVED_DISABLE ||
-		env.NODE_ENV !== "production"
-	)
-		return null;
+	if (env.IS_TEST_ENV || env.NODE_ENV !== "production") return null;
 	try {
 		const corpusSha256 = createHash("sha256")
 			.update(read(resolve(cwd, WARM_DERIVED_CORPUS_PATH)))

@@ -37,6 +37,7 @@ function fixture(partial: Partial<WarmDerived> = {}): WarmDerived {
 		recitations: [
 			{
 				perekId: 2,
+				version: 1,
 				audioSha256: "a".repeat(64),
 				textSha256: "b".repeat(64),
 				durationMs: 5000,
@@ -99,24 +100,23 @@ describe("loadWarmDerived", () => {
 		).toBeNull();
 	});
 
-	it("returns null when WARM_DERIVED_DISABLE is set", () => {
-		expect(
-			loadWarmDerived(
-				options(paths(fixture()), {
-					env: {
-						...process.env,
-						IS_TEST_ENV: "",
-						NODE_ENV: "production",
-						WARM_DERIVED_DISABLE: "1",
-					},
-				}),
-			),
-		).toBeNull();
-	});
-
 	it("returns the parsed artifact when its digest matches the corpus", () => {
 		const derived = fixture();
 		expect(loadWarmDerived(options(paths(derived)))).toEqual(derived);
+	});
+
+	it("ignores the retired disable flag because timings cannot be recomputed", () => {
+		const derived = fixture();
+		expect(
+			loadWarmDerived(
+				options(paths(derived), {
+					env: {
+						NODE_ENV: "production",
+						WARM_DERIVED_DISABLE: "1",
+					} as NodeJS.ProcessEnv,
+				}),
+			),
+		).toEqual(derived);
 	});
 
 	it("returns null quietly when the artifact is absent", () => {

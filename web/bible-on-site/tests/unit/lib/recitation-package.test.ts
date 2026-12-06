@@ -15,7 +15,10 @@ function derivedFrom(tracks: ComputedTrack[]): WarmDerived {
 		pesukim: [],
 		// The stored artifact strips the deploy-time URL; the consumer must
 		// re-attach it from live storage settings.
-		recitations: tracks.map(({ audioUrl: _url, ...track }) => track),
+		recitations: tracks.map(({ audioUrl: _url, ...track }) => ({
+			version: 1,
+			...track,
+		})),
 	};
 }
 
