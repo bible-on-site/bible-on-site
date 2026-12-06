@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const REGION = "il-central-1";
@@ -18,8 +19,6 @@ const LOCK_WAIT_MS = 10 * 60 * 1000;
 const LOCK_POLL_MS = 1000;
 const RULE_WAIT_MS = 15 * 60 * 1000;
 const RULE_POLL_MS = 15 * 1000;
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function awsCli(args) {
 	const output = execFileSync(

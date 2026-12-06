@@ -2,14 +2,19 @@ import { execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { POLICY, queueRef, fullQueue, durableJournal } from "./reap-obsolete-merge-groups.mjs";
+import {
+  POLICY,
+  queueRef,
+  fullQueue,
+  durableJournal,
+  positive,
+  hex as sha,
+  repository as ownRepository,
+} from "./reap-obsolete-merge-groups.mjs";
 
 const statuses = ["queued", "in_progress", "pending", "waiting"];
 const events = ["pull_request", "merge_group", "dynamic"];
-const sha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
-const positive = value => Number.isSafeInteger(value) && value > 0;
 function requireValue(value, message) { if (!value) throw new Error(message); }
-function ownRepository(value) { return value?.id === POLICY.repositoryId && value.full_name === POLICY.repository; }
 
 function identity(run) {
   requireValue(positive(run?.id) && positive(run.workflow_id) && ownRepository(run.repository)
