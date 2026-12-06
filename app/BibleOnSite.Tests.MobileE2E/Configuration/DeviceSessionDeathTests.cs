@@ -6,6 +6,12 @@ namespace BibleOnSite.Tests.MobileE2E.Configuration;
 [Trait("Category", "Unit")]
 public sealed class DeviceSessionDeathTests
 {
+    internal const string PreinstalledLaunchFailureMessage =
+        "Unable to launch WebDriverAgent. Original error: Failed to start the preinstalled WebDriverAgent in 180000 ms. " +
+        "The WebDriverAgent might not be properly built or the device might be locked. " +
+        "The 'appium:wdaLaunchTimeout' capability modifies the timeout.. " +
+        "Make sure the application com.facebook.WebDriverAgentRunner.xctrunner exists and it is launchable.";
+
     [Theory]
     // UiAutomator2 instrumentation exits with the logcat stream when adb drops.
     [InlineData("Could not proxy command to the remote server. Original error: socket hang up")]
@@ -41,6 +47,12 @@ public sealed class DeviceSessionDeathTests
     public void MatchesTheProxyTimeoutThatEndsTheAppiumSession() =>
         Assert.True(DeviceSessionDeath.Matches(new WebDriverTimeoutException(
             "The driver did not receive any response from the 'findElements' command within 120000 ms")));
+
+    [Fact]
+    public void MatchesPreinstalledWebDriverAgentLaunchDeath()
+    {
+        Assert.True(DeviceSessionDeath.Matches(new UnknownErrorException(PreinstalledLaunchFailureMessage)));
+    }
 
     [Fact]
     public void RejectsNonDriverFailuresEvenWithTransportWording() =>
