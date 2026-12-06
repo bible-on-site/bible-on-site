@@ -444,13 +444,47 @@ function promptVersionFor(generator: string): string {
 		: LINK_PROMPT_VERSION;
 }
 
+function insertProposalParams(item: InsertableProposal) {
+	const promptVersion = promptVersionFor(item.generator);
+	return [
+		item.id,
+		item.runId,
+		item.articleId,
+		item.draft.relationshipKey,
+		item.draft.action,
+		JSON.stringify(item.draft.target),
+		item.draft.targetLabel.slice(0, 500),
+		item.draft.evidence.length ? JSON.stringify(item.draft.evidence) : null,
+		item.draft.rationale,
+		item.draft.confidence,
+		item.draft.conflict?.slice(0, 500) ?? null,
+		item.draft.status,
+		dedupeKey(
+			item.generator,
+			promptVersion,
+			item.articleId,
+			item.baseContentHash,
+			item.draft,
+		),
+		decisionKey(item.articleId, item.draft),
+		item.generator.slice(0, 120),
+		item.model?.slice(0, 120) ?? null,
+		promptVersion,
+		item.baseContentHash,
+		JSON.stringify(item.snapshot),
+		item.promptTokens,
+		item.completionTokens,
+	];
+}
+
 async function insertProposals(
 	conn: mysql.PoolConnection,
 	items: InsertableProposal[],
 ): Promise<number> {
 	let inserted = 0;
-	for (const item of items) {
-		const promptVersion = promptVersionFor(item.generator);
+	const row = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+	for (let start = 0; start < items.length; start += 100) {
+		const batch = items.slice(start, start + 100);
 		const result = await txExecute(
 			conn,
 			`INSERT IGNORE INTO tanah_article_link_proposal
@@ -459,38 +493,10 @@ async function insertProposals(
 			  legacy_status, dedupe_key, decision_key, generator, model,
 			  prompt_version, base_content_hash, base_snapshot_json,
 			  prompt_tokens, completion_tokens)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			[
-				item.id,
-				item.runId,
-				item.articleId,
-				item.draft.relationshipKey,
-				item.draft.action,
-				JSON.stringify(item.draft.target),
-				item.draft.targetLabel.slice(0, 500),
-				item.draft.evidence.length ? JSON.stringify(item.draft.evidence) : null,
-				item.draft.rationale,
-				item.draft.confidence,
-				item.draft.conflict?.slice(0, 500) ?? null,
-				item.draft.status,
-				dedupeKey(
-					item.generator,
-					promptVersion,
-					item.articleId,
-					item.baseContentHash,
-					item.draft,
-				),
-				decisionKey(item.articleId, item.draft),
-				item.generator.slice(0, 120),
-				item.model?.slice(0, 120) ?? null,
-				promptVersion,
-				item.baseContentHash,
-				JSON.stringify(item.snapshot),
-				item.promptTokens,
-				item.completionTokens,
-			],
+			 VALUES ${batch.map(() => row).join(",\n")}`,
+			batch.flatMap(insertProposalParams),
 		);
-		if (result.affectedRows > 0) inserted += 1;
+		inserted += result.affectedRows;
 	}
 	return inserted;
 }

@@ -277,7 +277,16 @@ describe("article link proposals server", () => {
 		mocks.apiConfigured.mockReturnValue(true);
 		mocks.llmIsConfigured.mockReturnValue(true);
 		mocks.execute.mockResolvedValue({ affectedRows: 0 });
-		mocks.txExecute.mockResolvedValue({ affectedRows: 1, insertId: 1 });
+		mocks.txExecute.mockImplementation(
+			async (_conn: unknown, sql: string, params: unknown[]) => ({
+				affectedRows: sql.includes(
+					"INSERT IGNORE INTO tanah_article_link_proposal",
+				)
+					? Math.floor(params.length / 21)
+					: 1,
+				insertId: 1,
+			}),
+		);
 		mocks.query.mockImplementation(async (sql: string) => dispatchQuery(sql));
 		mocks.queryOne.mockImplementation(async (sql: string) =>
 			dispatchQueryOne(sql),
@@ -311,8 +320,9 @@ describe("article link proposals server", () => {
 					"INSERT IGNORE INTO tanah_article_link_proposal",
 				),
 			);
-			for (const [index, call] of inserts.entries()) {
-				const draft = result.outcomes[0].proposals[index];
+			expect(inserts).toHaveLength(1);
+			const insert = inserts[0];
+			for (const [index, draft] of result.outcomes[0].proposals.entries()) {
 				const historicalKey = createHash("sha256")
 					.update(
 						canonicalJson([
@@ -327,8 +337,8 @@ describe("article link proposals server", () => {
 						]),
 					)
 					.digest("hex");
-				expect(call[2][12]).toBe(historicalKey);
-				expect(call[2][16]).toBe("linking-v1");
+				expect(insert[2][index * 21 + 12]).toBe(historicalKey);
+				expect(insert[2][index * 21 + 16]).toBe("linking-v1");
 			}
 			const checkpoint = mocks.txExecute.mock.calls.find((call) =>
 				String(call[1]).includes("INSERT INTO tanah_article_link_checkpoint"),
@@ -339,7 +349,7 @@ describe("article link proposals server", () => {
 				"linking-v1",
 				HASH,
 				result.runId,
-				inserts.length,
+				insert[2].length / 21,
 			]);
 			expect(mocks.literalGuard).toHaveBeenCalledWith(
 				mocks.conn,
