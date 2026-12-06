@@ -236,11 +236,10 @@ Three properties constrain the design:
 4. **Gate it.** Any added arm64 job must enter `cross_module_ci` under the
    same trigger condition as its amd64 twin (the merge-gating rule in
    `.github/instructions/aws-workflows.instructions.md`), so a broken arm64
-   build blocks merges exactly like an amd64 one. Website DB-backed SSG
-   now runs both native release builds for trusted repository PRs and merge
-   groups as well as selected master pushes. Fork PRs retain the existing
-   credential-free native dependency validation because SSG needs production
-   data/secrets. Only the master push artifacts may feed a published release.
+   build blocks merges exactly like an amd64 one. The website now checks
+   native ARM64 candidates against local MySQL for same-repository PRs and
+   merge groups. Production-backed SSG runs on `master` and only `master`
+   push artifacts may feed a published release.
    See [the website migration gates](website-arm64-migration.md).
 5. **Manifest/digest inspection in CI.** Record `crane manifest
    <repo>:v<ver>` / `docker buildx imagetools inspect` output (amd64 +

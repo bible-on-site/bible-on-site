@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows: [Continuous Integration]
     types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
@@ -26,8 +27,11 @@ concurrency:
 jobs:
   cleanup:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -39,7 +43,7 @@ jobs:
       RDS_BUILD_TARGET_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
       RDS_BUILD_TARGET_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
     steps:
-      # Never execute code or download artifacts from the triggering PR.
+      # Use the trusted cleanup code on the default branch.
       - name: Checkout trusted default branch
         uses: actions/checkout@v7
         with:

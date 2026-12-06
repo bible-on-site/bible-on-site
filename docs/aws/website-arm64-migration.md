@@ -21,13 +21,15 @@ standalone runner executes an actual sharp/libvips JPEG encode, resize and
 decode before the image can be published. Its Node architecture must match the
 build target. This supplements the existing native SWC/libvips dependency check.
 
-Trusted repository PRs and merge groups run the full SSG release build,
-including the existing production-content and recitation/playback verifiers at
-the deployed CPU/memory limits. Owned temporary RDS build access is cleaned up
-on success or failure. Fork PRs cannot receive production secrets and keep the
-existing credential-free architecture validation. Triggered packaging failures,
-cancellations, skipped builds and empty/mismatched versions block the quality
-gate. Published releases consume only their original master push artifacts.
+Same-repository PRs and merge groups run the native ARM64 candidate build
+against local MySQL fixture data. Fork PRs run credential-free architecture
+validation. Triggered packaging failures, cancellations, skipped builds and
+empty or mismatched versions block the quality gate.
+
+The `master` release build runs the production-content and recitation verifiers
+at the deployed CPU and memory limits. Its temporary RDS access is cleaned up on
+success or failure. Published releases consume only their original `master`
+push artifacts. See [GitHub Actions production access](github-actions-production-access.md).
 
 The ARM64 archive is the only release archive:
 `bible-on-site-v<version>-arm64.tar.gz`. Original source CI metadata binds the
