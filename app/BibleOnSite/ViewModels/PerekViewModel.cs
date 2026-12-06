@@ -50,8 +50,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     [NotifyPropertyChangedFor(nameof(SeferTanahUsName))]
     [NotifyPropertyChangedFor(nameof(Source))]
     [NotifyPropertyChangedFor(nameof(IsBookmarked))]
-    [NotifyPropertyChangedFor(nameof(IsBookmarkOutlineVisible))]
-    [NotifyPropertyChangedFor(nameof(IsBookmarkFilledVisible))]
     [NotifyPropertyChangedFor(nameof(BookmarkActionDescription))]
     [NotifyPropertyChangedFor(nameof(NextPerekId))]
     [NotifyPropertyChangedFor(nameof(PreviousPerekId))]
@@ -461,10 +459,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public string HebDate => Perek?.HebDate ?? string.Empty;
 
     public bool IsBookmarked => Perek != null && _preferencesService.IsBookmarked(PerekId);
-
-    public bool IsBookmarkOutlineVisible => !IsBookmarked;
-
-    public bool IsBookmarkFilledVisible => IsBookmarked;
 
     /// <summary>Screen-reader action for the current one-tap bookmark state.</summary>
     public string BookmarkActionDescription
@@ -1028,7 +1022,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             if (targetPerek != null)
             {
                 await EnsurePasukimLoadedAsync(targetPerek);
-                // Update ViewModel state (Perek, PerekId, last-learnt, etc.)
                 SetPerek(targetPerek);
                 // Load perushim before scrolling so the UI doesn't flash
                 await LoadPerushimAsync(perekId);
@@ -1173,7 +1166,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         ClearSelected();
         Perek = perek;
 
-        // Update last learnt perek in preferences
         SaveLastLearntPerek();
     }
 
@@ -1425,8 +1417,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private void NotifyBookmarkState()
     {
         OnPropertyChanged(nameof(IsBookmarked));
-        OnPropertyChanged(nameof(IsBookmarkOutlineVisible));
-        OnPropertyChanged(nameof(IsBookmarkFilledVisible));
         OnPropertyChanged(nameof(BookmarkActionDescription));
     }
 
