@@ -66,6 +66,124 @@ or database changes.
 Run `python -m unittest discover -s devops/deploy/data-deploy -p "test_*.py"`
 from the repository root to verify that additive migrations preserve existing rows.
 
+#### db-populator redeploy toward SSM endpoint retirement
+
+Bounded live procedure for the one-time gated migration that replaces the live
+pre-payload handler with the checked-in dual-contract handler
+(`docs/aws/cloudformation/data-deploy/data-deploy-lambda.py`). The deployer has
+sent `db_url` inside every invoke payload since #2579, so once the deployed code
+matches the checked-in source the function never calls SSM in normal operation
+and the SSM interface endpoint `vpce-0dd7903d30e03208c` (hourly cost) can be
+deleted. The endpoint must stay until the redeploy is verified: the live
+pre-payload handler reads SSM on every invocation, the Lambda is VPC-attached
+in a VPC with no NAT, and deleting the endpoint first would break every data
+deploy.
+
+Every step needs live AWS access to account `250598594267` in `il-central-1`.
+Packaging itself is offline and validated in CI — run it anywhere and carry the
+zip to the authenticated workstation.
+
+1. Verify the account and capture the rollback artifact before touching anything:
+
+   ```bash
+   aws sts get-caller-identity  # account must be 250598594267
+   aws lambda get-function --function-name bible-on-site-db-populator --region il-central-1
+   ```
+
+   Record `Configuration.CodeSha256` and `Configuration.RevisionId`, then download
+   the current zip from the presigned `Code.Location` URL and keep it private:
+
+   ```bash
+   curl --fail --silent --show-error --output db-populator-original.zip "<Code.Location>"
+   ```
+
+2. Package the checked-in handler. Cross-platform — python is the only requirement
+   (already needed for pip); no unix `zip` is involved:
+
+   ```bash
+   cd devops
+   bun run package:data-lambda
+   ```
+
+   The packager pip-installs the pinned requirements, copies the handler as
+   `index.py`, downloads the RDS CA bundle for `il-central-1`, archives the zip
+   root layout the runtime expects, and verifies the artifact: `index.py` must be
+   byte-identical to the checked-in handler, with `rds-ca.pem` and `pymysql/`
+   beside it. Record the local zip hash for the post-update comparison:
+
+   ```bash
+   openssl dgst -sha256 -binary lambda.zip | openssl base64
+   ```
+
+3. Update only the function code, using the recorded `RevisionId` as a concurrency
+   guard, then wait for the update and compare the deployed hash:
+
+   ```bash
+   aws lambda update-function-code \
+     --function-name bible-on-site-db-populator \
+     --zip-file fileb://lambda.zip \
+     --revision-id <recorded RevisionId> \
+     --region il-central-1
+   aws lambda wait function-updated-v2 --function-name bible-on-site-db-populator --region il-central-1
+   aws lambda get-function-configuration \
+     --function-name bible-on-site-db-populator --region il-central-1 --query CodeSha256 --output text
+   ```
+
+   The returned `CodeSha256` must equal the local zip hash. If it does not, stop
+   and redeploy the rollback zip (step 6) before investigating.
+
+4. Run one real data deploy — the same payload contract the CD uses:
+
+   ```bash
+   cd devops
+   AWS_REGION=il-central-1 bun run deploy:data
+   ```
+
+   The deploy must complete with the usual per-file statement counts. Confirm no
+   SSM use from inside the VPC in the deploy window — the handler contract makes
+   the SSM branch unreachable when `db_url` is present, and the live evidence is
+   the CloudTrail event history: `GetParameters`/`GetParameter` events in the
+   window may exist for the deployer's own public-API read of
+   `bible-on-site-tanah-db-url`, but none may carry the Lambda execution role in
+   `userIdentity`:
+
+   ```bash
+   aws cloudtrail lookup-events --region il-central-1 \
+     --lookup-attributes AttributeKey=EventName,AttributeValue=GetParameters \
+     --start-time <deploy start epoch> --end-time <deploy end epoch>
+   ```
+
+   The `DB_URL` environment fallback is **not** recommended: it stores the secret
+   in the function configuration, visible to anyone with `lambda:GetFunction`.
+   Manual invocations can pass `db_url` in the payload instead — and after step 5
+   they must, because the SSM fallback path inside the VPC dies with the endpoint.
+
+5. Delete the endpoint only after step 4 passes and the consumer audit in
+   #4021 still holds (ECS tasks resolve secrets at start-up through public IPs,
+   the bulletin Lambdas read env, the router has a public IP):
+
+   ```bash
+   aws ec2 delete-vpc-endpoints --vpc-endpoint-ids vpce-0dd7903d30e03208c --region il-central-1
+   ```
+
+   Verify with one more successful data deploy. Once the deletion is confirmed,
+   the reference template `docs/aws/cloudformation/data-deploy/data-deploy.yaml`
+   is updated separately so it keeps reflecting live state.
+
+6. Rollback before the endpoint deletion is the original zip:
+
+   ```bash
+   aws lambda update-function-code \
+     --function-name bible-on-site-db-populator \
+     --zip-file fileb://db-populator-original.zip \
+     --region il-central-1
+   ```
+
+   Rolling the handler back restores the runtime SSM dependency, so the endpoint
+   must stay while the old code is deployed. After the endpoint is deleted,
+   recreating it is not instantaneous — keep the working handler deployed while
+   investigating any failure instead of rolling back.
+
 #### Schema-only releases
 
 Data CI and parser tests still run for migration-only changes. When there is at
