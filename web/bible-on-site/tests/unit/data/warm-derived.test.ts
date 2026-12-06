@@ -39,6 +39,7 @@ function fixture(partial: Partial<WarmDerived> = {}): WarmDerived {
 		recitations: [
 			{
 				perekId: 2,
+				version: 1,
 				audioSha256: "a".repeat(64),
 				textSha256: "b".repeat(64),
 				durationMs: 5000,

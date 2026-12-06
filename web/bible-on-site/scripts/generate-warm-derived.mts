@@ -1,15 +1,19 @@
 /**
  * Precomputes the deterministic warm-up data behind GET /api/health/ready
  * (issue #2997): the perek/pasuk search indexes and the recitation track
- * metadata are pure functions of the bundled canonical corpus, but building
- * them costs ~2.5 s of synchronous CPU on every cold start — several times
- * more on the 0.5 vCPU task. This script runs the SAME production functions
- * at build time (every validation — word timing order, canonical text hash,
- * recording manifest — now fails the build rather than a deployment) and
- * writes `warm-derived.generated.json.br` next to the compressed corpus.
+ * metadata are pure functions of the raw canonical corpus, but building them
+ * costs ~2.5 s of synchronous CPU on every cold start — several times more on
+ * the 0.5 vCPU task. This script runs the SAME production functions at build
+ * time (every validation — word timing order, canonical text hash, recording
+ * manifest — now fails the build rather than a deployment) and writes
+ * `warm-derived.generated.json.br` next to the compressed runtime corpus.
  * The server verifies the artifact's `corpusSha256` against the shipped
- * corpus bytes before trusting it, and falls back to live computation on any
- * miss or mismatch, so the artifact is an optimization, never a gate.
+ * corpus bytes. Although runtime scripture no longer carries timing objects,
+ * compress-canonical-data embeds a per-recording manifest and timing
+ * fingerprint in the stripped corpus, so metadata- or timing-only source
+ * edits still invalidate this artifact. Provenance fields needed by the exact
+ * public perek payload stay compressed per recording rather than re-expanding
+ * them into resident memory.
  *
  * Runs in `prebuild` after compress-canonical-data.mjs produced the corpus
  * .br; cwd must be the website package so src modules resolve data the same
@@ -25,13 +29,15 @@ import {
 	WARM_DERIVED_CORPUS_PATH,
 } from "../src/data/db/warm-derived";
 
-// Canonical production path: sefarim.ts reads the .br corpus only under
-// NODE_ENV=production, so generation and the server consume identical bytes.
+// The compressed runtime corpus intentionally omits recordingTimeFrame bulk.
+// Build recitation timings from the raw canonical JSON instead; IS_TEST_ENV is
+// the existing sefarim.ts branch that reads that raw module and also prevents
+// a previously generated artifact from seeding this run's "live" compute.
 process.env.NODE_ENV = "production";
+process.env.IS_TEST_ENV = "1";
 // Recitation URLs are stripped before storage and re-derived at runtime from
 // live storage settings; the placeholder only needs to pass URL validation.
 process.env.ASSETS_BASE_URL = "https://warm-derived.invalid";
-// Never let a previously generated artifact seed this run's "live" compute.
 process.env.WARM_DERIVED_DISABLE = "1";
 
 const website = fileURLToPath(new URL("..", import.meta.url));
@@ -40,15 +46,51 @@ const corpusBr = readFileSync(`${website}/${WARM_DERIVED_CORPUS_PATH}`);
 const { getPerekIndex, getPasukIndex } = await import(
 	"../src/lib/search/corpus"
 );
-const { recitationPackage } = await import("../src/lib/recitation-package");
+const { getPerekByPerekId } = await import("../src/data/perek-dto");
+const { loadRecitation } = await import("../src/lib/recitation-loader");
+
+const publicFields = new Set([
+	"perekId",
+	"version",
+	"audioUrl",
+	"audioSha256",
+	"textSha256",
+	"durationMs",
+	"alignmentStatus",
+	"words",
+	"playback",
+]);
+const recitations = [];
+for (let perekId = 1; perekId <= 929; perekId++) {
+	const data = loadRecitation(getPerekByPerekId(perekId));
+	if (!data) continue;
+	const sourceMetadata = Object.fromEntries(
+		Object.entries(data).filter(([key]) => !publicFields.has(key)),
+	);
+	const words = data.alignmentStatus === "ready" ? data.words : [];
+	recitations.push({
+		perekId,
+		version: data.version,
+		audioSha256: data.audioSha256,
+		textSha256: data.textSha256,
+		durationMs: data.durationMs,
+		alignmentStatus: data.alignmentStatus,
+		words,
+		...(Object.keys(sourceMetadata).length
+			? {
+					sourceMetadata: brotliCompressSync(JSON.stringify(sourceMetadata), {
+						params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
+					}).toString("base64"),
+				}
+			: {}),
+	});
+}
 
 const artifact = {
 	corpusSha256: createHash("sha256").update(corpusBr).digest("hex"),
 	perakim: getPerekIndex(),
 	pesukim: getPasukIndex(),
-	recitations: recitationPackage().tracks.map(
-		({ audioUrl: _stripped, ...track }) => track,
-	),
+	recitations,
 };
 
 // Sanity bounds, not a schema: absurd sizes mean the corpus or a helper
