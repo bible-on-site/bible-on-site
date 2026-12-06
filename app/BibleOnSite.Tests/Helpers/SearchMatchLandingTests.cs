@@ -104,7 +104,7 @@ public class SearchMatchLandingTests
         var list = new CollectionView { ItemsSource = new List<object>() };
         var display = new PerushNoteDisplay { PerushId = 1, PerushName = "רשי" };
 
-        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 4))
+        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 4), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.NotReady);
     }
 
@@ -121,7 +121,7 @@ public class SearchMatchLandingTests
         // without measurement its visibility stays unverifiable (null).
         list.AddLogicalChild(new Label { AutomationId = "InlinePerushName", BindingContext = display });
 
-        var verdict = SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(3, 7));
+        var verdict = SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(3, 7), null, null);
 
         verdict.Should().Be(SearchMatchLanding.PerushLanding.Landed);
         htmlView.HasSearchMatch.Should().BeTrue();
@@ -140,7 +140,7 @@ public class SearchMatchLandingTests
         var htmlView = new HtmlView { BindingContext = display };
         list.AddLogicalChild(htmlView);
 
-        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
     }
 
@@ -154,7 +154,7 @@ public class SearchMatchLandingTests
         var htmlView = new HtmlView { BindingContext = display, SearchMatchStart = 4, SearchMatchLength = 6 };
         list.AddLogicalChild(htmlView);
 
-        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 9))
+        SearchMatchLanding.TryLandOnPerushMatch(list, display, new SearchMatchSpan(0, 9), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
 
         htmlView.SearchMatchStart.Should().Be(4);
@@ -176,7 +176,7 @@ public class SearchMatchLandingTests
         using var _ = RealizedNote(display, withNameLabel: true,
             matchVisible: true, nameVisible: nameVisible);
 
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
     }
 
@@ -189,7 +189,7 @@ public class SearchMatchLandingTests
             matchVisible: true, nameVisible: false,
             nameFit: true, onScrollName: (_, _) => { scrolled++; return true; });
 
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Engaged);
         scrolled.Should().Be(1);
     }
@@ -206,7 +206,7 @@ public class SearchMatchLandingTests
             matchVisible: true, nameVisible: false,
             nameFit: nameFit, onScrollName: (_, _) => { scrolled++; return true; });
 
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(expected);
         // No fit (long pasuk) accepts the match-only landing; an unmeasurable
         // fit re-verifies next frame — neither issues a header scroll.
@@ -223,7 +223,7 @@ public class SearchMatchLandingTests
         using var _ = RealizedNote(display, withNameLabel: false,
             matchVisible: matchVisible, scrollList: false);
 
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(expected);
     }
 
@@ -236,7 +236,7 @@ public class SearchMatchLandingTests
 
         // A verified platform measured the line outside the viewport: the
         // issued scroll is not trusted — the next frame must re-check.
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2))
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, new SearchMatchSpan(0, 2), null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Engaged);
     }
 
@@ -275,7 +275,7 @@ public class SearchMatchLandingTests
         };
 
         // Parasha has no overlay, so it can keep the original alignment.
-        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span)
+        SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, null, null)
             .Should().Be(SearchMatchLanding.PerushLanding.Landed);
 
         SearchMatchLanding.TryLandOnPerushMatch(_list, display, span, toolbar, null)

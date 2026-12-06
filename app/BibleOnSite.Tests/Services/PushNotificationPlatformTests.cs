@@ -43,7 +43,7 @@ public class HttpPushDeviceRegistryTests
 
         var result = await registry.RegisterAsync(registration, "firebase-id-token", CancellationToken.None);
 
-        result.Should().Be(new PushDeviceRegistrationResult(false, false));
+        result.Should().BeFalse();
         handler.LastRequest.Should().NotBeNull();
         handler.LastRequest!.Method.Should().Be(HttpMethod.Post);
         handler.LastRequest.RequestUri!.ToString().Should().Be("https://site.example/api/push/device");
@@ -74,7 +74,7 @@ public class HttpPushDeviceRegistryTests
             "auth",
             CancellationToken.None);
 
-        result.Should().Be(new PushDeviceRegistrationResult(false, true));
+        result.Should().BeTrue();
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public class HttpPushDeviceRegistryTests
             "auth",
             CancellationToken.None);
 
-        result.LegacyUnresolved.Should().BeTrue(
+        result.Should().BeTrue(
             "an older server cannot confirm migration, so cleanup evidence is retained conservatively");
     }
 

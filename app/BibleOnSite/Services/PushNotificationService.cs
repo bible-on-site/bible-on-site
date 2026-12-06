@@ -41,11 +41,6 @@ public sealed record PushDeviceRegistration(
     string AppVersion,
     string? LegacyUserId = null);
 
-/// <summary>Server-reported legacy-row outcome of a registration upsert.</summary>
-/// <param name="LegacyMigrated">The unbound legacy row was removed.</param>
-/// <param name="LegacyUnresolved">A supplied legacy key was not confirmed migrated. The privacy-preserving response does not reveal whether that key names an existing row, so the client retains its one bounded cleanup key.</param>
-public sealed record PushDeviceRegistrationResult(bool LegacyMigrated, bool LegacyUnresolved);
-
 /// <summary>
 /// Platform boundary for push delivery. Firebase/APNs implementations live
 /// under <c>Platforms/</c>; unit tests substitute a fake.
@@ -102,7 +97,8 @@ public interface IPushStateStore
 /// </summary>
 public interface IPushDeviceRegistry
 {
-    Task<PushDeviceRegistrationResult> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct);
+    /// <summary>Upserts the device row; returns true when a supplied legacy key was not confirmed migrated.</summary>
+    Task<bool> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct);
     Task UnregisterAsync(string userId, string? authToken, CancellationToken ct);
 }
 
@@ -156,7 +152,7 @@ public sealed class PushNotificationService : IPushNotificationService, ILegacyD
 
     private static PushNotificationService? _instance;
 
-    /// <summary>Shared instance. Tests use <see cref="CreateForTesting"/> with fakes.</summary>
+    /// <summary>Shared instance. Tests construct the service directly with fakes.</summary>
     public static PushNotificationService Instance => _instance ??= CreateDefault();
 
     internal static void ResetForTesting() => _instance = null;
@@ -194,15 +190,6 @@ public sealed class PushNotificationService : IPushNotificationService, ILegacyD
         _platform.TokenRefreshed += OnPlatformTokenRefreshed;
         _identity.UserChanged += OnUserChanged;
     }
-
-    public static PushNotificationService CreateForTesting(
-        IPushPlatformClient platform,
-        PreferencesService preferences,
-        IPushStateStore stateStore,
-        IPushDeviceRegistry registry,
-        Func<string> appVersion,
-        IUserIdentity identity) =>
-        new(platform, preferences, stateStore, registry, appVersion, identity);
 
     /// <summary>True when this platform/build can receive push notifications.</summary>
     public bool IsSupported => _platform.IsSupported;
@@ -619,7 +606,7 @@ public sealed class PushNotificationService : IPushNotificationService, ILegacyD
         }
         try
         {
-            var result = await _registry.RegisterAsync(new PushDeviceRegistration(
+            var legacyUnresolved = await _registry.RegisterAsync(new PushDeviceRegistration(
                 _userId,
                 _installationId ?? string.Empty,
                 _token,
@@ -628,7 +615,7 @@ public sealed class PushNotificationService : IPushNotificationService, ILegacyD
                 _appVersion(),
                 legacyUserId == _userId ? null : legacyUserId), authToken, ct);
             await _stateStore.SetAsync(RegistrationFingerprintKey, fingerprint, ct);
-            if (legacyUserId is not null && !result.LegacyUnresolved)
+            if (legacyUserId is not null && !legacyUnresolved)
             {
                 await _stateStore.RemoveAsync(UserIdKey, ct);
             }
@@ -856,8 +843,8 @@ public sealed class NullPushDeviceRegistry : IPushDeviceRegistry
 {
     public static readonly NullPushDeviceRegistry Instance = new();
 #pragma warning disable S1172 // Null object satisfies the interface contract; arguments unused.
-    public Task<PushDeviceRegistrationResult> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct) =>
-        Task.FromResult(new PushDeviceRegistrationResult(false, false));
+    public Task<bool> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct) =>
+        Task.FromResult(false);
     public Task UnregisterAsync(string userId, string? authToken, CancellationToken ct) => Task.CompletedTask;
 #pragma warning restore S1172
 }

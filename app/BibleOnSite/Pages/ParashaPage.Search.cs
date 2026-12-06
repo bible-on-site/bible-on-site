@@ -327,7 +327,7 @@ public partial class ParashaPage
                 bool landed;
                 if (matchTarget is { } target)
                 {
-                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span);
+                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span, null, null);
                     landed = perush == SearchMatchLanding.PerushLanding.Landed;
                     if (perush == SearchMatchLanding.PerushLanding.NotReady)
                     {

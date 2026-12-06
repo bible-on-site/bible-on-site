@@ -116,7 +116,7 @@ public sealed class HttpPushDeviceRegistry : IPushDeviceRegistry
         _baseUrl = baseUrl;
     }
 
-    public async Task<PushDeviceRegistrationResult> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct)
+    public async Task<bool> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl()}/api/push/device")
         {
@@ -136,10 +136,9 @@ public sealed class HttpPushDeviceRegistry : IPushDeviceRegistry
         // the one bounded compatibility key unless removal is explicit. Current
         // servers also report every non-migrated outcome identically so the
         // response is not a legacy-row existence oracle.
-        var legacyUnresolved = root.TryGetProperty("legacyUnresolved", out var unresolved)
+        return root.TryGetProperty("legacyUnresolved", out var unresolved)
             ? unresolved.ValueKind == JsonValueKind.True
             : !legacyMigrated;
-        return new PushDeviceRegistrationResult(legacyMigrated, legacyUnresolved);
     }
 
     public async Task UnregisterAsync(string userId, string? authToken, CancellationToken ct)

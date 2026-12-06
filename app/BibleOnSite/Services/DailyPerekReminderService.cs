@@ -500,6 +500,9 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
     private async Task<bool> IsLegacyMigrationCompleteAsync(CancellationToken ct) =>
         await _stateStore.GetAsync(LegacyMigrationCompleteKey, ct) == "1";
 
+    private Task CancelScheduledRemindersAsync(bool cancelDelivered, CancellationToken ct) =>
+        cancelDelivered ? _scheduler.CancelAsync(ct) : _scheduler.CancelPendingAsync(ct);
+
     private Task CancelWithRetryMarkerAsync(CancellationToken ct) =>
         CancelWithRetryMarkerAsync(ct, CancelPendingKey, cancelDelivered: true);
 
@@ -520,14 +523,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         }
         try
         {
-            if (cancelDelivered)
-            {
-                await _scheduler.CancelAsync(ct);
-            }
-            else
-            {
-                await _scheduler.CancelPendingAsync(ct);
-            }
+            await CancelScheduledRemindersAsync(cancelDelivered, ct);
             await RetainElapsedOccurrencesAsync(ct);
             await _stateStore.RemoveAsync(markerKey, ct);
         }
@@ -553,14 +549,7 @@ public sealed class DailyPerekReminderService : IDailyPerekReminderService, IDis
         }
         try
         {
-            if (cancelDelivered)
-            {
-                await _scheduler.CancelAsync(ct);
-            }
-            else
-            {
-                await _scheduler.CancelPendingAsync(ct);
-            }
+            await CancelScheduledRemindersAsync(cancelDelivered, ct);
             await _stateStore.RemoveAsync(markerKey, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: keep the marker for the next launch

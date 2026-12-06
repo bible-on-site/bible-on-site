@@ -248,16 +248,6 @@ public static class SearchMatchLanding
         Landed,
     }
 
-    /// <summary>
-    /// Finds the realized <see cref="HtmlView"/> bound to the matched note
-    /// display, sets its normalized match span, and scrolls the pasuk list so
-    /// the match lands just below the toolbar — re-issuing the scroll on every
-    /// call until the match line verifies inside the viewport, because a
-    /// recycled/re-laid-out cell can silently undo an earlier scroll.
-    /// </summary>
-    public static PerushLanding TryLandOnPerushMatch(CollectionView list, PerushNoteDisplay display, SearchMatchSpan span) =>
-        TryLandOnPerushMatch(list, display, span, null, null);
-
     /// <summary>Verifies and scrolls a commentary result in the unobstructed area of the list.</summary>
     public static PerushLanding TryLandOnPerushMatch(
         CollectionView list, PerushNoteDisplay display, SearchMatchSpan span, VisualElement? toolbar, VisualElement? dock)
