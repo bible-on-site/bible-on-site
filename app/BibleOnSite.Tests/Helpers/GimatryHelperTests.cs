@@ -288,7 +288,7 @@ public class GimatryHelperTests
     public void ToLetters_WithThousands_NoSeparator()
     {
         // 5786 without separator: התשפו
-        var result = GimatryHelper.ToLetters(5786, includeThousands: true);
+        var result = GimatryHelper.ToLetters(5786, includeThousands: true, string.Empty);
         result.Should().Be("התשפו");
     }
 
@@ -296,7 +296,7 @@ public class GimatryHelperTests
     public void ToLetters_WithThousands_ButNumberBelowThousand_ShouldReturnNormally()
     {
         // includeThousands=true but number <= 1000: thousands branch is skipped (>1000 check)
-        GimatryHelper.ToLetters(500, true).Should().Be("תק");
+        GimatryHelper.ToLetters(500, true, string.Empty).Should().Be("תק");
     }
 
     #endregion

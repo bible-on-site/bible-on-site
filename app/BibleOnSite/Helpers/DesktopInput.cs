@@ -62,6 +62,42 @@ public interface IWindowsUnitNavSurface
     bool TryNavigateUnit(int direction);
 }
 
+/// <summary>
+/// Shared desktop behavior of an inline filter input: Ctrl+F focuses an
+/// available input, while Escape first clears the query and then releases
+/// focus instead of navigating.
+/// </summary>
+public static class DesktopSearchInput
+{
+    public static Task OpenAsync(InputView input, bool isAvailable)
+    {
+        if (isAvailable)
+        {
+            input.Focus();
+        }
+        return Task.CompletedTask;
+    }
+
+    public static bool Dismiss(InputView input)
+    {
+        if (!input.IsFocused)
+        {
+            return false;
+        }
+        if (input.Text is { Length: > 0 })
+        {
+            input.Text = string.Empty;
+        }
+        else
+        {
+            input.Unfocus();
+        }
+        return true;
+    }
+
+    public static bool HasInitialFocus(InputView input) => input.IsFocused;
+}
+
 /// <summary>What the Back key/accelerator/mouse-back should do.</summary>
 public enum DesktopBackRoute
 {

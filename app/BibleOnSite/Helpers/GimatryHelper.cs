@@ -127,19 +127,9 @@ public static class GimatryHelper
     }
 
     /// <summary>
-    /// Converts a number to its Hebrew letter representation.
+    /// Converts a number to its Hebrew letter representation without thousands.
     /// </summary>
-    /// <param name="number">The number to convert (1-999 without thousands support, or higher with thousands).</param>
-    /// <returns>The Hebrew letter representation.</returns>
     public static string ToLetters(int number) => ToLetters(number, false, string.Empty);
-
-    /// <summary>
-    /// Converts a number to its Hebrew letter representation.
-    /// </summary>
-    /// <param name="number">The number to convert (1-999 without thousands support, or higher with thousands).</param>
-    /// <param name="includeThousands">Whether to include thousands representation.</param>
-    /// <returns>The Hebrew letter representation.</returns>
-    public static string ToLetters(int number, bool includeThousands) => ToLetters(number, includeThousands, string.Empty);
 
     /// <summary>
     /// Converts a number to its Hebrew letter representation.
@@ -241,5 +231,5 @@ public static class GimatryExtensions
     /// <summary>
     /// Converts an integer to its Hebrew letter representation.
     /// </summary>
-    public static string ToHebrewLetters(this int number) => GimatryHelper.ToLetters(number, false, string.Empty);
+    public static string ToHebrewLetters(this int number) => GimatryHelper.ToLetters(number);
 }

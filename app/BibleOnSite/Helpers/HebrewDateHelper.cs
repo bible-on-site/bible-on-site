@@ -13,6 +13,11 @@ public static class HebrewDateHelper
     };
     private const int CycleLength = 1299; // Days in a 929 cycle
 
+    // Israel Standard Time / Israel Daylight Time: every public calculation
+    // needs the current civil time in Jerusalem, not the host timezone.
+    private static DateTime GetJerusalemNow() =>
+        TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, GetIsraelTimeZoneId());
+
     /// <summary>
     /// Gets today's perek ID based on the current date in Jerusalem timezone.
     /// Handles tzeit (nightfall), weekend adjustment, and cycle boundaries.
@@ -24,37 +29,24 @@ public static class HebrewDateHelper
             return 1;
         }
 
-        // Get current time in Jerusalem (Israel Standard Time / Israel Daylight Time)
-        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
-            DateTime.UtcNow,
-            GetIsraelTimeZoneId());
-
-        // Convert to Hebrew date with tzeit awareness
+        var now = GetJerusalemNow();
         var hebrewDate = GetTzeitAwareHebrewDate(now);
 
         // Weekend adjustment: Friday/Saturday -> use Thursday
         hebrewDate = AdjustForWeekend(hebrewDate, now.DayOfWeek);
-
-        // Round to cycle boundaries if outside valid cycle dates
         hebrewDate = RoundToCycle(hebrewDate);
-
-        // Convert Hebrew date to numeric format YYYYMMDD
         var hebDateNum = HebrewDateToNumber(hebrewDate);
-
-        // Find perek matching this Hebrew date
         foreach (var kvp in perakim)
         {
             var perek = kvp.Value;
-            // Check if the perek's HebDate contains this date
-            // HebDate is stored as formatted string like "כ"ח שבט תשפ"ו"
-            // We need to compare using the raw database date
+            // HebDate is stored as formatted text like "כ"ח שבט תשפ"ו";
+            // compare through the raw numeric database date instead.
             if (perek.HebDateNumeric == hebDateNum)
             {
                 return kvp.Key;
             }
         }
 
-        // Fallback: find closest matching date
         return FindClosestPerekByHebDate(perakim, hebDateNum);
     }
 
@@ -120,9 +112,7 @@ public static class HebrewDateHelper
     /// </summary>
     internal static (int Month, int Day) GetTodayHebrewMonthDay()
     {
-        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
-            DateTime.UtcNow,
-            GetIsraelTimeZoneId());
+        var now = GetJerusalemNow();
         var hebrewDate = GetTzeitAwareHebrewDate(now);
         var legacyMonth = CalendarMonthToLegacy(hebrewDate.Year, hebrewDate.Month);
         return (legacyMonth, hebrewDate.Day);
@@ -133,9 +123,7 @@ public static class HebrewDateHelper
     /// </summary>
     internal static string FormatTodayHebrewDate()
     {
-        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
-            DateTime.UtcNow,
-            GetIsraelTimeZoneId());
+        var now = GetJerusalemNow();
         var hebrewDate = GetTzeitAwareHebrewDate(now);
         return FormatHebrewDate(HebrewDateToNumber(hebrewDate));
     }
@@ -504,9 +492,7 @@ public static class HebrewDateHelper
     /// </summary>
     internal static int GetTodayDateNumber()
     {
-        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
-            DateTime.UtcNow,
-            GetIsraelTimeZoneId());
+        var now = GetJerusalemNow();
         var hebrewDate = GetTzeitAwareHebrewDate(now);
         return HebrewDateToNumber(hebrewDate);
     }
@@ -528,9 +514,7 @@ public static class HebrewDateHelper
     /// </summary>
     internal static DateTime GetTodayLearningDate()
     {
-        var now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
-            DateTime.UtcNow,
-            GetIsraelTimeZoneId());
+        var now = GetJerusalemNow();
         return GetTzeitAwareLearningDate(now);
     }
 
