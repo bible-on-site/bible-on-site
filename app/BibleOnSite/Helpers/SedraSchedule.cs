@@ -128,10 +128,12 @@ public static class SedraSchedule
     private static WeeklyReading ReadingOfShabbat(int shabbatDateNum, bool israel)
     {
         var (year, _, _) = HebrewDateHelper.NumberToHebrewDate(shabbatDateNum);
-        // Every Shabbat of the year is a slot by construction — a miss
-        // throws InvalidOperationException, the same loud invariant
-        // failure an explicit null-check would raise.
-        return BuildYear(year, israel).First(s => s.ShabbatDate == shabbatDateNum);
+        // Leap-year legacy month numbers (Adar I/II are 13/14) do not sort
+        // chronologically as YYYYMMDD integers, so exact lookup — not binary
+        // search over the numeric dates — indexes the cached chronological slots.
+        return ScheduleOf(year, israel).ByDate.TryGetValue(shabbatDateNum, out var reading)
+            ? reading
+            : throw new InvalidOperationException($"No sedra slot for Shabbat {shabbatDateNum}");
     }
 
     /// <summary>
@@ -145,11 +147,27 @@ public static class SedraSchedule
         return HebrewDateHelper.AddDays(hebrewDateNum, daysToShabbat);
     }
 
+    // Current-year navigation needs only a few neighboring years; bound the
+    // memo so probing distant dates cannot grow process memory without limit.
+    private static readonly BoundedLruCache<(int HYear, bool Israel), YearSchedule> YearCache =
+        new(8, 512, static schedule => schedule.Slots.Count);
+
     /// <summary>
     /// All weekly slots of a Hebrew year, from the first Shabbat on or after
     /// 1 Tishrei through the last Shabbat before the next 1 Tishrei.
     /// </summary>
-    internal static List<WeeklyReading> BuildYear(int hyear, bool israel)
+    internal static List<WeeklyReading> BuildYear(int hyear, bool israel) => ScheduleOf(hyear, israel).Slots;
+
+    private static YearSchedule ScheduleOf(int hyear, bool israel) =>
+        YearCache.GetOrAdd((hyear, israel), () =>
+        {
+            var slots = BuildYearUncached(hyear, israel);
+            return new YearSchedule(slots, slots.ToDictionary(slot => slot.ShabbatDate));
+        });
+
+    private sealed record YearSchedule(List<WeeklyReading> Slots, Dictionary<int, WeeklyReading> ByDate);
+
+    private static List<WeeklyReading> BuildYearUncached(int hyear, bool israel)
     {
         var joins = JoinedParashot(hyear, israel);
         var firstShabbat = FirstShabbatOfYear(hyear);
@@ -164,9 +182,10 @@ public static class SedraSchedule
         var tishreiTailCutoff = israel ? 22 : 23; // day after שמחת תורה
 
         var slots = new List<WeeklyReading>();
+        var calendar = new System.Globalization.HebrewCalendar();
         for (var shabbat = firstShabbat; shabbat < nextRoshHashana; shabbat = shabbat.AddDays(7))
         {
-            var dateNum = HebrewDateOf(shabbat);
+            var dateNum = HebrewDateOf(shabbat, calendar);
             var (_, month, day) = HebrewDateHelper.NumberToHebrewDate(dateNum);
             if (FestivalName(month, day, israel) is { } festival)
             {
@@ -338,9 +357,9 @@ public static class SedraSchedule
     }
 
     /// <summary>Hebrew date number (legacy months) of a Gregorian date.</summary>
-    private static int HebrewDateOf(DateTime greg)
+    private static int HebrewDateOf(DateTime greg, System.Globalization.HebrewCalendar? calendar = null)
     {
-        var calendar = new System.Globalization.HebrewCalendar();
+        calendar ??= new System.Globalization.HebrewCalendar();
         return HebrewDateHelper.HebrewDateToNumber((
             calendar.GetYear(greg),
             calendar.GetMonth(greg),
