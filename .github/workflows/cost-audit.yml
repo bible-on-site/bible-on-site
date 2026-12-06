@@ -33,6 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@v6
+        id: audit_credentials
         with:
           role-to-assume: ${{ env.COST_AUDIT_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
@@ -48,6 +49,12 @@ jobs:
           mkdir -p "$HOME/.aws"
           printf '[profile cost-audit]\nregion = il-central-1\n' > "$HOME/.aws/config"
       - name: Run the cost audit
+        # Credentials are scoped to this step only (the db-backup.yml pattern):
+        # output-env-credentials is false, so nothing else in the job sees them.
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.audit_credentials.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.audit_credentials.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.audit_credentials.outputs.aws-session-token }}
         run: |
           node devops/cost-audit.mjs --profile cost-audit --months 2 | tee cost-audit-report.md
           status=${PIPESTATUS[0]}
