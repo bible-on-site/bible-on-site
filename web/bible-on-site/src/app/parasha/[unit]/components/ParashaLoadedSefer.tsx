@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import { getPerakimText } from "@/app/components/reading/unit-book-actions";
 import catalog from "@/data/db/client-catalog.generated.json";
 import type { Perek } from "@/data/db/tanah-view-types";
@@ -137,14 +138,7 @@ export default function ParashaLoadedSefer(props: {
 		);
 	}
 	if (loaded == null || loadedKey !== loadKey) {
-		return (
-			<output
-				className={styles.loadingContainer}
-				aria-label="טוען תצוגת ספר..."
-			>
-				<div className={styles.loadingSpinner} />
-			</output>
-		);
+		return <SeferLoadingIndicator />;
 	}
 	return (
 		<ParashaSefer

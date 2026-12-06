@@ -13,12 +13,17 @@ import styles from "@/app/929/[number]/components/perushim-section.module.css";
 import pageStyles from "@/app/929/[number]/[slug]/page.module.css";
 import unitStyles from "./unit-perushim.module.css";
 
+interface RenderedNote {
+	note: RangedPerushNote;
+	html: string;
+}
+
 interface PasukGroup {
 	perekId: number;
 	pasuk: number;
 	/** First group of its perek — emits the canonical perek label. */
 	firstOfPerek: boolean;
-	notes: RangedPerushNote[];
+	notes: RenderedNote[];
 }
 
 interface RangedPerushViewProps {
@@ -66,15 +71,19 @@ export function RangedPerushView({
 		const perekIds = new Set<number>();
 		for (const note of notes) {
 			perekIds.add(note.perekId);
+			const renderedNote = {
+				note,
+				html: DOMPurify.sanitize(demoteHeadings(note.noteContent)),
+			};
 			const last = result[result.length - 1];
 			if (last && last.perekId === note.perekId && last.pasuk === note.pasuk) {
-				last.notes.push(note);
+				last.notes.push(renderedNote);
 			} else {
 				result.push({
 					perekId: note.perekId,
 					pasuk: note.pasuk,
 					firstOfPerek: last?.perekId !== note.perekId,
-					notes: [note],
+					notes: [renderedNote],
 				});
 			}
 		}
@@ -150,15 +159,13 @@ export function RangedPerushView({
 								>
 									פסוק {letters}
 								</a>
-								{group.notes.map((note) => (
+								{group.notes.map(({ note, html }) => (
 									<div
 										key={`${note.perekId}-${note.pasuk}-${note.noteIdx}`}
 										className={styles.noteContent}
 										data-reading-unit={`${note.perekId}:${note.pasuk}:${note.noteIdx}`}
 										// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
-										dangerouslySetInnerHTML={{
-											__html: DOMPurify.sanitize(demoteHeadings(note.noteContent)),
-										}}
+										dangerouslySetInnerHTML={{ __html: html }}
 									/>
 								))}
 							</div>

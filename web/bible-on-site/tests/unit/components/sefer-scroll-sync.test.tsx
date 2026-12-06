@@ -471,6 +471,37 @@ describe("createSeferScrollSync", () => {
 		stop();
 	});
 
+	it("reuses pasuk element lists across frames and refreshes commentary after mutations", async () => {
+		const fixture = mountPanes();
+		const scriptureScan = jest.spyOn(fixture.scripture, "querySelectorAll");
+		const commentaryScan = jest.spyOn(fixture.commentary, "querySelectorAll");
+		const { frames, win } = harness();
+		const stop = createSeferScrollSync(
+			{ scripture: fixture.scripture, commentary: fixture.commentary },
+			win,
+		);
+		fixture.commentary.scrollTop = 90;
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+		fixture.commentary.scrollTop = 95;
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+		expect(commentaryScan).toHaveBeenCalledTimes(1);
+		expect(scriptureScan).toHaveBeenCalledTimes(1);
+		fixture.commentary.append(document.createElement("div"));
+		await act(async () => {});
+		frames.flush();
+		expect(commentaryScan).toHaveBeenCalledTimes(2);
+		expect(scriptureScan).toHaveBeenCalledTimes(1);
+		frames.flush();
+		fixture.commentary.scrollTop = 96;
+		dispatchScroll(fixture.commentary);
+		frames.flush();
+		expect(commentaryScan).toHaveBeenCalledTimes(2);
+		expect(scriptureScan).toHaveBeenCalledTimes(1);
+		stop();
+	});
+
 	it("cancels a pending frame and removes listeners on cleanup", () => {
 		const { scripture, commentary } = mountPanes();
 		const { frames, win } = harness();
