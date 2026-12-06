@@ -13,6 +13,7 @@ import {
 const POLL_MS = 5_000;
 const RETRY_LIMIT_MS = 60_000;
 const REQUEST_DEADLINE_MS = 20_000;
+const MAX_FAILURE_ATTEMPTS = 5;
 const CONCURRENCY = 2;
 const PAGE_SIZE = 25;
 
@@ -75,6 +76,7 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 	let previewId: Promise<string> | undefined;
 	let lastFailure: string | null = null;
 	let lastReadWarning = 0;
+	let terminalWarmupFailure = false;
 
 	runtime.bibleOnSiteIsWarmTarget = (key) => {
 		const path = warmPathFromCacheKey(key);
@@ -140,9 +142,14 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 			recordIsrWarmTarget({ publicationId: job.id, path, outcome: "planned" });
 		}
 		let outcome: WarmOutcome | "failed" | "not-cacheable" = "failed";
+		let impossibleTarget = false;
 		try {
 			const url = new URL(path, origin);
-			if (url.origin !== origin.origin || url.search || url.hash) {
+			impossibleTarget =
+				url.origin !== origin.origin ||
+				Boolean(url.search) ||
+				Boolean(url.hash);
+			if (impossibleTarget) {
 				throw new Error("Invalid local regeneration target");
 			}
 			activeTargets.set(path, state);
@@ -191,12 +198,17 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 		});
 		if (outcome === "failed") {
 			target.attempts++;
-			target.retryAt =
-				Date.now() +
-				Math.min(
-					POLL_MS * 2 ** Math.min(4, target.attempts - 1),
-					RETRY_LIMIT_MS,
-				);
+			if (impossibleTarget || target.attempts >= MAX_FAILURE_ATTEMPTS) {
+				job.targets?.delete(path);
+				if (!impossibleTarget) terminalWarmupFailure = true;
+			} else {
+				target.retryAt =
+					Date.now() +
+					Math.min(
+						POLL_MS * 2 ** Math.min(4, target.attempts - 1),
+						RETRY_LIMIT_MS,
+					);
+			}
 			lastFailure = new Date().toISOString();
 		} else {
 			job.targets?.delete(path);
@@ -271,6 +283,10 @@ export function registerWebsiteWarmup(checkpoint: string, port: number): void {
 	runtime.bibleOnSiteWarmupWorker = {
 		wake(retry) {
 			if (retry) {
+				if (terminalWarmupFailure) {
+					cursor = "0";
+					terminalWarmupFailure = false;
+				}
 				for (const job of jobs.values()) {
 					job.resolveRetryAt = 0;
 					for (const target of job.targets?.values() ?? []) target.retryAt = 0;
