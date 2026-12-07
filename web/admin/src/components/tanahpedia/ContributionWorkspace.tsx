@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { latestContributionAgentResponses as latestAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import { WEBSITE_BASE } from "~/lib/website-base";
@@ -71,7 +72,6 @@ import {
 	AgentWorkStatus,
 	agentReviewHandoff,
 	isAgentAssigned,
-	latestAgentResponses,
 } from "./ContributionAgentWork";
 import {
 	AssigneePicker,
