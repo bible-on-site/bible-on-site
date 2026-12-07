@@ -463,9 +463,16 @@ public sealed class RecitationService
             // A decoded chapter survives for instant replay. Deterministic
             // clips have their own bounded cache below — deleting them here
             // would race a playing segment with the prefetched next segment.
-            foreach (var old in Directory.EnumerateFiles(cache, "chapter-*.wav").Where(old => old != chapter))
+            try
             {
-                try { File.Delete(old); File.Delete(old + ".sha256"); } catch (IOException) { /* The native player can retain its last file until asynchronous release. */ }
+                foreach (var old in Directory.EnumerateFiles(cache, "chapter-*.wav").Where(old => old != chapter))
+                {
+                    try { File.Delete(old); File.Delete(old + ".sha256"); } catch (IOException) { /* The native player can retain its last file until asynchronous release. */ }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Recitation chapter cache cleanup failed: {error.Message}");
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (intervals == null)
