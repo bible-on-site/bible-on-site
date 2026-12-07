@@ -1,8 +1,8 @@
 //! MySQL connection for PDF requests that include articles.
 //!
 //! RDS connections verify the certificate and endpoint in DB_URL. Normal RDS
-//! server-certificate renewals keep the embedded rds-ca-rsa2048-g1 root.
-//! Changing the trust root requires a coordinated Bulletin package rollout
+//! server-certificate renewals keep the embedded regional trust bundle.
+//! Changing the trust bundle requires a coordinated Bulletin package rollout
 //! because the Lambda ZIP contains only the executable and fonts. A local
 //! deployment can supply its own trust root through the `ssl-ca` URL option.
 
@@ -18,9 +18,9 @@ use sea_orm::{
 use tokio::sync::OnceCell;
 use url::Url;
 
-// Native TLS loads a single root from this file. Use the active RDS
-// rds-ca-rsa2048-g1 root from the il-central-1 AWS trust-store bundle.
-const RDS_CA: &[u8] = include_bytes!("rds-il-central-1-rsa2048-g1.pem");
+// Native TLS uses the complete il-central-1 AWS trust-store bundle so
+// RSA2048, RSA4096 and ECC384 database certificates all verify.
+const RDS_CA: &[u8] = include_bytes!("rds-il-central-1-bundle.pem");
 
 fn explicit_ca_override(url: &Url) -> bool {
     url.query_pairs()

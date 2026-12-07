@@ -7,7 +7,7 @@ test("rdsMysqlTlsArgs uses the pinned regional bundle by default", () => {
 	const root = path.resolve("/repo-root");
 	assert.deepEqual(rdsMysqlTlsArgs(root, {}), [
 		"--ssl-mode=VERIFY_IDENTITY",
-		`--ssl-ca=${path.join(root, "web", "bulletin", "src", "rds-il-central-1-rsa2048-g1.pem")}`,
+		`--ssl-ca=${path.join(root, "web", "bulletin", "src", "rds-il-central-1-bundle.pem")}`,
 	]);
 });
 

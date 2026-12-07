@@ -12,7 +12,7 @@ export function rdsMysqlTlsArgs(
 				"web",
 				"bulletin",
 				"src",
-				"rds-il-central-1-rsa2048-g1.pem",
+				"rds-il-central-1-bundle.pem",
 			);
 	return ["--ssl-mode=VERIFY_IDENTITY", `--ssl-ca=${ca}`];
 }
