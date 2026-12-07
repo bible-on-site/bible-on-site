@@ -130,6 +130,7 @@ export async function searchContributionReferenceChoices(
 		const matches = searchCataloguePerakim(
 			await readAgentPerekCatalogue(conn),
 			query,
+			{ picker: true },
 		);
 		const items = matches.slice(cursor, cursor + limit).map((perek) => ({
 			id: perek.id,

@@ -606,7 +606,7 @@ jobs:
     timeout-minutes: 60
     name: Publish Hebrew What's New to the App Store
     needs: deploy_app_store
-    if: ${{ always() && ((needs.deploy_app_store.result == 'success' && needs.deploy_app_store.outputs.ref != '') || (inputs.app_store_notes_only && needs.deploy_app_store.result == 'skipped')) && ((github.event.client_payload.artifacts.ios_artifact_name || github.event.client_payload.ios_artifact_name) != '' || inputs.ios_artifact_name != '') && !inputs.inspect_ios_build }}
+    if: ${{ always() && ((needs.deploy_app_store.result == 'success' && needs.deploy_app_store.outputs.ref != '') || (inputs.app_store_notes_only == true && needs.deploy_app_store.result == 'skipped')) && ((github.event.client_payload.artifacts.ios_artifact_name || github.event.client_payload.ios_artifact_name) != '' || inputs.ios_artifact_name != '') && !inputs.inspect_ios_build }}
     permissions:
       # contents:write attaches the notes manifest to the GitHub release.
       contents: write

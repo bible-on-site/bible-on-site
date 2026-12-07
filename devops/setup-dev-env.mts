@@ -941,8 +941,27 @@ function installGitHooks(): void {
 	}
 }
 
+function resolveBunCommand(): string {
+	if (!isWin) return "bun";
+	const lookup = spawnSync("where", ["bun"], { encoding: "utf8" });
+	const candidates = (lookup.stdout ?? "")
+		.trim()
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	return (
+		candidates
+			.flatMap((candidate) => [
+				candidate,
+				path.join(path.dirname(candidate), "node_modules", "bun", "bin", "bun.exe"),
+			])
+			.find((candidate) => /\.exe$/i.test(candidate) && fs.existsSync(candidate)) ??
+		"bun"
+	);
+}
+
 function bunInstall(dir: string) {
-	const result = spawnSync("bun", ["install"], {
+	const result = spawnSync(resolveBunCommand(), ["install"], {
 		cwd: dir,
 		stdio: "inherit",
 	});

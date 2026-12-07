@@ -34,6 +34,7 @@ function numeral(value: string): number | null {
 export function searchCataloguePerakim(
 	perakim: CataloguePerek[],
 	query: string,
+	options: { picker?: boolean } = {},
 ): CataloguePerek[] {
 	const text = normalized(query);
 	const names = [
@@ -57,9 +58,14 @@ export function searchCataloguePerakim(
 		const letters = new Set(
 			inBook.map((p) => p.additionalLetter).filter(Boolean),
 		);
-		const additional = letters.has(tokens[0])
+		const explicitAdditional = letters.has(tokens[0])
 			? (tokens.shift() ?? null)
-			: (alias?.additional ?? null);
+			: null;
+		const canonicalNameSearch =
+			options.picker === true && normalized(book) === normalized(canonical);
+		const additional =
+			explicitAdditional ??
+			(canonicalNameSearch ? null : (alias?.additional ?? null));
 		const chapterKeyword = tokens[0] === "פרק";
 		if (chapterKeyword) tokens.shift();
 		if (tokens.length === 0)
@@ -83,7 +89,17 @@ export function searchCataloguePerakim(
 					to !== null &&
 					to >= from);
 			if (chapter === null || !validVerse) matches = [];
-			else {
+			else if (options.picker === true) {
+				matches = inBook.filter(
+					(p) =>
+						(additional === null || p.additionalLetter === additional) &&
+						p.perekInContext === chapter &&
+						(from === null ||
+							(to !== null &&
+								pasukWithinBounds(p, from) &&
+								pasukWithinBounds(p, to))),
+				);
+			} else {
 				const result = resolvePerekRef(
 					{ perakim, authors: [], dedications: [] },
 					{ sefer: book, additional, perek: chapter, pasuk: from },
