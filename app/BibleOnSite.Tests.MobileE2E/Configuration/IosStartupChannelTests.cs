@@ -23,7 +23,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -41,7 +41,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS");
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -56,9 +56,9 @@ public sealed class IosStartupChannelTests
     [Fact]
     public void AStaleHomeHandleRefreshesTheTapFrameWithoutRecoveringTheSession()
     {
-        var executor = new ChannelExecutor("iOS") { StaleFirstHomeHandle = true };
+        var executor = new ChannelExecutor("iOS") { StaleFirstHomeHandle = true, StallStaleRead = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -99,7 +99,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -117,7 +117,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true, StaysFaulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         // Snapshot-only scenarios must not report green on a reader nothing
         // can tap; the connect fails once the bounded repair is exhausted.
@@ -134,7 +134,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true, Orientation = "LANDSCAPE" };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -150,7 +150,7 @@ public sealed class IosStartupChannelTests
         var session = new ChannelSession(_artifacts,
             new AndroidDriver(executor, new AppiumOptions { PlatformName = "Android" }),
             new AndroidPlatformAdapter());
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -182,9 +182,10 @@ public sealed class IosStartupChannelTests
     }
 
     private sealed class ChannelDeviceTest(ITestOutputHelper output, IMobileDeviceSession session,
-        bool instrumented = false) : MobileDeviceTest(output, session)
+        TimeProvider clock, bool instrumented = false) : MobileDeviceTest(output, session)
     {
         protected override bool InstrumentedStartup => instrumented;
+        protected override TimeProvider Clock => clock;
         protected override TimeSpan WaitForReaderReady(string launchId, TimeSpan budget)
         {
             Assert.True(Guid.TryParseExact(launchId, "D", out _),
@@ -205,13 +206,22 @@ public sealed class IosStartupChannelTests
         public void WriteLine(string format, params object[] args) => lines.Add(string.Format(format, args));
     }
 
+    private sealed class ChannelClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
+
     // Home and the reader remain visible in snapshots. Only the live Home
     // tap is faulted until the automation session is re-pinned.
     private sealed class ChannelExecutor(string platformName) : ICommandExecutor
     {
+        public ChannelClock Clock { get; } = new();
         public bool Faulted { get; set; }
         public bool StaysFaulted { get; init; }
         public bool StaleFirstHomeHandle { get; init; }
+        public bool StallStaleRead { get; init; }
         public string Orientation { get; set; } = "PORTRAIT";
         public List<string> Commands { get; } = [];
         public List<string> Locators { get; } = [];
@@ -228,6 +238,7 @@ public sealed class IosStartupChannelTests
         public Task<Response> ExecuteAsync(Command command)
         {
             Commands.Add(command.Name);
+            Clock.Advance(TimeSpan.FromMilliseconds(100));
             object? value = null;
             var status = WebDriverResult.Success;
             if (command.Name == DriverCommand.NewSession)
@@ -292,6 +303,11 @@ public sealed class IosStartupChannelTests
                 HittableIds.Add(id);
                 if (StaleFirstHomeHandle && id == "home-1")
                 {
+                    if (StallStaleRead)
+                    {
+                        // With the retry poll's own 200ms sleep, this host stall exhausts a wall-clock 700ms probe.
+                        Thread.Sleep(600);
+                    }
                     status = WebDriverResult.ObsoleteElement;
                     value = new Dictionary<string, object> { ["message"] = "The Home tile was replaced." };
                 }

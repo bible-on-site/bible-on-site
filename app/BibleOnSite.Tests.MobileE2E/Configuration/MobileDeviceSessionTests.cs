@@ -83,6 +83,32 @@ public sealed class MobileDeviceSessionTests
         AssertBaseline(environment);
     }
 
+    [Fact]
+    public async Task PreinstalledWdaLaunchDeathDuringInitialAcquireRetriesCreationOnce()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        factory.SessionCreationFailures.Enqueue(new UnknownErrorException(
+            DeviceSessionDeathTests.PreinstalledLaunchFailureMessage));
+        await using var session = CreateSession(factory);
+
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+
+        Assert.Equal(2, factory.Executors.Count);
+        Assert.Equal(2, factory.Preparations.Count);
+        Assert.Equal(2, factory.Options.Count);
+        foreach (var options in factory.Options)
+        {
+            Assert.Equal(1, options["appium:wdaStartupRetries"]);
+            Assert.Equal(180000, options["appium:wdaLaunchTimeout"]);
+        }
+        Assert.Equal(1, factory.Executors[0].SessionCreations);
+        var replacement = factory.Executors[1];
+        Assert.Equal(1, replacement.SessionCreations);
+        Assert.Equal(0, replacement.Terminations);
+        Assert.Empty(replacement.Launches);
+        Assert.Equal(FirstLaunchId, CreatedEnvironment(factory.Options[1])[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -280,6 +306,7 @@ public sealed class MobileDeviceSessionTests
         public List<MobileTestConfiguration> Preparations { get; } = [];
         public List<TimeSpan> PreparationBudgets { get; } = [];
         public List<TimeSpan> DriverBudgets { get; } = [];
+        public Queue<WebDriverException> SessionCreationFailures { get; } = new();
         public Exception? PreparationFailure { get; set; }
         public VerifiedIosApp Prepare(MobileTestConfiguration configuration, TimeSpan budget)
         {
@@ -312,7 +339,7 @@ public sealed class MobileDeviceSessionTests
                 Assert.False(options.ToDictionary().ContainsKey("appium:app"));
                 Assert.Equal(true, options.ToDictionary()["appium:noReset"]);
             }
-            var executor = new SessionExecutor(Platform);
+            var executor = new SessionExecutor(Platform, SessionCreationFailures);
             Executors.Add(executor);
             return Platform == MobilePlatform.IOS
                 ? new IosSnapshotDriver(executor, options)
@@ -320,7 +347,8 @@ public sealed class MobileDeviceSessionTests
         }
     }
 
-    private sealed class SessionExecutor(MobilePlatform platform) : ICommandExecutor
+    private sealed class SessionExecutor(MobilePlatform platform,
+        Queue<WebDriverException> sessionCreationFailures) : ICommandExecutor
     {
         private readonly Dictionary<string, CommandInfo> _commands = [];
         private WebDriverException? _terminationFailure;
@@ -364,6 +392,10 @@ public sealed class MobileDeviceSessionTests
             if (command.Name == DriverCommand.NewSession)
             {
                 SessionCreations++;
+                if (sessionCreationFailures.Count > 0)
+                {
+                    throw sessionCreationFailures.Dequeue();
+                }
                 value = new Dictionary<string, object>
                 {
                     ["platformName"] = platform == MobilePlatform.IOS ? "iOS" : "Android"

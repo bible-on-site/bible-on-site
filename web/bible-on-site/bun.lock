@@ -9,7 +9,7 @@
         "@pdf-lib/fontkit": "1.1.1",
         "bidi-js": "1.1.0",
         "gematry": "1.0.2",
-        "html-flip-book-react": "0.0.0-alpha.124",
+        "html-flip-book-react": "0.0.0-alpha.126",
         "html-react-parser": "6.1.10",
         "isomorphic-dompurify": "4.10.0",
         "jose": "6.3.0",
@@ -960,7 +960,7 @@
 
     "graceful-fs": ["graceful-fs@4.2.11", "", {}, "sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ=="],
 
-    "hammerjs": ["hammerjs@2.0.8", "", {}, "sha512-tSQXBXS/MWQOn/RKckawJ61vvsDpCom87JgxiYdGwHdOa0ht0vzUWDlfioofFCRU0L+6NGDt6XzbgoJvZkMeRQ=="],
+    "hammerjs": ["hammerjs@2.0.10", "", {}, "sha512-DiE7YOin4llGUKAENkcX6k3fPlTaTocH7kw3bclnavUxQ6z+wRsbf0Dl7EyPi/WluWqVkb6Wn6Lj02gwOJ/TJQ=="],
 
     "handlebars": ["handlebars@4.7.10", "", { "dependencies": { "minimist": "^1.2.8", "neo-async": "^2.6.2", "source-map": "^0.6.1", "wordwrap": "^1.0.0" }, "optionalDependencies": { "uglify-js": "^3.1.4" }, "bin": { "handlebars": "bin/handlebars" } }, "sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg=="],
 
@@ -972,9 +972,9 @@
 
     "html-escaper": ["html-escaper@2.0.2", "", {}, "sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg=="],
 
-    "html-flip-book-react": ["html-flip-book-react@0.0.0-alpha.124", "", { "dependencies": { "html-flip-book-vanilla": "0.0.0-alpha.124" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-nlckHJL0CQqmn2cvPBvDTfh9awJJC1/jqQTwhLDKGGkuOVGfTuFKDx4QPqwGn5Ibo+zXfd8FX87KFi2agV37Fw=="],
+    "html-flip-book-react": ["html-flip-book-react@0.0.0-alpha.126", "", { "dependencies": { "html-flip-book-vanilla": "0.0.0-alpha.126" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-seeg1q01Pglz7+JqQLAZ0PxSDDHG6pCe0GwaPxbZRyw/QEatLx+jE6RfEn9flJTVoSYCZjf0nnK0oYVTHMmR1Q=="],
 
-    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.0.0-alpha.124", "", { "dependencies": { "hammerjs": "^2.0.8", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-T3v1jleCRR7ElDIyp3W+6YAEtviHwKIFTWiMtoLXJFPo6+NWK7duHRFWV8NJ6NzgN8mbMAjYBJKSCb73tSgcig=="],
+    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.0.0-alpha.126", "", { "dependencies": { "hammerjs": "^2.0.10", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-a6D9KRFxCys7miSZLnexDGLg/Mo2Yd4q/ICmFFAdPFGhUneIQEc2SRIjR4e3EdWanbtfKpYQu6Pi3Y+UBdm0Mg=="],
 
     "html-react-parser": ["html-react-parser@6.1.10", "", { "dependencies": { "domhandler": "6.0.1", "html-dom-parser": "8.0.2", "react-property": "2.0.2", "style-to-js": "2.0.2" }, "peerDependencies": { "@types/react": "0.14 || 15 || 16 || 17 || 18 || 19", "react": "0.14 || 15 || 16 || 17 || 18 || 19" }, "optionalPeers": ["@types/react"] }, "sha512-MMsfO02B6eUl+Tvl5zR07nU8BgvBZwP6tcrjHOGjyzAy4/kQ6ltnVdplrCbJYj8LuxJ3NrgAvezlSJiNkiPa8A=="],
 

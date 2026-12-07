@@ -255,6 +255,16 @@ test("concurrent ready requests cannot share an acknowledgement while readers at
   assert.equal(f.readers.length, 2);
 });
 
+test("an already booted simulator overlaps reader attachment with installation", async t => {
+  const f = await fixture(t);
+  const value = f.identity({ state: "Booted" });
+  assert.equal((await f.call("reserve", value)).transitionAllowed, true);
+  await f.started.promise;
+  assert.equal(f.readers.length, 2);
+  await f.call("ready", { ...value, state: "Booted" });
+  assert.equal(f.reports.filter(report => report.phase === "ready").length, 1);
+});
+
 test("fresh installer nonces cannot recover later Shutdown or Booting in the same run", async t => {
   const f = await fixture(t);
   const first = f.identity();
