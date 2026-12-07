@@ -19,7 +19,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void WaitForStartup(TimeSpan remaining)
     {
-        var deadline = DateTime.UtcNow.Add(remaining);
+        var deadline = UtcNow.Add(remaining);
         Tap("HomeDailyPerek", _ => true, remaining);
         WaitForReaderStartup(deadline);
     }
@@ -27,7 +27,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
     {
         var locator = platform.AutomationId("HomeDailyPerek");
-        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - DateTime.UtcNow);
+        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - UtcNow);
         var remaining = RemainingIosStartupTime(deadline);
         try
         {
@@ -51,11 +51,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     }
 
     private void WaitForReaderStartup(DateTime deadline) =>
-        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - DateTime.UtcNow);
+        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - UtcNow);
 
-    private static TimeSpan RemainingIosStartupTime(DateTime deadline)
+    private TimeSpan RemainingIosStartupTime(DateTime deadline)
     {
-        var remaining = deadline - DateTime.UtcNow;
+        var remaining = deadline - UtcNow;
         return remaining > TimeSpan.Zero ? remaining
             : throw new WebDriverTimeoutException("The iOS startup deadline elapsed before opening the reader.");
     }
