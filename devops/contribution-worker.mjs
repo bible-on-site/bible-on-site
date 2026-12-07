@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import stableStringify from "fast-json-stable-stringify";
+import stableStringify from "./stable-json.mjs";
 
 const API_TIMEOUT = 30000;
 const MODEL_TIMEOUT = 120000;

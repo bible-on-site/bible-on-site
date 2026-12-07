@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import stableStringify from "fast-json-stable-stringify";
+import stableStringify from "../../stable-json.mjs";
 import {
   POLICY,
   queueRef,

@@ -2,7 +2,7 @@ import { readFile, stat, writeFile, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import stableStringify from "fast-json-stable-stringify";
+import stableStringify from "../../stable-json.mjs";
 
 export const POLICY = Object.freeze({
   repository: "bible-on-site/bible-on-site",
