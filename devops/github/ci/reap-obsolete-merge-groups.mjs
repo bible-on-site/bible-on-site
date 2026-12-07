@@ -411,7 +411,7 @@ async function main() {
   } catch (error) { report = error.report ?? { complete: false, error: "CONTROL_FAILED" }; failed = true; }
   const evidence = ".artifacts/obsolete-merge-groups/proof.json";
   await mkdir(dirname(evidence), { recursive: true });
-  await writeFile(evidence, stableStringify(report, { space: 2 }) + "\n");
+  await writeFile(evidence, stableStringify(report) + "\n");
   console.log(stableStringify(report));
   if (failed) process.exitCode = 1;
 }

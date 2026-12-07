@@ -197,7 +197,7 @@ export async function main({ env = process.env, args = process.argv.slice(2), ap
     journal: durableJournal(`${directory}/merged-actions.jsonl`) });
   const path = `${directory}/merged-proof.json`;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, stableStringify(report, { space: 2 }) + "\n");
+  await writeFile(path, stableStringify(report) + "\n");
   console.log(stableStringify(report));
   return report;
 }
