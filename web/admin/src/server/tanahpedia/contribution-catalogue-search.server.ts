@@ -1,6 +1,7 @@
 import type { PoolConnection } from "mysql2/promise";
 import { canonicalJson } from "~/lib/canonical-json";
 import { cataloguePerekLabel } from "~/lib/article-linking/catalogue";
+import { searchCataloguePerakim } from "~/lib/article-linking/perek-search";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordKind,
@@ -125,6 +126,24 @@ export async function searchContributionReferenceChoices(
 ): Promise<ContributionCataloguePage<ContributionReference>> {
 	assertPage(cursor, limit);
 	referenceSql(kind);
+	if (kind === "perek") {
+		const matches = searchCataloguePerakim(
+			await readAgentPerekCatalogue(conn),
+			query,
+		);
+		const items = matches.slice(cursor, cursor + limit).map((perek) => ({
+			id: perek.id,
+			name: cataloguePerekLabel(perek),
+		}));
+		return {
+			items,
+			total: matches.length,
+			nextCursor:
+				items.length && cursor + items.length < matches.length
+					? cursor + items.length
+					: null,
+		};
+	}
 	const pattern = likePattern(query);
 	const where =
 		"WHERE candidate.name LIKE ? ESCAPE '=' OR CAST(candidate.id AS CHAR) LIKE ? ESCAPE '='";
