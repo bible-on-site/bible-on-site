@@ -801,7 +801,7 @@ partial class Build
             // anomaly and reuse the flight instead of stacking duplicates
             // (CD run 168 created three real flights through this path).
             if (TryParseFlightId(output, out var flightId)
-                && (process.ExitCode == 0 || ConfirmFlightExists(flightId)))
+                && (process.ExitCode == 0 || ConfirmFlightExists(flightId, flightName)))
             {
                 Serilog.Log.Information($"Created flight with ID: {flightId}");
                 return flightId;
@@ -809,17 +809,20 @@ partial class Build
 
             // The flight may exist even though the command reported failure
             // (Partner Center can commit the create and still lose the
-            // response). Reuse it instead of stacking duplicate flights. This
-            // requires a trustworthy baseline: if either listing failed, the
-            // difference would misidentify pre-existing flights as new.
+            // response). Reuse it instead of stacking duplicate flights, but
+            // only after `flights get` proves the exact friendly name this run
+            // tried to create: a baseline difference can also contain a flight
+            // created concurrently outside this run. A failed baseline or current
+            // listing makes that difference meaningless, so recovery stays off.
             var leakedFlights = baselineKnown && TryListMsStoreFlights(out var currentFlights)
                 ? currentFlights.Except(baselineFlights).ToList()
                 : [];
-            if (leakedFlights.Count > 0)
+            var recovered = leakedFlights.AsEnumerable().Reverse()
+                .FirstOrDefault(candidate => ConfirmFlightExists(candidate, flightName));
+            if (recovered is not null)
             {
-                var recovered = leakedFlights.Last();
                 Serilog.Log.Warning(
-                    $"Flight creation reported failure but flight {recovered} now exists; deploying to it");
+                    $"Flight creation reported failure but flight {recovered} now exists with this run's unique name; deploying to it");
                 return recovered;
             }
 
@@ -967,22 +970,40 @@ partial class Build
         }
     }
 
-    bool ConfirmFlightExists(string flightId)
+    bool ConfirmFlightExists(string flightId, string flightName)
     {
-        var verify = ProcessTasks.StartProcess(
-            "msstore",
-            $"flights get \"{MsStoreAppId}\" \"{flightId}\"",
-            logOutput: false,
-            logInvocation: true
-        );
-        verify.WaitForExit();
-        if (verify.ExitCode != 0)
+        try
         {
+            var verify = ProcessTasks.StartProcess(
+                "msstore",
+                $"flights get \"{MsStoreAppId}\" \"{flightId}\" --output-stream stderr",
+                logOutput: false,
+                logInvocation: true
+            );
+            verify.WaitForExit();
+            if (verify.ExitCode != 0)
+            {
+                Serilog.Log.Warning(
+                    $"Flight {flightId} was reported created but cannot be retrieved; treating as failed creation");
+                return false;
+            }
+            var stdout = string.Join("\n", verify.Output
+                .Where(line => line.Type == OutputType.Std).Select(line => line.Text));
+            if (MsStoreFlight.IsExpectedFlight(MsStoreSubmission.Parse(stdout), flightId, flightName))
+            {
+                return true;
+            }
             Serilog.Log.Warning(
-                $"Flight {flightId} was reported created but cannot be retrieved; treating as failed creation");
+                $"Flight {flightId} does not belong to this run's unique flight name; treating as failed creation");
             return false;
         }
-        return true;
+        catch (Exception error) when (error is JsonException or InvalidOperationException
+            or ArgumentException or IOException or NotSupportedException or ProcessException)
+        {
+            Serilog.Log.Warning(
+                $"Flight {flightId} could not be verified as this run's creation: {error.Message}");
+            return false;
+        }
     }
 
     bool TryDeleteFlight(string flightId)
