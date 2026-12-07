@@ -1,3 +1,5 @@
+import { randomInt } from "node:crypto";
+
 import {
 	CreateRepositoryCommand,
 	DescribeImagesCommand,
@@ -99,7 +101,7 @@ export async function withRetry<T>(
 
 			// Exponential backoff with jitter
 			const delay = Math.min(
-				opts.initialDelayMs * 2 ** (attempt - 1) + Math.random() * 1000,
+				opts.initialDelayMs * 2 ** (attempt - 1) + randomInt(1000),
 				opts.maxDelayMs,
 			);
 			console.warn(

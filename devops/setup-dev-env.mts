@@ -190,7 +190,7 @@ function fetchSsmParameter(name: string, region: string): string {
 			"--region",
 			region,
 		],
-		{ shell: isWin, encoding: "utf-8" },
+		{ encoding: "utf-8" },
 	);
 	if (result.status !== 0 || !result.stdout?.trim()) {
 		throw new Error(
@@ -216,7 +216,7 @@ function fetchSecurityGroupId(sgName: string, region: string): string {
 			"--region",
 			region,
 		],
-		{ shell: isWin, encoding: "utf-8" },
+		{ encoding: "utf-8" },
 	);
 	if (
 		result.status !== 0 ||
@@ -633,7 +633,6 @@ async function runSyncFromProd(): Promise<void> {
 					cwd: path.resolve(projectDir, "data"),
 					env: { ...process.env, DB_URL: devDbUrl },
 					stdio: "inherit",
-					shell: isWin,
 				},
 			);
 			if (tanahpediaUpgradeResult.status !== 0) {
@@ -672,7 +671,6 @@ async function runSyncFromProd(): Promise<void> {
 				});
 				const mbResult = spawnSync("aws", mbArgs, {
 					stdio: ["ignore", "pipe", "pipe"],
-					shell: isWin,
 					encoding: "utf-8",
 					env: s3Endpoint ? localAssetEnvironment() : process.env,
 				});
@@ -713,7 +711,6 @@ async function runSyncFromProd(): Promise<void> {
 						],
 						{
 							stdio: ["ignore", "pipe", "pipe"],
-							shell: isWin,
 							encoding: "utf-8",
 						},
 					);
@@ -883,7 +880,7 @@ function ensureRustfsRunning(): void {
 			"--wait-timeout",
 			"180",
 		],
-		{ stdio: "inherit", shell: isWin },
+		{ stdio: "inherit" },
 	);
 	if (result.status !== 0) {
 		throw new Error(
@@ -902,7 +899,7 @@ function ensureRustfsRunning(): void {
 			"--no-deps",
 			"rustfs-init",
 		],
-		{ stdio: "inherit", shell: isWin },
+		{ stdio: "inherit" },
 	);
 	if (init.status !== 0) {
 		throw new Error(
@@ -944,16 +941,9 @@ function installGitHooks(): void {
 	}
 }
 
-function getActivationCommand(dir: string) {
-	return isWin
-		? path.join(dir, ".venv", "Scripts", "activate")
-		: `source ${path.join(dir, ".venv", "bin", "activate")}`;
-}
-
 function bunInstall(dir: string) {
 	const result = spawnSync("bun", ["install"], {
 		cwd: dir,
-		shell: isWin,
 		stdio: "inherit",
 	});
 	if (result.error) {
@@ -967,13 +957,12 @@ function bunInstall(dir: string) {
 }
 
 function pipInstall(dir: string, inVenv = true) {
-	const command = (inVenv ? `${getActivationCommand(dir)} && ` : "").concat(
-		"pip install .",
-	);
-	const result = spawnSync(command, {
+	const command = inVenv
+		? path.join(dir, ".venv", isWin ? "Scripts" : "bin", isWin ? "python.exe" : "python")
+		: "python";
+	const result = spawnSync(command, ["-m", "pip", "install", "."], {
 		cwd: dir,
 		stdio: "inherit",
-		shell: true,
 	});
 	if (result.error) {
 		console.error(
@@ -991,7 +980,6 @@ function assertRustVersion() {
 	const actualRustVersion = RegExp(/rustc\s+(\d+\.\d+\.\d+)/)
 		.exec(
 			spawnSync("rustc", ["--version"], {
-				shell: isWin,
 			}).stdout.toString(),
 		)?.[1]
 		.trim();
@@ -1020,7 +1008,6 @@ function assertMAUIVersion() {
 		`${sdkMajor}.${sdkMinor}.${Math.floor(sdkPatch / 100) * 100}`,
 	];
 	const result = spawnSync("dotnet", ["workload", "list"], {
-		shell: isWin,
 	});
 	const output = result.stdout
 		? result.stdout.toString()
@@ -1043,7 +1030,6 @@ function assertPythonVersion() {
 	console.info("Checking Python version...");
 	const supportedPythonVersions = ["3.14.0", "3.14.2"];
 	const actualPythonVersion = spawnSync("python", ["--version"], {
-		shell: isWin,
 	})
 		.output.toString()
 		.replace("Python", "")
@@ -1061,7 +1047,7 @@ function assertNodeJSVersion() {
 	// TODO: check using semver, TODO: inform if NodeJS is not installed.
 	console.info("Checking NodeJS version...");
 	const supportedNodeVersions = ["v26.10.0"];
-	const actualNodeVersion = spawnSync("node", ["--version"], { shell: isWin })
+	const actualNodeVersion = spawnSync("node", ["--version"])
 		.output.toString()
 		.replace(/,/g, "")
 		.trim();

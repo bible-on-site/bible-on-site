@@ -309,7 +309,7 @@ public sealed class ReaderRecitationEngine
         if (_prefetchRequest != null)
         {
             // The in-flight clip can be the segment that just became current
-            // while the player is still opening it. Mark the new head pending;
+            // while the player is still opening it. Mark the new head pending,
             // completion chains it instead of silently skipping every later chapter.
             _prefetchRestartPending |= !ReferenceEquals(_prefetchSegment, segment);
             return;
