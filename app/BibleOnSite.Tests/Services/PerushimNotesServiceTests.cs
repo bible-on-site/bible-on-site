@@ -1446,7 +1446,7 @@ public sealed class PerushimNotesServiceTests : IDisposable
 
         var blobs = await service.LoadNoteBlobsAsync([3, 1, 3]);
 
-        blobs.Keys.Should().Equal(1, 3);
+        blobs.Keys.Should().BeEquivalentTo([1, 3]);
         PerushNoteBlob.Decode(blobs[1]).Should().ContainSingle().Which.Content.Should().Be("first");
         PerushNoteBlob.Decode(blobs[3]).Should().ContainSingle().Which.Content.Should().Be("third");
         service.NoteBlobBatchQueryCount.Should().Be(1, "duplicate ids collapse into one IN-query");

@@ -178,7 +178,14 @@ public class ReaderRecitationEngineTests
             var call = ++ClipCalls;
             if (ClipGate is { } gate && (GatedClipCall == null || GatedClipCall == call))
             {
-                await gate.Task;
+                if (HonorCancellation)
+                {
+                    await gate.Task.WaitAsync(cancellationToken);
+                }
+                else
+                {
+                    await gate.Task;
+                }
             }
             if (ClipException is { } exception)
             {
