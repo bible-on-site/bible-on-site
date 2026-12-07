@@ -122,6 +122,14 @@ import {
 	runAwsContributionAgentTask,
 } from "~/server/tanahpedia/contribution-worker.server";
 
+const actualContext = await vi.importActual<
+	typeof import("~/server/tanahpedia/contribution-agent-context.server")
+>("~/server/tanahpedia/contribution-agent-context.server");
+const actualOccurrences = await vi.importActual<
+	typeof import("~/server/tanahpedia/contribution-scripture-occurrences.server")
+>("~/server/tanahpedia/contribution-scripture-occurrences.server");
+await actualOccurrences.readScriptureChapter(1, 0, 1);
+
 const id = "00000000-0000-4000-8000-000000000010",
 	jobId = "00000000-0000-4000-8000-000000000011",
 	commentId = "00000000-0000-4000-8000-000000000012";
@@ -1272,10 +1280,7 @@ describe("assignment-driven leased contribution work", () => {
 	it.each(["שמואל", "מלכים", "דברי הימים"])(
 		"reads both volumes of %s and accepts an exact volume through the worker",
 		async (book) => {
-			const context = await vi.importActual<
-				typeof import("~/server/tanahpedia/contribution-agent-context.server")
-			>("~/server/tanahpedia/contribution-agent-context.server");
-			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 			const input = await claim(),
 				name = "scripture_occurrences",
 				args = { spellings: ["מצרים"], book, limit: 100 };
@@ -1317,10 +1322,7 @@ describe("assignment-driven leased contribution work", () => {
 	])(
 		"reads the exact $expected filter from the Perek and excludes $other",
 		async ({ perekId, expected, other }) => {
-			const context = await vi.importActual<
-				typeof import("~/server/tanahpedia/contribution-agent-context.server")
-			>("~/server/tanahpedia/contribution-agent-context.server");
-			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 			const input = await claim();
 			const perek = await readContributionWorkerContext({
 				...input,
@@ -1359,10 +1361,7 @@ describe("assignment-driven leased contribution work", () => {
 	);
 
 	it("returns compatible current-call feedback for an unknown Sefer and preserves replay and corpus failures", async () => {
-		const context = await vi.importActual<
-			typeof import("~/server/tanahpedia/contribution-agent-context.server")
-		>("~/server/tanahpedia/contribution-agent-context.server");
-		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 		const input = await claim(),
 			name = "scripture_occurrences",
 			args = { spellings: ["מצרים"], book: "שמואל ג" };
@@ -1425,10 +1424,7 @@ describe("assignment-driven leased contribution work", () => {
 		mocks.read.mockImplementation(async (_conn, requestedId) =>
 			structuredClone(requestedId === linked.id ? linked : current()),
 		);
-		const context = await vi.importActual<
-			typeof import("~/server/tanahpedia/contribution-agent-context.server")
-		>("~/server/tanahpedia/contribution-agent-context.server");
-		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 		const input = await claim();
 		const before = structuredClone(current());
 		const name = "place_profile_words";

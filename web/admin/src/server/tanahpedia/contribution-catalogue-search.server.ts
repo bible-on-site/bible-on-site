@@ -344,7 +344,7 @@ async function loadAliasChoices(
 	}
 	for (const row of labels) {
 		const entries = grouped.get(row.groupName);
-		if (entries?.has(row.entryId) && !entries.get(row.entryId))
+		if (entries && !entries.get(row.entryId))
 			entries.set(row.entryId, row.label ?? "");
 	}
 	return names.map((name) => ({

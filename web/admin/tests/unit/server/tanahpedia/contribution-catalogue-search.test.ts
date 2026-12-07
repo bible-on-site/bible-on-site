@@ -309,7 +309,7 @@ describe("demand-driven contribution catalogue reads", () => {
 				return Promise.resolve([
 					{ groupName: "כינוי", entryId: "entry-b", label: "שני" },
 					{ groupName: "כינוי", entryId: "entry-b", label: "לא דורס" },
-					{ groupName: "כינוי", entryId: "entry-orphan", label: "יתום" },
+					{ groupName: "כינוי", entryId: "entry-legacy", label: "יתום" },
 				]);
 			if (text.includes("JSON_TABLE"))
 				return Promise.resolve([
@@ -330,6 +330,7 @@ describe("demand-driven contribution catalogue reads", () => {
 					targets: [
 						{ entryId: "entry-a", label: "" },
 						{ entryId: "entry-b", label: "שני" },
+						{ entryId: "entry-legacy", label: "יתום" },
 					],
 				},
 			},

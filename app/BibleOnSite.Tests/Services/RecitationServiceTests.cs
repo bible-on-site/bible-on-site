@@ -263,29 +263,33 @@ public class RecitationServiceTests
         }
         var locked = Path.Join(cache, "clip-00.wav");
         File.WriteAllText(locked + ".sha256", "digest");
-        var lockStream = OperatingSystem.IsWindows()
-            ? new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
-            : null;
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
         try
         {
             var prune = typeof(RecitationService).GetMethod("PruneClipCache",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            prune.Invoke(null, [cache]);
+            if (OperatingSystem.IsWindows())
+            {
+                using var lockStream = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                prune.Invoke(null, [cache]);
+            }
+            else
+            {
+                File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                try
+                {
+                    prune.Invoke(null, [cache]);
+                }
+                finally
+                {
+                    File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
 
             File.Exists(locked + ".sha256").Should().BeTrue(
                 "a failed WAV delete must not orphan the cache entry by deleting only its digest");
         }
         finally
         {
-            lockStream?.Dispose();
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
             Directory.Delete(cache, recursive: true);
         }
     }
@@ -533,27 +537,26 @@ public class RecitationServiceTests
             stale.Add(path);
         }
         var blocked = stale[0];
-        FileStream? lockHandle = null;
-        if (OperatingSystem.IsWindows())
-        {
-            lockHandle = new FileStream(blocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        }
-        else
-        {
-            File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
-
-        try
+        async Task VerifyLockedReplayAsync()
         {
             var replay = await PrepareApprovedClipAsync(service, decoder.Object);
             replay.Should().Be(first, "cache cleanup failure must not break verified playback");
             File.Exists(blocked).Should().BeTrue("the locked overflow clip is left for a later sweep");
             File.Exists(blocked + ".sha256").Should().BeTrue("a failed clip delete keeps its digest paired");
         }
-        finally
+        if (OperatingSystem.IsWindows())
         {
-            lockHandle?.Dispose();
-            if (!OperatingSystem.IsWindows())
+            using var lockHandle = new FileStream(blocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            await VerifyLockedReplayAsync();
+        }
+        else
+        {
+            File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                await VerifyLockedReplayAsync();
+            }
+            finally
             {
                 File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }

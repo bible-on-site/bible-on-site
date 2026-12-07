@@ -379,7 +379,7 @@ public class ReaderRecitationEngineTests
         rig.Engine.Cursor.Begin("unit:1", continuous: true);
         var queue = (Queue<RecitationSegment>)EngineField(rig.Engine, "_queue")!;
         queue.Enqueue(next);
-        var request = new CancellationTokenSource();
+        using var request = new CancellationTokenSource();
         SetEngineField(rig.Engine, "_prefetchRequest", request);
         SetEngineField(rig.Engine, "_prefetchSegment", stale);
 
