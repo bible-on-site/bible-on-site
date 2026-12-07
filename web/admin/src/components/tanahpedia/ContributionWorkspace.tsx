@@ -11,9 +11,10 @@ import {
 	useSearch,
 } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
+import { WEBSITE_BASE } from "~/lib/website-base";
 import {
 	CONTRIBUTION_API_VERSION,
 	contributionApiVersion,
@@ -22,10 +23,12 @@ import {
 import type { ContributionDismissal } from "~/lib/tanahpedia/contribution-dismissals";
 import {
 	type ContributionSubjectKey,
+	contributionChangeSubjects,
 	parseContributionSubjectKey,
 } from "~/lib/tanahpedia/contribution-subjects";
 import {
 	type Assignee,
+	type ChangeValue,
 	agentForDefaultReviewAssignee,
 	assigneeLabel,
 	CHANGE_LABELS,
@@ -55,11 +58,13 @@ import {
 	loadContributionCatalogueTargets,
 	mergeContributionItem,
 	recoverContributionItem,
+	resolveContributionId,
 	searchContributionArticles,
 	searchContributionCatalogueReferences,
 	searchContributionCatalogueTargets,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
+import { ConfirmDialog } from "../ConfirmDialog";
 import {
 	AgentCommentResponse,
 	AgentResponseLinks,
@@ -138,6 +143,21 @@ export function validateContributionSearch(
 			["unassigned", "human", "aws_llm", "local_llm"].includes(search.assignee)
 				? search.assignee
 				: undefined,
+	};
+}
+
+/** Queue context copied into canonical detail URLs so back restores the same filtered list. */
+export function contributionQueueSearch(
+	search: ContributionSearch,
+): ContributionSearch {
+	return {
+		...(search.q ? { q: search.q } : {}),
+		...(search.state && search.state !== "open"
+			? { state: search.state }
+			: {}),
+		...(search.assignee ? { assignee: search.assignee } : {}),
+		...(search.issueId ? { issueId: search.issueId } : {}),
+		...(search.subject ? { subject: search.subject } : {}),
 	};
 }
 
@@ -237,7 +257,220 @@ function date(value: string): string {
 	});
 }
 
-type RelatedIssue = Pick<Contribution, "id" | "number" | "title">;
+const SUBJECT_TYPE_LABELS: Record<string, string> = {
+	article: "מאמר",
+	entry: "ערך",
+	entity: "ישות",
+	address: "כתובת",
+	person: "איש",
+	place: "מקום",
+	fact: "עובדה",
+};
+
+function mentionPositions(state: Contribution["changes"][number]["before"]) {
+	const links = Array.isArray(state?.links)
+		? state.links
+		: Array.isArray(state?.existing)
+			? state.existing
+			: [];
+	return new Map(
+		links
+			.filter(
+				(link): link is { [key: string]: ChangeValue } =>
+					typeof link === "object" && link !== null && !Array.isArray(link),
+			)
+			.map((link) => [
+				`${String(link.spanStart)}:${String(link.spanEnd)}`,
+				String(link.entryId ?? ""),
+			]),
+	);
+}
+
+function proposedChangeLabel(change: Contribution["changes"][number]): string {
+	if (change.kind === "article_mentions") {
+		const before = mentionPositions(change.before);
+		const after = mentionPositions(change.after);
+		const added = [...after].filter(
+			([position, entry]) => before.get(position) !== entry,
+		);
+		const removed = [...before].filter(
+			([position, entry]) => after.get(position) !== entry,
+		);
+		const names = [...after.values()]
+			.map((id) => change.labels[id] ?? change.labels[`entryId:${id}`])
+			.filter(Boolean)
+			.slice(0, 3);
+		const parts: string[] = [];
+		if (added.length)
+			parts.push(
+				`הוספת ${added.length} קישורים לתנכפדיה${names.length ? ` (${names.join(", ")})` : ""}`,
+			);
+		if (removed.length) parts.push(`הסרת ${removed.length} קישורים לתנכפדיה`);
+		if (parts.length) return parts.join(" ו");
+		return "עדכון קישורים לתנכפדיה";
+	}
+	if (change.kind === "article_links") {
+		const commands = Array.isArray(change.after?.commands)
+			? change.after.commands.length
+			: 0;
+		return commands
+			? `${commands} פעולות קישור במאמר`
+			: "עדכון קישורי מאמר";
+	}
+	const action =
+		change.before === null
+			? "יצירת"
+			: change.after === null
+				? "מחיקת"
+				: "עדכון";
+	return `${action} ${CHANGE_LABELS[change.kind]}`;
+}
+
+function changeRecordGroups(
+	changes: Contribution["changes"],
+	merged: boolean,
+	compact = false,
+	articlePerekIds: Readonly<Record<string, number>> = {},
+) {
+	const groups = new Map<
+		string,
+		{
+			type: string;
+			label: string;
+			id: string;
+			articleId?: string;
+			publicHref?: string;
+			operations: string[];
+		}
+	>();
+	for (const change of Array.isArray(changes) ? changes : []) {
+		if (!change || typeof change !== "object") continue;
+		const subject = contributionChangeSubjects(change, merged)[0];
+		const type =
+			SUBJECT_TYPE_LABELS[subject?.kind ?? ""] ?? CHANGE_LABELS[change.kind];
+		const id = subject?.id ?? change.targetId;
+		const label = subject?.label ?? `${type} ${id}`;
+		const key = `${subject?.kind ?? change.kind}:${id}`;
+		const articleId = subject?.kind === "article" ? id : undefined;
+		const perekId = articleId ? articlePerekIds[articleId] : undefined;
+		const group = groups.get(key) ?? {
+			type,
+			label,
+			id,
+			...(articleId ? { articleId } : {}),
+			...(articleId && perekId
+				? {
+						publicHref: `${WEBSITE_BASE}/929/${perekId}/${encodeURIComponent(articleId)}#article-view`,
+					}
+				: {}),
+			operations: [],
+		};
+		const operation = proposedChangeLabel(change);
+		if (!group.operations.includes(operation)) group.operations.push(operation);
+		groups.set(key, group);
+	}
+	const result = [...groups.values()];
+	return compact ? result.slice(0, 2) : result;
+}
+
+function ContributionChangeMetadata({
+	changes,
+	merged = false,
+	compact = false,
+	articlePerekIds = {},
+}: {
+	changes: Contribution["changes"];
+	merged?: boolean;
+	compact?: boolean;
+	articlePerekIds?: Readonly<Record<string, number>>;
+}) {
+	const groups = changeRecordGroups(changes, merged, compact, articlePerekIds);
+	if (!groups.length) return null;
+	return (
+		<div
+			className={
+				compact ? "contribution-change-inline" : "contribution-change-metadata"
+			}
+		>
+			{groups.map((group) => (
+				<div
+					className="contribution-change-record"
+					key={`${group.type}:${group.id}`}
+				>
+					<span className="contribution-record-chip">
+						רשומה: {group.type} · {group.label}{" "}
+						<bdi className="contribution-record-id">{group.id}</bdi>
+						{group.articleId && !compact && (
+							<span className="contribution-record-links">
+								{group.publicHref && (
+									<a
+										href={group.publicHref}
+										target="_blank"
+										rel="noopener"
+										className="contribution-link"
+									>
+										באתר
+									</a>
+								)}
+								<Link
+									to="/articles/$id"
+									params={{ id: group.articleId }}
+									className="contribution-link"
+								>
+									בניהול
+								</Link>
+							</span>
+						)}
+					</span>
+					{group.operations.map((operation) => (
+						<span className="contribution-operation-chip" key={operation}>
+							שינוי: {operation}
+						</span>
+					))}
+				</div>
+			))}
+		</div>
+	);
+}
+
+type RelatedIssue = Pick<Contribution, "id" | "kind" | "number" | "title">;
+
+function ContributionNumberedLink({
+	item,
+	search,
+	hash,
+	className,
+	children,
+}: {
+	item: Pick<Contribution, "kind" | "number">;
+	search?: ContributionSearch;
+	hash?: string;
+	className?: string;
+	children: ReactNode;
+}) {
+	const params = { number: String(item.number) };
+	return item.kind === "pr" ? (
+		<Link
+			className={className}
+			to="/pr/$number"
+			params={params}
+			search={search}
+			hash={hash}
+		>
+			{children}
+		</Link>
+	) : (
+		<Link
+			className={className}
+			to="/issue/$number"
+			params={params}
+			search={search}
+			hash={hash}
+		>
+			{children}
+		</Link>
+	);
+}
 
 function LinkedIssueClosures({
 	title,
@@ -257,13 +490,22 @@ function LinkedIssueClosures({
 					const issue = relatedIssues.find((item) => item.id === issueId);
 					return (
 						<li className="grid min-w-0 gap-0.5" key={issueId}>
-							<Link
-								className="contribution-link break-words"
-								to="/"
-								search={{ id: issueId, tab: "issues" }}
-							>
-								{issue ? `#${issue.number} ${issue.title}` : `פנייה ${issueId}`}
-							</Link>
+							{issue ? (
+								<ContributionNumberedLink
+									className="contribution-link break-words"
+									item={issue}
+								>
+									#{issue.number} {issue.title}
+								</ContributionNumberedLink>
+							) : (
+								<Link
+									className="contribution-link break-words"
+									to="/"
+									search={{ id: issueId, tab: "issues" }}
+								>
+									פנייה {issueId}
+								</Link>
+							)}
 							<span className="contribution-muted">
 								{closeOnMerge ? "סגירה במיזוג" : "מצב הפנייה נשמר במיזוג"}
 							</span>
@@ -578,19 +820,13 @@ function LinkedPullRequests({
 						state={migrationBlocked(pr) ? "incompatible" : pr.state}
 					/>
 					<div className="contribution-row-content">
-						<Link
+						<ContributionNumberedLink
 							className="contribution-row-title"
-							to="/"
-							search={{
-								tab: "prs",
-								id: pr.id,
-								issueId: issue.id,
-								state: "all",
-								view: "changes",
-							}}
+							item={pr}
+							search={{ issueId: issue.id, state: "all", view: "changes" }}
 						>
 							<bdi className="contribution-muted">#{pr.number}</bdi> {pr.title}
-						</Link>
+						</ContributionNumberedLink>
 						<div className="contribution-row-meta">
 							{migrationBlocked(pr)
 								? blockedSequenceLabel(pr)
@@ -720,20 +956,20 @@ function Detail({
 	all,
 	view,
 	onView,
-	discussionSearch,
 	actor,
 	busy,
 	act,
 	edit,
 	refresh,
 	agents,
+	detailSearch,
 }: {
 	item: ContributionDetail;
 	all: Contribution[];
 	view?: ContributionSearch["view"];
 	onView: (view: ContributionSearch["view"]) => void;
-	discussionSearch: ContributionHomeSearch;
 	agents: ContributionAgentSummary[];
+	detailSearch: ContributionSearch;
 	actor?: Contributor;
 	busy: boolean;
 	act: (
@@ -877,6 +1113,13 @@ function Detail({
 							</span>
 						)}
 					</div>
+					{item.kind === "pr" && (
+						<ContributionChangeMetadata
+							changes={storedChanges}
+							merged={item.state === "merged"}
+							articlePerekIds={item.articlePerekIds}
+						/>
+					)}
 				</div>
 				{item.state === "open" && (
 					<button
@@ -1316,12 +1559,13 @@ function Detail({
 					<AgentWorkStatus
 						item={item}
 						agents={agents}
+						proposals={all}
 						showProposals={linked.length === 0}
 						showError={
 							tab === "changes" ||
 							!timeline.some(({ handoff }) => handoff?.failure)
 						}
-						discussionSearch={tab === "changes" ? discussionSearch : undefined}
+						detailSearch={{ ...detailSearch }}
 					/>
 				</div>
 				<aside className="contribution-sidebar">
@@ -1408,17 +1652,25 @@ function Detail({
 	);
 }
 
-export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
+export function ContributionWorkspace({
+	kind,
+	detailIdOverride,
+}: {
+	kind: "issue" | "pr";
+	detailIdOverride?: string;
+}) {
 	const search = useSearch({ strict: false }) as ContributionSearch;
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [editingItem, setEditingItem] = useState<Contribution | null>(null);
-	const editing = editingItem?.id === search.id ? editingItem : null;
 	const [actionError, setActionError] = useState("");
 	const path = "/";
 	const scope = kind === "pr" ? search.issueId : undefined;
 	const subject = kind === "pr" ? parseQueueSubject(search.subject) : undefined;
-	const detailId = search.id === "new" ? undefined : search.id;
+	const detailId =
+		detailIdOverride ?? (search.id === "new" ? undefined : search.id);
+	const editing = editingItem?.id === detailId ? editingItem : null;
+	const detailOpen = Boolean(detailIdOverride || search.id);
 	const queueSearch = (
 		next: ContributionSearch = {},
 	): ContributionHomeSearch => ({
@@ -1430,6 +1682,24 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		...next,
 		tab: kind === "pr" ? "prs" : "issues",
 	});
+	const detailQueueSearch = (view?: "changes"): ContributionSearch => ({
+		...contributionQueueSearch({
+			...search,
+			issueId: scope,
+			subject: subject ? subjectSearchValue(subject) : undefined,
+		}),
+		...(view ? { view } : {}),
+	});
+	const navigateToDetail = (
+		item: Pick<Contribution, "kind" | "number">,
+		view?: "changes",
+	) => {
+		const params = { number: String(item.number) };
+		const detailSearch = detailQueueSearch(view);
+		return item.kind === "pr"
+			? navigate({ to: "/pr/$number", params, search: detailSearch })
+			: navigate({ to: "/issue/$number", params, search: detailSearch });
+	};
 	const detail = useQuery({
 		queryKey: ["contribution", detailId],
 		queryFn: () => getContribution({ data: detailId as string }),
@@ -1520,9 +1790,11 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 				: undefined,
 		[catalogue.data],
 	);
-	const refresh = () => {
-		void queryClient.invalidateQueries({ queryKey: ["contributions"] });
-		void queryClient.invalidateQueries({ queryKey: ["contribution"] });
+	const refresh = async () => {
+		await Promise.all([
+			queryClient.invalidateQueries({ queryKey: ["contributions"] }),
+			queryClient.invalidateQueries({ queryKey: ["contribution"] }),
+		]);
 	};
 	const mutation = useMutation({
 		mutationFn: async ({
@@ -1574,13 +1846,93 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 		onSuccess: async (item) => {
 			setEditingItem(null);
 			refresh();
-			await navigate({
-				to: "/",
-				search: queueSearch({ id: item.id, view: search.view }),
-			});
+			await navigateToDetail(item, search.view);
 		},
 	});
 	const all = list.data?.pages.flatMap((page) => page.items) ?? [];
+	const [selectedIds, setSelectedIds] = useState<string[]>([]);
+	const [bulkAssignee, setBulkAssignee] = useState<Assignee>({
+		kind: "unassigned",
+	});
+	type BulkFailure = { id: string; number: number; message: string };
+	type BulkOperation = { action: "close" | "assign"; assignee?: Assignee };
+	const [bulkOutcome, setBulkOutcome] = useState<
+		(BulkOperation & {
+			succeeded: number;
+			failures: BulkFailure[];
+		}) | null
+	>(null);
+	const [bulkCloseRequest, setBulkCloseRequest] = useState<{
+		rows: Contribution[];
+		opener: HTMLElement | null;
+	} | null>(null);
+	const filterScope = JSON.stringify([
+		kind,
+		search.q,
+		search.state,
+		search.assignee,
+		search.subject,
+		scope,
+	]);
+	const [selectionFilterScope, setSelectionFilterScope] =
+		useState(filterScope);
+	if (selectionFilterScope !== filterScope) {
+		setSelectionFilterScope(filterScope);
+		setSelectedIds([]);
+		setBulkOutcome(null);
+	}
+	const openSelected = all.filter(
+		(row) => selectedIds.includes(row.id) && row.state === "open",
+	);
+	const openShown = all.filter((row) => row.state === "open");
+	const retryRows = all.filter(
+		(row) =>
+			row.state === "open" &&
+			bulkOutcome?.failures.some((failure) => failure.id === row.id),
+	);
+	const bulk = useMutation({
+		mutationFn: async ({
+			action,
+			assignee,
+			rows,
+		}: BulkOperation & { rows: Contribution[] }) => {
+			const failures: BulkFailure[] = [];
+			let succeeded = 0;
+			for (const row of rows) {
+				try {
+					await updateContributionItem({
+						data: {
+							id: row.id,
+							version: row.version,
+							action,
+							...(assignee ? { assignee } : {}),
+						},
+					});
+					succeeded++;
+				} catch (error) {
+					failures.push({
+						id: row.id,
+						number: row.number,
+						message:
+							error instanceof Error ? error.message : "העדכון נכשל",
+					});
+				}
+			}
+			return { succeeded, failures, action, assignee };
+		},
+		onMutate: () => {
+			setBulkOutcome(null);
+		},
+		onSuccess: async ({ succeeded, failures, action, assignee }) => {
+			setBulkOutcome({ succeeded, failures, action, assignee });
+			setSelectedIds(failures.map((failure) => failure.id));
+			await refresh();
+		},
+	});
+	const toggleSelected = (id: string, checked: boolean) =>
+		setSelectedIds((current) =>
+			checked ? [...new Set([...current, id])] : current.filter((x) => x !== id),
+		);
 	const filtered = all;
 	const counts = list.data?.pages[0]?.counts ?? {
 		issues: 0,
@@ -1635,7 +1987,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 					</button>
 				</div>
 			)}
-			{search.id && (
+			{detailOpen && (
 				<Link
 					className="contribution-link"
 					to={path}
@@ -1719,9 +2071,16 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 											);
 										return result.prIds;
 									}}
-									openPr={(id) => {
+									openPr={async (id) => {
 										setEditingItem(null);
-										return navigate({ to: "/", search: queueSearch({ id }) });
+										const resolved = await resolveContributionId({ data: id });
+										if (resolved.kind !== "pr")
+											throw new Error("Generated proposal not found");
+										return navigate({
+											to: "/pr/$number",
+											params: { number: String(resolved.number) },
+											search: {},
+										});
 									}}
 									busy={save.isPending}
 									onSubmit={async (value) => {
@@ -1739,22 +2098,18 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 						<p role="status">טוען נתונים לטופס...</p>
 					) : null}
 				</>
-			) : search.id ? (
+			) : detailOpen ? (
 				item ? (
 					<Detail
 						key={item.id}
 						item={item}
 						all={all}
 						view={search.view}
-						discussionSearch={queueSearch({ id: item.id })}
 						onView={(view) => {
-							if (view !== search.view)
-								void navigate({
-									to: path,
-									search: queueSearch({ id: item.id, view }),
-								});
+							if (view !== search.view) void navigateToDetail(item, view);
 						}}
 						agents={agents.data ?? []}
+						detailSearch={detailQueueSearch()}
 						actor={session.data}
 						busy={mutation.isPending}
 						act={act}
@@ -1778,8 +2133,8 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 							{scopeIssue && (
 								<Link
 									className="contribution-link"
-									to={path}
-									search={{ id: scopeIssue.id, tab: "issues" }}
+									to="/issue/$number"
+									params={{ number: String(scopeIssue.number) }}
 								>
 									<bdi>#{scopeIssue.number}</bdi> {scopeIssue.title}
 								</Link>
@@ -1876,6 +2231,124 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 								</button>
 							))}
 						</div>
+						{!detailOpen && all.length > 0 && (
+							<section className="contribution-bulk" aria-label="פעולות מרובות">
+								<label className="contribution-bulk-select">
+									<input
+										type="checkbox"
+										aria-label="בחירת כל הדיונים הפתוחים המוצגים"
+										checked={
+											openShown.length > 0 &&
+											openShown.every((row) => selectedIds.includes(row.id))
+										}
+										disabled={!openShown.length || bulk.isPending}
+										onChange={(event) =>
+											setSelectedIds(
+												event.target.checked ? openShown.map((row) => row.id) : [],
+											)
+										}
+									/>
+									בחירת כל הפתוחים המוצגים
+								</label>
+								<span role="status">נבחרו {openSelected.length} דיונים פתוחים</span>
+								<button
+									type="button"
+									className="contribution-button"
+									disabled={!selectedIds.length || bulk.isPending}
+									onClick={() => {
+										setSelectedIds([]);
+										setBulkOutcome(null);
+									}}
+								>
+									ניקוי בחירה
+								</button>
+								<button
+									type="button"
+									className="contribution-button"
+									disabled={!openSelected.length || bulk.isPending}
+									onClick={(event) =>
+										setBulkCloseRequest({
+											rows: openSelected,
+											opener: event.currentTarget,
+										})
+									}
+								>
+									{bulk.isPending ? "מעדכן..." : "סגירה מרובה"}
+								</button>
+								<div className="contribution-bulk-assign">
+									<AssigneePicker
+										agents={agents.data ?? []}
+										value={bulkAssignee}
+										onChange={setBulkAssignee}
+										disabled={!openSelected.length || bulk.isPending}
+									/>
+									{(bulkAssignee.kind === "aws_llm" ||
+										bulkAssignee.kind === "local_llm") && (
+										<p className="contribution-muted">
+											שיוך לסוכן מפעיל עבודה אוטומטית על כל דיון נבחר.
+										</p>
+									)}
+									<button
+										type="button"
+										className="contribution-button"
+										disabled={
+											!openSelected.length ||
+											bulk.isPending ||
+											(bulkAssignee.kind === "human" && !bulkAssignee.name.trim())
+										}
+										onClick={() =>
+											bulk.mutate({
+												action: "assign",
+												assignee: bulkAssignee,
+												rows: openSelected,
+											})
+										}
+									>
+										שיוך מרובה
+									</button>
+								</div>
+								{bulkOutcome && (
+									<div className="contribution-bulk-results">
+										<p role="status">
+											{bulkOutcome.succeeded
+												? `${bulkOutcome.succeeded} דיונים עודכנו בהצלחה.`
+												: "לא עודכן אף דיון."}
+										</p>
+										{bulkOutcome.failures.length > 0 && (
+											<>
+												<ul>
+													{bulkOutcome.failures.map((failure) => (
+														<li key={failure.id}>
+															נכשל: #{failure.number}: {failure.message}
+														</li>
+													))}
+												</ul>
+												<p className="contribution-muted">
+													הרשימה רעוננה. נשארו מסומנות רק השורות שנכשלו, כדי
+													לאפשר ניסיון חוזר עם הנתונים העדכניים.
+												</p>
+												<button
+													type="button"
+													className="contribution-button"
+													disabled={!retryRows.length || bulk.isPending}
+													onClick={() =>
+														bulk.mutate({
+															action: bulkOutcome.action,
+															...(bulkOutcome.assignee
+																? { assignee: bulkOutcome.assignee }
+																: {}),
+															rows: retryRows,
+														})
+													}
+												>
+													ניסיון חוזר לשורות שנכשלו
+												</button>
+											</>
+										)}
+									</div>
+								)}
+							</section>
+						)}
 						{list.isPending ? (
 							<div className="contribution-empty" role="status">
 								טוען דיונים...
@@ -1902,21 +2375,30 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 									className={`contribution-row ${migrationBlocked(row) ? "incompatible" : ""}`}
 									key={row.id}
 								>
+									<input
+										type="checkbox"
+										className="contribution-row-select"
+										aria-label={`בחירת דיון #${row.number}`}
+										checked={selectedIds.includes(row.id)}
+										disabled={row.state !== "open" || bulk.isPending}
+										onChange={(event) =>
+											toggleSelected(row.id, event.target.checked)
+										}
+									/>
 									<WorkflowIcon
 										kind={kind}
 										state={migrationBlocked(row) ? "incompatible" : row.state}
 									/>
 									<div className="contribution-row-content">
-										<Link
+										<ContributionNumberedLink
 											className="contribution-row-title"
-											to={path}
-											search={queueSearch({
-												id: row.id,
-												...(scope ? { view: "changes" } : {}),
-											})}
+											item={row}
+											search={detailQueueSearch(
+												scope ? "changes" : undefined,
+											)}
 										>
 											{row.title}
-										</Link>
+										</ContributionNumberedLink>
 										<div className="contribution-row-meta">
 											<span>#{row.number}</span>
 											<span>
@@ -1928,13 +2410,11 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 											{migrationBlocked(row) ? (
 												<span>{blockedSequenceLabel(row)}</span>
 											) : (
-												[
-													...new Set(row.changes.map((change) => change.kind)),
-												].map((type) => (
-													<span className="contribution-type" key={type}>
-														{CHANGE_LABELS[type]}
-													</span>
-												))
+												<ContributionChangeMetadata
+													changes={row.changes}
+													merged={row.state === "merged"}
+													compact
+												/>
 											)}
 											{row.kind === "pr" && (
 												<span>{REVIEW_LABELS[reviewStatus(row)]}</span>
@@ -1950,7 +2430,7 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 					</div>
 				</>
 			)}
-			{list.hasNextPage && search.id !== "new" && !editing && (
+			{list.hasNextPage && !detailOpen && !editing && (
 				<button
 					type="button"
 					className="contribution-button"
@@ -1961,6 +2441,25 @@ export function ContributionWorkspace({ kind }: { kind: "issue" | "pr" }) {
 						? "טוען דיונים נוספים..."
 						: "טעינת דיונים נוספים"}
 				</button>
+			)}
+			{bulkCloseRequest && (
+				<ConfirmDialog
+					open
+					title="אישור סגירה מרובה"
+					message={
+						kind === "pr"
+							? `הפעולה תסגור ${bulkCloseRequest.rows.length} הצעות ללא מיזוג. השינויים לא יוחלו בנתונים, ואפשר יהיה לפתוח אותן מחדש.`
+							: `הפעולה תסגור ${bulkCloseRequest.rows.length} פניות. אפשר יהיה לפתוח אותן מחדש.`
+					}
+					confirmLabel={`סגירת ${bulkCloseRequest.rows.length} דיונים`}
+					opener={bulkCloseRequest.opener}
+					onCancel={() => setBulkCloseRequest(null)}
+					onConfirm={() => {
+						const request = bulkCloseRequest;
+						setBulkCloseRequest(null);
+						bulk.mutate({ action: "close", rows: request.rows });
+					}}
+				/>
 			)}
 		</div>
 	);

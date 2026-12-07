@@ -123,6 +123,8 @@ import {
 	installContributionAgent,
 	mergeContributionItem,
 	recoverContributionItem,
+	resolveContributionId,
+	resolveContributionNumber,
 	searchContributionArticles,
 	updateContributionAgent,
 	updateContributionItem,
@@ -524,6 +526,39 @@ describe("contribution RPC boundary", () => {
 		);
 		expect(stored).not.toHaveProperty("articlePerekIds");
 	});
+	it("includes reviewed article-link and mention targets plus the legacy article context", async () => {
+		const data = "00000000-0000-4000-8000-000000000001";
+		const stored = {
+			kind: "pr",
+			changes: [],
+			evidence: [],
+			apiVersion: CONTRIBUTION_API_VERSION,
+			reviewDraft: {
+				changes: [
+					{ kind: "article_links", targetId: 42 },
+					{ kind: "article_mentions", targetId: 53 },
+					{ kind: "entry", targetId: 99 },
+				],
+				replacements: [],
+			},
+			legacyArticleLinks: { articleId: 67 },
+			events: [],
+		};
+		mocks.read.mockResolvedValue(stored);
+		mocks.query.mockResolvedValue([
+			{ id: 42, perekId: 17 },
+			{ id: 53, perekId: 31 },
+			{ id: 67, perekId: 41 },
+		]);
+		await expect(getContribution({ data })).resolves.toMatchObject({
+			articlePerekIds: { "42": 17, "53": 31, "67": 41 },
+		});
+		expect(mocks.query).toHaveBeenCalledWith(
+			{},
+			expect.stringContaining("SELECT id,perek_id AS perekId"),
+			['["42","53","67"]'],
+		);
+	});
 	it("checks published commentary anchors once for the displayed draft and skips historical references", async () => {
 		const data = "00000000-0000-4000-8000-000000000001";
 		const source = {
@@ -796,5 +831,64 @@ describe("contribution RPC boundary", () => {
 		mocks.identity.mockRejectedValue(new Error("unauthenticated"));
 		await expect(getContributions({ data: {} })).rejects.toThrow();
 		expect(mocks.list).not.toHaveBeenCalled();
+	});
+});
+
+describe("canonical contribution resolution", () => {
+	const id = "00000000-0000-4000-8000-000000000001";
+	beforeEach(() => {
+		mocks.identity.mockReset().mockResolvedValue({ id: "human" });
+		mocks.query.mockReset();
+	});
+
+	it("validates and resolves a numbered issue or PR to its canonical id", async () => {
+		mocks.query.mockResolvedValue([{ id, kind: "issue" }]);
+		await expect(
+			resolveContributionNumber({ data: { kind: "issue", number: "7" } }),
+		).resolves.toEqual({ id, kind: "issue", number: 7 });
+		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"SELECT id, kind FROM tanahpedia_contribution WHERE number = ?",
+			[7],
+		);
+
+		mocks.query.mockClear().mockResolvedValue([{ kind: "pr", number: 7 }]);
+		await expect(resolveContributionId({ data: id })).resolves.toEqual({
+			id,
+			kind: "pr",
+			number: 7,
+		});
+		expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"SELECT kind, number FROM tanahpedia_contribution WHERE id = ?",
+			[id],
+		);
+	});
+
+	it.each([
+		{ kind: "comment", number: 7 },
+		{ kind: "issue", number: 0 },
+		{ kind: "issue", number: 1.5 },
+		{ kind: "pr", number: "not-a-number" },
+	])("rejects an invalid numbered-route lookup %#", (data) => {
+		expect(() => resolveContributionNumber({ data })).toThrow(
+			"Issue or PR not found",
+		);
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+
+	it("rejects missing or mismatched contribution rows", async () => {
+		mocks.query.mockResolvedValue([]);
+		await expect(
+			resolveContributionNumber({ data: { kind: "issue", number: 7 } }),
+		).rejects.toThrow("Issue or PR not found");
+		await expect(resolveContributionId({ data: id })).rejects.toThrow(
+			"Issue or PR not found",
+		);
+
+		mocks.query.mockResolvedValue([{ id, kind: "pr" }]);
+		await expect(
+			resolveContributionNumber({ data: { kind: "issue", number: 7 } }),
+		).rejects.toThrow("Issue or PR not found");
 	});
 });

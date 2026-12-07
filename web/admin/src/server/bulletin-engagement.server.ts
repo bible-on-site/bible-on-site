@@ -1,10 +1,12 @@
 import "@tanstack/react-start/server-only";
 import type {
+	BulletinRecipientPage,
+	BulletinRecipientRow,
 	EmailEditionStats,
 	EmailEngagementPanel,
 	InactiveSubscriber,
 } from "~/lib/bulletin-email";
-import { query, transaction, txExecute, txQueryOne } from "./db";
+import { query, queryOne, transaction, txExecute, txQueryOne } from "./db";
 import { isMissingEngagementSchema } from "./ses-delivery.server";
 import { loadEmailRuntime } from "./ses-settings.server";
 
@@ -115,6 +117,193 @@ const INACTIVITY_RECHECK_SQL = `SELECT s.id, s.email
 	WHERE s.id = ? AND s.audience = 'real' AND s.consent_status = 'confirmed'
 	${INACTIVITY_FILTER}
 	${INACTIVITY_GROUP}`;
+
+type RecipientRequest = {
+	date: string;
+	audience: "test" | "real";
+	q: string;
+	delivery:
+		| "all"
+		| "not-sent"
+		| "pending"
+		| "delivered"
+		| "failed"
+		| "uncertain"
+		| "suppressed";
+	engagement: "all" | "opened" | "clicked" | "no-activity" | "untracked";
+	page: number;
+	pageSize: number;
+};
+
+async function bulletinSchemaSupport(): Promise<{
+	engagement: boolean;
+	rollout: boolean;
+}> {
+	const rows = await query<{ table_name: string; column_name: string }>(
+		`SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name
+		 FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (
+				'tanah_daily_bulletin_email_job',
+				'tanah_daily_bulletin_email_recipient',
+				'tanah_daily_bulletin_email_cohort'
+		 )`,
+	);
+	const columns = new Set(
+		rows.map((row) => `${row.table_name}.${row.column_name}`.toLowerCase()),
+	);
+	return {
+		engagement: [
+			"tanah_daily_bulletin_email_job.tracked",
+			"tanah_daily_bulletin_email_recipient.opened_at",
+			"tanah_daily_bulletin_email_recipient.clicked_at",
+			"tanah_daily_bulletin_email_recipient.delivered_at",
+		].every((key) => columns.has(key)),
+		rollout: columns.has("tanah_daily_bulletin_email_cohort.status"),
+	};
+}
+
+/**
+ * Paginated recipient-level delivery and engagement behind the admin session.
+ * The edition side of the join is the latest job of the same audience for the
+ * selected bulletin date; retained recipient rows supply the immutable address
+ * snapshot while current subscriber rows supply subscription/rollout state.
+ */
+export async function readBulletinEmailRecipients(
+	input: RecipientRequest,
+): Promise<BulletinRecipientPage> {
+	const support = await bulletinSchemaSupport();
+	const where = ["s.audience = ?"];
+	const params: unknown[] = [input.audience];
+	if (input.q) {
+		where.push("LOCATE(LOWER(?), LOWER(COALESCE(r.email, s.email))) > 0");
+		params.push(input.q);
+	}
+	const deliverySql: Record<
+		"not-sent" | "pending" | "delivered" | "failed" | "uncertain" | "suppressed",
+		string
+	> = {
+		"not-sent": "r.id IS NULL",
+		pending: "r.status IN ('queued','sending','accepted')",
+		delivered: "r.status = 'delivered'",
+		failed: "r.status IN ('failed','bounced','complained')",
+		uncertain: "r.status = 'uncertain'",
+		suppressed: "r.status = 'suppressed'",
+	};
+	if (input.delivery !== "all") where.push(deliverySql[input.delivery]);
+	const openColumn = support.engagement ? "r.opened_at" : "NULL";
+	const clickColumn = support.engagement ? "r.clicked_at" : "NULL";
+	const deliveredColumn = support.engagement ? "r.delivered_at" : "NULL";
+	if (input.engagement === "opened")
+		where.push(
+			support.engagement
+				? "r.status = 'delivered' AND r.opened_at IS NOT NULL"
+				: "1 = 0",
+		);
+	else if (input.engagement === "clicked")
+		where.push(
+			support.engagement
+				? "r.status = 'delivered' AND r.clicked_at IS NOT NULL"
+				: "1 = 0",
+		);
+	else if (input.engagement === "no-activity")
+		where.push(
+			support.engagement
+				? "j.tracked = 1 AND r.status = 'delivered' AND r.opened_at IS NULL AND r.clicked_at IS NULL"
+				: "1 = 0",
+		);
+	else if (input.engagement === "untracked")
+		where.push(
+			support.engagement
+				? "r.id IS NOT NULL AND j.tracked = 0"
+				: "1 = 0",
+		);
+	const trackedColumn = support.engagement ? "j.tracked" : "NULL";
+	const rolloutSelect = support.rollout
+		? "c.status AS rollout_status, c.position AS rollout_position, DATE_FORMAT(c.admission_date, '%Y-%m-%d') AS rollout_admission_date"
+		: "NULL AS rollout_status, NULL AS rollout_position, NULL AS rollout_admission_date";
+	const rolloutJoin = support.rollout
+		? "LEFT JOIN tanah_daily_bulletin_email_cohort c ON c.subscriber_id = s.id AND c.cohort = 'original'"
+		: "";
+	const fromSql = `
+		FROM tanah_daily_bulletin_subscriber s
+		LEFT JOIN (
+			SELECT * FROM (
+				SELECT j0.*, ROW_NUMBER() OVER (
+					PARTITION BY j0.audience ORDER BY j0.created_at DESC, j0.id DESC
+				) AS audience_row
+				FROM tanah_daily_bulletin_email_job j0
+				WHERE j0.bulletin_date = ?
+			) ranked WHERE ranked.audience_row = 1
+		) j ON j.audience = s.audience
+		LEFT JOIN tanah_daily_bulletin_email_recipient r
+			ON r.job_id = j.id AND r.subscriber_id = s.id
+		${rolloutJoin}
+		WHERE ${where.join(" AND ")}`;
+	const totalRow = await queryOne<{ n: number | string }>(
+		`SELECT COUNT(*) AS n ${fromSql}`,
+		[input.date, ...params],
+	);
+	const rows = await query<{
+		id: number | string;
+		email: string;
+		audience: "test" | "real";
+		consent_status: string;
+		rollout_status: "pending" | "admitted" | "excluded" | null;
+		rollout_position: number | string | null;
+		rollout_admission_date: string | null;
+		recipient_email: string | null;
+		recipient_status: string | null;
+		tracked: number | null;
+		started_at: string | null;
+		delivered_at: string | null;
+		opened_at: string | null;
+		clicked_at: string | null;
+		last_error: string | null;
+	}>(
+		`SELECT s.id, s.email, s.audience, s.consent_status,
+			${rolloutSelect},
+			r.email AS recipient_email, r.status AS recipient_status, ${trackedColumn} AS tracked,
+			DATE_FORMAT(r.started_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS started_at,
+			DATE_FORMAT(${deliveredColumn}, '%Y-%m-%dT%H:%i:%s.%fZ') AS delivered_at,
+			DATE_FORMAT(${openColumn}, '%Y-%m-%dT%H:%i:%s.%fZ') AS opened_at,
+			DATE_FORMAT(${clickColumn}, '%Y-%m-%dT%H:%i:%s.%fZ') AS clicked_at,
+			r.last_error
+		 ${fromSql}
+		 ORDER BY s.id
+		 LIMIT ? OFFSET ?`,
+		[input.date, ...params, input.pageSize, input.page * input.pageSize],
+	);
+	return {
+		rows: rows.map(
+			(row): BulletinRecipientRow => ({
+				subscriberId: Number(row.id),
+				email: row.email,
+				audience: row.audience,
+				consentStatus: row.consent_status,
+				rolloutStatus: row.rollout_status,
+				rolloutPosition:
+					row.rollout_position === null ? null : Number(row.rollout_position),
+				rolloutAdmissionDate: row.rollout_admission_date,
+				delivery: row.recipient_email
+					? {
+							email: row.recipient_email,
+							status: row.recipient_status ?? "queued",
+							tracked:
+								row.tracked === null ? null : Boolean(Number(row.tracked)),
+							startedAt: row.started_at,
+							deliveredAt: row.delivered_at,
+							openedAt: row.opened_at,
+							clickedAt: row.clicked_at,
+							lastError: row.last_error,
+						}
+					: null,
+			}),
+		),
+		total: Number(totalRow?.n ?? 0),
+		page: input.page,
+		pageSize: input.pageSize,
+	};
+}
 
 /** Aggregate engagement panel; `null` while the engagement schema is absent. */
 export async function readEmailEngagementPanel(): Promise<EmailEngagementPanel | null> {

@@ -88,6 +88,105 @@ export interface BulletinEmailState {
 	rolloutJob: EmailJobSummary | null;
 }
 
+export type BulletinRecipientDeliveryFilter =
+	| "all"
+	| "not-sent"
+	| "pending"
+	| "delivered"
+	| "failed"
+	| "uncertain"
+	| "suppressed";
+export type BulletinRecipientEngagementFilter =
+	| "all"
+	| "opened"
+	| "clicked"
+	| "no-activity"
+	| "untracked";
+
+export interface BulletinRecipientRow {
+	subscriberId: number;
+	email: string;
+	audience: EmailAudience;
+	consentStatus: string;
+	rolloutStatus: "pending" | "admitted" | "excluded" | null;
+	rolloutPosition: number | null;
+	rolloutAdmissionDate: string | null;
+	delivery: {
+		/** Address captured when this edition was enrolled; current list edits never rewrite it. */
+		email: string;
+		status: string;
+		tracked: boolean | null;
+		startedAt: string | null;
+		deliveredAt: string | null;
+		openedAt: string | null;
+		clickedAt: string | null;
+		lastError: string | null;
+	} | null;
+}
+
+export interface BulletinRecipientPage {
+	rows: BulletinRecipientRow[];
+	total: number;
+	page: number;
+	pageSize: number;
+}
+
+export function validateBulletinRecipientsRequest(value: unknown): {
+	date: string;
+	audience: EmailAudience;
+	q: string;
+	delivery: BulletinRecipientDeliveryFilter;
+	engagement: BulletinRecipientEngagementFilter;
+	page: number;
+	pageSize: number;
+} {
+	const input =
+		value && typeof value === "object" && !Array.isArray(value)
+			? (value as Record<string, unknown>)
+			: {};
+	const audience = input.audience === "test" ? "test" : "real";
+	const delivery = [
+		"all",
+		"not-sent",
+		"pending",
+		"delivered",
+		"failed",
+		"uncertain",
+		"suppressed",
+	].includes(String(input.delivery))
+		? (input.delivery as BulletinRecipientDeliveryFilter)
+		: "all";
+	const engagement = [
+		"all",
+		"opened",
+		"clicked",
+		"no-activity",
+		"untracked",
+	].includes(String(input.engagement))
+		? (input.engagement as BulletinRecipientEngagementFilter)
+		: "all";
+	const page =
+		typeof input.page === "number" &&
+		Number.isSafeInteger(input.page) &&
+		input.page >= 0
+			? Math.min(input.page, 10000)
+			: 0;
+	const pageSize =
+		typeof input.pageSize === "number" &&
+		Number.isSafeInteger(input.pageSize)
+			? Math.min(Math.max(input.pageSize, 1), 100)
+			: 25;
+	return {
+		date: validateBulletinDate(input.date),
+		audience,
+		q: typeof input.q === "string" ? input.q.trim().slice(0, 254) : "",
+		delivery,
+		engagement,
+		page,
+		pageSize,
+	};
+}
+
 export function validateAudienceChange(
 	value: unknown,
 ): EmailAudienceSettings & { confirmReal: boolean } {
