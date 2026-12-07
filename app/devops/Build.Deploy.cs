@@ -658,6 +658,7 @@ partial class Build
             var releaseNotes = ReadStoreReleaseNotes(ReleaseNotesFile, 1500);
 
             string? flightId = MsStoreFlightId;
+            string? createdFlightId = null;
 
             // Create a new flight if no flight ID is provided
             if (string.IsNullOrEmpty(flightId) && !Production)
@@ -668,6 +669,7 @@ partial class Build
                     CleanupOldFlights();
                 }
                 flightId = CreateMsStoreFlight();
+                createdFlightId = flightId;
             }
 
             // Delete any pending flight submission if using existing flight
@@ -697,9 +699,25 @@ partial class Build
                 arguments += " --noCommit";
             }
 
-            // msstore CLI is installed via: microsoft/microsoft-store-apppublisher GitHub Action
-            ProcessTasks.StartProcess("msstore", arguments)
-                .AssertZeroExitCode();
+            // msstore CLI is installed via: microsoft/microsoft-store-apppublisher GitHub Action.
+            // A flight created seconds earlier can report a pending submission id
+            // before Partner Center lets that submission be read. Retry only the
+            // exact pre-upload retrieval boundary; if it persists, the flight is
+            // provably untouched by package upload and the current run removes it
+            // instead of spending one of the 25 flight slots. Any output showing
+            // submission configuration or package transfer keeps the flight in
+            // place because cleanup could then destroy a partial upload.
+            var publishExitCode = MsStorePublish.Run(
+                arguments,
+                createdFlightId,
+                publishArguments => MsStoreCommand.RunCaptured("msstore", publishArguments, Serilog.Log.Logger),
+                TryDeleteFlight,
+                Thread.Sleep,
+                Serilog.Log.Logger);
+            if (publishExitCode != 0)
+            {
+                Assert.Fail($"Microsoft Store publish failed with exit code {publishExitCode}");
+            }
 
             if (releaseNotes is not null)
             {
