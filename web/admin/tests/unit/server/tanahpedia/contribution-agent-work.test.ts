@@ -59,6 +59,7 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 		mocks.item = structuredClone(item);
 		return item;
 	},
+	syncContributionGenerationQueue: vi.fn(),
 }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	getAssignedContributionAgent: mocks.assigned,

@@ -201,33 +201,40 @@ export async function readContribution(
 	return decode(row);
 }
 
-async function syncContributionAffectedIndex(
+export async function syncContributionAffectedIndex(
 	conn: PoolConnection,
 	item: Contribution,
+	options: { created?: boolean } = {},
 ): Promise<void> {
-	await txExecute(
-		conn,
-		"DELETE FROM tanahpedia_contribution_affected_index WHERE number=?",
-		[item.number],
-	);
+	if (!options.created)
+		await txExecute(
+			conn,
+			"DELETE FROM tanahpedia_contribution_affected_index WHERE number=?",
+			[item.number],
+		);
 	if (item.kind !== "pr") return;
 	const projection = contributionAffectedness(item);
-	const rows = ["", ...[...projection.references].sort()].map((reference) => [
-		item.number,
-		reference,
-		item.state === "open",
-		projection.migrationBlocked,
-		projection.addressSensitive,
-		projection.forcedRefresh,
-		projection.collisionNumber,
-	]);
-	for (const row of rows)
+	const references = projection.references.size
+		? [...projection.references]
+		: [`contribution:${item.number}`];
+	const rows = references
+		.sort()
+		.map((reference) => [
+			item.number,
+			reference,
+			item.state === "open",
+			projection.migrationBlocked,
+			projection.addressSensitive,
+			projection.forcedRefresh,
+			projection.collisionNumber,
+		]);
+	if (rows.length)
 		await txExecute(
 			conn,
 			`INSERT INTO tanahpedia_contribution_affected_index
 			(number,reference_key,is_open,migration_blocked,address_sensitive,forced_refresh,collision_number)
-			VALUES (?,?,?,?,?,?,?)`,
-			row,
+			VALUES ${rows.map(() => "(?,?,?,?,?,?,?)").join(",")}`,
+			rows.flat(),
 		);
 }
 
@@ -252,7 +259,7 @@ function generationQueueActive(item: Contribution) {
 	);
 }
 
-async function syncContributionGenerationQueue(
+export async function syncContributionGenerationQueue(
 	conn: PoolConnection,
 	item: Contribution,
 ): Promise<void> {
@@ -326,7 +333,7 @@ export async function insertContribution(
 	const stored = await readContribution(conn, item.id);
 	await indexContributionSubjects(conn, stored, { ...options, created: true });
 	await syncContributionGenerationQueue(conn, stored);
-	await syncContributionAffectedIndex(conn, stored);
+	await syncContributionAffectedIndex(conn, stored, { created: true });
 	return stored;
 }
 

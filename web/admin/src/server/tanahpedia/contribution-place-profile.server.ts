@@ -95,17 +95,18 @@ export async function readPlaceProfileBase(
 				segmentEnd: number;
 			}>(
 				conn,
-				`SELECT stored.perek_id AS perekId,stored.pasuk_number AS pasukNumber,
-				stored.segment_start AS segmentStart,stored.segment_end AS segmentEnd
-				FROM JSON_TABLE(?, '$[*]' COLUMNS (
-					perek_id INT PATH '$.perekId',pasuk_number INT PATH '$.pasukNumber',
-					segment_start INT PATH '$.segmentStart',segment_end INT PATH '$.segmentEnd'
-				)) AS proposed
-				JOIN tanahpedia_entity_tanah_source stored ON stored.entity_id=?
-					AND stored.perek_id=proposed.perek_id AND stored.pasuk_number=proposed.pasuk_number
-					AND stored.segment_start=proposed.segment_start AND stored.segment_end=proposed.segment_end
-				FOR UPDATE`,
-				[JSON.stringify(desired.occurrences), place.entityId],
+				`SELECT existing_source.perek_id AS perekId,existing_source.pasuk_number AS pasukNumber,
+				existing_source.segment_start AS segmentStart,existing_source.segment_end AS segmentEnd
+				FROM tanahpedia_entity_tanah_source existing_source
+				WHERE existing_source.entity_id=? AND EXISTS (
+					SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS (
+						perek_id INT PATH '$.perekId',pasuk_number INT PATH '$.pasukNumber',
+						segment_start INT PATH '$.segmentStart',segment_end INT PATH '$.segmentEnd'
+					)) AS proposed
+					WHERE existing_source.perek_id=proposed.perek_id AND existing_source.pasuk_number=proposed.pasuk_number
+						AND existing_source.segment_start=proposed.segment_start AND existing_source.segment_end=proposed.segment_end
+				) FOR UPDATE`,
+				[place.entityId, JSON.stringify(desired.occurrences)],
 			)
 		: [];
 	const existing = new Set(stored.map(placeOccurrenceKey));

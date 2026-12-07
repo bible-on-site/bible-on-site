@@ -72,6 +72,7 @@ import {
 import {
 	readContribution,
 	saveContribution,
+	syncContributionGenerationQueue,
 	withContributions,
 } from "./contribution-store.server";
 
@@ -189,7 +190,9 @@ export async function claimContributionAgentWork(
 		"q.task IS NULL AND q.bundle_hash IS NULL AND q.bundle_version IS NULL";
 	return withContributions(async (conn) => {
 		const incompatibleIds: string[] = [];
-		for (let examined = 0; examined < 20; examined++) {
+		let projectionRepairs = 0;
+		let examined = 0;
+		while (examined < 20) {
 			// Filter release identities before LIMIT. Registry subqueries stay
 			// non-locking; agent locks follow contribution locks during execution.
 			const rows = await txQuery<{ id: string }>(
@@ -245,6 +248,18 @@ export async function claimContributionAgentWork(
 			const item = await readContribution(conn, rows[0].id, true),
 				job = item.generation;
 			if (!job) throw new ContributionWorkerConflict("Agent request missing");
+			const leaseExpired =
+				!job.leaseExpiresAt || Date.parse(job.leaseExpiresAt) <= Date.now();
+			if (
+				job.status !== "queued" &&
+				(job.status !== "running" || !leaseExpired)
+			) {
+				if (incompatibleIds.includes(item.id)) return null;
+				incompatibleIds.push(item.id);
+				await syncContributionGenerationQueue(conn, item);
+				if (++projectionRepairs >= 200) return null;
+				continue;
+			}
 			const agent = await getAssignedContributionAgent(conn, item.assignee);
 			if (
 				agent.provider !== provider ||
@@ -253,8 +268,11 @@ export async function claimContributionAgentWork(
 			) {
 				if (incompatibleIds.includes(item.id)) return null;
 				incompatibleIds.push(item.id);
+				await syncContributionGenerationQueue(conn, item);
+				if (++projectionRepairs >= 200) return null;
 				continue;
 			}
+			examined++;
 			if (
 				!agent.enabled ||
 				!agent.model ||

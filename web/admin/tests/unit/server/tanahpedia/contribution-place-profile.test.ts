@@ -59,9 +59,12 @@ describe("place profile base snapshot", () => {
 		const stored = mocks.query.mock.calls.find(([, sql]) =>
 			String(sql).includes("JSON_TABLE"),
 		);
-		expect(stored?.[1]).toContain("JOIN tanahpedia_entity_tanah_source stored");
+		expect(stored?.[1]).toContain(
+			"FROM tanahpedia_entity_tanah_source existing_source",
+		);
+		expect(stored?.[1]).toContain("EXISTS (");
 		expect(stored?.[1]).toContain("FOR UPDATE");
-		expect(stored?.[2]).toEqual([JSON.stringify(input.occurrences), entityId]);
+		expect(stored?.[2]).toEqual([entityId, JSON.stringify(input.occurrences)]);
 	});
 
 	it("skips entry and occurrence scans when the proposal has no words", async () => {

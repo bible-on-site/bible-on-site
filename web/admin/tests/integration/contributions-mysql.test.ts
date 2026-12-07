@@ -5865,9 +5865,12 @@ describe("all category contribution operations against canonical MySQL", () => {
 		const catalogue = await import(
 			"~/server/tanahpedia/contribution-catalogue-search.server"
 		);
-		const plain = `משה-${randomUUID()}`, pointed = plain.replace("משה", "מֹשֶׁה");
-		const plainId = randomUUID(), pointedId = randomUUID();
-		const firstEntry = String(recordRefs.entry), secondEntry = otherEntry;
+		const plain = `משה-${randomUUID()}`,
+			pointed = plain.replace("משה", "מֹשֶׁה");
+		const plainId = randomUUID(),
+			pointedId = randomUUID();
+		const firstEntry = String(recordRefs.entry),
+			secondEntry = otherEntry;
 		await conn.execute(
 			"INSERT INTO tanahpedia_entry_synonym (id,name,entry_id) VALUES (?,?,?),(?,?,?)",
 			[plainId, plain, firstEntry, pointedId, pointed, secondEntry],
@@ -7357,30 +7360,41 @@ describe("demand-driven contribution catalogue reads", () => {
 		const catalogue = await import(
 			"~/server/tanahpedia/contribution-catalogue-search.server"
 		);
-		const factId = randomUUID();
+		const factId = randomUUID(),
+			entityId = randomUUID(),
+			personId = randomUUID();
+		const personName = `ילד בדיקה-${randomUUID()}`;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entity (id,entity_type,name) VALUES (?,'PERSON',?)",
+			[entityId, personName],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person (id,entity_id) VALUES (?,?)",
+			[personId, entityId],
+		);
 		await conn.execute(
 			"INSERT INTO tanahpedia_person_birth_date (id,person_id,birth_date,alt_group_id) VALUES (?,?,?,NULL)",
-			[factId, ids.person, 57840101],
+			[factId, personId, 57840101],
 		);
 		const poolConn = conn as unknown as PoolConnection;
 		const people = await catalogue.searchContributionReferenceChoices(
 			poolConn,
 			"person",
-			"ילד בדיקה",
+			personName,
 			0,
 			25,
 		);
 		expect(people.items).toContainEqual(
-			expect.objectContaining({ id: ids.person, name: "ילד בדיקה" }),
+			expect.objectContaining({ id: personId, name: personName }),
 		);
 		expect(people.total).toBe(1);
 		const exact = await catalogue.loadContributionReferenceChoices(
 			poolConn,
 			"person",
-			[ids.person],
+			[personId],
 		);
 		expect(exact).toEqual([
-			expect.objectContaining({ id: ids.person, name: "ילד בדיקה" }),
+			expect.objectContaining({ id: personId, name: personName }),
 		]);
 		const perakim = await catalogue.searchContributionReferenceChoices(
 			poolConn,
@@ -7395,7 +7409,7 @@ describe("demand-driven contribution catalogue reads", () => {
 		const targetPage = await catalogue.searchContributionTargetChoices(
 			poolConn,
 			"person_birth_date",
-			"ילד בדיקה",
+			personName,
 			0,
 			25,
 		);
@@ -7403,30 +7417,30 @@ describe("demand-driven contribution catalogue reads", () => {
 			expect.objectContaining({
 				kind: "person_birth_date",
 				id: factId,
-				label: "תאריך לידה - ילד בדיקה",
+				label: `תאריך לידה - ${personName}`,
 			}),
 		]);
 		expect(targetPage.items[0].after).toMatchObject({
-			personId: ids.person,
+			personId,
 			birthDate: 57840101,
 		});
 
 		const references = await catalogue.selectDemandReferenceCandidates(
 			poolConn,
-			"הערה על ילד בדיקה",
-			" הערה על ילד בדיקה ",
+			`הערה על ${personName}`,
+			` הערה על ${personName} `,
 		);
 		expect(references).toContainEqual(
 			expect.objectContaining({
 				kind: "person",
-				id: ids.person,
-				name: "ילד בדיקה",
+				id: personId,
+				name: personName,
 			}),
 		);
 		const targetIds = await catalogue.selectDemandTargetIds(
 			poolConn,
 			"אין מזהה ישיר כאן",
-			[ids.person],
+			[personId],
 		);
 		expect(targetIds.get("person_birth_date")).toContain(factId);
 		const exactTargets = await catalogue.loadContributionTargetChoices(
@@ -7434,6 +7448,6 @@ describe("demand-driven contribution catalogue reads", () => {
 			"person_birth_date",
 			[factId],
 		);
-		expect(exactTargets[0].label).toBe("תאריך לידה - ילד בדיקה");
+		expect(exactTargets[0].label).toBe(`תאריך לידה - ${personName}`);
 	});
 });
