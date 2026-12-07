@@ -1937,6 +1937,11 @@ jobs:
             --manifest "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/selection-manifest.json" \
             --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/playwright-args.json" "${DISCOVERED_ARGS[@]}"
 
+      # The contribution worker is spawned as a bare Node script outside the
+      # admin package, so its declared devops runtime dependencies must exist.
+      - name: Install devops dependencies for the contribution worker
+        run: bun install --cwd devops --frozen-lockfile
+
       - name: E2E Test with Coverage
         id: bun-e2e-test
         env:
