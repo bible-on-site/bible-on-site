@@ -209,14 +209,10 @@ public partial class RecitationPacksViewModel : ObservableObject
         {
             var available = book.PerekIds.Count(id => _recitation.GetTrack(id) != null);
             var installed = book.PerekIds.Count(_recitation.HasAudio);
-            var matchingPackIndexes = new HashSet<int>();
-            foreach (var perekId in book.PerekIds)
-            {
-                if (packIndexesByPerek.TryGetValue(perekId, out var indexes))
-                {
-                    matchingPackIndexes.UnionWith(indexes);
-                }
-            }
+            var matchingPackIndexes = book.PerekIds
+                .Where(packIndexesByPerek.ContainsKey)
+                .SelectMany(perekId => packIndexesByPerek[perekId])
+                .ToHashSet();
             var size = matchingPackIndexes.Sum(index => _recitation.Books[index].SizeBytes);
             // Unknown availability can be retried; a loaded catalog is authoritative.
             book.CanDownload = !IsInstalled || available > 0;

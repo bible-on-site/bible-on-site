@@ -334,9 +334,9 @@ public sealed class ReaderRecitationEngine
             #pragma warning disable S2221 // Deliberate failure boundary: speculative prefetch failure is retried and reported by the real playback path
             catch (Exception ex) //NOSONAR — speculative prefetch failure is retried and reported by the real playback path.
             {
-                #pragma warning restore S2221
                 System.Diagnostics.Debug.WriteLine($"Recitation prefetch: {ex.Message}");
             }
+            #pragma warning restore S2221
             finally
             {
                 if (ReferenceEquals(_prefetchRequest, request))
