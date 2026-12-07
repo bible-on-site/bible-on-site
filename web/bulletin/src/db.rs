@@ -18,8 +18,8 @@ use sea_orm::{
 use tokio::sync::OnceCell;
 use url::Url;
 
-// Native TLS uses the complete il-central-1 AWS trust-store bundle so
-// RSA2048, RSA4096 and ECC384 database certificates all verify.
+// Rustls loads every root in the complete il-central-1 AWS trust-store
+// bundle, so RSA2048, RSA4096 and ECC384 database certificates all verify.
 const RDS_CA: &[u8] = include_bytes!("rds-il-central-1-bundle.pem");
 
 fn explicit_ca_override(url: &Url) -> bool {
@@ -118,6 +118,12 @@ mod tests {
             database_url.parse().unwrap(),
             explicit_ca_override(&Url::parse(database_url).unwrap()),
         )
+    }
+
+    #[test]
+    fn regional_bundle_contains_every_rds_root_family() {
+        let text = std::str::from_utf8(RDS_CA).unwrap();
+        assert_eq!(text.matches("BEGIN CERTIFICATE").count(), 3);
     }
 
     #[test]

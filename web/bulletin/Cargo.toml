@@ -26,7 +26,7 @@ typst-pdf = "0.15"
 # Database — shared layer from API
 sea-orm = { version = "2.0.4", default-features = false, features = [
     "sqlx-mysql",
-    "runtime-tokio-native-tls",
+    "runtime-tokio-rustls",
 ] }
 entities = { path = "../api/entities" }
 url = "2.5.8"
