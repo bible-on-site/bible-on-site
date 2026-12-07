@@ -104,9 +104,11 @@ impl TanahpediaEntriesQuery {
             .map_err(|e| e.extend())
     }
 
-    /// One bounded page of entities of a category with the entries that
-    /// describe them — powers the 0/1/many-entry listing pages. `limit`
-    /// defaults to 200 (maximum 500), `offset` pages by stable name/id order,
+    /// Entities of a category with the entries that describe them — powers
+    /// the 0/1/many-entry listing pages. Supplying `limit` or `offset`
+    /// returns one bounded page (`limit` defaults to 200, maximum 500) in
+    /// stable name/id order. Omitting both preserves the released native
+    /// client's complete-list contract by assembling bounded pages.
     /// `entityType` is a base entity
     /// type (`PERSON`, `PLACE`, ...); `sub` optionally narrows it
     /// (`PROPHET`/`KING`/`TANAH_COMMENTATOR` under `PERSON`, `BEHEMA`/`CHAYA`/`OF`/`SHERETZ` or

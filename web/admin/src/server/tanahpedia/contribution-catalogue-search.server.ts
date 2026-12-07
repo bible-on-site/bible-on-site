@@ -1,4 +1,5 @@
 import type { PoolConnection } from "mysql2/promise";
+import { canonicalJson } from "~/lib/canonical-json";
 import { cataloguePerekLabel } from "~/lib/article-linking/catalogue";
 import {
 	CONTRIBUTION_RECORDS,
@@ -293,28 +294,37 @@ async function loadAliasChoices(
 	);
 	const names = [...new Set(seeds.map((row) => row.name))].sort();
 	if (!names.length) return [];
-	const marks = names.map(() => "?").join(",");
+	const seedNames = canonicalJson(names);
 	const [synonyms, labels] = await Promise.all([
-		txQuery<{ id: string; name: string; entryId: string }>(
+		txQuery<{ id: string; groupName: string; entryId: string }>(
 			conn,
-			`SELECT id,name,entry_id AS entryId FROM tanahpedia_entry_synonym WHERE name IN (${marks}) ORDER BY id`,
-			names,
+			`SELECT s.id,seed.seed_name AS groupName,s.entry_id AS entryId
+			 FROM tanahpedia_entry_synonym s
+			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+			   ON s.name = seed.seed_name
+			 ORDER BY s.id`,
+			[seedNames],
 		),
-		txQuery<{ name: string; entryId: string; label: string }>(
+		txQuery<{ groupName: string; entryId: string; label: string }>(
 			conn,
-			`SELECT s.name,d.entry_id AS entryId,d.disambiguation_label AS label FROM tanahpedia_entry_synonym_disambiguation d JOIN tanahpedia_entry_synonym s ON s.id=d.synonym_id WHERE s.name IN (${marks}) ORDER BY d.id`,
-			names,
+			`SELECT seed.seed_name AS groupName,d.entry_id AS entryId,d.disambiguation_label AS label
+			 FROM tanahpedia_entry_synonym_disambiguation d
+			 JOIN tanahpedia_entry_synonym s ON s.id=d.synonym_id
+			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+			   ON s.name = seed.seed_name
+			 ORDER BY d.id`,
+			[seedNames],
 		),
 	]);
 	const firstId = new Map(seeds.map((row) => [row.name, row.id]));
 	const grouped = new Map<string, Map<string, string>>();
 	for (const row of synonyms) {
-		if (!grouped.has(row.name)) grouped.set(row.name, new Map());
-		grouped.get(row.name)?.set(row.entryId, "");
+		if (!grouped.has(row.groupName)) grouped.set(row.groupName, new Map());
+		grouped.get(row.groupName)?.set(row.entryId, "");
 	}
 	for (const row of labels)
-		if (!grouped.get(row.name)?.get(row.entryId))
-			grouped.get(row.name)?.set(row.entryId, row.label ?? "");
+		if (!grouped.get(row.groupName)?.get(row.entryId))
+			grouped.get(row.groupName)?.set(row.entryId, row.label ?? "");
 	return names.map((name) => ({
 		kind: "alias_mapping",
 		id: firstId.get(name) ?? "",

@@ -552,16 +552,15 @@ class ConcernWorkflow:
                 self._save(state="workflow_error", reasonCode="action_preparation_requires_attention")
                 raise
             while True:
-                input_revision = self.fetch("/api/export-revision")["revision"]
-                if input_revision != self.input_revision:
-                    try:
+                try:
+                    input_revision = self.fetch("/api/export-revision")["revision"]
+                    if input_revision != self.input_revision:
                         self._process_contexts()
                         self.refresh()
-                    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as error:
-                        write_state_json(self.state / "workflow-error.json", {"error": str(error), "recordedAt": now()})
-                        self._save(state="workflow_error", reasonCode="validation_requires_attention")
-                    else:
                         self.input_revision = input_revision
+                except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, RuntimeError) as error:
+                    write_state_json(self.state / "workflow-error.json", {"error": str(error), "recordedAt": now()})
+                    self._save(state="workflow_error", reasonCode="validation_requires_attention")
                 if once:
                     return self.status
                 time.sleep(self.config.get("pollSeconds", 5))

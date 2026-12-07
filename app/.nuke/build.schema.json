@@ -43,7 +43,6 @@
         "DeployGooglePlay",
         "DeployMsStore",
         "Dev",
-        "Lint",
         "ListMobileE2E",
         "Package",
         "PackageAndroidSymbols",

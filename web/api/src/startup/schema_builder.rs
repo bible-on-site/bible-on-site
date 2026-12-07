@@ -1327,7 +1327,7 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![target_row("e1")],
                 ])
-                // tanahpediaEntryAliases → names, then per-name targets + holder.
+                // tanahpediaEntryAliases → names, then grouped per-name targets + holder.
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![[("name", Value::from("משה".to_string()))]
                         .into_iter()
@@ -1337,7 +1337,9 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![target_row("e1")],
                 ])
-                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![],
+                ])
                 // saveTanahpediaAlias → lock, holder none, current empty,
                 // existing unique_name, then delete + insert execs.
                 .append_query_results::<entities::tanahpedia::entry_synonym::Model, Vec<entities::tanahpedia::entry_synonym::Model>, _>([

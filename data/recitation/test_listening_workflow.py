@@ -389,6 +389,22 @@ class ConcernWorkflowTests(unittest.TestCase):
 
         self.assertEqual(workflow.run(once=True)["state"], "waiting_for_actions")
 
+    def test_revision_poll_failure_does_not_exit_worker_before_the_next_poll(self):
+        workflow = self.make_workflow([])
+        original_fetch = workflow.fetch
+        state = {"failed": False}
+
+        def flaky_fetch(suffix):
+            if suffix == "/api/export-revision" and not state["failed"]:
+                state["failed"] = True
+                raise OSError("review server restarting")
+            return original_fetch(suffix)
+
+        workflow.fetch = flaky_fetch
+        workflow.run(once=True)
+        self.assertEqual(workflow.input_revision, None)
+        self.assertEqual(workflow.run(once=True)["state"], "waiting_for_actions")
+
     def test_later_problem_withdraws_local_approval_and_reopens_review_action(self):
         case = self.case()
         workflow = self.make_workflow([case])

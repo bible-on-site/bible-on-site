@@ -578,18 +578,13 @@ async fn entities_with_entries_by_animal_classification(
     Ok(group_entities(rows, "ANIMAL"))
 }
 
-/// Entities with linked entries for a category listing: either a base entity
-/// type (`entity_type`, `sub = None`) or a subcategory (`PROPHET`, `KING`,
-/// `TANAH_COMMENTATOR`, animal kinds and purities — `entity_type` then
-/// carries the parent type, same as the website's resolution).
-pub async fn get_entities_with_entries(
+async fn entities_with_entries_page(
     db: &Database,
     entity_type: &str,
     sub: Option<&str>,
     limit: Option<i32>,
     offset: Option<i32>,
 ) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
-    tracing::info_span!("tanahpedia_entries_service::get_entities_with_entries", %entity_type, ?sub);
     let (limit, offset) = category_page(limit, offset)?;
     match sub {
         Some(key) if entity_type == "PERSON" && PERSON_ROLE_CATEGORIES.contains(&key) => {
@@ -604,6 +599,44 @@ pub async fn get_entities_with_entries(
         Some(_) => Ok(Vec::new()),
         None => entities_with_entries(db, entity_type, limit, offset).await,
     }
+}
+
+/// Entities with linked entries for a category listing: either a base entity
+/// type (`entity_type`, `sub = None`) or a subcategory (`PROPHET`, `KING`,
+/// `TANAH_COMMENTATOR`, animal kinds and purities — `entity_type` then
+/// carries the parent type, same as the website's resolution). Supplying
+/// pagination arguments returns one bounded page. Omitting both preserves the
+/// released native client's complete-list contract by assembling bounded
+/// database pages before responding.
+pub async fn get_entities_with_entries(
+    db: &Database,
+    entity_type: &str,
+    sub: Option<&str>,
+    limit: Option<i32>,
+    offset: Option<i32>,
+) -> Result<Vec<TanahpediaEntityWithEntries>, ServiceError> {
+    tracing::info_span!("tanahpedia_entries_service::get_entities_with_entries", %entity_type, ?sub);
+    if limit.is_none() && offset.is_none() {
+        let mut entities = Vec::new();
+        let mut next_offset = 0;
+        loop {
+            let page = entities_with_entries_page(
+                db,
+                entity_type,
+                sub,
+                Some(TANAHPEDIA_CATEGORY_MAX_LIMIT),
+                Some(next_offset),
+            )
+            .await?;
+            let complete = page.len() < TANAHPEDIA_CATEGORY_MAX_LIMIT as usize;
+            entities.extend(page);
+            if complete {
+                return Ok(entities);
+            }
+            next_offset += TANAHPEDIA_CATEGORY_MAX_LIMIT;
+        }
+    }
+    entities_with_entries_page(db, entity_type, sub, limit, offset).await
 }
 
 /// Entities whose Hebrew-date anniversary falls today — the landing
@@ -1160,6 +1193,46 @@ mod tests {
         assert_eq!(entities[0].linked_entries[1].unique_name, "דתן-ואבירם");
         assert_eq!(entities[1].entity_name, "אבירם");
         assert!(entities[1].linked_entries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unpaginated_category_listing_assembles_bounded_pages_for_legacy_clients() {
+        let null_entry = [
+            ("entry_id", Value::String(None)),
+            ("entry_unique_name", Value::String(None)),
+            ("entry_title", Value::String(None)),
+        ];
+        let row = |index: usize| {
+            let mut row = mock_row([
+                ("entity_id", format!("entity-{index}").into()),
+                ("entity_name", format!("שם {index}").into()),
+            ]);
+            row.extend(
+                null_entry
+                    .clone()
+                    .map(|(key, value)| (key.to_string(), value)),
+            );
+            row
+        };
+        let first_page = (0..TANAHPEDIA_CATEGORY_MAX_LIMIT as usize)
+            .map(row)
+            .collect::<Vec<_>>();
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    first_page,
+                ])
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![row(TANAHPEDIA_CATEGORY_MAX_LIMIT as usize)],
+                ])
+                .into_connection(),
+        );
+
+        let entities = get_entities_with_entries(&db, "PERSON", None, None, None)
+            .await
+            .unwrap();
+
+        assert_eq!(entities.len(), TANAHPEDIA_CATEGORY_MAX_LIMIT as usize + 1);
     }
 
     #[tokio::test]

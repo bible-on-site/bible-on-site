@@ -245,6 +245,14 @@ struct BatchAliasTargetRow {
     label: Option<String>,
 }
 
+#[derive(FromQueryResult)]
+struct BatchHolderRow {
+    name: String,
+    id: String,
+    unique_name: String,
+    title: String,
+}
+
 fn targets_from_rows(rows: Vec<AliasTargetRow>) -> Vec<TanahpediaSynonymTarget> {
     let mut by_entry: HashMap<String, TanahpediaSynonymTarget> = HashMap::new();
     for row in rows {
@@ -373,39 +381,53 @@ pub async fn get_entry_aliases(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let placeholders = vec!["?"; names.len()].join(",");
-    let mut values: Vec<sea_orm::Value> = Vec::with_capacity(names.len() * 2);
-    values.extend(names.iter().map(|row| row.name.clone().into()));
-    values.extend(names.iter().map(|row| row.name.clone().into()));
+    let seed_names =
+        serde_json::to_string(&names.iter().map(|row| row.name.clone()).collect::<Vec<_>>())
+            .map_err(|err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(err)))?;
     let target_rows = BatchAliasTargetRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
-        format!(
-            r#"SELECT s.name AS name, e.id AS entry_id, e.unique_name, e.title, NULL AS label
-               FROM tanahpedia_entry_synonym s
-               JOIN tanahpedia_entry e ON e.id = s.entry_id
-               WHERE s.name IN ({placeholders})
-               UNION
-               SELECT s.name AS name, e.id AS entry_id, e.unique_name, e.title,
-                      d.disambiguation_label AS label
-               FROM tanahpedia_entry_synonym s
-               JOIN tanahpedia_entry_synonym_disambiguation d ON d.synonym_id = s.id
-               JOIN tanahpedia_entry e ON e.id = d.entry_id
-               WHERE s.name IN ({placeholders})
-               ORDER BY name, title"#
-        ),
-        values,
+        r#"SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title, NULL AS label
+           FROM tanahpedia_entry_synonym s
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON s.name = seed.seed_name
+           JOIN tanahpedia_entry e ON e.id = s.entry_id
+           UNION
+           SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title,
+                  d.disambiguation_label AS label
+           FROM tanahpedia_entry_synonym s
+           JOIN tanahpedia_entry_synonym_disambiguation d ON d.synonym_id = s.id
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON s.name = seed.seed_name
+           JOIN tanahpedia_entry e ON e.id = d.entry_id
+           ORDER BY name, title"#,
+        [seed_names.clone().into(), seed_names.clone().into()],
     ))
     .all(db.get_connection())
     .await
     .map_err(db_error)?;
-    let holders = entry::Entity::find()
-        .filter(entry::Column::UniqueName.is_in(names.iter().map(|row| row.name.clone())))
-        .all(db.get_connection())
-        .await
-        .map_err(db_error)?;
-    let holders_by_name: HashMap<String, entry::Model> = holders
+    let holders = BatchHolderRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        r#"SELECT seed.seed_name AS name, e.id, e.unique_name, e.title
+           FROM tanahpedia_entry e
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON e.unique_name = seed.seed_name"#,
+        [seed_names.into()],
+    ))
+    .all(db.get_connection())
+    .await
+    .map_err(db_error)?;
+    let holders_by_name: HashMap<String, TanahpediaEntryStub> = holders
         .into_iter()
-        .map(|holder| (holder.unique_name.clone(), holder))
+        .map(|holder| {
+            (
+                holder.name,
+                TanahpediaEntryStub {
+                    id: holder.id,
+                    unique_name: holder.unique_name,
+                    title: holder.title,
+                },
+            )
+        })
         .collect();
     let mut target_rows_by_name: HashMap<String, Vec<AliasTargetRow>> = HashMap::new();
     for row in target_rows {
@@ -424,12 +446,12 @@ pub async fn get_entry_aliases(
         let targets = targets_from_rows(target_rows_by_name.remove(&row.name).unwrap_or_default());
         let holder = holders_by_name.get(&row.name);
         let is_self_main = holder.is_some_and(|holder| holder.id == entry_id);
-        let shadowed = holder.filter(|holder| holder.id != entry_id);
+        let shadowed = holder.filter(|holder| holder.id != entry_id).cloned();
         views.push(TanahpediaEntryAlias {
             name: row.name.clone(),
             kind: alias_kind_for_target_count(targets.len()),
             targets,
-            shadowed_by_canonical: shadowed.map(to_entry_stub),
+            shadowed_by_canonical: shadowed,
             is_self_main,
             reserved_category: reserved_category_label_for(&row.name).map(str::to_string),
         });
@@ -1048,11 +1070,14 @@ mod tests {
                         batch_target_row("משה", "e1", "משה-רבנו", "משה רבנו", Value::String(None)),
                     ],
                 ])
-                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
-                    "other",
-                    "משה",
-                    "משה אחר",
-                )]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![mock_row([
+                        ("name", "משה".into()),
+                        ("id", "other".into()),
+                        ("unique_name", "משה".into()),
+                        ("title", "משה אחר".into()),
+                    ])],
+                ])
                 .into_connection(),
         );
 

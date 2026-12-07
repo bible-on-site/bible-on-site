@@ -5861,6 +5861,45 @@ describe("all category contribution operations against canonical MySQL", () => {
 			).rejects.toThrow("alias name can only appear once");
 		},
 	);
+	it("exact-loads and preserves collation-equivalent alias spellings as one complete target set", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const plain = `משה-${randomUUID()}`, pointed = plain.replace("משה", "מֹשֶׁה");
+		const plainId = randomUUID(), pointedId = randomUUID();
+		const firstEntry = String(recordRefs.entry), secondEntry = otherEntry;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_synonym (id,name,entry_id) VALUES (?,?,?),(?,?,?)",
+			[plainId, plain, firstEntry, pointedId, pointed, secondEntry],
+		);
+
+		const loaded = await catalogue.loadContributionTargetChoices(
+			conn as unknown as PoolConnection,
+			"alias_mapping",
+			[plainId],
+		);
+		expect(loaded).toHaveLength(1);
+		const after = loaded[0].after as {
+			name: string;
+			targets: { entryId: string; label: string }[];
+		};
+		expect(after.name).toBe(plain);
+		expect(after.targets.map((target) => target.entryId)).toEqual(
+			[firstEntry, secondEntry].sort((a, b) => a.localeCompare(b)),
+		);
+
+		const edited = {
+			...after,
+			targets: after.targets.map((target, index) => ({
+				...target,
+				label: index === 0 ? "ראשון" : "אחר",
+			})),
+		};
+		await mergeChanges([
+			{ kind: "alias_mapping", targetId: plainId, after: edited },
+		]);
+		expect(await current("alias_mapping", plainId)).toEqual(edited);
+	});
 	it("rejects repeated aliases saved before validation was introduced without writing destinations", async () => {
 		const name = `Legacy-${randomUUID()}`;
 		const proposal = await seedLegacyPr(
