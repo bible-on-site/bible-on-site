@@ -44,6 +44,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected AppiumDriver? Driver => _session.Driver;
     protected MobilePlatformAdapter Platform => _session.Adapter;
     protected PerekPage Page { get; private set; } = null!;
+    protected virtual TimeProvider Clock => TimeProvider.System;
 
     // Scenarios that need extra launch environment (e.g. BIBLE_E2E_PERUSHIM
     // synthetic commentary data) return it here; the shared session applies it
@@ -226,6 +227,8 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         }
     }
 
+    private PerekPage CreatePage() => new(Driver!, Platform, Clock);
+
     protected virtual void Connect()
     {
         // Attribute session creation, app restart, startup wait and coverage
@@ -235,7 +238,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
             ? ReaderStartupReadiness.CreateLaunchId()
             : null;
         AcquireSession(launchId);
-        Page = new(Driver!, Platform);
+        Page = CreatePage();
         var startupDeadline = AwaitHomeStartup(launchId);
         if (Configuration.Platform == MobilePlatform.IOS)
         {
@@ -243,8 +246,8 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         }
         else
         {
-            Page.WaitForHome(startupDeadline - DateTime.UtcNow);
-            Page.WaitForStartup(startupDeadline - DateTime.UtcNow);
+            Page.WaitForHome(startupDeadline - Clock.GetUtcNow().UtcDateTime);
+            Page.WaitForStartup(startupDeadline - Clock.GetUtcNow().UtcDateTime);
         }
         // Launch code (App.xaml.cs, MauiProgram, startup navigation) only ever
         // runs before the first reset; attribute it to a startup dump so the
@@ -264,7 +267,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     private DateTime AwaitHomeStartup(string? launchId)
     {
         var budget = TimeSpan.FromSeconds(45);
-        var deadline = DateTime.UtcNow.Add(budget);
+        var deadline = Clock.GetUtcNow().UtcDateTime.Add(budget);
         if (launchId != null)
         {
             _ = WaitForReaderReady(launchId, budget);
@@ -296,7 +299,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
                 "bound to the terminated process; launching once more to re-pin it.");
             var launchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
             AcquireSession(launchId);
-            Page = new(Driver!, Platform);
+            Page = CreatePage();
             deadline = AwaitHomeStartup(launchId);
             frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
             Assert.True(frame.HasValue, $"{Configuration.Platform}: the live attribute " +
