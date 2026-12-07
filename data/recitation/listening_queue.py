@@ -455,10 +455,13 @@ class ReviewDatabase:
 
     def feedback_revision(self):
         """Cheaply detect appends to the immutable feedback streams."""
-        tables = ("entry", "cut_edit", "word_review")
+        count_sql = {
+            "entry": "SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM entry",
+            "cut_edit": "SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM cut_edit",
+            "word_review": "SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM word_review",
+        }
         with closing(sqlite3.connect(self.path)) as db:
-            return {table: db.execute(
-                f"SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM {table}").fetchone() for table in tables}
+            return {table: db.execute(sql).fetchone() for table, sql in count_sql.items()}
 
     def preparation_workload(self):
         """Expose only the inventory needed by the local never-offered refill job."""

@@ -502,7 +502,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         };
     }
 
-    private static void MapContent(HtmlViewHandler handler, HtmlView view)
+    private static void MapContent(HtmlViewHandler handler, HtmlView _)
         => handler.UpdateContent();
 
     private static void MapTextColor(HtmlViewHandler handler, HtmlView view)
