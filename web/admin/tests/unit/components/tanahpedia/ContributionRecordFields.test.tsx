@@ -38,7 +38,14 @@ const catalogue: ContributionCatalogue = {
 		perek: [{ id: 1, name: "בראשית א" }],
 		perush: [{ id: 1, name: "פירוש" }],
 	},
-	targets: [],
+	targets: [
+		{
+			kind: "parent_child",
+			id: OTHER,
+			label: "אברהם → יצחק",
+			after: { parentId: ID, childId: OTHER },
+		},
+	],
 };
 function change(label: string, value: string) {
 	fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -131,6 +138,17 @@ describe("category forms and domain diffs", () => {
 					{ entryId: OTHER, label: "הבן" },
 				],
 			},
+		});
+	});
+	it("submits a structured fact target through its catalogue target selector", async () => {
+		const submit = setup("source_reference");
+		change("סוג הטענה", "parent_child");
+		change("הטענה או היישות", OTHER);
+		change("פרק", "1");
+		change("פסוק", "2");
+		expect(await submitted(submit)).toMatchObject({
+			kind: "source_reference",
+			after: { targetKind: "parent_child", targetId: OTHER },
 		});
 	});
 	it("clears incompatible citation fields when switching to a bibliographic source", async () => {

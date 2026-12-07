@@ -109,6 +109,29 @@ public class RecitationTimelineTests
     }
 
     [Fact]
+    public void malformed_word_timings_fall_back_to_the_compatibility_filter()
+    {
+        var malformedWords = new[]
+        {
+            new RecitationWord(1, 3, "חסר", null, 2000),
+            new RecitationWord(1, 3, "חסר", 1900, null),
+            new RecitationWord(1, 3, "לא מספר", double.NaN, 2000),
+            new RecitationWord(1, 3, "אינסוף", 1900, double.PositiveInfinity),
+            new RecitationWord(1, 3, "הפוך", 2000, 1900),
+            new RecitationWord(1, 3, "אחורה", 1000, 1100),
+        };
+
+        foreach (var malformed in malformedWords)
+        {
+            var track = new RecitationTrack(1, "", "", "", 10000, "ready", [First, malformed]);
+            var timeline = new RecitationTimeline(track, [(1200, 1800)]);
+
+            timeline.WordAt(0).Should().BeSameAs(First,
+                $"malformed timing {malformed.Text} keeps the historical nested-filter path");
+        }
+    }
+
+    [Fact]
     public void overlapping_ranges_keep_the_historical_duplicate_nested_filter_semantics()
     {
         var timeline = new RecitationTimeline(Track(), [(1200, 2000), (1200, 2000)]);

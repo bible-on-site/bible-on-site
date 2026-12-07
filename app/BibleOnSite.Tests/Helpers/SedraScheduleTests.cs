@@ -283,6 +283,21 @@ public class SedraScheduleTests
     }
 
     [Fact]
+    public void ReadingOfShabbat_WithoutAConstructedSlot_FailsTheInvariantLoudly()
+    {
+        // Public entry points normalize weekdays before lookup; invoke the
+        // private seam with a non-Shabbat to prove the defensive failure path.
+        var method = typeof(SedraSchedule).GetMethod("ReadingOfShabbat",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        var act = () => method.Invoke(null, [57850101, true]);
+
+        act.Should().Throw<System.Reflection.TargetInvocationException>()
+            .Which.InnerException.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain("No sedra slot");
+    }
+
+    [Fact]
     public void BuildYear_RepeatedLookupsShareTheYearSlots()
     {
         SedraSchedule.BuildYear(5785, israel: true)

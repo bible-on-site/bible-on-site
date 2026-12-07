@@ -1681,6 +1681,29 @@ SELECT 1"#;
     }
 
     #[test]
+    fn sql_statement_scanner_concatenates_comments_across_a_filtered_use_line() {
+        let sql = "-- fixture header\nUSE `tanah`;\nSELECT 1;\nSELECT 2";
+
+        let statements: Vec<_> = SqlStatementScanner::new(sql).collect();
+
+        assert_eq!(statements.len(), 2);
+        assert!(matches!(statements[0], StatementText::Owned(_)));
+        assert_eq!(statements[0].as_str(), "-- fixture header\nSELECT 1;");
+        assert_eq!(statements[1].as_str(), "SELECT 2");
+    }
+
+    #[test]
+    fn pending_statement_edge_cases_are_explicit() {
+        let mut empty = PendingStatement::Empty;
+        assert!(empty.finish("SELECT 1").is_none());
+        assert!(empty.is_whitespace_only("SELECT 1"));
+
+        let mut whitespace = PendingStatement::Owned(" \n\t".to_string());
+        assert!(whitespace.is_whitespace_only("ignored"));
+        assert!(whitespace.finish("ignored").is_none());
+    }
+
+    #[test]
     fn sql_statement_scanner_preserves_use_text_inside_quoted_values() {
         let sql = "INSERT INTO note (body) VALUES ('first\nUSE not_a_database_line\nstill one value');\nSELECT 1";
 
@@ -1856,6 +1879,24 @@ SELECT 1"#;
             let base_path = Path::new(env!("CARGO_MANIFEST_DIR"));
             let cli = cli_from(&[]);
             let scripts = TanahpediaScripts::from_cli(base_path, &cli);
+
+            let mut failing_chunk_file =
+                tempfile::NamedTempFile::new().context("Failed to create chunk fixture")?;
+            writeln!(
+                failing_chunk_file,
+                "SELECT 1;\nINSERT INTO db_populator_missing_table VALUES (1);"
+            )?;
+            let err = execute_script_chunked(
+                &mut conn,
+                failing_chunk_file.path(),
+                "test-chunked",
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "Failed to execute test-chunked statement #2"
+            );
 
             execute_script(
                 &mut conn,

@@ -7,6 +7,7 @@ import {
 	ENTITY_TYPES,
 	get3DModelById,
 	get3DModels,
+	get3DModelsForEntities,
 	getAllEntityTypeParams,
 	getAllEntrySummaries,
 	getAllEntrySynonymNames,
@@ -26,6 +27,7 @@ import {
 	getEntryOccurrences,
 	getPersonFamilySummary,
 	getPersonPlaceFacts,
+	getPersonPreviewFacts,
 	getPersonRoles,
 	getPlaceIdentifications,
 	getPlaceMapMarkers,
@@ -415,6 +417,27 @@ describe("tanahpedia service", () => {
 		await expect(getPlaceIdentifications()).resolves.toEqual([
 			{ id: "place-identification-1", placeName: "שילה", polygon: null },
 		]);
+	});
+
+	it("batch-reads 3D models in the caller's entity order", async () => {
+		await expect(get3DModelsForEntities([])).resolves.toEqual([]);
+		expect(mockQuery).not.toHaveBeenCalled();
+
+		mockQuery.mockResolvedValueOnce([
+			{ id: "model-b", entityId: "entity-b" },
+			{ id: "model-a", entityId: "entity-a" },
+		]);
+
+		await expect(
+			get3DModelsForEntities(["entity-a", "entity-b"]),
+		).resolves.toEqual([
+			{ id: "model-a", entityId: "entity-a" },
+			{ id: "model-b", entityId: "entity-b" },
+		]);
+		expect(mockQuery).toHaveBeenCalledWith(
+			expect.stringContaining("entity_id IN (?, ?)"),
+			["entity-a", "entity-b"],
+		);
 	});
 
 	it("returns one 3D model by id or null when absent", async () => {
@@ -1389,6 +1412,53 @@ describe("tanahpedia service", () => {
 			await expect(getPersonPlaceFacts("entity-1")).rejects.toThrow(
 				"connection lost",
 			);
+		});
+	});
+
+	describe("getPersonPreviewFacts", () => {
+		it("returns empty preview facts when the entity has no person row", async () => {
+			mockQuery.mockResolvedValueOnce([]);
+
+			await expect(getPersonPreviewFacts("entity-x")).resolves.toEqual({
+				roles: [],
+				places: null,
+			});
+			expect(mockQuery).toHaveBeenCalledTimes(1);
+		});
+
+		it("shares one person lookup between the role and place reads", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([{ role: "KING" }, { role: "PROPHET" }])
+				.mockResolvedValueOnce([
+					{
+						fact: "birth",
+						placeName: "ארץ ישראל",
+						placeText: null,
+						entryUniqueName: "ארץ-ישראל",
+					},
+				]);
+
+			await expect(getPersonPreviewFacts("entity-1")).resolves.toEqual({
+				roles: ["KING", "PROPHET"],
+				places: {
+					birth: { label: "ארץ ישראל", entryUniqueName: "ארץ-ישראל" },
+					activity: [],
+					death: null,
+				},
+			});
+			expect(mockQuery).toHaveBeenCalledTimes(3);
+			expect(mockQuery.mock.calls[0][1]).toEqual(["entity-1"]);
+			expect(mockQuery.mock.calls[1][1]).toEqual([
+				"person-1",
+				"person-1",
+				"person-1",
+			]);
+			expect(mockQuery.mock.calls[2][1]).toEqual([
+				"person-1",
+				"person-1",
+				"person-1",
+			]);
 		});
 	});
 });

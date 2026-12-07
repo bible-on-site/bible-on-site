@@ -342,9 +342,11 @@ async function loadAliasChoices(
 		if (!grouped.has(row.groupName)) grouped.set(row.groupName, new Map());
 		grouped.get(row.groupName)?.set(row.entryId, "");
 	}
-	for (const row of labels)
-		if (!grouped.get(row.groupName)?.get(row.entryId))
-			grouped.get(row.groupName)?.set(row.entryId, row.label ?? "");
+	for (const row of labels) {
+		const entries = grouped.get(row.groupName);
+		if (entries?.has(row.entryId) && !entries.get(row.entryId))
+			entries.set(row.entryId, row.label ?? "");
+	}
 	return names.map((name) => ({
 		kind: "alias_mapping",
 		id: firstId.get(name) ?? "",

@@ -1384,6 +1384,31 @@ mod db_tests {
     }
 
     #[tokio::test]
+    async fn list_all_with_no_moadim_returns_empty_without_child_reads() {
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<moed::Model, Vec<_>, _>([vec![]]),
+        );
+
+        assert!(list_all(db.get_connection()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_all_skips_the_range_read_when_no_sections_exist() {
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<moed::Model, Vec<_>, _>([vec![moed_model(1)]])
+                .append_query_results::<moed_section::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<article_moed::Model, Vec<_>, _>([vec![]]),
+        );
+
+        let moadim = list_all(db.get_connection()).await.unwrap();
+
+        assert_eq!(moadim.len(), 1);
+        assert!(moadim[0].sections.is_empty());
+    }
+
+    #[tokio::test]
     async fn articles_for_moed_returns_the_union_in_slice_order() {
         let dto = moed_dto(
             7,
@@ -1535,6 +1560,79 @@ mod db_tests {
         );
         let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
         assert_eq!(sql.matches("SELECT matched.moed_id").count(), 1, "{sql}");
+    }
+
+    #[tokio::test]
+    async fn preload_articles_for_moadim_short_circuits_an_empty_page() {
+        let db = mock_db(MockDatabase::new(DatabaseBackend::MySql));
+        let mut moadim = Vec::new();
+
+        preload_articles_for_moadim(&db, &mut moadim, true, true)
+            .await
+            .unwrap();
+
+        assert!(
+            db.get_connection()
+                .clone()
+                .into_transaction_log()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn preload_articles_for_moadim_without_slices_reads_explicit_links_with_full_payloads() {
+        let mut moadim = vec![moed_dto(7, Vec::new()), moed_dto(8, Vec::new())];
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                // No ranges means no perek-bound read and no slice union: the
+                // explicit-link-only SELECT is the first statement.
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![
+                    batch_union_row(7, 3),
+                    batch_union_row(8, 4),
+                ]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![
+                    article_model(3),
+                    article_model(4),
+                ]])
+                .append_query_results::<article_covering_source::Model, Vec<_>, _>([vec![
+                    article_covering_source::Model {
+                        article_id: 3,
+                        perek_id: 100,
+                        pasuk: 12,
+                        created_at: chrono::Utc::now(),
+                    },
+                ]]),
+        );
+
+        preload_articles_for_moadim(&db, &mut moadim, true, true)
+            .await
+            .unwrap();
+
+        let first = &moadim[0].preloaded_articles.as_ref().unwrap()[0];
+        assert_eq!(first.id, 3);
+        assert_eq!(first.article_content.as_deref(), Some("content"));
+        assert_eq!(first.covering_sources.as_ref().unwrap()[0].pasuk, 12);
+        let second = &moadim[1].preloaded_articles.as_ref().unwrap()[0];
+        assert_eq!(second.id, 4);
+        assert!(second.covering_sources.as_ref().unwrap().is_empty());
+        let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
+        assert!(sql.contains("FROM tanah_article_moed"), "{sql}");
+        assert!(!sql.contains("SELECT matched.moed_id"), "{sql}");
+    }
+
+    #[tokio::test]
+    async fn preload_articles_for_moadim_marks_empty_unions_without_article_reads() {
+        let mut moadim = vec![moed_dto(7, Vec::new())];
+        let db = mock_db(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![]]),
+        );
+
+        preload_articles_for_moadim(&db, &mut moadim, true, true)
+            .await
+            .unwrap();
+
+        assert!(moadim[0].preloaded_articles.as_ref().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1733,7 +1831,8 @@ mod db_tests {
 
     #[tokio::test]
     async fn upsert_moed_rejects_bad_section_shapes_and_ranges() {
-        let cases: Vec<(Vec<MoedSectionInput>, Vec<Vec<perek::Model>>, &str)> = vec![
+        type SectionValidationCase = (Vec<MoedSectionInput>, Vec<Vec<perek::Model>>, &'static str);
+        let cases: Vec<SectionValidationCase> = vec![
             // blank label — fails before any perek read
             (
                 vec![MoedSectionInput {

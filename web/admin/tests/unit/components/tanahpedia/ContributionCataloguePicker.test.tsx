@@ -33,6 +33,37 @@ function ReferenceHarness({
 	);
 }
 
+function TargetHarness({
+	searchTargets,
+	onSelect,
+}: {
+	searchTargets: (
+		kind: string,
+		q: string,
+		cursor?: number,
+	) => Promise<{
+		items: { kind: string; id: string; label: string }[];
+		total: number;
+		nextCursor: number | null;
+	}>;
+	onSelect: (target: { kind: string; id: string; label: string } | null) => void;
+}) {
+	const [value, setValue] = useState("found");
+	return (
+		<CatalogueTargetSelect
+			label="קשר קיים"
+			kind="parent_child"
+			value={value}
+			emptyLabel="חדש"
+			searchTargets={searchTargets}
+			onSelect={(target) => {
+				onSelect(target);
+				setValue(target?.id ?? "");
+			}}
+		/>
+	);
+}
+
 describe("contribution catalogue pickers", () => {
 	it("searches references on demand, exact-loads the current value, and keeps the selection visible", async () => {
 		const searchReferences = vi.fn(async (_kind: string, q: string) => ({
@@ -77,6 +108,82 @@ describe("contribution catalogue pickers", () => {
 			expect(searchReferences).toHaveBeenCalledWith("person", "אין התאמה", 0),
 		);
 		expect(screen.getByLabelText("איש")).toHaveDisplayValue("יצחק");
+	});
+
+	it("surfaces reference search failures", async () => {
+		const searchReferences = vi.fn(async () => {
+			throw new Error("החיפוש נכשל");
+		});
+		const loadReferences = vi.fn(async () => []);
+		render(
+			<CatalogueReferenceSelect
+				label="איש"
+				kind="person"
+				value="chosen"
+				searchReferences={searchReferences}
+				loadReferences={loadReferences}
+				onChange={() => {}}
+			/>,
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("החיפוש נכשל"),
+		);
+		expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
+	});
+
+	it("surfaces reference exact-load failures", async () => {
+		const searchReferences = vi.fn(async () => ({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		}));
+		const loadReferences = vi.fn(async () => {
+			throw new Error("הטעינה נכשלה");
+		});
+		render(
+			<CatalogueReferenceSelect
+				label="איש"
+				kind="person"
+				value="chosen"
+				searchReferences={searchReferences}
+				loadReferences={loadReferences}
+				onChange={() => {}}
+			/>,
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("הטעינה נכשלה"),
+		);
+		expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
+	});
+
+	it("surfaces a failure while loading another reference page", async () => {
+		const searchReferences = vi.fn(
+			async (_kind: string, _query: string, cursor = 0) => {
+				if (cursor !== 0) throw new Error("העמוד הבא נכשל");
+				return {
+					items: [{ id: "first", name: "ראשון" }],
+					total: 2,
+					nextCursor: 1,
+				};
+			},
+		);
+		render(
+			<CatalogueReferenceSelect
+				label="איש"
+				kind="person"
+				value=""
+				searchReferences={searchReferences}
+				onChange={() => {}}
+			/>,
+		);
+		const button = await screen.findByRole("button", {
+			name: "טעינת אפשרויות נוספות",
+		});
+		fireEvent.click(button);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("העמוד הבא נכשל"),
+		);
+		expect(screen.getByRole("option", { name: "ראשון" })).toBeInTheDocument();
 	});
 
 	it("pages target search results and exact-loads a target outside the first page", async () => {
@@ -127,5 +234,52 @@ describe("contribution catalogue pickers", () => {
 			expect(searchTargets).toHaveBeenCalledWith("parent_child", "", 1),
 		);
 		expect(screen.getByRole("option", { name: "שני" })).toBeInTheDocument();
+	});
+
+	it("searches targets from the input and reports an empty selection as null", async () => {
+		const searchTargets = vi.fn(async () => ({
+			items: [{ kind: "parent_child", id: "found", label: "נמצא" }],
+			total: 1,
+			nextCursor: null,
+		}));
+		const selected = vi.fn();
+		render(<TargetHarness searchTargets={searchTargets} onSelect={selected} />);
+		fireEvent.change(screen.getByLabelText("קשר קיים - חיפוש"), {
+			target: { value: "אב" },
+		});
+		await waitFor(() =>
+			expect(searchTargets).toHaveBeenCalledWith("parent_child", "אב", 0),
+		);
+		fireEvent.change(screen.getByLabelText("קשר קיים"), {
+			target: { value: "" },
+		});
+		expect(selected).toHaveBeenLastCalledWith(null);
+		expect(screen.getByLabelText("קשר קיים")).toHaveValue("");
+	});
+
+	it("surfaces target exact-load failures", async () => {
+		const searchTargets = vi.fn(async () => ({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		}));
+		const loadTargets = vi.fn(async () => {
+			throw new Error("היעד לא נמצא");
+		});
+		render(
+			<CatalogueTargetSelect
+				label="קשר קיים"
+				kind="parent_child"
+				value="missing"
+				emptyLabel="חדש"
+				searchTargets={searchTargets}
+				loadTargets={loadTargets}
+				onSelect={() => {}}
+			/>,
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("היעד לא נמצא"),
+		);
+		expect(loadTargets).toHaveBeenCalledWith("parent_child", ["missing"]);
 	});
 });

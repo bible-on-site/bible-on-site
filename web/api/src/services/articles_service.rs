@@ -736,6 +736,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn find_summaries_by_ids_short_circuits_empty_ids_without_querying() {
+        let db =
+            Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
+
+        let result = find_summaries_by_ids(&db, &[])
+            .await
+            .expect("empty ids should not query");
+
+        assert!(result.is_empty());
+        assert!(
+            db.get_connection()
+                .clone()
+                .into_transaction_log()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn find_summaries_by_ids_returns_internal_server_error_on_db_failure() {
+        let db = create_mock_db_with_query_error("Connection lost");
+
+        let result = find_summaries_by_ids(&db, &[1]).await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            ServiceError::InternalServerError(_)
+        ));
+    }
+
+    #[tokio::test]
     async fn find_one_by_id_returns_article_when_it_exists() {
         let db = create_mock_db_with_articles(vec![article_model(7, 10, 21)]);
 

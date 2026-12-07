@@ -99,6 +99,200 @@ public class RecitationServiceTests
         }
     }
 
+    private static async Task<(Extension Server, RecitationService Service, byte[] Audio)> InstallReadyAsync(TestStorage storage)
+    {
+        var extension = new Extension(storage);
+        var audio = "approved audio"u8.ToArray();
+        extension.Package = new(1, [Track(1, audio)]);
+        extension.Audio["/recordings/1_record.mp3"] = audio;
+        extension.Bundle();
+        var service = extension.Service;
+        await service.DownloadAsync([1]);
+        return (extension, service, audio);
+    }
+
+    private static Mock<IRecitationAudioDecoder> ClipDecoder(byte[] wav)
+    {
+        var decoder = new Mock<IRecitationAudioDecoder>();
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(wav);
+        return decoder;
+    }
+
+    private static Task<string> PrepareApprovedClipAsync(RecitationService service, IRecitationAudioDecoder decoder) =>
+        service.PrepareAudioAsync(1, Canonical(), null, null, TestContext.Current.CancellationToken,
+            [(100, 800)], decoder, 0);
+
+    [Fact]
+    public async Task ChapterPreparation_RemovesOnlyStaleDecodedChapters()
+    {
+        await using var storage = new TestStorage();
+        var (_, service, audio) = await InstallReadyAsync(storage);
+        var cache = Path.Join(storage.Root, "recitation");
+        Directory.CreateDirectory(cache);
+        var current = Path.Join(cache, "chapter-" + Hash(audio) + ".wav");
+        var stale = Path.Join(cache, "chapter-stale.wav");
+        await File.WriteAllBytesAsync(current, PlainClipWav(), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(current + ".sha256", "current", TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(stale, PlainClipWav(), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(stale + ".sha256", "stale", TestContext.Current.CancellationToken);
+
+        var playback = await service.PrepareAudioAsync(1, Canonical());
+
+        playback.Should().EndWith(".mp3");
+        File.Exists(stale).Should().BeFalse();
+        File.Exists(stale + ".sha256").Should().BeFalse();
+        File.Exists(current).Should().BeTrue("the current chapter key is not collected");
+        File.Exists(current + ".sha256").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DecodedClip_ThatIsNotACompleteWav_IsRejectedAndCleanedUp()
+    {
+        await using var storage = new TestStorage();
+        var (_, service, _) = await InstallReadyAsync(storage);
+        var decoder = ClipDecoder([1, 2, 3]);
+
+        var act = () => PrepareApprovedClipAsync(service, decoder.Object);
+
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*Truncated decoded clip*");
+        Directory.EnumerateFiles(storage.Root, "*.download", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ClipCache_CountBound_KeepsNewestAndDropsOrphanedSidecars()
+    {
+        await using var storage = new TestStorage();
+        var (_, service, _) = await InstallReadyAsync(storage);
+        var cache = Path.Join(storage.Root, "recitation");
+        Directory.CreateDirectory(cache);
+        var baseTime = DateTime.UtcNow.AddHours(-2);
+        for (var i = 0; i < 34; i++)
+        {
+            var path = Path.Join(cache, $"clip-{i:00}.wav");
+            await File.WriteAllBytesAsync(path, [1], TestContext.Current.CancellationToken);
+            File.SetLastWriteTimeUtc(path, baseTime.AddSeconds(i));
+        }
+        var orphanSidecar = Path.Join(cache, "clip-orphan.wav.sha256");
+        await File.WriteAllTextAsync(orphanSidecar, "orphan", TestContext.Current.CancellationToken);
+
+        var output = await PrepareApprovedClipAsync(service, ClipDecoder(PlainClipWav()).Object);
+
+        var clips = Directory.EnumerateFiles(cache, "clip-*.wav").Select(Path.GetFileName).ToList();
+        clips.Should().HaveCount(32);
+        clips.Should().NotContain(["clip-00.wav", "clip-01.wav", "clip-02.wav"]);
+        File.Exists(output).Should().BeTrue();
+        File.Exists(orphanSidecar).Should().BeFalse("a sidecar without its WAV is collected");
+        File.Exists(output + ".sha256").Should().BeTrue("the live clip's sidecar is kept");
+    }
+
+    [Fact]
+    public async Task ClipCache_ByteBound_AlwaysKeepsTheTwoNewestPlaybackClips()
+    {
+        await using var storage = new TestStorage();
+        var (_, service, _) = await InstallReadyAsync(storage);
+        var cache = Path.Join(storage.Root, "recitation");
+        Directory.CreateDirectory(cache);
+        static void SizedClip(string path, long bytes, DateTime time)
+        {
+            using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                file.SetLength(bytes);
+            }
+            File.SetLastWriteTimeUtc(path, time);
+        }
+        var baseTime = DateTime.UtcNow.AddHours(-1);
+        var secondNewest = Path.Join(cache, "clip-large-keep.wav");
+        var oversized = Path.Join(cache, "clip-large-prune.wav");
+        var small = Path.Join(cache, "clip-small-prune.wav");
+        SizedClip(secondNewest, 64L * 1024 * 1024, baseTime.AddSeconds(2));
+        SizedClip(oversized, 30L * 1024 * 1024, baseTime.AddSeconds(1));
+        SizedClip(small, 1, baseTime);
+
+        var output = await PrepareApprovedClipAsync(service, ClipDecoder(PlainClipWav()).Object);
+
+        File.Exists(output).Should().BeTrue("the playing clip is always retained");
+        File.Exists(secondNewest).Should().BeTrue("the prefetched successor survives even past the byte budget");
+        File.Exists(oversized).Should().BeFalse("older clips still obey the byte budget");
+        File.Exists(small).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ClipCacheBestEffortHelpers_TolerateVanishedOrUndeletableFiles()
+    {
+        var missing = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var touch = typeof(RecitationService).GetMethod("TouchClip",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var delete = typeof(RecitationService).GetMethod("DeleteCacheFile",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        FluentActions.Invoking(() => touch.Invoke(null, [missing])).Should().NotThrow(
+            "a player/cache race may remove the clip after verification");
+        var directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            delete.Invoke(null, [directory]).Should().Be(false,
+                "deleting a directory path surfaces the same unauthorized-access boundary as a locked clip");
+        }
+        finally
+        {
+            Directory.Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void ClipCachePrune_WhenAClipCannotBeDeleted_KeepsItsDigestSidecar()
+    {
+        var cache = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cache);
+        var baseTime = DateTime.UtcNow.AddHours(-2);
+        for (var i = 0; i < 33; i++)
+        {
+            var path = Path.Join(cache, $"clip-{i:00}.wav");
+            File.WriteAllBytes(path, [1]);
+            File.SetLastWriteTimeUtc(path, baseTime.AddSeconds(i));
+        }
+        var locked = Path.Join(cache, "clip-00.wav");
+        File.WriteAllText(locked + ".sha256", "digest");
+        var lockStream = OperatingSystem.IsWindows()
+            ? new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+            : null;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+        try
+        {
+            var prune = typeof(RecitationService).GetMethod("PruneClipCache",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            prune.Invoke(null, [cache]);
+
+            File.Exists(locked + ".sha256").Should().BeTrue(
+                "a failed WAV delete must not orphan the cache entry by deleting only its digest");
+        }
+        finally
+        {
+            lockStream?.Dispose();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            Directory.Delete(cache, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ClipCachePrune_ToleratesAnUnavailableCacheDirectory()
+    {
+        var prune = typeof(RecitationService).GetMethod("PruneClipCache",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var missing = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        FluentActions.Invoking(() => prune.Invoke(null, [missing])).Should().NotThrow(
+            "cache bookkeeping is best-effort even when enumeration itself fails");
+    }
+
     [Fact]
     public async Task OpusBookUsesDerivedHashAndFilename_WithoutChangingMp3IdentityOrTimings()
     {
@@ -275,6 +469,211 @@ public class RecitationServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
         decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
             It.IsAny<CancellationToken>(), 250), Times.Once);
+    }
+
+    private static async Task<(RecitationService Service, Mock<IRecitationAudioDecoder> Decoder)> ClipPlayback(TestStorage storage)
+    {
+        var extension = new Extension(storage);
+        var audio = "approved audio"u8.ToArray();
+        extension.Package = new(1, [Track(1, audio)]);
+        extension.Audio["/recordings/1_record.mp3"] = audio;
+        extension.Bundle();
+        var service = extension.Service;
+        await service.DownloadAsync([1]);
+        return (service, new Mock<IRecitationAudioDecoder>());
+    }
+
+    private static string WriteStaleClipShell(string cache, int index, long? length = null)
+    {
+        var path = Path.Join(cache, $"clip-stale-{index:00}.wav");
+        if (length.HasValue)
+        {
+            using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            file.SetLength(length.Value);
+        }
+        else
+        {
+            File.WriteAllBytes(path, "stale"u8.ToArray());
+        }
+        File.WriteAllText(path + ".sha256", new string('0', 64));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-index - 1));
+        return path;
+    }
+
+    private static Task<string> PrepareApprovedClipAsync(RecitationService service,
+        IReadOnlyList<(double Start, double End)> ranges, IRecitationAudioDecoder decoder) =>
+        service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, ranges, decoder, 0);
+
+    [Fact]
+    public async Task ClipCacheRejectsTruncatedDecoderOutput_AndRebuildsOnRetry()
+    {
+        await using var storage = new TestStorage();
+        var (service, decoder) = await ClipPlayback(storage);
+        decoder.SetupSequence(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new byte[] { 1, 2, 3 })
+            .ReturnsAsync(PcmClipWav());
+        (double Start, double End)[] ranges = [(100, 800)];
+
+        await service.Invoking(s => PrepareApprovedClipAsync(s, ranges, decoder.Object))
+            .Should().ThrowAsync<InvalidDataException>().WithMessage("*Truncated decoded clip*");
+        var rebuilt = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+
+        (await File.ReadAllBytesAsync(rebuilt, TestContext.Current.CancellationToken)).Should().Equal(PcmClipWav());
+        Directory.EnumerateFiles(Path.Join(storage.Root, "recitation"), "*.download*").Should().BeEmpty(
+            "a rejected decoder result is never left behind as a cache fragment");
+        decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ClipCachePruningDropsOverflow_AndOrphanedDigests()
+    {
+        await using var storage = new TestStorage();
+        var (service, decoder) = await ClipPlayback(storage);
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PcmClipWav());
+        (double Start, double End)[] ranges = [(100, 800)];
+        var first = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        var cache = Path.Join(storage.Root, "recitation");
+        var stale = Enumerable.Range(0, 33).Select(index => WriteStaleClipShell(cache, index)).ToArray();
+        var orphanDigest = Path.Join(cache, "clip-orphaned.wav.sha256");
+        await File.WriteAllTextAsync(orphanDigest, new string('0', 64), TestContext.Current.CancellationToken);
+
+        var replay = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+
+        replay.Should().Be(first);
+        File.Exists(stale[^1]).Should().BeFalse("the oldest overflow clip is pruned");
+        File.Exists(stale[^2]).Should().BeFalse("every clip beyond the bounded count is pruned");
+        File.Exists(stale[^3]).Should().BeTrue("the newest clips within the bound survive");
+        File.Exists(stale[^1] + ".sha256").Should().BeFalse("a pruned clip loses its digest too");
+        File.Exists(orphanDigest).Should().BeFalse("a digest without its clip is collected");
+        Directory.EnumerateFiles(cache, "clip-*.wav").Should().HaveCount(32);
+        decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClipCachePruningKeepsTheTwoNewestClips_EvenOverTheByteBudget()
+    {
+        await using var storage = new TestStorage();
+        var (service, decoder) = await ClipPlayback(storage);
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PcmClipWav());
+        (double Start, double End)[] ranges = [(100, 800)];
+        var first = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        var cache = Path.Join(storage.Root, "recitation");
+        const long largeClipBytes = 40 * 1024 * 1024;
+        var protectedLarge = WriteStaleClipShell(cache, 1, largeClipBytes);
+        var overflowLarge = WriteStaleClipShell(cache, 2, largeClipBytes);
+
+        var replay = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+
+        replay.Should().Be(first);
+        File.Exists(protectedLarge).Should().BeTrue("the playing/prefetch pair survives even when it is large");
+        File.Exists(overflowLarge).Should().BeFalse("older clips still honor the byte budget");
+        File.Exists(overflowLarge + ".sha256").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClipCachePruningToleratesUndeletableOverflow_AndRecoversAfterward()
+    {
+        await using var storage = new TestStorage();
+        var (service, decoder) = await ClipPlayback(storage);
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PcmClipWav());
+        (double Start, double End)[] ranges = [(100, 800)];
+        var first = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        var cache = Path.Join(storage.Root, "recitation");
+        var stale = Enumerable.Range(0, 33).Select(index => WriteStaleClipShell(cache, index)).ToArray();
+        var blocked = stale[^1];
+        FileStream? lockHandle = null;
+        if (OperatingSystem.IsWindows())
+        {
+            lockHandle = new FileStream(blocked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        else
+        {
+            File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            var replay = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+            replay.Should().Be(first, "cache cleanup failure must not break verified playback");
+            File.Exists(blocked).Should().BeTrue("the locked overflow clip is left for a later sweep");
+        }
+        finally
+        {
+            lockHandle?.Dispose();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        File.Exists(blocked).Should().BeFalse("once the file is released the next cache pass finishes cleanup");
+        decoder.Verify(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClipCacheHitToleratesPruneEnumerationFailure()
+    {
+        await using var storage = new TestStorage();
+        var (service, decoder) = await ClipPlayback(storage);
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PcmClipWav());
+        (double Start, double End)[] ranges = [(100, 800)];
+        var first = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        var cache = Path.Join(storage.Root, "recitation");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(cache, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        try
+        {
+            var replay = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+            replay.Should().Be(first, "a verified cache hit does not depend on being able to enumerate the cache");
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ChapterCleanupKeepsReusableClips()
+    {
+        await using var storage = new TestStorage(); var extension = new Extension(storage);
+        var source = "original alignment MP3"u8.ToArray();
+        var opus = "OggS derived playback"u8.ToArray();
+        var track = Track(1, source) with { Playback = new("ogg-opus", Hash(opus), opus.Length, 24000, Hash(source)) };
+        extension.Package = new(1, [track]);
+        extension.Audio["/recordings/1_record.mp3"] = opus;
+        extension.Bundle(); var service = extension.Service;
+        await service.DownloadAsync([1]);
+        var decoder = new Mock<IRecitationAudioDecoder>();
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PcmClipWav());
+        decoder.Setup(d => d.CreateChapterAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Wav("decoded chapter PCM"u8.ToArray()));
+        (double Start, double End)[] ranges = [(100, 800)];
+        var clip = await PrepareApprovedClipAsync(service, ranges, decoder.Object);
+        var staleChapter = Path.Join(storage.Root, "recitation", "chapter-stale.wav");
+        await File.WriteAllBytesAsync(staleChapter, PcmClipWav(), TestContext.Current.CancellationToken);
+
+        var chapter = await service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, null, decoder.Object);
+
+        File.Exists(chapter).Should().BeTrue();
+        File.Exists(staleChapter).Should().BeFalse("superseded decoded chapters are still collected");
+        File.Exists(clip).Should().BeTrue("chapter cleanup must not delete the reusable clip cache");
     }
 
     [Theory]

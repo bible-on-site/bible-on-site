@@ -99,7 +99,7 @@ impl PerakimQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use entities::perek;
+    use entities::{perek, tanah_perek_metric};
     use sea_orm::{DatabaseBackend, MockDatabase, Value};
     use std::collections::BTreeMap;
 
@@ -118,6 +118,18 @@ mod tests {
             tseit: None,
             header: None,
             pasuk_count: Some(10),
+        }
+    }
+
+    fn perek_metric(perek_id: i32, word_count: u32) -> tanah_perek_metric::Model {
+        tanah_perek_metric::Model {
+            perek_id,
+            word_count: Some(word_count),
+            estimated_seconds: Some(word_count * 60 / 220 + 1),
+            words_per_minute: 220,
+            calc_version: 1,
+            source_hash: "a".repeat(64),
+            computed_at: chrono::Utc::now(),
         }
     }
 
@@ -144,6 +156,49 @@ mod tests {
         )
         .data(db)
         .finish()
+    }
+
+    /// Selecting `readingMetric` on either perek list batch-loads the rows in
+    /// one IN query; perakim without a persisted metric resolve to null.
+    #[tokio::test]
+    async fn perek_lists_batch_reading_metrics_in_one_query() {
+        for (operation, field) in [
+            (
+                "{ perakim { perekId readingMetric { wordCount wordsPerMinute } } }",
+                "perakim",
+            ),
+            (
+                "{ perakimBySeferId(seferId: 1) { perekId readingMetric { wordCount wordsPerMinute } } }",
+                "perakimBySeferId",
+            ),
+        ] {
+            let db = Database::from_connection(
+                MockDatabase::new(DatabaseBackend::MySql)
+                    .append_query_results::<perek::Model, Vec<_>, _>([vec![
+                        perek_model(11, 1),
+                        perek_model(12, 2),
+                    ]])
+                    .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([vec![
+                        perek_metric(1, 440),
+                    ]])
+                    .into_connection(),
+            );
+
+            let res = schema(db).execute(operation).await;
+
+            assert!(res.errors.is_empty(), "{:?}", res.errors);
+            let perakim = res.data.into_json().unwrap()[field]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(perakim.len(), 2);
+            assert_eq!(perakim[0]["readingMetric"]["wordCount"].as_i64(), Some(440));
+            assert_eq!(
+                perakim[0]["readingMetric"]["wordsPerMinute"].as_i64(),
+                Some(220)
+            );
+            assert!(perakim[1]["readingMetric"].is_null());
+        }
     }
 
     /// Selecting `articlesCount` on the 929-row `perakim` list batch-loads

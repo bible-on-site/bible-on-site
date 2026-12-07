@@ -712,7 +712,20 @@ describe("typed contribution domain API", () => {
 		).toBe(entityType === "PERSON");
 	});
 	it("builds a small bootstrap without scanning dynamic catalogue tables", async () => {
-		mocks.query.mockResolvedValue([]);
+		mocks.query
+			.mockResolvedValueOnce([
+				{ kind: "god", id: "god", name: "אלוהים" },
+				{ kind: "perush", id: "1", name: 'רש"י' },
+			])
+			.mockResolvedValueOnce([
+				{
+					id: 1,
+					seferName: "בראשית",
+					perekInContext: 1,
+					additionalLetter: null,
+					pasukCount: 31,
+				},
+			]);
 		const result = await contributionCatalogue(conn);
 		expect(result).toMatchObject({
 			people: [],
@@ -720,6 +733,9 @@ describe("typed contribution domain API", () => {
 			entities: [],
 			targets: [],
 		});
+		expect(result.references.god).toEqual([{ id: "god", name: "אלוהים" }]);
+		expect(result.references.perush).toEqual([{ id: 1, name: 'רש"י' }]);
+		expect(result.references.perek).toEqual([{ id: 1, name: "בראשית א" }]);
 		expect(result.references).toHaveProperty("person");
 		expect(result.references).toHaveProperty("war_side");
 		const sql = mocks.query.mock.calls

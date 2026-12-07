@@ -633,6 +633,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fetch_articles_short_circuits_empty_ids_without_querying() {
+        let conn = MockDatabase::new(DatabaseBackend::MySql).into_connection();
+
+        let articles = fetch_articles(&conn, &[]).await.expect("empty fetch");
+
+        assert!(articles.is_empty());
+        assert!(conn.into_transaction_log().is_empty());
+    }
+
+    #[tokio::test]
     async fn fetch_articles_maps_rows_and_omits_missing_articles() {
         let conn = conn_with_queries(vec![vec![mock_row([
             ("id", 4_i32.into()),

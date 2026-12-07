@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ContributionCatalogue } from "~/components/tanahpedia/ContributionComposer";
@@ -21,10 +21,12 @@ function Harness({
 	initial,
 	disabled,
 	changed,
+	scopeCatalogue = catalogue,
 }: {
 	initial?: IssueScope;
 	disabled: boolean;
 	changed: (scope: IssueScope | undefined) => void;
+	scopeCatalogue?: ContributionCatalogue;
 }) {
 	const [scope, setScope] = useState(initial);
 	return (
@@ -34,14 +36,25 @@ function Harness({
 				changed(next);
 				setScope(next);
 			}}
-			catalogue={catalogue}
+			catalogue={scopeCatalogue}
 			disabled={disabled}
 		/>
 	);
 }
-function show(initial?: IssueScope, disabled = false) {
+function show(
+	initial?: IssueScope,
+	disabled = false,
+	scopeCatalogue = catalogue,
+) {
 	const changed = vi.fn();
-	render(<Harness initial={initial} disabled={disabled} changed={changed} />);
+	render(
+		<Harness
+			initial={initial}
+			disabled={disabled}
+			changed={changed}
+			scopeCatalogue={scopeCatalogue}
+		/>,
+	);
 	return changed;
 }
 
@@ -111,6 +124,93 @@ describe("optional issue scope", () => {
 		show({ kind: "metadata", targetId: id }, true);
 		expect(screen.getByLabelText("סוג השינוי המבוקש")).toBeDisabled();
 		expect(screen.getByLabelText("יעד השינוי (רשות)")).toBeDisabled();
+	});
+	it("searches the selected kind and merges an exact target loaded outside the static catalogue", async () => {
+		let resolveLoad:
+			| ((items: { kind: string; id: string; label: string }[]) => void)
+			| undefined;
+		const loadPromise = new Promise<
+			{ kind: string; id: string; label: string }[]
+		>((resolve) => {
+			resolveLoad = resolve;
+		});
+		let resolveSearch:
+			| ((page: {
+					items: { kind: string; id: string; label: string }[];
+					total: number;
+					nextCursor: number | null;
+			  }) => void)
+			| undefined;
+		const searchPromise = new Promise<{
+			items: { kind: string; id: string; label: string }[];
+			total: number;
+			nextCursor: number | null;
+		}>((resolve) => {
+			resolveSearch = resolve;
+		});
+		const scopeCatalogue: ContributionCatalogue = {
+			...catalogue,
+			searchTargets: vi.fn(() => searchPromise),
+			loadTargets: vi.fn(() => loadPromise),
+		};
+		show({ kind: "metadata", targetId: "exact" }, false, scopeCatalogue);
+		expect(scopeCatalogue.loadTargets).toHaveBeenCalledWith("metadata", [
+			"exact",
+		]);
+		resolveLoad?.([{ kind: "metadata", id: "exact", label: "מדויק" }]);
+		await waitFor(() =>
+			expect(screen.getByText("מדויק", { selector: "span" })).toBeVisible(),
+		);
+		await waitFor(() =>
+			expect(scopeCatalogue.searchTargets).toHaveBeenCalledWith(
+				"metadata",
+				"exact",
+			),
+		);
+		resolveSearch?.({
+			items: [{ kind: "metadata", id: "searched", label: "נמצא" }],
+			total: 1,
+			nextCursor: null,
+		});
+		await waitFor(() =>
+			expect(document.querySelector('option[value="searched"]')).toHaveTextContent(
+				"נמצא",
+			),
+		);
+		expect(screen.getByText("מדויק", { selector: "span" })).toBeVisible();
+	});
+	it.each([
+		[new Error("חיפוש נכשל"), "חיפוש נכשל"],
+		["database unavailable", "חיפוש היעדים נכשל"],
+	] as const)(
+		"surfaced target search failure %# stays visible",
+		async (failure, message) => {
+			const scopeCatalogue: ContributionCatalogue = {
+				...catalogue,
+				searchTargets: vi.fn(async () => {
+					throw failure;
+				}),
+			};
+			show({ kind: "metadata" }, false, scopeCatalogue);
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent(message),
+			);
+		},
+	);
+	it("surfaces exact target loading failures", async () => {
+		const scopeCatalogue: ContributionCatalogue = {
+			...catalogue,
+			loadTargets: vi.fn(async () => {
+				throw new Error("היעד לא נטען");
+			}),
+		};
+		show({ kind: "metadata", targetId: "missing" }, false, scopeCatalogue);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("היעד לא נטען"),
+		);
+		expect(scopeCatalogue.loadTargets).toHaveBeenCalledWith("metadata", [
+			"missing",
+		]);
 	});
 	it("shows a saved scope and hides an absent scope", () => {
 		const { rerender } = render(

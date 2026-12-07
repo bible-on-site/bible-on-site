@@ -357,9 +357,8 @@ public static class SedraSchedule
     }
 
     /// <summary>Hebrew date number (legacy months) of a Gregorian date.</summary>
-    private static int HebrewDateOf(DateTime greg, System.Globalization.HebrewCalendar? calendar = null)
+    private static int HebrewDateOf(DateTime greg, System.Globalization.HebrewCalendar calendar)
     {
-        calendar ??= new System.Globalization.HebrewCalendar();
         return HebrewDateHelper.HebrewDateToNumber((
             calendar.GetYear(greg),
             calendar.GetMonth(greg),

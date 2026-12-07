@@ -1406,6 +1406,52 @@ public sealed class PerushimNotesServiceTests : IDisposable
         metric.Should().BeNull();
     }
 
+    [Fact]
+    public async Task LoadNoteBlobsAsync_WithoutPerekIds_ReturnsEmptyWithoutOpeningNotes()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(LoadNoteBlobsAsync_WithoutPerekIds_ReturnsEmptyWithoutOpeningNotes));
+        Directory.CreateDirectory(dataDir);
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var blobs = await service.LoadNoteBlobsAsync([]);
+
+        blobs.Should().BeEmpty();
+        service.NoteBlobBatchQueryCount.Should().Be(0);
+        service.IsAvailable.Should().BeFalse("the empty batch short-circuits before notes initialization");
+    }
+
+    [Fact]
+    public async Task LoadNoteBlobsAsync_WithoutNotesDatabase_ReturnsEmpty()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(LoadNoteBlobsAsync_WithoutNotesDatabase_ReturnsEmpty));
+        Directory.CreateDirectory(dataDir);
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var blobs = await service.LoadNoteBlobsAsync([1, 2]);
+
+        blobs.Should().BeEmpty();
+        service.NoteBlobBatchQueryCount.Should().Be(0, "there is no notes connection to query");
+    }
+
+    [Fact]
+    public async Task LoadNoteBlobsAsync_ReadsDistinctPerekBlobsInOneBatch()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(LoadNoteBlobsAsync_ReadsDistinctPerekBlobsInOneBatch));
+        Directory.CreateDirectory(dataDir);
+        await CreateNotesDatabaseAsync(
+            dataDir,
+            (5, 1, 1, 0, "first"),
+            (7, 3, 2, 0, "third"));
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var blobs = await service.LoadNoteBlobsAsync([3, 1, 3]);
+
+        blobs.Keys.Should().Equal(1, 3);
+        PerushNoteBlob.Decode(blobs[1]).Should().ContainSingle().Which.Content.Should().Be("first");
+        PerushNoteBlob.Decode(blobs[3]).Should().ContainSingle().Which.Content.Should().Be("third");
+        service.NoteBlobBatchQueryCount.Should().Be(1, "duplicate ids collapse into one IN-query");
+    }
+
     /// <summary>The notes-pack metric DDL the pipeline ships (issue #2607) —
     /// one statement per element: sqlite-net executes a single statement per call.</summary>
     private static readonly string[] MetricDdl =

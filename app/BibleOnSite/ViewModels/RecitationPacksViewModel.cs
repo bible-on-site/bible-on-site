@@ -186,8 +186,7 @@ public partial class RecitationPacksViewModel : ObservableObject
     private void Refresh()
     {
         // Index catalog membership once per refresh instead of scanning every
-        // pack for every displayed book. Indexes (not record values) preserve
-        // even duplicate catalog entries exactly.
+        // pack for every displayed book. The validated catalog owns each perek once.
         var packIndexesByPerek = new Dictionary<int, List<int>>();
         for (var packIndex = 0; packIndex < _recitation.Books.Count; packIndex++)
         {
@@ -198,10 +197,7 @@ public partial class RecitationPacksViewModel : ObservableObject
                     indexes = [];
                     packIndexesByPerek[perekId] = indexes;
                 }
-                if (indexes.Count == 0 || indexes[^1] != packIndex)
-                {
-                    indexes.Add(packIndex);
-                }
+                indexes.Add(packIndex);
             }
         }
 

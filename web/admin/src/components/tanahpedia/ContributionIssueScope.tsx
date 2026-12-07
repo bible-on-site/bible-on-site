@@ -27,6 +27,10 @@ export function ContributionIssueScopeFields({
 	const [searchedTargets, setSearchedTargets] = useState<
 		{ kind: string; id: string; label: string }[]
 	>([]);
+	const searchedTargetsRef = useRef(searchedTargets);
+	useEffect(() => {
+		searchedTargetsRef.current = searchedTargets;
+	}, [searchedTargets]);
 	const [targetError, setTargetError] = useState("");
 	useEffect(() => {
 		if (!value?.kind || !catalogue.searchTargets) {
@@ -39,7 +43,15 @@ export function ContributionIssueScopeFields({
 				.searchTargets?.(value.kind, value.targetId ?? "")
 				.then((page) => {
 					if (active) {
-						setSearchedTargets(page.items);
+						setSearchedTargets((current) => {
+							const selected = current.find(
+								(item) => item.id === value.targetId,
+							);
+							return selected &&
+								!page.items.some((item) => item.id === selected.id)
+								? [selected, ...page.items]
+								: page.items;
+						});
 						setTargetError("");
 					}
 				})
@@ -61,7 +73,9 @@ export function ContributionIssueScopeFields({
 		if (!value?.kind || !value.targetId || !catalogue.loadTargets) return;
 		if (
 			staticTargets.some((target) => target.id === value.targetId) ||
-			searchedTargets.some((target) => target.id === value.targetId) ||
+			searchedTargetsRef.current.some(
+				(target) => target.id === value.targetId,
+			) ||
 			exactRequests.current.has(`${value.kind}:${value.targetId}`)
 		)
 			return;
@@ -90,7 +104,6 @@ export function ContributionIssueScopeFields({
 		value?.targetId,
 		catalogue.loadTargets,
 		staticTargets,
-		searchedTargets,
 	]);
 	const targets = [
 		...staticTargets,

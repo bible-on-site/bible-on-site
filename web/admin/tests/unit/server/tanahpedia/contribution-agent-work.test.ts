@@ -1189,6 +1189,86 @@ describe("assignment-driven leased contribution work", () => {
 			});
 		},
 	);
+	it("reuses matching immutable tool receipts and rejects a changed cached receipt", async () => {
+		const input = await claim();
+		const args = { perekId: 51, cursor: 0, limit: 25 };
+		const first = await readContributionWorkerContext({
+			...input,
+			name: "scripture_chapter",
+			arguments: args,
+		});
+		if (!first.receipt) throw new Error("Expected a scripture read receipt");
+		const dependent = () =>
+			readContributionWorkerContext({
+				...input,
+				receipts: [first.receipt],
+				name: "record",
+				arguments: { kind: "entity", id },
+			});
+		await dependent();
+		await dependent();
+		const names = mocks.tool.mock.calls.map((call) => call[2]);
+		expect(names).toEqual([
+			"scripture_chapter",
+			"scripture_chapter",
+			"record",
+			"record",
+		]);
+
+		mocks.tool.mockClear();
+		await expect(
+			readContributionWorkerContext({
+				...input,
+				receipts: [{ ...first.receipt, hash: "0".repeat(64) }],
+				name: "record",
+				arguments: { kind: "entity", id },
+			}),
+		).rejects.toThrow("tool-read record or discussion changed");
+		expect(mocks.tool).not.toHaveBeenCalled();
+	});
+
+	it("evicts only the oldest immutable read when the bounded receipt cache fills", async () => {
+		const input = await claim();
+		const result = {
+			data: { items: [], total: 0, nextCursor: null },
+			catalogue: empty,
+		};
+		mocks.tool.mockResolvedValue(result);
+		const hash = createHash("sha256")
+			.update(canonicalJson(result))
+			.digest("hex");
+		const receipts = Array.from({ length: 65 }, (_, index) => ({
+			name: "scripture_chapter",
+			arguments: { perekId: index + 1 },
+			hash,
+		}));
+		await readContributionWorkerContext({
+			...input,
+			receipts,
+			name: "record",
+			arguments: { kind: "entity", id },
+		});
+		expect(mocks.tool).toHaveBeenCalledTimes(66);
+
+		mocks.tool.mockClear();
+		const reread = (receipt: (typeof receipts)[number]) =>
+			readContributionWorkerContext({
+				...input,
+				receipts: [receipt],
+				name: "record",
+				arguments: { kind: "entity", id },
+			});
+		await reread(receipts[0]);
+		expect(mocks.tool.mock.calls.map((call) => call[2])).toEqual([
+			"scripture_chapter",
+			"record",
+		]);
+
+		mocks.tool.mockClear();
+		await reread(receipts[64]);
+		expect(mocks.tool.mock.calls.map((call) => call[2])).toEqual(["record"]);
+	});
+
 	it.each(["שמואל", "מלכים", "דברי הימים"])(
 		"reads both volumes of %s and accepts an exact volume through the worker",
 		async (book) => {

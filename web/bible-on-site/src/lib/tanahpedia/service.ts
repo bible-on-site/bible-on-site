@@ -359,8 +359,9 @@ export async function get3DModelsForEntities(
 		entityIds,
 	);
 	const order = new Map(entityIds.map((id, index) => [id, index]));
+	// The WHERE clause makes every returned entity id present in the map.
 	return rows.sort(
-		(a, b) => (order.get(a.entityId) ?? 0) - (order.get(b.entityId) ?? 0),
+		(a, b) => (order.get(a.entityId) as number) - (order.get(b.entityId) as number),
 	);
 }
 

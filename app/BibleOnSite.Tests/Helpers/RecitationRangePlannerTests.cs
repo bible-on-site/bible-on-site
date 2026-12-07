@@ -279,6 +279,17 @@ public class RecitationRangePlannerTests
     }
 
     [Fact]
+    public void HasPlayableSegmentForSlices_WholeVerseSpanWithAStartClip_IsNotWholePerekFallback()
+    {
+        var slices = new[] { Slice(5, 1, 3, startSegment: 1) };
+
+        var playable = RecitationRangePlanner.HasPlayableSegmentForSlices(
+            slices, _ => CanonicalPerek(), _ => Track(5, "pending"), _ => true);
+
+        playable.Should().BeFalse("the leading segment edge needs approved word timings even when every pasuk number is included");
+    }
+
+    [Fact]
     public void HasPlayableSegmentForSlices_StopsBeforePlanningLaterSlices()
     {
         var laterSlicesRead = false;

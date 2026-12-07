@@ -205,6 +205,59 @@ describe("durable contribution storage", () => {
 		expect(await store.withContributions(work)).toBe("result");
 		expect(work).toHaveBeenCalledWith(mocks.conn);
 	});
+	it("rebuilds generation and affected projections row by row", async () => {
+		const projected = {
+			...item,
+			kind: "pr",
+			state: "open",
+			evidence: [],
+			changes: [],
+			events: [],
+			assignee: { kind: "local_llm", agentId: "agent" },
+			generation: {
+				id: "job",
+				status: "queued",
+				requestedAt: "",
+				requestedBy: "",
+				attempts: 0,
+				apiVersion: 1,
+				worker: null,
+				model: null,
+				leaseHash: null,
+				leaseExpiresAt: null,
+				claimedVersion: null,
+				contextHash: null,
+				outputHash: null,
+				prIds: [],
+				error: null,
+				provider: "local_llm",
+				task: "pr_resolution",
+			},
+		} as Contribution;
+		const decode = vi.fn(() => projected);
+		mocks.query.mockResolvedValue([row]);
+		await store.reconcileContributionGenerationQueue(decode);
+		await store.reconcileContributionAffectedIndex(decode);
+		expect(decode).toHaveBeenCalledTimes(2);
+		const statements = mocks.txExecute.mock.calls.map(([, sql]) =>
+			String(sql),
+		);
+		expect(
+			statements.filter((sql) =>
+				sql.includes("DELETE FROM tanahpedia_contribution_generation_queue"),
+			),
+		).toHaveLength(2);
+		expect(
+			statements.some((sql) =>
+				sql.includes("INSERT INTO tanahpedia_contribution_generation_queue"),
+			),
+		).toBe(true);
+		expect(
+			statements.some((sql) =>
+				sql.includes("INSERT INTO tanahpedia_contribution_affected_index"),
+			),
+		).toBe(true);
+	});
 	it("applies bound filters before the page limit and keeps counts independent of the cursor", async () => {
 		mocks.query
 			.mockResolvedValueOnce([])

@@ -381,9 +381,13 @@ pub async fn get_entry_aliases(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let seed_names =
-        serde_json::to_string(&names.iter().map(|row| row.name.clone()).collect::<Vec<_>>())
-            .map_err(|err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(err)))?;
+    let seed_names = serde_json::Value::Array(
+        names
+            .iter()
+            .map(|row| serde_json::Value::String(row.name.clone()))
+            .collect(),
+    )
+    .to_string();
     let target_rows = BatchAliasTargetRow::find_by_statement(Statement::from_sql_and_values(
         DatabaseBackend::MySql,
         r#"SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title, NULL AS label
@@ -875,6 +879,53 @@ mod tests {
     }
 
     #[test]
+    fn targets_from_rows_dedupes_entries_without_dropping_disambiguation_labels() {
+        let row = |entry_id: &str, title: &str, label: Option<&str>| AliasTargetRow {
+            entry_id: entry_id.to_string(),
+            unique_name: format!("{entry_id}-unique"),
+            title: title.to_string(),
+            label: label.map(str::to_string),
+        };
+
+        let targets = targets_from_rows(vec![
+            row("e1", "א", None),
+            row("e1", "א", Some("מתוך פירושונים")),
+            row("e2", "ב", Some("כבר מתויג")),
+            row("e2", "ב", None),
+            row("e3", "ג", None),
+            row("e3", "ג", None),
+        ]);
+
+        assert_eq!(targets.len(), 3);
+        assert_eq!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e1")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("מתוך פירושונים")
+        );
+        assert_eq!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e2")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("כבר מתויג")
+        );
+        assert!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e3")
+                .unwrap()
+                .label
+                .is_none()
+        );
+    }
+
+    #[test]
     fn same_alias_target_set_compares_multisets_with_normalized_labels() {
         let current = vec![
             TanahpediaSynonymTarget {
@@ -1092,6 +1143,22 @@ mod tests {
             aliases[1].shadowed_by_canonical.as_ref().unwrap().id,
             "other"
         );
+    }
+
+    #[tokio::test]
+    async fn get_entry_aliases_returns_empty_without_batch_reads_when_no_names_exist() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![],
+                ])
+                .into_connection(),
+        );
+
+        let aliases = get_entry_aliases(&db, "e1").await.unwrap();
+
+        assert!(aliases.is_empty());
+        assert_eq!(db.get_connection().clone().into_transaction_log().len(), 1);
     }
 
     #[tokio::test]

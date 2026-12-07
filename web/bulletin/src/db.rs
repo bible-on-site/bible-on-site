@@ -226,6 +226,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_pool_is_reused_by_a_warm_article_pdf_invocation() {
+        let article = entities::article::Model {
+            id: 7,
+            perek_id: 1,
+            author_id: 3,
+            article_abstract: None,
+            name: "Article".to_string(),
+            priority: 1,
+            content: Some("Article body".to_string()),
+            coverage_verified: false,
+        };
+        let author = entities::author::Model {
+            id: 3,
+            name: "Author".to_string(),
+            details: "Details".to_string(),
+        };
+        let connection = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entities::article::Model, Vec<_>, _>([vec![article]])
+            .append_query_results::<entities::author::Model, Vec<_>, _>([vec![author]])
+            .into_connection();
+        let seeded = Database::connect_cached(&SHARED_DATABASE, || async move {
+            Ok(Database::from_connection(connection))
+        })
+        .await
+        .unwrap()
+        .clone();
+
+        let shared = Database::shared().await.unwrap();
+        assert!(std::ptr::eq(
+            seeded.get_connection(),
+            shared.get_connection()
+        ));
+
+        let mut request = lambda_http::Request::new(lambda_http::Body::Text(
+            r#"{"perakimIds":[1],"includeArticles":true}"#.to_string(),
+        ));
+        *request.uri_mut() = "/api/generate-pdf".parse().unwrap();
+        let response = crate::handlers::lambda_handler(request).await.unwrap();
+
+        assert_eq!(response.status().as_u16(), 200);
+        match response.body() {
+            lambda_http::Body::Binary(bytes) => assert!(bytes.starts_with(b"%PDF")),
+            other => panic!("expected PDF binary body, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
     async fn reports_connection_errors_without_echoing_credentials() {
         for url in [
             "mysql://user:sensitive@[bad/tanah",

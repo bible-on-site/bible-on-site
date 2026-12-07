@@ -151,6 +151,51 @@ mod tests {
         }
     }
 
+    fn article_model(id: i32) -> entities::article::Model {
+        entities::article::Model {
+            id,
+            perek_id: 1,
+            author_id: 2,
+            article_abstract: None,
+            name: format!("article-{id}"),
+            priority: 1,
+            content: Some("content".to_string()),
+            coverage_verified: true,
+        }
+    }
+
+    fn batch_union_row(moed_id: i32, id: i32) -> BTreeMap<String, sea_orm::Value> {
+        [
+            ("moed_id".to_string(), moed_id.into()),
+            ("id".to_string(), id.into()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn article_summary_row(id: i32) -> BTreeMap<String, sea_orm::Value> {
+        [
+            ("id".to_string(), id.into()),
+            ("perek_id".to_string(), 1_i16.into()),
+            ("author_id".to_string(), 2_i16.into()),
+            ("article_abstract".to_string(), sea_orm::Value::String(None)),
+            ("name".to_string(), format!("article-{id}").into()),
+            ("priority".to_string(), 1_i8.into()),
+            ("coverage_verified".to_string(), true.into()),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn covering_model(article_id: i32, pasuk: i16) -> entities::article_covering_source::Model {
+        entities::article_covering_source::Model {
+            article_id,
+            perek_id: 100,
+            pasuk,
+            created_at: chrono::Utc::now(),
+        }
+    }
+
     /// The queries a one-moed catalogue row runs: the moed itself, its
     /// sections, the ranges of those sections and its explicit links.
     fn moed_with_reading_mock() -> MockDatabase {
@@ -237,6 +282,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn public_catalogue_preloads_selected_article_content_and_covering_sources() {
+        // A sectionless moed exercises the explicit-link-only batch SELECT:
+        // catalogue reads (moed, empty sections, empty links), the batch union,
+        // full article hydration, then the batch covering-source read.
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::moed::Model, Vec<_>, _>([vec![moed_model(3)]])
+                .append_query_results::<entities::moed_section::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<entities::article_moed::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<BTreeMap<String, sea_orm::Value>, Vec<_>, _>([vec![
+                    batch_union_row(3, 42),
+                ]])
+                .append_query_results::<entities::article::Model, Vec<_>, _>([vec![article_model(
+                    42,
+                )]])
+                .append_query_results::<entities::article_covering_source::Model, Vec<_>, _>([
+                    vec![covering_model(42, 12)],
+                ])
+                .into_connection(),
+        );
+
+        let response = schema(db)
+            .execute(Request::new(
+                "{ moadim { id articles { id name articleContent coveringSources { perekId pasuk } } } }",
+            ))
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let article = &response.data.into_json().unwrap()["moadim"][0]["articles"][0];
+        assert_eq!(article["id"], 42);
+        assert_eq!(article["articleContent"], "content");
+        assert_eq!(article["coveringSources"][0]["perekId"], 100);
+        assert_eq!(article["coveringSources"][0]["pasuk"], 12);
+    }
+
+    #[tokio::test]
+    async fn admin_catalogue_without_article_selection_skips_preload_reads() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::moed::Model, Vec<_>, _>([vec![moed_model(3)]])
+                .append_query_results::<entities::moed_section::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<entities::article_moed::Model, Vec<_>, _>([vec![]])
+                .into_connection(),
+        );
+
+        let response = schema(db)
+            .execute(Request::new("{ moadimAdmin { id name } }").data(auth(Some("article-key"))))
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(
+            response.data.into_json().unwrap()["moadimAdmin"][0]["id"],
+            3
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_catalogue_preloads_article_summaries_for_authorized_callers() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::moed::Model, Vec<_>, _>([vec![moed_model(3)]])
+                .append_query_results::<entities::moed_section::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<entities::article_moed::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<BTreeMap<String, sea_orm::Value>, Vec<_>, _>([vec![
+                    batch_union_row(3, 42),
+                ]])
+                .append_query_results::<BTreeMap<String, sea_orm::Value>, Vec<_>, _>([vec![
+                    article_summary_row(42),
+                ]])
+                .into_connection(),
+        );
+
+        let response = schema(db)
+            .execute(
+                Request::new("{ moadimAdmin { id articles { id name } } }")
+                    .data(auth(Some("article-key"))),
+            )
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let article = &response.data.into_json().unwrap()["moadimAdmin"][0]["articles"][0];
+        assert_eq!(article["id"], 42);
+        assert_eq!(article["name"], "article-42");
+    }
+
+    #[tokio::test]
     async fn unknown_slug_resolves_to_null() {
         // A slug no published moed owns resolves to null — the website maps
         // that to its 404 surface (draft moadim are filtered in SQL, which a
@@ -307,6 +438,35 @@ mod tests {
         let json = response.data.into_json().unwrap();
         assert_eq!(json["moed"]["articles"][0]["id"], 42);
         assert_eq!(json["moed"]["articles"][0]["name"], "linked");
+    }
+
+    #[tokio::test]
+    async fn article_union_database_failures_surface_graphql_error_codes() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::moed::Model, Vec<_>, _>([vec![moed_model(3)]])
+                .append_query_results::<entities::moed_section::Model, Vec<_>, _>([vec![]])
+                .append_query_results::<entities::article_moed::Model, Vec<_>, _>([vec![]])
+                .append_query_errors([DbErr::Custom("private database detail".into())])
+                .into_connection(),
+        );
+
+        let response = schema(db)
+            .execute(Request::new(
+                "{ moed(slug: \"moed-3\") { articles { id } } }",
+            ))
+            .await;
+
+        assert_eq!(response.errors.len(), 1, "{:?}", response.errors);
+        assert!(
+            !response.errors[0]
+                .message
+                .contains("private database detail")
+        );
+        assert_eq!(
+            response.errors[0].extensions.as_ref().unwrap().get("code"),
+            Some(&Value::from("INTERNAL_SERVER_ERROR"))
+        );
     }
 
     #[tokio::test]
