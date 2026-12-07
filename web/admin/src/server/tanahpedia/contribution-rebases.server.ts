@@ -266,51 +266,41 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 		.filter((c) => c.kind === "metadata")
 		.map((c) => c.targetId);
 	if (renamed.length) {
-		const roots = [
-			"person",
-			"place",
-			"nation",
-			"event",
-			"war",
-			"animal",
-			"object",
-			"temple_tool",
-			"plant",
-			"astronomical_object",
-			"sefer",
-			"saying",
-			"prophecy",
-		];
 		const rows = await query<{ id: string }>(
-			roots
-				.map(
-					(kind) =>
-						`SELECT id FROM tanahpedia_${kind} WHERE entity_id IN (${renamed.map(() => "?").join(",")})`,
-				)
-				.join(" UNION ALL "),
-			roots.flatMap(() => renamed),
+			`SELECT entities.id FROM (
+				SELECT id,entity_id FROM tanahpedia_person UNION ALL
+				SELECT id,entity_id FROM tanahpedia_place UNION ALL
+				SELECT id,entity_id FROM tanahpedia_nation UNION ALL
+				SELECT id,entity_id FROM tanahpedia_event UNION ALL
+				SELECT id,entity_id FROM tanahpedia_war UNION ALL
+				SELECT id,entity_id FROM tanahpedia_animal UNION ALL
+				SELECT id,entity_id FROM tanahpedia_object UNION ALL
+				SELECT id,entity_id FROM tanahpedia_temple_tool UNION ALL
+				SELECT id,entity_id FROM tanahpedia_plant UNION ALL
+				SELECT id,entity_id FROM tanahpedia_astronomical_object UNION ALL
+				SELECT id,entity_id FROM tanahpedia_sefer UNION ALL
+				SELECT id,entity_id FROM tanahpedia_saying UNION ALL
+				SELECT id,entity_id FROM tanahpedia_prophecy
+			) entities
+			JOIN JSON_TABLE(?, '$[*]' COLUMNS(entity_id VARCHAR(255) PATH '$')) renamed_entities
+			  ON renamed_entities.entity_id=entities.entity_id`,
+			[JSON.stringify(renamed)],
 		);
 		for (const row of rows) changed.add(contributionIdentifierKey(row.id));
-	}
-	const conditions = [
-		"a.forced_refresh=TRUE",
-		"a.migration_blocked=TRUE",
-		"a.collision_number=?",
-	];
-	const values: (string | number)[] = [trigger.number];
-	if (addressesChanged) conditions.push("a.address_sensitive=TRUE");
-	if (changed.size) {
-		conditions.push(
-			`a.reference_key IN (${[...changed].map(() => "?").join(",")})`,
-		);
-		values.push(...changed);
 	}
 	const rows = await query<{ id: string; number: number }>(
 		`SELECT DISTINCT c.id,c.number FROM tanahpedia_contribution_affected_index a
 		JOIN tanahpedia_contribution c ON c.number=a.number
 		WHERE a.is_open=TRUE AND c.kind='pr' AND c.state='open'
-		AND (${conditions.join(" OR ")}) ORDER BY c.number`,
-		values,
+		AND (
+			a.forced_refresh=TRUE OR a.migration_blocked=TRUE OR a.collision_number=?
+			OR (?=1 AND a.address_sensitive=TRUE)
+			OR EXISTS (
+				SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(reference_key VARCHAR(255) PATH '$')) changed_refs
+				WHERE changed_refs.reference_key=a.reference_key
+			)
+		) ORDER BY c.number`,
+		[trigger.number, addressesChanged ? 1 : 0, JSON.stringify([...changed])],
 	);
 	const result = { scanned: 0, refreshed: 0, blocked: 0 };
 	for (const row of rows) {

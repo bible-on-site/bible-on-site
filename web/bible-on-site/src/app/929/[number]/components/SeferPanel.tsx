@@ -1,6 +1,7 @@
 "use client";
 
 import { toLetters } from "gematry";
+import parse from "html-react-parser";
 import DOMPurify from "isomorphic-dompurify";
 import Image from "next/image";
 import Link from "next/link";
@@ -202,10 +203,9 @@ const CommentaryNoteContent = memo(function CommentaryNoteContent({
 		<div
 			className={styles.noteContent}
 			data-reading-unit={`${perushId}:${note.pasuk}:${note.noteIdx}`}
-			// nosemgrep -- DOMPurify-sanitized note HTML
-			// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
-			dangerouslySetInnerHTML={{ __html: html }}
-		/>
+		>
+			{parse(html)}
+		</div>
 	);
 });
 

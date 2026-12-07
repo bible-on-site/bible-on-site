@@ -198,18 +198,22 @@ function numeral(atom: Atom | undefined): number | null {
 	return parseHebrewNumber(atom.text);
 }
 
+type NumeralCache = Record<string, number | undefined>;
+
 const isDash = (atom: Atom | undefined) =>
 	atom !== undefined && (atom.text === "-" || atom.text === "–");
 
 function cachedNumeral(
 	atom: Atom | undefined,
-	cache: Map<string, number>,
+	cache: NumeralCache,
 ): number | null {
 	if (atom === undefined) return null;
-	const cached = cache.get(atom.text);
-	if (cached !== undefined) return cached < 0 ? null : cached;
+	if (Object.hasOwn(cache, atom.text)) {
+		const cached = cache[atom.text];
+		return cached !== undefined && cached < 0 ? null : (cached ?? null);
+	}
 	const value = numeral(atom);
-	cache.set(atom.text, value ?? -1);
+	cache[atom.text] = value ?? -1;
 	return value;
 }
 
@@ -217,7 +221,7 @@ function cachedNumeral(
 function rangeTail(
 	atoms: Atom[],
 	i: number,
-	cache: Map<string, number>,
+	cache: NumeralCache,
 ): { endIndex: number; pasukTo: number } | null {
 	const value = isDash(atoms[i]) ? cachedNumeral(atoms[i + 1], cache) : null;
 	return value === null ? null : { endIndex: i + 1, pasukTo: value };
@@ -287,7 +291,7 @@ function findSpans(
 	plainText: string,
 	trie: SeferNameNode,
 	lastLetters: ReadonlySet<string>,
-	numbers: Map<string, number>,
+	numbers: NumeralCache,
 ): RawSpan[] {
 	const atoms = tokenize(plainText);
 	const slotCache = new Map<
@@ -506,7 +510,7 @@ export function extractCitations(
 	const lastLetters = new Set([...names].map((name) => name.at(-1) ?? ""));
 	const resolved: ResolvedCitation[] = [];
 	const ambiguous: AmbiguousCitation[] = [];
-	for (const span of findSpans(plainText, trie, lastLetters, new Map())) {
+	for (const span of findSpans(plainText, trie, lastLetters, Object.create(null))) {
 		const outcome = interpret(span, catalogue);
 		if (!outcome) continue;
 		if ("reason" in outcome) ambiguous.push(outcome);

@@ -1,6 +1,7 @@
 "use client";
 
 import { toLetters } from "gematry";
+import parse from "html-react-parser";
 import DOMPurify from "isomorphic-dompurify";
 import { useMemo } from "react";
 import { demoteHeadings } from "@/lib/html-headings";
@@ -164,9 +165,9 @@ export function RangedPerushView({
 										key={`${note.perekId}-${note.pasuk}-${note.noteIdx}`}
 										className={styles.noteContent}
 										data-reading-unit={`${note.perekId}:${note.pasuk}:${note.noteIdx}`}
-										// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
-										dangerouslySetInnerHTML={{ __html: html }}
-									/>
+									>
+										{parse(html)}
+									</div>
 								))}
 							</div>
 						);

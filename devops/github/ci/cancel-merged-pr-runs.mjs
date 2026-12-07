@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import stableStringify from "fast-json-stable-stringify";
 import {
   POLICY,
   queueRef,
@@ -132,7 +133,7 @@ export class GitHubCliApi {
     let text;
     try {
       text = this.execute("gh", args, { encoding: "utf8", timeout: POLICY.requestTimeoutMs,
-        stdio: "pipe", maxBuffer: 16 * 1024 * 1024, input: data ? JSON.stringify(data) : undefined });
+        stdio: "pipe", maxBuffer: 16 * 1024 * 1024, input: data ? stableStringify(data) : undefined });
     } catch (error) {
       const failure = new Error("GitHub API request failed", { cause: error });
       failure.httpStatus = httpStatus(error);
@@ -196,8 +197,8 @@ export async function main({ env = process.env, args = process.argv.slice(2), ap
     journal: durableJournal(`${directory}/merged-actions.jsonl`) });
   const path = `${directory}/merged-proof.json`;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(report, null, 2) + "\n");
-  console.log(JSON.stringify(report));
+  await writeFile(path, stableStringify(report, { space: 2 }) + "\n");
+  console.log(stableStringify(report));
   return report;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import stableStringify from "fast-json-stable-stringify";
 
 const API_TIMEOUT = 30000;
 const MODEL_TIMEOUT = 120000;
@@ -36,16 +37,7 @@ async function readJson(response, message) {
 		throw error;
 	}
 }
-const canonical = (value) =>
-	Array.isArray(value)
-		? `[${value.map(canonical).join(",")}]`
-		: value !== null && typeof value === "object"
-			? `{${Object.entries(value)
-					.filter(([, v]) => v !== undefined)
-					.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-					.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
-					.join(",")}}`
-			: JSON.stringify(value);
+const canonical = (value) => stableStringify(value);
 
 const object = (value) =>
 	value !== null && typeof value === "object" && !Array.isArray(value);
@@ -620,7 +612,7 @@ export function createContributionWorker(
 					"Content-Type": "application/json",
 					...(token ? { Authorization: `Bearer ${token}` } : {}),
 				},
-				body: JSON.stringify(body),
+				body: stableStringify(body),
 			},
 		);
 		if (!response.ok)
@@ -740,7 +732,7 @@ export function createContributionWorker(
 						redirect: "error",
 						signal: executionSignal,
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
+						body: stableStringify({
 							model: modelToRelease,
 							stream: false,
 							// Reuse weights and prefix cache within this job. Ollama's
@@ -926,7 +918,7 @@ export function createContributionWorker(
 				redirect: "error",
 				signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
+				body: stableStringify({
 					model: options.model,
 					stream: false,
 					// Return memory to the user's workstation between queued jobs.
@@ -972,7 +964,7 @@ export function createContributionWorker(
 						// aborts. This is the existing I/O bound, not more inference.
 						signal: AbortSignal.timeout(API_TIMEOUT),
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
+						body: stableStringify({
 							model: modelToRelease,
 							messages: [],
 							stream: false,

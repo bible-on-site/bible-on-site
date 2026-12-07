@@ -38,14 +38,14 @@ import type { ResultSetHeader } from "mysql2";
 import mysql from "mysql2/promise";
 import { allowLoopbackMysqlPublicKeyRetrieval } from "../../shared/mysql/loopback-auth";
 import {
-	READING_METRICS_CALC_VERSION,
-	READING_WORDS_PER_MINUTE,
 	countArticleHtmlBlocks,
 	countHtmlBlocks,
 	countTextWords,
 	estimateReadingSeconds,
 	htmlToPlainText,
 	pasukCountedText,
+	READING_METRICS_CALC_VERSION,
+	READING_WORDS_PER_MINUTE,
 } from "../../shared/reading-metrics/index";
 import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
 
@@ -112,31 +112,77 @@ function rowIsFresh(
 	);
 }
 
-/** Upsert a single-key metric row (INSERT … ON DUPLICATE KEY UPDATE). */
-async function upsertMetric(
-	conn: Executor,
-	table: string,
-	keyCol: string,
+type HtmlMetricKind = "article" | "entry";
+
+function metricParams(
 	key: number | string,
+	wordCount: number,
+	hash: string,
+): unknown[] {
+	return [
+		key,
+		wordCount,
+		estimateReadingSeconds(wordCount),
+		READING_WORDS_PER_MINUTE,
+		READING_METRICS_CALC_VERSION,
+		hash,
+	];
+}
+
+/** Insert or refresh the whole-perek metric row. */
+async function upsertPerekMetric(
+	conn: Executor,
+	perekId: number,
 	wordCount: number,
 	hash: string,
 ): Promise<void> {
 	await conn.execute(
-		`INSERT INTO ${table}
-			(${keyCol}, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+		`INSERT INTO tanah_perek_metric
+			(perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
 		 VALUES (?, ?, ?, ?, ?, ?)
 		 ON DUPLICATE KEY UPDATE
 			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
 			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
 			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
-		[
-			key,
-			wordCount,
-			estimateReadingSeconds(wordCount),
-			READING_WORDS_PER_MINUTE,
-			READING_METRICS_CALC_VERSION,
-			hash,
-		],
+		metricParams(perekId, wordCount, hash),
+	);
+}
+
+/** Insert or refresh one article metric row. */
+async function upsertArticleMetric(
+	conn: Executor,
+	articleId: number,
+	wordCount: number,
+	hash: string,
+): Promise<void> {
+	await conn.execute(
+		`INSERT INTO tanah_article_metric
+			(article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE
+			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
+			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
+			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
+		metricParams(articleId, wordCount, hash),
+	);
+}
+
+/** Insert or refresh one Tanahpedia entry metric row. */
+async function upsertEntryMetric(
+	conn: Executor,
+	entryId: string,
+	wordCount: number,
+	hash: string,
+): Promise<void> {
+	await conn.execute(
+		`INSERT INTO tanahpedia_entry_metric
+			(entry_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE
+			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
+			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
+			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
+		metricParams(entryId, wordCount, hash),
 	);
 }
 
@@ -170,47 +216,94 @@ async function upsertPerushMetric(
 	);
 }
 
-/** Replace a content item's whole ordered block set (block_idx positional). */
-async function replaceBlocks(
+/** Replace an article's whole ordered block set (block_idx positional). */
+async function replaceArticleBlocks(
 	conn: Executor,
-	table: string,
-	keyCol: string,
-	key: number | string,
+	articleId: number,
 	blocks: number[],
 ): Promise<void> {
-	await conn.execute(`DELETE FROM ${table} WHERE ${keyCol} = ?`, [key]);
+	await conn.execute(
+		"DELETE FROM tanah_article_metric_block WHERE article_id = ?",
+		[articleId],
+	);
 	let cumulative = 0;
 	for (const [idx, count] of blocks.entries()) {
 		cumulative += count;
 		await conn.execute(
-			`INSERT INTO ${table} (${keyCol}, block_idx, word_count, cumulative_words, calc_version)
+			`INSERT INTO tanah_article_metric_block (article_id, block_idx, word_count, cumulative_words, calc_version)
 			 VALUES (?, ?, ?, ?, ?)`,
-			[key, idx, count, cumulative, READING_METRICS_CALC_VERSION],
+			[articleId, idx, count, cumulative, READING_METRICS_CALC_VERSION],
 		);
 	}
 }
 
-/** Stored (hash, version) for every row of a single-key metric table. */
-async function storedHashes(
-	table: string,
-	keyCol: string,
-): Promise<Map<string, { source_hash: string; calc_version: number }>> {
-	const [rows] = await db.execute(
-		`SELECT ${keyCol} AS k, source_hash, calc_version FROM ${table}`,
-		[],
+/** Replace an entry's whole ordered block set (block_idx positional). */
+async function replaceEntryBlocks(
+	conn: Executor,
+	entryId: string,
+	blocks: number[],
+): Promise<void> {
+	await conn.execute(
+		"DELETE FROM tanahpedia_entry_metric_block WHERE entry_id = ?",
+		[entryId],
 	);
-	const map = new Map<string, { source_hash: string; calc_version: number }>();
-	for (const r of rows as {
-		k: number | string;
-		source_hash: string;
-		calc_version: number;
-	}[]) {
-		map.set(String(r.k), {
-			source_hash: r.source_hash,
-			calc_version: r.calc_version,
+	let cumulative = 0;
+	for (const [idx, count] of blocks.entries()) {
+		cumulative += count;
+		await conn.execute(
+			`INSERT INTO tanahpedia_entry_metric_block (entry_id, block_idx, word_count, cumulative_words, calc_version)
+			 VALUES (?, ?, ?, ?, ?)`,
+			[entryId, idx, count, cumulative, READING_METRICS_CALC_VERSION],
+		);
+	}
+}
+
+type StoredHashes = Map<string, { source_hash: string; calc_version: number }>;
+
+function collectStoredHashes(
+	rows: { k: number | string; source_hash: string; calc_version: number }[],
+): StoredHashes {
+	const map: StoredHashes = new Map();
+	for (const row of rows) {
+		map.set(String(row.k), {
+			source_hash: row.source_hash,
+			calc_version: row.calc_version,
 		});
 	}
 	return map;
+}
+
+/** Stored (hash, version) for every whole-perek metric row. */
+async function storedPerekHashes(): Promise<StoredHashes> {
+	const [rows] = await db.execute(
+		"SELECT perek_id AS k, source_hash, calc_version FROM tanah_perek_metric",
+		[],
+	);
+	return collectStoredHashes(
+		rows as { k: number; source_hash: string; calc_version: number }[],
+	);
+}
+
+/** Stored (hash, version) for every article metric row. */
+async function storedArticleHashes(): Promise<StoredHashes> {
+	const [rows] = await db.execute(
+		"SELECT article_id AS k, source_hash, calc_version FROM tanah_article_metric",
+		[],
+	);
+	return collectStoredHashes(
+		rows as { k: number; source_hash: string; calc_version: number }[],
+	);
+}
+
+/** Stored (hash, version) for every Tanahpedia entry metric row. */
+async function storedEntryHashes(): Promise<StoredHashes> {
+	const [rows] = await db.execute(
+		"SELECT entry_id AS k, source_hash, calc_version FROM tanahpedia_entry_metric",
+		[],
+	);
+	return collectStoredHashes(
+		rows as { k: string; source_hash: string; calc_version: number }[],
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +332,7 @@ async function backfillPerakim(): Promise<number> {
 	perakim.sort((a, b) => a.perekId - b.perekId);
 	console.log(`perek: ${perakim.length} perakim in corpus`);
 
-	const existing = await storedHashes("tanah_perek_metric", "perek_id");
+	const existing = await storedPerekHashes();
 	let written = 0;
 	let unchanged = 0;
 	for (const perek of perakim) {
@@ -254,14 +347,7 @@ async function backfillPerakim(): Promise<number> {
 		const conn = await pool.getConnection();
 		try {
 			await conn.beginTransaction();
-			await upsertMetric(
-				executor(conn),
-				"tanah_perek_metric",
-				"perek_id",
-				perek.perekId,
-				total,
-				hash,
-			);
+			await upsertPerekMetric(executor(conn), perek.perekId, total, hash);
 			// Pasuk rows play the block-table role; the unit key is `pasuk`.
 			await executor(conn).execute(
 				"DELETE FROM tanah_perek_pasuk_metric WHERE perek_id = ?",
@@ -300,33 +386,35 @@ async function backfillPerakim(): Promise<number> {
 // ---------------------------------------------------------------------------
 
 /** Rows written; callers use it to decide website revalidation. */
-async function backfillHtmlContent(opts: {
-	name: string;
-	table: string;
-	keyCol: string;
-	metricTable: string;
-	metricKeyCol: string;
-	blocksTable: string;
-	keyIsNumeric: boolean;
-	articleMainOnly?: boolean;
-}): Promise<number> {
-	const existing = await storedHashes(opts.metricTable, opts.metricKeyCol);
-	let lastKey: number | string = opts.keyIsNumeric ? 0 : "";
+async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
+	const existing =
+		kind === "article"
+			? await storedArticleHashes()
+			: await storedEntryHashes();
+	let lastKey: number | string = kind === "article" ? 0 : "";
 	let written = 0;
 	let unchanged = 0;
 	for (;;) {
-		const [rows] = await db.execute(
-			`SELECT ${opts.keyCol} AS k, content FROM ${opts.table}
-			 WHERE ${opts.keyCol} > ? ORDER BY ${opts.keyCol} LIMIT ${BATCH}`,
-			[lastKey],
-		);
+		const [rows] =
+			kind === "article"
+				? await db.execute(
+						`SELECT id AS k, content FROM tanah_article
+						 WHERE id > ? ORDER BY id LIMIT ${BATCH}`,
+						[lastKey],
+					)
+				: await db.execute(
+						`SELECT id AS k, content FROM tanahpedia_entry
+						 WHERE id > ? ORDER BY id LIMIT ${BATCH}`,
+						[lastKey],
+					);
 		const batch = rows as { k: number | string; content: string | null }[];
 		if (batch.length === 0) break;
 		for (const row of batch) {
 			const html = row.content ?? "";
-			const counted = opts.articleMainOnly
-				? countArticleHtmlBlocks(html)
-				: { ...countHtmlBlocks(html), countedText: htmlToPlainText(html) };
+			const counted =
+				kind === "article"
+					? countArticleHtmlBlocks(html)
+					: { ...countHtmlBlocks(html), countedText: htmlToPlainText(html) };
 			const { wordCount, blocks } = counted;
 			const hash = sha256(counted.countedText);
 			if (rowIsFresh(existing.get(String(row.k)), hash)) {
@@ -335,21 +423,23 @@ async function backfillHtmlContent(opts: {
 				const conn = await pool.getConnection();
 				try {
 					await conn.beginTransaction();
-					await upsertMetric(
-						executor(conn),
-						opts.metricTable,
-						opts.metricKeyCol,
-						row.k,
-						wordCount,
-						hash,
-					);
-					await replaceBlocks(
-						executor(conn),
-						opts.blocksTable,
-						opts.metricKeyCol,
-						row.k,
-						blocks,
-					);
+					if (kind === "article") {
+						await upsertArticleMetric(
+							executor(conn),
+							Number(row.k),
+							wordCount,
+							hash,
+						);
+						await replaceArticleBlocks(executor(conn), Number(row.k), blocks);
+					} else {
+						await upsertEntryMetric(
+							executor(conn),
+							String(row.k),
+							wordCount,
+							hash,
+						);
+						await replaceEntryBlocks(executor(conn), String(row.k), blocks);
+					}
 					await conn.commit();
 					written += 1;
 				} catch (err) {
@@ -363,7 +453,7 @@ async function backfillHtmlContent(opts: {
 		}
 		if (batch.length < BATCH) break;
 	}
-	console.log(`${opts.name}: ${written} written, ${unchanged} unchanged`);
+	console.log(`${kind}: ${written} written, ${unchanged} unchanged`);
 	return written;
 }
 
@@ -607,31 +697,14 @@ async function main(): Promise<void> {
 		changed.add("perek");
 	}
 	if (kinds.has("article")) {
-		const touched = await backfillHtmlContent({
-			name: "article",
-			table: "tanah_article",
-			keyCol: "id",
-			metricTable: "tanah_article_metric",
-			metricKeyCol: "article_id",
-			blocksTable: "tanah_article_metric_block",
-			keyIsNumeric: true,
-			articleMainOnly: true,
-		});
+		const touched = await backfillHtmlContent("article");
 		if (touched > 0) changed.add("article");
 	}
 	if (kinds.has("perush") && (await backfillPerushim()) > 0) {
 		changed.add("perush");
 	}
 	if (kinds.has("entry")) {
-		const touched = await backfillHtmlContent({
-			name: "entry",
-			table: "tanahpedia_entry",
-			keyCol: "id",
-			metricTable: "tanahpedia_entry_metric",
-			metricKeyCol: "entry_id",
-			blocksTable: "tanahpedia_entry_metric_block",
-			keyIsNumeric: false,
-		});
+		const touched = await backfillHtmlContent("entry");
 		if (touched > 0) changed.add("entry");
 	}
 	await revalidateWebsite(changed);

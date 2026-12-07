@@ -2,6 +2,7 @@ import { readFile, stat, writeFile, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import stableStringify from "fast-json-stable-stringify";
 
 export const POLICY = Object.freeze({
   repository: "bible-on-site/bible-on-site",
@@ -298,7 +299,7 @@ export class GitHubApi {
         method, redirect: "error", signal: AbortSignal.timeout(POLICY.requestTimeoutMs),
         headers: { Authorization: "Bearer " + this.token, Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
-        body: data === undefined ? undefined : JSON.stringify(data),
+        body: data === undefined ? undefined : stableStringify(data),
       });
       // A transient 5xx is retried within the same request budget, never
       // suppressed: after the last attempt the HTTP_<status> error stands.
@@ -388,7 +389,7 @@ export function durableJournal(path) {
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
     await mkdir(dirname(path), { recursive: true });
     const handle = await open(path, "a", 0o600);
-    try { await handle.writeFile(JSON.stringify(value) + "\n"); await handle.sync(); }
+    try { await handle.writeFile(stableStringify(value) + "\n"); await handle.sync(); }
     finally { await handle.close(); }
   };
 }
@@ -410,8 +411,8 @@ async function main() {
   } catch (error) { report = error.report ?? { complete: false, error: "CONTROL_FAILED" }; failed = true; }
   const evidence = ".artifacts/obsolete-merge-groups/proof.json";
   await mkdir(dirname(evidence), { recursive: true });
-  await writeFile(evidence, JSON.stringify(report, null, 2) + "\n");
-  console.log(JSON.stringify(report));
+  await writeFile(evidence, stableStringify(report, { space: 2 }) + "\n");
+  console.log(stableStringify(report));
   if (failed) process.exitCode = 1;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
