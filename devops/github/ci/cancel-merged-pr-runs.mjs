@@ -209,19 +209,24 @@ export async function cancelMergedRuns({ api, journal, dryRun = true }) {
 
 function parseResponse(text, includeHeaders) {
   if (!includeHeaders) return { data: text.trim() ? JSON.parse(text) : null };
-  const boundary = /\r?\n\r?\n/.exec(text);
+  const boundary = ["\r\n\r\n", "\r\n\n", "\n\r\n", "\n\n"].map(separator =>
+    ({ index: text.indexOf(separator), length: separator.length }))
+    .filter(candidate => candidate.index >= 0)
+    .sort((left, right) => left.index - right.index)[0];
   requireValue(boundary, "Invalid GitHub CLI response");
   const headers = text.slice(0, boundary.index);
-  const body = text.slice(boundary.index + boundary[0].length).trim();
-  return { data: body ? JSON.parse(body) : null,
-    hasNextPage: /^link:\s*[^\r\n]*rel="next"/im.test(headers) };
+  const body = text.slice(boundary.index + boundary.length).trim();
+  const link = headers.split("\n").map(line => line.endsWith("\r") ? line.slice(0, -1) : line)
+    .find(line => line.toLowerCase().startsWith("link:"));
+  return { data: body ? JSON.parse(body) : null, hasNextPage: link?.includes('rel="next"') === true };
 }
 
 function transientCliFailure(error, status) {
   if (status !== null) return status >= 500;
-  const detail = [error?.message, typeof error?.stderr === "string" ? error.stderr : ""].join("\n");
-  return error?.code === "ETIMEDOUT"
-    || /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|i\/o timeout|TLS handshake timeout|unexpected EOF/i.test(detail);
+  const detail = [error?.message, typeof error?.stderr === "string" ? error.stderr : ""].join("\n").toLowerCase();
+  return error?.code === "ETIMEDOUT" || ["econnreset", "econnrefused", "etimedout", "eai_again",
+    "enetunreach", "ehostunreach", "socket hang up", "i/o timeout", "tls handshake timeout", "unexpected eof"]
+    .some(token => detail.includes(token));
 }
 
 const execFileAsync = promisify(execFile);
