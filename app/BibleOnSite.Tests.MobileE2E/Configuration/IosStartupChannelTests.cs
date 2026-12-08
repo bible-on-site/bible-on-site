@@ -54,6 +54,60 @@ public sealed class IosStartupChannelTests
     }
 
     [Fact]
+    public void SlowFirstHomeLookupOverlapsReaderReadiness()
+    {
+        var executor = new ChannelExecutor("iOS") { FirstHomeLookupCost = TimeSpan.FromSeconds(30) };
+        var session = CreateIosSession(executor);
+        TimeSpan WaitForReaderReady(TimeSpan budget)
+        {
+            // The app's independent startup settles fifteen seconds into the
+            // first Home observation. A probe invoked before that observation
+            // waits; one invoked after the slow lookup observes it complete.
+            var readyAt = executor.FirstHomeLookupStartedAt?.AddSeconds(15)
+                ?? executor.Clock.GetUtcNow().AddSeconds(15);
+            if (executor.Clock.GetUtcNow() < readyAt)
+            {
+                executor.Clock.Advance(readyAt - executor.Clock.GetUtcNow());
+            }
+            return budget;
+        }
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true,
+            clock: executor.Clock, waitForReaderReady: WaitForReaderReady);
+
+        test.ConnectNow();
+
+        Assert.Equal(1, session.Acquisitions);
+        Assert.Equal(new[] { "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        AssertTappedHomeAt(executor, 201);
+    }
+
+    [Fact]
+    public void AnExhaustedStartupBudgetKeepsTheDeadlineFailure()
+    {
+        var executor = new ChannelExecutor("iOS")
+        {
+            FirstHomeLookupCost = TimeSpan.FromSeconds(43),
+            HittableCost = TimeSpan.FromMilliseconds(2500),
+        };
+        var session = CreateIosSession(executor);
+        var readinessProbes = 0;
+        TimeSpan WaitForReaderReady(TimeSpan budget)
+        {
+            readinessProbes++;
+            return budget;
+        }
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true,
+            clock: executor.Clock, waitForReaderReady: WaitForReaderReady);
+
+        Assert.Throws<WebDriverTimeoutException>(test.ConnectNow);
+
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        Assert.Equal(0, readinessProbes);
+        Assert.Empty(executor.Taps);
+    }
+
+    [Fact]
     public void AStaleHomeHandleRefreshesTheTapFrameWithoutRecoveringTheSession()
     {
         var executor = new ChannelExecutor("iOS") { StaleFirstHomeHandle = true, StallStaleRead = true };
@@ -182,7 +236,8 @@ public sealed class IosStartupChannelTests
     }
 
     private sealed class ChannelDeviceTest(ITestOutputHelper output, IMobileDeviceSession session,
-        TimeProvider clock, bool instrumented = false) : MobileDeviceTest(output, session)
+        TimeProvider clock, bool instrumented = false, Func<TimeSpan, TimeSpan>? waitForReaderReady = null)
+        : MobileDeviceTest(output, session)
     {
         protected override bool InstrumentedStartup => instrumented;
         protected override TimeProvider Clock => clock;
@@ -190,7 +245,7 @@ public sealed class IosStartupChannelTests
         {
             Assert.True(Guid.TryParseExact(launchId, "D", out _),
                 "an instrumented launch carries a canonical launch id");
-            return budget;
+            return waitForReaderReady?.Invoke(budget) ?? budget;
         }
         protected override TimeSpan LiveChannelProbe => TimeSpan.FromMilliseconds(700);
         public PerekPage StartupPage => Page;
@@ -222,6 +277,9 @@ public sealed class IosStartupChannelTests
         public bool StaysFaulted { get; init; }
         public bool StaleFirstHomeHandle { get; init; }
         public bool StallStaleRead { get; init; }
+        public TimeSpan FirstHomeLookupCost { get; init; }
+        public TimeSpan HittableCost { get; init; }
+        public DateTimeOffset? FirstHomeLookupStartedAt { get; private set; }
         public string Orientation { get; set; } = "PORTRAIT";
         public List<string> Commands { get; } = [];
         public List<string> Locators { get; } = [];
@@ -268,6 +326,8 @@ public sealed class IosStartupChannelTests
                 var home = locator == "HomeDailyPerek";
                 if (home)
                 {
+                    FirstHomeLookupStartedAt ??= Clock.GetUtcNow();
+                    Clock.Advance(FirstHomeLookupCost);
                     _homeLookups++;
                 }
                 value = platformName == "iOS"
@@ -301,6 +361,7 @@ public sealed class IosStartupChannelTests
             {
                 var id = (string)command.Parameters["id"]!;
                 HittableIds.Add(id);
+                Clock.Advance(HittableCost);
                 if (StaleFirstHomeHandle && id == "home-1")
                 {
                     if (StallStaleRead)
