@@ -123,23 +123,25 @@ function seferSuffix(
 	return { sefer: slot.slice(offset), offset };
 }
 
-interface RawSpan {
+type RawSpan = {
 	sefer: string;
-	/** The raw token right after the sefer (Pattern A) or before פרק (Pattern B),
-	 * or the first token of a bare citation (Pattern C). */
-	leadToken: string | null;
 	/** Numeric tokens after any additional slot: perek, pasuk[, pasukTo]. */
 	numbers: number[];
-	/**
-	 * Pattern C (bare space-separated form, e.g. "יהושע כג א"): no comma, so
-	 * for non-additional sefarim the leadToken IS the perek token and must be
-	 * prepended back to numbers.
-	 */
-	bareForm: boolean;
 	quote: string;
 	spanStart: number;
 	spanEnd: number;
-}
+} & (
+	| {
+			/** Pattern C's first numeral is always present; it is the perek for plain sefarim. */
+			leadToken: string;
+			bareForm: true;
+	  }
+	| {
+			/** The raw token right after the sefer (Pattern A) or before פרק (Pattern B). */
+			leadToken: string | null;
+			bareForm: false;
+	  }
+);
 
 /**
  * Finds raw citation-shaped spans by scanning atoms in code — deliberately
@@ -198,7 +200,7 @@ function numeral(atom: Atom | undefined): number | null {
 	return parseHebrewNumber(atom.text);
 }
 
-type NumeralCache = Record<string, number | undefined>;
+type NumeralCache = Record<string, number>;
 
 const isDash = (atom: Atom | undefined) =>
 	atom !== undefined && (atom.text === "-" || atom.text === "–");
@@ -210,7 +212,7 @@ function cachedNumeral(
 	if (atom === undefined) return null;
 	if (Object.hasOwn(cache, atom.text)) {
 		const cached = cache[atom.text];
-		return cached !== undefined && cached < 0 ? null : (cached ?? null);
+		return cached < 0 ? null : cached;
 	}
 	const value = numeral(atom);
 	cache[atom.text] = value ?? -1;
@@ -271,20 +273,33 @@ function slotBefore(
 function pushSpan(
 	spans: RawSpan[],
 	slot: { sefer: string; spanStart: number },
-	fields: Pick<RawSpan, "leadToken" | "numbers" | "bareForm">,
+	fields: { numbers: number[] } & (
+		| { leadToken: string; bareForm: true }
+		| { leadToken: string | null; bareForm: false }
+	),
 	endAtom: Atom,
 	plainText: string,
 ): void {
 	const quote = plainText.slice(slot.spanStart, endAtom.end).trim();
-	spans.push({
+	const span = {
 		sefer: slot.sefer,
-		leadToken: fields.leadToken,
 		numbers: fields.numbers,
-		bareForm: fields.bareForm,
 		quote,
 		spanStart: slot.spanStart,
 		spanEnd: slot.spanStart + quote.length,
-	});
+	};
+	if (fields.bareForm)
+		spans.push({
+			...span,
+			leadToken: fields.leadToken,
+			bareForm: true,
+		});
+	else
+		spans.push({
+			...span,
+			leadToken: fields.leadToken,
+			bareForm: false,
+		});
 }
 
 function findSpans(
@@ -294,10 +309,7 @@ function findSpans(
 	numbers: NumeralCache,
 ): RawSpan[] {
 	const atoms = tokenize(plainText);
-	const slotCache = new Map<
-		string,
-		{ sefer: string; offset: number } | null
-	>();
+	const slotCache = new Map<string, { sefer: string; offset: number } | null>();
 	const spans: RawSpan[] = [];
 
 	// Form A — `<sefer> [<num>] <num> , <num> (-<num>)?`, anchored on commas.
@@ -308,7 +320,14 @@ function findSpans(
 		if (perek === null || pasuk === null) continue;
 		const lead = cachedNumeral(atoms[i - 2], numbers);
 		const numStart = lead === null ? i - 1 : i - 2;
-		const slot = slotBefore(atoms, numStart, trie, lastLetters, plainText, slotCache);
+		const slot = slotBefore(
+			atoms,
+			numStart,
+			trie,
+			lastLetters,
+			plainText,
+			slotCache,
+		);
 		if (!slot) continue;
 		const tail = rangeTail(atoms, i + 2, numbers);
 		pushSpan(
@@ -337,7 +356,14 @@ function findSpans(
 		const lead = cachedNumeral(atoms[perekIndex - 2], numbers);
 		// The sefer slot ends just before the additional lead or before פרק.
 		const numStart = lead === null ? perekIndex - 1 : perekIndex - 2;
-		const slot = slotBefore(atoms, numStart, trie, lastLetters, plainText, slotCache);
+		const slot = slotBefore(
+			atoms,
+			numStart,
+			trie,
+			lastLetters,
+			plainText,
+			slotCache,
+		);
 		if (!slot) continue;
 		const tail = rangeTail(atoms, i + 2, numbers);
 		pushSpan(
@@ -428,13 +454,13 @@ function interpret(
 						(p) =>
 							p.perekInContext ===
 							(span.bareForm
-								? parseHebrewNumber(span.leadToken ?? "")
+								? parseHebrewNumber(span.leadToken)
 								: span.numbers[0]),
 					)
 					.map((p) => p.id),
 			);
 		}
-	} else if (span.bareForm && span.leadToken !== null) {
+	} else if (span.bareForm) {
 		// Bare form on a plain (or alias-pinned) sefer: the first token is the
 		// perek itself — prepend it back onto the numbers list.
 		const leadNum = parseHebrewNumber(span.leadToken);
@@ -510,7 +536,12 @@ export function extractCitations(
 	const lastLetters = new Set([...names].map((name) => name.at(-1) ?? ""));
 	const resolved: ResolvedCitation[] = [];
 	const ambiguous: AmbiguousCitation[] = [];
-	for (const span of findSpans(plainText, trie, lastLetters, Object.create(null))) {
+	for (const span of findSpans(
+		plainText,
+		trie,
+		lastLetters,
+		Object.create(null),
+	)) {
 		const outcome = interpret(span, catalogue);
 		if (!outcome) continue;
 		if ("reason" in outcome) ambiguous.push(outcome);

@@ -140,8 +140,11 @@ function cacheImmutableToolRead(
 ) {
 	immutableToolReads.delete(key);
 	if (immutableToolReads.size >= 64) {
-		const oldest = immutableToolReads.keys().next().value;
-		if (oldest !== undefined) immutableToolReads.delete(oldest);
+		// The size check guarantees one iteration even though the iterator type does not.
+		for (const oldest of immutableToolReads.keys()) {
+			immutableToolReads.delete(oldest);
+			break;
+		}
 	}
 	immutableToolReads.set(key, value);
 }

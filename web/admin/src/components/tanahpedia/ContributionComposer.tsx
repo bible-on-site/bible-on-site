@@ -685,6 +685,7 @@ function ChangeFields({
 									: field === "placeId"
 										? catalogue.places
 										: null;
+								const label = FIELD_LABELS[field] ?? field;
 								const update = (next: string) =>
 									onChange({
 										...value,
@@ -734,10 +735,10 @@ function ChangeFields({
 									);
 								return (
 									<label key={field} htmlFor={`${value.key}-${field}`}>
-										{FIELD_LABELS[field] ?? field}
+										{label}
 										{choices ? (
 											<CatalogueReferenceSelect
-												label={FIELD_LABELS[field] ?? field}
+												label={label}
 												kind={field === "placeId" ? "place" : "person"}
 												value={current}
 												required

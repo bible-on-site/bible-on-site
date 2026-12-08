@@ -82,6 +82,15 @@ describe("canonical agent chapter lookup", () => {
 		expect(pickerIds("עזרא 13", fixture)).toEqual([413]);
 		expect(pickerIds("נחמיה 13", fixture)).toEqual([413]);
 	});
+	it("applies pasuk bounds to picker reference searches", () => {
+		const fixture = [
+			row(105, "שמואל", 5, "א", 10),
+			row(205, "שמואל", 5, "ב", 20),
+		];
+		expect(pickerIds("שמואל ה טו", fixture)).toEqual([205]);
+		expect(pickerIds("שמואל א ה ה", fixture)).toEqual([105]);
+		expect(pickerIds("שמואל א ה טו", fixture)).toEqual([]);
+	});
 	it("supports split-book-only and exact split-book chapter queries", () => {
 		expect(ids("שמואל א")).toEqual([105, 106]);
 		expect(ids("שמואל א ה")).toEqual([105]);

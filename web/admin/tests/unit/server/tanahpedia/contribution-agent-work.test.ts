@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 	assigned: vi.fn(),
 	lockContext: vi.fn(),
 	touch: vi.fn(),
+	sync: vi.fn(),
 	article: vi.fn(),
 	mention: vi.fn(),
 	perek: vi.fn(),
@@ -59,7 +60,7 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 		mocks.item = structuredClone(item);
 		return item;
 	},
-	syncContributionGenerationQueue: vi.fn(),
+	syncContributionGenerationQueue: mocks.sync,
 }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	getAssignedContributionAgent: mocks.assigned,
@@ -913,6 +914,111 @@ describe("assignment-driven leased contribution work", () => {
 			}),
 		).toBeNull();
 		expect(job().status).toBe("failed");
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it.each([
+		{ status: "failed" as const, expiry: null, claims: false },
+		{ status: "running" as const, expiry: "future", claims: false },
+		{
+			status: "running" as const,
+			expiry: "2000-01-01T00:00:00.000Z",
+			claims: true,
+		},
+	])(
+		"repairs only non-queueable $status leases while reclaiming expired ones",
+		async ({ status, expiry, claims }) => {
+			job().status = status;
+			job().leaseExpiresAt =
+				expiry === "future"
+					? new Date(Date.now() + 60000).toISOString()
+					: expiry;
+			if (!claims)
+				mocks.query.mockResolvedValueOnce([{ id }]).mockResolvedValueOnce([]);
+			const value = await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			});
+			expect(Boolean(value)).toBe(claims);
+			expect(mocks.sync).toHaveBeenCalledTimes(claims ? 0 : 1);
+		},
+	);
+	it("stops a repeated stale queue row instead of looping", async () => {
+		job().status = "failed";
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(2);
+		expect(mocks.sync).toHaveBeenCalledTimes(1);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("stops a repeated incompatible-agent queue row instead of looping", async () => {
+		mocks.assigned.mockResolvedValue({
+			...agent(),
+			provider: "aws_llm" as const,
+		});
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(2);
+		expect(mocks.sync).toHaveBeenCalledTimes(1);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("bounds stale-status projection repairs at two hundred rows", async () => {
+		job().status = "failed";
+		let scan = 0;
+		mocks.query.mockImplementation(async () => [
+			{
+				id: `00000000-0000-4000-8000-${String(scan++).padStart(12, "0")}`,
+			},
+		]);
+		mocks.read.mockImplementation(async (_conn, rowId: string) => ({
+			...structuredClone(current()),
+			id: rowId,
+		}));
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(200);
+		expect(mocks.sync).toHaveBeenCalledTimes(200);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("bounds incompatible-agent projection repairs at two hundred rows", async () => {
+		let scan = 0;
+		mocks.query.mockImplementation(async () => [
+			{
+				id: `00000000-0000-4000-8000-${String(scan++).padStart(12, "0")}`,
+			},
+		]);
+		mocks.read.mockImplementation(async (_conn, rowId: string) => ({
+			...structuredClone(current()),
+			id: rowId,
+		}));
+		mocks.assigned.mockImplementation(async () => ({
+			...agent(),
+			provider: "aws_llm" as const,
+		}));
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(200);
+		expect(mocks.sync).toHaveBeenCalledTimes(200);
 		expect(mocks.initial).not.toHaveBeenCalled();
 	});
 	it("settles an ineligible agent instead of letting it starve later queued work", async () => {

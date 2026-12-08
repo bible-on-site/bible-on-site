@@ -464,19 +464,22 @@ export function ContributionRecordFields({
 							allowFuture={field.allowFuture}
 						/>
 					);
-				if (field.type === "reference" && field.reference !== "alternative")
+				if (field.type === "reference" && field.reference !== "alternative") {
+					// Every reference field is constructed with its reference key.
+					const reference = field.reference as string;
 					return (
 						<ReferenceField
 							key={key}
 							label={label}
 							required={!field.nullable}
 							value={value}
-							choices={catalogue.references?.[field.reference ?? ""] ?? []}
-							referenceKind={field.reference ?? ""}
+							choices={catalogue.references?.[reference] ?? []}
+							referenceKind={reference}
 							catalogue={catalogue}
 							onChange={(v) => update(key, v)}
 						/>
 					);
+				}
 				if (field.type === "enum" || field.type === "boolean")
 					return (
 						<label key={key}>

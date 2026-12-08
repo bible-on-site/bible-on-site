@@ -211,12 +211,10 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 			word,
 			postings,
 		}))
-		.sort((left, right) =>
-			left.reversed < right.reversed
-				? -1
-				: left.reversed > right.reversed
-					? 1
-					: 0,
+		.sort(
+			(left, right) =>
+				Number(left.reversed > right.reversed) -
+				Number(left.reversed < right.reversed),
 		);
 	function lowerBound(prefix: string) {
 		let low = 0,
@@ -325,10 +323,8 @@ export function createScriptureOccurrenceIndex(chapters: readonly Chapter[]) {
 				a.segmentEnd - b.segmentEnd,
 		);
 		orderedCache.set(cacheKey, ordered);
-		if (orderedCache.size > 16) {
-			const oldest = orderedCache.keys().next().value;
-			if (oldest !== undefined) orderedCache.delete(oldest);
-		}
+		if (orderedCache.size > 16)
+			orderedCache.delete(orderedCache.keys().next().value as string);
 		return pageOrdered(ordered, cursor, limit);
 	}
 

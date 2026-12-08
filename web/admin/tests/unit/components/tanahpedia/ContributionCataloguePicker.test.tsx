@@ -1,12 +1,35 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
+	type CatalogueChoicePage,
 	CatalogueReferenceSelect,
 	CatalogueTargetSelect,
 	type LoadCatalogueReferences,
 	type SearchCatalogueReferences,
 } from "~/components/tanahpedia/ContributionCataloguePicker";
+
+function deferred<T>() {
+	let resolve: (value: T) => void = () => {};
+	let reject: (reason?: unknown) => void = () => {};
+	const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+		resolve = resolvePromise;
+		reject = rejectPromise;
+	});
+	return { promise, resolve, reject };
+}
+function page<T extends { id: string | number }>(
+	items: T[],
+	nextCursor: number | null = null,
+): CatalogueChoicePage<T> {
+	return { items, total: items.length, nextCursor };
+}
 
 function ReferenceHarness({
 	searchReferences,
@@ -46,7 +69,9 @@ function TargetHarness({
 		total: number;
 		nextCursor: number | null;
 	}>;
-	onSelect: (target: { kind: string; id: string; label: string } | null) => void;
+	onSelect: (
+		target: { kind: string; id: string; label: string } | null,
+	) => void;
 }) {
 	const [value, setValue] = useState("found");
 	return (
@@ -110,61 +135,125 @@ describe("contribution catalogue pickers", () => {
 		expect(screen.getByLabelText("איש")).toHaveDisplayValue("יצחק");
 	});
 
-	it("surfaces reference search failures", async () => {
-		const searchReferences = vi.fn(async () => {
-			throw new Error("החיפוש נכשל");
-		});
-		const loadReferences = vi.fn(async () => []);
-		render(
-			<CatalogueReferenceSelect
-				label="איש"
-				kind="person"
-				value="chosen"
-				searchReferences={searchReferences}
-				loadReferences={loadReferences}
-				onChange={() => {}}
-			/>,
-		);
-		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("החיפוש נכשל"),
-		);
-		expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
-	});
-
-	it("surfaces reference exact-load failures", async () => {
+	it("clears a pending reference search when the catalogue kind changes", async () => {
 		const searchReferences = vi.fn(async () => ({
 			items: [],
 			total: 0,
 			nextCursor: null,
 		}));
-		const loadReferences = vi.fn(async () => {
-			throw new Error("הטעינה נכשלה");
+		const picker = (kind: string) => (
+			<CatalogueReferenceSelect
+				label="איש"
+				kind={kind}
+				value=""
+				searchReferences={searchReferences}
+				onChange={() => {}}
+			/>
+		);
+		const { rerender } = render(picker(""));
+		fireEvent.change(screen.getByLabelText("איש - חיפוש"), {
+			target: { value: "אב" },
+		});
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("", "אב", 0),
+		);
+		rerender(picker("person"));
+		expect(screen.getByLabelText("איש - חיפוש")).toHaveValue("");
+	});
+
+	it("ignores a stale reference search result after the query changes", async () => {
+		const stale = deferred<CatalogueChoicePage<{ id: string; name: string }>>();
+		const searchReferences = vi.fn((_kind: string, query: string) => {
+			if (query === "ישן") return stale.promise;
+			return Promise.resolve(
+				query === "חדש"
+					? page([{ id: "fresh", name: "תוצאה חדשה" }])
+					: page([]),
+			);
 		});
 		render(
 			<CatalogueReferenceSelect
 				label="איש"
 				kind="person"
-				value="chosen"
+				value=""
 				searchReferences={searchReferences}
-				loadReferences={loadReferences}
 				onChange={() => {}}
 			/>,
 		);
+		const input = screen.getByLabelText("איש - חיפוש");
+		fireEvent.change(input, { target: { value: "ישן" } });
 		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("הטעינה נכשלה"),
+			expect(searchReferences).toHaveBeenCalledWith("person", "ישן", 0),
 		);
-		expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
+		fireEvent.change(input, { target: { value: "חדש" } });
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "חדש", 0),
+		);
+		expect(
+			await screen.findByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
+		await act(async () => {
+			stale.resolve(page([{ id: "stale", name: "תוצאה מיושנת" }]));
+		});
+		expect(
+			screen.queryByRole("option", { name: "תוצאה מיושנת" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
 	});
 
-	it("surfaces a failure while loading another reference page", async () => {
+	it("ignores a stale reference search failure after the query changes", async () => {
+		const stale = deferred<CatalogueChoicePage<{ id: string; name: string }>>();
+		const searchReferences = vi.fn((_kind: string, query: string) => {
+			if (query === "ישן") return stale.promise;
+			return Promise.resolve(
+				query === "חדש"
+					? page([{ id: "fresh", name: "תוצאה חדשה" }])
+					: page([]),
+			);
+		});
+		render(
+			<CatalogueReferenceSelect
+				label="איש"
+				kind="person"
+				value=""
+				searchReferences={searchReferences}
+				onChange={() => {}}
+			/>,
+		);
+		const input = screen.getByLabelText("איש - חיפוש");
+		fireEvent.change(input, { target: { value: "ישן" } });
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "ישן", 0),
+		);
+		fireEvent.change(input, { target: { value: "חדש" } });
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "חדש", 0),
+		);
+		expect(
+			await screen.findByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
+		await act(async () => {
+			stale.reject(new Error("כשל מיושן"));
+		});
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
+	});
+
+	it("ignores a stale additional reference page after the query changes", async () => {
+		const nextPage =
+			deferred<CatalogueChoicePage<{ id: string; name: string }>>();
 		const searchReferences = vi.fn(
-			async (_kind: string, _query: string, cursor = 0) => {
-				if (cursor !== 0) throw new Error("העמוד הבא נכשל");
-				return {
-					items: [{ id: "first", name: "ראשון" }],
-					total: 2,
-					nextCursor: 1,
-				};
+			(_kind: string, query: string, cursor = 0) => {
+				if (cursor === 1) return nextPage.promise;
+				return Promise.resolve(
+					query === "חדש"
+						? page([{ id: "fresh", name: "תוצאה חדשה" }])
+						: page([{ id: "first", name: "ראשון" }], 1),
+				);
 			},
 		);
 		render(
@@ -176,15 +265,165 @@ describe("contribution catalogue pickers", () => {
 				onChange={() => {}}
 			/>,
 		);
-		const button = await screen.findByRole("button", {
-			name: "טעינת אפשרויות נוספות",
-		});
-		fireEvent.click(button);
-		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("העמוד הבא נכשל"),
+		fireEvent.click(
+			await screen.findByRole("button", { name: "טעינת אפשרויות נוספות" }),
 		);
-		expect(screen.getByRole("option", { name: "ראשון" })).toBeInTheDocument();
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "", 1),
+		);
+		fireEvent.change(screen.getByLabelText("איש - חיפוש"), {
+			target: { value: "חדש" },
+		});
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "חדש", 0),
+		);
+		expect(
+			await screen.findByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
+		await act(async () => {
+			nextPage.resolve(page([{ id: "second", name: "עמוד מיושן" }]));
+		});
+		expect(
+			screen.queryByRole("option", { name: "עמוד מיושן" }),
+		).not.toBeInTheDocument();
 	});
+
+	it("ignores a stale additional-page failure after the query changes", async () => {
+		const nextPage =
+			deferred<CatalogueChoicePage<{ id: string; name: string }>>();
+		const searchReferences = vi.fn(
+			(_kind: string, query: string, cursor = 0) => {
+				if (cursor === 1) return nextPage.promise;
+				return Promise.resolve(
+					query === "חדש"
+						? page([{ id: "fresh", name: "תוצאה חדשה" }])
+						: page([{ id: "first", name: "ראשון" }], 1),
+				);
+			},
+		);
+		render(
+			<CatalogueReferenceSelect
+				label="איש"
+				kind="person"
+				value=""
+				searchReferences={searchReferences}
+				onChange={() => {}}
+			/>,
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "טעינת אפשרויות נוספות" }),
+		);
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "", 1),
+		);
+		fireEvent.change(screen.getByLabelText("איש - חיפוש"), {
+			target: { value: "חדש" },
+		});
+		await waitFor(() =>
+			expect(searchReferences).toHaveBeenCalledWith("person", "חדש", 0),
+		);
+		expect(
+			await screen.findByRole("option", { name: "תוצאה חדשה" }),
+		).toBeInTheDocument();
+		await act(async () => {
+			nextPage.reject(new Error("כשל מיושן"));
+		});
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+	});
+
+	it.each([
+		[new Error("החיפוש נכשל"), "החיפוש נכשל"],
+		["database unavailable", "חיפוש הערכים נכשל"],
+	] as const)(
+		"surfaces reference search failures %#",
+		async (failure, message) => {
+			const searchReferences = vi.fn(async () => {
+				throw failure;
+			});
+			const loadReferences = vi.fn(async () => []);
+			render(
+				<CatalogueReferenceSelect
+					label="איש"
+					kind="person"
+					value="chosen"
+					searchReferences={searchReferences}
+					loadReferences={loadReferences}
+					onChange={() => {}}
+				/>,
+			);
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent(message),
+			);
+			expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
+		},
+	);
+
+	it.each([
+		[new Error("הטעינה נכשלה"), "הטעינה נכשלה"],
+		["database unavailable", "טעינת הערך נכשלה"],
+	] as const)(
+		"surfaces reference exact-load failures %#",
+		async (failure, message) => {
+			const searchReferences = vi.fn(async () => ({
+				items: [],
+				total: 0,
+				nextCursor: null,
+			}));
+			const loadReferences = vi.fn(async () => {
+				throw failure;
+			});
+			render(
+				<CatalogueReferenceSelect
+					label="איש"
+					kind="person"
+					value="chosen"
+					searchReferences={searchReferences}
+					loadReferences={loadReferences}
+					onChange={() => {}}
+				/>,
+			);
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent(message),
+			);
+			expect(loadReferences).toHaveBeenCalledWith("person", ["chosen"]);
+		},
+	);
+
+	it.each([
+		[new Error("העמוד הבא נכשל"), "העמוד הבא נכשל"],
+		["database unavailable", "חיפוש הערכים נכשל"],
+	] as const)(
+		"surfaces a failure while loading another reference page %#",
+		async (failure, message) => {
+			const searchReferences = vi.fn(
+				async (_kind: string, _query: string, cursor = 0) => {
+					if (cursor !== 0) throw failure;
+					return {
+						items: [{ id: "first", name: "ראשון" }],
+						total: 2,
+						nextCursor: 1,
+					};
+				},
+			);
+			render(
+				<CatalogueReferenceSelect
+					label="איש"
+					kind="person"
+					value=""
+					searchReferences={searchReferences}
+					onChange={() => {}}
+				/>,
+			);
+			const button = await screen.findByRole("button", {
+				name: "טעינת אפשרויות נוספות",
+			});
+			fireEvent.click(button);
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent(message),
+			);
+			expect(screen.getByRole("option", { name: "ראשון" })).toBeInTheDocument();
+		},
+	);
 
 	it("pages target search results and exact-loads a target outside the first page", async () => {
 		const searchTargets = vi.fn(
@@ -257,29 +496,35 @@ describe("contribution catalogue pickers", () => {
 		expect(screen.getByLabelText("קשר קיים")).toHaveValue("");
 	});
 
-	it("surfaces target exact-load failures", async () => {
-		const searchTargets = vi.fn(async () => ({
-			items: [],
-			total: 0,
-			nextCursor: null,
-		}));
-		const loadTargets = vi.fn(async () => {
-			throw new Error("היעד לא נמצא");
-		});
-		render(
-			<CatalogueTargetSelect
-				label="קשר קיים"
-				kind="parent_child"
-				value="missing"
-				emptyLabel="חדש"
-				searchTargets={searchTargets}
-				loadTargets={loadTargets}
-				onSelect={() => {}}
-			/>,
-		);
-		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("היעד לא נמצא"),
-		);
-		expect(loadTargets).toHaveBeenCalledWith("parent_child", ["missing"]);
-	});
+	it.each([
+		[new Error("היעד לא נמצא"), "היעד לא נמצא"],
+		["database unavailable", "טעינת הערך נכשלה"],
+	] as const)(
+		"surfaces target exact-load failures %#",
+		async (failure, message) => {
+			const searchTargets = vi.fn(async () => ({
+				items: [],
+				total: 0,
+				nextCursor: null,
+			}));
+			const loadTargets = vi.fn(async () => {
+				throw failure;
+			});
+			render(
+				<CatalogueTargetSelect
+					label="קשר קיים"
+					kind="parent_child"
+					value="missing"
+					emptyLabel="חדש"
+					searchTargets={searchTargets}
+					loadTargets={loadTargets}
+					onSelect={() => {}}
+				/>,
+			);
+			await waitFor(() =>
+				expect(screen.getByRole("alert")).toHaveTextContent(message),
+			);
+			expect(loadTargets).toHaveBeenCalledWith("parent_child", ["missing"]);
+		},
+	);
 });

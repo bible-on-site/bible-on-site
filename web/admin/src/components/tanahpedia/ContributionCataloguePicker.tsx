@@ -96,10 +96,12 @@ function useDebouncedSearch<T extends { id: string | number }>(
 		return () => clearTimeout(timer);
 	}, [search, kind, query]);
 	const loadMore = () => {
-		if (!search || state.nextCursor === null) return;
 		const generation = ++request.current;
 		setState((current) => ({ ...current, loading: true }));
-		search(kind, query, state.nextCursor)
+		// The picker renders this handler only while a search function and cursor exist.
+		const searchPage = search as NonNullable<typeof search>;
+		const cursor = state.nextCursor as number;
+		searchPage(kind, query, cursor)
 			.then((page) => {
 				if (request.current !== generation) return;
 				setState((current) => ({

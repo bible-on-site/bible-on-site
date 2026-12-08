@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
 	type ContributionCatalogue,
 	ContributionComposer,
 } from "~/components/tanahpedia/ContributionComposer";
 import { ContributionDiff } from "~/components/tanahpedia/ContributionDiff";
+import { ContributionRecordFields } from "~/components/tanahpedia/ContributionRecordFields";
 import { CONTRIBUTION_RECORDS } from "~/lib/tanahpedia/contribution-records";
 import { WEBSITE_BASE } from "~/lib/website-base";
 
@@ -47,6 +49,32 @@ const catalogue: ContributionCatalogue = {
 		},
 	],
 };
+function SourceReferenceHarness({
+	changed,
+}: {
+	changed: (fields: Record<string, string>) => void;
+}) {
+	const [fields, setFields] = useState<Record<string, string>>({
+		targetKind: "parent_child",
+		targetId: "",
+		sourceType: "other",
+		perekId: "",
+		pasukNumber: "",
+		perushId: "",
+		sourceText: "מקור בדיקה",
+	});
+	return (
+		<ContributionRecordFields
+			kind="source_reference"
+			fields={fields}
+			catalogue={catalogue}
+			onChange={(next) => {
+				changed(next);
+				setFields(next);
+			}}
+		/>
+	);
+}
 function change(label: string, value: string) {
 	fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -150,6 +178,35 @@ describe("category forms and domain diffs", () => {
 			kind: "source_reference",
 			after: { targetKind: "parent_child", targetId: OTHER },
 		});
+	});
+	it("renders an empty reference picker when its catalogue list is absent", () => {
+		render(
+			<ContributionRecordFields
+				kind="person_birth_date"
+				fields={{}}
+				catalogue={{ people: [], places: [], entities: [], targets: [] }}
+				onChange={() => {}}
+			/>,
+		);
+		expect(screen.getByLabelText("איש")).toHaveValue("");
+		expect(screen.getByRole("option", { name: "בחירה" })).toBeInTheDocument();
+	});
+	it("clears a structured fact target through its catalogue target selector", () => {
+		const changed = vi.fn();
+		render(<SourceReferenceHarness changed={changed} />);
+		fireEvent.change(screen.getByLabelText("הטענה או היישות"), {
+			target: { value: OTHER },
+		});
+		expect(changed).toHaveBeenLastCalledWith(
+			expect.objectContaining({ targetId: OTHER }),
+		);
+		fireEvent.change(screen.getByLabelText("הטענה או היישות"), {
+			target: { value: "" },
+		});
+		expect(changed).toHaveBeenLastCalledWith(
+			expect.objectContaining({ targetId: "" }),
+		);
+		expect(screen.getByLabelText("הטענה או היישות")).toHaveValue("");
 	});
 	it("clears incompatible citation fields when switching to a bibliographic source", async () => {
 		const submit = setup("source_reference");

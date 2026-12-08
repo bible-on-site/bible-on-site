@@ -270,14 +270,18 @@ describe("pending proposal base refresh", () => {
 			mocks.items.set(ID, pending);
 			mocks.query.mockImplementation(async (sql: string, params: unknown[]) =>
 				sql.includes("tanahpedia_contribution_affected_index")
-					? openProjectionRows()
+					? [{ id: ID, number: snapshot.number }]
 					: sql.includes("MAX(number)")
 						? [{ lastNumber: 2 }]
 						: params[0] === 0
 							? [{ id: ID, number: 1, data: snapshot }]
 							: [],
 			);
-			await refreshPendingContributionBases(trigger);
+			await expect(refreshPendingContributionBases(trigger)).resolves.toEqual({
+				scanned: 1,
+				refreshed: 0,
+				blocked: 0,
+			});
 			expect(mocks.prepare).not.toHaveBeenCalled();
 			expect(item(ID).version).toBe(1);
 		},

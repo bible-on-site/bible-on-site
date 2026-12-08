@@ -623,6 +623,46 @@ describe("issues and PR administration", () => {
 			}),
 		);
 	});
+	it("wires demand catalogue searches through the shared composer", async () => {
+		mocks.search = { id: "new" };
+		mocks.catalogueTargetSearch.mockResolvedValue({
+			items: [{ kind: "parent_child", id: PRID, label: "אברהם → יצחק" }],
+			total: 1,
+			nextCursor: null,
+		});
+		mocks.catalogueReferenceSearch.mockResolvedValue({
+			items: [{ id: ID, name: "אברהם", entityType: "PERSON" }],
+			total: 1,
+			nextCursor: null,
+		});
+		show("pr");
+		fireEvent.change(
+			await screen.findByLabelText("קשר או זיהוי קיים - חיפוש"),
+			{ target: { value: "אב" } },
+		);
+		await waitFor(() =>
+			expect(mocks.catalogueTargetSearch).toHaveBeenCalledWith({
+				data: { kind: "parent_child", q: "אב", cursor: 0, limit: 25 },
+			}),
+		);
+		expect(
+			await screen.findByRole("option", { name: "אברהם → יצחק" }),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("סוג שינוי"), {
+			target: { value: "metadata" },
+		});
+		fireEvent.change(await screen.findByLabelText("יישות - חיפוש"), {
+			target: { value: "אבר" },
+		});
+		await waitFor(() =>
+			expect(mocks.catalogueReferenceSearch).toHaveBeenCalledWith({
+				data: { kind: "entity", q: "אבר", cursor: 0, limit: 25 },
+			}),
+		);
+		expect(
+			await screen.findByRole("option", { name: "אברהם (אישים)" }),
+		).toBeInTheDocument();
+	});
 	it("loads an authenticated one-article preview in the normal PR composer", async () => {
 		mocks.search = { id: "new" };
 		mocks.articlePreview.mockResolvedValue({
@@ -2216,7 +2256,10 @@ describe("issues and PR administration", () => {
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
-		).toHaveAttribute("href", `/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`);
+		).toHaveAttribute(
+			"href",
+			`/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`,
+		);
 		const linked = within(
 			screen.getByRole("region", { name: "הצעות השינוי של הפנייה" }),
 		);

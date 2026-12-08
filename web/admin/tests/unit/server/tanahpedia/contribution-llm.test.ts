@@ -417,6 +417,38 @@ describe("issue-to-PR LLM generation", () => {
 			name: "קבוצת דעות חלופיות",
 		});
 	});
+	it("expands dependent reference candidates through their referenced owner", async () => {
+		issue.description = "אדם";
+		const dependent = "00000000-0000-4000-8000-000000000004";
+		mocks.catalogue.mockResolvedValue({
+			people: [],
+			places: [],
+			entities: [],
+			references: {
+				person: [{ id: ID, name: "אדם" }],
+				entry: [{ id: dependent, name: "לא מוזכר", ownerId: ID }],
+			},
+			targets: [],
+		});
+		const context = await prepareContributionGeneration(input);
+		expect(context.modelCatalogue.references?.entry).toContainEqual({
+			id: dependent,
+			name: "לא מוזכר",
+			ownerId: ID,
+		});
+	});
+	it("omits target candidates that have no current state", async () => {
+		issue.description = `existing fact ${ID}`;
+		mocks.catalogue.mockResolvedValue({
+			people: [],
+			places: [],
+			entities: [],
+			references: {},
+			targets: [{ kind: "parent_child", id: ID }],
+		});
+		const context = await prepareContributionGeneration(input);
+		expect(context.modelCatalogue.targets).toEqual([]);
+	});
 	it("preloads an exact scoped target beyond bounded name-search candidates", async () => {
 		issue.scope = { kind: "metadata", targetId: ID };
 		mocks.scopeContext.mockResolvedValue({

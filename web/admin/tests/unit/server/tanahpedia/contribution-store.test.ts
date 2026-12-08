@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Contribution } from "~/lib/tanahpedia/contributions";
+import { contributionAffectedness } from "~/server/tanahpedia/contribution-affectedness.server";
 
 const mocks = vi.hoisted(() => ({
 	execute: vi.fn(),
@@ -39,6 +40,40 @@ const row = {
 	version: 1,
 	data: JSON.stringify(item),
 };
+type GenerationJob = NonNullable<Contribution["generation"]>;
+const generationJob = (
+	overrides: Partial<GenerationJob> = {},
+): GenerationJob => ({
+	id: "job",
+	status: "queued",
+	requestedAt: "",
+	requestedBy: "",
+	attempts: 0,
+	apiVersion: 1,
+	worker: null,
+	model: null,
+	leaseHash: null,
+	leaseExpiresAt: null,
+	claimedVersion: null,
+	contextHash: null,
+	outputHash: null,
+	prIds: [],
+	error: null,
+	...overrides,
+});
+const queuedPr = (
+	assignee: Contribution["assignee"],
+	generation: GenerationJob,
+): Contribution => ({
+	...item,
+	kind: "pr",
+	state: "open",
+	evidence: [],
+	changes: [],
+	events: [],
+	assignee,
+	generation,
+});
 
 describe("durable contribution storage", () => {
 	beforeEach(async () => {
@@ -205,6 +240,76 @@ describe("durable contribution storage", () => {
 		expect(await store.withContributions(work)).toBe("result");
 		expect(work).toHaveBeenCalledWith(mocks.conn);
 	});
+	it("projects article collisions in the article namespace and other collisions by raw subject id", () => {
+		const collision = (kind: "article" | "entity") =>
+			({
+				...item,
+				changes: [],
+				domainConflict: "conflict",
+				subjectConflict: {
+					subject: { kind, id: "42" },
+					contributionNumber: 7,
+				},
+			}) as Contribution;
+
+		expect(contributionAffectedness(collision("article")).references).toEqual(
+			new Set(["article:42"]),
+		);
+		expect(contributionAffectedness(collision("entity")).references).toEqual(
+			new Set(["42"]),
+		);
+	});
+
+	it("queues only supported generation providers and resolves agent identity precedence", async () => {
+		await store.syncContributionGenerationQueue(
+			mocks.conn as never,
+			queuedPr({ kind: "aws_llm", agentId: "assignee-agent" }, generationJob()),
+		);
+		await store.syncContributionGenerationQueue(
+			mocks.conn as never,
+			queuedPr({ kind: "human", id: "human", name: "עורך" }, generationJob()),
+		);
+		await store.syncContributionGenerationQueue(
+			mocks.conn as never,
+			queuedPr(
+				{ kind: "unassigned" },
+				generationJob({ provider: "local_llm" }),
+			),
+		);
+		const legacyGeneration = generationJob({
+			provider: "aws_llm",
+			agentId: "job-agent",
+		});
+		delete (legacyGeneration as Partial<GenerationJob>).apiVersion;
+		await store.syncContributionGenerationQueue(
+			mocks.conn as never,
+			queuedPr(
+				{ kind: "aws_llm", agentId: "assignee-agent" },
+				legacyGeneration,
+			),
+		);
+
+		const inserts = mocks.txExecute.mock.calls.filter(([, sql]) =>
+			String(sql).includes(
+				"INSERT INTO tanahpedia_contribution_generation_queue",
+			),
+		);
+		expect(
+			inserts.map(([, , params]) => [params[3], params[10], params[9]]),
+		).toEqual([
+			["aws_llm", "assignee-agent", 1],
+			["local_llm", null, 1],
+			["aws_llm", "job-agent", null],
+		]);
+		expect(
+			mocks.txExecute.mock.calls.filter(([, sql]) =>
+				String(sql).includes(
+					"DELETE FROM tanahpedia_contribution_generation_queue",
+				),
+			),
+		).toHaveLength(4);
+	});
+
 	it("rebuilds generation and affected projections row by row", async () => {
 		const projected = {
 			...item,
@@ -239,9 +344,7 @@ describe("durable contribution storage", () => {
 		await store.reconcileContributionGenerationQueue(decode);
 		await store.reconcileContributionAffectedIndex(decode);
 		expect(decode).toHaveBeenCalledTimes(2);
-		const statements = mocks.txExecute.mock.calls.map(([, sql]) =>
-			String(sql),
-		);
+		const statements = mocks.txExecute.mock.calls.map(([, sql]) => String(sql));
 		expect(
 			statements.filter((sql) =>
 				sql.includes("DELETE FROM tanahpedia_contribution_generation_queue"),

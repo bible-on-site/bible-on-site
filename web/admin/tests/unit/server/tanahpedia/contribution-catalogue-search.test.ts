@@ -1,11 +1,17 @@
 import type { PoolConnection } from "mysql2/promise";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+const { queryMock, articleLinkStateMock } = vi.hoisted(() => ({
+	queryMock: vi.fn(),
+	articleLinkStateMock: vi.fn(),
+}));
 vi.mock("~/server/db", () => ({
 	txQuery: (_conn: PoolConnection, ...args: unknown[]) => queryMock(...args),
 	txQueryOne: vi.fn(),
 	txExecute: vi.fn(),
+}));
+vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
+	readArticleLinkState: articleLinkStateMock,
 }));
 
 import {
@@ -24,7 +30,10 @@ const missingSchemaError = () =>
 	Object.assign(new Error("missing table"), { code: "ER_NO_SUCH_TABLE" });
 
 describe("demand-driven contribution catalogue reads", () => {
-	beforeEach(() => queryMock.mockReset().mockResolvedValue([]));
+	beforeEach(() => {
+		queryMock.mockReset().mockResolvedValue([]);
+		articleLinkStateMock.mockReset();
+	});
 
 	it("searches one reference kind with a bounded page instead of scanning sibling kinds", async () => {
 		queryMock
@@ -153,6 +162,22 @@ describe("demand-driven contribution catalogue reads", () => {
 		expect(queryMock.mock.calls.length).toBeGreaterThan(1);
 	});
 
+	it("omits an individual target union leaf when only that schema is missing", async () => {
+		queryMock.mockRejectedValue(missingSchemaError());
+		await expect(
+			selectDemandTargetIds(conn, "issue text", []),
+		).resolves.toEqual(new Map());
+		expect(queryMock.mock.calls.length).toBeGreaterThan(2);
+	});
+
+	it("propagates target union failures that are not missing schemas", async () => {
+		queryMock.mockRejectedValueOnce(new Error("database failed"));
+		await expect(selectDemandTargetIds(conn, "issue text", [])).rejects.toThrow(
+			"database failed",
+		);
+		expect(queryMock).toHaveBeenCalledOnce();
+	});
+
 	it.each([
 		[-1, 25],
 		[0.5, 25],
@@ -232,6 +257,21 @@ describe("demand-driven contribution catalogue reads", () => {
 		);
 	});
 
+	it("accepts legacy nullable Perek display fields without emitting undefined", async () => {
+		queryMock.mockResolvedValueOnce([
+			{
+				id: 35,
+				seferName: null,
+				perekInContext: 2,
+				additionalLetter: null,
+				pasukCount: 36,
+			},
+		]);
+		await expect(
+			loadContributionReferenceChoices(conn, "perek", [35]),
+		).resolves.toEqual([{ id: 35, pasukCount: 36, name: " ב" }]);
+	});
+
 	it("returns an empty reference page only when the underlying schema is missing", async () => {
 		queryMock.mockRejectedValueOnce(missingSchemaError());
 		await expect(
@@ -251,11 +291,16 @@ describe("demand-driven contribution catalogue reads", () => {
 		).resolves.toEqual({ items: [], total: 0, nextCursor: null });
 	});
 
-	it("returns no exact references when a legacy schema is missing", async () => {
+	it("returns no exact references only when a legacy schema is missing", async () => {
 		queryMock.mockRejectedValueOnce(missingSchemaError());
 		await expect(
 			loadContributionReferenceChoices(conn, "person", [id]),
 		).resolves.toEqual([]);
+
+		queryMock.mockReset().mockRejectedValueOnce(new Error("database failed"));
+		await expect(
+			loadContributionReferenceChoices(conn, "person", [id]),
+		).rejects.toThrow("database failed");
 	});
 
 	it("includes lookup labels and kind-specific filters in structured target search SQL", async () => {
@@ -300,6 +345,43 @@ describe("demand-driven contribution catalogue reads", () => {
 		expect(queryMock).toHaveBeenCalledTimes(3);
 	});
 
+	it("exact-loads entry and article targets, adding state only for article link operations", async () => {
+		const articleState = {
+			contentHash: "content-hash",
+			sourceHash: "source-hash",
+			perekId: 1,
+			authorId: 2,
+			coverageVerified: false,
+			coveringSources: [],
+			dedicationAssignments: [],
+			moedIds: [],
+		};
+		articleLinkStateMock.mockResolvedValue(articleState);
+		queryMock.mockImplementation((sql: unknown) => {
+			const text = String(sql);
+			if (text.includes("FROM tanahpedia_entry"))
+				return Promise.resolve([{ id, name: "ערך" }]);
+			if (text.includes("FROM tanah_article"))
+				return Promise.resolve([{ id: 42, name: "מאמר" }]);
+			return Promise.resolve([]);
+		});
+
+		await expect(
+			loadContributionTargetChoices(conn, "entry", [id]),
+		).resolves.toEqual([{ kind: "entry", id, label: "ערך" }]);
+		await expect(
+			loadContributionTargetChoices(conn, "article_mentions", ["42"]),
+		).resolves.toEqual([{ kind: "article_mentions", id: "42", label: "מאמר" }]);
+		await expect(
+			loadContributionTargetChoices(conn, "article_links", ["42"]),
+		).resolves.toEqual([
+			{ kind: "article_links", id: "42", label: "מאמר", after: articleState },
+		]);
+		expect(articleLinkStateMock).toHaveBeenCalledExactlyOnceWith(conn, "42", {
+			current: false,
+		});
+	});
+
 	it("loads alias groups with disambiguation labels in grouped queries", async () => {
 		queryMock.mockImplementation((sql: unknown) => {
 			const text = String(sql);
@@ -307,6 +389,7 @@ describe("demand-driven contribution catalogue reads", () => {
 				return Promise.resolve([{ id, name: "כינוי" }]);
 			if (text.includes("tanahpedia_entry_synonym_disambiguation"))
 				return Promise.resolve([
+					{ groupName: "כינוי", entryId: "entry-b", label: null },
 					{ groupName: "כינוי", entryId: "entry-b", label: "שני" },
 					{ groupName: "כינוי", entryId: "entry-b", label: "לא דורס" },
 					{ groupName: "כינוי", entryId: "entry-legacy", label: "יתום" },
@@ -343,6 +426,24 @@ describe("demand-driven contribution catalogue reads", () => {
 			loadContributionTargetChoices(conn, "alias_mapping", [id]),
 		).resolves.toEqual([]);
 		expect(queryMock).toHaveBeenCalledOnce();
+	});
+
+	it("keeps an empty alias target set when grouped rows vanish between reads", async () => {
+		queryMock
+			.mockResolvedValueOnce([{ id, name: "כינוי" }])
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([]);
+		await expect(
+			loadContributionTargetChoices(conn, "alias_mapping", [id]),
+		).resolves.toEqual([
+			{
+				kind: "alias_mapping",
+				id,
+				label: "כינוי",
+				after: { name: "כינוי", targets: [] },
+			},
+		]);
+		expect(queryMock).toHaveBeenCalledTimes(3);
 	});
 
 	it("loads scripture and free-text source references while skipping ambiguous or unsupported rows", async () => {
@@ -382,6 +483,14 @@ describe("demand-driven contribution catalogue reads", () => {
 						pasukNumber: 2,
 						perushId: 3,
 					},
+					{
+						id: "chapter",
+						targetTable: "tanahpedia_person",
+						targetId: "person-id",
+						perekId: 4,
+						pasukNumber: null,
+						perushId: null,
+					},
 				]);
 			if (text.includes("FROM tanahpedia_non_tanah_source"))
 				return Promise.resolve([
@@ -407,8 +516,23 @@ describe("demand-driven contribution catalogue reads", () => {
 				"missing-target",
 				"other-source",
 				"scripture",
+				"chapter",
 			]),
 		).resolves.toEqual([
+			{
+				kind: "source_reference",
+				id: "chapter",
+				label: "4 / ",
+				after: {
+					targetKind: "person",
+					targetId: "person-id",
+					sourceType: "tanah",
+					perekId: 4,
+					pasukNumber: null,
+					perushId: null,
+					sourceText: null,
+				},
+			},
 			{
 				kind: "source_reference",
 				id: "other-source",
@@ -486,6 +610,62 @@ describe("demand-driven contribution catalogue reads", () => {
 			},
 		]);
 		expect(queryMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("skips null structured references and batches numeric reference identifiers", async () => {
+		queryMock
+			.mockResolvedValueOnce([
+				{
+					id,
+					personId: "person-id",
+					placeId: null,
+					placeText: "מקום כתוב",
+					altGroupId: null,
+				},
+			])
+			.mockResolvedValueOnce([{ id: "person-id", name: "אדם" }]);
+		await expect(
+			loadContributionTargetChoices(conn, "person_birth_place", [id]),
+		).resolves.toEqual([
+			{
+				kind: "person_birth_place",
+				id,
+				label: "מקום לידה - אדם",
+				after: {
+					personId: "person-id",
+					placeId: null,
+					placeText: "מקום כתוב",
+					altGroupId: null,
+				},
+			},
+		]);
+		expect(queryMock).toHaveBeenCalledTimes(2);
+
+		queryMock
+			.mockReset()
+			.mockResolvedValueOnce([
+				{ id, seferId: "sefer-id", tanahSeferId: 7, altGroupId: null },
+			])
+			.mockResolvedValueOnce([{ id: "sefer-id", name: "ספר" }])
+			.mockResolvedValueOnce([{ id: 7, name: "בראשית" }]);
+		await expect(
+			loadContributionTargetChoices(conn, "book_identification", [id]),
+		).resolves.toEqual([
+			{
+				kind: "book_identification",
+				id,
+				label: "זיהוי ספר מקראי - ספר / בראשית",
+				after: { seferId: "sefer-id", tanahSeferId: 7, altGroupId: null },
+			},
+		]);
+		expect(queryMock).toHaveBeenCalledTimes(3);
+	});
+
+	it("omits structured targets missing from the current snapshot", async () => {
+		await expect(
+			loadContributionTargetChoices(conn, "prophecy_quality", [id]),
+		).resolves.toEqual([]);
+		expect(queryMock).toHaveBeenCalledOnce();
 	});
 
 	it("labels update-only structured targets through their owning entry or saying", async () => {
@@ -567,17 +747,66 @@ describe("demand-driven contribution catalogue reads", () => {
 				]);
 			return Promise.resolve([]);
 		});
-		await expect(loadContributionTargetChoices(conn, "union", [id])).resolves
-			.toEqual([
-				expect.objectContaining({
-					kind: "union",
-					id,
-					label: "אחד ↔ שני",
-				}),
-			]);
+		await expect(
+			loadContributionTargetChoices(conn, "union", [id]),
+		).resolves.toEqual([
+			expect.objectContaining({
+				kind: "union",
+				id,
+				label: "אחד ↔ שני",
+			}),
+		]);
 	});
 
-	it("loads place facts with numeric coordinates and their place label", async () => {
+	it("omits source facts missing from the current snapshot", async () => {
+		await expect(
+			loadContributionTargetChoices(conn, "parent_child", [id]),
+		).resolves.toEqual([]);
+		expect(queryMock).toHaveBeenCalledOnce();
+	});
+
+	it("keeps fact labels readable when legacy reference rows are unavailable", async () => {
+		queryMock
+			.mockResolvedValueOnce([
+				{ id, parentId: "missing-parent", childId: "child" },
+				{ id: other, parentId: "parent", childId: "missing-child" },
+			])
+			.mockResolvedValueOnce([
+				{ id: "parent", name: "אב" },
+				{ id: "child", name: "בן" },
+			])
+			.mockResolvedValueOnce([
+				{ id, person1Id: "missing-one", person2Id: "missing-two" },
+			])
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([
+				{
+					id,
+					placeId: "missing-place",
+					modernName: null,
+					latitude: null,
+					longitude: null,
+					polygon: null,
+					altGroupId: null,
+				},
+			])
+			.mockResolvedValueOnce([]);
+
+		await expect(
+			loadContributionTargetChoices(conn, "parent_child", [id, other]),
+		).resolves.toEqual([
+			expect.objectContaining({ label: " → בן" }),
+			expect.objectContaining({ label: "אב → " }),
+		]);
+		await expect(
+			loadContributionTargetChoices(conn, "union", [id]),
+		).resolves.toEqual([expect.objectContaining({ label: " ↔ " })]);
+		await expect(
+			loadContributionTargetChoices(conn, "place", [id]),
+		).resolves.toEqual([expect.objectContaining({ label: " - " })]);
+	});
+
+	it("loads place facts with numeric or null coordinates and their place label", async () => {
 		queryMock.mockImplementation((sql: unknown) => {
 			const text = String(sql);
 			if (text.includes("FROM tanahpedia_place_identification r WHERE"))
@@ -591,12 +820,24 @@ describe("demand-driven contribution catalogue reads", () => {
 						polygon: null,
 						altGroupId: null,
 					},
+					{
+						id: other,
+						placeId: "place-id",
+						modernName: "שם נוסף",
+						latitude: null,
+						longitude: "35.25",
+						polygon: null,
+						altGroupId: null,
+					},
 				]);
 			if (text.includes("candidate.id IN"))
 				return Promise.resolve([{ id: "place-id", name: "מקום קדום" }]);
 			return Promise.resolve([]);
 		});
-		const rows = await loadContributionTargetChoices(conn, "place", [id]);
+		const rows = await loadContributionTargetChoices(conn, "place", [
+			id,
+			other,
+		]);
 		expect(rows).toEqual([
 			{
 				kind: "place",
@@ -607,6 +848,19 @@ describe("demand-driven contribution catalogue reads", () => {
 					modernName: "שם מודרני",
 					latitude: 30.5,
 					longitude: null,
+					polygon: null,
+					altGroupId: null,
+				},
+			},
+			{
+				kind: "place",
+				id: other,
+				label: "מקום קדום - שם נוסף",
+				after: {
+					placeId: "place-id",
+					modernName: "שם נוסף",
+					latitude: null,
+					longitude: 35.25,
 					polygon: null,
 					altGroupId: null,
 				},

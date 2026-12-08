@@ -719,17 +719,18 @@ async function relevantContributionCatalogue(
 		searchableNames,
 	);
 	const rowsByKind = new Map<string, ReferenceRow[]>();
-	const addRows = (rows: ReferenceRow[]) => {
+	const addRows = (rows: (ReferenceRow & { kind: string })[]) => {
 		for (const row of rows) {
-			const kind = (row as ReferenceRow & { kind?: string }).kind;
-			if (!kind) continue;
-			if (!rowsByKind.has(kind)) rowsByKind.set(kind, []);
-			const existing = rowsByKind.get(kind) ?? [];
+			let existing = rowsByKind.get(row.kind);
+			if (!existing) {
+				existing = [];
+				rowsByKind.set(row.kind, existing);
+			}
 			if (!existing.some((item) => String(item.id) === String(row.id)))
 				existing.push({ id: row.id, name: row.name, ownerId: row.ownerId });
 		}
 	};
-	addRows([...staticRows, ...directRows] as ReferenceRow[]);
+	addRows([...staticRows, ...directRows]);
 	const rows = (kind: string) => rowsByKind.get(kind) ?? [];
 	const people = matching(rows("person")) as { id: string; name: string }[];
 	const places = matching(rows("place")) as { id: string; name: string }[];
@@ -764,11 +765,7 @@ async function relevantContributionCatalogue(
 			...Object.values(references).flat(),
 		].flatMap((row) => (typeof row.id === "string" ? [row.id] : [])),
 	);
-	addRows(
-		(await selectDependentReferenceCandidates(conn, [
-			...referenced,
-		])) as ReferenceRow[],
-	);
+	addRows(await selectDependentReferenceCandidates(conn, [...referenced]));
 	for (const kind of referenceKinds) {
 		const selected = new Set(references[kind].map((row) => row.id));
 		references[kind] = rows(kind)
@@ -784,7 +781,7 @@ async function relevantContributionCatalogue(
 		if (typeof row.id === "string") referenced.add(row.id);
 	const targetReferencedIds = [
 		...referenced,
-		...(references.article ?? []).map((row) => String(row.id)),
+		...references.article.map((row) => String(row.id)),
 	];
 	const candidateTargetIds = await selectDemandTargetIds(
 		conn,
@@ -800,7 +797,9 @@ async function relevantContributionCatalogue(
 		"source_reference",
 		"article_links",
 	];
-	const candidateTargets: NonNullable<ModelCatalogue["targets"]> = [];
+	const candidateTargets: (NonNullable<ModelCatalogue["targets"]>[number] & {
+		after: ChangeState;
+	})[] = [];
 	for (const kind of targetOrder) {
 		const ids = candidateTargetIds.get(kind) ?? [];
 		if (ids.length)
@@ -828,7 +827,7 @@ async function relevantContributionCatalogue(
 							(article) => String(article.id) === target.id,
 						)
 					: searchable.includes(target.id)) ||
-				Object.values(target.after ?? {}).some((value) =>
+				Object.values(target.after).some((value) =>
 					typeof value === "string"
 						? referenced.has(value)
 						: Array.isArray(value) &&

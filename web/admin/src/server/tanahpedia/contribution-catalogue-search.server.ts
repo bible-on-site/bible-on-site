@@ -101,7 +101,7 @@ function decodeReference(
 		name: cataloguePerekLabel({
 			id: Number(row.id),
 			seferName: seferName ?? "",
-			perekInContext: Number(perekInContext ?? 0),
+			perekInContext: Number(perekInContext),
 			additionalLetter: additionalLetter ?? null,
 			pasukCount: null,
 		}),
@@ -349,7 +349,7 @@ async function loadAliasChoices(
 	}
 	return names.map((name) => ({
 		kind: "alias_mapping",
-		id: firstId.get(name) ?? "",
+		id: firstId.get(name) as string,
 		label: name,
 		after: {
 			name,
@@ -487,7 +487,7 @@ async function structuredChoices(
 					)
 					.map(([key, field]) =>
 						names
-							.get(field.reference ?? "")
+							.get(field.reference as string)
 							?.get(after[key] as string | number),
 					)
 					.filter(Boolean)
@@ -765,7 +765,6 @@ export async function selectDemandTargetIds(
 	const readParts = async (
 		remaining: readonly string[],
 	): Promise<{ kind: string; id: string }[]> => {
-		if (!remaining.length) return [];
 		try {
 			return await txQuery<{ kind: string; id: string }>(
 				conn,

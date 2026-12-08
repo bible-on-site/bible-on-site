@@ -21,6 +21,7 @@ import {
 	loadContributionReference,
 	loadDismissalVerseCounts,
 	readContributionRecord,
+	readContributionRecords,
 	structuredReferenceLabels,
 	validateScriptureVerse,
 } from "~/server/tanahpedia/contribution-records.server";
@@ -30,6 +31,7 @@ import {
 	captureContributionSourceTarget,
 	readAliasMapping,
 	readContributionSourceFact,
+	readContributionSourceFacts,
 	readSourceReference,
 	sourceReferenceLabels,
 	specialContributionTargets,
@@ -113,6 +115,16 @@ it.each([
 		expect(mocks.query.mock.calls[0][1]).not.toContain("FOR UPDATE");
 	},
 );
+
+it("returns empty batched fact reads for empty id sets without issuing SQL", async () => {
+	await expect(
+		readContributionRecords(conn, "person_birth_date", []),
+	).resolves.toEqual(new Map());
+	await expect(
+		readContributionSourceFacts(conn, "parent_child", []),
+	).resolves.toEqual(new Map());
+	expect(mocks.query).not.toHaveBeenCalled();
+});
 
 it("includes and parses polygons in place-identification source facts", async () => {
 	const polygon = {

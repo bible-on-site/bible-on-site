@@ -359,6 +359,35 @@ describe("article link proposals server", () => {
 				HASH,
 			]);
 		});
+
+		it("persists null evidence JSON for a held draft without anchored evidence", async () => {
+			_setLinkLlmCaller(async () => ({
+				content: JSON.stringify({
+					proposals: [
+						{
+							relationshipKey: "primaryPerek",
+							action: "replace",
+							target: { perekId: 18 },
+						},
+					],
+				}),
+				model: "mock-model",
+				promptTokens: 10,
+				completionTokens: 5,
+			}));
+			const result = await generateLinkProposals({
+				data: { articleIds: [7], engine: "llm" },
+			});
+			expect(result.outcomes[0].proposals).toMatchObject([
+				{ status: "held", evidence: [] },
+			]);
+			const insert = mocks.txExecute.mock.calls.find((call) =>
+				String(call[1]).includes(
+					"INSERT IGNORE INTO tanah_article_link_proposal",
+				),
+			);
+			expect(insert?.[2][7]).toBeNull();
+		});
 		it.each([false, true])(
 			"rejects an unresolved LLM coverage addition even for dryRun=%s",
 			async (dryRun) => {

@@ -170,6 +170,7 @@ public class ReaderRecitationEngineTests
             // Explicit initialization: Codacy's unassigned-field check only
             // counts writes inside the declaring type.
             ClipGate = null;
+            GatedClipCall = null;
             ClipException = null;
         }
 
@@ -368,6 +369,25 @@ public class ReaderRecitationEngineTests
         rig.Alerts.Should().BeEmpty("prefetch cancellation is an invalidation, not a playback failure");
         rig.Decoder.ClipCalls.Should().Be(2, "the canceled successor is not decoded again");
         EngineField(rig.Engine, "_prefetchRestartPending").Should().Be(false);
+    }
+
+    [Fact]
+    public async Task PrefetchFailure_IsRetriedByTheRealPlaybackPathQuietly()
+    {
+        await using var rig = await StartedRig();
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
+        await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
+        rig.Decoder.GatedClipCall = 2;
+        rig.Decoder.ClipGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Surface.RaiseOpened();
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Decoder.ClipException = new InvalidOperationException("prefetch failed");
+        rig.Decoder.ClipGate.SetResult();
+        await WaitForAsync(() => EngineField(rig.Engine, "_prefetchRequest") == null);
+
+        rig.Alerts.Should().BeEmpty("speculative prefetch failure is retried by the real playback path");
+        rig.Decoder.ClipCalls.Should().Be(2);
     }
 
     [Fact]

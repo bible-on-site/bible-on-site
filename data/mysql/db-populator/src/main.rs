@@ -1427,12 +1427,10 @@ impl<'a> Iterator for SqlStatementScanner<'a> {
             let next = self.char_at(end);
             let mut consumed_end = end;
             let mut last_char = c;
-            let mut consume_next = |scanner: &mut Self| {
-                if let Some((next_char, next_len)) = next {
-                    scanner.pending.push(script, end, end + next_len);
-                    consumed_end = end + next_len;
-                    last_char = next_char;
-                }
+            let mut consume_next = |scanner: &mut Self, next_char: char, next_len: usize| {
+                scanner.pending.push(script, end, end + next_len);
+                consumed_end = end + next_len;
+                last_char = next_char;
             };
             let mut completed = None;
 
@@ -1443,8 +1441,11 @@ impl<'a> Iterator for SqlStatementScanner<'a> {
                     }
                 }
                 ScanState::BlockComment => {
-                    if c == '*' && next.is_some_and(|(next_char, _)| next_char == '/') {
-                        consume_next(self);
+                    if c == '*'
+                        && let Some((next_char, next_len)) = next
+                        && next_char == '/'
+                    {
+                        consume_next(self, next_char, next_len);
                         self.state = ScanState::Normal;
                     }
                 }
@@ -1456,21 +1457,29 @@ impl<'a> Iterator for SqlStatementScanner<'a> {
                     } else if c == active_quote {
                         // Doubled quote characters are the SQL escape form, not the
                         // end of the string/backtick identifier.
-                        if next.is_some_and(|(next_char, _)| next_char == active_quote) {
-                            consume_next(self);
+                        if let Some((next_char, next_len)) = next
+                            && next_char == active_quote
+                        {
+                            consume_next(self, next_char, next_len);
                         } else {
                             self.state = ScanState::Normal;
                         }
                     }
                 }
                 ScanState::Normal => {
-                    if c == '-' && next.is_some_and(|(next_char, _)| next_char == '-') {
-                        consume_next(self);
+                    if c == '-'
+                        && let Some((next_char, next_len)) = next
+                        && next_char == '-'
+                    {
+                        consume_next(self, next_char, next_len);
                         self.state = ScanState::LineComment;
                     } else if c == '#' {
                         self.state = ScanState::LineComment;
-                    } else if c == '/' && next.is_some_and(|(next_char, _)| next_char == '*') {
-                        consume_next(self);
+                    } else if c == '/'
+                        && let Some((next_char, next_len)) = next
+                        && next_char == '*'
+                    {
+                        consume_next(self, next_char, next_len);
                         self.state = ScanState::BlockComment;
                     } else if c == '\'' || c == '"' || c == '`' {
                         self.has_sql_code = true;
@@ -1885,7 +1894,8 @@ SELECT 1"#;
             writeln!(
                 failing_chunk_file,
                 "SELECT 1;\nINSERT INTO db_populator_missing_table VALUES (1);"
-            )?;
+            )
+            .expect("Failed to write chunk fixture");
             let err = execute_script_chunked(
                 &mut conn,
                 failing_chunk_file.path(),

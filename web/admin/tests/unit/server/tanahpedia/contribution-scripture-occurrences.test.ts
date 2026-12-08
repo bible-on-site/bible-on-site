@@ -158,6 +158,24 @@ describe("canonical scripture occurrence candidates", () => {
 		});
 	});
 
+	it("evicts the oldest cached search beyond capacity and recomputes it correctly", () => {
+		const evictionIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "בראשית",
+					perekFrom: 1,
+					perakim: [perek([qri("א")])],
+				},
+			]),
+		);
+		const first = evictionIndex.search({ spellings: ["א"] });
+		for (let letter = 1; letter <= 16; letter++)
+			evictionIndex.search({
+				spellings: [String.fromCharCode(0x05d0 + letter)],
+			});
+		expect(evictionIndex.search({ spellings: ["א"] })).toEqual(first);
+	});
+
 	it("rejects unsupported filters and malformed requests", () => {
 		expect(() => index.search({ spellings: [] })).toThrow(/1-16/);
 		expect(() => index.search({ spellings: ["Egypt"] })).toThrow(
