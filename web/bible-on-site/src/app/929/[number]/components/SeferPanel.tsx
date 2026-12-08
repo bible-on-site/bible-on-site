@@ -1,6 +1,7 @@
 "use client";
 
 import { toLetters } from "gematry";
+import parse from "html-react-parser";
 import DOMPurify from "isomorphic-dompurify";
 import Image from "next/image";
 import Link from "next/link";
@@ -10,6 +11,7 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -22,7 +24,10 @@ import { normalizeAbstractHtml } from "@/lib/authors/articles-grid";
 import { demoteHeadings } from "@/lib/html-headings";
 import type { PerushNote, PerushSummary } from "@/lib/perushim";
 import { selectionScopedNoteMetric } from "@/lib/perushim/ranged-metrics";
-import type { ReadingProgressUnit } from "@/lib/reading-metrics/types";
+import type {
+	ReadingMetric,
+	ReadingProgressUnit,
+} from "@/lib/reading-metrics/types";
 import {
 	resolveSeferPerushSelection,
 	SEFER_PERUSH_SELECTION_EVENT,
@@ -183,6 +188,27 @@ interface PasukGroup {
 	perushim: { perush: PerushSummary; notes: PerushNote[] }[];
 }
 
+const CommentaryNoteContent = memo(function CommentaryNoteContent({
+	perushId,
+	note,
+}: {
+	perushId: number;
+	note: PerushNote;
+}) {
+	const html = useMemo(
+		() => DOMPurify.sanitize(demoteHeadings(note.noteContent)),
+		[note.noteContent],
+	);
+	return (
+		<div
+			className={styles.noteContent}
+			data-reading-unit={`${perushId}:${note.pasuk}:${note.noteIdx}`}
+		>
+			{parse(html)}
+		</div>
+	);
+});
+
 /**
  * The Sefer blank page (#2544): a tabbed panel replacing the commentary and
  * article carousels — פרשנים on one side of the date, מאמרים on the other.
@@ -206,7 +232,10 @@ export const SeferPanel = memo(function SeferPanel({
 	coverColor,
 }: SeferPanelProps) {
 	// Eligible perushim: commentary on at least one pasuk of this perek.
-	const eligible = perushim.filter((perush) => perush.noteCount >= 1);
+	const eligible = useMemo(
+		() => perushim.filter((perush) => perush.noteCount >= 1),
+		[perushim],
+	);
 
 	/* ─── Pasuk selection on the facing scripture page (#2544 item 3) ─── */
 	const storePesukim = useSeferPasukSelection(perekId);
@@ -214,8 +243,10 @@ export const SeferPanel = memo(function SeferPanel({
 	const pasukSource =
 		selectedPesukim !== undefined ? selectedPesukim : storePesukim;
 	// No explicit pasuk selection = the whole perek (issue #2544).
-	const activePesukim =
-		pasukSource && pasukSource.size > 0 ? pasukSource : null;
+	const activePesukim = useMemo(
+		() => (pasukSource && pasukSource.size > 0 ? pasukSource : null),
+		[pasukSource],
+	);
 
 	const [slug, setSlug] = useState(initialSlug);
 	useEffect(() => setSlug(initialSlug), [initialSlug]);
@@ -477,12 +508,17 @@ export const SeferPanel = memo(function SeferPanel({
 		return subscribeSelection(read);
 	}, [seferName]);
 
-	const effectiveIds = deepPerush ? [deepPerush.id] : selection.ids;
-	const selectedIds = new Set(effectiveIds);
+	const effectiveIds = useMemo(
+		() => (deepPerush ? [deepPerush.id] : selection.ids),
+		[deepPerush, selection.ids],
+	);
+	const selectedIds = useMemo(() => new Set(effectiveIds), [effectiveIds]);
 	// Only eligible perushim render as selected; stored ids unavailable on
 	// this perek stay stored and simply have no tag here.
-	const renderedSelection = new Set(
-		effectiveIds.filter((id) => eligible.some((p) => p.id === id)),
+	const renderedSelection = useMemo(
+		() =>
+			new Set(effectiveIds.filter((id) => eligible.some((p) => p.id === id))),
+		[effectiveIds, eligible],
 	);
 
 	const togglePerush = useCallback(
@@ -514,11 +550,15 @@ export const SeferPanel = memo(function SeferPanel({
 		};
 	}, [perekId]);
 
-	const wantedIds = eligible
-		.filter((perush) => selectedIds.has(perush.id))
-		.map((perush) => perush.id)
-		.sort((a, b) => a - b)
-		.join(",");
+	const wantedIds = useMemo(
+		() =>
+			eligible
+				.filter((perush) => selectedIds.has(perush.id))
+				.map((perush) => perush.id)
+				.sort((a, b) => a - b)
+				.join(","),
+		[eligible, selectedIds],
+	);
 	useEffect(() => {
 		// Neighboring buffered pages share the selection, but their reads must
 		// not queue ahead of the chapter the reader is actually viewing.
@@ -585,11 +625,15 @@ export const SeferPanel = memo(function SeferPanel({
 	}, []);
 
 	/* ─── Grouped commentary by pasuk, canonical order ─── */
-	const displayPerushim = deepPerush
-		? [deepPerush]
-		: eligible.filter((perush) => renderedSelection.has(perush.id));
+	const displayPerushim = useMemo(
+		() =>
+			deepPerush
+				? [deepPerush]
+				: eligible.filter((perush) => renderedSelection.has(perush.id)),
+		[deepPerush, eligible, renderedSelection],
+	);
 
-	const groups: PasukGroup[] = (() => {
+	const groups: PasukGroup[] = useMemo(() => {
 		const byPasuk = new Map<number, PasukGroup["perushim"]>();
 		for (const perush of displayPerushim) {
 			for (const note of notesByPerush[perush.id] ?? []) {
@@ -607,7 +651,7 @@ export const SeferPanel = memo(function SeferPanel({
 		return [...byPasuk.entries()]
 			.sort(([a], [b]) => a - b)
 			.map(([pasuk, perushim]) => ({ pasuk, perushim }));
-	})();
+	}, [displayPerushim, notesByPerush, activePesukim]);
 
 	/**
 	 * Stored note units for the commentary pane's reading progress (#2607),
@@ -615,7 +659,7 @@ export const SeferPanel = memo(function SeferPanel({
 	 * attributes below. Only notes actually rendered contribute — a pasuk
 	 * selection or a still-loading perush must not inflate progress.
 	 */
-	const commentaryProgressUnits = (() => {
+	const commentaryProgressUnits = useMemo(() => {
 		const rendered = new Set<string>();
 		for (const group of groups) {
 			for (const { perush, notes } of group.perushim) {
@@ -629,7 +673,7 @@ export const SeferPanel = memo(function SeferPanel({
 				.map((unit) => ({ ...unit, key: `${perush.id}:${unit.key}` }))
 				.filter((unit) => rendered.has(unit.key ?? "")),
 		);
-	})();
+	}, [groups, displayPerushim, noteUnitsByPerush]);
 
 	/**
 	 * The displayed estimate scope follows the pasuk selection (#2607 —
@@ -638,15 +682,25 @@ export const SeferPanel = memo(function SeferPanel({
 	 * the *rendered* notes' stored counts aggregate instead — `undefined`
 	 * (unknown, no badge) while those units are still loading or partial.
 	 */
+	const scopedMetricsByPerush = useMemo(() => {
+		const metrics = new Map<number, ReadingMetric | null | undefined>();
+		for (const perush of displayPerushim) {
+			metrics.set(
+				perush.id,
+				activePesukim
+					? selectionScopedNoteMetric(
+							noteUnitsByPerush[perush.id],
+							notesByPerush[perush.id]?.filter((note) =>
+								activePesukim.has(note.pasuk),
+							),
+						)
+					: perush.metric,
+			);
+		}
+		return metrics;
+	}, [displayPerushim, activePesukim, noteUnitsByPerush, notesByPerush]);
 	const scopedMetricFor = (perush: PerushSummary) =>
-		activePesukim
-			? selectionScopedNoteMetric(
-					noteUnitsByPerush[perush.id],
-					notesByPerush[perush.id]?.filter((note) =>
-						activePesukim.has(note.pasuk),
-					),
-				)
-			: perush.metric;
+		scopedMetricsByPerush.get(perush.id);
 
 	const loadingNotes = wantedIds
 		.split(",")
@@ -1005,22 +1059,11 @@ export const SeferPanel = memo(function SeferPanel({
 													/>
 												</div>
 											)}
-											{/* Codacy anchors the XSS finding at this map
-											 * expression, so the nosemgrep suppression must
-											 * sit here rather than beside the attribute. */}
-											{/* nosemgrep -- DOMPurify-sanitized note HTML */}
 											{notes.map((note) => (
-												<div
+												<CommentaryNoteContent
 													key={`${note.pasuk}-${note.noteIdx}`}
-													className={styles.noteContent}
-													data-reading-unit={`${perush.id}:${note.pasuk}:${note.noteIdx}`}
-													// nosemgrep -- DOMPurify-sanitized note HTML
-													// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
-													dangerouslySetInnerHTML={{
-														__html: DOMPurify.sanitize(
-															demoteHeadings(note.noteContent),
-														),
-													}}
+													perushId={perush.id}
+													note={note}
 												/>
 											))}
 										</div>

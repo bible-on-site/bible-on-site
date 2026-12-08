@@ -50,7 +50,9 @@ impl PerakimQuery {
                 .await
                 .map_err(|e| e.extend())?,
         );
-        attach_perek_reading_metrics(db, std::slice::from_mut(&mut perek)).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, std::slice::from_mut(&mut perek)).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, std::slice::from_mut(&mut perek)).await?;
         }
@@ -66,7 +68,9 @@ impl PerakimQuery {
             .into_iter()
             .map(Into::into)
             .collect();
-        attach_perek_reading_metrics(db, &mut perakim).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, &mut perakim).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, &mut perakim).await?;
         }
@@ -82,7 +86,9 @@ impl PerakimQuery {
             .into_iter()
             .map(Into::into)
             .collect();
-        attach_perek_reading_metrics(db, &mut perakim).await?;
+        if ctx.look_ahead().field("readingMetric").exists() {
+            attach_perek_reading_metrics(db, &mut perakim).await?;
+        }
         if ctx.look_ahead().field("articlesCount").exists() {
             attach_perek_articles_counts(db, &mut perakim).await?;
         }
@@ -115,6 +121,18 @@ mod tests {
         }
     }
 
+    fn perek_metric(perek_id: i32, word_count: u32) -> tanah_perek_metric::Model {
+        tanah_perek_metric::Model {
+            perek_id,
+            word_count: Some(word_count),
+            estimated_seconds: Some(word_count * 60 / 220 + 1),
+            words_per_minute: 220,
+            calc_version: 1,
+            source_hash: "a".repeat(64),
+            computed_at: chrono::Utc::now(),
+        }
+    }
+
     fn count_row(perek_id: i16, count: i64) -> BTreeMap<String, Value> {
         [
             ("perek_id".to_string(), Value::from(perek_id)),
@@ -140,6 +158,49 @@ mod tests {
         .finish()
     }
 
+    /// Selecting `readingMetric` on either perek list batch-loads the rows in
+    /// one IN query; perakim without a persisted metric resolve to null.
+    #[tokio::test]
+    async fn perek_lists_batch_reading_metrics_in_one_query() {
+        for (operation, field) in [
+            (
+                "{ perakim { perekId readingMetric { wordCount wordsPerMinute } } }",
+                "perakim",
+            ),
+            (
+                "{ perakimBySeferId(seferId: 1) { perekId readingMetric { wordCount wordsPerMinute } } }",
+                "perakimBySeferId",
+            ),
+        ] {
+            let db = Database::from_connection(
+                MockDatabase::new(DatabaseBackend::MySql)
+                    .append_query_results::<perek::Model, Vec<_>, _>([vec![
+                        perek_model(11, 1),
+                        perek_model(12, 2),
+                    ]])
+                    .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([vec![
+                        perek_metric(1, 440),
+                    ]])
+                    .into_connection(),
+            );
+
+            let res = schema(db).execute(operation).await;
+
+            assert!(res.errors.is_empty(), "{:?}", res.errors);
+            let perakim = res.data.into_json().unwrap()[field]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(perakim.len(), 2);
+            assert_eq!(perakim[0]["readingMetric"]["wordCount"].as_i64(), Some(440));
+            assert_eq!(
+                perakim[0]["readingMetric"]["wordsPerMinute"].as_i64(),
+                Some(220)
+            );
+            assert!(perakim[1]["readingMetric"].is_null());
+        }
+    }
+
     /// Selecting `articlesCount` on the 929-row `perakim` list batch-loads
     /// every count in one GROUP BY query; perakim without articles get an
     /// authoritative zero.
@@ -151,10 +212,6 @@ mod tests {
                     perek_model(11, 1),
                     perek_model(12, 2),
                 ]])
-                .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_perek_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![count_row(1, 4)],
                 ])
@@ -184,10 +241,6 @@ mod tests {
                     perek_model(11, 1),
                     perek_model(12, 2),
                 ]])
-                .append_query_results::<tanah_perek_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_perek_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![count_row(2, 7)],
                 ])

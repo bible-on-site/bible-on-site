@@ -32,10 +32,13 @@ export async function readAgentPerek(
 			}
 		: null;
 }
-export async function searchAgentPerakim(conn: PoolConnection, query: string) {
-	const rows = await txQuery<CataloguePerek>(
+export async function readAgentPerekCatalogue(conn: PoolConnection) {
+	// Coordinates are editable contribution state; never cache them across requests.
+	return txQuery<CataloguePerek>(
 		conn,
 		`${CONTRIBUTION_PEREK_SELECT} ORDER BY p.id`,
 	);
-	return searchCataloguePerakim(rows, query);
+}
+export async function searchAgentPerakim(conn: PoolConnection, query: string) {
+	return searchCataloguePerakim(await readAgentPerekCatalogue(conn), query);
 }

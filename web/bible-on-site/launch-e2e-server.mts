@@ -201,7 +201,7 @@ async function populateDatabase(): Promise<void> {
 	// wrong database name, etc.) early — before tests run and produce
 	// confusing "element not found" errors.
 	await verifyTestDatabase(dbUrl);
-	if (STANDALONE && inputsHash) {
+	if (STANDALONE) {
 		try {
 			await writePopulateMarker(dbUrl, inputsHash);
 		} catch (error) {

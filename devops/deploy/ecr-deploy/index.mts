@@ -7,7 +7,6 @@ import { createECRClient, getECRConfig } from "./ecr-client.mts";
 import type { ECRDeployerBase } from "./ecr-deployer-base.mts";
 import { WebsiteECRDeployer } from "./website-deployer.mts";
 
-// Load environment variables
 dotenv.config({
 	path: "./deploy/ecr-deploy/.env",
 });
@@ -117,14 +116,10 @@ async function main() {
 	console.info(`Starting ECR deployment for module: ${moduleName}...`);
 
 	try {
-		// Get AWS configuration (async - validates SSO credentials)
 		const config = await getECRConfig();
 		console.info(`Using AWS region: ${config.region}`);
 
-		// Create ECR client
 		const client = createECRClient(config);
-
-		// Create deployer
 		const DeployerClass = deployers[moduleName];
 		const deployer: ECRDeployerBase = new DeployerClass(client, config);
 		deployer.setLocalVersion(moduleVersion);
@@ -143,7 +138,6 @@ async function main() {
 			});
 		}
 
-		// Deploy
 		if (moduleName === "api")
 			await deployAPIWithHandover({
 				config,

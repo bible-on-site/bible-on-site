@@ -231,6 +231,7 @@ directory. A failed asset refresh does not mark the complete local sync fresh.
 **Optional overrides** (environment variables):
 
 - `PROD_DB_URL` – Override production DB URL (skips SSM fetch)
+- `PROD_RDS_CA_PATH` – Override the pinned il-central-1 RDS CA bundle when using a non-default `PROD_DB_URL`; relative paths resolve from the repository root
 - `PROD_RDS_SG_ID` – Override security group ID (skips describe-security-groups)
 - `PROD_S3_BUCKET`, `S3_BUCKET` – Override S3 bucket names
 - `S3_ENDPOINT` – e.g. `http://localhost:4566` for RustFS

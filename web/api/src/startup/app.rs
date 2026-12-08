@@ -288,7 +288,7 @@ mod tests {
                         last_insert_id: 0,
                         rows_affected: 1
                     };
-                    3
+                    4
                 ])
                 .append_query_results([
                     vec![row(vec![

@@ -38,9 +38,9 @@ CANONICAL_REFERENCE_FILES = frozenset({
 # (must stay in sync with docs/aws/cloudformation/data-deploy/data-deploy-lambda.py)
 # ---------------------------------------------------------------------------
 
-def find_statement_end(buf):
+def find_statement_end(buf, start=0):
     in_string = False
-    i = 0
+    i = start
     length = len(buf)
     while i < length:
         ch = buf[i]
@@ -104,16 +104,16 @@ def preprocess_sql(sql_content):
 
 def parse_statements(sql_content):
     statements = []
-    buf = sql_content
+    pos = 0
     while True:
-        idx = find_statement_end(buf)
+        idx = find_statement_end(sql_content, pos)
         if idx == -1:
-            remaining = buf.strip()
+            remaining = sql_content[pos:].strip()
             if remaining and _should_execute(remaining):
                 statements.append(remaining)
             break
-        stmt = buf[:idx].strip()
-        buf = buf[idx + 1:]
+        stmt = sql_content[pos:idx].strip()
+        pos = idx + 1
         if stmt and _should_execute(stmt):
             statements.append(stmt)
     return statements

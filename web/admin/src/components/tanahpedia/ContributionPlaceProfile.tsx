@@ -8,6 +8,11 @@ import {
 } from "~/lib/tanahpedia/contribution-place-profile";
 import type { Evidence, ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { toHebrewLetters } from "~/utils/hebrew";
+import {
+	CatalogueReferenceSelect,
+	type LoadCatalogueReferences,
+	type SearchCatalogueReferences,
+} from "./ContributionCataloguePicker";
 import type { RenderContributionDismissal } from "./ContributionDiff";
 import { ContributionOccurrencePage } from "./ContributionOccurrencePage";
 import {
@@ -155,6 +160,8 @@ export function ContributionPlaceProfileFields({
 	onChange,
 	replacementProperties,
 	replacementNoticeId,
+	searchReferences,
+	loadReferences,
 }: {
 	value: PlaceProfileDraft;
 	targetId: string;
@@ -162,6 +169,8 @@ export function ContributionPlaceProfileFields({
 	onChange: (value: PlaceProfileDraft, targetId: string) => void;
 	replacementProperties?: ReadonlySet<string>;
 	replacementNoticeId?: string;
+	searchReferences?: SearchCatalogueReferences;
+	loadReferences?: LoadCatalogueReferences;
 }) {
 	const [page, setPage] = useState(0);
 	const [newSpanKey, setNewSpanKey] = useState("");
@@ -222,26 +231,32 @@ export function ContributionPlaceProfileFields({
 					))}
 				</div>
 			) : (
-				<label>
-					מקום קיים
-					<select
-						className="contribution-input"
-						required
+				<div>
+					<span>מקום קיים</span>
+					<CatalogueReferenceSelect
+						label="מקום קיים"
+						kind="place"
 						value={targetId}
-						onChange={(event) => onChange(value, event.target.value)}
-					>
-						<option value="">בחירת מקום</option>
-						{targetId && !places.some((place) => place.id === targetId) && (
-							<option value={targetId}>{value.labels.place ?? targetId}</option>
-						)}
-						{places.map((place) => (
-							<option key={place.id} value={place.id}>
-								{place.name}
-								{place.hasEntry === 0 ? " (ללא ערך לקישור)" : ""}
-							</option>
-						))}
-					</select>
-				</label>
+						required
+						staticChoices={
+							targetId && !places.some((place) => place.id === targetId)
+								? [
+										{
+											id: targetId,
+											name: value.labels.place ?? targetId,
+										},
+										...places,
+									]
+								: places
+						}
+						searchReferences={searchReferences}
+						loadReferences={loadReferences}
+						formatChoice={(place) =>
+							`${place.name}${place.hasEntry === 0 ? " (ללא ערך לקישור)" : ""}`
+						}
+						onChange={(nextTargetId) => onChange(value, nextTargetId)}
+					/>
+				</div>
 			)}
 			<fieldset className="contribution-fieldset">
 				<legend>מופעים במקרא ({value.occurrences.length})</legend>
@@ -460,8 +475,8 @@ export function ContributionPlaceProfileDiff({
 	replacementProperties?: ReadonlySet<string>;
 }) {
 	const [page, setPage] = useState(0);
-	const before = change.before as unknown as PlaceProfileBase | null;
-	const after = change.after as unknown as PlaceProfileChange | null;
+	const before = change.before as PlaceProfileBase | null;
+	const after = change.after as PlaceProfileChange | null;
 	if (!after) return null;
 	const existing = new Set(before?.occurrences.map(placeOccurrenceKey));
 	const added = after.occurrences.filter(

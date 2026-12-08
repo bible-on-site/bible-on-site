@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useUndoAction } from "~/components/UndoToast";
 import {
 	type GeoJsonPolygon,
-	validateGeoJsonPolygon,
+	validateUntrustedGeoJsonPolygon,
 } from "../../../../shared/tanahpedia/geojson";
 import type { EntityType } from "~/lib/tanahpedia/labels";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
@@ -527,7 +527,7 @@ function parsePolygonDraft(text: string): GeoJsonPolygon | null {
 	} catch {
 		throw new Error("פוליגון הזיהוי אינו JSON תקין");
 	}
-	const validation = validateGeoJsonPolygon(parsed);
+	const validation = validateUntrustedGeoJsonPolygon(parsed);
 	if (!validation.valid)
 		throw new Error(`פוליגון הזיהוי אינו תקין: ${validation.error}`);
 	return validation.polygon;
@@ -626,6 +626,31 @@ function PolygonPreview({
 		</svg>
 	);
 }
+
+/** Draft text is untrusted editor input, so previewing it uses strict
+ * validation. Both React.memo and useMemo keep unrelated place-card renders
+ * from repeating that topology validation when the draft did not change. */
+const PolygonDraftPreview = memo(function PolygonDraftPreview({
+	text,
+	latitude,
+	longitude,
+}: {
+	text: string;
+	latitude: number | null;
+	longitude: number | null;
+}) {
+	const polygon = useMemo(() => polygonDraftOrNull(text), [text]);
+	if (!text.trim()) return null;
+	return polygon ? (
+		<PolygonPreview
+			polygon={polygon}
+			latitude={latitude}
+			longitude={longitude}
+		/>
+	) : (
+		<p className="text-xs text-red-600">הפוליגון אינו תקין עדיין</p>
+	);
+});
 
 function identKey(r: PlaceIdentificationRow, i: number): string {
 	return r.id || `new-${i}`;
@@ -872,22 +897,11 @@ function PlaceCard({
 								rows={3}
 								className="w-full border border-gray-300 rounded px-2 py-1 text-xs font-mono"
 							/>
-							{(() => {
-								const text = polygonDrafts[r.id] ?? "";
-								if (!text.trim()) return null;
-								const polygon = polygonDraftOrNull(text);
-								return polygon ? (
-									<PolygonPreview
-										polygon={polygon}
-										latitude={r.latitude}
-										longitude={r.longitude}
-									/>
-								) : (
-									<p className="text-xs text-red-600">
-										הפוליגון אינו תקין עדיין
-									</p>
-								);
-							})()}
+							<PolygonDraftPreview
+								text={polygonDrafts[r.id] ?? ""}
+								latitude={r.latitude}
+								longitude={r.longitude}
+							/>
 						</div>
 						<button
 							type="button"

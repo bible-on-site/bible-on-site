@@ -34,6 +34,9 @@ public sealed class ReaderRecitationEngine
     private readonly RecitationPlaybackCursor _cursor = new();
     private readonly Queue<RecitationSegment> _queue = new();
     private CancellationTokenSource? _request;
+    private CancellationTokenSource? _prefetchRequest;
+    private RecitationSegment? _prefetchSegment;
+    private bool _prefetchRestartPending;
     private bool _playWhenOpened;
     private double? _pendingSeekMs;
     // Invalidates a MediaOpened handler still awaiting its resume seek.
@@ -263,6 +266,8 @@ public sealed class ReaderRecitationEngine
         // Invalidates any MediaOpened handler still awaiting its seek.
         _generation++;
         _request?.Cancel();
+        _prefetchRequest?.Cancel();
+        _prefetchRestartPending = false;
         _playWhenOpened = false;
         _cursor.Stop();
         _queue.Clear();
@@ -287,6 +292,68 @@ public sealed class ReaderRecitationEngine
     }
 
     /// <summary>
+    /// Once the current clip is open, decode the queued successor during
+    /// playback instead of serializing that decoder work into the end-of-file
+    /// gap. The deterministic service cache makes the later real prepare a
+    /// cheap verified hit; a prefetch failure is deliberately not surfaced —
+    /// the playback path retries and owns the user-facing error.
+    /// </summary>
+    private void StartQueuedSegmentPrefetch()
+    {
+        if (_queue.Count == 0 || _cursor.PlayingKey == null)
+        {
+            return;
+        }
+
+        var segment = _queue.Peek();
+        if (_prefetchRequest != null)
+        {
+            // The in-flight clip can be the segment that just became current
+            // while the player is still opening it. Mark the new head pending,
+            // completion chains it instead of silently skipping every later chapter.
+            _prefetchRestartPending |= !ReferenceEquals(_prefetchSegment, segment);
+            return;
+        }
+
+        _prefetchRestartPending = false;
+        _prefetchSegment = segment;
+        var request = new CancellationTokenSource();
+        _prefetchRequest = request;
+        _ = PrefetchQueuedSegmentAsync(segment, request);
+    }
+
+    private async Task PrefetchQueuedSegmentAsync(RecitationSegment segment, CancellationTokenSource request)
+    {
+        using (request)
+        {
+            try
+            {
+                await PrepareSegmentAudioAsync(segment, request.Token);
+            }
+            catch (OperationCanceledException) { /* A new selection invalidated this queued clip. */ }
+            #pragma warning disable S2221 // Deliberate failure boundary: speculative prefetch failure is retried and reported by the real playback path
+            catch (Exception ex) //NOSONAR — speculative prefetch failure is retried and reported by the real playback path.
+            {
+                System.Diagnostics.Debug.WriteLine($"Recitation prefetch: {ex.Message}");
+            }
+            #pragma warning restore S2221
+            finally
+            {
+                if (ReferenceEquals(_prefetchRequest, request))
+                {
+                    _prefetchRequest = null;
+                    _prefetchSegment = null;
+                    if (_prefetchRestartPending)
+                    {
+                        _prefetchRestartPending = false;
+                        StartQueuedSegmentPrefetch();
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Unit changes and page exits also drop the continuous-playback resume
     /// position and the audio claim at once — a hidden player must not keep
     /// external music paused (#2642).
@@ -298,6 +365,27 @@ public sealed class ReaderRecitationEngine
         _cursor.Reset();
         _lease?.Dispose();
         _lease = null;
+    }
+
+    private async Task<(string Path, RecitationTrack? Track,
+        IReadOnlyList<(double Start, double End)>? Ranges, double PauseMs)> PrepareSegmentAudioAsync(
+        RecitationSegment segment, CancellationToken cancellationToken)
+    {
+        var track = _service.GetTrack(segment.PerekId);
+        var ranges = segment.Ranges;
+        if (ranges == null && segment.Start == null && _preferences.RecitationVersePauseMs >= 0 &&
+            track?.AlignmentStatus == "ready")
+        {
+            ranges = track.GetPasukRanges();
+        }
+        // MediaElement's position is in source time; scale generated silence so
+        // the user's pause retains its wall-clock length at every speed.
+        var pauseMs = ranges is { Count: > 1 } && _preferences.RecitationVersePauseMs >= 0
+            ? _preferences.RecitationVersePauseMs * _preferences.RecitationSpeed : 0;
+        _decoder ??= _decoderFactory();
+        var path = await _service.PrepareAudioAsync(segment.PerekId, segment.Pasukim,
+            segment.Start, segment.End, cancellationToken, ranges, _decoder, pauseMs);
+        return (path, track, ranges, pauseMs);
     }
 
     /// <summary>
@@ -322,20 +410,7 @@ public sealed class ReaderRecitationEngine
         RaiseChanged();
         try
         {
-            var track = _service.GetTrack(segment.PerekId);
-            var ranges = segment.Ranges;
-            if (ranges == null && segment.Start == null && _preferences.RecitationVersePauseMs >= 0 &&
-                track?.AlignmentStatus == "ready")
-            {
-                ranges = track.GetPasukRanges();
-            }
-            // MediaElement's position is in source time; scale generated silence so
-            // the user's pause retains its wall-clock length at every speed.
-            var pauseMs = ranges is { Count: > 1 } && _preferences.RecitationVersePauseMs >= 0
-                ? _preferences.RecitationVersePauseMs * _preferences.RecitationSpeed : 0;
-            _decoder ??= _decoderFactory();
-            var path = await _service.PrepareAudioAsync(segment.PerekId, segment.Pasukim,
-                segment.Start, segment.End, request.Token, ranges, _decoder, pauseMs);
+            var (path, track, ranges, pauseMs) = await PrepareSegmentAudioAsync(segment, request.Token);
             if (request.IsCancellationRequested || !Available || _cursor.PlayingKey == null)
             {
                 return;
@@ -411,6 +486,7 @@ public sealed class ReaderRecitationEngine
             return;
         }
         ResumePlayback();
+        StartQueuedSegmentPrefetch();
         await Task.CompletedTask;
     }
 

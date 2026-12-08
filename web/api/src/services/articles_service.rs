@@ -84,6 +84,23 @@ pub async fn find_by_ids(db: &Database, ids: &[i32]) -> Result<Vec<Model>, Servi
         .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
 }
 
+/// The no-body projection of `find_by_ids` for list/card payloads whose
+/// callers did not select `articleContent`.
+pub async fn find_summaries_by_ids(
+    db: &Database,
+    ids: &[i32],
+) -> Result<Vec<ArticleSummary>, ServiceError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Entity::find()
+        .filter(Column::Id.is_in(ids.iter().copied()))
+        .into_partial_model::<ArticleSummary>()
+        .all(db.get_connection())
+        .await
+        .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
+}
+
 pub async fn find_by_author_id(db: &Database, author_id: i32) -> Result<Vec<Model>, ServiceError> {
     tracing::info_span!("articles_service::find_by_author_id", %author_id);
     let articles = Entity::find()
@@ -712,6 +729,36 @@ mod tests {
         let result = find_all_summaries(&db).await;
 
         assert!(result.is_err());
+        assert!(matches!(
+            result.unwrap_err(),
+            ServiceError::InternalServerError(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn find_summaries_by_ids_short_circuits_empty_ids_without_querying() {
+        let db =
+            Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
+
+        let result = find_summaries_by_ids(&db, &[])
+            .await
+            .expect("empty ids should not query");
+
+        assert!(result.is_empty());
+        assert!(
+            db.get_connection()
+                .clone()
+                .into_transaction_log()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn find_summaries_by_ids_returns_internal_server_error_on_db_failure() {
+        let db = create_mock_db_with_query_error("Connection lost");
+
+        let result = find_summaries_by_ids(&db, &[1]).await;
+
         assert!(matches!(
             result.unwrap_err(),
             ServiceError::InternalServerError(_)

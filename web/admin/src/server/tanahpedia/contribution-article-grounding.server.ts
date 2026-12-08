@@ -21,6 +21,10 @@ export async function assertCurrentAgentArticleGrounding(
 		.filter((change) => change.kind === "article_links")
 		.sort((a, b) => Number(a.targetId) - Number(b.targetId));
 	const chapters = new Map<number, string>();
+	const articles = new Map<
+		string,
+		Awaited<ReturnType<typeof readArticleLinkContext>>
+	>();
 	for (const change of articleChanges) {
 		const additions = change.after.commands.flatMap((command) =>
 			command.relationshipKey === "coveringSources" &&
@@ -29,9 +33,13 @@ export async function assertCurrentAgentArticleGrounding(
 				: [],
 		);
 		if (!additions.length) continue;
-		const article = await readArticleLinkContext(conn, change.targetId, {
-			current: true,
-		});
+		let article = articles.get(change.targetId);
+		if (!article) {
+			article = await readArticleLinkContext(conn, change.targetId, {
+				current: true,
+			});
+			articles.set(change.targetId, article);
+		}
 		const groundings = catalogue.articleGroundings ?? [];
 		assertLiteralArticleCoverage(
 			change,

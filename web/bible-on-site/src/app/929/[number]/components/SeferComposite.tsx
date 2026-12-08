@@ -13,6 +13,10 @@ import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import type { PerekObj } from "@/data/perek-dto";
 import { TABLET_MIN_WIDTH, useIsWideEnough } from "@/hooks/useIsWideEnough";
+import {
+	useSeferBookInitialUrlSync,
+	useSeferBookToggleState,
+} from "@/hooks/useSeferBookToggle";
 import type { ArticleSummary } from "@/lib/articles";
 import { isPasukCitationHash } from "@/lib/pasuk-anchor";
 import {
@@ -83,63 +87,25 @@ const ClientWrapper = (props: {
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
 	const appliedStoredPreference = useRef(false);
-	const handledUserToggle = useRef(false);
 
 	// A better design is to control the toggling state from outside this
 	// component, but in that case the entire page rendering method is changed
 	// from SSG to dynamic, affecting performance and SEO / AIO. So in that
 	// tradeoff, this component handles the toggling state internally.
 	const toggled = searchParams.get("book") != null;
-	const [everToggled, setEverToggled] = useState(false);
-	const [currentlyToggled, setCurrentlyToggled] = useState(false);
-	const [display, setDisplay] = useState("none");
+	const toggleState = useSeferBookToggleState();
+	const {
+		everToggled,
+		currentlyToggled,
+		display,
+		handleToggle,
+		markUserToggle,
+		hasHandledUserToggle,
+	} = toggleState;
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
 	} | null>(null);
-	const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-	useEffect(() => {
-		return () => {
-			if (hideTimerRef.current !== null) {
-				clearTimeout(hideTimerRef.current);
-				hideTimerRef.current = null;
-			}
-		};
-	}, []);
-
-	const handleToggle = useCallback(
-		(wantBook: boolean, immediately = false) => {
-			if (hideTimerRef.current !== null) {
-				clearTimeout(hideTimerRef.current);
-				hideTimerRef.current = null;
-			}
-			if (wantBook) {
-				// Show the overlay immediately so the toggle animation is responsive.
-				setDisplay("initial");
-				setCurrentlyToggled(true);
-				// Defer the expensive <Sefer> mount to a transition so the browser
-				// can paint the toggle visual feedback first, keeping INP < 200 ms.
-				if (!everToggled) {
-					startTransition(() => {
-						setEverToggled(true);
-					});
-				}
-			} else {
-				if (immediately) {
-					setDisplay("none");
-				} else {
-					hideTimerRef.current = setTimeout(() => {
-						hideTimerRef.current = null;
-						setDisplay("none");
-					}, 300);
-				}
-				window.dispatchEvent(new Event("recitation-stop"));
-				setCurrentlyToggled(false);
-			}
-		},
-		[everToggled],
-	);
 
 	// The book's sefer-wide references, illustrations and dedications are
 	// intentionally absent from the prerendered payload. Load them only after
@@ -191,7 +157,7 @@ const ClientWrapper = (props: {
 
 	const onToggleFromUser = useCallback(
 		(wantBook: boolean) => {
-			handledUserToggle.current = true;
+			markUserToggle();
 			setStoredPerekViewMode(wantBook ? "book" : "seo");
 			// While the book is open the flipbook owns the URL — on exit
 			// read the live location so flipping to another perek returns
@@ -217,6 +183,7 @@ const ClientWrapper = (props: {
 		},
 		[
 			handleToggle,
+			markUserToggle,
 			pathname,
 			props.perekObj.perekId,
 			props.perekObj.sefer,
@@ -225,13 +192,7 @@ const ClientWrapper = (props: {
 		],
 	);
 
-	useEffect(() => {
-		// Hydration can replay a click before this initial URL effect runs.
-		// The stale URL must not close a book the user has already opened.
-		if (everToggled || handledUserToggle.current) return;
-		const IMMEDIATELY = true;
-		handleToggle(toggled, IMMEDIATELY);
-	}, [toggled, handleToggle, everToggled]);
+	useSeferBookInitialUrlSync(toggled, toggleState);
 
 	// When the book view is active, mark the document so a global CSS rule
 	// can hide the heavy SEO content underneath the overlay.  This removes
@@ -253,7 +214,7 @@ const ClientWrapper = (props: {
 		// user has toggled, the URL lags the intent: closing navigates away
 		// from `?book` asynchronously, and keying the scroll lock on the stale
 		// param would keep the document locked until the navigation lands.
-		const pendingDeepLink = toggled && !handledUserToggle.current;
+		const pendingDeepLink = toggled && !hasHandledUserToggle();
 		const bookOpen = (currentlyToggled || pendingDeepLink) && widthAllows;
 		// Ownership handoff from the parse-time bootstrap: once this effect
 		// runs the application is alive, so the bootstrap's error fallback
@@ -275,7 +236,7 @@ const ClientWrapper = (props: {
 		return () => {
 			delete document.documentElement.dataset.bookView;
 		};
-	}, [currentlyToggled, toggled, isWideEnough]);
+	}, [currentlyToggled, toggled, isWideEnough, hasHandledUserToggle]);
 
 	const presentation =
 		bookPresentation?.sefer === props.perekObj.sefer

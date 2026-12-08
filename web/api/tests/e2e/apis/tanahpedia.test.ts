@@ -307,6 +307,35 @@ test.describe("TanahpediaEntriesService", () => {
 			}
 		});
 
+		test("honours entity limit and offset pagination", async ({ request }) => {
+			const page = async (offset: number) =>
+				queryApi(
+					request,
+					"query ($offset: Int) { tanahpediaEntities(entityType: \"PERSON\", limit: 1, offset: $offset) { entityId } }",
+					{ offset },
+				);
+			const first = await page(0);
+			const second = await page(1);
+			expect(first.errors).toBeUndefined();
+			expect(second.errors).toBeUndefined();
+			expect(first.data.tanahpediaEntities.length).toBeLessThanOrEqual(1);
+			expect(second.data.tanahpediaEntities.length).toBeLessThanOrEqual(1);
+			if (
+				first.data.tanahpediaEntities.length === 1 &&
+				second.data.tanahpediaEntities.length === 1
+			) {
+				expect(second.data.tanahpediaEntities[0].entityId).not.toBe(
+					first.data.tanahpediaEntities[0].entityId,
+				);
+			}
+
+			const invalid = await queryApi(
+				request,
+				"{ tanahpediaEntities(entityType: \"PERSON\", limit: 0) { entityId } }",
+			);
+			expect(invalid.errors).toBeDefined();
+		});
+
 		test("returns empty for an unknown sub", async ({ request }) => {
 			const body = await queryApi(
 				request,

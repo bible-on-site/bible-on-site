@@ -236,6 +236,47 @@ struct AliasTargetRow {
     label: Option<String>,
 }
 
+#[derive(FromQueryResult)]
+struct BatchAliasTargetRow {
+    name: String,
+    entry_id: String,
+    unique_name: String,
+    title: String,
+    label: Option<String>,
+}
+
+#[derive(FromQueryResult)]
+struct BatchHolderRow {
+    name: String,
+    id: String,
+    unique_name: String,
+    title: String,
+}
+
+fn targets_from_rows(rows: Vec<AliasTargetRow>) -> Vec<TanahpediaSynonymTarget> {
+    let mut by_entry: HashMap<String, TanahpediaSynonymTarget> = HashMap::new();
+    for row in rows {
+        let labelled = row.label.is_some();
+        match by_entry.get(&row.entry_id) {
+            Some(current) if current.label.is_some() || !labelled => {}
+            _ => {
+                by_entry.insert(
+                    row.entry_id.clone(),
+                    TanahpediaSynonymTarget {
+                        entry_id: row.entry_id,
+                        unique_name: row.unique_name,
+                        title: row.title,
+                        label: row.label,
+                    },
+                );
+            }
+        }
+    }
+    let mut targets: Vec<TanahpediaSynonymTarget> = by_entry.into_values().collect();
+    targets.sort_by(|a, b| a.title.cmp(&b.title));
+    targets
+}
+
 /// The same target set the public resolver computes for a name. A labelled
 /// row wins dedupe so a disambiguation label is never lost to a plain one.
 async fn load_alias_targets<C: ConnectionTrait>(
@@ -262,27 +303,7 @@ async fn load_alias_targets<C: ConnectionTrait>(
     .await
     .map_err(db_error)?;
 
-    let mut by_entry: HashMap<String, TanahpediaSynonymTarget> = HashMap::new();
-    for row in rows {
-        let labelled = row.label.is_some();
-        match by_entry.get(&row.entry_id) {
-            Some(current) if current.label.is_some() || !labelled => {}
-            _ => {
-                by_entry.insert(
-                    row.entry_id.clone(),
-                    TanahpediaSynonymTarget {
-                        entry_id: row.entry_id,
-                        unique_name: row.unique_name,
-                        title: row.title,
-                        label: row.label,
-                    },
-                );
-            }
-        }
-    }
-    let mut targets: Vec<TanahpediaSynonymTarget> = by_entry.into_values().collect();
-    targets.sort_by(|a, b| a.title.cmp(&b.title));
-    Ok(targets)
+    Ok(targets_from_rows(rows))
 }
 
 #[derive(FromQueryResult)]
@@ -357,17 +378,84 @@ pub async fn get_entry_aliases(
     .await
     .map_err(db_error)?;
 
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let seed_names = serde_json::Value::Array(
+        names
+            .iter()
+            .map(|row| serde_json::Value::String(row.name.clone()))
+            .collect(),
+    )
+    .to_string();
+    let target_rows = BatchAliasTargetRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        r#"SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title, NULL AS label
+           FROM tanahpedia_entry_synonym s
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON s.name = seed.seed_name
+           JOIN tanahpedia_entry e ON e.id = s.entry_id
+           UNION
+           SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title,
+                  d.disambiguation_label AS label
+           FROM tanahpedia_entry_synonym s
+           JOIN tanahpedia_entry_synonym_disambiguation d ON d.synonym_id = s.id
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON s.name = seed.seed_name
+           JOIN tanahpedia_entry e ON e.id = d.entry_id
+           ORDER BY name, title"#,
+        [seed_names.clone().into(), seed_names.clone().into()],
+    ))
+    .all(db.get_connection())
+    .await
+    .map_err(db_error)?;
+    let holders = BatchHolderRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        r#"SELECT seed.seed_name AS name, e.id, e.unique_name, e.title
+           FROM tanahpedia_entry e
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+             ON e.unique_name = seed.seed_name"#,
+        [seed_names.into()],
+    ))
+    .all(db.get_connection())
+    .await
+    .map_err(db_error)?;
+    let holders_by_name: HashMap<String, TanahpediaEntryStub> = holders
+        .into_iter()
+        .map(|holder| {
+            (
+                holder.name,
+                TanahpediaEntryStub {
+                    id: holder.id,
+                    unique_name: holder.unique_name,
+                    title: holder.title,
+                },
+            )
+        })
+        .collect();
+    let mut target_rows_by_name: HashMap<String, Vec<AliasTargetRow>> = HashMap::new();
+    for row in target_rows {
+        target_rows_by_name
+            .entry(row.name)
+            .or_default()
+            .push(AliasTargetRow {
+                entry_id: row.entry_id,
+                unique_name: row.unique_name,
+                title: row.title,
+                label: row.label,
+            });
+    }
     let mut views = Vec::with_capacity(names.len());
     for row in names {
-        let targets = load_alias_targets(db.get_connection(), &row.name).await?;
-        let holder = canonical_holder(db.get_connection(), &row.name).await?;
-        let is_self_main = holder.as_ref().is_some_and(|holder| holder.id == entry_id);
-        let shadowed = holder.filter(|holder| holder.id != entry_id);
+        let targets = targets_from_rows(target_rows_by_name.remove(&row.name).unwrap_or_default());
+        let holder = holders_by_name.get(&row.name);
+        let is_self_main = holder.is_some_and(|holder| holder.id == entry_id);
+        let shadowed = holder.filter(|holder| holder.id != entry_id).cloned();
         views.push(TanahpediaEntryAlias {
             name: row.name.clone(),
             kind: alias_kind_for_target_count(targets.len()),
             targets,
-            shadowed_by_canonical: shadowed.as_ref().map(to_entry_stub),
+            shadowed_by_canonical: shadowed,
             is_self_main,
             reserved_category: reserved_category_label_for(&row.name).map(str::to_string),
         });
@@ -716,6 +804,18 @@ mod tests {
         ])
     }
 
+    fn batch_target_row(
+        name: &str,
+        entry_id: &str,
+        unique_name: &str,
+        title: &str,
+        label: Value,
+    ) -> BTreeMap<String, Value> {
+        let mut row = target_row(entry_id, unique_name, title, label);
+        row.insert("name".to_string(), name.into());
+        row
+    }
+
     fn skipped_revalidator() -> WebsiteRevalidator {
         WebsiteRevalidator::new(None, None)
     }
@@ -776,6 +876,53 @@ mod tests {
             target_input("e1", Some(" תווית ")),
         ]);
         assert_eq!(filled[0].label.as_deref(), Some("תווית"));
+    }
+
+    #[test]
+    fn targets_from_rows_dedupes_entries_without_dropping_disambiguation_labels() {
+        let row = |entry_id: &str, title: &str, label: Option<&str>| AliasTargetRow {
+            entry_id: entry_id.to_string(),
+            unique_name: format!("{entry_id}-unique"),
+            title: title.to_string(),
+            label: label.map(str::to_string),
+        };
+
+        let targets = targets_from_rows(vec![
+            row("e1", "א", None),
+            row("e1", "א", Some("מתוך פירושונים")),
+            row("e2", "ב", Some("כבר מתויג")),
+            row("e2", "ב", None),
+            row("e3", "ג", None),
+            row("e3", "ג", None),
+        ]);
+
+        assert_eq!(targets.len(), 3);
+        assert_eq!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e1")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("מתוך פירושונים")
+        );
+        assert_eq!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e2")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("כבר מתויג")
+        );
+        assert!(
+            targets
+                .iter()
+                .find(|target| target.entry_id == "e3")
+                .unwrap()
+                .label
+                .is_none()
+        );
     }
 
     #[test]
@@ -967,24 +1114,21 @@ mod tests {
                         mock_row([("name", "משה".into())]),
                     ],
                 ])
-                // Per name: alias targets, then canonical holder.
+                // One batched target query, then one canonical-holder query.
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                    vec![target_row("e1", "משה-רבנו", "משה רבנו", "תווית".into())],
+                    vec![
+                        batch_target_row("אישים", "e1", "משה-רבנו", "משה רבנו", "תווית".into()),
+                        batch_target_row("משה", "e1", "משה-רבנו", "משה רבנו", Value::String(None)),
+                    ],
                 ])
-                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![]])
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                    vec![target_row(
-                        "e1",
-                        "משה-רבנו",
-                        "משה רבנו",
-                        Value::String(None),
-                    )],
+                    vec![mock_row([
+                        ("name", "משה".into()),
+                        ("id", "other".into()),
+                        ("unique_name", "משה".into()),
+                        ("title", "משה אחר".into()),
+                    ])],
                 ])
-                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
-                    "other",
-                    "משה",
-                    "משה אחר",
-                )]])
                 .into_connection(),
         );
 
@@ -999,6 +1143,22 @@ mod tests {
             aliases[1].shadowed_by_canonical.as_ref().unwrap().id,
             "other"
         );
+    }
+
+    #[tokio::test]
+    async fn get_entry_aliases_returns_empty_without_batch_reads_when_no_names_exist() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![],
+                ])
+                .into_connection(),
+        );
+
+        let aliases = get_entry_aliases(&db, "e1").await.unwrap();
+
+        assert!(aliases.is_empty());
+        assert_eq!(db.get_connection().clone().into_transaction_log().len(), 1);
     }
 
     #[tokio::test]

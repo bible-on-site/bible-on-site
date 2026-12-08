@@ -53,16 +53,13 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
     {
         base.OnAppearing();
 
-        // Set the ViewModel properties from query parameters
         if (AuthorId > 0)
         {
-            // Filter by author
             _viewModel.AuthorId = AuthorId;
             _viewModel.AuthorName = AuthorName;
         }
         else
         {
-            // Filter by perek
             _viewModel.PerekId = PerekId;
             _viewModel.PerekTitle = PerekTitle;
         }
@@ -95,35 +92,13 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
         await _viewModel.ApplySearchAsync(e.NewTextValue);
     }
 
-    /// <summary>Ctrl+F lands in the inline filter when this page shows one —
-    /// the perek-scoped view paints a title pill instead (#2766).</summary>
-    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
-    {
-        if (ArticlesSearchInput.IsVisible)
-        {
-            ArticlesSearchInput.Focus();
-        }
-        return Task.CompletedTask;
-    }
+    /// <summary>The perek-scoped view paints a title pill instead of the inline filter (#2766).</summary>
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync() =>
+        DesktopSearchInput.OpenAsync(ArticlesSearchInput, ArticlesSearchInput.IsVisible);
 
-    /// <summary>Esc in the focused filter clears the query first, then leaves
-    /// the field — the desktop two-step, never navigation (#2766).</summary>
-    bool IWindowsDesktopSurface.DismissTopmostSurface()
-    {
-        if (!ArticlesSearchInput.IsFocused)
-        {
-            return false;
-        }
-        if (ArticlesSearchInput.Text is { Length: > 0 })
-        {
-            ArticlesSearchInput.Text = string.Empty;
-        }
-        else
-        {
-            ArticlesSearchInput.Unfocus();
-        }
-        return true;
-    }
+    bool IWindowsDesktopSurface.DismissTopmostSurface() =>
+        DesktopSearchInput.Dismiss(ArticlesSearchInput);
 
-    bool IWindowsDesktopSurface.FocusInitialElement() => ArticlesSearchInput.IsFocused;
+    bool IWindowsDesktopSurface.FocusInitialElement() =>
+        DesktopSearchInput.HasInitialFocus(ArticlesSearchInput);
 }

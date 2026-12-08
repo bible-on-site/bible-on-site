@@ -276,7 +276,7 @@ function withArticleEditFingerprint(article: Article) {
 	};
 }
 
-// Get all articles (without content for performance)
+// Omits content for performance.
 export const getArticles = createServerFn({ method: "GET" }).handler(
 	async () => {
 		try {
@@ -293,7 +293,6 @@ export const getArticles = createServerFn({ method: "GET" }).handler(
 	},
 );
 
-// Get articles by perek
 export const getArticlesByPerek = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
 	.handler(async ({ data: perekId }) => {
@@ -319,7 +318,6 @@ export const getArticlesByPerek = createServerFn({ method: "GET" })
 		}
 	});
 
-// Get article by ID (with content)
 export const getArticle = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
 	.handler(async ({ data: id }) =>
@@ -339,7 +337,6 @@ export const getArticle = createServerFn({ method: "GET" })
 		}),
 	);
 
-// Create article
 export const createArticle = createServerFn({ method: "POST" })
 	.validator((data: ArticleFormData) => data)
 	.handler(async ({ data }) => {
@@ -459,7 +456,6 @@ export const createArticle = createServerFn({ method: "POST" })
 		return created;
 	});
 
-// Update article
 export const updateArticle = createServerFn({ method: "POST" })
 	.validator(
 		(
@@ -628,7 +624,6 @@ export const updateArticle = createServerFn({ method: "POST" })
 		return updatedArticle;
 	});
 
-// Delete article
 export const deleteArticle = createServerFn({ method: "POST" })
 	.validator((data: number) => data)
 	.handler(async ({ data }) => {

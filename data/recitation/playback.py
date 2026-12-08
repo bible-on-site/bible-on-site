@@ -105,8 +105,7 @@ def build(recordings, output, manifest=MANIFEST):
     print(f"Verified {len(tracks)} playback copies, {sum(t['sizeBytes'] for t in tracks.values())} bytes", flush=True)
 
 
-def load_playback(perek_id, source_sha, manifest=MANIFEST):
-    data = json.loads(manifest.read_text())
+def validate_playback(data, perek_id, source_sha):
     track = data["tracks"].get(str(perek_id))
     if (data.get("version") != 1 or data.get("profile") != PROFILE or not track
             or track.get("sourceSha256") != source_sha or track.get("profile") != PROFILE
@@ -118,6 +117,10 @@ def load_playback(perek_id, source_sha, manifest=MANIFEST):
             or track.get("key") != f'recordings/opus-24k/{track["sha256"]}.ogg'):
         raise ValueError(f"{perek_id}: invalid or stale Opus playback metadata")
     return track
+
+
+def load_playback(perek_id, source_sha, manifest=MANIFEST):
+    return validate_playback(json.loads(manifest.read_text()), perek_id, source_sha)
 
 
 if __name__ == "__main__":

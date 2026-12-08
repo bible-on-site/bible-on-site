@@ -358,6 +358,28 @@ class LambdaParserSafetyTests(unittest.TestCase):
             self.assertIn(alias, source)
 
 
+class LinearParseTests(unittest.TestCase):
+    def test_parse_statements_scans_one_buffer_forward(self):
+        sql = "SET x = 'semi;colon';\nINSERT INTO notes VALUES ('it''s; fine');\nSELECT 1"
+        for module in (LAMBDA, VALIDATOR):
+            with self.subTest(module=module.__name__):
+                expected = module.parse_statements(sql)
+                original = module.find_statement_end
+                calls = []
+
+                def tracing(buf, start=0):
+                    calls.append((buf, start))
+                    return original(buf, start)
+
+                with patch.object(module, "find_statement_end", side_effect=tracing):
+                    self.assertEqual(module.parse_statements(sql), expected)
+                self.assertGreaterEqual(len(calls), 2)
+                self.assertTrue(all(buf is sql for buf, _ in calls))
+                starts = [start for _, start in calls]
+                self.assertEqual(starts, sorted(starts))
+                self.assertEqual(len(starts), len(set(starts)))
+
+
 class CommentScannerTests(unittest.TestCase):
     """Every MySQL comment form must be scanned for Lambda-hostile content."""
 

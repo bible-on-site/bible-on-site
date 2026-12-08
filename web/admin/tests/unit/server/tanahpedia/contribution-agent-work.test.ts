@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 	assigned: vi.fn(),
 	lockContext: vi.fn(),
 	touch: vi.fn(),
+	sync: vi.fn(),
 	article: vi.fn(),
 	mention: vi.fn(),
 	perek: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 		mocks.item = structuredClone(item);
 		return item;
 	},
+	syncContributionGenerationQueue: mocks.sync,
 }));
 vi.mock("~/server/tanahpedia/contribution-agent-registry.server", () => ({
 	getAssignedContributionAgent: mocks.assigned,
@@ -120,6 +122,14 @@ import {
 	readContributionWorkerContext,
 	runAwsContributionAgentTask,
 } from "~/server/tanahpedia/contribution-worker.server";
+
+const actualContext = await vi.importActual<
+	typeof import("~/server/tanahpedia/contribution-agent-context.server")
+>("~/server/tanahpedia/contribution-agent-context.server");
+const actualOccurrences = await vi.importActual<
+	typeof import("~/server/tanahpedia/contribution-scripture-occurrences.server")
+>("~/server/tanahpedia/contribution-scripture-occurrences.server");
+await actualOccurrences.readScriptureChapter(1, 0, 1);
 
 const id = "00000000-0000-4000-8000-000000000010",
 	jobId = "00000000-0000-4000-8000-000000000011",
@@ -906,6 +916,111 @@ describe("assignment-driven leased contribution work", () => {
 		expect(job().status).toBe("failed");
 		expect(mocks.initial).not.toHaveBeenCalled();
 	});
+	it.each([
+		{ status: "failed" as const, expiry: null, claims: false },
+		{ status: "running" as const, expiry: "future", claims: false },
+		{
+			status: "running" as const,
+			expiry: "2000-01-01T00:00:00.000Z",
+			claims: true,
+		},
+	])(
+		"repairs only non-queueable $status leases while reclaiming expired ones",
+		async ({ status, expiry, claims }) => {
+			job().status = status;
+			job().leaseExpiresAt =
+				expiry === "future"
+					? new Date(Date.now() + 60000).toISOString()
+					: expiry;
+			if (!claims)
+				mocks.query.mockResolvedValueOnce([{ id }]).mockResolvedValueOnce([]);
+			const value = await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			});
+			expect(Boolean(value)).toBe(claims);
+			expect(mocks.sync).toHaveBeenCalledTimes(claims ? 0 : 1);
+		},
+	);
+	it("stops a repeated stale queue row instead of looping", async () => {
+		job().status = "failed";
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(2);
+		expect(mocks.sync).toHaveBeenCalledTimes(1);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("stops a repeated incompatible-agent queue row instead of looping", async () => {
+		mocks.assigned.mockResolvedValue({
+			...agent(),
+			provider: "aws_llm" as const,
+		});
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(2);
+		expect(mocks.sync).toHaveBeenCalledTimes(1);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("bounds stale-status projection repairs at two hundred rows", async () => {
+		job().status = "failed";
+		let scan = 0;
+		mocks.query.mockImplementation(async () => [
+			{
+				id: `00000000-0000-4000-8000-${String(scan++).padStart(12, "0")}`,
+			},
+		]);
+		mocks.read.mockImplementation(async (_conn, rowId: string) => ({
+			...structuredClone(current()),
+			id: rowId,
+		}));
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(200);
+		expect(mocks.sync).toHaveBeenCalledTimes(200);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
+	it("bounds incompatible-agent projection repairs at two hundred rows", async () => {
+		let scan = 0;
+		mocks.query.mockImplementation(async () => [
+			{
+				id: `00000000-0000-4000-8000-${String(scan++).padStart(12, "0")}`,
+			},
+		]);
+		mocks.read.mockImplementation(async (_conn, rowId: string) => ({
+			...structuredClone(current()),
+			id: rowId,
+		}));
+		mocks.assigned.mockImplementation(async () => ({
+			...agent(),
+			provider: "aws_llm" as const,
+		}));
+		expect(
+			await claimContributionGeneration({
+				workerId: "one",
+				protocolVersion: 2,
+				supportedTasks: ["pr_resolution"],
+			}),
+		).toBeNull();
+		expect(mocks.query).toHaveBeenCalledTimes(200);
+		expect(mocks.sync).toHaveBeenCalledTimes(200);
+		expect(mocks.initial).not.toHaveBeenCalled();
+	});
 	it("settles an ineligible agent instead of letting it starve later queued work", async () => {
 		agent().enabled = false;
 		mocks.query.mockResolvedValueOnce([{ id }]).mockResolvedValueOnce([]);
@@ -1188,13 +1303,90 @@ describe("assignment-driven leased contribution work", () => {
 			});
 		},
 	);
+	it("reuses matching immutable tool receipts and rejects a changed cached receipt", async () => {
+		const input = await claim();
+		const args = { perekId: 51, cursor: 0, limit: 25 };
+		const first = await readContributionWorkerContext({
+			...input,
+			name: "scripture_chapter",
+			arguments: args,
+		});
+		if (!first.receipt) throw new Error("Expected a scripture read receipt");
+		const dependent = () =>
+			readContributionWorkerContext({
+				...input,
+				receipts: [first.receipt],
+				name: "record",
+				arguments: { kind: "entity", id },
+			});
+		await dependent();
+		await dependent();
+		const names = mocks.tool.mock.calls.map((call) => call[2]);
+		expect(names).toEqual([
+			"scripture_chapter",
+			"scripture_chapter",
+			"record",
+			"record",
+		]);
+
+		mocks.tool.mockClear();
+		await expect(
+			readContributionWorkerContext({
+				...input,
+				receipts: [{ ...first.receipt, hash: "0".repeat(64) }],
+				name: "record",
+				arguments: { kind: "entity", id },
+			}),
+		).rejects.toThrow("tool-read record or discussion changed");
+		expect(mocks.tool).not.toHaveBeenCalled();
+	});
+
+	it("evicts only the oldest immutable read when the bounded receipt cache fills", async () => {
+		const input = await claim();
+		const result = {
+			data: { items: [], total: 0, nextCursor: null },
+			catalogue: empty,
+		};
+		mocks.tool.mockResolvedValue(result);
+		const hash = createHash("sha256")
+			.update(canonicalJson(result))
+			.digest("hex");
+		const receipts = Array.from({ length: 65 }, (_, index) => ({
+			name: "scripture_chapter",
+			arguments: { perekId: index + 1 },
+			hash,
+		}));
+		await readContributionWorkerContext({
+			...input,
+			receipts,
+			name: "record",
+			arguments: { kind: "entity", id },
+		});
+		expect(mocks.tool).toHaveBeenCalledTimes(66);
+
+		mocks.tool.mockClear();
+		const reread = (receipt: (typeof receipts)[number]) =>
+			readContributionWorkerContext({
+				...input,
+				receipts: [receipt],
+				name: "record",
+				arguments: { kind: "entity", id },
+			});
+		await reread(receipts[0]);
+		expect(mocks.tool.mock.calls.map((call) => call[2])).toEqual([
+			"scripture_chapter",
+			"record",
+		]);
+
+		mocks.tool.mockClear();
+		await reread(receipts[64]);
+		expect(mocks.tool.mock.calls.map((call) => call[2])).toEqual(["record"]);
+	});
+
 	it.each(["שמואל", "מלכים", "דברי הימים"])(
 		"reads both volumes of %s and accepts an exact volume through the worker",
 		async (book) => {
-			const context = await vi.importActual<
-				typeof import("~/server/tanahpedia/contribution-agent-context.server")
-			>("~/server/tanahpedia/contribution-agent-context.server");
-			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 			const input = await claim(),
 				name = "scripture_occurrences",
 				args = { spellings: ["מצרים"], book, limit: 100 };
@@ -1236,10 +1428,7 @@ describe("assignment-driven leased contribution work", () => {
 	])(
 		"reads the exact $expected filter from the Perek and excludes $other",
 		async ({ perekId, expected, other }) => {
-			const context = await vi.importActual<
-				typeof import("~/server/tanahpedia/contribution-agent-context.server")
-			>("~/server/tanahpedia/contribution-agent-context.server");
-			mocks.tool.mockImplementation(context.readContributionAgentTool);
+			mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 			const input = await claim();
 			const perek = await readContributionWorkerContext({
 				...input,
@@ -1278,10 +1467,7 @@ describe("assignment-driven leased contribution work", () => {
 	);
 
 	it("returns compatible current-call feedback for an unknown Sefer and preserves replay and corpus failures", async () => {
-		const context = await vi.importActual<
-			typeof import("~/server/tanahpedia/contribution-agent-context.server")
-		>("~/server/tanahpedia/contribution-agent-context.server");
-		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 		const input = await claim(),
 			name = "scripture_occurrences",
 			args = { spellings: ["מצרים"], book: "שמואל ג" };
@@ -1344,10 +1530,7 @@ describe("assignment-driven leased contribution work", () => {
 		mocks.read.mockImplementation(async (_conn, requestedId) =>
 			structuredClone(requestedId === linked.id ? linked : current()),
 		);
-		const context = await vi.importActual<
-			typeof import("~/server/tanahpedia/contribution-agent-context.server")
-		>("~/server/tanahpedia/contribution-agent-context.server");
-		mocks.tool.mockImplementation(context.readContributionAgentTool);
+		mocks.tool.mockImplementation(actualContext.readContributionAgentTool);
 		const input = await claim();
 		const before = structuredClone(current());
 		const name = "place_profile_words";

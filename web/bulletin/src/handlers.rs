@@ -27,7 +27,7 @@ async fn generate_pdf_core(req: GeneratePdfRequest) -> Result<(Vec<u8>, String),
     // Optionally connect to DB for articles
     let db = if req.include_articles {
         Some(
-            Database::new()
+            Database::shared()
                 .await
                 .map_err(|e| format!("DB connection failed: {}", e))?,
         )

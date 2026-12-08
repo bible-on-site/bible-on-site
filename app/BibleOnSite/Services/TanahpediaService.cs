@@ -312,9 +312,14 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
     /// <inheritdoc />
     public async Task<List<TanahpediaEntityWithEntries>> GetEntitiesWithEntriesAsync(string entityType, string? sub, CancellationToken cancellationToken)
     {
-        var data = await QueryAsync<EntitiesResponse>(@"
-            query TanahpediaEntities($entityType: String!, $sub: String) {
-                tanahpediaEntities(entityType: $entityType, sub: $sub) {
+        const int pageSize = 500;
+        var entities = new List<TanahpediaEntityWithEntries>();
+        var offset = 0;
+        while (true)
+        {
+            var data = await QueryAsync<EntitiesResponse>(@"
+            query TanahpediaEntities($entityType: String!, $sub: String, $limit: Int!, $offset: Int!) {
+                tanahpediaEntities(entityType: $entityType, sub: $sub, limit: $limit, offset: $offset) {
                     entityId
                     entityType
                     entityName
@@ -326,10 +331,17 @@ public class TanahpediaService : BaseGraphQLService, ITanahpediaService
                 }
             }",
             "TanahpediaEntities",
-            new Dictionary<string, object?> { ["entityType"] = entityType, ["sub"] = sub },
+            new Dictionary<string, object?> { ["entityType"] = entityType, ["sub"] = sub, ["limit"] = pageSize, ["offset"] = offset },
             cancellationToken);
 
-        return (data?.TanahpediaEntities ?? []).Select(MapEntityWithEntries).ToList();
+            var page = data?.TanahpediaEntities ?? [];
+            entities.AddRange(page.Select(MapEntityWithEntries));
+            if (page.Count < pageSize)
+            {
+                return entities;
+            }
+            offset += pageSize;
+        }
     }
 
     /// <inheritdoc />

@@ -1,10 +1,4 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { refreshRegisteredContributionAgents } from "./contribution-agent-registry.server";
-import {
-	notifyContributionAgentWork,
-	reconcileContributionAgentAssignments,
-} from "./contribution-agent-runtime.server";
-import { migrateOpenContributionPrs } from "./contribution-migrations.server";
 
 export const MIGRATION_AUDIENCE = "tanahpedia:contributions:api-migrations";
 const ISSUER = "https://token.actions.githubusercontent.com";
@@ -49,9 +43,18 @@ export async function handleContributionMigrationRequest(
 		return new Response("Unauthorized", { status: 401, headers });
 	}
 	try {
-		const { importLegacyArticleLinkProposals } = await import(
-			"./contribution-article-import.server"
-		);
+		// Rejected requests must not initialize the database/provider graph.
+		const [
+			{ importLegacyArticleLinkProposals },
+			{ migrateOpenContributionPrs },
+			{ refreshRegisteredContributionAgents },
+			{ reconcileContributionAgentAssignments, notifyContributionAgentWork },
+		] = await Promise.all([
+			import("./contribution-article-import.server"),
+			import("./contribution-migrations.server"),
+			import("./contribution-agent-registry.server"),
+			import("./contribution-agent-runtime.server"),
+		]);
 		const articleLinks = await importLegacyArticleLinkProposals();
 		const migration = await migrateOpenContributionPrs();
 		const agents = await refreshRegisteredContributionAgents();

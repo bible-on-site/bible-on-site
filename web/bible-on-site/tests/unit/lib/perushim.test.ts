@@ -213,7 +213,9 @@ describe("perushim service", () => {
 		});
 
 		it("returns null when perush not found", async () => {
-			mockQuery.mockResolvedValueOnce([]);
+			// Meta, notes and metric read concurrently; the empty meta
+			// result discards the other two.
+			mockQuery.mockResolvedValue([]);
 
 			const result = await getPerushDetail(999, 1);
 

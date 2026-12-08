@@ -318,10 +318,7 @@ export abstract class ECRDeployerBase extends DeployerBase {
 			return;
 		}
 
-		// Authenticate Docker with ECR
 		await this.authenticateDocker();
-
-		// Build, tag, and push the image
 		await this.buildAndPushImage(repositoryUri);
 
 		this.info("Core deployment to ECR completed.");
@@ -361,7 +358,6 @@ export abstract class ECRDeployerBase extends DeployerBase {
 
 		if (result.status !== 0) {
 			const errorMsg = result.stderr || String(result.error) || "Unknown error";
-			// Check if it's a credential store issue - try fallback
 			if (
 				errorMsg.includes("error storing credentials") ||
 				errorMsg.includes("stub received bad data")
@@ -401,26 +397,18 @@ export abstract class ECRDeployerBase extends DeployerBase {
 			// Config doesn't exist or is invalid, start fresh
 		}
 
-		// Remove credsStore temporarily - it prevents auths from being used
-		// We'll use credHelpers to specify per-registry credential handling
+		// A global credential store shadows auths; per-registry helpers are preserved as-is.
 		delete config.credsStore;
-
-		// Ensure credHelpers exists and set ECR to use no helper (use auths instead)
 		config.credHelpers = config.credHelpers ?? {};
 
-		// Extract the registry host (without https://)
 		const registryHost = registry.replace(/^https?:\/\//, "");
-
-		// Ensure auths object exists
 		config.auths = config.auths ?? {};
 
-		// Add the ECR registry auth (base64 encoded "AWS:password")
 		const authString = Buffer.from(`AWS:${password}`).toString("base64");
 		config.auths[registryHost] = { auth: authString };
 		// Also add with https:// prefix for compatibility
 		config.auths[registry] = { auth: authString };
 
-		// Write back the config
 		fs.mkdirSync(path.dirname(dockerConfigPath), { recursive: true });
 		fs.writeFileSync(dockerConfigPath, JSON.stringify(config, null, "\t"));
 
@@ -434,11 +422,9 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		const imageTag = await this.getDockerImageTag();
 		const versionTag = `v${localVersion}`;
 
-		// Full ECR image URIs
 		const ecrImageUri = `${repositoryUri}:${versionTag}`;
 		const ecrLatestUri = `${repositoryUri}:latest`;
 
-		// Determine if we should use an image archive
 		// Priority: explicit dockerImagePath > calculated archive path (if exists) > build from source
 		let archivePathToUse: string | undefined = this.dockerImagePath;
 		if (!archivePathToUse) {
@@ -449,7 +435,6 @@ export abstract class ECRDeployerBase extends DeployerBase {
 			}
 		}
 
-		// Push directly from image archive if available (using crane - no docker load needed)
 		if (archivePathToUse) {
 			await this.pushImageFromArchive(
 				archivePathToUse,
@@ -471,12 +456,10 @@ export abstract class ECRDeployerBase extends DeployerBase {
 				await this.buildLocalDockerImage(imageTag);
 			}
 
-			// Tag for ECR
 			this.info(`Tagging image as ${ecrImageUri}`);
 			execSync(`docker tag ${imageTag} ${ecrImageUri}`, { stdio: "inherit" });
 			execSync(`docker tag ${imageTag} ${ecrLatestUri}`, { stdio: "inherit" });
 
-			// Push to ECR
 			this.info(`Pushing image to ECR: ${ecrImageUri}`);
 			execSync(`docker push ${ecrImageUri}`, { stdio: "inherit" });
 			await this.assertLatestPromotion();
@@ -497,7 +480,6 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		ecrImageUri: string,
 		ecrLatestUri: string,
 	): Promise<void> {
-		// Check if crane is installed
 		try {
 			execSync("crane version", { stdio: "pipe" });
 		} catch {
@@ -511,7 +493,6 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		// Decompress if .tar.gz (keep original with -k for re-runs if deployment fails)
 		if (archivePath.endsWith(".tar.gz") || archivePath.endsWith(".tgz")) {
 			actualPath = archivePath.replace(/\.gz$/, "").replace(/\.tgz$/, ".tar");
-			// Only decompress if the .tar doesn't already exist
 			if (!fs.existsSync(actualPath)) {
 				this.info(`Decompressing ${archivePath}...`);
 				execSync(`gunzip -k "${archivePath}"`, { stdio: "inherit" });
@@ -520,18 +501,15 @@ export abstract class ECRDeployerBase extends DeployerBase {
 			}
 		}
 
-		// Verify archive file exists
 		if (!fs.existsSync(actualPath)) {
 			throw new Error(`Docker image archive not found: ${actualPath}`);
 		}
 
-		// Push directly to ECR using crane (no docker load needed!)
 		this.info(`Pushing image directly from ${actualPath} to ${ecrImageUri}...`);
 		execSync(`crane push "${actualPath}" "${ecrImageUri}"`, {
 			stdio: "inherit",
 		});
 
-		// Also push as latest
 		await this.assertLatestPromotion();
 		this.info(`Pushing latest tag to ECR: ${ecrLatestUri}`);
 		execSync(`crane push "${actualPath}" "${ecrLatestUri}"`, {

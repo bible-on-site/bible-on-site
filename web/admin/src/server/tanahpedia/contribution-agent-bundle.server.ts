@@ -6,6 +6,7 @@ import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "~/lib/tanahpedia/contribution-records";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
 import { ARTICLE_LINK_AGENT_GUIDE } from "./contribution-agent-article-links.server";
+import { objectSchema } from "./contribution-agent-protocol";
 import {
 	FAMILY_PARENT_CHILD_RELATIONSHIP_TYPES,
 	FAMILY_PARENT_ROLES,
@@ -15,13 +16,6 @@ import {
 
 /** Bump when instructions or tool semantics change, independently of API data migrations. */
 export const CONTRIBUTION_AGENT_BUNDLE_VERSION = "tanahpedia-agents-v20";
-const object = (properties: Record<string, unknown>, required: string[]) => ({
-	type: "object",
-	additionalProperties: false,
-	properties,
-	required,
-});
-
 /** Pure release artifact; registry imports must not start a database or runtime. */
 export function buildContributionAgentBundle(): ContributionAgentBundle {
 	const bundle = {
@@ -81,7 +75,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "related",
 				description:
 					"Read PRs linked to this issue in explicit pages. Default section items returns current proposals, state and metadata; use a linked PR id with section discussion or history to page its complete events or immutable revisions. Check existing work before creating an issue implementation.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						cursor: { type: "integer", minimum: 0 },
 						limit: { type: "integer", minimum: 1, maximum: 50 },
@@ -95,7 +89,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "discussion",
 				description:
 					"Read discussion in chronological pages. For source issue, use its linkedIssues locator: the first page with an explicit issueId includes the full issueReport (description, evidence, and any scope). Omitting issueId selects the primary issue. filter pending_feedback reads pending human feedback newest first with its latest response.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						source: { enum: ["item", "issue"] },
 						issueId: { type: "string" },
@@ -110,7 +104,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "history",
 				description:
 					"Read immutable prior proposal revisions in chronological pages.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						cursor: { type: "integer", minimum: 0 },
 						limit: { type: "integer", minimum: 1, maximum: 50 },
@@ -122,7 +116,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "search",
 				description:
 					"Search the complete database catalogue using one declared kind. perek looks up chapter identities by book/chapter label; verse numbers are integer coordinates within that chapter. Reuse identities already supplied in currentRecords/catalogue. Page boundaries are explicit; no UI caps apply.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						kind: { type: "string", enum: [...CONTRIBUTION_AGENT_READ_KINDS] },
 						query: { type: "string", maxLength: 255 },
@@ -136,7 +130,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "record",
 				description:
 					"Read an exact current record and its referenced IDs using one declared kind. Use target:place for a place-identification fact, place for the place entity. Matching currentRecords are already read; reuse them and read only missing facts.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						kind: { type: "string", enum: [...CONTRIBUTION_AGENT_READ_KINDS] },
 						id: { type: ["string", "integer"] },
@@ -148,7 +142,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "article_text",
 				description:
 					"Read exact current article plain text plus deterministic resolved/ambiguous citation candidates, bound to its source hash. Both text and citation pages have explicit total/nextCursor. Citation offsets are absolute UTF-16 positions and include references crossing a text-page boundary; use citationCursor to continue candidate pages for the same text window. The same name/abstract/content plain-text view anchors article evidence offsets. This read cannot edit prose, verify coverage or grant authority.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						id: { type: "string", pattern: "^[1-9][0-9]{0,9}$" },
 						cursor: { type: "integer", minimum: 0 },
@@ -163,7 +157,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "article_mention_candidates",
 				description:
 					"Find exact eligible appearances of a visible article word or phrase and the matching Tanahpedia entry titles, addresses, entity categories and registered disambiguation labels. Results are bound to the current HTML body hash and paged by occurrence. Search for the full visible word or phrase, including any attached letters. Classify it in context, copy its complete returned anchor, and choose only an entry in the same response. Use context to reject ordinary uses and unresolved identities.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						id: { type: "string", pattern: "^[1-9][0-9]{0,9}$" },
 						quote: { type: "string", minLength: 1, maxLength: 255 },
@@ -177,7 +171,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "scripture_occurrences",
 				description:
 					"Find candidate word spans in the Tanah. To filter by a Sefer or Additional, copy the book field from a scripture_chapter result. Omit book for the whole Tanah. Returns exact pointed text, zero-based inclusive segment indices, Pasuk context, zero-based candidate ordinals, total and nextCursor. Review the context before accepting a candidate.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						spellings: {
 							type: "array",
@@ -200,7 +194,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "scripture_chapter",
 				description:
 					"Read canonical pointed Pesukim in a Perek to discover places and check narrative context. Find IDs with search kind perek. Returns the exact Sefer or Additional name in book, plus total and nextCursor. Count only the returned Pesukim as read.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						perekId: { type: "integer", minimum: 1 },
 						cursor: { type: "integer", minimum: 0 },
@@ -213,7 +207,7 @@ export function buildContributionAgentBundle(): ContributionAgentBundle {
 				name: "place_profile_words",
 				description:
 					"Read a place PR's exact proposed word spans in pages. Use the proposal id from its read locator for a PR linked to the current issue. Omit id to read the assigned PR itself. When revising only text or evidence, omit the unchanged change sequence. To append a newly read occurrence selection in this same PR, use includeExisting:true instead of copying saved spans; a replacement sequence must include every word span you intend to retain.",
-				inputSchema: object(
+				inputSchema: objectSchema(
 					{
 						id: { type: "string" },
 						cursor: { type: "integer", minimum: 0 },

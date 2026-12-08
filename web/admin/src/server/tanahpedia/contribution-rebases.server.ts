@@ -266,82 +266,67 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 		.filter((c) => c.kind === "metadata")
 		.map((c) => c.targetId);
 	if (renamed.length) {
-		const roots = [
-			"person",
-			"place",
-			"nation",
-			"event",
-			"war",
-			"animal",
-			"object",
-			"temple_tool",
-			"plant",
-			"astronomical_object",
-			"sefer",
-			"saying",
-			"prophecy",
-		];
 		const rows = await query<{ id: string }>(
-			roots
-				.map(
-					(kind) =>
-						`SELECT id FROM tanahpedia_${kind} WHERE entity_id IN (${renamed.map(() => "?").join(",")})`,
-				)
-				.join(" UNION ALL "),
-			roots.flatMap(() => renamed),
+			`SELECT entities.id FROM (
+				SELECT id,entity_id FROM tanahpedia_person UNION ALL
+				SELECT id,entity_id FROM tanahpedia_place UNION ALL
+				SELECT id,entity_id FROM tanahpedia_nation UNION ALL
+				SELECT id,entity_id FROM tanahpedia_event UNION ALL
+				SELECT id,entity_id FROM tanahpedia_war UNION ALL
+				SELECT id,entity_id FROM tanahpedia_animal UNION ALL
+				SELECT id,entity_id FROM tanahpedia_object UNION ALL
+				SELECT id,entity_id FROM tanahpedia_temple_tool UNION ALL
+				SELECT id,entity_id FROM tanahpedia_plant UNION ALL
+				SELECT id,entity_id FROM tanahpedia_astronomical_object UNION ALL
+				SELECT id,entity_id FROM tanahpedia_sefer UNION ALL
+				SELECT id,entity_id FROM tanahpedia_saying UNION ALL
+				SELECT id,entity_id FROM tanahpedia_prophecy
+			) entities
+			JOIN JSON_TABLE(?, '$[*]' COLUMNS(entity_id VARCHAR(255) PATH '$')) renamed_entities
+			  ON renamed_entities.entity_id=entities.entity_id`,
+			[JSON.stringify(renamed)],
 		);
 		for (const row of rows) changed.add(contributionIdentifierKey(row.id));
 	}
-	const [{ lastNumber }] = await query<{ lastNumber: number }>(
-		"SELECT COALESCE(MAX(number),0) AS lastNumber FROM tanahpedia_contribution",
+	const rows = await query<{ id: string; number: number }>(
+		`SELECT DISTINCT c.id,c.number FROM tanahpedia_contribution_affected_index a
+		JOIN tanahpedia_contribution c ON c.number=a.number
+		WHERE a.is_open=TRUE AND c.kind='pr' AND c.state='open'
+		AND (
+			a.forced_refresh=TRUE OR a.migration_blocked=TRUE OR a.collision_number=?
+			OR (?=1 AND a.address_sensitive=TRUE)
+			OR EXISTS (
+				SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(reference_key VARCHAR(255) PATH '$')) changed_refs
+				WHERE changed_refs.reference_key=a.reference_key
+			)
+		) ORDER BY c.number`,
+		[trigger.number, addressesChanged ? 1 : 0, JSON.stringify([...changed])],
 	);
 	const result = { scanned: 0, refreshed: 0, blocked: 0 };
-	let cursor = 0;
-	while (cursor < Number(lastNumber)) {
-		const rows = await query<{
-			id: string;
-			number: number;
-			data: Contribution | string;
-		}>(
-			"SELECT id,number,data FROM tanahpedia_contribution WHERE kind='pr' AND state='open' AND number>? AND number<=? ORDER BY number LIMIT 100",
-			[cursor, Number(lastNumber)],
-		);
-		if (!rows.length) break;
-		for (const row of rows) {
-			result.scanned++;
-			const candidate =
-				typeof row.data === "string"
-					? (JSON.parse(row.data) as Contribution)
-					: row.data;
+	for (const row of rows) {
+		result.scanned++;
+		const outcome = await withContributions(async (conn) => {
+			const item = await readContribution(conn, row.id, true);
+			if (item.kind !== "pr" || item.state !== "open") return "unchanged";
+			const incompatible = migrationBlocked(item);
 			if (
-				!affected(candidate, changed, addressesChanged, trigger.number) &&
-				!migrationBlocked(candidate)
+				!incompatible &&
+				!affected(item, changed, addressesChanged, trigger.number)
 			)
-				continue;
-			const outcome = await withContributions(async (conn) => {
-				const item = await readContribution(conn, row.id, true);
-				if (item.kind !== "pr" || item.state !== "open") return "unchanged";
-				const incompatible = migrationBlocked(item);
-				if (
-					!incompatible &&
-					!affected(item, changed, addressesChanged, trigger.number)
-				)
-					return "unchanged";
-				if (incompatible || item.articleLinkMerge || item.reviewDraft) {
-					if (!item.deferredContentMerge) {
-						item.deferredContentMerge = {
-							id: trigger.id,
-							number: trigger.number,
-						};
-						await saveContribution(conn, item);
-					}
-					return "unchanged";
+				return "unchanged";
+			if (incompatible || item.articleLinkMerge || item.reviewDraft) {
+				if (!item.deferredContentMerge) {
+					item.deferredContentMerge = {
+						id: trigger.id,
+						number: trigger.number,
+					};
+					await saveContribution(conn, item);
 				}
-				return refreshContributionBase(conn, item, trigger);
-			});
-			if (outcome !== "unchanged") result[outcome]++;
-		}
-		cursor = Number(rows[rows.length - 1].number);
+				return "unchanged";
+			}
+			return refreshContributionBase(conn, item, trigger);
+		});
+		if (outcome !== "unchanged") result[outcome]++;
 	}
 	return result;
 }

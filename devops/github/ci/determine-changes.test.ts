@@ -2321,18 +2321,20 @@ describe("merge-group workflow contract", () => {
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
 			assert.ok(
 				consumer.includes(
-					`outputs.is_sefaria_mongo_available }}" != "true" ] && [ "\${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true"`,
+					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}",
 				),
 				name,
 			);
 			assert.ok(
 				consumer.includes(
-					`gh run download \${{ github.run_id }} -n \${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}`,
+					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}",
 				),
 				name,
 			);
 			assert.ok(
-				consumer.includes("docker load --input /tmp/sefaria-mongo-image.tar"),
+				consumer.includes(
+					'run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"',
+				),
 				name,
 			);
 		}

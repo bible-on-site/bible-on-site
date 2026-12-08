@@ -36,7 +36,7 @@ public class ReaderRecitationEngineTests
             clip with { SectionId = repeated.SectionId, RangeId = repeated.RangeId });
         rig.Surface.RaiseOpened();
 
-        rig.Decoder.ClipCalls.Should().Be(2, "another occurrence must prepare instead of toggling the old clip");
+        rig.Decoder.ClipCalls.Should().Be(1, "the bit-identical occurrence reuses the deterministic clip; the new section/range state still proves preparation");
         rig.Surface.PauseCount.Should().Be(1);
         rig.Engine.CurrentSegment!.SectionId.Should().Be(sectionId);
         rig.Engine.CurrentSegment.RangeId.Should().Be(rangeId);
@@ -156,8 +156,10 @@ public class ReaderRecitationEngineTests
     {
         public int ClipCalls { get; private set; }
         public int Releases { get; private set; }
-        /// <summary>When set, every decode parks on it — a clip still decoding.</summary>
+        /// <summary>When set, matching decodes park on it — a clip still decoding.</summary>
         public TaskCompletionSource? ClipGate;
+        /// <summary>The 1-based decode call <see cref="ClipGate"/> parks, or null for every call.</summary>
+        public int? GatedClipCall { get; set; }
         /// <summary>When set, every decode throws it — a decoder failure.</summary>
         public Exception? ClipException;
         /// <summary>Whether decodes honor the cancellation token (a lax decoder doesn't).</summary>
@@ -168,15 +170,23 @@ public class ReaderRecitationEngineTests
             // Explicit initialization: Codacy's unassigned-field check only
             // counts writes inside the declaring type.
             ClipGate = null;
+            GatedClipCall = null;
             ClipException = null;
         }
 
         private async Task<byte[]> Clip(string audio, CancellationToken cancellationToken)
         {
-            ClipCalls++;
-            if (ClipGate is { } gate)
+            var call = ++ClipCalls;
+            if (ClipGate is { } gate && (GatedClipCall == null || GatedClipCall == call))
             {
-                await gate.Task;
+                if (HonorCancellation)
+                {
+                    await gate.Task.WaitAsync(cancellationToken);
+                }
+                else
+                {
+                    await gate.Task;
+                }
             }
             if (ClipException is { } exception)
             {
@@ -258,6 +268,18 @@ public class ReaderRecitationEngineTests
         }
     }
 
+    private static object? EngineField(ReaderRecitationEngine engine, string name) =>
+        typeof(ReaderRecitationEngine).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(engine);
+
+    private static void SetEngineField(ReaderRecitationEngine engine, string name, object? value) =>
+        typeof(ReaderRecitationEngine).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(engine, value);
+
+    private static object? InvokeEngine(ReaderRecitationEngine engine, string name, params object[] args) =>
+        typeof(ReaderRecitationEngine).GetMethod(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(engine, args);
+
     private static RecitationSegment SegmentFor(int perekId = 1,
         IReadOnlyList<(double Start, double End)>? ranges = null) =>
         new(perekId, Canonical(), null, null, ranges);
@@ -298,17 +320,102 @@ public class ReaderRecitationEngineTests
     public async Task PlayPlanAsync_MediaEnded_ChainsNextSegment()
     {
         await using var rig = await StartedRig();
-        var segments = new[] { ClipFor(), ClipFor() };
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
 
         await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
         rig.Surface.RaiseOpened();
         rig.Surface.RaiseEnded();
 
-        // The engine dequeues the second segment and prepares its clip — the
-        // chain is fire-and-forget, so the decode lands a tick after MediaEnded.
+        // The engine dequeues the second segment and hands its prefetched clip
+        // to the player — the chain is fire-and-forget, so open lands a tick
+        // after MediaEnded.
         await WaitForAsync(() => rig.Decoder.ClipCalls >= 2 || rig.Alerts.Count > 0);
         rig.Decoder.ClipCalls.Should().Be(2);
         rig.Engine.Cursor.PlayingKey.Should().Be("unit:1");
+    }
+
+    [Fact]
+    public async Task MediaOpened_PrefetchesTheQueuedSuccessorBeforeCurrentEnds()
+    {
+        await using var rig = await StartedRig();
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
+        await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
+        rig.Decoder.ClipCalls.Should().Be(1);
+        rig.Decoder.ClipGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        rig.Surface.RaiseOpened();
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Decoder.ClipCalls.Should().Be(2,
+            "the successor decode overlaps the current clip instead of starting at MediaEnded");
+        rig.Decoder.ClipGate.TrySetResult();
+    }
+
+    [Fact]
+    public async Task StopPlayback_CancelsAnInFlightQueuedPrefetchQuietly()
+    {
+        await using var rig = await StartedRig();
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
+        await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
+        rig.Decoder.GatedClipCall = 2;
+        rig.Decoder.ClipGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Surface.RaiseOpened();
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Engine.StopPlayback();
+        rig.Decoder.ClipGate.SetResult();
+        await WaitForAsync(() => EngineField(rig.Engine, "_prefetchRequest") == null);
+
+        rig.Alerts.Should().BeEmpty("prefetch cancellation is an invalidation, not a playback failure");
+        rig.Decoder.ClipCalls.Should().Be(2, "the canceled successor is not decoded again");
+        EngineField(rig.Engine, "_prefetchRestartPending").Should().Be(false);
+    }
+
+    [Fact]
+    public async Task PrefetchFailure_IsRetriedByTheRealPlaybackPathQuietly()
+    {
+        await using var rig = await StartedRig();
+        var segments = new[] { ClipFor(), SegmentFor(ranges: [(900, 1800)]) };
+        await rig.Engine.PlayPlanAsync("unit:1", continuous: true, segments);
+        rig.Decoder.GatedClipCall = 2;
+        rig.Decoder.ClipGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Surface.RaiseOpened();
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Decoder.ClipException = new InvalidOperationException("prefetch failed");
+        rig.Decoder.ClipGate.SetResult();
+        await WaitForAsync(() => EngineField(rig.Engine, "_prefetchRequest") == null);
+
+        rig.Alerts.Should().BeEmpty("speculative prefetch failure is retried by the real playback path");
+        rig.Decoder.ClipCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PrefetchCompletion_AfterQueueAdvanced_ChainsTheNewHead()
+    {
+        await using var rig = await StartedRig();
+        var stale = ClipFor();
+        var next = SegmentFor(ranges: [(900, 1800)]);
+        rig.Engine.Cursor.Begin("unit:1", continuous: true);
+        var queue = (Queue<RecitationSegment>)EngineField(rig.Engine, "_queue")!;
+        queue.Enqueue(next);
+        using var request = new CancellationTokenSource();
+        SetEngineField(rig.Engine, "_prefetchRequest", request);
+        SetEngineField(rig.Engine, "_prefetchSegment", stale);
+
+        // Reproduce the narrow production race deterministically: the player
+        // advanced while the speculative decode was still unwinding.
+        InvokeEngine(rig.Engine, "StartQueuedSegmentPrefetch");
+
+        EngineField(rig.Engine, "_prefetchRestartPending").Should().Be(true);
+        rig.Decoder.ClipCalls.Should().Be(0, "the in-flight prefetch is never duplicated");
+
+        var completion = (Task)InvokeEngine(rig.Engine, "PrefetchQueuedSegmentAsync", stale, request)!;
+        await completion;
+        await WaitForAsync(() => rig.Decoder.ClipCalls >= 2);
+
+        rig.Decoder.ClipCalls.Should().Be(2, "completion chains the queued head that appeared mid-flight");
+        EngineField(rig.Engine, "_prefetchRestartPending").Should().Be(false);
     }
 
     [Fact]

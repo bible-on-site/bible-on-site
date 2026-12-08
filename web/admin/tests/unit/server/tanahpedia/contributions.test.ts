@@ -32,6 +32,10 @@ const mocks = vi.hoisted(() => ({
 	notifyAgents: vi.fn(),
 	preview: vi.fn(),
 	search: vi.fn(),
+	searchReferenceChoices: vi.fn(),
+	loadReferenceChoices: vi.fn(),
+	searchTargetChoices: vi.fn(),
+	loadTargetChoices: vi.fn(),
 	query: vi.fn(),
 	queryOne: vi.fn(),
 }));
@@ -95,6 +99,18 @@ vi.mock(
 vi.mock("~/server/tanahpedia/contribution-changes.server", () => ({
 	contributionCatalogue: mocks.catalogue,
 }));
+vi.mock(
+	"~/server/tanahpedia/contribution-catalogue-search.server",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("~/server/tanahpedia/contribution-catalogue-search.server")
+		>()),
+		searchContributionReferenceChoices: mocks.searchReferenceChoices,
+		loadContributionReferenceChoices: mocks.loadReferenceChoices,
+		searchContributionTargetChoices: mocks.searchTargetChoices,
+		loadContributionTargetChoices: mocks.loadTargetChoices,
+	}),
+);
 vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	appendOpenContributionWork: mocks.append,
 	createContribution: mocks.create,
@@ -104,8 +120,6 @@ vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	recoverContributionSequence: mocks.recover,
 }));
 vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
-	contributionLlmStatus: mocks.status,
-	generateContributionPrs: mocks.generate,
 }));
 
 import {
@@ -114,22 +128,24 @@ import {
 	createContributionItem,
 	editContributionItem,
 	findContributionSubjects,
-	generateIssuePrs,
 	getContribution,
 	getContributionAgents,
 	getContributionArticleLinkPreview,
 	getContributionArticleMentionOccurrences,
 	getContributionCatalogue,
-	getContributionLlmStatus,
 	getContributionSession,
 	getContributions,
 	getOpenContributionForSubject,
 	installContributionAgent,
+	loadContributionCatalogueReferences,
+	loadContributionCatalogueTargets,
 	mergeContributionItem,
 	recoverContributionItem,
 	resolveContributionId,
 	resolveContributionNumber,
 	searchContributionArticles,
+	searchContributionCatalogueReferences,
+	searchContributionCatalogueTargets,
 	updateContributionAgent,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
@@ -477,19 +493,17 @@ describe("contribution RPC boundary", () => {
 	it("returns only a verified account session", async () => {
 		expect(await getContributionSession()).toEqual({ id: "verified" });
 	});
-	it("authenticates list, detail, catalogue and provider status reads", async () => {
+	it("authenticates list, detail and catalogue reads", async () => {
 		await getContributions({ data: {} });
 		await getContribution({ data: "00000000-0000-4000-8000-000000000001" });
 		await getContributionCatalogue();
-		await getContributionLlmStatus();
-		expect(mocks.identity).toHaveBeenCalledTimes(4);
+		expect(mocks.identity).toHaveBeenCalledTimes(3);
 		expect(mocks.list).toHaveBeenCalled();
 		expect(mocks.read).toHaveBeenCalledWith(
 			expect.anything(),
 			"00000000-0000-4000-8000-000000000001",
 		);
 		expect(mocks.catalogue).toHaveBeenCalled();
-		expect(mocks.status).toHaveBeenCalled();
 		expect(mocks.contexts).not.toHaveBeenCalled();
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
@@ -832,19 +846,144 @@ describe("contribution RPC boundary", () => {
 			{ id: "verified" },
 		);
 	});
-	it("authenticates generation before running a provider", async () => {
-		await generateIssuePrs({ data: { id: "issue" } });
-		expect(mocks.generate).toHaveBeenCalledWith({ id: "issue" });
-		mocks.identity.mockRejectedValue(new Error("unauthenticated"));
-		await expect(generateIssuePrs({ data: {} })).rejects.toThrow(
-			"unauthenticated",
-		);
-		expect(mocks.generate).toHaveBeenCalledTimes(1);
-	});
+
 	it("fails closed on account resolution failures", async () => {
 		mocks.identity.mockRejectedValue(new Error("unauthenticated"));
 		await expect(getContributions({ data: {} })).rejects.toThrow();
 		expect(mocks.list).not.toHaveBeenCalled();
+	});
+});
+
+describe("contribution catalogue RPC boundary", () => {
+	const page = { items: [], total: 0, nextCursor: null };
+	const validReferencePage = {
+		data: { kind: "person", q: "  אדם  ", cursor: 2, limit: 3 },
+	};
+	const validTargetPage = {
+		data: { kind: "parent_child", q: "  אב  ", cursor: 4, limit: 5 },
+	};
+	beforeEach(() => {
+		for (const mock of [
+			mocks.identity,
+			mocks.searchReferenceChoices,
+			mocks.loadReferenceChoices,
+			mocks.searchTargetChoices,
+			mocks.loadTargetChoices,
+		])
+			mock.mockReset();
+		mocks.identity.mockResolvedValue({ id: "verified" });
+		mocks.searchReferenceChoices.mockResolvedValue(page);
+		mocks.loadReferenceChoices.mockResolvedValue([]);
+		mocks.searchTargetChoices.mockResolvedValue(page);
+		mocks.loadTargetChoices.mockResolvedValue([]);
+	});
+
+	it("validates and delegates bounded reference and target searches", async () => {
+		await expect(
+			searchContributionCatalogueReferences(validReferencePage),
+		).resolves.toBe(page);
+		expect(mocks.searchReferenceChoices).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"person",
+			"אדם",
+			2,
+			3,
+		);
+		await expect(
+			searchContributionCatalogueTargets(validTargetPage),
+		).resolves.toBe(page);
+		expect(mocks.searchTargetChoices).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"parent_child",
+			"אב",
+			4,
+			5,
+		);
+	});
+
+	it.each([
+		{ kind: "unknown", q: "x" },
+		{ kind: "person", q: 1 },
+		{ kind: "person", q: "x".repeat(256) },
+		{ kind: "person", q: "x", cursor: -1 },
+		{ kind: "person", q: "x", cursor: 0.5 },
+		{ kind: "person", q: "x", cursor: Number.MAX_SAFE_INTEGER + 1 },
+		{ kind: "person", q: "x", limit: 0 },
+		{ kind: "person", q: "x", limit: 51 },
+		{ kind: "person", q: "x", limit: 1.5 },
+	])("rejects an invalid catalogue search before reading %#", (data) => {
+		expect(() => searchContributionCatalogueReferences({ data })).toThrow(
+			/Invalid contribution catalogue/,
+		);
+		expect(mocks.searchReferenceChoices).not.toHaveBeenCalled();
+		expect(mocks.identity).not.toHaveBeenCalled();
+	});
+
+	it("uses the same page boundary for target searches", async () => {
+		expect(() =>
+			searchContributionCatalogueTargets({
+				data: { kind: "parent_child", q: "x", limit: 51 },
+			}),
+		).toThrow("Invalid contribution catalogue page");
+		await expect(
+			searchContributionCatalogueTargets({
+				data: { kind: "parent_child", q: "x" },
+			}),
+		).resolves.toBe(page);
+		expect(mocks.searchTargetChoices).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"parent_child",
+			"x",
+			0,
+			25,
+		);
+	});
+
+	it("validates and delegates exact reference and target selections", async () => {
+		const ids = ["00000000-0000-4000-8000-000000000001", 17];
+		await expect(
+			loadContributionCatalogueReferences({ data: { kind: "person", ids } }),
+		).resolves.toEqual([]);
+		expect(mocks.loadReferenceChoices).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"person",
+			ids,
+		);
+		await expect(
+			loadContributionCatalogueTargets({
+				data: { kind: "parent_child", ids },
+			}),
+		).resolves.toEqual([]);
+		expect(mocks.loadTargetChoices).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"parent_child",
+			ids,
+		);
+	});
+
+	it.each([
+		{ kind: "unknown", ids: [] },
+		{ kind: "person", ids: "not-an-array" },
+		{ kind: "person", ids: Array.from({ length: 51 }, (_, index) => index) },
+		{ kind: "person", ids: [{}] },
+		{ kind: "person", ids: [null] },
+		{ kind: "person", ids: [""] },
+		{ kind: "person", ids: ["x".repeat(201)] },
+	])("rejects an invalid catalogue selection before reading %#", (data) => {
+		expect(() => loadContributionCatalogueReferences({ data })).toThrow(
+			/Invalid contribution catalogue/,
+		);
+		expect(mocks.loadReferenceChoices).not.toHaveBeenCalled();
+		expect(mocks.identity).not.toHaveBeenCalled();
+	});
+
+	it("uses the same selection boundary for target ids", () => {
+		expect(() =>
+			loadContributionCatalogueTargets({
+				data: { kind: "parent_child", ids: [false] },
+			}),
+		).toThrow("Invalid contribution catalogue id");
+		expect(mocks.loadTargetChoices).not.toHaveBeenCalled();
 	});
 });
 

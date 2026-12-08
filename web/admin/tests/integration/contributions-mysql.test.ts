@@ -5861,6 +5861,48 @@ describe("all category contribution operations against canonical MySQL", () => {
 			).rejects.toThrow("alias name can only appear once");
 		},
 	);
+	it("exact-loads and preserves collation-equivalent alias spellings as one complete target set", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const plain = `משה-${randomUUID()}`,
+			pointed = plain.replace("משה", "מֹשֶׁה");
+		const plainId = randomUUID(),
+			pointedId = randomUUID();
+		const firstEntry = String(recordRefs.entry),
+			secondEntry = otherEntry;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_synonym (id,name,entry_id) VALUES (?,?,?),(?,?,?)",
+			[plainId, plain, firstEntry, pointedId, pointed, secondEntry],
+		);
+
+		const loaded = await catalogue.loadContributionTargetChoices(
+			conn as unknown as PoolConnection,
+			"alias_mapping",
+			[plainId],
+		);
+		expect(loaded).toHaveLength(1);
+		const after = loaded[0].after as {
+			name: string;
+			targets: { entryId: string; label: string }[];
+		};
+		expect(after.name).toBe(plain);
+		expect(after.targets.map((target) => target.entryId)).toEqual(
+			[firstEntry, secondEntry].sort((a, b) => a.localeCompare(b)),
+		);
+
+		const edited = {
+			...after,
+			targets: after.targets.map((target, index) => ({
+				...target,
+				label: index === 0 ? "ראשון" : "אחר",
+			})),
+		};
+		await mergeChanges([
+			{ kind: "alias_mapping", targetId: plainId, after: edited },
+		]);
+		expect(await current("alias_mapping", plainId)).toEqual(edited);
+	});
 	it("rejects repeated aliases saved before validation was introduced without writing destinations", async () => {
 		const name = `Legacy-${randomUUID()}`;
 		const proposal = await seedLegacyPr(
@@ -7310,5 +7352,102 @@ describe("merge of a consolidated agent proposal", () => {
 			),
 		).resolves.toMatchObject({ state: "merged" });
 		expect((await fresh(issue)).state).toBe("closed");
+	});
+});
+
+describe("demand-driven contribution catalogue reads", () => {
+	it("searches bounded pages, exact-loads selections, and narrows LLM candidates in MySQL", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const factId = randomUUID(),
+			entityId = randomUUID(),
+			personId = randomUUID();
+		const personName = `ילד בדיקה-${randomUUID()}`;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entity (id,entity_type,name) VALUES (?,'PERSON',?)",
+			[entityId, personName],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person (id,entity_id) VALUES (?,?)",
+			[personId, entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person_birth_date (id,person_id,birth_date,alt_group_id) VALUES (?,?,?,NULL)",
+			[factId, personId, 57840101],
+		);
+		const poolConn = conn as unknown as PoolConnection;
+		const people = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"person",
+			personName,
+			0,
+			25,
+		);
+		expect(people.items).toContainEqual(
+			expect.objectContaining({ id: personId, name: personName }),
+		);
+		expect(people.total).toBe(1);
+		const exact = await catalogue.loadContributionReferenceChoices(
+			poolConn,
+			"person",
+			[personId],
+		);
+		expect(exact).toEqual([
+			expect.objectContaining({ id: personId, name: personName }),
+		]);
+		const perakim = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"perek",
+			"בראשית",
+			0,
+			25,
+		);
+		expect(perakim.items).toEqual([
+			expect.objectContaining({ id: 1, name: "בראשית א" }),
+		]);
+		const targetPage = await catalogue.searchContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			personName,
+			0,
+			25,
+		);
+		expect(targetPage.items).toEqual([
+			expect.objectContaining({
+				kind: "person_birth_date",
+				id: factId,
+				label: `תאריך לידה - ${personName}`,
+			}),
+		]);
+		expect(targetPage.items[0].after).toMatchObject({
+			personId,
+			birthDate: 57840101,
+		});
+
+		const references = await catalogue.selectDemandReferenceCandidates(
+			poolConn,
+			`הערה על ${personName}`,
+			` הערה על ${personName} `,
+		);
+		expect(references).toContainEqual(
+			expect.objectContaining({
+				kind: "person",
+				id: personId,
+				name: personName,
+			}),
+		);
+		const targetIds = await catalogue.selectDemandTargetIds(
+			poolConn,
+			"אין מזהה ישיר כאן",
+			[personId],
+		);
+		expect(targetIds.get("person_birth_date")).toContain(factId);
+		const exactTargets = await catalogue.loadContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			[factId],
+		);
+		expect(exactTargets[0].label).toBe(`תאריך לידה - ${personName}`);
 	});
 });

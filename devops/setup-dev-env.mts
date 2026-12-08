@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -12,6 +11,7 @@ import {
 } from "./dev-db-checkpoint.mts";
 import { configureRecordings, prepareRecitation } from "./local-recitation.mjs";
 import { withDevSyncIngress } from "./rds-sync-access.mts";
+import { rdsMysqlTlsArgs } from "./rds-mysql-tls.mts";
 import { assertLocalAssetTarget, assetBucketCreateArgs, localAssetEnvironment, syncLocalAssetMirror } from "./asset-mirror.mjs";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
@@ -173,26 +173,6 @@ const PROD_SSM_DB_URL_PARAM = "/bible-on-site-tanah-db-url";
 const PROD_S3_BUCKET_DEFAULT = "bible-on-site-assets";
 const DEV_S3_BUCKET_DEFAULT = "bible-on-site-assets-dev";
 
-async function withRdsMysqlTls<T>(
-	run: (tlsArgs: string[]) => Promise<T>,
-): Promise<T> {
-	const response = await fetch(
-		"https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem",
-		{ signal: AbortSignal.timeout(30_000) },
-	);
-	if (!response.ok) throw new Error("Unable to download the RDS CA bundle");
-	const bundle = await response.text();
-	const directory = fs.mkdtempSync(path.join(tmpdir(), "bos-rds-ca-"));
-	const ca = path.join(directory, "rds-ca.pem");
-	try {
-		fs.writeFileSync(ca, bundle, { flag: "wx" });
-		return await run(["--ssl-mode=VERIFY_IDENTITY", `--ssl-ca=${ca}`]);
-	} finally {
-		fs.rmSync(ca, { force: true });
-		fs.rmdirSync(directory);
-	}
-}
-
 function fetchSsmParameter(name: string, region: string): string {
 	console.info(`Fetching SSM parameter ${name}...`);
 	const result = spawnSync(
@@ -210,7 +190,7 @@ function fetchSsmParameter(name: string, region: string): string {
 			"--region",
 			region,
 		],
-		{ shell: isWin, encoding: "utf-8" },
+		{ encoding: "utf-8" },
 	);
 	if (result.status !== 0 || !result.stdout?.trim()) {
 		throw new Error(
@@ -236,7 +216,7 @@ function fetchSecurityGroupId(sgName: string, region: string): string {
 			"--region",
 			region,
 		],
-		{ shell: isWin, encoding: "utf-8" },
+		{ encoding: "utf-8" },
 	);
 	if (
 		result.status !== 0 ||
@@ -653,7 +633,6 @@ async function runSyncFromProd(): Promise<void> {
 					cwd: path.resolve(projectDir, "data"),
 					env: { ...process.env, DB_URL: devDbUrl },
 					stdio: "inherit",
-					shell: isWin,
 				},
 			);
 			if (tanahpediaUpgradeResult.status !== 0) {
@@ -692,7 +671,6 @@ async function runSyncFromProd(): Promise<void> {
 				});
 				const mbResult = spawnSync("aws", mbArgs, {
 					stdio: ["ignore", "pipe", "pipe"],
-					shell: isWin,
 					encoding: "utf-8",
 					env: s3Endpoint ? localAssetEnvironment() : process.env,
 				});
@@ -733,7 +711,6 @@ async function runSyncFromProd(): Promise<void> {
 						],
 						{
 							stdio: ["ignore", "pipe", "pipe"],
-							shell: isWin,
 							encoding: "utf-8",
 						},
 					);
@@ -761,8 +738,8 @@ async function runSyncFromProd(): Promise<void> {
 		await syncBody(["--ssl-mode=VERIFY_IDENTITY", "--ssl-ca=<RDS CA bundle>"]);
 		console.info("[dry-run] Would revoke ingress on", sgId);
 	} else {
-		await withRdsMysqlTls((tlsArgs) =>
-			withDevSyncIngress(ec2, sgId, `${publicIp}/32`, () => syncBody(tlsArgs)),
+		await withDevSyncIngress(ec2, sgId, `${publicIp}/32`, () =>
+			syncBody(rdsMysqlTlsArgs(projectDir)),
 		);
 	}
 
@@ -870,17 +847,15 @@ function writeDevCheckpoint(
  */
 async function runCheckFreshness(): Promise<void> {
 	const { prodDb, devDb, sgId, publicIp, ec2 } = await resolveSyncContext();
-	const fresh = await withRdsMysqlTls((tlsArgs) =>
-		withDevSyncIngress(
-			ec2,
-			sgId,
-			`${publicIp}/32`,
-			async () =>
-				isCheckpointCurrent(
-					queryDevCheckpoint(devDb),
-					queryTableUpdateTimes(prodDb, tlsArgs),
-				),
-		),
+	const fresh = await withDevSyncIngress(
+		ec2,
+		sgId,
+		`${publicIp}/32`,
+		async () =>
+			isCheckpointCurrent(
+				queryDevCheckpoint(devDb),
+				queryTableUpdateTimes(prodDb, rdsMysqlTlsArgs(projectDir)),
+			),
 	);
 	console.info(
 		fresh
@@ -905,7 +880,7 @@ function ensureRustfsRunning(): void {
 			"--wait-timeout",
 			"180",
 		],
-		{ stdio: "inherit", shell: isWin },
+		{ stdio: "inherit" },
 	);
 	if (result.status !== 0) {
 		throw new Error(
@@ -924,7 +899,7 @@ function ensureRustfsRunning(): void {
 			"--no-deps",
 			"rustfs-init",
 		],
-		{ stdio: "inherit", shell: isWin },
+		{ stdio: "inherit" },
 	);
 	if (init.status !== 0) {
 		throw new Error(
@@ -966,16 +941,28 @@ function installGitHooks(): void {
 	}
 }
 
-function getActivationCommand(dir: string) {
-	return isWin
-		? path.join(dir, ".venv", "Scripts", "activate")
-		: `source ${path.join(dir, ".venv", "bin", "activate")}`;
+function resolveBunCommand(): string {
+	if (!isWin) return "bun";
+	const lookup = spawnSync("where", ["bun"], { encoding: "utf8" });
+	const candidates = (lookup.stdout ?? "")
+		.trim()
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	return (
+		candidates
+			.flatMap((candidate) => [
+				candidate,
+				path.join(path.dirname(candidate), "node_modules", "bun", "bin", "bun.exe"),
+			])
+			.find((candidate) => /\.exe$/i.test(candidate) && fs.existsSync(candidate)) ??
+		"bun"
+	);
 }
 
 function bunInstall(dir: string) {
-	const result = spawnSync("bun", ["install"], {
+	const result = spawnSync(resolveBunCommand(), ["install"], {
 		cwd: dir,
-		shell: isWin,
 		stdio: "inherit",
 	});
 	if (result.error) {
@@ -989,13 +976,12 @@ function bunInstall(dir: string) {
 }
 
 function pipInstall(dir: string, inVenv = true) {
-	const command = (inVenv ? `${getActivationCommand(dir)} && ` : "").concat(
-		"pip install .",
-	);
-	const result = spawnSync(command, {
+	const command = inVenv
+		? path.join(dir, ".venv", isWin ? "Scripts" : "bin", isWin ? "python.exe" : "python")
+		: "python";
+	const result = spawnSync(command, ["-m", "pip", "install", "."], {
 		cwd: dir,
 		stdio: "inherit",
-		shell: true,
 	});
 	if (result.error) {
 		console.error(
@@ -1013,7 +999,6 @@ function assertRustVersion() {
 	const actualRustVersion = RegExp(/rustc\s+(\d+\.\d+\.\d+)/)
 		.exec(
 			spawnSync("rustc", ["--version"], {
-				shell: isWin,
 			}).stdout.toString(),
 		)?.[1]
 		.trim();
@@ -1042,7 +1027,6 @@ function assertMAUIVersion() {
 		`${sdkMajor}.${sdkMinor}.${Math.floor(sdkPatch / 100) * 100}`,
 	];
 	const result = spawnSync("dotnet", ["workload", "list"], {
-		shell: isWin,
 	});
 	const output = result.stdout
 		? result.stdout.toString()
@@ -1065,7 +1049,6 @@ function assertPythonVersion() {
 	console.info("Checking Python version...");
 	const supportedPythonVersions = ["3.14.0", "3.14.2"];
 	const actualPythonVersion = spawnSync("python", ["--version"], {
-		shell: isWin,
 	})
 		.output.toString()
 		.replace("Python", "")
@@ -1083,7 +1066,7 @@ function assertNodeJSVersion() {
 	// TODO: check using semver, TODO: inform if NodeJS is not installed.
 	console.info("Checking NodeJS version...");
 	const supportedNodeVersions = ["v26.10.0"];
-	const actualNodeVersion = spawnSync("node", ["--version"], { shell: isWin })
+	const actualNodeVersion = spawnSync("node", ["--version"])
 		.output.toString()
 		.replace(/,/g, "")
 		.trim();

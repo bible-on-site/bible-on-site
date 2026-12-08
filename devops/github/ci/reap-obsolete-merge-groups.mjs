@@ -1,6 +1,8 @@
 import { readFile, stat, writeFile, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import stableStringify from "../../stable-json.mjs";
 
 export const POLICY = Object.freeze({
   repository: "bible-on-site/bible-on-site",
@@ -24,7 +26,6 @@ export const POLICY = Object.freeze({
   maxRunPageReads: 5,
   pageRereadDelayMs: 3_000,
 });
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const active = new Set(["queued", "in_progress"]);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
@@ -37,8 +38,8 @@ function invariantError(code, detail) {
   return error;
 }
 function requireValue(value, code) { if (!value) throw new ReaperError(code); }
-function positive(value) { return Number.isSafeInteger(value) && value > 0; }
-function hex(value) {
+export function positive(value) { return Number.isSafeInteger(value) && value > 0; }
+export function hex(value) {
   if (typeof value !== "string" || value.length !== 40) return false;
   for (const c of value) if (!"0123456789abcdef".includes(c)) return false;
   return true;
@@ -54,7 +55,7 @@ export function queueRef(value) {
   for (const c of number) if (c < "0" || c > "9") return false;
   return positive(Number(number));
 }
-function repository(value) {
+export function repository(value) {
   return value?.id === POLICY.repositoryId && value?.full_name === POLICY.repository;
 }
 function immutableRun(run) {
@@ -298,7 +299,7 @@ export class GitHubApi {
         method, redirect: "error", signal: AbortSignal.timeout(POLICY.requestTimeoutMs),
         headers: { Authorization: "Bearer " + this.token, Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
-        body: data === undefined ? undefined : JSON.stringify(data),
+        body: data === undefined ? undefined : stableStringify(data),
       });
       // A transient 5xx is retried within the same request budget, never
       // suppressed: after the last attempt the HTTP_<status> error stands.
@@ -388,7 +389,7 @@ export function durableJournal(path) {
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
     await mkdir(dirname(path), { recursive: true });
     const handle = await open(path, "a", 0o600);
-    try { await handle.writeFile(JSON.stringify(value) + "\n"); await handle.sync(); }
+    try { await handle.writeFile(stableStringify(value) + "\n"); await handle.sync(); }
     finally { await handle.close(); }
   };
 }
@@ -410,8 +411,8 @@ async function main() {
   } catch (error) { report = error.report ?? { complete: false, error: "CONTROL_FAILED" }; failed = true; }
   const evidence = ".artifacts/obsolete-merge-groups/proof.json";
   await mkdir(dirname(evidence), { recursive: true });
-  await writeFile(evidence, JSON.stringify(report, null, 2) + "\n");
-  console.log(JSON.stringify(report));
+  await writeFile(evidence, stableStringify(report) + "\n");
+  console.log(stableStringify(report));
   if (failed) process.exitCode = 1;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
