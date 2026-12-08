@@ -287,13 +287,14 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         // session remains bound to the terminated process (#3379). Re-pin it
         // once and require a fresh visible, hittable Home tile before tapping.
         var frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
+        var readinessLaunchId = launchId;
         if (frame == null)
         {
             Output.WriteLine($"{Configuration.Platform}: the relaunched Home answers element " +
                 "lookups but its live attribute channel faults — the automation session stayed " +
                 "bound to the terminated process; launching once more to re-pin it.");
-            launchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
-            AcquireSession(launchId);
+            readinessLaunchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
+            AcquireSession(readinessLaunchId);
             Page = CreatePage();
             deadline = StartHomeStartup();
             frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
@@ -302,12 +303,12 @@ public abstract class MobileDeviceTest : IAsyncLifetime
                 "bound to the terminated process.");
         }
         var readinessRemaining = deadline - Clock.GetUtcNow().UtcDateTime;
-        if (launchId != null && readinessRemaining > TimeSpan.Zero)
+        if (readinessLaunchId != null && readinessRemaining > TimeSpan.Zero)
         {
             // The app-side readiness signal is monotonic. Let the slow first
             // accessibility lookup overlap its cold-start progression, then
             // spend only the deadline left unused by that observation.
-            _ = WaitForReaderReady(launchId, readinessRemaining);
+            _ = WaitForReaderReady(readinessLaunchId, readinessRemaining);
         }
         Page.OpenIosStartupReader(frame.Value, deadline);
     }
