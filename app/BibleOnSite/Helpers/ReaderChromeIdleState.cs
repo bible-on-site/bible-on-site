@@ -23,7 +23,13 @@ internal readonly record struct ReaderScrollEdges(bool AtStart, bool AtEnd)
 /// <summary>Reading starts with controls visible; a drag arms idle hiding after release.</summary>
 public sealed class ReaderChromeIdleState
 {
+    internal static string AutomationPinEnvironmentVariable => "BIBLE_E2E_READER_CHROME_PINNED";
+
     public static long CooldownMilliseconds => 1800;
+    // iOS Appium queries can outlive the user-scale cooldown on a loaded CI
+    // host; suite launches pin chrome instead of widening interaction budgets.
+    private readonly bool _automationPinned =
+        Environment.GetEnvironmentVariable(AutomationPinEnvironmentVariable) == "1";
     public bool IsVisible { get; private set; } = true;
     public bool IsDragging { get; private set; }
     public bool HasInteracted { get; private set; }
@@ -63,7 +69,7 @@ public sealed class ReaderChromeIdleState
 
     public bool Tick(long now, bool keepVisible)
     {
-        if (keepVisible) { Reveal(now); }
+        if (keepVisible || _automationPinned) { Reveal(now); }
         else if (HasInteracted && !IsDragging && now - _lastActivity >= CooldownMilliseconds)
         {
             IsVisible = false;

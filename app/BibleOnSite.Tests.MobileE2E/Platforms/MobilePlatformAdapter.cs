@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Tests.MobileE2E.Configuration;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -408,6 +409,7 @@ public abstract class MobilePlatformAdapter
         new Dictionary<string, string>
         {
             ["BIBLE_E2E"] = "1",
+            [ReaderChromeIdleState.AutomationPinEnvironmentVariable] = "1",
             ["BIBLE_E2E_COVERAGE_PORT"] = AppCoverage.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BIBLE_E2E_COVERAGE_TOKEN"] = AppCoverage.Token
         };
