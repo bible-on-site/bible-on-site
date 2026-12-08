@@ -556,27 +556,36 @@ queue has rebuilt a replacement. CI currently assigns each merge-group run a
 unique concurrency key, so normal PR supersession does not remove these runs.
 
 `reap-obsolete-merge-groups.yml` runs `--apply` with `actions: write` when a
-PR closes, validation runs are requested/started/completed, or a queue branch is
-deleted. It consumes trusted default-branch code and GitHub metadata, never a
-candidate checkout or artifact. The `pull_request_target: closed` event
-provides the privileged metadata context for fork PRs too; its checkout is
-always the trusted base commit. Run events reconcile validation that starts
-after the merge, including re-runs that do not emit a `requested` event,
-without a scheduled polling job or a separate credential.
+PR closes, validation starts, or a queue branch is deleted. It consumes trusted
+default-branch code and GitHub metadata, never a candidate checkout or
+artifact. The `pull_request_target: closed` event provides the privileged
+metadata context for fork PRs too; its checkout is always the trusted base
+commit. Run starts reconcile validation that starts after the merge, including
+re-runs that do not emit a `requested` event, without a scheduled polling job
+or a separate credential. Because every pass reconciles the whole active
+inventory, `requested` is intentionally absent as a second lifecycle trigger;
+`in_progress` still catches that validation before it consumes a runner.
 The merged-PR and unmerged-queue passes use independent job concurrency
-groups. Each pass coalesces its own pending events without interrupting a
+groups. Each pass serializes its own pending events without interrupting a
 running cancellation; a PR event cannot evict the queue pass's pending work.
 Validation of the controller itself uses normal PR concurrency to cancel
 superseded test jobs.
 
 `cancel-merged-pr-runs.mjs` cancels active PR, merge-group and native PR quality
-runs whose associated PRs have merged. It covers every workflow, follows
-GitHub's native pagination once per active status and validates each immutable
-run again before cancellation. Active inventories are not atomic snapshots:
-their `total_count` can change while runs start or finish. Successful
-`gh api --paginate --slurp` completion follows all pagination links; malformed
-pages, failed requests and counts above GitHub's 1,000-result filtered-search
-limit stop the pass. Later native events reconcile status transitions.
+runs whose associated PRs have merged. It covers every workflow, reads active
+status inventories concurrently and validates each immutable run again before
+cancellation. Each inventory page is a separate bounded `gh api --include`
+request so multi-page pagination cannot consume one child process's whole 10s
+deadline. When a broad paginating inventory is crowded by this maintenance
+workflow's own `workflow_run` rows, the scan switches to exact validation-event
+scopes for that burst. Active inventories are not atomic snapshots: their
+`total_count` can change while runs start or finish. Malformed pages, failed
+requests after the bounded transient-read retry, and counts above GitHub's
+1,000-result filtered-search limit stop the pass. Later native events
+reconcile status transitions. Independent association reads are batched, while
+mutable commit associations are read again at the final fence. A fresh queue
+fence protects each small cancellation batch rather than being repeated once
+per candidate.
 Master pushes, releases, dispatches, open PRs and commits still
 referenced by the live queue are preserved. A merged PR's unfinished checks
 are redundant validation; its normal master CI and deployment remain
