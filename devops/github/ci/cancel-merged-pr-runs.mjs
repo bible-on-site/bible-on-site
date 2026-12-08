@@ -92,7 +92,7 @@ async function mapBatched(values, size, callback) {
   const results = new Array(values.length);
   for (let start = 0; start < values.length; start += size) {
     const batch = await Promise.all(values.slice(start, start + size)
-      .map((value, offset) => callback(value, start + offset)));
+      .map(value => callback(value)));
     for (const [offset, result] of batch.entries()) results[start + offset] = result;
   }
   return results;
