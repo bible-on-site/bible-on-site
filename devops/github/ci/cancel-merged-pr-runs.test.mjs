@@ -89,7 +89,7 @@ test("a merged-validation burst reuses association and queue work across candida
   }
   const report = await execute(f, { dryRun: false });
   assert.equal(report.actions.length, 8);
-  assert.equal(counts.getCommitPullRequests, 8);
+  assert.equal(counts.getCommitPullRequests, 16);
   assert.equal(counts.getPullRequest, 8);
   assert.equal(counts.getRun, 8);
   assert.equal(counts.getQueue, 3);
@@ -142,6 +142,21 @@ test("recovers merged PR associations cleared from workflow metadata by GitHub",
     };
     assert.deepEqual((await execute(g, { dryRun: false })).actions, []);
   }
+});
+
+test("a newly opened PR on the same commit blocks cancellation at the final fence", async () => {
+  const f = fixture([{ ...run(1, "pull_request"), pull_requests: [] }]);
+  f.state.open.add(11);
+  let lookups = 0;
+  f.api.getCommitPullRequests = async () => {
+    lookups++;
+    const associations = [{ ...association(10), head: { ref: "feature", repo: repo() } }];
+    if (lookups > 1) associations.push({ ...association(11), head: { ref: "feature", repo: repo() } });
+    return associations;
+  };
+  await assert.rejects(execute(f, { dryRun: false }), /Run PR identity changed/);
+  assert.deepEqual(f.state.cancels, []);
+  assert.ok(lookups > 1);
 });
 
 test("preserves current master, live queue heads and live queue bases", async () => {

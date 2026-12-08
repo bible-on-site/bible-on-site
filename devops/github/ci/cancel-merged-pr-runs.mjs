@@ -35,30 +35,24 @@ function associatedNumbers(associations) {
     && pr.base?.repo?.id === POLICY.repositoryId).map(pr => pr.number))].sort((a, b) => a - b);
 }
 
-function pullNumberReader(api) {
-  const commitAssociations = new Map();
-  return async run => {
-    if (run.event === "merge_group") {
-      return queueRef(run.head_branch) ? [Number(run.head_branch.split("/")[2].split("-")[1])] : [];
-    }
-    if (run.event === "dynamic") {
-      const match = /^refs\/pull\/([1-9][0-9]*)\/(head|merge)$/.exec(run.head_branch);
-      return match && positive(Number(match[1])) ? [Number(match[1])] : [];
-    }
-    // collectRuns has already narrowed the inventory to the validation events above.
-    const linked = Array.isArray(run.pull_requests) ? run.pull_requests : [];
-    if (linked.length) return associatedNumbers(linked);
-    // GitHub clears a workflow run's pull_requests array when its PR merges.
-    // Its commit-to-PR API retains that association, including older PR heads.
-    // The immutable head/branch identity makes the lookup safe to reuse across
-    // the pre-cancellation fence and the fresh inventory read for this pass.
-    const key = `${run.head_repository.id}:${run.head_sha}:${run.head_branch}`;
-    if (!commitAssociations.has(key)) {
-      commitAssociations.set(key, (await api.getCommitPullRequests(run.head_sha)).filter(pr =>
-        pr.head?.ref === run.head_branch && pr.head.repo?.id === run.head_repository.id));
-    }
-    return associatedNumbers(commitAssociations.get(key));
-  };
+async function pullNumbers(run, api) {
+  if (run.event === "merge_group") {
+    return queueRef(run.head_branch) ? [Number(run.head_branch.split("/")[2].split("-")[1])] : [];
+  }
+  if (run.event === "dynamic") {
+    const match = /^refs\/pull\/([1-9][0-9]*)\/(head|merge)$/.exec(run.head_branch);
+    return match && positive(Number(match[1])) ? [Number(match[1])] : [];
+  }
+  // collectRuns has already narrowed the inventory to the validation events above.
+  const linked = Array.isArray(run.pull_requests) ? run.pull_requests : [];
+  if (linked.length) return associatedNumbers(linked);
+  // GitHub clears a workflow run's pull_requests array when its PR merges.
+  // Its commit-to-PR API retains that association, including older PR heads.
+  // Associations are mutable because a new PR can reuse the same head, so the
+  // pre-cancellation fence reads them again rather than reusing the first snapshot.
+  const associations = (await api.getCommitPullRequests(run.head_sha)).filter(pr =>
+    pr.head?.ref === run.head_branch && pr.head.repo?.id === run.head_repository.id);
+  return associatedNumbers(associations);
 }
 
 function protectedHeads(response) {
@@ -143,12 +137,11 @@ export async function cancelMergedRuns({ api, journal, dryRun = true }) {
     if (result) merged.set(number, true);
     return result;
   }
-  const pullNumbers = pullNumberReader(api);
   const activeRuns = [...runs.values()].filter(run => statuses.includes(run.status));
   // Association and PR-state reads dominate a validation burst. Bound their
   // overlap instead of serializing every independent row behind one slow read.
   const evaluated = await mapBatched(activeRuns, requestBatchSize, async listed => {
-    const numbers = await pullNumbers(listed);
+    const numbers = await pullNumbers(listed, api);
     if (!numbers.length) return null;
     for (const number of numbers) if (!(await isMerged(number))) return null;
     return { listed, numbers };
@@ -163,7 +156,7 @@ export async function cancelMergedRuns({ api, journal, dryRun = true }) {
     const current = currentRuns.get(candidate.listed.id);
     if (!current) continue;
     requireValue(sameRun(current, candidate.listed), "Run identity changed");
-    const currentNumbers = await pullNumbers(current);
+    const currentNumbers = await pullNumbers(current, api);
     requireValue(currentNumbers.length === candidate.numbers.length
       && currentNumbers.every((number, index) => number === candidate.numbers[index]), "Run PR identity changed");
     if (statuses.includes(current.status)) currentCandidates.push({ current, numbers: candidate.numbers });

@@ -582,10 +582,10 @@ scopes for that burst. Active inventories are not atomic snapshots: their
 `total_count` can change while runs start or finish. Malformed pages, failed
 requests after the bounded transient-read retry, and counts above GitHub's
 1,000-result filtered-search limit stop the pass. Later native events
-reconcile status transitions. Independent association reads are batched,
-cleared commit associations are reused across the two immutable identity
-checks, and a fresh queue fence protects each small cancellation batch rather
-than being repeated once per candidate.
+reconcile status transitions. Independent association reads are batched, while
+mutable commit associations are read again at the final fence. A fresh queue
+fence protects each small cancellation batch rather than being repeated once
+per candidate.
 Master pushes, releases, dispatches, open PRs and commits still
 referenced by the live queue are preserved. A merged PR's unfinished checks
 are redundant validation; its normal master CI and deployment remain
