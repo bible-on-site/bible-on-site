@@ -12,12 +12,14 @@ on:
     branches: [master]
     types: [closed]
   workflow_run:
-    # Only CI merge-group runs are reap candidates; every pass reconciles the
-    # whole queue and all merged-PR validation regardless of its trigger.
+    # Only CI starts trigger this workflow; each job below keeps its own
+    # merge-group or merged-validation event condition.
     workflows: [Continuous Integration]
-    # Re-runs do not emit requested; catch them when they start too.
+    # Every pass reconciles the whole active inventory. A start (including a
+    # re-run) is the single backup signal; requested is a second lifecycle
+    # trigger for the same run, while queued validation has not consumed a runner.
     # A finished run needs no pass: queue exits also fire delete.
-    types: [requested, in_progress]
+    types: [in_progress]
   delete:
 permissions:
   contents: read
