@@ -315,7 +315,8 @@ test("CLI adapter paginates run inventories one bounded request per page", async
 });
 
 test("CLI response parsing accepts CRLF headers and folded line endings", async () => {
-  const api = new GitHubCliApi(() => `HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next>; rel="next"\r\n\r\n${JSON.stringify({ total_count: 1, workflow_runs: [run()] })}`);
+  const body = JSON.stringify({ total_count: 1, workflow_runs: [run()] });
+  const api = new GitHubCliApi(() => 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next>; rel="next"\r\n\r\n' + body);
   const response = await api.request(`repos/${POLICY.repository}/actions/runs?status=queued&per_page=100&page=1`, { includeHeaders: true });
   assert.equal(response.hasNextPage, true);
   assert.equal(response.data.workflow_runs.length, 1);
