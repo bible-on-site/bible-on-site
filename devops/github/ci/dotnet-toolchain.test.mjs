@@ -84,6 +84,8 @@ test("strict resolution accepts only the global.json SDK pin", () => {
 
 test("workload-set validation accepts its own band and rejects foreign bands", () => {
 	assert.doesNotThrow(() => assertWorkloadSetInBand("11.0.100.1", "11.0.100"));
+	assert.doesNotThrow(() => assertWorkloadSetInBand("11.0.101.0", "11.0.100"));
+	assert.doesNotThrow(() => assertWorkloadSetInBand("11.0.199.3", "11.0.100"));
 	assert.throws(
 		() => assertWorkloadSetInBand("11.0.200.0", "11.0.100"),
 		/does not belong to \.NET SDK manifest band 11\.0\.100/,

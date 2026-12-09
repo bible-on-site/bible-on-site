@@ -2,6 +2,11 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+function featureBandFor(major, minor, patch) {
+	const featurePatch = Math.floor(Number(patch) / 100) * 100;
+	return `${major}.${minor}.${featurePatch}`;
+}
+
 export function resolveDotnetToolchain(globalJson) {
 	const sdk = globalJson?.sdk;
 	const sdkVersion = sdk?.version;
@@ -10,8 +15,7 @@ export function resolveDotnetToolchain(globalJson) {
 	const match = /^(\d+)\.(\d+)\.(\d{3})$/.exec(sdkVersion);
 	if (!match)
 		throw new Error(`Unsupported .NET SDK version in global.json: ${sdkVersion}`);
-	const featurePatch = Math.floor(Number(match[3]) / 100) * 100;
-	const featureBand = `${match[1]}.${match[2]}.${featurePatch}`;
+	const featureBand = featureBandFor(match[1], match[2], match[3]);
 	return Object.freeze({
 		sdkVersion,
 		featureBand,
@@ -19,9 +23,10 @@ export function resolveDotnetToolchain(globalJson) {
 }
 
 export function assertWorkloadSetInBand(workloadSet, featureBand) {
-	if (!/^\d+\.\d+\.\d+\.\d+$/.test(workloadSet))
+	const match = /^(\d+)\.(\d+)\.(\d{3})\.\d+$/.exec(workloadSet);
+	if (!match)
 		throw new Error(`Unsupported MAUI workload set version: ${workloadSet}`);
-	if (!workloadSet.startsWith(`${featureBand}.`))
+	if (featureBandFor(match[1], match[2], match[3]) !== featureBand)
 		throw new Error(
 			`MAUI workload set ${workloadSet} does not belong to .NET SDK manifest band ${featureBand}`,
 		);
