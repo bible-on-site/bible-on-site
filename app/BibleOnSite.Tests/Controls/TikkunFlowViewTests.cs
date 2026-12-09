@@ -97,6 +97,29 @@ public class TikkunFlowViewTests
         rig.View.Pasukim.Should().BeNull();
     }
 
+
+#if DEBUG
+    [Fact]
+    public void draw_publishes_repaint_version_and_mark_visibility_in_the_debug_probe()
+    {
+        using var rig = new Rig("וַיַּ֧רְא");
+
+        rig.Draw();
+        SemanticProperties.GetDescription(rig.View).Should().Be("trv:1;tmh:0");
+        rig.Draw();
+        SemanticProperties.GetDescription(rig.View).Should().Be("trv:1;tmh:0",
+            "a repeated canvas pass without a repaint request does not churn accessibility");
+
+        rig.View.HideMarks = true;
+        rig.Draw();
+        SemanticProperties.GetDescription(rig.View).Should().Be("trv:2;tmh:1");
+
+        rig.View.TextDisplayRevision++;
+        rig.Draw();
+        SemanticProperties.GetDescription(rig.View).Should().Be("trv:3;tmh:1");
+    }
+#endif
+
     [Theory]
     [InlineData(null, 360)]
     [InlineData("אברהם", 10)]

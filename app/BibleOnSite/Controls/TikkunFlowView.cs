@@ -40,6 +40,7 @@ public class TikkunFlowView : GraphicsView
         propertyChanged: (bindable, _, _) =>
         {
             var view = (TikkunFlowView)bindable;
+            view._repaintVersion++;
             view.Invalidate();
             // Windows: once the carousel's host item stops re-arranging, the
             // CanvasControl's visual stays attached to the compositor but its
@@ -75,6 +76,7 @@ public class TikkunFlowView : GraphicsView
 
     private readonly TikkunFlowDrawable _drawable;
     private int _contentVersion;
+    private int _repaintVersion;
 
     public TikkunFlowView() : this(TikkunFont.Shape) { }
 
@@ -140,7 +142,27 @@ public class TikkunFlowView : GraphicsView
     private void InvalidateContent()
     {
         _contentVersion++;
+        _repaintVersion++;
         Invalidate();
+    }
+
+    /// <summary>
+    /// Debug-only mobile-E2E probe (#3265): a canvas pass publishes the latest
+    /// repaint version and the mark visibility it paints as
+    /// "trv:{version};tmh:{0|1}". The version changes when a repaint is
+    /// requested, but only reaches accessibility after the canvas ran, so a new
+    /// value proves the repaint without multi-second element screenshots. A
+    /// no-op in release builds.
+    /// </summary>
+    private void NoteRenderPass()
+    {
+#if DEBUG
+        var probe = $"trv:{_repaintVersion};tmh:{(HideMarks ? 1 : 0)}";
+        if (SemanticProperties.GetDescription(this) != probe)
+        {
+            SemanticProperties.SetDescription(this, probe);
+        }
+#endif
     }
 
     private sealed class TikkunFlowDrawable : IDrawable
@@ -162,6 +184,7 @@ public class TikkunFlowView : GraphicsView
 
         public void Draw(ICanvas canvas, RectF dirtyRect)
         {
+            _view.NoteRenderPass();
             EnsureWords();
             var textWidth = dirtyRect.Width - (float)(ContentPadding.Left + ContentPadding.Right);
             if (_words.Count == 0 || textWidth <= 0)
