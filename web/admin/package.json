@@ -45,7 +45,7 @@
 		"@aws-sdk/client-sesv2": "3.1186.0",
 		"@aws-sdk/client-sqs": "3.1186.0",
 		"@aws-sdk/s3-request-presigner": "3.1186.0",
-		"@tanstack/react-query": "5.108.6",
+		"@tanstack/react-query": "5.108.7",
 		"@tanstack/react-router": "1.171.0",
 		"@tanstack/react-router-devtools": "1.167.5",
 		"@tanstack/react-start": "1.170.1",
@@ -97,7 +97,7 @@
 		"rolldown": "1.4.0",
 		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2",
-		"vite": "8.4.1",
+		"vite": "8.4.2",
 		"vite-plugin-istanbul": "9.0.1",
 		"vitest": "5.1.2"
 	},
