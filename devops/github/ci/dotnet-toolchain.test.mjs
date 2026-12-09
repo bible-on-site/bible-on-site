@@ -90,10 +90,11 @@ test("workload-set validation accepts its own band and rejects foreign bands", (
 		() => assertWorkloadSetInBand("11.0.200.0", "11.0.100"),
 		/does not belong to \.NET SDK manifest band 11\.0\.100/,
 	);
-	assert.throws(
-		() => assertWorkloadSetInBand("11.0.100", "11.0.100"),
-		/Unsupported MAUI workload set version/,
-	);
+	for (const version of ["11.0.100", "11.0.10x.1", "11..100.1"])
+		assert.throws(
+			() => assertWorkloadSetInBand(version, "11.0.100"),
+			/Unsupported MAUI workload set version/,
+		);
 });
 
 test("CLI values use workflow hyphenated names", () => {

@@ -22,11 +22,22 @@ export function resolveDotnetToolchain(globalJson) {
 	});
 }
 
+function isDecimalDigits(value) {
+	if (value.length === 0) return false;
+	for (const character of value)
+		if (character < "0" || character > "9") return false;
+	return true;
+}
+
 export function assertWorkloadSetInBand(workloadSet, featureBand) {
-	const match = /^(\d+)\.(\d+)\.(\d{3})\.\d+$/.exec(workloadSet);
-	if (!match)
+	const parts = workloadSet.split(".");
+	if (
+		parts.length !== 4 ||
+		parts.some((part) => !isDecimalDigits(part)) ||
+		parts[2].length !== 3
+	)
 		throw new Error(`Unsupported MAUI workload set version: ${workloadSet}`);
-	if (featureBandFor(match[1], match[2], match[3]) !== featureBand)
+	if (featureBandFor(parts[0], parts[1], parts[2]) !== featureBand)
 		throw new Error(
 			`MAUI workload set ${workloadSet} does not belong to .NET SDK manifest band ${featureBand}`,
 		);
