@@ -259,8 +259,9 @@ Both legs cache the workload payload under `$DOTNET_ROOT` (`packs`,
 `<os>-<arch>-dotnet-<sdk>-<workload>-<set>` — the `dotnet workload install`
 download is a multi-GB silent NuGet fetch (~6 min cold), and restored packs
 turn the install into a verify no-op. Exact key only: a partial restore is
-worse than downloading. `DOTNET_SDK_VERSION`/`MAUI_WORKLOAD_SET` are the single
-source for the pins shared by setup-dotnet, the toolchain id and the install.
+worse than downloading. The SDK in the key is derived from root `global.json`;
+`MAUI_WORKLOAD_SET` remains the explicit workload pin shared by the toolchain
+id and install, validated against that file's sdk-manifest band.
 Saves run in the background on `push`/`workflow_dispatch` misses.
 
 ## iOS simulator state caching

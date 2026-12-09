@@ -2517,9 +2517,11 @@ jobs:
           # Workload set 11.0.100.1 pins Android SDK 37.2.x — honors
           # AndroidR8ObfuscationMode and emits r8.json (#2708). Foreign-band
           # sdk-manifests claiming the same packs abort the install.
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          workload_set=11.0.100.1
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$workload_set")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
-          dotnet workload install maui-android --version 11.0.100.1
+          dotnet workload install maui-android --version "$workload_set"
           # PublishReadyToRun participates in package resolution: restoring
           # without it skips the R2R packs and the Release build fails
           # NETSDK1094 under CoreCLR.
