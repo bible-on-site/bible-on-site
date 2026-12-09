@@ -13,9 +13,9 @@ public sealed class TikkunRenderProbeTests
     {
         var probe = PerekReselectScrollTests.ParseRenderProbe(raw);
 
-        Assert.NotNull(probe);
-        Assert.Equal(version, probe.Value.Version);
-        Assert.Equal(marksHidden, probe.Value.MarksHidden);
+        Assert.True(probe.HasValue);
+        Assert.Equal(version, probe.GetValueOrDefault().Version);
+        Assert.Equal(marksHidden, probe.GetValueOrDefault().MarksHidden);
     }
 
     [Theory]
