@@ -40,7 +40,9 @@ public class TikkunFlowView : GraphicsView
         propertyChanged: (bindable, _, _) =>
         {
             var view = (TikkunFlowView)bindable;
+#if DEBUG
             view._repaintVersion++;
+#endif
             view.Invalidate();
             // Windows: once the carousel's host item stops re-arranging, the
             // CanvasControl's visual stays attached to the compositor but its
@@ -76,7 +78,9 @@ public class TikkunFlowView : GraphicsView
 
     private readonly TikkunFlowDrawable _drawable;
     private int _contentVersion;
+#if DEBUG
     private int _repaintVersion;
+#endif
 
     public TikkunFlowView() : this(TikkunFont.Shape) { }
 
@@ -142,7 +146,9 @@ public class TikkunFlowView : GraphicsView
     private void InvalidateContent()
     {
         _contentVersion++;
+#if DEBUG
         _repaintVersion++;
+#endif
         Invalidate();
     }
 
@@ -154,16 +160,16 @@ public class TikkunFlowView : GraphicsView
     /// value proves the repaint without multi-second element screenshots. A
     /// no-op in release builds.
     /// </summary>
+#if DEBUG
     private void NoteRenderPass()
     {
-#if DEBUG
         var probe = $"trv:{_repaintVersion};tmh:{(HideMarks ? 1 : 0)}";
         if (SemanticProperties.GetDescription(this) != probe)
         {
             SemanticProperties.SetDescription(this, probe);
         }
-#endif
     }
+#endif
 
     private sealed class TikkunFlowDrawable : IDrawable
     {
@@ -184,7 +190,9 @@ public class TikkunFlowView : GraphicsView
 
         public void Draw(ICanvas canvas, RectF dirtyRect)
         {
+#if DEBUG
             _view.NoteRenderPass();
+#endif
             EnsureWords();
             var textWidth = dirtyRect.Width - (float)(ContentPadding.Left + ContentPadding.Right);
             if (_words.Count == 0 || textWidth <= 0)
