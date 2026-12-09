@@ -556,18 +556,21 @@ queue has rebuilt a replacement. CI currently assigns each merge-group run a
 unique concurrency key, so normal PR supersession does not remove these runs.
 
 `reap-obsolete-merge-groups.yml` runs `--apply` with `actions: write` when a
-PR closes, validation starts, or a queue branch is deleted. It consumes trusted
-default-branch code and GitHub metadata, never a candidate checkout or
-artifact. The `pull_request_target: closed` event provides the privileged
-metadata context for fork PRs too; its checkout is always the trusted base
-commit. Run starts reconcile validation that starts after the merge, including
-re-runs that do not emit a `requested` event, without a scheduled polling job
-or a separate credential. Because every pass reconciles the whole active
+merge lands on `master`, validation starts, or a queue branch is deleted. It
+consumes trusted default-branch code and GitHub metadata, never a candidate
+checkout or artifact. The `push` event is the direct merged-PR signal: every
+merged PR lands there, including fork PRs, and its checkout is the trusted
+merge commit. GitHub restricts `pull_request_target` on public repositories
+unless an Actions policy allows it, so this controller deliberately does not
+use that event. Run starts reconcile validation that starts after the merge,
+including re-runs that do not emit a `requested` event, without a scheduled
+polling job or a separate credential. Because every pass reconciles the whole active
 inventory, `requested` is intentionally absent as a second lifecycle trigger;
 `in_progress` still catches that validation before it consumes a runner.
 The merged-PR and unmerged-queue passes use independent job concurrency
 groups. Each pass serializes its own pending events without interrupting a
-running cancellation; a PR event cannot evict the queue pass's pending work.
+running cancellation; a merged-validation pass cannot evict the queue pass's
+pending work.
 Validation of the controller itself uses normal PR concurrency to cancel
 superseded test jobs.
 

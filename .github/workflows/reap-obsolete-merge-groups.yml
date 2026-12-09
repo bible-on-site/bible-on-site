@@ -8,9 +8,10 @@ on:
       - devops/github/ci/cancel-merged-pr-runs.mjs
       - devops/github/ci/cancel-merged-pr-runs.test.mjs
       - .nvmrc
-  pull_request_target:
+  # Every merged PR lands here, including forks. GitHub restricts the
+  # privileged pull-request target trigger on public repositories by default.
+  push:
     branches: [master]
-    types: [closed]
   workflow_run:
     # Only CI starts trigger this workflow; each job below keeps its own
     # merge-group or merged-validation event condition.
@@ -78,7 +79,7 @@ jobs:
           if-no-files-found: error
   merged:
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'push' ||
       (github.event_name == 'workflow_run' && contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
        startsWith(github.event.ref, 'gh-readonly-queue/master/pr-'))
