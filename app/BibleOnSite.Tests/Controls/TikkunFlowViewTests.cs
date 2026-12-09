@@ -103,20 +103,37 @@ public class TikkunFlowViewTests
     public void draw_publishes_repaint_version_and_mark_visibility_in_the_debug_probe()
     {
         using var rig = new Rig("וַיַּ֧רְא");
+        var scrollView = new ScrollView { Content = new VerticalStackLayout { Children = { rig.View } } };
 
         rig.Draw();
-        SemanticProperties.GetDescription(rig.View).Should().Be("trv:1;tmh:0");
+        SemanticProperties.GetDescription(scrollView).Should().Be("trv:1;tmh:0");
         rig.Draw();
-        SemanticProperties.GetDescription(rig.View).Should().Be("trv:1;tmh:0",
+        SemanticProperties.GetDescription(scrollView).Should().Be("trv:1;tmh:0",
             "a repeated canvas pass without a repaint request does not churn accessibility");
+
+        ReaderScrollTop.NoteScrollOffset(scrollView, 1042);
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:1;tmh:0",
+            "the scroll-offset probe preserves the render probe on their shared carrier");
 
         rig.View.HideMarks = true;
         rig.Draw();
-        SemanticProperties.GetDescription(rig.View).Should().Be("trv:2;tmh:1");
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:2;tmh:1",
+            "the render probe preserves the scroll offset on their shared carrier");
 
         rig.View.TextDisplayRevision++;
         rig.Draw();
-        SemanticProperties.GetDescription(rig.View).Should().Be("trv:3;tmh:1");
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:3;tmh:1");
+    }
+
+    [Fact]
+    public void draw_without_a_containing_scrollview_leaves_the_debug_probe_unpublished()
+    {
+        using var rig = new Rig("וַיַּ֧רְא");
+
+        rig.Draw();
+
+        SemanticProperties.GetDescription(rig.View).Should().BeNull(
+            "the probe rides on the scroll carrier whose accessibility node iOS exposes");
     }
 #endif
 

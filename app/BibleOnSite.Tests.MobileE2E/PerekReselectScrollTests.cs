@@ -307,7 +307,7 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     }
 
     private TikkunRenderProbe? ReadTikkunRenderProbe() =>
-        ParseRenderProbe(TikkunProbeText("TikkunText", "trv:"));
+        ParseRenderProbe(TikkunProbeText("TikkunScrollView", "trv:"));
 
     private TikkunRenderProbe WaitForTikkunRenderProbe(Func<TikkunRenderProbe, bool> reached, string timeoutMessage)
     {

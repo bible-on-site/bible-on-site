@@ -152,22 +152,25 @@ public class TikkunFlowView : GraphicsView
         Invalidate();
     }
 
-    /// <summary>
-    /// Debug-only mobile-E2E probe (#3265): a canvas pass publishes the latest
-    /// repaint version and the mark visibility it paints as
-    /// "trv:{version};tmh:{0|1}". The version changes when a repaint is
-    /// requested, but only reaches accessibility after the canvas ran, so a new
-    /// value proves the repaint without multi-second element screenshots. A
-    /// no-op in release builds.
-    /// </summary>
 #if DEBUG
-    private void NoteRenderPass()
+    private void NoteTikkunRenderPass()
     {
-        var probe = $"trv:{_repaintVersion};tmh:{(HideMarks ? 1 : 0)}";
-        if (SemanticProperties.GetDescription(this) != probe)
+        if (ContainingScrollView() is { } scrollView)
         {
-            SemanticProperties.SetDescription(this, probe);
+            ReaderScrollTop.NoteTikkunRenderPass(scrollView, _repaintVersion, HideMarks);
         }
+    }
+
+    private ScrollView? ContainingScrollView()
+    {
+        for (Element? element = Parent; element is not null; element = element.Parent)
+        {
+            if (element is ScrollView scrollView)
+            {
+                return scrollView;
+            }
+        }
+        return null;
     }
 #endif
 
@@ -191,7 +194,7 @@ public class TikkunFlowView : GraphicsView
         public void Draw(ICanvas canvas, RectF dirtyRect)
         {
 #if DEBUG
-            _view.NoteRenderPass();
+            _view.NoteTikkunRenderPass();
 #endif
             EnsureWords();
             var textWidth = dirtyRect.Width - (float)(ContentPadding.Left + ContentPadding.Right);
