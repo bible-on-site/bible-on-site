@@ -594,6 +594,7 @@ test("independent reconciliation jobs cannot evict each other's queued work", as
   assert.match(legacy, /reap-obsolete-merge-groups.mjs --apply/);
   assert.doesNotMatch(legacy, /cancel-merged-pr-runs.mjs --apply|pull_request_target/);
   assert.match(merged, /cancel-merged-pr-runs.mjs --apply/);
+  assert.match(merged, /github.repository == 'bible-on-site\/bible-on-site' &&\s+\(github.event_name == 'push'/);
   assert.match(merged, /github.event_name == 'push'/);
   assert.match(workflow, /group: obsolete-merge-group-tests-\$\{\{ github.event.pull_request.number \}\}\s+cancel-in-progress: true/);
 });

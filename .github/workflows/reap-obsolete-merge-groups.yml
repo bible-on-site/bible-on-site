@@ -79,10 +79,11 @@ jobs:
           if-no-files-found: error
   merged:
     if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_run' && contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
-      (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
-       startsWith(github.event.ref, 'gh-readonly-queue/master/pr-'))
+      github.repository == 'bible-on-site/bible-on-site' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_run' && contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
+       (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
+        startsWith(github.event.ref, 'gh-readonly-queue/master/pr-')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
