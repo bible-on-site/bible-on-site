@@ -11,6 +11,23 @@ namespace BibleOnSite.Tests.MobileE2E;
 public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileDeviceSession session)
     : MobileDeviceTest(output, session)
 {
+    private const string TodaysPerekOption = "PerekTodaysOption";
+    private bool _restoreTodaysPerek;
+
+    public override ValueTask DisposeAsync()
+    {
+        if (_restoreTodaysPerek)
+        {
+            if (Page.RenderedElements("HomePreferences").Count == 0)
+            {
+                Connect();
+                Page.ReturnHome();
+            }
+            SelectHomePerekPreference(TodaysPerekOption);
+        }
+        return base.DisposeAsync();
+    }
+
     [Fact]
     public void HomeTermsTileRemainsReachable() => Scenario(() =>
     {
@@ -18,6 +35,47 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
         Page.ScrollToVisible("HomeTerms");
         SaveDiagnostics("HomeTermsTile", "visible");
     });
+
+    [Fact]
+    public void LastLearntPerekAppearsOnHomeAfterChangingThePreferenceAndRelaunching() => Scenario(() =>
+    {
+        Page.ReturnHome();
+        SelectHomePerekPreference(TodaysPerekOption);
+        Page.WaitForStartup();
+        var todaysSource = Page.Source;
+        var chapter = todaysSource == "בראשית א" ? "ב" : "א";
+        var lastLearntSource = $"בראשית {chapter}";
+
+        Page.SelectPerek("תורה", "בראשית", chapter);
+        Page.ReturnHome();
+        Page.WaitFor("HomeDailySource", element => element.Text == todaysSource);
+        SaveDiagnostics("HomePerekBeforeChangingPreference", "passed");
+
+        _restoreTodaysPerek = true;
+        SelectHomePerekPreference("PerekLastLearntOption");
+        Page.WaitFor("HomeDailySource", element => element.Text == lastLearntSource);
+        SaveDiagnostics("HomeLastLearntPerekAfterChangingPreference", "passed");
+        Page.WaitForStartup();
+        Assert.Equal(lastLearntSource, Page.Source);
+
+        // Connect relaunches with the same app data and opens the Home card.
+        Connect();
+        Assert.Equal(lastLearntSource, Page.Source);
+        Page.ReturnHome();
+        Page.WaitFor("HomeDailySource", element => element.Text == lastLearntSource);
+        SaveDiagnostics("HomeLastLearntPerekAfterRelaunch", "passed");
+    });
+
+    private void SelectHomePerekPreference(string option)
+    {
+        Page.Tap("HomePreferences");
+        Page.Tap("SettingsPerekRow");
+        Page.Tap(option);
+        Platform.GoBack(Driver!);
+        Page.WaitFor("SettingsPerekRow");
+        Platform.GoBack(Driver!);
+        Page.WaitForHome(TimeSpan.FromSeconds(45));
+    }
 
     [Fact]
     public void DailyPerekFromTheParashaReaderActivatesThePerekReader() => Scenario(() =>
