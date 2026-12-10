@@ -1,3 +1,5 @@
+using BibleOnSite.Helpers;
+
 namespace BibleOnSite.Controls;
 
 /// <summary>
@@ -8,6 +10,7 @@ public sealed class SearchEntry : Entry
 {
     public SearchEntry()
     {
+        FontFamily = BrandFonts.RegularFamily;
         FlowDirection = FlowDirection.RightToLeft;
         HorizontalTextAlignment = TextAlignment.Start;
         ClearButtonVisibility = ClearButtonVisibility.Never;
