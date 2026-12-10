@@ -1039,7 +1039,7 @@ public class PreferencesViewModelTests : IDisposable
         // Percent glyphs follow the ambient culture (e.g. "70%" vs "70 %"), so
         // derive expectations with the same format the view model uses.
         viewModel.RecitationPlaybackSummary.Should().Be($"מהירות 1.5× · עוצמה {0.7:P0}");
-        viewModel.SoundSummaryText.Should().Be($"קריינות {0.7:P0} · שיעורים {0.5:P0} · אפקטים {0.4:P0}");
+        viewModel.SoundSummaryText.Should().Be($"קריינות {0.7:P0} · שיעורים {0.5:P0}");
     }
 
     [Fact]
@@ -1049,14 +1049,11 @@ public class PreferencesViewModelTests : IDisposable
 
         sound.RecitationVolume = 0.8;
         sound.LessonsVolume = 0.6;
-        sound.EffectsVolume = 0.4;
 
         _service.RecitationVolume.Should().Be(0.8);
         _service.LessonsVolume.Should().Be(0.6);
-        _service.EffectsVolume.Should().Be(0.4);
         sound.RecitationVolume.Should().Be(0.8);
         sound.LessonsVolume.Should().Be(0.6);
-        sound.EffectsVolume.Should().Be(0.4);
     }
 
     [Fact]
