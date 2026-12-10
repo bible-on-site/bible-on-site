@@ -111,28 +111,34 @@ export function linuxProcessIdentity(pid, { read = readFileSync, stat = statSync
 		read("/proc/self/stat", "utf8");
 		return { pid, exited: true };
 	};
+	const processArguments = () => {
+		const args = read("/proc/" + pid + "/cmdline", "utf8").split("\0");
+		if (args.at(-1) === "") args.pop();
+		return args;
+	};
 	let before;
 	try { before = state(); } catch (error) { return absent(error); }
 	if (["Z", "X", "x"].includes(before.state)) return { ...before, exited: true };
 	let executable;
+	let executableError;
 	try { executable = stat("/proc/" + pid + "/exe", { bigint: true }); }
 	catch (error) {
 		if (error.code !== "ENOENT") throw error;
-		let after;
-		try { after = state(); } catch (missing) { return absent(missing); }
-		if (["Z", "X", "x"].includes(after.state)) return { ...after, exited: true };
-		throw new Error("Cannot inspect the live emulator executable.", { cause: error });
+		executableError = error;
 	}
 	let args;
-	try {
-		args = read("/proc/" + pid + "/cmdline", "utf8").split("\0");
-		if (args.at(-1) === "") args.pop();
-	}
+	try { args = processArguments(); }
 	catch (error) { return absent(error); }
 	let after;
 	try { after = state(); } catch (error) { return absent(error); }
 	if (before.startTime !== after.startTime) throw new Error("Emulator PID changed during inspection.");
 	if (["Z", "X", "x"].includes(after.state)) return { ...after, exited: true };
+	if (executableError) {
+		// Empty argv is consistent with exit teardown but never proves it;
+		// callers may wait for fresh evidence while granting no authority.
+		if (args.length) throw new Error("Cannot inspect the live emulator executable.", { cause: executableError });
+		return { ...after, unverified: true };
+	}
 	return { ...after, device: executable.dev.toString(), inode: executable.ino.toString(),
 		command: args.filter(Boolean).join(" "), ...(includeArguments ? { arguments: args } : {}) };
 }
@@ -197,19 +203,20 @@ function shutdownWatchdog(line, owners, previous, inspectProcess, observedOwners
 	const identity = inspectProcess(pid, { includeArguments: true });
 	if (identity.startTime !== undefined && previous && identity.startTime !== previous.identity.startTime)
 		throw new Error("Shutdown watchdog PID was reused; refusing the next launch.");
-	if (!identity.exited) {
+	if (!identity.exited && !identity.unverified) {
+		const verifiedPrevious = previous && !previous.identity.unverified;
 		if (identity.device !== owner.launcher.device || identity.inode !== owner.launcher.inode ||
-			(previous && (identity.device !== previous.identity.device || identity.inode !== previous.identity.inode)) ||
-			(!watchdogArguments(identity.arguments, owner) && !(previous && identity.arguments?.length === 0)) ||
-			(!watchdogArguments(displayed, owner) && !(previous && displayed.length === 1)))
+			(verifiedPrevious && (identity.device !== previous.identity.device || identity.inode !== previous.identity.inode)) ||
+			(!watchdogArguments(identity.arguments, owner) && !(verifiedPrevious && identity.arguments?.length === 0)) ||
+			(!watchdogArguments(displayed, owner) && !(verifiedPrevious && displayed.length === 1)))
 			throw new Error("Cannot verify the SDK shutdown watchdog; refusing the next launch.");
 	}
 	// The first native lookup can race the helper's exit after PS captured it.
-	// Retain that exit proof only to wait for fresh PS/ADB absence; this helper
-	// is never a termination candidate and cannot authorize lock cleanup yet.
+	// An unverified identity is only a reason to wait for fresh PS/ADB absence;
+	// this helper is never a termination candidate and cannot authorize cleanup.
 	const target = observedOwners.get(owner.pid) ?? inspectProcess(owner.pid);
 	if ((target.startTime !== undefined && target.startTime !== owner.startTime) ||
-		(!target.exited && (target.device !== owner.device || target.inode !== owner.inode ||
+		(!target.exited && !target.unverified && (target.device !== owner.device || target.inode !== owner.inode ||
 			!receiptTargetMatches(target.pid + " " + target.command, avdName, udid))))
 		throw new Error("Shutdown watchdog target identity changed; refusing the next launch.");
 	return { owner, identity: identity.exited && previous ? previous.identity : identity };
@@ -367,7 +374,7 @@ export async function confirmSaved({
 			observe({ owner: identity, process: line });
 			if (identity.startTime !== undefined && identity.startTime !== owner.startTime)
 				throw new Error("Emulator PID was reused; refusing termination and the next launch.");
-			if (identity.exited) { exiting = true; if (!owned.includes(line)) owned.push(line); continue; }
+			if (identity.exited || identity.unverified) { exiting = true; if (!owned.includes(line)) owned.push(line); continue; }
 			if (identity.device !== owner.device || identity.inode !== owner.inode ||
 				!receiptTargetMatches(line, avdName, udid) ||
 				!receiptTargetMatches(identity.pid + " " + identity.command, avdName, udid))
