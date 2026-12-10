@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BibleOnSite.Helpers;
+using BibleOnSite.Models;
 using BibleOnSite.Services;
 using SQLite;
 
@@ -65,9 +66,11 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
             var catalog = PerekDataService.Instance;
             await catalog.LoadAsync();
             var preferences = PreferencesService.Instance;
+            (Perek? Perek, bool IsLastLearnt) GetSelection() =>
+                catalog.GetHomePerek(preferences.PerekToLoad, preferences.LastLearntPerek);
             while (true)
             {
-                var selection = catalog.GetHomePerek(preferences.PerekToLoad, preferences.LastLearntPerek);
+                var selection = GetSelection();
                 var perek = selection.Perek
                     ?? throw new InvalidOperationException("The featured chapter is absent from the catalog.");
                 if (perek.PerekId == _featuredPerekId && selection.IsLastLearnt == _isLastLearnt)
@@ -78,9 +81,18 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
                 }
 
                 FeaturedPerekCard.IsEnabled = false;
-                var verses = await catalog.LoadPasukimAsync(perek.PerekId);
                 // A preference sync or a reader visit can change the selection during the load.
-                if (selection != catalog.GetHomePerek(preferences.PerekToLoad, preferences.LastLearntPerek))
+                List<Pasuk> verses;
+                try
+                {
+                    verses = await catalog.LoadPasukimAsync(perek.PerekId);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                    or SQLiteException or JsonException or InvalidOperationException && selection != GetSelection())
+                {
+                    continue;
+                }
+                if (selection != GetSelection())
                 {
                     continue;
                 }
@@ -90,9 +102,9 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
                 FeaturedHeading.Text = _isLastLearnt ? "הפרק האחרון שלמדתי" : "הפרק היומי";
                 DailyCaption.IsVisible = !_isLastLearnt;
                 FeaturedAction.Text = _isLastLearnt ? "המשך לימוד" : "לפרק של היום";
-                SemanticProperties.SetDescription(FeaturedPerekCard,
-                    _isLastLearnt ? "המשך לימוד בפרק האחרון" : "פתיחת הפרק היומי");
                 FeaturedSource.Text = catalog.GetPerekSource(perek.PerekId);
+                var announcement = _isLastLearnt ? "המשך לימוד בפרק האחרון" : "פתיחת הפרק היומי";
+                SemanticProperties.SetDescription(FeaturedPerekCard, $"{announcement}, {FeaturedSource.Text}");
                 FeaturedGlyph.Text = perek.PerekNumber.ToHebrewLetters();
                 FeaturedTitle.Text = perek.Header;
                 FeaturedTitle.IsVisible = !string.IsNullOrWhiteSpace(perek.Header);

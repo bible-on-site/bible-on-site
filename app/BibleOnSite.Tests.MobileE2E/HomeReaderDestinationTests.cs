@@ -48,12 +48,12 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
 
         Page.SelectPerek("תורה", "בראשית", chapter);
         Page.ReturnHome();
-        Page.WaitFor("HomeDailySource", element => element.Text == todaysSource);
+        WaitForHomePerek(todaysSource);
         SaveDiagnostics("HomePerekBeforeChangingPreference", "passed");
 
         _restoreTodaysPerek = true;
         SelectHomePerekPreference("PerekLastLearntOption");
-        Page.WaitFor("HomeDailySource", element => element.Text == lastLearntSource);
+        WaitForHomePerek(lastLearntSource);
         SaveDiagnostics("HomeLastLearntPerekAfterChangingPreference", "passed");
         Page.WaitForStartup();
         Assert.Equal(lastLearntSource, Page.Source);
@@ -62,9 +62,23 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
         Connect();
         Assert.Equal(lastLearntSource, Page.Source);
         Page.ReturnHome();
-        Page.WaitFor("HomeDailySource", element => element.Text == lastLearntSource);
+        WaitForHomePerek(lastLearntSource);
         SaveDiagnostics("HomeLastLearntPerekAfterRelaunch", "passed");
     });
+
+    private void WaitForHomePerek(string source)
+    {
+        // VoiceOver can group the labels inside the card into the card's announcement.
+        if (Platform is IosPlatformAdapter)
+        {
+            Page.WaitFor("HomeDailyPerek", element => element.Enabled &&
+                Platform.SemanticDescription(element)?.EndsWith($", {source}", StringComparison.Ordinal) == true);
+        }
+        else
+        {
+            Page.WaitFor("HomeDailySource", element => element.Text == source);
+        }
+    }
 
     private void SelectHomePerekPreference(string option)
     {
