@@ -69,7 +69,7 @@ test.describe("Root page", () => {
 		await section.scrollIntoViewIfNeeded();
 		const expected: [string, RegExp][] = [
 			["רבנים כותבים על הפרק", /^עשרות$/],
-			["מאמרים על הפרק", new RegExp(`^${EXPECTED_PUBLIC_ARTICLES}$`)],
+			["מאמרים על הפרק", /^6$/],
 			["ערכים על הפרק בתנכפדיה", /^\d[\d,]*$/],
 			["איורים על הפרק", /^\d[\d,]*$/],
 			["פרקים מוקלטים", /^\d[\d,]*$/],
