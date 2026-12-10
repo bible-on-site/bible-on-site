@@ -40,7 +40,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             window.SetWindowVisualState(WindowVisualState.Normal);
         }
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
-        await fixture.ResizeLogicalAsync(430, 900);
+        await fixture.ResizeLogicalAsync(480, 900);
 
         // Bookmark perek 11 and return to 10 before opening the manager.
         // The later open then has to perform a real chapter transition.
@@ -110,7 +110,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
 
         var empty = await WaitByAutomationIdAsync("BookmarksEmptyLabel");
         empty.Should().NotBeNull("confirmed delete removes the only bookmark");
-        await fixture.ResizeLogicalAsync(430, 900);
+        await fixture.ResizeLogicalAsync(480, 900);
         CaptureScreenshot("3884-manager-phone-empty.png");
     }
 
