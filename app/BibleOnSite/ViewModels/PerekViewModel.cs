@@ -472,7 +472,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         get
         {
             var source = string.IsNullOrWhiteSpace(Source) ? "הפרק" : Source;
-            return IsBookmarked ? $"הסרת סימנייה: {source}" : $"שמירת סימנייה: {source}";
+            return IsBookmarked ? $"הסר סימניה: {source}" : $"שמירת סימניה: {source}";
         }
     }
 

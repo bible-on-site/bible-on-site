@@ -53,11 +53,11 @@ public sealed class BookmarkRowViewModel : ObservableObject
     public string CancelAutomationId => $"BookmarkNameCancel_{PerekId}";
 
     public string OpenAccessibilityDescription => HasCustomName
-        ? $"פתיחת הסימנייה {_customName}, {Source}"
-        : $"פתיחת הסימנייה {Source}";
-    public string RenameAccessibilityDescription => $"שינוי השם של הסימנייה {Source}";
-    public string DeleteAccessibilityDescription => $"מחיקת הסימנייה {Source}";
-    public string EditorAccessibilityDescription => $"שם מותאם לסימנייה {Source}";
+        ? $"פתיחת הסימניה {_customName}, {Source}"
+        : $"פתיחת הסימניה {Source}";
+    public string RenameAccessibilityDescription => $"שינוי השם של הסימניה {Source}";
+    public string DeleteAccessibilityDescription => $"מחיקת הסימניה {Source}";
+    public string EditorAccessibilityDescription => $"שם מותאם לסימניה {Source}";
 
     public void Update(string source, string customName)
     {
@@ -226,8 +226,8 @@ public partial class BookmarksPreferencesViewModel : ObservableObject
 
         var label = row.HasCustomName ? $"{row.CustomName} ({row.Source})" : row.Source;
         var confirmed = await _navigator.DisplayDestructiveChoiceAsync(
-            "מחיקת סימנייה",
-            $"הסימנייה \"{label}\" תימחק.",
+            "מחיקת סימניה",
+            $"הסימניה \"{label}\" תימחק.",
             "מחיקה",
             "ביטול");
         if (confirmed)
@@ -255,7 +255,7 @@ public partial class BookmarksPreferencesViewModel : ObservableObject
         {
 #pragma warning restore S2221
             Console.Error.WriteLine($"Navigation to bookmarked perek failed: {ex}");
-            await _navigator.DisplayAlertAsync("שגיאה", "לא ניתן לפתוח את הסימנייה. נסו שוב", "אישור");
+            await _navigator.DisplayAlertAsync("שגיאה", "לא ניתן לפתוח את הסימניה. נסו שוב", "אישור");
         }
     }
 }
