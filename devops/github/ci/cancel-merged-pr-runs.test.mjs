@@ -548,8 +548,8 @@ test("trusted event entrypoint saves proof and rejects candidate execution conte
   try {
     const eventPath = join(dir, "event.json");
     const env = { GITHUB_REPOSITORY: POLICY.repository, GITHUB_REF: "refs/heads/master", GITHUB_SHA: sha("f"),
-      GITHUB_EVENT_NAME: "pull_request_target", GITHUB_EVENT_PATH: eventPath };
-    const payload = { repository: repo(), action: "closed" };
+      GITHUB_EVENT_NAME: "push", GITHUB_EVENT_PATH: eventPath };
+    const payload = { repository: repo(), ref: "refs/heads/master" };
     await writeFile(eventPath, JSON.stringify(payload));
     for (const mode of ["--dry-run", "--apply"]) {
       const f = fixture();
@@ -558,19 +558,23 @@ test("trusted event entrypoint saves proof and rejects candidate execution conte
     }
     await assert.rejects(main({ env: { ...env, GITHUB_REF: "refs/pull/10/merge" }, args: ["--apply"] }), /Trusted/);
     await assert.rejects(main({ env, args: [] }), /Explicit mode/);
+    await writeFile(eventPath, JSON.stringify({ repository: repo(), ref: "refs/heads/feature" }));
+    await assert.rejects(main({ env, args: ["--apply"] }), /Unsupported/);
     for (const event of ["workflow_run", "delete"]) {
       const eventPayload = { repository: repo(), workflow_run: { event: "pull_request" },
         ref_type: "branch", ref: `gh-readonly-queue/master/pr-10-${sha("b")}` };
       await writeFile(eventPath, JSON.stringify(eventPayload));
       await main({ env: { ...env, GITHUB_EVENT_NAME: event }, args: ["--dry-run"], api: fixture([]).api, directory: dir });
     }
-    await assert.rejects(main({ env: { ...env, GITHUB_EVENT_NAME: "push" }, args: ["--apply"] }), /Unsupported/);
+    await writeFile(eventPath, JSON.stringify({ repository: repo(), action: "closed" }));
+    await assert.rejects(main({ env: { ...env, GITHUB_EVENT_NAME: "pull_request_target" }, args: ["--apply"] }), /Unsupported/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("workflow only checks out trusted default-branch code and has no scheduler or force cancellation", async () => {
   const workflow = await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml", import.meta.url), "utf8");
-  assert.match(workflow, /pull_request_target:\s+branches: \[master\]\s+types: \[closed\]/);
+  assert.match(workflow, /push:\s+branches: \[master\]/);
+  assert.doesNotMatch(workflow, /pull_request_target/);
   assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
   assert.match(workflow, /GH_TOKEN: \$\{\{ github.token \}\}/);
   assert.doesNotMatch(workflow, /schedule:|force-cancel|BOT_PAT|pull_request\.head\.sha/);
@@ -590,6 +594,7 @@ test("independent reconciliation jobs cannot evict each other's queued work", as
   assert.match(legacy, /reap-obsolete-merge-groups.mjs --apply/);
   assert.doesNotMatch(legacy, /cancel-merged-pr-runs.mjs --apply|pull_request_target/);
   assert.match(merged, /cancel-merged-pr-runs.mjs --apply/);
-  assert.match(merged, /github.event_name == 'pull_request_target'/);
+  assert.match(merged, /github.repository == 'bible-on-site\/bible-on-site' &&\s+\(github.event_name == 'push'/);
+  assert.match(merged, /github.event_name == 'push'/);
   assert.match(workflow, /group: obsolete-merge-group-tests-\$\{\{ github.event.pull_request.number \}\}\s+cancel-in-progress: true/);
 });
