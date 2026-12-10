@@ -8,6 +8,27 @@ namespace BibleOnSite.Tests.Services;
 public class MpegRecitationAudioDecoderTests
 {
     [Fact]
+    public async Task ScriptWithControlBytesUsesSafeTransportAndCanRetryInstallation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var storage = new TestStorage();
+        var bridge = new DecoderBridge(storage) { DecoderInstalled = false };
+        var script = "compressed\0wasm\u0085"u8.ToArray();
+        storage.PackageFiles["recitation-mpeg.min.js"] = script;
+        var audio = Path.Join(storage.Root, "recording.ogg");
+        await File.WriteAllBytesAsync(audio, [1], cancellationToken);
+        var instructions = new List<string>();
+        bridge.Evaluating = scriptCall => instructions.Add(scriptCall);
+
+        var play = () => bridge.Decoder.CreateChapterAsync(audio, cancellationToken);
+        await play.Should().ThrowAsync<InvalidDataException>().WithMessage("Recording decoder could not be installed.");
+        instructions.Should().Equal($"recitation.installDecoder(\"{Convert.ToBase64String(script)}\")");
+
+        bridge.DecoderInstalled = true;
+        (await play()).Should().Equal(42);
+    }
+
+    [Fact]
     public async Task ReturningToPreviousRecordingAfterCanceledUploadDecodesItAgain()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -110,6 +131,8 @@ public class MpegRecitationAudioDecoderTests
                         "recitation.status()" => $$"""{"state":"{{Status}}"}""",
                         "recitation.chapter()" => """{"length":1}""",
                         "recitation.chunk(0,8388608)" => """{"data":"Kg=="}""",
+                        _ when script.StartsWith("recitation.installDecoder(", StringComparison.Ordinal) =>
+                            DecoderInstalled ? """{"installed":true}""" : """{"installed":false}""",
                         _ => "{}",
                     });
                 });
@@ -118,6 +141,7 @@ public class MpegRecitationAudioDecoderTests
         }
 
         public MpegRecitationAudioDecoder Decoder { get; }
+        public bool DecoderInstalled { get; set; } = true;
         public string Status { get; set; } = "ready";
         public Action<string>? Evaluating { get; set; }
         public bool Navigate(string url) => ((IWebView)_view).Navigating(WebNavigationEvent.NewPage, url);

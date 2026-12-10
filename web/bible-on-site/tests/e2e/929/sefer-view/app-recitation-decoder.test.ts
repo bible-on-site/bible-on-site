@@ -160,7 +160,12 @@ for (const fixture of [
 		);
 		await page.goto("/recitation-decoder");
 		await page.setContent(html);
-		await page.evaluate(decoderScript);
+		const encodedScript = Buffer.from(decoderScript, "utf8").toString("base64");
+		const install = await nativeResult<{ installed: boolean }>(
+			page,
+			`recitation.installDecoder(${JSON.stringify(encodedScript)})`,
+		);
+		expect(install.installed).toBe(true);
 		await page.evaluate("recitation.begin()");
 		const encoded = fixture.recording.toString("base64");
 		for (let offset = 0; offset < encoded.length; offset += 32768) {

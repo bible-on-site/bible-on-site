@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using BibleOnSite.Models;
 using Microsoft.Maui.Controls;
@@ -106,9 +107,15 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
             var html = await reader.ReadToEndAsync(cancellationToken);
             _view.Source = new HtmlWebViewSource { Html = html };
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
-            // Evaluate the trusted local asset directly. Its compressed WASM
-            // string contains characters that HTML script parsing would alter.
-            await _view.EvaluateJavaScriptAsync(decoderScript);
+            // The packaged decoder's compressed WASM includes literal control
+            // characters that can be changed or truncated by native JS bridges.
+            var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(decoderScript));
+            using var installed = ParseResult(await _view.EvaluateJavaScriptAsync($"recitation.installDecoder(\"{encoded}\")"));
+            if (installed.RootElement.ValueKind != JsonValueKind.Object ||
+                !installed.RootElement.TryGetProperty("installed", out var result) || result.ValueKind != JsonValueKind.True)
+            {
+                throw new InvalidDataException("Recording decoder could not be installed.");
+            }
             _initialized = true;
         }
         finally { _view.Navigated -= Navigated; }

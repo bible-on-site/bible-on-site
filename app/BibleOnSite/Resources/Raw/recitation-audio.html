@@ -17,24 +17,40 @@ globalThis.recitation = (() => {
         upload = [];
         status = { state: "idle" };
     }
+    function installDecoder(base64) {
+        const source = new TextDecoder().decode(Uint8Array.from(atob(base64), c => c.charCodeAt(0)));
+        // The native host provides the trusted, bundled decoder asset.
+        (0, eval)(source);
+        return result({ installed: typeof globalThis.recitationMpeg?.MPEGDecoder === "function" &&
+            typeof globalThis.recitationMpeg?.OggOpusDecoder === "function" });
+    }
     function load(base64, id) {
         reset();
         const current = generation;
         status = { state: "loading" };
-        const binary = atob(base64);
-        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-        const opus = bytes[0] === 79 && bytes[1] === 103 && bytes[2] === 103 && bytes[3] === 83;
-        const decoder = opus ? new globalThis.recitationMpeg.OggOpusDecoder() : new globalThis.recitationMpeg.MPEGDecoder();
-        decoder.ready.then(async () => {
+        Promise.resolve().then(async () => {
             if (current !== generation) return;
-            // decodeFile flushes the final Ogg page and applies pre-skip/end trimming.
-            const decoded = opus ? await decoder.decodeFile(bytes) : decoder.decode(bytes);
+            const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+            const opus = bytes[0] === 79 && bytes[1] === 103 && bytes[2] === 103 && bytes[3] === 83;
+            const decoder = opus ? new globalThis.recitationMpeg.OggOpusDecoder() : new globalThis.recitationMpeg.MPEGDecoder();
+            try {
+                await decoder.ready;
+                if (current !== generation) return;
+                // decodeFile flushes the final Ogg page and applies pre-skip/end trimming.
+                const decoded = opus ? await decoder.decodeFile(bytes) : decoder.decode(bytes);
+                if (current !== generation) return;
+                if (decoded.errors.length || !decoded.samplesDecoded) throw new Error("Invalid decoded recording");
+                buffer = decoded;
+                status = { state: "ready", sampleRate: buffer.sampleRate, frames: buffer.samplesDecoded };
+                notify(id, "ready");
+            } finally {
+                decoder.free();
+            }
+        }).catch(error => {
             if (current !== generation) return;
-            if (decoded.errors.length || !decoded.samplesDecoded) throw new Error("Invalid decoded recording");
-            buffer = decoded;
-            status = { state: "ready", sampleRate: buffer.sampleRate, frames: buffer.samplesDecoded };
-            notify(id, "ready");
-        }).finally(() => decoder.free()).catch(error => { if (current === generation) { status = { state: "error", error: String(error) }; notify(id, "error"); } });
+            status = { state: "error", error: String(error) };
+            notify(id, "error");
+        });
         return result(status);
     }
     function clip(ranges, pauseMs = 0) {
@@ -91,7 +107,7 @@ globalThis.recitation = (() => {
         if (offset + size >= wave.length) wave = null;
         return result({ data });
     }
-    return { load, clip, chapter, chunk, reset, status: () => result(status),
+    return { installDecoder, load, clip, chapter, chunk, reset, status: () => result(status),
         begin: () => { reset(); return result(status); },
         append: part => { upload.push(part); return result(status); },
         finish: id => load(upload.join(""), id) };

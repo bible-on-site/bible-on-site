@@ -14,9 +14,15 @@ test("the shipped native PCM decoder inserts silence only between exact sample r
 		),
 		"text/html",
 	);
+	const completed = Promise.withResolvers<string>();
 	const context = {
 		atob: (value: string) => Buffer.from(value, "base64").toString("binary"),
 		btoa: (value: string) => Buffer.from(value, "binary").toString("base64"),
+		location: {
+			set href(url: string) {
+				completed.resolve(url);
+			},
+		},
 		recitationMpeg: {
 			MPEGDecoder: class {
 				ready = Promise.resolve();
@@ -38,9 +44,8 @@ test("the shipped native PCM decoder inserts silence only between exact sample r
 	expect(script).toBeTruthy();
 	runInNewContext(script ?? "", context);
 	const api = Reflect.get(context, "recitation");
-	api.load("AA==");
-	await Promise.resolve();
-	await Promise.resolve();
+	api.load("AA==", "pcm-test");
+	await expect(completed.promise).resolves.toBe("recitation-status:pcm-test:ready");
 	expect(api.status().state).toBe("ready");
 	const ranges = [
 		{ start: 100, end: 200 },

@@ -1,4 +1,5 @@
 using BibleOnSite.Behaviors;
+using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
@@ -419,9 +420,9 @@ public partial class PerekPage
         var player = RecitationPlayer;
         var focusPlayback = _recitationCursor.PlaybackOnPasukFocus(_viewModel.PerekId, pasuk.PasukNum,
             !_recitationBusy && player?.CurrentState == MediaElementState.Paused);
-        if (focusPlayback == PasukFocusPlayback.Resume && player != null)
+        if (focusPlayback == PasukFocusPlayback.Resume)
         {
-            ResumeRecitationPlayback(player);
+            ResumeRecitationPlayback(player!);
         }
         else if (focusPlayback == PasukFocusPlayback.Preview && CanPlayWholePasuk(pasuk))
         {
@@ -529,7 +530,7 @@ public partial class PerekPage
                             word.StartMs, word.EndMs, resumeFromMs: word.StartMs);
                     }
                 };
-                span.GestureRecognizers.Add(tap);
+                PasukTextLabel.RegisterWordTap(span, tap);
             }
             formatted.Spans.Add(span);
             if (segment.IsQriDifferentThanKtiv)
@@ -813,8 +814,10 @@ public partial class PerekPage
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                     await player.SeekTo(TimeSpan.FromMilliseconds(seekMs), timeout.Token);
                 }
-                #pragma warning disable S2221 // Deliberate failure boundary: a platform that cannot seek here still plays from the start
-                catch (Exception ex) //NOSONAR — a platform that cannot seek here still plays from the start.
+                // MediaElement's MapSeekRequested forwards native exceptions.
+                // A rejected seek still allows the recording to start from the beginning.
+                #pragma warning disable S2221 // Native seek has no common platform exception type.
+                catch (Exception ex) //NOSONAR — preserve playback when native seeking fails.
                 {
                     #pragma warning restore S2221
                     System.Diagnostics.Debug.WriteLine($"Recitation resume: {ex.Message}");

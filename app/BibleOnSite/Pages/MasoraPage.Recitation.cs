@@ -616,7 +616,7 @@ public partial class MasoraPage
                     $"word:{perekId}:{word.Pasuk}:{word.Segment}", continuous: false,
                     new RecitationSegment(perekId, perekPasukim!, word.StartMs, word.EndMs, null),
                     resumeFromMs: word.StartMs);
-                span.GestureRecognizers.Add(tap);
+                PasukTextLabel.RegisterWordTap(span, tap);
             }
             formatted.Spans.Add(span);
             if (segment.IsQriDifferentThanKtiv)

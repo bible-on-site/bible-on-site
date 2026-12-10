@@ -5,7 +5,7 @@ internal static class RecitationErrorDialog
 {
     private static int _showing;
 
-    public static async Task ShowAsync(Func<Task> showAsync)
+    public static async Task ShowAsync(Func<Task> presentAsync)
     {
         if (Interlocked.CompareExchange(ref _showing, 1, 0) != 0)
         {
@@ -14,7 +14,7 @@ internal static class RecitationErrorDialog
 
         try
         {
-            await showAsync();
+            await presentAsync();
         }
         finally
         {

@@ -656,7 +656,7 @@ public partial class MoedPage
                     new RecitationSegment(perekId, perekPasukim!, word.StartMs, word.EndMs, null)
                     { SectionId = _focusedSectionId, RangeId = _focusedRangeId },
                     resumeFromMs: word.StartMs);
-                span.GestureRecognizers.Add(tap);
+                PasukTextLabel.RegisterWordTap(span, tap);
             }
             formatted.Spans.Add(span);
             if (segment.IsQriDifferentThanKtiv)
