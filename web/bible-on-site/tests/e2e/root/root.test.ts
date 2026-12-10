@@ -1,11 +1,36 @@
 // import { test, expect } from "@playwright/test";
 
+import mysql, { type RowDataPacket } from "mysql2/promise";
 import sharp from "sharp";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../../shared/mysql/loopback-auth";
 import { expect, test } from "../../util/playwright/test-fixture";
 
 const ROOT_URL = "/";
+const EXPECTED_PUBLIC_ARTICLES = 6;
 
 test.describe("Root page", () => {
+	test("fixture seeds the exact public-range article total", async () => {
+		// The homepage counter includes every fixture in perek 1-929; rows
+		// that exist only for hidden/admin paths must stay outside that range.
+		const url = new URL(process.env.DB_URL ?? "");
+		const connection = await mysql.createConnection({
+			host: url.hostname,
+			...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
+			port: Number(url.port || 3306),
+			user: url.username,
+			password: url.password,
+			database: url.pathname.slice(1),
+		});
+		try {
+			const [rows] = await connection.query<RowDataPacket[]>(
+				"SELECT COUNT(*) AS c FROM tanah_article WHERE perek_id BETWEEN 1 AND 929",
+			);
+			expect(Number(rows[0].c)).toBe(EXPECTED_PUBLIC_ARTICLES);
+		} finally {
+			await connection.end();
+		}
+	});
+
 	test("Has correct title", async ({ page }) => {
 		await page.goto(ROOT_URL);
 		await expect(page).toHaveTitle('תנ"ך על הפרק');
@@ -30,18 +55,21 @@ test.describe("Root page", () => {
 	test("Shows מספרים על הפרק counters with database totals", async ({
 		page,
 	}) => {
+		// This spec asserts final database totals, not count-up tween frames;
+		// reduced motion renders those final values immediately.
+		await page.emulateMedia({ reducedMotion: "reduce" });
 		await page.goto(ROOT_URL);
 		const section = page.locator("#numbers");
 		await expect(
 			section.getByRole("heading", { name: "מספרים על הפרק" }),
 		).toBeVisible();
-		// Scroll trigger starts the shared count-up; fixture data (5 public
-		// articles) must settle at the exact totals. רבנים is the fixed word
-		// עשרות by design, never a number (#2397).
+		// Fixture data seeds exactly six public-range articles; hidden fixture
+		// rows stay outside perek 1-929. רבנים is the fixed word עשרות by
+		// design, never a number (#2397).
 		await section.scrollIntoViewIfNeeded();
 		const expected: [string, RegExp][] = [
 			["רבנים כותבים על הפרק", /^עשרות$/],
-			["מאמרים על הפרק", /^5$/],
+			["מאמרים על הפרק", new RegExp(`^${EXPECTED_PUBLIC_ARTICLES}$`)],
 			["ערכים על הפרק בתנכפדיה", /^\d[\d,]*$/],
 			["איורים על הפרק", /^\d[\d,]*$/],
 			["פרקים מוקלטים", /^\d[\d,]*$/],
