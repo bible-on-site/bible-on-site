@@ -111,6 +111,13 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void IosLaunchesPinReaderChromeAgainstSlowAppiumRoundTrips()
+    {
+        Assert.Equal("1", MobilePlatformAdapter.IosLaunchEnvironment(null)[
+            BibleOnSite.Helpers.ReaderChromeIdleState.AutomationPinEnvironmentVariable]);
+    }
+
+    [Fact]
     public void IosFirstLaunchMergesScenarioVariablesIntoAnIndependentEnvironment()
     {
         var configuration = new MobileTestConfiguration(MobilePlatform.IOS, "/test/app", "sim-device",
