@@ -1,4 +1,5 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 
@@ -21,6 +22,12 @@ public class RtlSearchBarTests
         // A stock SearchBar defers to its parent — the perush selector's LTR
         // symptom only appears because nothing forces RTL on the native input.
         new SearchBar().FlowDirection.Should().Be(FlowDirection.MatchParent);
+    }
+
+    [Fact]
+    public void RtlSearchBar_UsesTheAppFont()
+    {
+        new RtlSearchBar().FontFamily.Should().Be(BrandFonts.RegularFamily);
     }
 
     [Fact]
