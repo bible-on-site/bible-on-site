@@ -1,6 +1,7 @@
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 
@@ -33,8 +34,13 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
     public async Task Bookmark_SaveRenameOpenAndDelete_WorksInTheAppUi()
     {
         await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
+        var window = fixture.MainWindow.Patterns.Window.Pattern;
+        if (window.WindowVisualState.Value != WindowVisualState.Normal)
+        {
+            window.SetWindowVisualState(WindowVisualState.Normal);
+        }
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
-        fixture.MainWindow.Patterns.Transform.Pattern.Resize(430, 900);
+        await fixture.ResizeLogicalAsync(430, 900);
 
         // Bookmark perek 11 and return to 10 before opening the manager.
         // The later open then has to perform a real chapter transition.
@@ -42,16 +48,16 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
             "Next finishes navigating before the flow bookmarks the target");
 
-        var save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        var save = await OpenBookmarkActionAsync("שמירת סימניה: בראשית יא");
         CaptureScreenshot("3884-reader-tools-save.png");
         await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
 
-        var remove = await OpenBookmarkActionAsync("הסרת סימנייה: בראשית יא");
+        var remove = await OpenBookmarkActionAsync("הסר סימניה: בראשית יא");
         CaptureScreenshot("3884-reader-tools-remove.png");
         await ToggleBookmarkAndWaitForToolsToCloseAsync(remove);
 
         // Verify removal restored Save, then save again for the manager flow.
-        save = await OpenBookmarkActionAsync("שמירת סימנייה: בראשית יא");
+        save = await OpenBookmarkActionAsync("שמירת סימניה: בראשית יא");
         await ToggleBookmarkAndWaitForToolsToCloseAsync(save);
 
         await NavigateUnitAsync(VirtualKeyShort.PRIOR);
@@ -62,7 +68,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         var rowEntry = await WaitByAutomationIdAsync("SettingsBookmarksRow");
         rowEntry.Should().NotBeNull("העדפות exposes the סימניות row");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("BookmarksSummaryState"))
-            .FirstOrDefault(element => !element.IsOffscreen)?.Name.Should().Be("סימנייה אחת");
+            .FirstOrDefault(element => !element.IsOffscreen)?.Name.Should().Be("סימניה אחת");
         CaptureScreenshot("3884-preferences-phone-row.png");
         Invoke(rowEntry!);
 
@@ -93,8 +99,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         (await WaitByAutomationIdAsync("BookmarkOpen_11")).Should().NotBeNull(
             "Back returns from the opened bookmark to its manager row");
 
-        fixture.MainWindow.Patterns.Transform.Pattern.Resize(1050, 900);
-        await Task.Delay(400, TestContext.Current.CancellationToken);
+        await fixture.ResizeLogicalAsync(1050, 900);
         CaptureScreenshot("3884-manager-desktop-renamed.png");
 
         await ClickAsync("BookmarkDelete_11");
@@ -105,8 +110,7 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
 
         var empty = await WaitByAutomationIdAsync("BookmarksEmptyLabel");
         empty.Should().NotBeNull("confirmed delete removes the only bookmark");
-        fixture.MainWindow.Patterns.Transform.Pattern.Resize(430, 900);
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await fixture.ResizeLogicalAsync(430, 900);
         CaptureScreenshot("3884-manager-phone-empty.png");
     }
 

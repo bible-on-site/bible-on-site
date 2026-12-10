@@ -140,7 +140,7 @@ public partial class PreferencesViewModel : DivineNamePreferencesViewModel
     public string BookmarksSummaryText => _preferencesService.BookmarkedPerakim.Count switch
     {
         0 => "אין סימניות",
-        1 => "סימנייה אחת",
+        1 => "סימניה אחת",
         var count => $"{count} סימניות",
     };
 

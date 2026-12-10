@@ -38,7 +38,7 @@ public class ViewModelDefaultsTests
             var bookmarks = new BookmarksPreferencesViewModel();
             bookmarks.IsEmpty.Should().BeTrue();
             vm.Source.Should().BeEmpty();
-            vm.BookmarkActionDescription.Should().Be("שמירת סימנייה: הפרק",
+            vm.BookmarkActionDescription.Should().Be("שמירת סימניה: הפרק",
                 "without a loaded perek the bookmark action falls back to the generic noun");
             vm.SeferTanahUsName.Should().BeEmpty();
             vm.Additional.Should().BeNull();

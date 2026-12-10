@@ -1013,7 +1013,7 @@ public class PreferencesViewModelTests : IDisposable
         _viewModel.BookmarksSummaryText.Should().Be("אין סימניות");
 
         _service.AddBookmark(2);
-        _viewModel.BookmarksSummaryText.Should().Be("סימנייה אחת");
+        _viewModel.BookmarksSummaryText.Should().Be("סימניה אחת");
 
         _service.AddBookmark(4);
         _viewModel.BookmarksSummaryText.Should().Be("2 סימניות");

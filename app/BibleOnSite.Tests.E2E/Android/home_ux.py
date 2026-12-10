@@ -468,7 +468,7 @@ def check_index(device, check):
     items = device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is not None, "Bookmark in Reader Tools")
     bookmark = find(items, "ReaderToolsBookmark")
     original = bookmark.get("content-desc") or bookmark.get("text")
-    save, remove = "שמירת סימנייה: בראשית א", "הסרת סימנייה: בראשית א"
+    save, remove = "שמירת סימניה: בראשית א", "הסר סימניה: בראשית א"
     check.assertIn(original, (save, remove), "Bookmark action must name its state and chapter")
     updated = remove if original == save else save
     device.capture("reader-tools-bookmark")
