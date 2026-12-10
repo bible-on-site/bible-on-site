@@ -42,6 +42,7 @@
     <Compile Include="..\BibleOnSite\Services\AccessibilityStatement.cs" Link="Services\AccessibilityStatement.cs" />
     <Compile Include="..\BibleOnSite\Services\CopyrightReport.cs" Link="Services\CopyrightReport.cs" />
     <Compile Include="..\BibleOnSite\Services\IRecitationAudioDecoder.cs" Link="Services\IRecitationAudioDecoder.cs" />
+    <Compile Include="..\BibleOnSite\Services\MpegRecitationAudioDecoder.cs" Link="Services\MpegRecitationAudioDecoder.cs" />
     <Compile Include="..\BibleOnSite\Services\RecitationService.cs" Link="Services\RecitationService.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\RecitationPreferencesViewModel.cs" Link="ViewModels\RecitationPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\RecitationPacksViewModel.cs" Link="ViewModels\RecitationPacksViewModel.cs" />

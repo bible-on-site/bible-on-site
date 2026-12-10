@@ -25,7 +25,6 @@ public partial class PerekPage
     // resume bookmark live together so pause/stop/end stay consistent.
     private readonly RecitationPlaybackCursor _recitationCursor = new();
     private double? _pendingSeekMs;
-    private int _recitationGeneration;
     private MpegRecitationAudioDecoder? _audioDecoder;
     private IDispatcherTimer? _recitationFrameTimer;
     private RecitationTimeline? _recitationTimeline;
@@ -43,8 +42,21 @@ public partial class PerekPage
     /// </summary>
     private PlaybackAudioOwnership.Lease AudioLease => _audioLease ??= PlaybackAudioOwnership.Shared.Track(this);
 
-    private MediaElement GetOrCreateRecitationPlayer() => (MediaElement)RecitationPlayerHost.GetOrCreatePlayer(() =>
+    private MediaElement CreateRecitationPlayer()
     {
+        // Native completion and failure events identify the element, but do
+        // not identify its source. Give each new recording its own element.
+        // Retire the old handler before attaching the new one: on iOS those
+        // operations deactivate and activate the device audio session.
+        if (RecitationPlayer is { } previous)
+        {
+            previous.MediaOpened -= OnRecitationMediaOpened;
+            previous.MediaEnded -= OnRecitationMediaEnded;
+            previous.MediaFailed -= OnRecitationMediaFailed;
+            previous.StateChanged -= OnRecitationStateChanged;
+            previous.Handler?.DisconnectHandler();
+        }
+
         var player = new MediaElement
         {
             AutomationId = "RecitationPlayer",
@@ -55,8 +67,10 @@ public partial class PerekPage
         player.MediaEnded += OnRecitationMediaEnded;
         player.MediaFailed += OnRecitationMediaFailed;
         player.StateChanged += OnRecitationStateChanged;
+        RecitationPlayerHost.Content = player;
         return player;
-    });
+    }
+
     /// <summary>
     /// Whether recitation playback is allowed on this device: the catalog is
     /// installed AND the global קריינות preference (העדפות → על הפרק, default
@@ -118,8 +132,6 @@ public partial class PerekPage
     private void StopRecitation()
     {
         ClearRecitationHighlight();
-        // Invalidates any MediaOpened handler still awaiting its seek.
-        _recitationGeneration++;
         _recitationRequest?.Cancel();
         // A deliberate stop (Back, perek change, קריינות off, pack removal)
         // drops any pending download→play so no stale auto-play fires (#3704).
@@ -226,7 +238,7 @@ public partial class PerekPage
         FocusedPasukOverlay.PerushimSource = null;
         PerekCarousel.InputTransparent = false;
         AutomationProperties.SetExcludedWithChildren(PerekCarousel, false);
-        if (_audioDecoder != null)
+        if (stopPlayback && _audioDecoder != null)
         {
             _ = _audioDecoder.ReleaseAsync();
         }
@@ -352,7 +364,7 @@ public partial class PerekPage
             // still reports.
             if (track == null)
             {
-                await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור");
+                await ShowRecitationErrorAsync("אין הקלטה לפרק זה");
             }
             return;
         }
@@ -362,7 +374,7 @@ public partial class PerekPage
         {
             // A "ready" track missing this pasuk's timings is corrupt pack
             // data — a real failure, reported like other playback failures.
-            await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+            await ShowRecitationErrorAsync("לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.");
             return;
         }
 
@@ -401,23 +413,17 @@ public partial class PerekPage
         // view — its words highlight there live and the bar can pause it.
         ResetRecitationContext(stopPlayback: false);
         _focusedPasuk = pasuk;
-        // A double tap's first press paused this pasuk's preview through the
-        // shared toggle — opening its focused view resumes it so the clip does
-        // not sit silently paused.
-        if (RecitationPlayer is { } focusedPlayer &&
-            _recitationCursor.ResumesOnPasukFocus(_viewModel.PerekId, pasuk.PasukNum,
-                focusedPlayer.CurrentState == MediaElementState.Playing))
+        // A first tap may already be preparing audio, or may have paused this
+        // pasuk's preview. Focus preserves the request and only resumes an
+        // already-open paused preview of this same pasuk.
+        var player = RecitationPlayer;
+        var focusPlayback = _recitationCursor.PlaybackOnPasukFocus(_viewModel.PerekId, pasuk.PasukNum,
+            !_recitationBusy && player?.CurrentState == MediaElementState.Paused);
+        if (focusPlayback == PasukFocusPlayback.Resume && player != null)
         {
-            ResumeRecitationPlayback(focusedPlayer);
+            ResumeRecitationPlayback(player);
         }
-        // The full pasuk source lives in the shared toolbar title, set by
-        // UpdateSelectionBar below (#2466).
-        // Opening the focused pasuk plays it (#2472). An in-flight clip for
-        // this same pasuk continues/resumes untouched — one deliberate open
-        // issues at most one playback request.
-        else if (RecitationAvailable &&
-            _recitationCursor.PlayingKey != $"pasuk:{_viewModel.PerekId}:{pasuk.PasukNum}" &&
-            CanPlayWholePasuk(pasuk))
+        else if (focusPlayback == PasukFocusPlayback.Preview && CanPlayWholePasuk(pasuk))
         {
             _ = PlayPasukRecitationAsync(pasuk);
         }
@@ -515,8 +521,14 @@ public partial class PerekPage
                 span.TextColor = reciting ? Pasuk.RecitingText : Pasuk.QriTextColor;
                 span.BackgroundColor = reciting ? Pasuk.RecitingBackgroundDefault : null;
                 var tap = new TapGestureRecognizer();
-                tap.Tapped += async (_, _) => await PlayRecitationAsync($"word:{perek.PerekId}:{word.Pasuk}:{word.Segment}",
-                    word.StartMs, word.EndMs, resumeFromMs: word.StartMs);
+                tap.Tapped += async (_, _) =>
+                {
+                    if (_viewModel.Perek == perek && _focusedPasuk == pasuk)
+                    {
+                        await PlayRecitationAsync($"word:{perek.PerekId}:{word.Pasuk}:{word.Segment}",
+                            word.StartMs, word.EndMs, resumeFromMs: word.StartMs);
+                    }
+                };
                 span.GestureRecognizers.Add(tap);
             }
             formatted.Spans.Add(span);
@@ -537,6 +549,11 @@ public partial class PerekPage
 
     private async void OnSelectionRecitationClicked(object? sender, EventArgs e)
     {
+        if (_recitationBusy)
+        {
+            return;
+        }
+
         // Playback the recitation controls themselves issued (the chapter, a
         // verses range, or a pasuk preview) toggles pause and resume — a tapped
         // word preview is a bookmark, not the bar's playback (#2157), so Play
@@ -601,18 +618,29 @@ public partial class PerekPage
         {
             _recitationCursor.MarkResume(perek.PerekId, resume);
         }
-        if (_recitationCursor.PlayingKey == key && RecitationPlayer is { } existing && existing.CurrentState is MediaElementState.Playing or MediaElementState.Paused or MediaElementState.Buffering)
+        if (_recitationCursor.PlayingKey == key)
         {
-            if (existing.CurrentState == MediaElementState.Playing)
+            // The same request may reach here from more than one gesture.
+            // Wait for MediaOpened and the initial seek before toggling it.
+            if (_recitationBusy)
             {
-                existing.Pause();
-            }
-            else
-            {
-                ResumeRecitationPlayback(existing);
+                return;
             }
 
-            return;
+            if (RecitationPlayer is { } existing && existing.CurrentState is
+                MediaElementState.Playing or MediaElementState.Paused or MediaElementState.Buffering)
+            {
+                if (existing.CurrentState == MediaElementState.Playing)
+                {
+                    existing.Pause();
+                }
+                else
+                {
+                    ResumeRecitationPlayback(existing);
+                }
+
+                return;
+            }
         }
         // A published-but-not-installed recording downloads its sefer pack in
         // place, then replays this same request once the audio lands — but only
@@ -636,6 +664,7 @@ public partial class PerekPage
         StopRecitation();
         using var request = new CancellationTokenSource();
         _recitationRequest = request;
+        _recitationCursor.Begin(key, continuous);
         _recitationBusy = true;
         UpdateSelectionBar();
         try
@@ -652,12 +681,16 @@ public partial class PerekPage
                 ? preferences.RecitationVersePauseMs * preferences.RecitationSpeed : 0;
             _audioDecoder ??= new MpegRecitationAudioDecoder(RecitationDecoder.GetOrCreateView());
             var path = await RecitationService.Instance.PrepareAudioAsync(perek.PerekId, perek.Pasukim, start, end, request.Token, ranges, _audioDecoder, pauseMs);
-            if (request.IsCancellationRequested || _viewModel.Perek != perek || !RecitationAvailable)
+            if (request.IsCancellationRequested)
             {
                 return;
             }
-
-            _recitationCursor.Begin(key, continuous);
+            if (_viewModel.Perek != perek || !RecitationAvailable)
+            {
+                StopRecitation();
+                UpdateSelectionBar();
+                return;
+            }
             _recitationTimeline = track?.AlignmentStatus == "ready"
                 ? new RecitationTimeline(track, ranges ?? (start.HasValue && end.HasValue ? [(start.Value, end.Value)] : null), pauseMs) : null;
             // The timeline maps the tapped-word resume point into this clip's position.
@@ -666,27 +699,32 @@ public partial class PerekPage
             // the session, so a source that fails to open must still release it
             // — MediaFailed can fire without the player ever reaching Playing.
             AudioLease.Playing();
-            var player = GetOrCreateRecitationPlayer();
+            var player = CreateRecitationPlayer();
             player.Speed = preferences.RecitationSpeed;
             player.Volume = preferences.RecitationVolume;
             _playWhenOpened = true;
             player.Source = MediaSource.FromFile(path);
         }
-        catch (OperationCanceledException) { /* Navigation or another selection cancels the old request. */ }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // Navigation or another selection superseded this request.
+        }
         #pragma warning disable S2221 // Deliberate failure boundary: playback failure shows the user alert unless the request was canceled
         catch (Exception ex) //NOSONAR — playback failure shows the user alert unless the request was canceled.
         {
             #pragma warning restore S2221
-            _audioLease?.Idle();
             System.Diagnostics.Debug.WriteLine($"Recitation playback: {ex}");
             if (!request.IsCancellationRequested)
             {
-                await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+                await FailRecitationAsync("לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.");
             }
         }
         finally
         {
-            if (_recitationRequest == request) { _recitationRequest = null; _recitationBusy = false; UpdateSelectionBar(); }
+            if (_recitationRequest == request)
+            {
+                _recitationRequest = null;
+            }
         }
     }
 
@@ -738,8 +776,7 @@ public partial class PerekPage
         {
             #pragma warning restore S2221
             System.Diagnostics.Debug.WriteLine($"Recitation sefer download: {ex}");
-            await ShellAppNavigator.Instance.DisplayAlertAsync("הורדת הקראה",
-                "לא ניתן להוריד את ההקלטה. בדקו את החיבור ונסו שוב.", "אישור");
+            await ShowRecitationErrorAsync("לא ניתן להוריד את ההקלטה. בדקו את החיבור ונסו שוב.", "הורדת הקראה");
         }
         finally
         {
@@ -751,97 +788,143 @@ public partial class PerekPage
         }
     }
 
-    // Windows raises MediaElement events on a media thread, while the seek,
-    // Play and selection paint below touch marshalled UI objects — hop to the
-    // dispatcher like the service-event handlers above (0x8001010E without it).
-    private async void OnRecitationMediaOpened(object? sender, EventArgs e) =>
+    // Windows raises MediaElement events on a media thread. After dispatching,
+    // only the element still assigned to this request may change its state.
+    private bool IsCurrentRecitationEvent(object? sender) =>
+        _recitationCursor.PlayingKey != null &&
+        RecitationPlayer is { Source: not null } player && ReferenceEquals(sender, player);
+
+    private async void OnRecitationMediaOpened(object? sender, EventArgs e)
+    {
         await Dispatcher.DispatchAsync(async () =>
         {
-        if (!_playWhenOpened || !RecitationAvailable || sender is not MediaElement player)
-        {
-            return;
-        }
+            if (!_playWhenOpened || !IsCurrentRecitationEvent(sender) || sender is not MediaElement player)
+            {
+                return;
+            }
 
-        _playWhenOpened = false;
-        var generation = _recitationGeneration;
-        if (_pendingSeekMs is double seekMs)
-        {
-            _pendingSeekMs = null;
+            _playWhenOpened = false;
+            if (_pendingSeekMs is double seekMs)
+            {
+                _pendingSeekMs = null;
+                try
+                {
+                    // Resume continuous playback from the tapped word's position.
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await player.SeekTo(TimeSpan.FromMilliseconds(seekMs), timeout.Token);
+                }
+                #pragma warning disable S2221 // Deliberate failure boundary: a platform that cannot seek here still plays from the start
+                catch (Exception ex) //NOSONAR — a platform that cannot seek here still plays from the start.
+                {
+                    #pragma warning restore S2221
+                    System.Diagnostics.Debug.WriteLine($"Recitation resume: {ex.Message}");
+                }
+            }
+            if (!IsCurrentRecitationEvent(sender) || !RecitationAvailable)
+            {
+                return;
+            }
+
+            _recitationBusy = false;
             try
             {
-                // Resume continuous playback from the tapped word's position.
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                await player.SeekTo(TimeSpan.FromMilliseconds(seekMs), timeout.Token);
+                ResumeRecitationPlayback(player);
             }
-            #pragma warning disable S2221 // Deliberate failure boundary: a platform that cannot seek here still plays from the start
-            catch (Exception ex) //NOSONAR — a platform that cannot seek here still plays from the start.
+            #pragma warning disable S2221 // Deliberate failure boundary: a native Play failure must clear this request.
+            catch (Exception ex) //NOSONAR — a native Play failure must clear this request.
             {
                 #pragma warning restore S2221
-                System.Diagnostics.Debug.WriteLine($"Recitation resume: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Recitation start: {ex}");
+                if (IsCurrentRecitationEvent(sender))
+                {
+                    await FailRecitationAsync("לא ניתן להשמיע את ההקלטה במכשיר זה.");
+                }
+                return;
             }
-        }
-        if (generation != _recitationGeneration)
-        {
-            // StopRecitation ran during the seek — do not revive the old source.
-            return;
-        }
-        ResumeRecitationPlayback(player);
+            UpdateSelectionBar();
         });
-    private void OnRecitationMediaEnded(object? sender, EventArgs e) => Dispatcher.Dispatch(() =>
+    }
+
+    private void OnRecitationMediaEnded(object? sender, EventArgs e)
     {
-        // iOS can keep CurrentState at Playing once an item finishes, so the
-        // end event releases the audio claim itself (#2642).
-        _audioLease?.Idle();
-        // A completed chapter consumes the resume bookmark; a finished preview keeps it.
-        _recitationCursor.End();
-        ClearRecitationHighlight();
-        UpdateSelectionBar();
-    });
-    private void OnRecitationStateChanged(object? sender, MediaStateChangedEventArgs e) => Dispatcher.Dispatch(() =>
-    {
-        // The lease follows audible states only — buffering/opening keep the
-        // claim so intentional gaps don't churn the session (#2642).
-        if (e.NewState == MediaElementState.Playing)
+        Dispatcher.Dispatch(() =>
         {
-            AudioLease.Playing();
-        }
-        else if (e.NewState is MediaElementState.Paused or MediaElementState.Stopped or
-            MediaElementState.None or MediaElementState.Failed)
-        {
-            _audioLease?.Idle();
-        }
-        _recitationFrameTimer?.Stop();
-        if (_recitationCursor.PlayingKey != null && _recitationTimeline != null && RecitationPlayer?.CurrentState == MediaElementState.Playing)
-        {
-            if (_recitationFrameTimer == null)
+            if (_recitationBusy || !IsCurrentRecitationEvent(sender))
             {
-                _recitationFrameTimer = Dispatcher.CreateTimer();
-                _recitationFrameTimer.Interval = TimeSpan.FromMilliseconds(25);
-                _recitationFrameTimer.Tick += UpdateRecitationHighlight;
+                return;
             }
-            UpdateRecitationHighlight(this, EventArgs.Empty);
-            _recitationFrameTimer.Start();
-        }
-        else if (RecitationPlayer?.CurrentState is MediaElementState.Stopped or MediaElementState.None or MediaElementState.Failed)
+
+            // iOS can keep CurrentState at Playing once an item finishes.
+            _audioLease?.Idle();
+            _recitationCursor.End();
+            ClearRecitationHighlight();
+            UpdateSelectionBar();
+        });
+    }
+
+    private void OnRecitationStateChanged(object? sender, MediaStateChangedEventArgs e)
+    {
+        Dispatcher.Dispatch(() =>
         {
-            SetRecitingWord(null);
-        }
-        UpdateSelectionBar();
-    });
-    private async void OnRecitationMediaFailed(object? sender, MediaFailedEventArgs e) =>
+            if (!IsCurrentRecitationEvent(sender) ||
+                RecitationPlayer?.CurrentState != e.NewState)
+            {
+                return;
+            }
+
+            // Buffering and opening keep the claim across silent gaps.
+            if (e.NewState == MediaElementState.Playing)
+            {
+                AudioLease.Playing();
+            }
+            else if (e.NewState is MediaElementState.Paused or MediaElementState.Stopped or
+                MediaElementState.None or MediaElementState.Failed)
+            {
+                _audioLease?.Idle();
+            }
+            _recitationFrameTimer?.Stop();
+            if (_recitationTimeline != null && e.NewState == MediaElementState.Playing)
+            {
+                if (_recitationFrameTimer == null)
+                {
+                    _recitationFrameTimer = Dispatcher.CreateTimer();
+                    _recitationFrameTimer.Interval = TimeSpan.FromMilliseconds(25);
+                    _recitationFrameTimer.Tick += UpdateRecitationHighlight;
+                }
+                UpdateRecitationHighlight(this, EventArgs.Empty);
+                _recitationFrameTimer.Start();
+            }
+            else if (e.NewState is MediaElementState.Stopped or MediaElementState.None or MediaElementState.Failed)
+            {
+                SetRecitingWord(null);
+            }
+            UpdateSelectionBar();
+        });
+    }
+
+    private async void OnRecitationMediaFailed(object? sender, MediaFailedEventArgs e)
+    {
         await Dispatcher.DispatchAsync(async () =>
         {
-        if (_recitationCursor.PlayingKey == null)
-        {
-            return;
-        }
+            if (!IsCurrentRecitationEvent(sender))
+            {
+                return;
+            }
 
-        // MediaElement v11 also reports a throwing source-change event handler
-        // through MediaFailed — ErrorMessage distinguishes it from a bad source.
-        System.Diagnostics.Debug.WriteLine($"Recitation media failed: {e.ErrorMessage}");
-        StopRecitation(); UpdateSelectionBar();
-        await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה במכשיר זה.", "אישור");
+            System.Diagnostics.Debug.WriteLine($"Recitation media failed: {e.ErrorMessage}");
+            await FailRecitationAsync("לא ניתן להשמיע את ההקלטה במכשיר זה.");
         });
+    }
+
+    private Task FailRecitationAsync(string message)
+    {
+        StopRecitation();
+        UpdateSelectionBar();
+        return ShowRecitationErrorAsync(message);
+    }
+
+    private static Task ShowRecitationErrorAsync(string message, string title = "הקראה") =>
+        RecitationErrorDialog.ShowAsync(() => ShellAppNavigator.Instance.DisplayAlertAsync(title, message, "אישור"));
 
     protected override bool OnBackButtonPressed()
     {

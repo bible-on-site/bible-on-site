@@ -276,12 +276,14 @@ public sealed class ReaderRecitationEngine
         _lease?.Idle();
     }
 
-    /// <summary>Drops the decoder's held source state; recreated lazily on the next clip.</summary>
+    /// <summary>
+    /// Drops the decoded source while keeping the wrapper and its operation
+    /// gate. The next clip must wait for the reset of the shared WebView.
+    /// </summary>
     public void ReleaseDecoder()
     {
         if (_decoder is { } decoder)
         {
-            _decoder = null;
             _ = decoder.ReleaseAsync();
         }
     }
@@ -371,7 +373,7 @@ public sealed class ReaderRecitationEngine
                 // the queued clips and the pending seek so the bar does not
                 // stay up over dead audio (#3261 review).
                 StopPlayback();
-                await _alert("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+                await ShowPlaybackErrorAsync("לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.");
             }
         }
         finally
@@ -478,8 +480,11 @@ public sealed class ReaderRecitationEngine
         System.Diagnostics.Debug.WriteLine($"Recitation playback failed: {message}");
         StopPlayback();
         RaiseChanged();
-        await _alert("הקראה", "לא ניתן להשמיע את ההקלטה במכשיר זה.", "אישור");
+        await ShowPlaybackErrorAsync("לא ניתן להשמיע את ההקלטה במכשיר זה.");
     }
+
+    private Task ShowPlaybackErrorAsync(string message) =>
+        RecitationErrorDialog.ShowAsync(() => _alert("הקראה", message, "אישור"));
 
     private void ClearHighlight()
     {

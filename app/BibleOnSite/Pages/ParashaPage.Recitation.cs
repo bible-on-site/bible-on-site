@@ -183,6 +183,7 @@ public partial class ParashaPage
         if (stopPlayback)
         {
             StopRecitation();
+            Recitation.ReleaseDecoder();
         }
         _doubleTap.Reset();
         _headerPress?.Cancel();
@@ -194,7 +195,6 @@ public partial class ParashaPage
         FocusedPasukOverlay.PerushimSource = null;
         ParashaCarousel.InputTransparent = false;
         AutomationProperties.SetExcludedWithChildren(ParashaCarousel, false);
-        Recitation.ReleaseDecoder();
     }
 
     /// <summary>
@@ -204,8 +204,8 @@ public partial class ParashaPage
     /// </summary>
     private void ResetRecitationSession()
     {
-        ResetRecitationContext();
         Recitation.ResetSession();
+        ResetRecitationContext(stopPlayback: false);
     }
 
     /// <summary>Header play button — קריינות mode plays the whole unit.</summary>
@@ -313,7 +313,8 @@ public partial class ParashaPage
             // still reports.
             if (track == null)
             {
-                await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור");
+                await RecitationErrorDialog.ShowAsync(() =>
+                    ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור"));
             }
             return;
         }
@@ -323,7 +324,8 @@ public partial class ParashaPage
         {
             // A "ready" track missing this pasuk's timings is corrupt pack
             // data — a real failure, reported like other playback failures.
-            await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+            await RecitationErrorDialog.ShowAsync(() => ShellAppNavigator.Instance.DisplayAlertAsync(
+                "הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור"));
             return;
         }
 

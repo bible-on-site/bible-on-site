@@ -7,10 +7,9 @@ globalThis.recitation = (() => {
     // Return objects: MAUI trims string-result quotes without unescaping them.
     // Each native handler serializes this object once for the C# JSON parser.
     const result = value => value;
-    // Push terminal decode states to the host: the WebView's Navigating event
-    // cancels the pseudo-navigation and completes the native wait. Guarded so
-    // the headless unit-test context (no location) still runs.
-    function notify(state) { if (typeof location !== "undefined") location.href = "recitation-status:" + state; }
+    // Push terminal decode states for the host's upload ID. The WebView's
+    // Navigating handler cancels the pseudo-navigation.
+    function notify(id, state) { if (id) location.href = "recitation-status:" + id + ":" + state; }
     function reset() {
         generation++;
         buffer = null;
@@ -18,7 +17,7 @@ globalThis.recitation = (() => {
         upload = [];
         status = { state: "idle" };
     }
-    function load(base64) {
+    function load(base64, id) {
         reset();
         const current = generation;
         status = { state: "loading" };
@@ -34,8 +33,8 @@ globalThis.recitation = (() => {
             if (decoded.errors.length || !decoded.samplesDecoded) throw new Error("Invalid decoded recording");
             buffer = decoded;
             status = { state: "ready", sampleRate: buffer.sampleRate, frames: buffer.samplesDecoded };
-            notify("ready");
-        }).finally(() => decoder.free()).catch(error => { if (current === generation) { status = { state: "error", error: String(error) }; notify("error"); } });
+            notify(id, "ready");
+        }).finally(() => decoder.free()).catch(error => { if (current === generation) { status = { state: "error", error: String(error) }; notify(id, "error"); } });
         return result(status);
     }
     function clip(ranges, pauseMs = 0) {
@@ -95,6 +94,6 @@ globalThis.recitation = (() => {
     return { load, clip, chapter, chunk, reset, status: () => result(status),
         begin: () => { reset(); return result(status); },
         append: part => { upload.push(part); return result(status); },
-        finish: () => load(upload.join("")) };
+        finish: id => load(upload.join(""), id) };
 })();
 </script></body></html>
