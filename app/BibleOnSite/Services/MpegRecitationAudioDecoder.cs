@@ -1,5 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using BibleOnSite.Models;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Storage;
 
 namespace BibleOnSite.Services;
 
@@ -10,15 +13,35 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
     private const int UploadChunk = 8388608;
     private const int DownloadChunk = 8388608;
     private const string NotifyPrefix = "recitation-status:";
-    private readonly WebView view;
-    public MpegRecitationAudioDecoder(WebView view)
-    {
-        this.view = view;
-        view.HandlerChanged += (_, _) => { _source = null; _initialized = false; };
-    }
+    private readonly WebView _view;
+    private readonly IFileSystem _files;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _source;
     private bool _initialized;
+
+    public MpegRecitationAudioDecoder(WebView view) : this(view, FileSystem.Current)
+    {
+    }
+
+    internal MpegRecitationAudioDecoder(WebView view, IFileSystem files)
+    {
+        _view = view;
+        _files = files;
+        view.HandlerChanged += (_, _) => { _source = null; _initialized = false; };
+        // The host can reuse this WebView after replacing its decoder.
+        view.Navigating -= CancelDecodeNavigation;
+        view.Navigating += CancelDecodeNavigation;
+    }
+
+    private static void CancelDecodeNavigation(object? sender, WebNavigatingEventArgs e)
+    {
+        if (e.Url.StartsWith(NotifyPrefix, StringComparison.Ordinal))
+        {
+            // Even a canceled request can finish in the WebView. Keep its
+            // notification from navigating away from the loaded decoder.
+            e.Cancel = true;
+        }
+    }
 
     public async Task ReleaseAsync()
     {
@@ -28,7 +51,7 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
             _source = null;
             if (_initialized)
             {
-                await view.EvaluateJavaScriptAsync("recitation.reset()");
+                await _view.EvaluateJavaScriptAsync("recitation.reset()");
             }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: JS reset failure marks the decoder uninitialized so the next use retries
@@ -59,7 +82,6 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
         {
             await EnsureInitializedAsync(cancellationToken);
             await EnsureSourceAsync(audio, cancellationToken);
-            await WaitReadyAsync(cancellationToken);
             return await ReadWaveAsync(expression, cancellationToken);
         }
         finally { _gate.Release(); }
@@ -72,25 +94,31 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
             return;
         }
 
-        using var input = await FileSystem.Current.OpenAppPackageFileAsync("recitation-audio.html");
+        using var input = await _files.OpenAppPackageFileAsync("recitation-audio.html");
         using var reader = new StreamReader(input);
-        using var decoderInput = await FileSystem.Current.OpenAppPackageFileAsync("recitation-mpeg.min.js");
+        using var decoderInput = await _files.OpenAppPackageFileAsync("recitation-mpeg.min.js");
         using var decoderReader = new StreamReader(decoderInput);
         var decoderScript = await decoderReader.ReadToEndAsync(cancellationToken);
         var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Navigated(object? sender, WebNavigatedEventArgs e) => loaded.TrySetResult();
-        view.Navigated += Navigated;
+        _view.Navigated += Navigated;
         try
         {
             var html = await reader.ReadToEndAsync(cancellationToken);
-            view.Source = new HtmlWebViewSource { Html = html };
+            _view.Source = new HtmlWebViewSource { Html = html };
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
-            // Evaluate the trusted local asset directly. Its compressed WASM
-            // string contains characters that HTML script parsing would alter.
-            await view.EvaluateJavaScriptAsync(decoderScript);
+            // The packaged decoder's compressed WASM includes literal control
+            // characters that can be changed or truncated by native JS bridges.
+            var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(decoderScript));
+            using var installed = ParseResult(await _view.EvaluateJavaScriptAsync($"recitation.installDecoder(\"{encoded}\")"));
+            if (installed.RootElement.ValueKind != JsonValueKind.Object ||
+                !installed.RootElement.TryGetProperty("installed", out var result) || result.ValueKind != JsonValueKind.True)
+            {
+                throw new InvalidDataException("Recording decoder could not be installed.");
+            }
             _initialized = true;
         }
-        finally { view.Navigated -= Navigated; }
+        finally { _view.Navigated -= Navigated; }
     }
 
     private async Task EnsureSourceAsync(string audio, CancellationToken cancellationToken)
@@ -102,33 +130,38 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
 
         var bytes = await File.ReadAllBytesAsync(audio, cancellationToken);
         var encoded = Convert.ToBase64String(bytes);
-        await view.EvaluateJavaScriptAsync("recitation.begin()");
+        // begin() clears previously decoded PCM even if the new upload is canceled.
+        _source = null;
+        await _view.EvaluateJavaScriptAsync("recitation.begin()");
         for (var offset = 0; offset < encoded.Length; offset += UploadChunk)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await view.EvaluateJavaScriptAsync($"recitation.append({JsonSerializer.Serialize(encoded.Substring(offset, Math.Min(UploadChunk, encoded.Length - offset)), RecitationJsonContext.Default.String)})");
+            await _view.EvaluateJavaScriptAsync($"recitation.append({JsonSerializer.Serialize(encoded.Substring(offset, Math.Min(UploadChunk, encoded.Length - offset)), RecitationJsonContext.Default.String)})");
         }
-        await view.EvaluateJavaScriptAsync("recitation.finish()");
+        await FinishDecodeAsync(cancellationToken);
         _source = audio;
     }
 
-    private async Task WaitReadyAsync(CancellationToken cancellationToken)
+    private async Task FinishDecodeAsync(CancellationToken cancellationToken)
     {
-        // The decoder reports ready or error through a recitation-status
-        // navigation that the Navigating handler cancels into a completed wait.
-        var finished = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cancellationToken.ThrowIfCancellationRequested();
+        // Correlate the event with this upload, since WebView can dispatch a
+        // previous notification after a new decode has already started.
+        var id = Guid.NewGuid().ToString("N");
+        var prefix = $"{NotifyPrefix}{id}:";
+        var finished = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Navigating(object? sender, WebNavigatingEventArgs e)
         {
-            if (e.Url.StartsWith(NotifyPrefix, StringComparison.Ordinal))
+            if (e.Url.StartsWith(prefix, StringComparison.Ordinal))
             {
-                e.Cancel = true;
-                finished.TrySetResult(e.Url[NotifyPrefix.Length..]);
+                finished.TrySetResult(e.Url[prefix.Length..]);
             }
         }
-        view.Navigating += Navigating;
+        _view.Navigating += Navigating;
         try
         {
-            using var state = ParseResult(await view.EvaluateJavaScriptAsync("recitation.status()"));
+            await _view.EvaluateJavaScriptAsync($"recitation.finish(\"{id}\")");
+            using var state = ParseResult(await _view.EvaluateJavaScriptAsync("recitation.status()"));
             var status = state.RootElement.GetProperty("state").GetString();
             if (status != "ready" && status != "error")
             {
@@ -142,22 +175,24 @@ public sealed class MpegRecitationAudioDecoder : IRecitationAudioDecoder
                 }
             }
             if (status != "ready")
-            { _source = null; throw new InvalidDataException("Recording could not be decoded."); }
+            {
+                throw new InvalidDataException("Recording could not be decoded.");
+            }
         }
-        finally { view.Navigating -= Navigating; }
+        finally { _view.Navigating -= Navigating; }
     }
 
     private async Task<byte[]> ReadWaveAsync(string expression, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var result = ParseResult(await view.EvaluateJavaScriptAsync(expression));
+        using var result = ParseResult(await _view.EvaluateJavaScriptAsync(expression));
         var length = result.RootElement.GetProperty("length").GetInt32();
         var wave = new byte[length];
         var offset = 0;
         while (offset < length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var chunk = ParseResult(await view.EvaluateJavaScriptAsync($"recitation.chunk({offset},{DownloadChunk})"));
+            using var chunk = ParseResult(await _view.EvaluateJavaScriptAsync($"recitation.chunk({offset},{DownloadChunk})"));
             var data = chunk.RootElement.GetProperty("data").GetString()!;
             if (!Convert.TryFromBase64String(data, wave.AsSpan(offset), out var written) || written == 0)
             {

@@ -182,6 +182,7 @@ public partial class MoedPage
         if (stopPlayback)
         {
             StopRecitation();
+            Recitation.ReleaseDecoder();
         }
         _doubleTap.Reset();
         _headerPress?.Cancel();
@@ -197,7 +198,6 @@ public partial class MoedPage
         FocusedPasukOverlay.PerushimSource = null;
         MoedRowsCollection.InputTransparent = false;
         AutomationProperties.SetExcludedWithChildren(MoedRowsCollection, false);
-        Recitation.ReleaseDecoder();
     }
 
     /// <summary>
@@ -207,8 +207,8 @@ public partial class MoedPage
     /// </summary>
     private void ResetRecitationSession()
     {
-        ResetRecitationContext();
         Recitation.ResetSession();
+        ResetRecitationContext(stopPlayback: false);
     }
 
     /// <summary>Header play button — קריינות mode plays the whole moed in section order.</summary>
@@ -352,7 +352,8 @@ public partial class MoedPage
             // Without aligned word timings a row clip has no playback boundary.
             if (track == null)
             {
-                await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור");
+                await RecitationErrorDialog.ShowAsync(() =>
+                    ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור"));
             }
             return;
         }
@@ -368,7 +369,8 @@ public partial class MoedPage
         {
             // A "ready" track missing this row's timings is corrupt pack
             // data — a real failure, reported like other playback failures.
-            await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+            await RecitationErrorDialog.ShowAsync(() => ShellAppNavigator.Instance.DisplayAlertAsync(
+                "הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור"));
             return;
         }
 
@@ -654,7 +656,7 @@ public partial class MoedPage
                     new RecitationSegment(perekId, perekPasukim!, word.StartMs, word.EndMs, null)
                     { SectionId = _focusedSectionId, RangeId = _focusedRangeId },
                     resumeFromMs: word.StartMs);
-                span.GestureRecognizers.Add(tap);
+                PasukTextLabel.RegisterWordTap(span, tap);
             }
             formatted.Spans.Add(span);
             if (segment.IsQriDifferentThanKtiv)

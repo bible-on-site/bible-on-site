@@ -240,6 +240,39 @@ public class RecitationServiceTests
         decoder.Verify(d => d.CreateChapterAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task PreparingAnotherClipKeepsRecentFilesForNativePlayersOpeningOrReleasingThem()
+    {
+        await using var storage = new TestStorage();
+        var extension = new Extension(storage);
+        var recording = "recording"u8.ToArray();
+        extension.Package = new(1, [Track(1, recording)]);
+        extension.Audio["/recordings/1_record.mp3"] = recording;
+        extension.Bundle();
+        var service = extension.Service;
+        await service.DownloadAsync([1]);
+        var decoder = new Mock<IRecitationAudioDecoder>();
+        decoder.Setup(d => d.CreateClipAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<(double Start, double End)>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Wav([42, 0]));
+
+        Task<string> PrepareAsync() => service.PrepareAudioAsync(1, Canonical(), 100, 800, decoder.Object);
+
+        var first = await PrepareAsync();
+        File.SetLastWriteTimeUtc(first, DateTime.UtcNow.AddMinutes(-3));
+        var second = await PrepareAsync();
+        File.SetLastWriteTimeUtc(second, DateTime.UtcNow.AddMinutes(-2));
+        var third = await PrepareAsync();
+        File.SetLastWriteTimeUtc(third, DateTime.UtcNow.AddMinutes(-1));
+        File.Exists(first).Should().BeTrue();
+        var newest = await PrepareAsync();
+
+        File.Exists(first).Should().BeFalse();
+        File.Exists(second).Should().BeTrue();
+        File.Exists(third).Should().BeTrue();
+        File.Exists(newest).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task Mp3UpgradeDeletesOnlyReplacedDownloads_AndKeepsThemOnFailure(bool stillRequired)

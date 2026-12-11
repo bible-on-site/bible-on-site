@@ -449,9 +449,13 @@ public sealed class RecitationService
             var cache = Path.Join(_files.CacheDirectory, "recitation");
             Directory.CreateDirectory(cache);
             var chapter = Path.Join(cache, "chapter-" + track.PlaybackSha256 + ".wav");
-            // A decoded chapter survives for instant replay; native players may
-            // still finish releasing a previous file asynchronously.
-            foreach (var old in Directory.EnumerateFiles(cache, "*.wav").Where(old => old != chapter))
+            // Keep the current chapter for instant replay and the two newest
+            // other files for players still opening or releasing audio
+            // asynchronously. Older files can be removed as the reader moves on.
+            foreach (var old in Directory.EnumerateFiles(cache, "*.wav")
+                .Where(old => old != chapter)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .Skip(2))
             {
                 try { File.Delete(old); File.Delete(old + ".sha256"); } catch (IOException) { /* The native player can retain its last file until asynchronous release. */ }
             }

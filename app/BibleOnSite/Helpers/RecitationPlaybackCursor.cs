@@ -45,7 +45,24 @@ public sealed class RecitationPlaybackCursor
         !alreadyPlaying && PlayingKey is { } key &&
         (key == playingKeyPrefix || key.StartsWith(playingKeyPrefix + ":", StringComparison.Ordinal));
 
-    /// <summary>Marks the new playback identity once its clip is prepared.</summary>
+    /// <summary>
+    /// Focus opens a preview only when the reader is idle. Otherwise it
+    /// preserves the current request, including during preparation and opening.
+    /// A paused preview for this pasuk resumes when its focus view opens.
+    /// </summary>
+    internal PasukFocusPlayback PlaybackOnPasukFocus(int perekId, int pasukNum, bool paused)
+    {
+        if (PlayingKey == null)
+        {
+            return PasukFocusPlayback.Preview;
+        }
+
+        return paused && ResumesOnPasukFocus(perekId, pasukNum, alreadyPlaying: false)
+            ? PasukFocusPlayback.Resume
+            : PasukFocusPlayback.Keep;
+    }
+
+    /// <summary>Marks the current playback request.</summary>
     public void Begin(string key, bool continuous)
     {
         PlayingKey = key;
@@ -86,4 +103,11 @@ public sealed class RecitationPlaybackCursor
         Stop();
         ResumePosition = null;
     }
+}
+
+internal enum PasukFocusPlayback
+{
+    Keep,
+    Preview,
+    Resume,
 }

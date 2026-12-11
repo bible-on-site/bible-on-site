@@ -7,10 +7,9 @@ globalThis.recitation = (() => {
     // Return objects: MAUI trims string-result quotes without unescaping them.
     // Each native handler serializes this object once for the C# JSON parser.
     const result = value => value;
-    // Push terminal decode states to the host: the WebView's Navigating event
-    // cancels the pseudo-navigation and completes the native wait. Guarded so
-    // the headless unit-test context (no location) still runs.
-    function notify(state) { if (typeof location !== "undefined") location.href = "recitation-status:" + state; }
+    // Push terminal decode states for the host's upload ID. The WebView's
+    // Navigating handler cancels the pseudo-navigation.
+    function notify(id, state) { if (id) location.href = "recitation-status:" + id + ":" + state; }
     function reset() {
         generation++;
         buffer = null;
@@ -18,24 +17,40 @@ globalThis.recitation = (() => {
         upload = [];
         status = { state: "idle" };
     }
-    function load(base64) {
+    function installDecoder(base64) {
+        const source = new TextDecoder().decode(Uint8Array.from(atob(base64), c => c.charCodeAt(0)));
+        // The native host provides the trusted, bundled decoder asset.
+        (0, eval)(source);
+        return result({ installed: typeof globalThis.recitationMpeg?.MPEGDecoder === "function" &&
+            typeof globalThis.recitationMpeg?.OggOpusDecoder === "function" });
+    }
+    function load(base64, id) {
         reset();
         const current = generation;
         status = { state: "loading" };
-        const binary = atob(base64);
-        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-        const opus = bytes[0] === 79 && bytes[1] === 103 && bytes[2] === 103 && bytes[3] === 83;
-        const decoder = opus ? new globalThis.recitationMpeg.OggOpusDecoder() : new globalThis.recitationMpeg.MPEGDecoder();
-        decoder.ready.then(async () => {
+        Promise.resolve().then(async () => {
             if (current !== generation) return;
-            // decodeFile flushes the final Ogg page and applies pre-skip/end trimming.
-            const decoded = opus ? await decoder.decodeFile(bytes) : decoder.decode(bytes);
+            const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+            const opus = bytes[0] === 79 && bytes[1] === 103 && bytes[2] === 103 && bytes[3] === 83;
+            const decoder = opus ? new globalThis.recitationMpeg.OggOpusDecoder() : new globalThis.recitationMpeg.MPEGDecoder();
+            try {
+                await decoder.ready;
+                if (current !== generation) return;
+                // decodeFile flushes the final Ogg page and applies pre-skip/end trimming.
+                const decoded = opus ? await decoder.decodeFile(bytes) : decoder.decode(bytes);
+                if (current !== generation) return;
+                if (decoded.errors.length || !decoded.samplesDecoded) throw new Error("Invalid decoded recording");
+                buffer = decoded;
+                status = { state: "ready", sampleRate: buffer.sampleRate, frames: buffer.samplesDecoded };
+                notify(id, "ready");
+            } finally {
+                decoder.free();
+            }
+        }).catch(error => {
             if (current !== generation) return;
-            if (decoded.errors.length || !decoded.samplesDecoded) throw new Error("Invalid decoded recording");
-            buffer = decoded;
-            status = { state: "ready", sampleRate: buffer.sampleRate, frames: buffer.samplesDecoded };
-            notify("ready");
-        }).finally(() => decoder.free()).catch(error => { if (current === generation) { status = { state: "error", error: String(error) }; notify("error"); } });
+            status = { state: "error", error: String(error) };
+            notify(id, "error");
+        });
         return result(status);
     }
     function clip(ranges, pauseMs = 0) {
@@ -92,9 +107,9 @@ globalThis.recitation = (() => {
         if (offset + size >= wave.length) wave = null;
         return result({ data });
     }
-    return { load, clip, chapter, chunk, reset, status: () => result(status),
+    return { installDecoder, load, clip, chapter, chunk, reset, status: () => result(status),
         begin: () => { reset(); return result(status); },
         append: part => { upload.push(part); return result(status); },
-        finish: () => load(upload.join("")) };
+        finish: id => load(upload.join(""), id) };
 })();
 </script></body></html>
