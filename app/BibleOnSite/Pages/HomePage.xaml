@@ -75,19 +75,19 @@
                     </VerticalStackLayout>
                 </Grid>
 
-                <controls:TappableView x:Name="DailyPerekCard" AutomationId="HomeDailyPerek" Activated="OnDailyPerekTapped"
+                <controls:TappableView x:Name="FeaturedPerekCard" AutomationId="HomeDailyPerek" Activated="OnFeaturedPerekTapped"
                                        SemanticProperties.Description="פתיחת הפרק היומי" IsEnabled="False">
                     <Border StrokeShape="RoundRectangle 28" StrokeThickness="0" BackgroundColor="#102648">
                         <Grid Padding="22">
-                            <Label x:Name="DailyGlyph" FontSize="156" FontFamily="TaameyD" TextColor="White" Opacity="0.13" Rotation="-12"
+                            <Label x:Name="FeaturedGlyph" FontSize="156" FontFamily="TaameyD" TextColor="White" Opacity="0.13" Rotation="-12"
                                    HorizontalOptions="End" VerticalOptions="Center" Margin="0,-12,4,0" InputTransparent="True" AutomationProperties.IsInAccessibleTree="False"/>
                             <VerticalStackLayout Spacing="12">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <Label Text="הפרק היומי" FontSize="14" TextColor="White" FontAttributes="Bold"/>
-                                    <Label Grid.Column="1" Text="פותחים היום" FontSize="12" TextColor="White"/>
+                                    <Label x:Name="FeaturedHeading" Text="הפרק היומי" FontSize="14" TextColor="White" FontAttributes="Bold"/>
+                                    <Label x:Name="DailyCaption" Grid.Column="1" Text="פותחים היום" FontSize="12" TextColor="White"/>
                                 </Grid>
-                                <Label x:Name="DailySource" AutomationId="HomeDailySource" Text="טוען את הפרק..." FontSize="32" FontAttributes="Bold" TextColor="White"/>
-                                <Label x:Name="DailyTitle" FontSize="14" TextColor="White" MaxLines="2" LineBreakMode="TailTruncation"/>
+                                <Label x:Name="FeaturedSource" AutomationId="HomeDailySource" Text="טוען את הפרק..." FontSize="32" FontAttributes="Bold" TextColor="White"/>
+                                <Label x:Name="FeaturedTitle" FontSize="14" TextColor="White" MaxLines="2" LineBreakMode="TailTruncation"/>
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4,0,0">
                                     <VerticalStackLayout Spacing="3" VerticalOptions="Center">
                                         <Label x:Name="VerseCount" AutomationId="HomeVerseCount" Text="פסוקים" FontSize="13" TextColor="White"/>
@@ -95,7 +95,7 @@
                                     </VerticalStackLayout>
                                     <Border Grid.Column="1" BackgroundColor="#2866E7" StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="17,13">
                                         <HorizontalStackLayout Spacing="16">
-                                            <Label Text="לפרק של היום" FontSize="16" FontAttributes="Bold" TextColor="White" VerticalOptions="Center"/>
+                                            <Label x:Name="FeaturedAction" Text="לפרק של היום" FontSize="16" FontAttributes="Bold" TextColor="White" VerticalOptions="Center"/>
                                             <Label Text="←" FontSize="22" TextColor="White" VerticalOptions="Center" AutomationProperties.IsInAccessibleTree="False"/>
                                         </HorizontalStackLayout>
                                     </Border>
