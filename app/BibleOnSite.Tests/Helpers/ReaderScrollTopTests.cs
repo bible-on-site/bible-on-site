@@ -315,6 +315,10 @@ public class ReaderScrollTopTests
 
         ReaderScrollTop.NoteScrollOffset(element, new ScrolledEventArgs(0, 0.4));
         SemanticProperties.GetDescription(element).Should().Be("tsy:0");
+
+        ReaderScrollTop.NoteScrollOffset(element, 0.4);
+        SemanticProperties.GetDescription(element).Should().Be("tsy:0",
+            "an unchanged offset does not churn accessibility");
     }
 
     [Fact]

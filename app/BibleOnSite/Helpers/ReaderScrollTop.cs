@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace BibleOnSite.Helpers;
 
 /// <summary>
@@ -199,10 +201,44 @@ public static class ReaderScrollTop
 #if DEBUG
         if (sender is BindableObject element)
         {
-            SemanticProperties.SetDescription(element, $"tsy:{(int)Math.Round(scrollY)}");
+            var current = SemanticProperties.GetDescription(element);
+            var render = RenderProbeRegex.Match(current ?? string.Empty);
+            var scroll = $"tsy:{(int)Math.Round(scrollY)}";
+            var probe = render.Success ? $"{scroll};{render.Value}" : scroll;
+            if (current != probe)
+            {
+                SemanticProperties.SetDescription(element, probe);
+            }
         }
 #endif
     }
+
+    /// <summary>
+    /// Debug-only mobile-E2E probe (#3265): a תיקון canvas pass publishes the
+    /// latest repaint version and the mark visibility it paints beside the
+    /// scroll offset as "tsy:{dips};trv:{version};tmh:{0|1}". The version
+    /// changes when a repaint is requested, but only reaches accessibility
+    /// after the canvas ran, so a new value proves the repaint without
+    /// multi-second element screenshots. A no-op in release builds.
+    /// </summary>
+    internal static void NoteTikkunRenderPass(ScrollView scrollView, int repaintVersion, bool marksHidden)
+    {
+#if DEBUG
+        var current = SemanticProperties.GetDescription(scrollView);
+        var scroll = ScrollProbeRegex.Match(current ?? string.Empty);
+        var render = $"trv:{repaintVersion};tmh:{(marksHidden ? 1 : 0)}";
+        var probe = scroll.Success ? $"{scroll.Value};{render}" : render;
+        if (current != probe)
+        {
+            SemanticProperties.SetDescription(scrollView, probe);
+        }
+#endif
+    }
+
+#if DEBUG
+    private static readonly Regex ScrollProbeRegex = new(@"tsy:\d+", RegexOptions.Compiled);
+    private static readonly Regex RenderProbeRegex = new(@"trv:\d+;tmh:[01]", RegexOptions.Compiled);
+#endif
 
     // Seam so tests can assert the preference reaches the scroll request; the
     // platform implementations keep the reduced-motion/system-animation flags.
