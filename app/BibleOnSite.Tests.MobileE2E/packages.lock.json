@@ -24,9 +24,9 @@
       },
       "Selenium.WebDriver": {
         "type": "Direct",
-        "requested": "[4.54.0, )",
-        "resolved": "4.54.0",
-        "contentHash": "djqoNPLtvMpb3LFrOnD5bVJqHOP971psa93QmGPnSN0J9+imzvrvJBbsQNSM3DF7niSKq1YfNpw1Zxsd5UsQDA=="
+        "requested": "[4.55.0, )",
+        "resolved": "4.55.0",
+        "contentHash": "7NUOK2kmatg+AuMR2Tk6eIj6O3QVaOsFwYAWg3LK/4faYfkp25GNYS4BeMnLWv9lQGQq8ACNqxq8SPWc9+lFYw=="
       },
       "SonarAnalyzer.CSharp": {
         "type": "Direct",
@@ -42,11 +42,11 @@
       },
       "System.Drawing.Common": {
         "type": "Direct",
-        "requested": "[11.0.0, )",
-        "resolved": "11.0.0",
-        "contentHash": "oF5GQr2bzXFe3urMHTPRykuS+OcW2AJOZ2YGBcAqsctQ+2JE7l7Kxqup33ZpM3C2Yfdjurts2fNZL2qnHfY4JA==",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "5EywkmxpBqYu/VzKKGbnmttwJO7kiJqUmKIwak3J//Hy7RUx1T1HRTDtM93nx9efExIZ8p7+Opajl2KJi2vnTw==",
         "dependencies": {
-          "Microsoft.Win32.SystemEvents": "11.0.0"
+          "Microsoft.Win32.SystemEvents": "11.0.1"
         }
       },
       "xunit.v3": {
@@ -110,8 +110,8 @@
       },
       "Microsoft.Win32.SystemEvents": {
         "type": "Transitive",
-        "resolved": "11.0.0",
-        "contentHash": "cI7p6SRuPcNTsgoryUpb367r1DhE+69l5XZeAS1UmyU293gwkguh2LPMiCg0YlZUZxBx0CPfXqI59Q/20Dlnvg=="
+        "resolved": "11.0.1",
+        "contentHash": "V0QFnRdBLVD0idD1Fq88jypOfAjkZEeoAlrAiszlexiUddE2yylYZqQaLjZt1J1/AaggKuTY1We6IaLxiK654Q=="
       },
       "System.Security.AccessControl": {
         "type": "Transitive",
