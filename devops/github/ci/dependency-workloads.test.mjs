@@ -136,7 +136,7 @@ printf '%s\\n' "$*" >> "$WORKLOAD_TEST_COMMANDS"
 if [ "$*" = --version ]; then
   [ "$WORKLOAD_TEST_FAIL" != version ] || exit 44
   "$WORKLOAD_TEST_NODE" -p 'JSON.parse(require("fs").readFileSync("global.json", "utf8")).sdk.version'
-elif [ "$*" = 'workload update --advertising-manifests-only' ]; then
+elif [ "\${1:-}" = 'workload' ] && [ "\${2:-}" = 'update' ]; then
   [ "$WORKLOAD_TEST_FAIL" != update ] || exit 45
   printf '%s\\n' "\${WORKLOAD_TEST_SET:-}" > "$WORKLOAD_TEST_SELECTED"
 elif [ "\${1:-}" = 'workload' ] && [ "\${2:-}" = 'install' ] && [ "\${3:-}" = 'maui-android' ]; then
@@ -299,7 +299,7 @@ for (const source of ["base", "head"])
 				);
 				assert.deepEqual(readFileSync(f.commands, "utf8").trim().split("\n"), [
 					"--version",
-					"workload update --advertising-manifests-only",
+					`workload update --version ${pin}`,
 					`workload install maui-android --version ${pin}`,
 				]);
 			}));
@@ -313,7 +313,7 @@ test("a legacy snapshot without a mobile pin resolves its band's newest publishe
 		assert.deepEqual(readFileSync(f.commands, "utf8").trim().split("\n"), [
 			"--version",
 			"curl https://api.nuget.org/v3-flatcontainer/microsoft.net.workloads.10.0.400/index.json",
-			"workload update --advertising-manifests-only",
+			"workload update --version 10.0.404.0",
 			"workload install maui-android --version 10.0.404.0",
 		]);
 	}));
@@ -332,7 +332,7 @@ test("a legacy band without a published workload set falls back to implicit reso
 		assert.deepEqual(readFileSync(f.commands, "utf8").trim().split("\n"), [
 			"--version",
 			"curl https://api.nuget.org/v3-flatcontainer/microsoft.net.workloads.8.0.300/index.json",
-			"workload update --advertising-manifests-only",
+			"workload update",
 			"workload install maui-android",
 		]);
 	}));
@@ -411,13 +411,13 @@ test("missing installation root fails without deleting manifests", () =>
 
 for (const [stage, status, commands] of [
 	["version", 44, ["--version"]],
-	["update", 45, ["--version", "workload update --advertising-manifests-only"]],
+	["update", 45, ["--version", "workload update --version 10.0.402.1"]],
 	[
 		"install",
 		47,
 		[
 			"--version",
-			"workload update --advertising-manifests-only",
+			"workload update --version 10.0.402.1",
 			"workload install maui-android --version 10.0.402.1",
 		],
 	],
@@ -442,24 +442,31 @@ test("the mobile runner snapshot exposes exactly one valid Android workload pin"
 	assert.match(pins[0], /^\d+\.\d+\.\d{3}\.\d+$/);
 });
 
-test("cached pinned installs refresh advertising manifests without upgrading to a newer set", () => {
-	for (const [name, script] of [
-		["dependency submission", installScript],
-		["mobile runner", mobileInstallScript],
+test("pinned cache consumers update only to the pinned workload set", () => {
+	for (const [name, script, updateCommand] of [
+		[
+			"dependency submission",
+			installScript,
+			'dotnet workload update --version "$WORKLOAD_SET"',
+		],
+		[
+			"mobile runner",
+			mobileInstallScript,
+			"dotnet workload update --version ${{ steps.workload-set.outputs.version }}",
+		],
 	]) {
-		const lines = script.split("\n");
-		const update = lines.indexOf(
-			"dotnet workload update --advertising-manifests-only",
-		);
+		const lines = script.split("\n").map((line) => line.trim());
+		const update = lines.indexOf(updateCommand);
 		const install = lines.findIndex((line) =>
-			line.trimStart().startsWith("dotnet workload install"),
+			line.startsWith("dotnet workload install"),
 		);
+		const unpinnedUpdate = lines.indexOf("dotnet workload update");
 		assert.notEqual(update, -1, name);
 		assert.notEqual(install, -1, name);
 		assert.ok(update < install, name);
 		assert.ok(
-			!lines.some((line) => line.trim() === "dotnet workload update"),
-			`${name} must not run an unversioned workload upgrade`,
+			unpinnedUpdate === -1 || unpinnedUpdate > install,
+			`${name} must not run an unversioned workload upgrade before the pinned install`,
 		);
 	}
 });

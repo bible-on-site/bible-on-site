@@ -218,12 +218,13 @@ jobs:
               sudo rm -rf -- "$manifests"
             fi
           done
-          # Refresh only advertising manifests. A full unversioned update upgrades
-          # an already cached workload to the newest set before the pinned install.
-          dotnet workload update --advertising-manifests-only
           if [ -n "$WORKLOAD_SET" ]; then
+            # Install the same pinned set's manifests without letting a restored
+            # cache upgrade to the newest advertised set.
+            dotnet workload update --version "$WORKLOAD_SET"
             dotnet workload install "maui-android" --version "$WORKLOAD_SET"
           else
+            dotnet workload update
             dotnet workload install "maui-android"
           fi
       # Master dependency submissions are not module-gated like mobile-e2e, so

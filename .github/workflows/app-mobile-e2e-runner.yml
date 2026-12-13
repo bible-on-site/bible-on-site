@@ -526,9 +526,9 @@ jobs:
         run: |
           feature_band='${{ steps.dotnet-sdk.outputs.feature-band }}'
           for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
-          # Refresh only advertising manifests. A full unversioned update upgrades
-          # an already cached workload to the newest set before the pinned install.
-          dotnet workload update --advertising-manifests-only
+          # Install the same pinned set's manifests without letting a restored
+          # cache upgrade to the newest advertised set.
+          dotnet workload update --version ${{ steps.workload-set.outputs.version }}
           dotnet workload install ${{ inputs.workload }} --version ${{ steps.workload-set.outputs.version }}
 
       # Background like the other cache saves: compression and upload stay off
