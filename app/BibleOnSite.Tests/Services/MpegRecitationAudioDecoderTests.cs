@@ -29,6 +29,43 @@ public class MpegRecitationAudioDecoderTests
     }
 
     [Fact]
+    public void PublicConstructorUsesTheCurrentFileSystem()
+    {
+        new MpegRecitationAudioDecoder(new WebView()).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ReleaseAsyncResetsAnInitializedDecoder()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var storage = new TestStorage();
+        var bridge = new DecoderBridge(storage);
+        var audio = Path.Join(storage.Root, "recording.ogg");
+        await File.WriteAllBytesAsync(audio, [1], cancellationToken);
+        var instructions = new List<string>();
+        bridge.Evaluating = script => instructions.Add(script);
+
+        (await bridge.Decoder.CreateChapterAsync(audio, cancellationToken)).Should().Equal(42);
+        await bridge.Decoder.ReleaseAsync();
+
+        instructions.Should().Contain("recitation.reset()");
+    }
+
+    [Fact]
+    public async Task DecoderErrorFailsTheUploadInsteadOfReturningAudio()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var storage = new TestStorage();
+        var bridge = new DecoderBridge(storage) { Status = "error" };
+        var audio = Path.Join(storage.Root, "recording.ogg");
+        await File.WriteAllBytesAsync(audio, [1], cancellationToken);
+
+        var play = () => bridge.Decoder.CreateChapterAsync(audio, cancellationToken);
+
+        await play.Should().ThrowAsync<InvalidDataException>().WithMessage("Recording could not be decoded.");
+    }
+
+    [Fact]
     public async Task ReturningToPreviousRecordingAfterCanceledUploadDecodesItAgain()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

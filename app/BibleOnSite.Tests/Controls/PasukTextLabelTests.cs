@@ -162,4 +162,15 @@ public class PasukTextLabelTests
         notified.Should().BeTrue();
         label.Selectable.Should().BeTrue();
     }
+
+    [Fact]
+    public void registering_a_word_tap_attaches_the_gesture_to_the_span()
+    {
+        var span = new Span();
+        var tap = new TapGestureRecognizer();
+
+        PasukTextLabel.RegisterWordTap(span, tap);
+
+        span.GestureRecognizers.Should().ContainSingle().Which.Should().BeSameAs(tap);
+    }
 }
