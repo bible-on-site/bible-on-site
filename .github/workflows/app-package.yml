@@ -242,6 +242,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ secrets.API_SIGNING_KEY }}
         run: |
           dotnet run --project devops -- Package --platform Windows --configuration Release --certificate-thumbprint "${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}"
 
@@ -458,6 +459,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ secrets.API_SIGNING_KEY }}
           # #3440: supplier debug ELFs (e.g. SourceGear libe_sqlite3) are hosted
           # as release assets addressed by build ID; unset/empty var skips it.
           ANDROID_VENDOR_SYMBOLS_BASE_URL: ${{ vars.ANDROID_VENDOR_SYMBOLS_BASE_URL }}
@@ -844,6 +846,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ secrets.API_SIGNING_KEY }}
         run: |
           set -o pipefail
           dotnet run --project devops -- Package --platform iOS --configuration Release \
