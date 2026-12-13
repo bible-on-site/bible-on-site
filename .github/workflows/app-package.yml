@@ -201,7 +201,8 @@ jobs:
           test -n "$ARTIFACT_ID" && test "$ARTIFACT_ID" != "null"
           mkdir -p "${{ runner.temp }}/perushim-sqlite"
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
-          unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ runner.temp }}/perushim-sqlite"
+          # Windows Git Bash has no unzip; setup-python already provides this extractor.
+          python -m zipfile -e "$RUNNER_TEMP/$ARTIFACT_NAME.zip" "${{ runner.temp }}/perushim-sqlite"
 
       - name: Prepare matching Perushim catalog and Windows notes optional package
         if: ${{ !inputs.compile_only }}
