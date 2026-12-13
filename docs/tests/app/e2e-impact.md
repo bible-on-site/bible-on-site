@@ -132,7 +132,7 @@ content fingerprint). The iOS `plan_ios` job opts into `--allow-empty`: a
 clean zero-affected diff legitimately schedules no shards instead of
 selecting everything, while every uncertain path still selects the suite.
 
-## Runtime-balanced iOS sharding (#2263)
+## Runtime-balanced mobile sharding (#2263)
 
 `plan` turns the selection manifest into a bounded shard plan before the
 matrix expands:
@@ -163,8 +163,8 @@ matrix expands:
 Each runner matrix entry carries its assigned shard manifest. The leg decodes
 it as `case-manifest.json` in its artifacts and enforces it through
 `MOBILE_E2E_SELECTION` (the partition is an assignment in both modes — it does
-not wait for `enforce`). The merge job downloads every shard artifact and
-stages the plan from the plan job's outputs, then:
+not wait for `enforce`). The merge job downloads the plan artifact and every
+shard artifact, then:
 
 1. requires exactly one artifact per planned shard — no missing, no
    duplicates;
@@ -182,11 +182,13 @@ stages the plan from the plan job's outputs, then:
 
 1. **plan jobs** (#2263) — a single predecessor job per platform:
    `baseline-download` → `select` (`--allow-empty` on iOS) → `plan` →
-   `appium-matrix.mjs`. The plan artifact retains the evidence copy (plan,
-   selection manifest and one `shards/shard-N.json` per shard). Runtime
-   control plane does not download that artifact: each matrix entry carries
-   its encoded shard manifest, while job outputs carry the encoded full plan
-   and selection manifest to the merge job.
+   `appium-matrix.mjs`. The plan artifact carries the full evidence copy
+   (plan, full selection manifest and one `shards/shard-N.json` per shard) to
+   the merge job, which already downloads shard artifacts. Runner startup never
+   downloads that artifact: each matrix entry carries its encoded shard
+   assignment. Detailed file-to-test reasons stay in the full selection
+   manifest; shard assignments carry only case ids and shard provenance so the
+   size-constrained matrix control plane stays compact.
 2. **baseline-download** — fetches the newest
    `app-mobile-e2e-coverage.master.<platform>` artifact through the REST API
    (`actions: read`). Absent baselines are reported, not fatal — the iOS
@@ -199,8 +201,8 @@ stages the plan from the plan job's outputs, then:
    selection mode). `TestMobileE2E` intersects the manifest's
    `FullyQualifiedName` list with the existing category/platform filter and
    refuses a non-`selectAll` manifest that selects nothing.
-5. **merge jobs** (#2263) — stage the plan from the plan job's outputs and
-   download every shard artifact, require compatible suite/platform/snapshot
+5. **merge jobs** (#2263) — download the plan artifact and every shard
+   artifact, require compatible suite/platform/snapshot
    trees, validate the complete disjoint run set (no drops, no overlap —
    each leg's report still enumerates the suite's unassigned cases as
    skipped/not-executed placeholders, which claim no execution and never

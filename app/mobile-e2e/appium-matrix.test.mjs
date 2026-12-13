@@ -24,7 +24,7 @@ const manifest = (planValue, shard) => ({
   shard: shard.shard,
   shards: planValue.shards.length,
   estimatedMs: shard.estimatedMs,
-  selected: shard.tests.map((id) => ({ id, reasons: ["test"] })),
+  selected: shard.tests.map((id) => ({ id, reasons: [`shard:${shard.shard}`] })),
 });
 
 function shardDir(t) {
@@ -61,7 +61,8 @@ test("runner matrix embeds each exact shard manifest", (t) => {
   const decoded = matrix.include.map((entry) =>
     JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8")));
   assert.deepEqual(decoded, planValue.shards.map((shard) => manifest(planValue, shard)));
-  assert.equal(matrix.include[0].manifest, Buffer.from(JSON.stringify(decoded[0])).toString("base64"));
+  const rawShard = readFileSync(join(directory, "shard-1.json"), "utf8");
+  assert.equal(matrix.include[0].manifest, Buffer.from(rawShard).toString("base64"));
 });
 
 test("runner matrix rejects an assignment that does not match its plan", (t) => {
@@ -76,24 +77,20 @@ test("runner matrix rejects an assignment that does not match its plan", (t) => 
   }
 });
 
-test("CLI emits exact control-plane outputs for runners and merge", (t) => {
+test("CLI emits only the matrix control plane for runner legs", (t) => {
   const directory = shardDir(t);
   const planValue = plan(["a"], ["b"]);
   const shards = join(directory, "shards");
   const outputPath = join(directory, "github-output");
   const planPath = join(directory, "ios-shard-plan.json");
-  const selectionPath = join(directory, "selection-manifest.json");
   const rawPlan = `${JSON.stringify(planValue, null, 2)}\n`;
-  const rawSelection = `${JSON.stringify({ schemaVersion: 1, selected: [] }, null, 2)}\n`;
   mkdirSync(shards);
   writeShardManifests(planValue, shards);
   writeFileSync(planPath, rawPlan);
-  writeFileSync(selectionPath, rawSelection);
   execFileSync(process.execPath, [
     fileURLToPath(new URL("./appium-matrix.mjs", import.meta.url)),
     planPath,
     shards,
-    selectionPath,
   ], { env: { ...process.env, GITHUB_OUTPUT: outputPath }, stdio: "pipe" });
   const lines = readFileSync(outputPath, "utf8").trim().split("\n");
   const outputs = Object.fromEntries(lines.map((line) => [
@@ -101,13 +98,32 @@ test("CLI emits exact control-plane outputs for runners and merge", (t) => {
     line.slice(line.indexOf("=") + 1),
   ]));
   assert.equal(outputs["ios-shards"], "2");
-  assert.equal(Buffer.from(outputs["shard-plan"], "base64").toString("utf8"), rawPlan);
-  assert.equal(Buffer.from(outputs["selection-manifest"], "base64").toString("utf8"), rawSelection);
+  assert.equal(outputs["shard-plan"], undefined);
+  assert.equal(outputs["selection-manifest"], undefined);
+  assert.equal(outputs["selection-verify-manifest"], undefined);
   const matrix = JSON.parse(outputs.matrix);
   assert.deepEqual(matrix.include.map((entry) => entry.shard), ["1", "2"]);
   for (const entry of matrix.include) {
     const decoded = JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8"));
     assert.equal(decoded.shard, Number(entry.shard));
+  }
+});
+
+test("the orchestrator keeps full-size plan evidence in artifacts, not job outputs", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
+  assert(!workflow.includes("SHARD_PLAN:"));
+  assert(!workflow.includes("SELECTION_MANIFEST:"));
+  assert(!workflow.includes("outputs.shard-plan"));
+  assert(!workflow.includes("outputs.selection-manifest"));
+  for (const platform of ["android", "ios"]) {
+    const artifact = 'name: app-mobile-e2e-plan.${{ github.run_id }}.' + platform;
+    const download = workflow.indexOf(`name: Download ${platform === "ios" ? "iOS" : "Android"} shard plan`);
+    const merge = workflow.indexOf("name: Verify full disjoint suite and merge native coverage", download);
+    assert(download !== -1, `${platform} plan artifact download`);
+    assert(merge > download, `${platform} merge consumes the downloaded plan`);
+    const downloadBlock = workflow.slice(download, merge);
+    assert(downloadBlock.includes("uses: actions/download-artifact@v8"), `${platform} uses artifact transfer`);
+    assert(downloadBlock.includes(artifact), `${platform} plan artifact name`);
   }
 });
 

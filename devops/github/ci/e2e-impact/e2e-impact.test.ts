@@ -25,6 +25,7 @@ import {
 	fileToUnit,
 	selectTests,
 	stripExtension,
+	type SelectionManifest,
 } from "./select.ts";
 import {
 	collectTree,
@@ -1912,6 +1913,91 @@ describe("collect-appium --exec-tree CLI", () => {
 			assert.equal(incompatible.status, 0, incompatible.stderr);
 			assert.match(incompatible.stderr, /exec tree .* ignored: snapshotSha/);
 			assert.deepEqual(deterministic(readTree(artifacts)), baseline);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("plan CLI", () => {
+	test("writes compact shard assignments from oversized selection evidence", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-"));
+		try {
+			const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+			const rules = loadRules(join(repoRoot, "app/mobile-e2e/e2e-impact.json"));
+			const discovered = applicableTests(
+				discoverSuiteTests(
+					repoRoot,
+					rules.tests.root,
+					rules.tests.glob,
+					rules.tests.category ?? "",
+				),
+				"android",
+			).map((test) => test.id);
+			assert(discovered.length > 0);
+			const verboseReason = `covered-file:${"app/BibleOnSite/Pages/PerekPage.xaml/".repeat(4_000)}`;
+			const manifest: SelectionManifest = {
+				schemaVersion: SCHEMA_VERSION,
+				suite: rules.suite,
+				platform: "android",
+				mode: "subset",
+				selectAll: false,
+				snapshotSha: SNAPSHOT,
+				testedSha: TESTED,
+				fingerprint: "f".repeat(64),
+				forced: false,
+				fallbacks: [],
+				changedFiles: [{
+					path: "app/BibleOnSite/Pages/PerekPage.xaml",
+					status: "modified",
+					resolution: "tests",
+					reason: "covered",
+					tests: discovered,
+				}],
+				selected: discovered.map((id, index) => ({
+					id,
+					reasons: index < 2 ? [verboseReason] : [],
+				})),
+				unselected: [],
+				newTests: [],
+				staleTreeTests: [],
+				unchangedStructural: [],
+				nonApplicableTestChanges: [],
+				dynamicTestFiles: [],
+				filter: { vstest: null, playwright: null },
+			};
+			const manifestPath = join(dir, "selection-manifest.json");
+			const planPath = join(dir, "android-shard-plan.json");
+			const shards = join(dir, "shards");
+			writeFileSync(manifestPath, JSON.stringify(manifest));
+			assert(Buffer.from(readFileSync(manifestPath)).toString("base64").length > 128 * 1024);
+
+			const impact = fileURLToPath(new URL("./e2e-impact.ts", import.meta.url));
+			const result = spawnSync(process.execPath, [
+				impact,
+				"plan",
+				"--suite", "app/mobile-e2e",
+				"--platform", "android",
+				"--manifest", manifestPath,
+				"--tested-sha", TESTED,
+				"--mode", "shadow",
+				"--max-shards", "2",
+				"--target-minutes", "8",
+				"--out", planPath,
+				"--shard-dir", shards,
+			], { encoding: "utf8" });
+			assert.equal(result.status, 0, result.stderr);
+
+			const plan = JSON.parse(readFileSync(planPath, "utf8"));
+			assert(plan.shards.length > 0);
+			for (const { shard: shardNumber } of plan.shards) {
+				const shardPath = join(shards, `shard-${shardNumber}.json`);
+				const shard = JSON.parse(readFileSync(shardPath, "utf8"));
+				assert(shard.selected.length > 0);
+				assert(shard.selected.every((entry: { reasons: string[] }) =>
+					entry.reasons.length === 1 && entry.reasons[0] === `shard:${shardNumber}`));
+				assert(Buffer.from(readFileSync(shardPath)).toString("base64").length < 128 * 1024);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

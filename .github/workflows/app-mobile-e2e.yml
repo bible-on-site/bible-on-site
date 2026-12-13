@@ -47,8 +47,6 @@ jobs:
     outputs:
       android-matrix: ${{ steps.matrix.outputs.matrix }}
       android-shards: ${{ steps.matrix.outputs.android-shards }}
-      android-shard-plan: ${{ steps.matrix.outputs.shard-plan }}
-      android-selection-manifest: ${{ steps.matrix.outputs.selection-manifest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -98,7 +96,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/android-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit Android matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json" "$RUNNER_TEMP/android-plan/shards" "$RUNNER_TEMP/android-plan/selection-manifest.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json" "$RUNNER_TEMP/android-plan/shards"
       - name: Upload Android shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -142,20 +140,14 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
-      # The few-KB control plane travels in job outputs; the uploaded artifact
-      # remains evidence, not a runtime dependency.
-      - name: Stage Android shard plan
-        env:
-          SHARD_PLAN: ${{ needs.plan_android.outputs.android-shard-plan }}
-          SELECTION_MANIFEST: ${{ needs.plan_android.outputs.android-selection-manifest }}
-        run: |
-          mkdir -p "app/.artifacts/mobile-e2e/android-plan"
-          test -n "$SHARD_PLAN"
-          test -n "$SELECTION_MANIFEST"
-          printf '%s' "$SHARD_PLAN" | base64 -d > "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
-          printf '%s' "$SELECTION_MANIFEST" | base64 -d > "app/.artifacts/mobile-e2e/android-plan/selection-manifest.json"
-          test -s "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
-          test -s "app/.artifacts/mobile-e2e/android-plan/selection-manifest.json"
+      # Runner startup never downloads this control plane, but the merge already
+      # downloads shard artifacts. Keep the full-size plan and selection evidence
+      # in the plan artifact rather than in size-limited job outputs.
+      - name: Download Android shard plan
+        uses: actions/download-artifact@v8
+        with:
+          name: app-mobile-e2e-plan.${{ github.run_id }}.android
+          path: app/.artifacts/mobile-e2e/android-plan
       - name: Download Android runner artifacts
         uses: actions/download-artifact@v8
         with:
@@ -303,8 +295,6 @@ jobs:
     outputs:
       ios-matrix: ${{ steps.matrix.outputs.matrix }}
       ios-shards: ${{ steps.matrix.outputs.ios-shards }}
-      ios-shard-plan: ${{ steps.matrix.outputs.shard-plan }}
-      ios-selection-manifest: ${{ steps.matrix.outputs.selection-manifest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -360,7 +350,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards" "$RUNNER_TEMP/ios-plan/selection-manifest.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards"
       - name: Upload iOS shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -406,20 +396,13 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
-      # The few-KB control plane travels in job outputs; the uploaded artifact
-      # remains evidence, not a runtime dependency.
-      - name: Stage iOS shard plan
-        env:
-          SHARD_PLAN: ${{ needs.plan_ios.outputs.ios-shard-plan }}
-          SELECTION_MANIFEST: ${{ needs.plan_ios.outputs.ios-selection-manifest }}
-        run: |
-          mkdir -p "app/.artifacts/mobile-e2e/ios-plan"
-          test -n "$SHARD_PLAN"
-          test -n "$SELECTION_MANIFEST"
-          printf '%s' "$SHARD_PLAN" | base64 -d > "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
-          printf '%s' "$SELECTION_MANIFEST" | base64 -d > "app/.artifacts/mobile-e2e/ios-plan/selection-manifest.json"
-          test -s "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
-          test -s "app/.artifacts/mobile-e2e/ios-plan/selection-manifest.json"
+      # The merge already depends on artifact transfer, so the full plan and
+      # selection evidence stay files rather than size-limited job outputs.
+      - name: Download iOS shard plan
+        uses: actions/download-artifact@v8
+        with:
+          name: app-mobile-e2e-plan.${{ github.run_id }}.ios
+          path: app/.artifacts/mobile-e2e/ios-plan
       # One directory per shard artifact — the merge discovers them by their
       # ios-shard<N> names and requires exactly one per planned shard.
       - name: Download iOS runner artifacts

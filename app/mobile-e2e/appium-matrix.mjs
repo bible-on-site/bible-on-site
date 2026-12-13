@@ -3,9 +3,9 @@
  * Emits the job matrix from the resolved mobile shard plan (#2263): one
  * runner leg per planned shard. A plan with zero shards yields an
  * empty list — a legitimate empty selection expands to no legs and starts no
- * simulator. Matrix entries carry their encoded assignment, while the plan
- * and selection manifest go to merge-job outputs; a markdown table goes to
- * the step summary.
+ * simulator. Matrix entries carry their encoded assignment; the full plan and
+ * selection evidence stay in the plan artifact for the merge job. A markdown
+ * table goes to the step summary.
  */
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -38,10 +38,6 @@ export function shardMatrix(plan) {
     throw new Error("The shards do not partition the planned run set.");
   }
   return { shard: shards };
-}
-
-function encodedFile(path) {
-  return readFileSync(path).toString("base64");
 }
 
 function shardManifest(plan, shard, shardDir) {
@@ -84,22 +80,19 @@ export function runnerMatrix(plan, shardDir) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [planPath, shardDir, selectionPath] = process.argv.slice(2);
-  if (!planPath || !shardDir || !selectionPath) {
+  const [planPath, shardDir] = process.argv.slice(2);
+  if (!planPath || !shardDir) {
     throw new Error(
-      "Usage: appium-matrix.mjs <mobile-shard-plan.json> <shard-dir> <selection-manifest.json>",
+      "Usage: appium-matrix.mjs <mobile-shard-plan.json> <shard-dir>",
     );
   }
   const plan = JSON.parse(readFileSync(planPath, "utf8"));
   const matrix = runnerMatrix(plan, shardDir);
-  JSON.parse(readFileSync(selectionPath, "utf8"));
   const { label, runner } = hosts[plan.platform];
   const output = process.env.GITHUB_OUTPUT;
   if (output) {
     appendFileSync(output, `matrix=${JSON.stringify(matrix)}\n`);
     appendFileSync(output, `${plan.platform}-shards=${plan.shards.length}\n`);
-    appendFileSync(output, `shard-plan=${encodedFile(planPath)}\n`);
-    appendFileSync(output, `selection-manifest=${encodedFile(selectionPath)}\n`);
   }
   console.log(`${label} matrix: ${plan.shards.length} shard leg(s).`);
   const summary = process.env.GITHUB_STEP_SUMMARY;
