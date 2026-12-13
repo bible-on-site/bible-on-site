@@ -285,7 +285,11 @@ jobs:
         run: python app/devops/verify_recitation_assets.py --platform Windows --catalog app/BibleOnSite/Resources/Raw/recitation-catalog.json --package "${{ steps.find_msix.outputs.MSIX_PATH }}" --asset-pack-dir app/BibleOnSite/Platforms/Windows/ExtensionPacks --archive-dir app/.artifacts/extension-packs --payload-dir app/.artifacts/payloads
 
       - name: Upload MSIX artifact
-        if: ${{ !inputs.compile_only }}
+        # Merge-group validation only proves the package; the ephemeral queue
+        # branch does not need a multi-GB retained artifact. Pull-request and
+        # master runs still upload it, while the queue's required path ends at
+        # artifact verification rather than external artifact-service transport.
+        if: ${{ !inputs.compile_only && github.event_name != 'merge_group' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.set_artifact_name.outputs.artifact_name }}
