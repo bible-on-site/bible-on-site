@@ -56,9 +56,11 @@ compiled into every native package and never stored in the repo:
 into the gitignored `Resources/Raw/mapbox-token.txt`, read at runtime by
 `AppConfig`. The signing credential uses the same channel
 (`api-signing-key.txt`) — see §3.1. `API_SIGNING_KEY` flows through
-`app-package.yml` env → `PackagePrepare` → `WriteApiSigningKeyFile()`;
-creating the GitHub secret value itself remains an operational follow-up
-outside source control.
+`app-package.yml` env → `PackagePrepare` → `WriteApiSigningKeyFile()` only
+when packaging `refs/heads/master`; PR and merge-queue validation artifacts
+evaluate the same step-scoped expression to the empty unsigned fallback, so
+they do not carry the release credential. Creating the GitHub secret value
+itself remains an operational follow-up outside source control.
 
 ## 2. The access contract
 
@@ -303,10 +305,10 @@ completeness.
 ## 9. Operational follow-ups
 
 - **Provision the GitHub signing secret** — create the `API_SIGNING_KEY`
-  repository secret so the wired packaging path (`app-package.yml` env →
+  repository secret so the wired master packaging path (`app-package.yml` env →
   `WriteApiSigningKeyFile()` in `Build.Package.cs` → packaged
-  `api-signing-key.txt`) carries real key material. Secret creation stays
-  operational and outside source control.
+  `api-signing-key.txt`) carries real key material in release artifacts.
+  Secret creation stays operational and outside source control.
 - **Deploy verification keys** (`API_SIGNING_KEYS` via SSM/env) and the
   `API_REQUIRE_SIGNATURE` flag in the API's task environment — production
   config, same approval requirement.

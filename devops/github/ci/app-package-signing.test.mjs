@@ -23,7 +23,7 @@ const packagingSteps = Object.entries(workflow.jobs ?? {}).flatMap(
 );
 
 describe("app package API signing credential", () => {
-	test("every packaged-platform step receives the signing key secret", () => {
+	test("every packaged-platform step gates the signing key secret to master artifacts", () => {
 		assert.deepEqual(
 			packagingSteps.map(({ jobName, step }) => `${jobName}/${step.name}`),
 			[
@@ -35,8 +35,8 @@ describe("app package API signing credential", () => {
 		for (const { jobName, step } of packagingSteps) {
 			assert.equal(
 				step.env?.API_SIGNING_KEY,
-				"${{ secrets.API_SIGNING_KEY }}",
-				`${jobName} must pass API_SIGNING_KEY into packaging`,
+				"${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}",
+				`${jobName} must package API_SIGNING_KEY only into master artifacts`,
 			);
 			assert.equal(
 				step.env?.MAPBOX_PUBLIC_TOKEN,
