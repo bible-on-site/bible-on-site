@@ -2258,6 +2258,13 @@ describe("merge-group workflow contract", () => {
 		new URL("../../../.github/workflows/ci.yml", import.meta.url),
 		"utf8",
 	).replace(/\r/g, "");
+	const pullSefariaMongoAction = readFileSync(
+		new URL(
+			"../../../.github/actions/pull-sefaria-mongo-image/action.yml",
+			import.meta.url,
+		),
+		"utf8",
+	).replace(/\r/g, "");
 	const job = (name: string) => {
 		const section = ci.split(`\n  ${name}:\n`)[1];
 		assert.ok(section, `Missing job ${name}`);
@@ -2321,22 +2328,40 @@ describe("merge-group workflow contract", () => {
 		for (const name of ["data_ci", "perushim_data"]) {
 			const consumer = job(name);
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
+			const pullStep = consumer.match(
+				/- name: Pull Sefaria MongoDB Docker Image\n(?: {8}[^\n]+\n?)*/,
+			)?.[0];
+			assert.ok(pullStep, `${name}: missing Sefaria MongoDB pull step`);
+			assert.ok(pullStep.includes("background: true"), name);
 			assert.ok(
-				consumer.includes(
-					`outputs.is_sefaria_mongo_available }}" != "true" ] && [ "\${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true"`,
-				),
+				pullStep.includes("uses: ./.github/actions/pull-sefaria-mongo-image"),
 				name,
 			);
-			assert.ok(
-				consumer.includes(
-					`gh run download \${{ github.run_id }} -n \${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}`,
-				),
-				name,
-			);
-			assert.ok(
-				consumer.includes("docker load --input /tmp/sefaria-mongo-image.tar"),
-				name,
-			);
+			for (const binding of [
+				`gh-token: \${{ github.token }}`,
+				`image: \${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}`,
+				`artifact-name: \${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}`,
+				`run-id: \${{ github.run_id }}`,
+				`is-image-available: \${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}`,
+				`can-publish-image: \${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}`,
+			]) {
+				assert.ok(pullStep.includes(binding), `${name}: ${binding}`);
+			}
+			assert.ok(consumer.includes("wait: pull-sefaria-mongo"), name);
+		}
+		for (const contract of [
+			"IS_IMAGE_AVAILABLE: ${{ inputs.is-image-available }}",
+			"CAN_PUBLISH_IMAGE: ${{ inputs.can-publish-image }}",
+			"if [ \"$IS_IMAGE_AVAILABLE\" != \"true\" ] && [ \"$CAN_PUBLISH_IMAGE\" != \"true\" ]; then",
+			"gh run download \"$IMAGE_RUN_ID\" -n \"$IMAGE_ARTIFACT_NAME\" -D /tmp",
+			"docker load --input /tmp/sefaria-mongo-image.tar",
+			"for attempt in 1 2 3 4 5; do",
+			"retry_delay=$((attempt * 5))",
+			"sleep \"$retry_delay\"",
+			"echo \"::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts\"",
+			"exit 1",
+		]) {
+			assert.ok(pullSefariaMongoAction.includes(contract), contract);
 		}
 	});
 
