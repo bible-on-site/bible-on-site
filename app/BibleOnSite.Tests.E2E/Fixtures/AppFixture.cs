@@ -621,13 +621,16 @@ public class AppFixture : IAsyncLifetime
 
     /// <summary>
     /// Waits for the centered reader pasuk and captures nested-collection
-    /// geometry when the clean-master #3969 EmptyView flake leaves none.
+    /// geometry when carousel virtualization leaves none.
     /// </summary>
     public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync(null);
 
-    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout)
+    public Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout) =>
+        WaitForRealizedPasukAsync(captureTimeout, null);
+
+    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout, string? requiredSourceName)
     {
-        var pasuk = await FindVisiblePasukAsync();
+        var pasuk = await FindVisiblePasukAsync(requiredSourceName);
         if (pasuk is null)
         {
             captureTimeout?.Invoke();
@@ -636,20 +639,72 @@ public class AppFixture : IAsyncLifetime
         return pasuk;
     }
 
-    private Task<AutomationElement?> FindVisiblePasukAsync() =>
+    private Task<AutomationElement?> FindVisiblePasukAsync(string? requiredSourceName) =>
         WaitForElementAsync(window =>
-            window.FindAllDescendants(CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(element => !string.IsNullOrWhiteSpace(element.Name) && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30));
+        {
+            if (requiredSourceName is not null &&
+                !window.FindAllDescendants(CF.ByAutomationId("PerekSource"))
+                    .Any(element => HasCenteredName(element, requiredSourceName)))
+            {
+                return null;
+            }
+
+            return window.FindAllDescendants(CF.ByAutomationId("PasukText"))
+                .FirstOrDefault(element => HasCenteredName(element, null));
+        }, TimeSpan.FromSeconds(30));
+
+    private bool HasCenteredName(AutomationElement element, string? requiredName)
+    {
+        try
+        {
+            var name = element.Name;
+            return !string.IsNullOrWhiteSpace(name) &&
+                (requiredName is null || name == requiredName) &&
+                HasCenterInsideWindow(element);
+        }
+        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
+        {
+            return false;
+        }
+        catch (COMException)
+        {
+            // A virtualized carousel peer can disappear while UIA reads it.
+            return false;
+        }
+    }
 
     private void DumpPasukimCollections()
     {
-        Console.WriteLine("3923-GEOMETRY pasukim collections:");
+        Console.WriteLine("READER-NESTED pasukim collections:");
         foreach (var element in MainWindow.FindAllDescendants(CF.ByAutomationId("PasukimCollection")).Take(12))
         {
             var rect = element.BoundingRectangle;
             Console.WriteLine(
                 $"  rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
                 $"w={rect.Width:0.##} h={rect.Height:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)} children={element.FindAllDescendants().Length}");
+        }
+
+        DumpElements("READER-NESTED loading labels", CF.ByAutomationId("PerekLoadingLabel"));
+        DumpElements("READER-NESTED source candidates", CF.ByAutomationId("PerekSource"));
+        DumpElements("READER-NESTED pasuk candidates", CF.ByAutomationId("PasukText"));
+    }
+
+    private void DumpElements(string title, ConditionBase condition)
+    {
+        Console.WriteLine($"{title}:");
+        var elements = MainWindow.FindAllDescendants(condition).Take(12).ToArray();
+        if (elements.Length == 0)
+        {
+            Console.WriteLine("  <none>");
+            return;
+        }
+
+        foreach (var element in elements)
+        {
+            var rect = element.BoundingRectangle;
+            Console.WriteLine(
+                $"  name={element.Name} rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
+                $"offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)}");
         }
     }
 
