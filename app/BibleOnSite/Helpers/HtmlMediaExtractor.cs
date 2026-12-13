@@ -10,8 +10,8 @@ public static class HtmlMediaExtractor
 {
     /// <summary>
     /// Parses HTML and returns an ordered list of content segments.
-    /// Text segments contain HTML without media tags; media segments carry
-    /// the source URL and media type.
+    /// Text segments contain HTML without media tags; divider-only fragments
+    /// become horizontal-rule segments; media segments carry URL and type.
     /// </summary>
     public static List<ContentSegment> ExtractSegments(string html)
     {
@@ -34,7 +34,7 @@ public static class HtmlMediaExtractor
             var trimmed = html.Trim();
             if (!string.IsNullOrEmpty(trimmed))
             {
-                segments.Add(new ContentSegment(SegmentKind.Html, trimmed, null, null));
+                segments.Add(CreateNonMediaSegment(trimmed));
             }
 
             return segments;
@@ -72,7 +72,7 @@ public static class HtmlMediaExtractor
                 var trimmed = part.Trim();
                 if (!string.IsNullOrEmpty(trimmed) && trimmed != "<br>" && trimmed != "<br/>")
                 {
-                    segments.Add(new ContentSegment(SegmentKind.Html, trimmed, null, null));
+                    segments.Add(CreateNonMediaSegment(trimmed));
                 }
             }
         }
@@ -92,6 +92,37 @@ public static class HtmlMediaExtractor
 
         return html.Contains("<video", StringComparison.OrdinalIgnoreCase)
             || html.Contains("<audio", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ContentSegment CreateNonMediaSegment(string html) =>
+        IsHorizontalRuleOnly(html)
+            ? new ContentSegment(SegmentKind.HorizontalRule, null, null, null)
+            : new ContentSegment(SegmentKind.Html, html, null, null);
+
+    /// <summary>Whether a fragment holds only thematic breaks. Those have no
+    /// text paragraph for an HtmlView to decorate, so the page renders them as
+    /// a native separator instead.</summary>
+    private static bool IsHorizontalRuleOnly(string html)
+    {
+        if (!html.Contains("<hr", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var parsed = HtmlRuns.Parse(html);
+        if (parsed.Runs.Count != 0 || parsed.HorizontalRulePositions.Count == 0)
+        {
+            return false;
+        }
+
+        var doc = new HtmlDocument();
+        doc.LoadHtml(html);
+        // Windows renders even alt-less images as placeholders, so they are
+        // content rather than divider-only markup.
+        var hasImage = doc.DocumentNode.Descendants().Any(node =>
+            node.NodeType == HtmlNodeType.Element
+            && node.Name.Equals("img", StringComparison.OrdinalIgnoreCase));
+        return !hasImage;
     }
 
     private static bool IsMediaNode(HtmlNode node)
@@ -118,7 +149,8 @@ public static class HtmlMediaExtractor
 public enum SegmentKind
 {
     Html,
-    Media
+    Media,
+    HorizontalRule
 }
 
 public enum MediaType

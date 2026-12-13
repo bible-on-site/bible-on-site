@@ -325,6 +325,48 @@ public class HtmlRunsTests
         }
     }
 
+    public class HorizontalRules
+    {
+        [Fact]
+        public void leading_hr_records_the_document_start_without_blank_text()
+        {
+            var parsed = HtmlRuns.Parse("<hr><p>א</p>");
+            string.Concat(parsed.Runs.Select(r => r.Text)).Should().Be("א");
+            parsed.HorizontalRulePositions.Should().Equal(0);
+        }
+
+        [Fact]
+        public void trailing_hr_records_the_text_end_after_trimming_the_block_break()
+        {
+            var parsed = HtmlRuns.Parse("<p>א</p><hr>");
+            string.Concat(parsed.Runs.Select(r => r.Text)).Should().Be("א");
+            parsed.HorizontalRulePositions.Should().Equal(1);
+        }
+
+        [Fact]
+        public void multiple_hrs_record_each_boundary()
+        {
+            var parsed = HtmlRuns.Parse("<p>א</p><hr><p>ב</p><hr><p>ג</p>");
+            string.Concat(parsed.Runs.Select(r => r.Text)).Should().Be("א\nב\nג");
+            parsed.HorizontalRulePositions.Should().Equal(2, 4);
+        }
+
+        [Fact]
+        public void adjacent_hrs_at_one_collapsed_boundary_paint_once()
+        {
+            var parsed = HtmlRuns.Parse("<p>א</p><hr><hr><p>ב</p>");
+            parsed.HorizontalRulePositions.Should().Equal(2);
+        }
+
+        [Fact]
+        public void inline_hr_breaks_the_line_without_adding_rule_text()
+        {
+            var parsed = HtmlRuns.Parse("א<hr>ב");
+            string.Concat(parsed.Runs.Select(r => r.Text)).Should().Be("א\nב");
+            parsed.HorizontalRulePositions.Should().Equal(2);
+        }
+    }
+
     public class LinksAndMedia
     {
         [Fact]
@@ -478,11 +520,14 @@ public class HtmlRunsTests
     public class StructuralExtras
     {
         [Fact]
-        public void hr_renders_a_separator_line()
+        public void hr_stays_out_of_text_and_records_a_separator_position()
         {
-            var runs = HtmlRuns.FromHtml("<p>א</p><hr><p>ב</p>");
-            var text = string.Concat(runs.Select(r => r.Text));
-            text.Should().Be("א\n―――\nב");
+            var parsed = HtmlRuns.Parse("<p>א</p><hr><p>ב</p>");
+            var text = string.Concat(parsed.Runs.Select(r => r.Text));
+            text.Should().Be("א\nב");
+            text.Should().NotContain("-");
+            text.Should().NotContain("―");
+            parsed.HorizontalRulePositions.Should().Equal(2);
         }
 
         [Fact]

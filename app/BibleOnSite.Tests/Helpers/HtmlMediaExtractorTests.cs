@@ -106,6 +106,16 @@ public class HtmlMediaExtractorTests
         }
 
         [Fact]
+        public void classifies_divider_only_html_even_without_media()
+        {
+            var segments = HtmlMediaExtractor.ExtractSegments("  <hr class=\"section-break\" />  ");
+
+            segments.Should().ContainSingle();
+            segments[0].Kind.Should().Be(SegmentKind.HorizontalRule);
+            segments[0].Html.Should().BeNull();
+        }
+
+        [Fact]
         public void extracts_video_segment_using_child_source_element_url()
         {
             const string url = "https://example.com/clip.mp4";
@@ -248,7 +258,44 @@ public class HtmlMediaExtractorTests
         }
     }
 
-[Fact]
+    [Fact]
+    public void classifies_a_divider_only_fragment_between_media_elements()
+    {
+        var segments = HtmlMediaExtractor.ExtractSegments(
+            "<audio src=\"first.mp3\"></audio>\r\n<hr>\r\n<audio src=\"second.mp3\"></audio>");
+
+        segments.Select(s => s.Kind).Should().Equal(
+            SegmentKind.Media, SegmentKind.HorizontalRule, SegmentKind.Media);
+        segments[0].MediaUrl.Should().Be("first.mp3");
+        segments[1].Html.Should().BeNull();
+        segments[2].MediaUrl.Should().Be("second.mp3");
+    }
+
+    [Fact]
+    public void keeps_a_divider_with_text_inside_the_html_segment()
+    {
+        var segments = HtmlMediaExtractor.ExtractSegments(
+            "<audio src=\"first.mp3\"></audio><p>א</p><hr><audio src=\"second.mp3\"></audio>");
+
+        segments.Select(s => s.Kind).Should().Equal(
+            SegmentKind.Media, SegmentKind.Html, SegmentKind.Media);
+        segments[1].Html.Should().Contain("<hr>");
+        segments[1].Html.Should().Contain("א");
+    }
+
+    [Fact]
+    public void keeps_an_image_without_alt_text_inside_the_html_segment()
+    {
+        var segments = HtmlMediaExtractor.ExtractSegments(
+            "<audio src=\"first.mp3\"></audio><img src=\"photo.png\"><hr><audio src=\"second.mp3\"></audio>");
+
+        segments.Select(s => s.Kind).Should().Equal(
+            SegmentKind.Media, SegmentKind.Html, SegmentKind.Media);
+        segments[1].Html.Should().Contain("<img src=\"photo.png\">");
+        segments[1].Html.Should().Contain("<hr>");
+    }
+
+    [Fact]
     public void drops_br_only_fragments_left_between_media_elements()
     {
         var segments = HtmlMediaExtractor.ExtractSegments(
