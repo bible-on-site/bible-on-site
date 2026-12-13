@@ -47,6 +47,8 @@ jobs:
     outputs:
       android-matrix: ${{ steps.matrix.outputs.matrix }}
       android-shards: ${{ steps.matrix.outputs.android-shards }}
+      android-shard-plan: ${{ steps.matrix.outputs.shard-plan }}
+      android-selection-manifest: ${{ steps.matrix.outputs.selection-manifest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -96,7 +98,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/android-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit Android matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json" "$RUNNER_TEMP/android-plan/shards" "$RUNNER_TEMP/android-plan/selection-manifest.json"
       - name: Upload Android shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -120,7 +122,7 @@ jobs:
       runner: ubuntu-latest
       workload: maui-android
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.android
+      shard_manifest: ${{ matrix.manifest }}
       mode: build-and-run
       publish_caches: ${{ matrix.shard == '1' }}
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
@@ -140,14 +142,20 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
-      - name: Download Android shard plan
+      # The few-KB control plane travels in job outputs; the uploaded artifact
+      # remains evidence, not a runtime dependency.
+      - name: Stage Android shard plan
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHARD_PLAN: ${{ needs.plan_android.outputs.android-shard-plan }}
+          SELECTION_MANIFEST: ${{ needs.plan_android.outputs.android-selection-manifest }}
         run: |
-          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
-            --name "app-mobile-e2e-plan.${{ github.run_id }}.android" \
-            --out "app/.artifacts/mobile-e2e/android-plan"
-          test -f "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
+          mkdir -p "app/.artifacts/mobile-e2e/android-plan"
+          test -n "$SHARD_PLAN"
+          test -n "$SELECTION_MANIFEST"
+          printf '%s' "$SHARD_PLAN" | base64 -d > "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
+          printf '%s' "$SELECTION_MANIFEST" | base64 -d > "app/.artifacts/mobile-e2e/android-plan/selection-manifest.json"
+          test -s "app/.artifacts/mobile-e2e/android-plan/android-shard-plan.json"
+          test -s "app/.artifacts/mobile-e2e/android-plan/selection-manifest.json"
       - name: Download Android runner artifacts
         uses: actions/download-artifact@v8
         with:
@@ -295,6 +303,8 @@ jobs:
     outputs:
       ios-matrix: ${{ steps.matrix.outputs.matrix }}
       ios-shards: ${{ steps.matrix.outputs.ios-shards }}
+      ios-shard-plan: ${{ steps.matrix.outputs.shard-plan }}
+      ios-selection-manifest: ${{ steps.matrix.outputs.selection-manifest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -350,7 +360,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards" "$RUNNER_TEMP/ios-plan/selection-manifest.json"
       - name: Upload iOS shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -376,7 +386,7 @@ jobs:
       runner: xcode-27
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.ios
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}
@@ -396,14 +406,20 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
-      - name: Download iOS shard plan
+      # The few-KB control plane travels in job outputs; the uploaded artifact
+      # remains evidence, not a runtime dependency.
+      - name: Stage iOS shard plan
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHARD_PLAN: ${{ needs.plan_ios.outputs.ios-shard-plan }}
+          SELECTION_MANIFEST: ${{ needs.plan_ios.outputs.ios-selection-manifest }}
         run: |
-          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
-            --name "app-mobile-e2e-plan.${{ github.run_id }}.ios" \
-            --out "app/.artifacts/mobile-e2e/ios-plan"
-          test -f "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
+          mkdir -p "app/.artifacts/mobile-e2e/ios-plan"
+          test -n "$SHARD_PLAN"
+          test -n "$SELECTION_MANIFEST"
+          printf '%s' "$SHARD_PLAN" | base64 -d > "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
+          printf '%s' "$SELECTION_MANIFEST" | base64 -d > "app/.artifacts/mobile-e2e/ios-plan/selection-manifest.json"
+          test -s "app/.artifacts/mobile-e2e/ios-plan/ios-shard-plan.json"
+          test -s "app/.artifacts/mobile-e2e/ios-plan/selection-manifest.json"
       # One directory per shard artifact — the merge discovers them by their
       # ios-shard<N> names and requires exactly one per planned shard.
       - name: Download iOS runner artifacts

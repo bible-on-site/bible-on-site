@@ -74,8 +74,8 @@ xUnit suite through `dotnet run --project devops -- TestMobileE2E`
 
 Artifact upload (`app-mobile-e2e-runner.yml` + `app-mobile-e2e.yml`):
 
-- `app-mobile-e2e-plan.<run_id>.<platform>` — the plan consumed by each shard
-  and the merge job for that platform.
+- `app-mobile-e2e-plan.<run_id>.<platform>` — evidence copy of the plan. The
+  runtime control plane instead travels in matrix entries and plan-job outputs.
 - `app-mobile-e2e-build.<run_id>.ios` — the shared iOS build consumed by all
   iOS shard legs.
 - `app-mobile-e2e-shard.<run_id>.<platform>-shard<N>` — the merge inputs from

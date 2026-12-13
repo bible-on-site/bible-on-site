@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { shardMatrix } from "./appium-matrix.mjs";
+import { fileURLToPath } from "node:url";
+import { runnerMatrix, shardMatrix } from "./appium-matrix.mjs";
 
 const plan = (...groups) => ({
   kind: "ios-shard-plan", schemaVersion: 1, suite: "app-mobile-e2e", platform: "ios",
@@ -9,13 +14,101 @@ const plan = (...groups) => ({
   shards: groups.map((tests, index) => ({ shard: index + 1, tests, estimatedMs: 60_000 })),
 });
 
+const manifest = (planValue, shard) => ({
+  schemaVersion: planValue.schemaVersion,
+  suite: planValue.suite,
+  platform: planValue.platform,
+  mode: "subset",
+  selectAll: false,
+  testedSha: planValue.testedSha,
+  shard: shard.shard,
+  shards: planValue.shards.length,
+  estimatedMs: shard.estimatedMs,
+  selected: shard.tests.map((id) => ({ id, reasons: ["test"] })),
+});
+
+function shardDir(t) {
+  const directory = mkdtempSync(join(tmpdir(), "appium-matrix-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+function writeShardManifests(planValue, directory, mutate = (value) => value) {
+  for (const shard of planValue.shards) {
+    writeFileSync(
+      join(directory, `shard-${shard.shard}.json`),
+      JSON.stringify(mutate(manifest(planValue, shard), shard)),
+    );
+  }
+}
+
 test("emits one shard value per planned iOS leg", () => {
   assert.deepEqual(shardMatrix(plan(["a", "b"], ["c"], ["d"])), { shard: ["1", "2", "3"] });
   assert.deepEqual(shardMatrix(plan(["a", "b"])), { shard: ["1"] });
 });
 
-test("a legitimately empty selection yields an empty matrix", () => {
+test("a legitimately empty selection yields an empty matrix", (t) => {
   assert.deepEqual(shardMatrix(plan()), { shard: [] });
+  assert.deepEqual(runnerMatrix(plan(), shardDir(t)), { include: [] });
+});
+
+test("runner matrix embeds each exact shard manifest", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["b", "a"], ["c"]);
+  writeShardManifests(planValue, directory);
+  const matrix = runnerMatrix(planValue, directory);
+  assert.deepEqual(matrix.include.map((entry) => entry.shard), ["1", "2"]);
+  const decoded = matrix.include.map((entry) =>
+    JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8")));
+  assert.deepEqual(decoded, planValue.shards.map((shard) => manifest(planValue, shard)));
+  assert.equal(matrix.include[0].manifest, Buffer.from(JSON.stringify(decoded[0])).toString("base64"));
+});
+
+test("runner matrix rejects an assignment that does not match its plan", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["a"]);
+  for (const mutate of [
+    (value) => ({ ...value, testedSha: "b".repeat(40) }),
+    (value) => ({ ...value, selectAll: true }),
+  ]) {
+    writeShardManifests(planValue, directory, mutate);
+    assert.throws(() => runnerMatrix(planValue, directory), /does not match the shard plan/);
+  }
+});
+
+test("CLI emits exact control-plane outputs for runners and merge", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["a"], ["b"]);
+  const shards = join(directory, "shards");
+  const outputPath = join(directory, "github-output");
+  const planPath = join(directory, "ios-shard-plan.json");
+  const selectionPath = join(directory, "selection-manifest.json");
+  const rawPlan = `${JSON.stringify(planValue, null, 2)}\n`;
+  const rawSelection = `${JSON.stringify({ schemaVersion: 1, selected: [] }, null, 2)}\n`;
+  mkdirSync(shards);
+  writeShardManifests(planValue, shards);
+  writeFileSync(planPath, rawPlan);
+  writeFileSync(selectionPath, rawSelection);
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL("./appium-matrix.mjs", import.meta.url)),
+    planPath,
+    shards,
+    selectionPath,
+  ], { env: { ...process.env, GITHUB_OUTPUT: outputPath }, stdio: "pipe" });
+  const lines = readFileSync(outputPath, "utf8").trim().split("\n");
+  const outputs = Object.fromEntries(lines.map((line) => [
+    line.slice(0, line.indexOf("=")),
+    line.slice(line.indexOf("=") + 1),
+  ]));
+  assert.equal(outputs["ios-shards"], "2");
+  assert.equal(Buffer.from(outputs["shard-plan"], "base64").toString("utf8"), rawPlan);
+  assert.equal(Buffer.from(outputs["selection-manifest"], "base64").toString("utf8"), rawSelection);
+  const matrix = JSON.parse(outputs.matrix);
+  assert.deepEqual(matrix.include.map((entry) => entry.shard), ["1", "2"]);
+  for (const entry of matrix.include) {
+    const decoded = JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8"));
+    assert.equal(decoded.shard, Number(entry.shard));
+  }
 });
 
 test("emits a matrix for Android and rejects an inconsistent platform", () => {

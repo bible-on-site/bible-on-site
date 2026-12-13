@@ -484,6 +484,8 @@ test("successful boot joins diagnostic readers before exporting readiness", asyn
 
 test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  assert(!workflow.includes("Download shard plan"));
+  assert(workflow.indexOf("Stage assigned shard manifest") < workflow.indexOf("Start iPhone simulator boot"));
   assert.match(workflow, /Start iPhone simulator boot[\s\S]*?ios:boot:start/);
   assert.match(workflow, /Finish iPhone simulator setup[\s\S]*?background: true[\s\S]*?ios:boot:wait/);
   assert.match(workflow, /Download shared iOS build[\s\S]*?Wait for iPhone simulator\s+wait-all:/);

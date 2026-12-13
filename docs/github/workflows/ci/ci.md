@@ -356,21 +356,24 @@ selection job on every CI event.
 The reusable orchestrator composes one orchestration layer over reusable legs:
 
 ```
-appium_android (runner: build-and-run)
-build_ios      (runner: build)
-plan_ios       (select -> runtime plan -> ios-matrix)
-ios_shard_<N>  (runner: prebuilt-run, needs
-                build_ios + plan_ios)
-merge_ios (always(), needs every planned shard)
+plan_android     (select -> runtime plan -> android-matrix)
+android_shard_N  (runner: build-and-run, needs plan_android)
+merge_android    (always(), needs every planned shard)
+build_ios        (runner: build)
+plan_ios         (select -> runtime plan -> ios-matrix)
+ios_shard_N      (runner: prebuilt-run, needs
+                  build_ios + plan_ios)
+merge_ios        (always(), needs every planned shard)
 ```
 
 - **Leg contract** ([`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml)):
-  `android_build_and_run` runs on `ubuntu-latest` with a warm AVD snapshot
+  Android shards run on `ubuntu-latest` with a warm AVD snapshot
   (booted emulator + state, keyed by the config recipe +
   `KVM-EMU-PACKAGE`/`SDK-PACKAGE`, saved only on trusted pushes);
   `ios_build` / `ios_prebuilt_run` run on `xcode-27` (arm64, Xcode 27).
   iOS is split into a single shared build plus a `plan_ios`-decided number
-  of independent `prebuilt-run` shards (#2263); each leg lives inside its own slice of
+  of independent `prebuilt-run` shards (#2263); Android plans its shards in
+  the same control plane. Each leg lives inside its own slice of
   `app/.artifacts/mobile-e2e/<platform|ios-shardN>/`, so per-leg caches,
   diagnostics and merge artifacts never collide.
 - **Shared iOS build** (#2266): `ios_build` compiles the app once, uploads
@@ -378,18 +381,17 @@ merge_ios (always(), needs every planned shard)
   rewrites embedded `artifact_upload_base_url`/`artifact_key`/`run` markers
   (`rewrite-shared-app-runtime-markers.mjs`) before validating the runtime
   directories against the build's checksum manifest.
-- **Sharding** (#2263): `plan_ios` selects the affected iOS cases once and
-  assigns them to runtime-balanced shards; each leg executes exactly its
-  assigned `case-manifest.json`, and union validation in
-  `merge-runner-shards.mjs` proves no planned scenario is dropped or
-  duplicated before any merge output is trusted.
-- **Merge leg** (`merge_ios`): requires every planned shard's pilot
-  `success`, verifies each shard's manifest equals its plan assignment and
-  the disjoint union covers the planned run set,
-  merges per-shard LCOV into `app-e2e-coverage.<run>.ios`, then publishes
-  `app-mobile-e2e-coverage.master.ios`,
-  `app-mobile-e2e-exec-coverage.master.ios`, and
-  `appium-ios-master-<attempt>` only when the merged evidence is
+- **Sharding** (#2263): each platform's plan job selects the affected cases
+  once and assigns them to runtime-balanced shards. Matrix entries carry the
+  encoded assignment to their runners, so legs execute exactly their
+  `case-manifest.json` without a control-plane artifact download. Union
+  validation in `merge-runner-shards.mjs` proves no planned scenario is
+  dropped or duplicated before any merge output is trusted.
+- **Merge legs** (`merge_android`/`merge_ios`): require every planned shard's
+  pilot `success`, verify each shard's manifest equals its plan assignment
+  and the disjoint union covers the planned run set, merge per-shard LCOV
+  into `app-e2e-coverage.<run>.<platform>`, then publish the complete
+  `*.master.<platform>` baselines only when the merged evidence is
   `complete` — and only on a `push` to `master`; a `workflow_dispatch` does
   not refresh baselines. Diagnostic/provisional per-test artifacts are still
   uploaded from PR runs, but never as baselines.
@@ -402,7 +404,7 @@ merge_ios (always(), needs every planned shard)
   a transport failure builds a fresh WDA session. A supervisor watchdog plus
   per-test/batch deadlines bound runaway legs; cleanup captures diagnostics,
   deletes the cloned device, and reports the bounded outcome.
-- **Perushim input** (`perushim_notes_sqlite_artifact`): the Android leg and
+- **Perushim input** (`perushim_notes_sqlite_artifact`): the Android legs and
   the shared iOS build package the same `perushim-sqlite-v2-indexed`
   catalog/notes pair `package_app` ships — this run's artifact via
   `actions/download-artifact` when the pipeline regenerated it, else the

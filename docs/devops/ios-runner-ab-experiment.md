@@ -30,8 +30,8 @@ untouched. Each dispatch ("iteration") runs:
 4. **`leg_a` then `leg_b`** — the planned shard matrix runs twice,
    sequentially: every shard on `runner_a`, then every shard on `runner_b`,
    each via `app-mobile-e2e-runner.yml` `mode: prebuilt-run` with the same
-   `ios_plan_artifact`. `fail-fast: false`, `always()` guards — a failed leg
-   is data, never blocks its pair partner.
+   matrix-carried shard manifests. `fail-fast: false`, `always()` guards — a
+   failed leg is data, never blocks its pair partner.
 5. **`report`** — writes `shards.csv` (one row per shard leg: iteration, run,
    attempt, leg, shard, runner labels, conclusion, run-created→job-start,
    job duration) into the `ios-ab-report.<run>.<attempt>` artifact (90-day

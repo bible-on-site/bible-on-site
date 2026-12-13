@@ -12,12 +12,12 @@ consumer; the same contract extends to the website, admin and API E2E suites.
  e2e-impact.json ──► discover ──► select ──► selection-manifest.json
                       ▲              ▲              │         │
                  test sources        │              │         ▼
-                                     │              │       plan ──► ios-shard-plan.json
+                                     │              │       plan ──► <platform>-shard-plan.json
                                      │              │        (#2263)    + shards/shard-N.json
-                                     │              │              ├─ every iOS leg: MOBILE_E2E_SELECTION
-                                     │              │              └─ shadow partitions the full suite
-                                     │              ├─ enforce (Android): MOBILE_E2E_SELECTION
-                                     │              └─ shadow (Android): report only (default)
+                                     │              │              ├─ matrix-carried manifest per leg
+                                     │              │              └─ MOBILE_E2E_SELECTION assignment
+                                     │              ├─ enforce: partition the selected run set
+                                     │              └─ shadow: partition the full suite
         baseline tree ◄─── collect-appium ◄─── coverage-evidence/*.json
         (master artifact)                    (written by the C# harness)
 ```
@@ -160,10 +160,11 @@ matrix expands:
   and the aggregate result stays green only because nothing was selected —
   never because planning failed.
 
-Each iOS runner leg stages `shards/shard-N.json` as `case-manifest.json` in
-its artifacts and enforces it through `MOBILE_E2E_SELECTION` (the partition
-is an assignment in both modes — it does not wait for `enforce`). The merge
-job downloads every `ios-shard<N>` artifact and the plan, then:
+Each runner matrix entry carries its assigned shard manifest. The leg decodes
+it as `case-manifest.json` in its artifacts and enforces it through
+`MOBILE_E2E_SELECTION` (the partition is an assignment in both modes — it does
+not wait for `enforce`). The merge job downloads every shard artifact and
+stages the plan from the plan job's outputs, then:
 
 1. requires exactly one artifact per planned shard — no missing, no
    duplicates;
@@ -179,13 +180,13 @@ job downloads every `ios-shard<N>` artifact and the plan, then:
 
 ## CI wiring (`app-mobile-e2e-runner.yml` + `app-mobile-e2e.yml`)
 
-1. **plan_ios** (#2263) — a single predecessor job: `baseline-download` →
-   `select --allow-empty` → `plan` → `appium-matrix.mjs`, publishing the
-   `app-mobile-e2e-plan.<run>.ios` artifact (plan, selection manifest and
-   one `shards/shard-N.json` per shard) and the `ios-matrix` output the
-   runner matrix expands from. The Android leg is untouched — it still
-   resolves selection inside its own runner as a background step overlapped
-   with device/caches setup.
+1. **plan jobs** (#2263) — a single predecessor job per platform:
+   `baseline-download` → `select` (`--allow-empty` on iOS) → `plan` →
+   `appium-matrix.mjs`. The plan artifact retains the evidence copy (plan,
+   selection manifest and one `shards/shard-N.json` per shard). Runtime
+   control plane does not download that artifact: each matrix entry carries
+   its encoded shard manifest, while job outputs carry the encoded full plan
+   and selection manifest to the merge job.
 2. **baseline-download** — fetches the newest
    `app-mobile-e2e-coverage.master.<platform>` artifact through the REST API
    (`actions: read`). Absent baselines are reported, not fatal — the iOS
@@ -193,26 +194,25 @@ job downloads every `ios-shard<N>` artifact and the plan, then:
    Android leg resolves `selectAll`.
 3. **select** — writes `selection-manifest.json` plus a step summary of the
    selected/unselected tests and their reasons.
-4. **tests** — an iOS leg enforces its assigned `case-manifest.json` in both
-   modes (the partition is an assignment, not a selection mode); the Android
-   leg receives `MOBILE_E2E_SELECTION` only in `enforce` mode.
-   `TestMobileE2E` intersects the manifest's `FullyQualifiedName` list with
-   the existing category/platform filter and refuses a non-`selectAll`
-   manifest that selects nothing.
-5. **merge_ios** (#2263) — downloads the plan and every shard artifact,
-   requires compatible suite/platform/snapshot trees, validates the
-   complete disjoint run set (no drops, no overlap — each leg's report
-   still enumerates the suite's unassigned cases as skipped/not-executed
-   placeholders, which claim no execution and never count as overlap),
-   merges evidence/coverage/timing and re-downloads the baseline as
-   `collect-appium --history` input.
+4. **tests** — every planned shard leg enforces its assigned
+   `case-manifest.json` in both modes (the partition is an assignment, not a
+   selection mode). `TestMobileE2E` intersects the manifest's
+   `FullyQualifiedName` list with the existing category/platform filter and
+   refuses a non-`selectAll` manifest that selects nothing.
+5. **merge jobs** (#2263) — stage the plan from the plan job's outputs and
+   download every shard artifact, require compatible suite/platform/snapshot
+   trees, validate the complete disjoint run set (no drops, no overlap —
+   each leg's report still enumerates the suite's unassigned cases as
+   skipped/not-executed placeholders, which claim no execution and never
+   count as overlap), merge evidence/coverage/timing and re-download the
+   baseline as `collect-appium --history` input.
 6. **collect-appium** — runs `always()`: a failed run still collects
    evidence for its passed tests but marks the tree `complete: false`, and
-   on iOS every shard's tree is additionally marked `--incomplete` by
-   construction. Only the merge's collected union tree can feed a baseline.
-7. **publish** — Android baselines publish inside the runner leg; the iOS
-   `*.master.ios` baselines publish only from `merge_ios` when the merged
-   evidence is `complete`, and only on a completed, successful `master`
+   every shard's tree is additionally marked `--incomplete` by construction.
+   Only the merge's collected union tree can feed a baseline.
+7. **publish** — the `*.master.<platform>` baselines publish only from the
+   merge job when the merged evidence is `complete`, and only on a completed,
+   successful `master`
    push (`push` on `refs/heads/master` — a `workflow_dispatch` cannot
    refresh them), so provisional PR/merge-queue evidence can never poison
    the authoritative tree — or its timing history.
@@ -221,7 +221,7 @@ Rollout modes are `workflow_dispatch`/`workflow_call` inputs:
 `e2e_selection_mode` (`shadow` default, `enforce`) and `force_full_suite`
 (bypasses selection entirely). Skipping stays disabled until shadow runs
 demonstrate the selection contract; enforcement is a one-input switch.
-Sharding is orthogonal: the iOS plan partitions the run set once, and each
+Sharding is orthogonal: the platform plan partitions the run set once, and each
 leg executes only its assigned `case-manifest.json`, so a run only ever
 schedules each scenario on exactly one runner.
 

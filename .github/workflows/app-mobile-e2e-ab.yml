@@ -136,7 +136,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards" "$RUNNER_TEMP/ios-plan/selection-manifest.json"
       - name: Upload iOS shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -238,7 +238,7 @@ jobs:
       runner: ${{ needs.plan_ios.outputs.runner_a }}
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-ab-plan.${{ github.run_id }}
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: shadow
       force_full_suite: ${{ inputs.force_full_suite }}
@@ -261,7 +261,7 @@ jobs:
       runner: ${{ needs.plan_ios.outputs.runner_b }}
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-ab-plan.${{ github.run_id }}
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: shadow
       force_full_suite: ${{ inputs.force_full_suite }}
