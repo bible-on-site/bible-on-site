@@ -90,12 +90,24 @@ partial class Build
         tokenPath.WriteAllText(Environment.GetEnvironmentVariable("MAPBOX_PUBLIC_TOKEN") ?? "");
     }
 
+    /// <summary>
+    /// Packages the API request-signing credential (API_SIGNING_KEY env,
+    /// "key-id:secret") as a raw asset. An empty file parses to no credential,
+    /// preserving the unsigned local-development fallback.
+    /// </summary>
+    internal static void WriteApiSigningKeyFile(AbsolutePath sourceDirectory)
+    {
+        var keyPath = sourceDirectory / "Resources" / "Raw" / "api-signing-key.txt";
+        keyPath.WriteAllText(Environment.GetEnvironmentVariable("API_SIGNING_KEY") ?? "");
+    }
+
     Target PackagePrepare => _ => _
         .Description("Prepare for packaging by restoring the appropriate platform")
         .Unlisted()
         .Executes(() =>
         {
             WriteMapboxTokenFile();
+            WriteApiSigningKeyFile(SourceDirectory);
 
             var platforms = Platform.Equals("All", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Android", OperatingSystem.IsMacOS() ? "iOS" : "Windows" }
