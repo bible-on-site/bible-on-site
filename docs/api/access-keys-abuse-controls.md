@@ -59,8 +59,12 @@ into the gitignored `Resources/Raw/mapbox-token.txt`, read at runtime by
 `app-package.yml` env → `PackagePrepare` → `WriteApiSigningKeyFile()` only
 when packaging `refs/heads/master`; PR and merge-queue validation artifacts
 evaluate the same step-scoped expression to the empty unsigned fallback, so
-they do not carry the release credential. Creating the GitHub secret value
-itself remains an operational follow-up outside source control.
+they do not carry the release credential. Packaging also removes every
+`obj/**/api-signing-key.txt` intermediate after the signed artifact is
+complete, and the iOS cache guard fails before `actions/cache/save` if any
+copy remains, because validation runs may restore default-branch caches
+without receiving repository secrets. Creating the GitHub secret value itself
+remains an operational follow-up outside source control.
 
 ## 2. The access contract
 
@@ -96,6 +100,9 @@ Three lanes, evaluated in order on every `POST /` request:
 - **Outside source control.** The secret lives in CI secrets/SSM only —
   never in this repository. Packaging writes it into the app bundle at
   build time; verification keys are delivered through deployment config.
+  Signed build intermediates are not shared as-is: the packager deletes
+  staged `obj/**/api-signing-key.txt` copies after producing the artifact,
+  and the cache-save workflow independently fails closed if one survives.
 - **Honest claim.** The client copy of the key is extractable (RFC 8252
   §8.5): Android Release ships managed IL (`EmbedAssembliesIntoApk`,
   R8 keeps it inspectable) plus a plaintext `Resources/Raw` asset; iOS/Catalyst/Windows

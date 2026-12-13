@@ -40,4 +40,32 @@ public sealed class ApiSigningKeyPackagingTests : IDisposable
 
         Assert.True(string.IsNullOrWhiteSpace(File.ReadAllText(KeyFile.ToString())));
     }
+
+    [Fact]
+    public void ScrubPackagedApiSigningAssets_RemovesOnlyObjCredentialCopies()
+    {
+        KeyFile.WriteAllText("k1:source-credential");
+        var appBundleCopy = _root / "obj" / "Release" / "net11.0-ios" / "ios-arm64" /
+            "BibleOnSite.app" / "api-signing-key.txt";
+        var payloadCopy = _root / "obj" / "Release" / "net11.0-ios" / "ios-arm64" /
+            "ipa" / "Payload" / "BibleOnSite.app" / "api-signing-key.txt";
+        var androidCopy = _root / "obj" / "Release" / "net11.0-android" / "android-arm64" /
+            "android" / "assets" / "api-signing-key.txt";
+        var publicTokenCopy = _root / "obj" / "Release" / "net11.0-ios" / "ios-arm64" /
+            "BibleOnSite.app" / "mapbox-token.txt";
+        foreach (var file in new[] { appBundleCopy, payloadCopy, androidCopy, publicTokenCopy })
+        {
+            file.Parent.CreateDirectory();
+            file.WriteAllText(file.Name == "api-signing-key.txt" ? "k1:packaged-credential" : "public-token");
+        }
+
+        var removed = Build.ScrubPackagedApiSigningAssets(_root);
+
+        Assert.Equal(3, removed);
+        Assert.False(File.Exists(appBundleCopy));
+        Assert.False(File.Exists(payloadCopy));
+        Assert.False(File.Exists(androidCopy));
+        Assert.True(File.Exists(publicTokenCopy));
+        Assert.Equal("k1:source-credential", File.ReadAllText(KeyFile.ToString()).Trim());
+    }
 }

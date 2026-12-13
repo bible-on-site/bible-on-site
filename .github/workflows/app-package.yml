@@ -871,6 +871,12 @@ jobs:
           python3 app/devops/verify_ios_signing.py --package "${ipas[0]}" --requirements "$RUNNER_TEMP/ios-signing-requirements.json"
           echo "IOS_VERIFIED_IPA=${ipas[0]}" >> "$GITHUB_ENV"
 
+      # PR validation may restore default-branch caches but never receives the
+      # signing secret. Fail closed if a packaged credential copy survived in
+      # either cacheable obj tree; NUKE removes it immediately after packaging.
+      - name: Verify cacheable intermediates exclude the API signing credential
+        run: node devops/github/ci/assert-no-packaged-credential.mjs app/BibleOnSite/obj app/devops/obj
+
       - name: Save iOS obj intermediates
         if: ${{ github.ref == 'refs/heads/master' && steps.obj-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6

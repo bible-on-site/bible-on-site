@@ -77,6 +77,12 @@ partial class Build
                     Serilog.Log.Warning("Skipping iOS packaging - not running on macOS");
                 }
             }
+
+            var scrubbed = ScrubPackagedApiSigningAssets(SourceDirectory);
+            if (scrubbed > 0)
+            {
+                Serilog.Log.Information("Removed {Count} cacheable API signing credential intermediates", scrubbed);
+            }
         });
 
     /// <summary>
@@ -99,6 +105,22 @@ partial class Build
     {
         var keyPath = sourceDirectory / "Resources" / "Raw" / "api-signing-key.txt";
         keyPath.WriteAllText(Environment.GetEnvironmentVariable("API_SIGNING_KEY") ?? "");
+    }
+
+    /// <summary>
+    /// Removes raw credential copies staged under obj after the signed package
+    /// is complete. The final artifact keeps its credential, while cacheable
+    /// intermediates remain restorable by validation runs that do not receive
+    /// repository secrets. The source asset is intentionally left in place.
+    /// </summary>
+    internal static int ScrubPackagedApiSigningAssets(AbsolutePath sourceDirectory)
+    {
+        var intermediates = sourceDirectory.GlobFiles("obj/**/api-signing-key.txt");
+        foreach (var intermediate in intermediates)
+        {
+            File.Delete(intermediate);
+        }
+        return intermediates.Count;
     }
 
     Target PackagePrepare => _ => _

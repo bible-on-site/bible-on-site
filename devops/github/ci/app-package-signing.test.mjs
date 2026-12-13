@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { parse } from "yaml";
+import { findPackagedCredentials } from "./assert-no-packaged-credential.mjs";
 
 const readWorkflow = (name) =>
 	parse(
@@ -60,6 +69,71 @@ describe("app package API signing credential", () => {
 				"inherit",
 				`${jobName} must inherit API_SIGNING_KEY and the signing certificates`,
 			);
+		}
+	});
+
+	test("verifies scrubbed iOS intermediates before saving the shared obj cache", () => {
+		const steps = workflow.jobs?.package_ios?.steps ?? [];
+		const packageIndex = steps.findIndex((step) => step.name === "Package IPA");
+		const guardIndex = steps.findIndex((step) =>
+			step.run?.includes("assert-no-packaged-credential.mjs"),
+		);
+		const saveIndex = steps.findIndex(
+			(step) => step.name === "Save iOS obj intermediates",
+		);
+
+		assert.notEqual(packageIndex, -1);
+		assert.notEqual(saveIndex, -1);
+		assert.notEqual(guardIndex, -1);
+		assert.ok(
+			guardIndex > packageIndex,
+			"the cache guard must run after packaging stages bundle content",
+		);
+		assert.ok(
+			guardIndex < saveIndex,
+			"the cache guard must run before actions/cache archives obj",
+		);
+		assert.equal(
+			steps[guardIndex].run,
+			"node devops/github/ci/assert-no-packaged-credential.mjs app/BibleOnSite/obj app/devops/obj",
+		);
+	});
+
+	test("guard identifies staged credential copies without matching public assets", () => {
+		const root = mkdtempSync(join(tmpdir(), "packaged-credential-guard-"));
+		try {
+			const obj = join(root, "app", "BibleOnSite", "obj");
+			const credential = join(
+				obj,
+				"Release",
+				"net11.0-ios",
+				"ios-arm64",
+				"ipa",
+				"Payload",
+				"BibleOnSite.app",
+				"api-signing-key.txt",
+			);
+			const publicToken = join(
+				obj,
+				"Release",
+				"net11.0-ios",
+				"ios-arm64",
+				"BibleOnSite.app",
+				"mapbox-token.txt",
+			);
+			for (const [path, contents] of [
+				[credential, "k1:secret"],
+				[publicToken, "public-token"],
+			]) {
+				mkdirSync(dirname(path), { recursive: true });
+				writeFileSync(path, contents);
+			}
+
+			assert.deepEqual(findPackagedCredentials([obj, join(root, "missing")]), [
+				credential,
+			]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 });
