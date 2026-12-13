@@ -218,7 +218,9 @@ jobs:
               sudo rm -rf -- "$manifests"
             fi
           done
-          dotnet workload update
+          # Refresh only advertising manifests. A full unversioned update upgrades
+          # an already cached workload to the newest set before the pinned install.
+          dotnet workload update --advertising-manifests-only
           if [ -n "$WORKLOAD_SET" ]; then
             dotnet workload install "maui-android" --version "$WORKLOAD_SET"
           else
