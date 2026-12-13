@@ -1,0 +1,59 @@
+name: Pull Sefaria MongoDB image
+description: >-
+  Loads the workflow artifact fallback or pulls the published image from GHCR.
+  Registry login and pull are retried up to five times with linear backoff so
+  transient EOF or handshake failures do not fail the calling job; the final
+  failure still exits nonzero.
+
+inputs:
+  gh-token:
+    description: GitHub token used for gh artifact download and GHCR login.
+    required: true
+  image:
+    description: Fully qualified Sefaria MongoDB image reference to pull.
+    required: true
+  artifact-name:
+    description: Workflow artifact containing sefaria-mongo-image.tar.
+    required: true
+  run-id:
+    description: Workflow run ID that owns the image artifact.
+    required: true
+  is-image-available:
+    description: Output string indicating whether the image already exists in GHCR.
+    required: true
+  can-publish-image:
+    description: Output string indicating whether this run can publish the image to GHCR.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Pull Sefaria MongoDB image
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh-token }}
+        SEFARIA_MONGO_IMAGE: ${{ inputs.image }}
+        IMAGE_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        IMAGE_RUN_ID: ${{ inputs.run-id }}
+        IS_IMAGE_AVAILABLE: ${{ inputs.is-image-available }}
+        CAN_PUBLISH_IMAGE: ${{ inputs.can-publish-image }}
+      run: |
+        if [ "$IS_IMAGE_AVAILABLE" != "true" ] && [ "$CAN_PUBLISH_IMAGE" != "true" ]; then
+          gh run download "$IMAGE_RUN_ID" -n "$IMAGE_ARTIFACT_NAME" -D /tmp
+          docker load --input /tmp/sefaria-mongo-image.tar
+          rm -f /tmp/sefaria-mongo-image.tar
+        else
+          for attempt in 1 2 3 4 5; do
+            if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
+              exit 1
+            fi
+            retry_delay=$((attempt * 5))
+            echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
+            sleep "$retry_delay"
+          done
+        fi
+        df -h /

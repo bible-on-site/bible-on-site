@@ -3051,29 +3051,14 @@ jobs:
       - name: Pull Sefaria MongoDB Docker Image
         id: pull-sefaria-mongo
         background: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-        run: |
-          if [ "${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}" != "true" ] && [ "${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true" ]; then
-            gh run download ${{ github.run_id }} -n ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }} -D /tmp
-            docker load --input /tmp/sefaria-mongo-image.tar
-            rm -f /tmp/sefaria-mongo-image.tar
-          else
-            for attempt in 1 2 3 4 5; do
-              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
-                break
-              fi
-              if [ "$attempt" -eq 5 ]; then
-                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
-                exit 1
-              fi
-              retry_delay=$((attempt * 5))
-              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
-              sleep "$retry_delay"
-            done
-          fi
-          df -h /
+        uses: ./.github/actions/pull-sefaria-mongo-image
+        with:
+          gh-token: ${{ github.token }}
+          image: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
+          artifact-name: ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}
+          run-id: ${{ github.run_id }}
+          is-image-available: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
+          can-publish-image: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
 
       - name: Lint
         id: lint
@@ -3294,29 +3279,14 @@ jobs:
       - name: Pull Sefaria MongoDB Docker Image
         id: pull-sefaria-mongo
         background: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-        run: |
-          if [ "${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}" != "true" ] && [ "${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true" ]; then
-            gh run download ${{ github.run_id }} -n ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }} -D /tmp
-            docker load --input /tmp/sefaria-mongo-image.tar
-            rm -f /tmp/sefaria-mongo-image.tar
-          else
-            for attempt in 1 2 3 4 5; do
-              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
-                break
-              fi
-              if [ "$attempt" -eq 5 ]; then
-                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
-                exit 1
-              fi
-              retry_delay=$((attempt * 5))
-              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
-              sleep "$retry_delay"
-            done
-          fi
-          df -h /
+        uses: ./.github/actions/pull-sefaria-mongo-image
+        with:
+          gh-token: ${{ github.token }}
+          image: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
+          artifact-name: ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}
+          run-id: ${{ github.run_id }}
+          is-image-available: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
+          can-publish-image: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
