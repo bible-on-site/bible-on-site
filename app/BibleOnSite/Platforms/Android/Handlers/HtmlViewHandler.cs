@@ -385,6 +385,23 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
                 builder.SetSpan(new QuoteSpan(quoteColor), block.Start, block.End, SpanTypes.ExclusiveExclusive);
             }
         }
+        /* Horizontal rules are painted line decoration, never text. Anchor
+           each one to a character on its boundary line so Android's paragraph
+           spans expand that line and draw the rule across the prose column. */
+        var ruleColor = key.Style.Dark
+            ? Android.Graphics.Color.Argb(0x59, 0xAA, 0xCB, 0xFF)
+            : Android.Graphics.Color.Argb(0x59, 0x15, 0x52, 0xAC);
+        foreach (var position in plan.HorizontalRulePositions)
+        {
+            if (HtmlRenderPlan.HorizontalRuleParagraph(plan.Text, position) is not { } paragraph ||
+                paragraph.End <= paragraph.Start)
+            {
+                continue;
+            }
+            var anchor = paragraph.Before ? paragraph.Start : paragraph.End - 1;
+            builder.SetSpan(new HorizontalRuleSpan(ruleColor, paragraph.Before),
+                anchor, anchor + 1, SpanTypes.ExclusiveExclusive);
+        }
         return new RenderedContent(plan.Text, new SpannableString(builder));
     }
 
@@ -651,6 +668,64 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             var flags = builder.GetSpanFlags(urlSpan);
             builder.RemoveSpan(urlSpan);
             builder.SetSpan(new TanahLinkSpan(url, view), start, end, flags);
+        }
+    }
+
+    /// <summary>
+    /// Native horizontal-rule decoration. The span covers only a boundary
+    /// character, but Android invokes line-height spans for every wrapped line
+    /// in their paragraph — both callbacks therefore no-op unless this line
+    /// contains the span start. Expanding the line instead of inserting glyphs
+    /// keeps copied prose and reading metrics text-only (#4083).
+    /// </summary>
+    private sealed class HorizontalRuleSpan : Java.Lang.Object, ILineHeightSpan, ILineBackgroundSpan
+    {
+        private readonly bool _before;
+        private readonly Android.Graphics.Paint _paint = new() { AntiAlias = true };
+
+        public HorizontalRuleSpan(Android.Graphics.Color color, bool before)
+        {
+            _before = before;
+            _paint.Color = color;
+        }
+
+        void ILineHeightSpan.ChooseHeight(Java.Lang.ICharSequence? text, int start, int end,
+            int spanstartv, int lineHeight, Android.Graphics.Paint.FontMetricsInt? fm)
+        {
+            if (fm is null || text is not ISpanned spanned || !OwnsLine(spanned, start, end))
+            {
+                return;
+            }
+            var extra = System.Math.Max(1, fm.Descent - fm.Ascent);
+            if (_before)
+            {
+                fm.Ascent -= extra;
+                fm.Top -= extra;
+            }
+            else
+            {
+                fm.Descent += extra;
+                fm.Bottom += extra;
+            }
+        }
+
+        void ILineBackgroundSpan.DrawBackground(Android.Graphics.Canvas canvas, Android.Graphics.Paint paint,
+            int left, int right, int top, int baseline, int bottom,
+            Java.Lang.ICharSequence text, int start, int end, int lineNumber)
+        {
+            if (text is not ISpanned spanned || !OwnsLine(spanned, start, end))
+            {
+                return;
+            }
+            var y = _before ? (top + baseline) / 2f : (baseline + bottom) / 2f;
+            _paint.StrokeWidth = System.Math.Max(1f, paint.TextSize / 18f);
+            canvas.DrawLine(left, y, right, y, _paint);
+        }
+
+        private bool OwnsLine(ISpanned text, int start, int end)
+        {
+            var spanStart = text.GetSpanStart(this);
+            return spanStart >= start && spanStart < end;
         }
     }
 

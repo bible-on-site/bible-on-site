@@ -44,6 +44,16 @@ public sealed record HtmlRun
 public readonly record struct HtmlQuoteBlock(int Start, int End, int Depth);
 
 /// <summary>
+/// The managed parse of an HTML fragment: styled runs plus the character
+/// boundaries where authored &lt;hr&gt; separators appear. A position is a
+/// boundary in the concatenated run text, not a character range; the separator
+/// itself carries no glyph, so copied prose, search text and reading metrics
+/// stay text-only while platform renderers can paint a native rule there.
+/// </summary>
+public sealed record HtmlParseResult(
+    IReadOnlyList<HtmlRun> Runs, IReadOnlyList<int> HorizontalRulePositions);
+
+/// <summary>
 /// Converts HTML fragments into styled text runs with a managed parser only.
 /// Replaces WebKitLegacy's NSHTMLReader/NSAttributedString import, which always
 /// executes the actual parse on the main thread via performSelectorOnMainThread —
@@ -78,21 +88,25 @@ public static class HtmlRuns
     /// are transparent (their children still render). Returns an empty list for
     /// null/whitespace input or content that yields no text.
     /// </summary>
-    public static IReadOnlyList<HtmlRun> FromHtml(string? html)
+    public static IReadOnlyList<HtmlRun> FromHtml(string? html) => Parse(html).Runs;
+
+    /// <summary>
+    /// Parses HTML into styled runs plus separator positions. Tolerates malformed
+    /// markup; unknown tags are transparent (their children still render).
+    /// </summary>
+    public static HtmlParseResult Parse(string? html)
     {
         var context = new Context();
-        if (string.IsNullOrWhiteSpace(html))
+        if (!string.IsNullOrWhiteSpace(html))
         {
-            return context.Runs;
+            var doc = new HtmlDocument();
+            doc.LoadHtml(html);
+            foreach (var child in doc.DocumentNode.ChildNodes)
+            {
+                Walk(child, new Style(), context);
+            }
+            context.Flush();
         }
-
-        var doc = new HtmlDocument();
-        doc.LoadHtml(html);
-        foreach (var child in doc.DocumentNode.ChildNodes)
-        {
-            Walk(child, new Style(), context);
-        }
-        context.Flush();
 
         // A final block boundary emits a '\n' that would render as an extra
         // blank line at the bottom of the cell — trim trailing whitespace.
@@ -114,7 +128,13 @@ public static class HtmlRuns
                 break;
             }
         }
-        return context.Runs;
+
+        var textLength = context.Runs.Sum(run => run.Text.Length);
+        var rulePositions = context.HorizontalRulePositions
+            .Select(position => Math.Min(position, textLength))
+            .Distinct()
+            .ToList();
+        return new HtmlParseResult(context.Runs, rulePositions);
     }
 
     /// <summary>
@@ -177,8 +197,10 @@ public static class HtmlRuns
     private sealed class Context
     {
         public readonly List<HtmlRun> Runs = new();
+        public readonly List<int> HorizontalRulePositions = new();
         private readonly StringBuilder _text = new();
         private Style _pendingStyle = new();
+        private int _flushedLength;
 
         /// <summary>
         /// Whitespace collapsed at a text node's edge waits here for the next
@@ -189,6 +211,9 @@ public static class HtmlRuns
         /// <summary>Last emitted character across the buffer and flushed runs.</summary>
         public char? LastChar =>
             _text.Length > 0 ? _text[^1] : (Runs.Count > 0 ? Runs[^1].Text[^1] : null);
+
+        /// <summary>Current length of the concatenated output text.</summary>
+        public int OutputLength => _flushedLength + _text.Length;
 
         /// <summary>Appends text under a style; emits a run when the style changes.</summary>
         public void Append(string text, Style style)
@@ -216,6 +241,13 @@ public static class HtmlRuns
             }
         }
 
+        /// <summary>Records a thematic break at the current output boundary.</summary>
+        public void AddHorizontalRule()
+        {
+            Break();
+            HorizontalRulePositions.Add(OutputLength);
+        }
+
         /// <summary>Emits the buffered text as a run under its pending style.</summary>
         public void Flush()
         {
@@ -224,9 +256,10 @@ public static class HtmlRuns
                 return;
             }
             var style = _pendingStyle;
+            var text = _text.ToString();
             Runs.Add(new HtmlRun
             {
-                Text = _text.ToString(),
+                Text = text,
                 Bold = style.Bold,
                 Italic = style.Italic,
                 Underline = style.Underline,
@@ -238,6 +271,7 @@ public static class HtmlRuns
                 Accent = style.Accent,
                 QuoteDepth = style.QuoteDepth
             });
+            _flushedLength += text.Length;
             _text.Clear();
         }
 
@@ -274,9 +308,7 @@ public static class HtmlRuns
         }
         if (tag.Equals("hr", StringComparison.OrdinalIgnoreCase))
         {
-            context.Break();
-            context.Append("\u2015\u2015\u2015", style);
-            context.Break();
+            context.AddHorizontalRule();
             return;
         }
         if (tag.Equals("img", StringComparison.OrdinalIgnoreCase))
