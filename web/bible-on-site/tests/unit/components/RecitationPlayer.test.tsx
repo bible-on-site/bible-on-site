@@ -41,6 +41,13 @@ function frame(position: number) {
 		});
 	});
 }
+
+// The playing status can render before the passive effect registers the first
+// animation frame; wait for that registration before stepping playback time.
+async function playbackFrame(position: number) {
+	await waitFor(() => expect(frames.size).toBeGreaterThan(0));
+	frame(position);
+}
 const prepare = jest.fn();
 let downloadProgress: (percent: number | null) => void;
 const clipStop = jest.fn();
@@ -226,7 +233,7 @@ test("scripture mode consumers stay stable through progress and playback frames"
 	expect(enabledRenders).toBeGreaterThan(initialRenders);
 	fireEvent.click(word);
 	await screen.findByText("משמיע…");
-	frame(1300);
+	await playbackFrame(1300);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(bodyRenders).toBe(enabledRenders);
 	fireEvent.click(toggle);
@@ -1055,7 +1062,7 @@ test("chapter highlights follow the audio clock, clear in gaps, freeze on pause 
 	const second = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
 	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
 	await screen.findByText("משמיע…");
-	frame(1200);
+	await playbackFrame(1200);
 	expect(first).toHaveAttribute("data-recitation-active", "true");
 	expect(first).toHaveAttribute("aria-current", "true");
 	frame(1800);
@@ -1068,7 +1075,7 @@ test("chapter highlights follow the audio clock, clear in gaps, freeze on pause 
 	expect(frames.size).toBe(0);
 	fireEvent.click(screen.getByRole("button", { name: "המשך ההקראה" }));
 	await screen.findByText("משמיע…");
-	frame(2300);
+	await playbackFrame(2300);
 	expect(second).not.toHaveAttribute("aria-current");
 	frame(1900);
 	await act(async () => clipEnded());
@@ -1133,7 +1140,7 @@ test("verse highlights advance beyond the clicked control and stop cancels the a
 	const second = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
 	fireEvent.click(screen.getByRole("button", { name: "השמעת פסוק א" }));
 	await screen.findByText("משמיע…");
-	frame(1250);
+	await playbackFrame(1250);
 	expect(first).toHaveAttribute("aria-current", "true");
 	frame(2000);
 	expect(first).not.toHaveAttribute("aria-current");
@@ -1204,7 +1211,7 @@ test("playback scrolls the spoken word into view when it sits below the fold", a
 	await screen.findByText("משמיע…");
 	const word = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
 	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
-	frame(2000);
+	await playbackFrame(2000);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledWith({
 		behavior: "instant",
@@ -1230,7 +1237,7 @@ test("auto-scroll applies to active playback immediately without restarting it",
 			autoScroll: false,
 		}),
 	);
-	frame(1250);
+	await playbackFrame(1250);
 	expect(first).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).not.toHaveBeenCalled();
 	// Re-enabling mid-word follows the still-active off-screen word at once.
@@ -1259,7 +1266,7 @@ test("auto-scroll does not follow a frozen highlight while playback is paused", 
 	await screen.findByText("משמיע…");
 	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
 	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
-	frame(1250);
+	await playbackFrame(1250);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledTimes(1);
 	scrollIntoView.mockClear();
@@ -1295,7 +1302,7 @@ test("playback leaves the scroll alone while the spoken word is already visible"
 	await screen.findByText("משמיע…");
 	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
 	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(inViewRect);
-	frame(1250);
+	await playbackFrame(1250);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).not.toHaveBeenCalled();
 });
@@ -1346,7 +1353,7 @@ test("playback follows the spoken word inside its own scrollable pane", async ()
 	} as DOMRect);
 	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
 	await screen.findByText("משמיע…");
-	frame(1250);
+	await playbackFrame(1250);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledWith({
 		behavior: "instant",
@@ -1396,7 +1403,7 @@ test("playback follows the spoken word when the page scrolls the document", asyn
 	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
 	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
 	await screen.findByText("משמיע…");
-	frame(1250);
+	await playbackFrame(1250);
 	expect(word).toHaveAttribute("aria-pressed", "true");
 	expect(scrollIntoView).toHaveBeenCalledWith({
 		behavior: "instant",
