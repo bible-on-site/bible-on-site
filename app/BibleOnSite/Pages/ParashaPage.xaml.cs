@@ -181,6 +181,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });

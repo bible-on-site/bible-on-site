@@ -150,3 +150,62 @@ public static class DesktopUnitNavigation
         return true;
     }
 }
+
+/// <summary>
+/// Accumulates physical mouse-wheel deltas into deliberate reader-unit steps
+/// (#2766). High-resolution wheels report several small deltas per detent, so
+/// one unit changes only after a full <c>WHEEL_DELTA</c> (120) accumulated in
+/// one direction. While the scrollable pane under the pointer can still move
+/// in that direction the wheel belongs to ordinary content scrolling and the
+/// accumulator resets; only overflow at its edge becomes previous/next-unit
+/// navigation. Horizontal wheel input and modified wheel chords are never
+/// repurposed.
+/// </summary>
+public sealed class DesktopWheelUnitAccumulator
+{
+    /// <summary>The platform-defined wheel delta for one detent.</summary>
+    public static int NotchDelta => 120;
+
+    private int _pendingDelta;
+
+    /// <summary>
+    /// Feeds one vertical wheel event. Returns -1 for previous (wheel away
+    /// from the user) or +1 for next (wheel towards the user) once a full
+    /// detent accumulates; otherwise null. A scrollable pane, horizontal
+    /// wheel, modifier chord or direction change starts a new accumulation.
+    /// </summary>
+    public int? Feed(int wheelDelta, bool isHorizontal, bool hasModifier, bool contentCanScroll)
+    {
+        if (wheelDelta == 0)
+        {
+            return null;
+        }
+        if (isHorizontal || hasModifier || contentCanScroll)
+        {
+            Reset();
+            return null;
+        }
+        if (Math.Sign(wheelDelta) != Math.Sign(_pendingDelta))
+        {
+            _pendingDelta = 0;
+        }
+
+        _pendingDelta += wheelDelta;
+        var magnitude = Math.Abs(_pendingDelta);
+        if (magnitude < NotchDelta)
+        {
+            return null;
+        }
+
+        var direction = _pendingDelta < 0 ? 1 : -1;
+        // Keep the partial rotation past the consumed detent. A single event
+        // larger than one detent still steps once: executing several async
+        // reader navigations from one input message would collapse them into
+        // an unpredictable jump rather than deliberate paging.
+        _pendingDelta = Math.Sign(_pendingDelta) * (magnitude % NotchDelta);
+        return direction;
+    }
+
+    /// <summary>Drops every partial detent (for example after native scrolling owned the wheel).</summary>
+    public void Reset() => _pendingDelta = 0;
+}

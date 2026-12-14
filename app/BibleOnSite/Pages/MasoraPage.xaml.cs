@@ -112,6 +112,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
     }

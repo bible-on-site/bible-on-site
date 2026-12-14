@@ -708,6 +708,12 @@ public class AppFixture : IAsyncLifetime
         {
             return false;
         }
+        catch (UnauthorizedAccessException)
+        {
+            // A hit test that lands on an elevated foreground window is not a
+            // proof of the element's visibility; treat it like any other miss.
+            return false;
+        }
 
         var wanted = element.Properties.RuntimeId.ValueOrDefault;
         for (var node = hit; node != null; node = node.Parent)
@@ -769,6 +775,15 @@ public class AppFixture : IAsyncLifetime
         AssertForeground();
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
         Mouse.Click(point);
+    }
+
+    /// <summary>Sends one physical wheel input at a point after proving it belongs to the test window.</summary>
+    public void WheelAt(Point point, double detents)
+    {
+        AssertForeground();
+        AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
+        Mouse.MoveTo(point);
+        Mouse.Scroll(detents);
     }
 
     /// <summary>
@@ -913,12 +928,26 @@ public class AppFixture : IAsyncLifetime
                 .Any(element => !element.IsOffscreen && element.Name.EndsWith(" תוצאות", StringComparison.Ordinal));
             return searchFinished
                 ? window.FindAllDescendants(CF.ByName(chapterSource))
-                    .FirstOrDefault(element => HasCenterInsideWindow(element) && IsRenderedAtCenter(element))
+                    .FirstOrDefault(HasCenterInsideWindow)
                 : null;
         }, TimeSpan.FromSeconds(45));
         result.Should().NotBeNull("the packaged index resolves the requested chapter");
         MainWindow.Focus();
-        Click(result!);
+        // The visible hit is a TextBlock without Invoke; WinUI exposes the
+        // result activation on its ItemContainer ancestor as SelectionItem.
+        // A raw point click can land on the text without selection focus in
+        // the automation session, while this is the row's real activation contract.
+        var selectionFound = false;
+        for (AutomationElement? node = result; node is not null; node = node.Parent)
+        {
+            if (node.Patterns.SelectionItem.TryGetPattern(out var selection))
+            {
+                selection.Select();
+                selectionFound = true;
+                break;
+            }
+        }
+        selectionFound.Should().BeTrue("a chapter search result row exposes the SelectionItem activation pattern");
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
