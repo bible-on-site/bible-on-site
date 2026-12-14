@@ -77,27 +77,91 @@ describe("POST /api/push/daily", () => {
 	describe("on a study day", () => {
 		// Sunday 2026-11-01, mid-morning in Israel.
 		beforeEach(() => {
-			process.env.MOCK_DATE = "2026-11-01T06:00:00Z";
+			process.env.MOCK_DATE = "2026-11-01T08:00:00Z";
 		});
 
 		it("sends today's perek and reports the counts", async () => {
 			const response = await call("Bearer s3cret");
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, undefined);
-			expect(body).toEqual({
-				perekId: expect.any(Number),
-				sent: 3,
-				removed: 1,
-				failed: 0,
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				body.reminderDate,
+				undefined,
+				expect.any(Date),
+			);
+			expect(body).toEqual(
+				expect.objectContaining({
+					perekId: expect.any(Number),
+					sent: 3,
+					removed: 1,
+					failed: 0,
+					reminderDate: "2026-11-01",
+					jerusalemTime: "10:00",
+					sentAt: expect.any(String),
+				}),
+			);
+		});
+
+		it("skips a scheduled broadcast before 10:00 Jerusalem", async () => {
+			process.env.MOCK_DATE = "2026-11-01T07:59:00Z"; // 09:59 IST
+			const response = await call("Bearer s3cret");
+			expect(await response.json()).toEqual({
+				skipped: "outside-jerusalem-reminder-window",
+				configuredTime: "10:00 Asia/Jerusalem",
+				reminderDate: "2026-11-01",
+				jerusalemTime: "09:59",
 			});
+			expect(mockSend).not.toHaveBeenCalled();
+		});
+
+		it("still allows the controlled single-endpoint check before the broadcast time", async () => {
+			process.env.MOCK_DATE = "2026-11-01T07:59:00Z";
+			const response = await call("Bearer s3cret", { endpoint: FCM });
+			expect(response.status).toBe(200);
+			expect(mockSend).toHaveBeenCalledWith(
+				expect.any(Number),
+				"2026-11-01",
+				FCM,
+				expect.any(Date),
+			);
+		});
+
+		it("suppresses evening broadcasts so they cannot burn the next morning's claim", async () => {
+			// 18:30 IST — after tzeit the Hebrew date has already advanced to the
+			// next study day; sending now would deliver tomorrow's perek early
+			// and claim its key before the actual morning reminder (#3924).
+			process.env.MOCK_DATE = "2026-11-01T16:30:00Z";
+			const evening = await call("Bearer s3cret");
+			expect(await evening.json()).toMatchObject({
+				skipped: "outside-jerusalem-reminder-window",
+				jerusalemTime: "18:30",
+			});
+			expect(mockSend).not.toHaveBeenCalled();
+
+			process.env.MOCK_DATE = "2026-11-02T08:00:00Z"; // 10:00 Jerusalem the next morning
+			const morning = await call("Bearer s3cret");
+			const morningBody = await morning.json();
+			expect(morningBody.skipped).toBeUndefined();
+			expect(morningBody.studyDayKey).toMatch(/^\d+$/);
+			expect(mockSend).toHaveBeenCalledWith(
+				morningBody.perekId,
+				"2026-11-02",
+				undefined,
+				expect.any(Date),
+			);
 		});
 
 		it("targets one subscription when the body names an endpoint", async () => {
 			const response = await call("Bearer s3cret", { endpoint: FCM });
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, FCM);
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				body.reminderDate,
+				FCM,
+				expect.any(Date),
+			);
 		});
 
 		it("returns 502 when every attempted send failed (#3499)", async () => {
@@ -145,7 +209,12 @@ describe("POST /api/push/daily", () => {
 			const response = await callRaw("Bearer s3cret", "");
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, undefined);
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				body.reminderDate,
+				undefined,
+				expect.any(Date),
+			);
 		});
 
 		it.each([
@@ -214,9 +283,11 @@ describe("POST /api/push/daily", () => {
 	});
 
 	it("skips Shabbat without notifying", async () => {
-		process.env.MOCK_DATE = "2026-10-31T06:00:00Z";
-		const response = await call("Bearer s3cret");
-		expect(await response.json()).toEqual({ skipped: "review" });
+		process.env.MOCK_DATE = "2026-10-31T08:00:00Z";
+		const response = await call("Bearer s3cret", { endpoint: FCM });
+		expect(await response.json()).toEqual(
+			expect.objectContaining({ skipped: "review" }),
+		);
 		expect(mockSend).not.toHaveBeenCalled();
 	});
 });

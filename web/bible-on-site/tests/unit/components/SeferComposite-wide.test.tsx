@@ -30,6 +30,10 @@ jest.mock("next/navigation", () => ({
 	usePathname: () => mockPathname,
 }));
 
+jest.mock("@/app/929/[number]/actions", () => ({
+	getSeferPresentationData: jest.fn(() => new Promise(() => {})),
+}));
+
 jest.mock("next/image", () => ({
 	__esModule: true,
 	default: (props: Record<string, unknown>) => (
@@ -56,6 +60,7 @@ jest.mock("next/dynamic", () => {
 			initialBookPage?: string | null;
 			isVisible?: boolean;
 		}) {
+			(globalThis as Record<string, unknown>).__lastSeferProps = props;
 			const [mount] = useState(() => ++mockSeferMountCount);
 			return (
 				<div
@@ -69,7 +74,10 @@ jest.mock("next/dynamic", () => {
 	};
 });
 
+import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import SeferComposite from "@/app/929/[number]/components/SeferComposite";
+
+const mockGetSeferPresentationData = getSeferPresentationData as jest.Mock;
 
 // Clicks the view toggle during the layout-effect phase: hydration can
 // replay a user's click before the URL initialization effect runs.
@@ -96,6 +104,10 @@ describe("SeferComposite (wide screen)", () => {
 		mockPathname = "/929/5";
 		mockReplace.mockClear();
 		mockSeferMountCount = 0;
+		mockGetSeferPresentationData.mockReset();
+		mockGetSeferPresentationData.mockImplementation(
+			() => new Promise(() => {}),
+		);
 		localStorage.clear();
 		window.history.replaceState(null, "", "/929/5");
 	});
@@ -107,9 +119,7 @@ describe("SeferComposite (wide screen)", () => {
 			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
 		);
 		expect(mockReplace).not.toHaveBeenCalled();
-		expect(new URLSearchParams(window.location.search).has("book")).toBe(
-			false,
-		);
+		expect(new URLSearchParams(window.location.search).has("book")).toBe(false);
 		expect(window.location.hash).toBe("#pasuk-3");
 		expect(screen.queryByTestId("sefer")).toBeNull();
 	});
@@ -121,9 +131,7 @@ describe("SeferComposite (wide screen)", () => {
 			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
 		);
 		expect(mockReplace).not.toHaveBeenCalled();
-		expect(new URLSearchParams(window.location.search).has("book")).toBe(
-			false,
-		);
+		expect(new URLSearchParams(window.location.search).has("book")).toBe(false);
 		expect(window.location.hash).toBe("#pasuk-5-3");
 		expect(screen.queryByTestId("sefer")).toBeNull();
 	});
@@ -194,6 +202,103 @@ describe("SeferComposite (wide screen)", () => {
 		});
 		expect(await screen.findByTestId("sefer")).toBeTruthy();
 		expect(localStorage.getItem("perekViewMode")).toBeNull();
+	});
+
+	it("loads sefer-wide presentation data only after the book opens", async () => {
+		const loadedRef = { entityId: "loaded" };
+		mockGetSeferPresentationData.mockResolvedValue({
+			entityRefsByPerek: { 5: [loadedRef] },
+			imagesByPerek: { 5: [{ id: 3 }] },
+			seferDedications: ["sefer dedication"],
+			perekDedications: { 5: ["perek dedication"] },
+		});
+		render(
+			<SeferComposite
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				entityRefsByPerek={{ 5: [{ entityId: "initial" } as never] }}
+			/>,
+		);
+
+		expect(mockGetSeferPresentationData).not.toHaveBeenCalled();
+		await act(async () => {
+			fireEvent.click(screen.getByRole("checkbox"));
+		});
+		await act(async () => {});
+
+		expect(mockGetSeferPresentationData).toHaveBeenCalledWith(5);
+		const props = (globalThis as unknown as Record<string, unknown>)
+			.__lastSeferProps as {
+			entityRefsByPerek: Record<number, unknown[]>;
+			imagesByPerek: Record<number, unknown[]>;
+			seferDedications: string[];
+			perekDedications: Record<number, string[]>;
+		};
+		expect(props.entityRefsByPerek[5]).toEqual([loadedRef]);
+		expect(props.imagesByPerek[5]).toEqual([{ id: 3 }]);
+		expect(props.seferDedications).toEqual(["sefer dedication"]);
+		expect(props.perekDedications[5]).toEqual(["perek dedication"]);
+	});
+
+	it("ignores a rejection after the book closes", async () => {
+		let rejectLoad!: (error: Error) => void;
+		mockGetSeferPresentationData.mockImplementation(
+			() =>
+				new Promise((_, reject) => {
+					rejectLoad = reject;
+				}),
+		);
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			render(
+				<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
+			);
+			const toggle = screen.getByRole("checkbox");
+
+			await act(async () => fireEvent.click(toggle));
+			await act(async () => fireEvent.click(toggle));
+			await act(async () => {
+				rejectLoad(new Error("down"));
+				await Promise.resolve();
+			});
+
+			expect(error).not.toHaveBeenCalledWith(
+				"Failed to load book presentation data",
+				expect.any(Error),
+			);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it("keeps the initial chapter data when loading book data fails", async () => {
+		mockGetSeferPresentationData.mockRejectedValue(new Error("down"));
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		render(
+			<SeferComposite
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				entityRefsByPerek={{ 5: [{ entityId: "initial" } as never] }}
+			/>,
+		);
+
+		await act(async () => {
+			fireEvent.click(screen.getByRole("checkbox"));
+		});
+		await act(async () => {});
+
+		const props = (globalThis as unknown as Record<string, unknown>)
+			.__lastSeferProps as {
+			entityRefsByPerek: Record<number, unknown[]>;
+		};
+		expect(props.entityRefsByPerek[5]).toEqual([{ entityId: "initial" }]);
+		expect(error).toHaveBeenCalledWith(
+			"Failed to load book presentation data",
+			expect.any(Error),
+		);
+		error.mockRestore();
 	});
 
 	it("keeps a rapidly reopened book visible after the previous close delay", async () => {

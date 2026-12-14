@@ -9,6 +9,7 @@ import {
 	agentArticleMentionVariants,
 	appendAgentArticleMentionEvidence,
 	assertAgentArticleMentionReferences,
+	materializeAgentArticleMentionChanges,
 	readAgentArticleMentionCandidates,
 } from "~/server/tanahpedia/contribution-agent-article-mentions.server";
 import type { ModelCatalogue } from "~/server/tanahpedia/contribution-llm.server";
@@ -164,6 +165,160 @@ describe("agent article mention candidates", () => {
 			(await readAgentArticleMentionCandidates(conn, published, quote, 0, 8))
 				.total,
 		).toBe(0);
+		expect(mocks.query).not.toHaveBeenCalled();
+	});
+
+	it("classifies the full occurrence and narrows only the selected entry's matching alias", async () => {
+		const quote = "מִמֹשֶׁה";
+		const name = "מֹשֶׁה";
+		const html = "<p>שמעו מִמֹשֶׁה קודם.</p><p>קיבלו &#x5de;ִמֹשֶׁה תשובה.</p>";
+		mocks.query.mockResolvedValue([
+			{
+				entryId,
+				title: "משה רבנו",
+				uniqueName: "משה-רבנו",
+				matchedName: "משה",
+				disambiguation: null,
+				entityTypes: "PERSON",
+			},
+			{
+				entryId: alternateId,
+				title: "ממשה",
+				uniqueName: "ממשה",
+				matchedName: "ממשה",
+				disambiguation: null,
+				entityTypes: "PLACE",
+			},
+		]);
+		const results = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			quote,
+			1,
+			1,
+		);
+		const [occurrence] = results.occurrences;
+		const full = { ...occurrence, entryId };
+		const preservedFull = { ...occurrence, entryId: alternateId };
+		const narrowed = {
+			...full,
+			quote: name,
+			spanStart: html.lastIndexOf(name),
+			prefix: "קיבלו מִ",
+		};
+		expect(occurrence).toEqual({
+			quote,
+			prefix: "קיבלו ",
+			suffix: " תשובה.",
+			spanStart: html.indexOf("&#x5de;"),
+			spanEnd: html.lastIndexOf(name) + name.length,
+		});
+		expect(results.narrowedLinks).toEqual([
+			{ classified: full, link: narrowed },
+		]);
+		const grounded = {
+			...catalogue,
+			articleMentionGroundings: [
+				{
+					articleId: source.articleId,
+					contentHash,
+					links: [full, preservedFull],
+					narrowedLinks: results.narrowedLinks,
+				},
+			],
+		};
+		const selected = {
+			...change,
+			after: { contentHash, links: [full] },
+		};
+		expect(() =>
+			assertAgentArticleMentionReferences(selected, grounded, []),
+		).not.toThrow();
+		expect(() =>
+			assertAgentArticleMentionReferences(
+				{ ...selected, after: { contentHash, links: [narrowed] } },
+				grounded,
+				[],
+			),
+		).toThrow("must match an exact occurrence");
+		expect(materializeAgentArticleMentionChanges([selected], grounded)).toEqual(
+			[{ ...selected, after: { contentHash, links: [narrowed] } }],
+		);
+
+		const wholeAlias = [
+			{ ...selected, after: { contentHash, links: [preservedFull] } },
+		];
+		expect(materializeAgentArticleMentionChanges(wholeAlias, grounded)).toBe(
+			wholeAlias,
+		);
+		const existing = [
+			{ ...selected, before: null, labels: {} },
+		] as Contribution["changes"];
+		const prior = [selected];
+		expect(
+			materializeAgentArticleMentionChanges(prior, grounded, existing),
+		).toBe(prior);
+		const stale = [
+			{
+				...selected,
+				after: { ...selected.after, contentHash: "b".repeat(64) },
+			},
+		];
+		expect(materializeAgentArticleMentionChanges(stale, grounded)).toBe(stale);
+	});
+
+	it("grounds an abbreviated title with its attached prefix and proposes the actual suffix", async () => {
+		const quote = "וּר׳ יצחק הקלמן";
+		const title = "ר' יצחק הקלמן";
+		const html = "<p>ועוד כתב וּר׳ יצחק הקלמן.</p>";
+		mocks.query.mockResolvedValue([
+			{
+				entryId,
+				title,
+				uniqueName: "יצחק-הקלמן",
+				matchedName: title,
+				disambiguation: null,
+				entityTypes: "PERSON",
+			},
+		]);
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			quote,
+			0,
+			1,
+		);
+		expect(mocks.query).toHaveBeenCalledWith(
+			conn,
+			expect.stringContaining("WITH matches"),
+			expect.arrayContaining([title]),
+		);
+		expect(result.occurrences).toEqual([
+			expect.objectContaining({ quote, prefix: "ועוד כתב " }),
+		]);
+		expect(result.narrowedLinks).toEqual([
+			{
+				classified: expect.objectContaining({ entryId, quote }),
+				link: expect.objectContaining({
+					entryId,
+					quote: "ר׳ יצחק הקלמן",
+					spanStart: html.indexOf("ר׳"),
+					prefix: "ועוד כתב וּ",
+				}),
+			},
+		]);
+	});
+
+	it("withholds classification candidates for a fragment ending at a joining apostrophe", async () => {
+		const html = "<p>וג'ורג'יה מוזכרת.</p>";
+		const result = await readAgentArticleMentionCandidates(
+			conn,
+			{ ...source, html },
+			"וג'ורג'",
+			0,
+			1,
+		);
+		expect(result).toMatchObject({ occurrences: [], entries: [], total: 0 });
 		expect(mocks.query).not.toHaveBeenCalled();
 	});
 

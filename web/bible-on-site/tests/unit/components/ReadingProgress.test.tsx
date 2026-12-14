@@ -274,7 +274,9 @@ describe("ReadingProgress", () => {
 			await scroll(scroller, 400);
 			expect(scrollerReads()).toBe(1);
 			expect(
-				container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+				container
+					.querySelector('[role="progressbar"]')
+					?.getAttribute("aria-valuenow"),
 			).toBe("50");
 
 			// A later layout gets a fresh origin without retaining stale geometry.
@@ -283,7 +285,9 @@ describe("ReadingProgress", () => {
 			await remeasure();
 			expect(scrollerReads()).toBe(2);
 			expect(
-				container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+				container
+					.querySelector('[role="progressbar"]')
+					?.getAttribute("aria-valuenow"),
 			).toBe("50");
 		},
 	);
@@ -460,10 +464,10 @@ describe("ReadingProgress", () => {
 		await remeasure();
 		// Anchor 50 → half of the first (10-word) block → 25%.
 		await scroll(scroller, 200);
-		const fill = container.querySelector(
-			'[role="progressbar"] > div',
-		) as HTMLElement;
+		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
+		const fill = bar.firstElementChild as HTMLElement;
 		expect(fill.style.width).toBe("25%");
+		expect(bar.dataset.positioning).toBe("blocks");
 	});
 
 	it("falls back to whole-content geometry when DOM segments diverge", async () => {
@@ -484,6 +488,7 @@ describe("ReadingProgress", () => {
 		const scroller = container.querySelector(".scroll") as Element;
 		const content = container.querySelector(".content") as Element;
 		setRect(content, 0, 200);
+		rangeRect.set(content, { top: 0, height: 200 });
 		rangeLines.set(content, [
 			{ top: 0, height: 100 },
 			{ top: 100, height: 100 },
@@ -491,10 +496,10 @@ describe("ReadingProgress", () => {
 		setScroller(scroller);
 		await remeasure();
 		await scroll(scroller, 200);
-		const fill = container.querySelector(
-			'[role="progressbar"] > div',
-		) as HTMLElement;
+		const bar = container.querySelector('[role="progressbar"]') as HTMLElement;
+		const fill = bar.firstElementChild as HTMLElement;
 		expect(fill.style.width).toBe("25%");
+		expect(bar.dataset.positioning).toBe("fallback");
 	});
 
 	it("scopes content lookup through the scope selector", async () => {

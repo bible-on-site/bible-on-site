@@ -2,6 +2,7 @@ using BibleOnSite.Controls;
 using FluentAssertions;
 using Microsoft.Maui.Controls;
 using Moq;
+using System.Xml.Linq;
 
 namespace BibleOnSite.Tests.Controls;
 
@@ -17,6 +18,7 @@ public class HtmlViewTests
 
         // Assert
         htmlView.HtmlContent.Should().BeNull();
+        htmlView.TextColor.Should().BeNull();
         htmlView.FontSize.Should().Be(16.0);
         htmlView.FontFactor.Should().Be(1.0);
         htmlView.LineHeight.Should().Be(1.5);
@@ -25,6 +27,82 @@ public class HtmlViewTests
         htmlView.H1FontSizeMultiplier.Should().Be(1.125);
         htmlView.H2FontSizeMultiplier.Should().Be(1.0625);
         htmlView.H3FontSizeMultiplier.Should().Be(0.925);
+    }
+
+    [Fact]
+    public void TextColorCanBeSetAndClearedWithoutChangingTheHtml()
+    {
+        var htmlView = new HtmlView { HtmlContent = "<a href='/929/1'>פירוש</a>" };
+
+        htmlView.TextColor = Colors.Blue;
+
+        htmlView.TextColor.Should().Be(Colors.Blue);
+        htmlView.HtmlContent.Should().Be("<a href='/929/1'>פירוש</a>");
+
+        htmlView.ClearValue(HtmlView.TextColorProperty);
+
+        htmlView.TextColor.Should().BeNull();
+        htmlView.HtmlContent.Should().Be("<a href='/929/1'>פירוש</a>");
+    }
+
+    [Theory]
+    [InlineData("InlinePerushimView.xaml")]
+    [InlineData("FocusedPasukOverlay.xaml")]
+    public void SharedCommentaryTemplatesUseTheBodyAccent(string template)
+    {
+        var markup = XDocument.Load(Path.Join(FindAppDirectory(), "Controls", template));
+        var body = markup.Descendants().Single(node => node.Name.LocalName == "HtmlView");
+
+        ((string?)body.Attribute("TextColor")).Should().Be(
+            "{AppThemeBinding Light={StaticResource CommentaryTextLight}, Dark={StaticResource CommentaryTextDark}}");
+    }
+
+    [Theory]
+    [InlineData("CommentaryTextLight", "SelectedPasukBackground", "Surface")]
+    [InlineData("CommentaryTextDark", "SelectedPasukBackgroundDark", "OffBlack")]
+    public void CommentaryAccentMeetsBodyContrastOnSelectedAndFocusedPasukim(
+        string foregroundKey, string selectedBackgroundKey, string focusedBackgroundKey)
+    {
+        var app = FindAppDirectory();
+        var colors = XDocument.Load(Path.Join(app, "Resources", "Styles", "Colors.xaml"));
+        var reader = XDocument.Load(Path.Join(app, "Pages", "PerekPage.xaml"));
+        var accent = ReadColor(colors, foregroundKey);
+
+        foreach (var background in new[] { ReadColor(reader, selectedBackgroundKey), ReadColor(colors, focusedBackgroundKey) })
+        {
+            var text = Luminance(accent);
+            var surface = Luminance(background);
+            var contrast = (Math.Max(text, surface) + 0.05) / (Math.Min(text, surface) + 0.05);
+            contrast.Should().BeGreaterThanOrEqualTo(4.5);
+        }
+    }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(float channel) =>
+            channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+
+        return 0.2126 * Linear(color.Red) + 0.7152 * Linear(color.Green) + 0.0722 * Linear(color.Blue);
+    }
+
+    private static Color ReadColor(XDocument markup, string key)
+    {
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2009/xaml";
+        return Color.FromArgb(markup.Descendants().Single(node => (string?)node.Attribute(xaml + "Key") == key).Value);
+    }
+
+    private static string FindAppDirectory()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+        {
+            var appDirectory = Path.Join(directory.FullName, "BibleOnSite");
+            if (File.Exists(Path.Join(appDirectory, "BibleOnSite.csproj")))
+            {
+                return appDirectory;
+            }
+        }
+
+        throw new InvalidOperationException($"Could not locate BibleOnSite from {AppContext.BaseDirectory}");
     }
 
     #endregion

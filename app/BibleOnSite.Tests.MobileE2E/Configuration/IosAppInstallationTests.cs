@@ -221,6 +221,7 @@ public sealed class IosAppInstallationTests
     }
 
     [Fact]
+    [Trait("HostTiming", "Sensitive")]
     public void RequestCancellationUsesTheOriginalDeadlineWithoutAProcessTreeWalk()
     {
         WithArtifacts(configuration =>

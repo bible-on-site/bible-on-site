@@ -60,9 +60,10 @@ client (`curl --http3` builds, aioquic, or browser devtools protocol column).
   `ASSETS_BASE_URL` intentionally unset for website and admin consumers.
 - `docs/aws/cloudformation/cloudfront-edge-candidate.yaml:46` — the whole-site
   edge candidate already defers h3 to a separately measured step.
-- `devops/assets-cdn-check.mjs` — existing paired source/CDN checks (metadata,
-  CORS/preflight, exact 206 ranges, query rejection, repeated uncached errors)
-  to reuse for post-change verification.
+- `devops/assets-cdn-check.mjs` originally checked metadata, CORS/preflight,
+  exact 206 ranges, query rejection, and repeated uncached errors. Use the
+  managed-policy mode for the live distribution after the
+  [CloudFront Pro migration](assets-cdn-pro-migration.md).
 - `docs/aws/s3-delivery-cost-2026-11-01.md` — #2921 rollout evidence: the CDN
   exists additively, public S3 URLs remain the source of truth.
 
@@ -112,8 +113,13 @@ fetched ETag (`get-distribution-config`), not the pre-update one.
   `curl` with `--http2`/`--http1.1`, or the browser devtools protocol column):
   the paired checks below use `fetch`, which negotiates ALPN automatically and
   neither selects nor records a protocol, so they prove functional parity only.
-- Re-run `devops/assets-cdn-check.mjs --candidate https://dpcnux643agl3.cloudfront.net`:
-  all 19 paired checks must stay green.
+- Run the managed-policy checker before and after the pilot. All checks must
+  pass, including query stripping, CORS, byte ranges, and full sample audio
+  downloads.
+
+  ```bash
+  node devops/assets-cdn-check.mjs --candidate https://dpcnux643agl3.cloudfront.net --mode managed-s3-cors
+  ```
 - Compare equal-resource downloads h2 vs h3 (build-download path is the live
   consumer); predefined sample count and error criteria, recorded per the
   issue's measurement plan.

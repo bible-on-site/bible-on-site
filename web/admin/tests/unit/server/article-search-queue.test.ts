@@ -65,6 +65,7 @@ describe("article search reindex enqueue", () => {
 		_resetArticleSearchQueueCache();
 		mocks.execute.mockResolvedValue({});
 		mocks.txExecute.mockResolvedValue({ insertId: 7 });
+		mocks.txQuery.mockResolvedValue([]);
 		mocks.txQueryOne.mockResolvedValue({ ...article, id: 7 });
 	});
 

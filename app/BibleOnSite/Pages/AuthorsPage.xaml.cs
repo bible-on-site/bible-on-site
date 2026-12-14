@@ -20,11 +20,18 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.AttachStarterUpdates();
 
-        if (_viewModel.Authors.Count == 0 && !_viewModel.IsLoading)
+        if (!_viewModel.IsLoading)
         {
             await _viewModel.LoadAuthorsAsync();
         }
+    }
+
+    protected override void OnDisappearing()
+    {
+        _viewModel.DetachStarterUpdates();
+        base.OnDisappearing();
     }
 
 
@@ -43,7 +50,11 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
     }
 
     /// <summary>Ctrl+F lands in the author filter (#2766).</summary>
-    void IWindowsSearchSurface.OpenDesktopSearch() => AuthorsSearchInput.Focus();
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync()
+    {
+        AuthorsSearchInput.Focus();
+        return Task.CompletedTask;
+    }
 
     /// <summary>Esc in the focused filter clears the query first, then leaves
     /// the field — the desktop two-step, never navigation (#2766).</summary>
@@ -64,13 +75,7 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
         return true;
     }
 
-    void IWindowsDesktopSurface.FocusInitialElement()
-    {
-        if (!AuthorsSearchInput.IsFocused)
-        {
-            Controls.SharedTopBar.FocusNavigationButton(this);
-        }
-    }
+    bool IWindowsDesktopSurface.FocusInitialElement() => AuthorsSearchInput.IsFocused;
 
     private async void OnAuthorTapped(object? sender, TappedEventArgs e)
     {

@@ -51,6 +51,8 @@ export function recordFieldValue(
 		return (
 			JSON.parse(value || "[]") as { entryId: string; label: string }[]
 		).map(({ entryId, label }) => ({ entryId, label }));
+	if (kind === "place" && key === "polygon")
+		return value.trim() ? JSON.parse(value) : null;
 	if (isContributionRecordKind(kind)) {
 		const f = CONTRIBUTION_RECORDS[kind].fields[key];
 		if (f?.type === "boolean") return value === "true";
@@ -67,7 +69,7 @@ export function recordFieldValue(
 export function draftField(value: unknown): string {
 	return value == null
 		? ""
-		: Array.isArray(value)
+		: Array.isArray(value) || typeof value === "object"
 			? JSON.stringify(value)
 			: String(value);
 }

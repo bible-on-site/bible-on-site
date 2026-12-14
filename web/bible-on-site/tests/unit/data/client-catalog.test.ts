@@ -33,13 +33,13 @@ it("keeps scripture and timing data outside the small browser catalog", () => {
 it("retains citation volumes and their exact chapter ranges", () => {
 	expect(catalog.volumes).toEqual(
 		sefarim.flatMap((sefer) =>
-			("perakim" in sefer ? [sefer] : sefer.additionals).map(
-				({ name, perekFrom, perakim }) => ({
-					name,
-					perekFrom,
-					perekTo: perekFrom + perakim.length - 1,
-				}),
-			),
+			("perakim" in sefer ? [sefer] : sefer.additionals).map((part) => ({
+				name: part.name,
+				sourceName:
+					"letter" in part ? `${sefer.name} ${part.letter}` : sefer.name,
+				perekFrom: part.perekFrom,
+				perekTo: part.perekFrom + part.perakim.length - 1,
+			})),
 		),
 	);
 });

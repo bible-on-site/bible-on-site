@@ -174,8 +174,12 @@ describe("app-push service", () => {
 		it("rejects a bad signature", async () => {
 			mockFetch.mockImplementation(async () => certificateResponse());
 			const value = token(validClaims);
+			const [header, payload, signature] = value.split(".");
+			const replacement = signature.startsWith("a") ? "b" : "a";
 			await expect(
-				service.verifyFirebaseIdToken(`${value.slice(0, -2)}aa`),
+				service.verifyFirebaseIdToken(
+					`${header}.${payload}.${replacement}${signature.slice(1)}`,
+				),
 			).resolves.toBeNull();
 		});
 
@@ -209,9 +213,7 @@ describe("app-push service", () => {
 
 		it("refreshes once for a rotated key and bounds unknown-kid refreshes", async () => {
 			let certificates: Record<string, string> = { "old-kid": publicKey };
-			mockFetch.mockImplementation(async () =>
-				jsonResponse(certificates),
-			);
+			mockFetch.mockImplementation(async () => jsonResponse(certificates));
 
 			await expect(
 				service.verifyFirebaseIdToken(token(validClaims, "unknown-kid")),
@@ -219,7 +221,9 @@ describe("app-push service", () => {
 			expect(mockFetch).toHaveBeenCalledTimes(1);
 
 			certificates = { "test-kid": publicKey };
-			await expect(service.verifyFirebaseIdToken(token(validClaims))).resolves.toEqual({
+			await expect(
+				service.verifyFirebaseIdToken(token(validClaims)),
+			).resolves.toEqual({
 				userId: validDevice.userId,
 			});
 			await expect(
@@ -625,9 +629,11 @@ describe("app-push service", () => {
 		});
 
 		it("rejects deleting a row owned by another verified installation", async () => {
-			mockTxQuery.mockReset().mockResolvedValueOnce([
-				{ user_id: validDevice.userId, auth_user_id: "other-auth-user" },
-			]);
+			mockTxQuery
+				.mockReset()
+				.mockResolvedValueOnce([
+					{ user_id: validDevice.userId, auth_user_id: "other-auth-user" },
+				]);
 
 			await expect(
 				service.deleteDevice(validDevice.userId, validDevice.userId),
@@ -646,6 +652,14 @@ describe("app-push service", () => {
 	});
 
 	describe("sendDailyPerekToDevices", () => {
+		afterEach(() => jest.restoreAllMocks());
+
+		const sendReminder = (perekId: number, token?: string) =>
+			service.sendDailyPerekToDevices(
+				perekId,
+				new Date(Date.now() + 24 * 60 * 60 * 1000),
+				token,
+			);
 		const sendCalls = () =>
 			mockFetch.mock.calls.filter(([url]) => url === SEND_URL);
 		const sendBody = () =>
@@ -658,7 +672,7 @@ describe("app-push service", () => {
 				.mockResolvedValueOnce(oauthResponse())
 				.mockResolvedValueOnce(jsonResponse({ name: "projects/x/messages/1" }));
 
-			const result = await service.sendDailyPerekToDevices(1);
+			const result = await sendReminder(1);
 
 			expect(result).toEqual({ sent: 1, removed: 0, failed: 0 });
 			expect(sendCalls()).toHaveLength(1);
@@ -697,12 +711,51 @@ describe("app-push service", () => {
 			expect(expiration).toBeLessThan(Date.now() / 1000 + 13 * 3600);
 		});
 
+		it("expires Android and iOS delivery at the end of the study day", async () => {
+			const now = Date.parse("2026-12-01T08:00:00Z");
+			const studyDayEndsAt = new Date("2026-12-01T15:00:00Z");
+			jest.spyOn(Date, "now").mockReturnValue(now);
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
+
+			await service.sendDailyPerekToDevices(1, studyDayEndsAt);
+
+			expect(sendBody().message.android).toMatchObject({ ttl: "25200s" });
+			expect(sendBody().message.apns).toMatchObject({
+				headers: {
+					"apns-expiration": String(studyDayEndsAt.getTime() / 1000),
+				},
+			});
+		});
+
+		it("skips sending when the study day ends during the OAuth exchange", async () => {
+			const studyDayEndsAt = new Date("2026-12-01T15:00:00Z");
+			const clock = jest
+				.spyOn(Date, "now")
+				.mockReturnValue(studyDayEndsAt.getTime() - 1000);
+			mockFetch.mockImplementationOnce(async () => {
+				clock.mockReturnValue(studyDayEndsAt.getTime());
+				return oauthResponse();
+			});
+
+			await expect(
+				service.sendDailyPerekToDevices(1, studyDayEndsAt),
+			).resolves.toEqual({
+				sent: 0,
+				removed: 0,
+				failed: 0,
+				skipped: "study-day-ended",
+			});
+			expect(sendCalls()).toHaveLength(0);
+		});
+
 		it("targets a single token instead of the topic", async () => {
 			mockFetch
 				.mockResolvedValueOnce(oauthResponse())
 				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
 
-			await service.sendDailyPerekToDevices(1, TOKEN);
+			await sendReminder(1, TOKEN);
 
 			const { message } = sendBody();
 			expect(message.token).toBe(TOKEN);
@@ -714,7 +767,7 @@ describe("app-push service", () => {
 				.mockResolvedValueOnce(oauthResponse())
 				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
 
-			await service.sendDailyPerekToDevices(1);
+			await sendReminder(1);
 
 			const [url, init] = mockFetch.mock.calls[0];
 			expect(url).toBe("https://oauth2.googleapis.com/token");
@@ -743,8 +796,8 @@ describe("app-push service", () => {
 				.mockResolvedValueOnce(oauthResponse())
 				.mockResolvedValue(jsonResponse({ name: "m/1" }));
 
-			await service.sendDailyPerekToDevices(1);
-			await service.sendDailyPerekToDevices(2);
+			await sendReminder(1);
+			await sendReminder(2);
 
 			expect(
 				mockFetch.mock.calls.filter(
@@ -771,7 +824,7 @@ describe("app-push service", () => {
 					.mockResolvedValueOnce(oauthResponse())
 					.mockResolvedValueOnce(jsonResponse(errorBody, status));
 
-				const result = await service.sendDailyPerekToDevices(1, TOKEN);
+				const result = await sendReminder(1, TOKEN);
 
 				expect(result).toEqual({ sent: 0, removed: 1, failed: 0 });
 				expect(mockQuery).toHaveBeenCalledWith(
@@ -799,7 +852,7 @@ describe("app-push service", () => {
 					);
 				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-				const result = await service.sendDailyPerekToDevices(1, TOKEN);
+				const result = await sendReminder(1, TOKEN);
 
 				expect(result).toEqual({ sent: 0, removed: 0, failed: 1 });
 				expect(mockQuery).not.toHaveBeenCalled();
@@ -817,7 +870,7 @@ describe("app-push service", () => {
 					.mockResolvedValueOnce(jsonResponse({ error: {} }, status));
 				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-				const result = await service.sendDailyPerekToDevices(1);
+				const result = await sendReminder(1);
 
 				expect(result).toEqual({ sent: 0, removed: 0, failed: 1 });
 				expect(mockQuery).not.toHaveBeenCalled();
@@ -834,7 +887,7 @@ describe("app-push service", () => {
 				.mockResolvedValueOnce(jsonResponse({ error: {} }, 500));
 			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-			const result = await service.sendDailyPerekToDevices(1, TOKEN);
+			const result = await sendReminder(1, TOKEN);
 
 			expect(result).toEqual({ sent: 0, removed: 0, failed: 1 });
 			expect(mockQuery).not.toHaveBeenCalled();
@@ -844,7 +897,7 @@ describe("app-push service", () => {
 		it("throws when the OAuth exchange fails", async () => {
 			mockFetch.mockResolvedValueOnce(jsonResponse({}, 500));
 
-			await expect(service.sendDailyPerekToDevices(1)).rejects.toThrow(
+			await expect(sendReminder(1)).rejects.toThrow(
 				"OAuth token endpoint returned 500",
 			);
 		});
@@ -852,18 +905,140 @@ describe("app-push service", () => {
 		it("throws when the OAuth exchange returns a malformed body", async () => {
 			mockFetch.mockResolvedValueOnce(jsonResponse({ access_token: 42 }));
 
-			await expect(service.sendDailyPerekToDevices(1)).rejects.toThrow(
-				"malformed",
-			);
+			await expect(sendReminder(1)).rejects.toThrow("malformed");
 		});
 
 		it("throws when no service account is configured", async () => {
 			delete process.env.FCM_SERVICE_ACCOUNT_JSON;
 
-			await expect(service.sendDailyPerekToDevices(1)).rejects.toThrow(
+			await expect(sendReminder(1)).rejects.toThrow("not configured");
+			expect(mockFetch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("system alerts", () => {
+		const alert = {
+			title: "עדכון מערכת",
+			body: "נוספה התראה חדשה",
+			url: "/929/1",
+		};
+		const sendCalls = () =>
+			mockFetch.mock.calls.filter(([url]) => url === SEND_URL);
+		const sendBody = () =>
+			JSON.parse(sendCalls()[0][1].body as string) as {
+				message: Record<string, unknown>;
+			};
+
+		it("validates the operator payload and rejects malformed input", () => {
+			expect(service.parseSystemAlertMessage(alert)).toEqual(alert);
+			expect(
+				service.parseSystemAlertMessage({
+					...alert,
+					url: "https://xn--febl3a.co.il/929/2",
+				}),
+			).toMatchObject({ url: "https://xn--febl3a.co.il/929/2" });
+			expect(
+				service.parseSystemAlertMessage({ title: "כותרת", body: "גוף" }),
+			).toEqual({
+				title: "כותרת",
+				body: "גוף",
+			});
+			expect(
+				service.parseSystemAlertMessage({ ...alert, url: "/929/1/42" }),
+			).toMatchObject({ url: "/929/1/42" });
+			for (const body of [
+				null,
+				{},
+				{ ...alert, title: "" },
+				{ ...alert, title: "x".repeat(101) },
+				{ ...alert, body: "x".repeat(301) },
+				{ ...alert, url: "javascript:alert(1)" },
+				{ ...alert, url: "//example.com" },
+				{ ...alert, url: "/donate" },
+				{ ...alert, url: "/929/930" },
+				{ ...alert, url: "/929/1.0" },
+				{ ...alert, url: "https://example.com/929/1" },
+			]) {
+				expect(service.parseSystemAlertMessage(body)).toBeNull();
+			}
+		});
+
+		it("broadcasts the alert to system_alerts rather than the legacy daily topic", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
+
+			const result = await service.sendSystemAlertToDevices(alert);
+
+			expect(result).toEqual({ sent: 1, removed: 0, failed: 0 });
+			const { message } = sendBody();
+			expect(message.topic).toBe("system_alerts");
+			expect(message.notification).toEqual({
+				title: alert.title,
+				body: alert.body,
+			});
+			expect(message.data).toEqual({
+				type: "system_alert",
+				tag: "system_alert",
+				url: alert.url,
+			});
+			expect(message.android).toEqual({
+				ttl: `${7 * 24 * 60 * 60}s`,
+				notification: { channel_id: "system_alerts" },
+			});
+			expect(message.apns).toMatchObject({
+				payload: { aps: { sound: "default", "thread-id": "system_alert" } },
+			});
+		});
+
+		it("omits the url data key for an alert without a destination", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ name: "m/1" }));
+
+			await service.sendSystemAlertToDevices({ title: alert.title, body: alert.body });
+
+			expect(sendBody().message.data).toEqual({
+				type: "system_alert",
+				tag: "system_alert",
+			});
+		});
+
+		it("throws before any network work when the service account is missing", async () => {
+			delete process.env.FCM_SERVICE_ACCOUNT_JSON;
+
+			await expect(service.sendSystemAlertToDevices(alert)).rejects.toThrow(
 				"not configured",
 			);
 			expect(mockFetch).not.toHaveBeenCalled();
+		});
+
+		it("reports a non-unregistered FCM failure without pruning the token", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ error: {} }, 500));
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			const result = await service.sendSystemAlertToDevices(alert, TOKEN);
+
+			expect(result).toEqual({ sent: 0, removed: 0, failed: 1 });
+			expect(mockQuery).not.toHaveBeenCalled();
+			warn.mockRestore();
+		});
+
+		it("targets one token and prunes it when FCM reports it unregistered", async () => {
+			mockFetch
+				.mockResolvedValueOnce(oauthResponse())
+				.mockResolvedValueOnce(jsonResponse({ error: {} }, 404));
+
+			const result = await service.sendSystemAlertToDevices(alert, TOKEN);
+
+			expect(result).toEqual({ sent: 0, removed: 1, failed: 0 });
+			expect(sendBody().message).toMatchObject({ token: TOKEN });
+			expect(mockQuery).toHaveBeenCalledWith(
+				expect.stringContaining("DELETE FROM tanah_push_device WHERE token"),
+				[TOKEN],
+			);
 		});
 	});
 });

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using HarfBuzzSharp;
@@ -65,8 +66,7 @@ internal static class TikkunFont
         var data = Reference.Value;
         // Each shape owns its native handles; cached runs contain managed
         // paths only. A recycled reader never retains native font resources.
-        using var stream = new MemoryStream(data.FontBytes, writable: false);
-        using var blob = Blob.FromStream(stream);
+        using var blob = CreateFontBlob(data.FontBytes);
         using var face = new Face(blob, 0);
         using var font = new HbFont(face);
         font.SetFunctionsOpenType();
@@ -96,6 +96,23 @@ internal static class TikkunFont
         }
         return new TikkunGlyphRun(advance * scale, data.Ascent * scale, data.Descent * scale,
             bases, marks, glyphs);
+    }
+
+    private static Blob CreateFontBlob(byte[] fontBytes)
+    {
+        // The HarfBuzzSharp stream adapter leaves the blob pointing at a
+        // movable managed array after construction (mono/SkiaSharp#3472), so
+        // a later GC can move the font bytes underneath HarfBuzz. Duplicate
+        // mode copies the pinned bytes before unpinning.
+        var pin = GCHandle.Alloc(fontBytes, GCHandleType.Pinned);
+        try
+        {
+            return new Blob(pin.AddrOfPinnedObject(), fontBytes.Length, MemoryMode.Duplicate);
+        }
+        finally
+        {
+            pin.Free();
+        }
     }
 
     internal static void Append(PathF path, float[] commands, float x, float y, float scale)

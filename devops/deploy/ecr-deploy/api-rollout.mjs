@@ -305,6 +305,7 @@ export async function runAPIRollout({
 	publish,
 	version,
 	architecture = null,
+	arm64Only = false,
 	imageMode = "latest",
 	nonce = randomUUID(),
 	now = () => performance.now(),
@@ -319,6 +320,13 @@ export async function runAPIRollout({
 		initial.definition.runtimePlatform?.cpuArchitecture ?? "X86_64";
 	architecture ??= currentArchitecture;
 	assert.ok(["X86_64", "ARM64"].includes(architecture));
+	if (
+		arm64Only &&
+		(currentArchitecture !== "ARM64" || architecture !== "ARM64")
+	)
+		throw new Error(
+			"An ARM64-only release requires an already ARM64 API service",
+		);
 	const oldImage = await aws.image(
 		task.containers[0].imageDigest,
 		currentArchitecture,

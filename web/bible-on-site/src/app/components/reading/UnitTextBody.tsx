@@ -429,6 +429,7 @@ function UnitPerekSlice({
 											</RecitationWordControl>
 										)
 									: undefined,
+								slice.perekId,
 							)}{" "}
 						</span>
 					);

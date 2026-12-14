@@ -9,6 +9,25 @@ namespace BibleOnSite.Tests.ViewModels;
 
 public class MasoraViewModelTests
 {
+    [Fact]
+    public async Task IsTaamimApplicable_ReflectsTheUnitRanges()
+    {
+        await using var fixture = new Fixture();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+        fixture.Model.Unit = new MasoraUnit
+        {
+            Slug = "1",
+            SeferName = "שמות",
+            Heading = "שמות פרשה א",
+            Ranges = [new MasoraUnitRange { StartPerekId = 70, StartPasuk = 2, EndPerekId = 70, EndPasuk = 3 }],
+        };
+
+        fixture.Model.IsTaamimApplicable.Should().BeTrue();
+
+        fixture.Model.Unit.Ranges = [new MasoraUnitRange { StartPerekId = 71, StartPasuk = 1, EndPerekId = 71, EndPasuk = 2 }];
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]

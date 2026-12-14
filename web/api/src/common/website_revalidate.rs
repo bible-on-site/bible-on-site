@@ -17,8 +17,9 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// 64 entity changes, so wide owner fan-out must be split before posting.
 const MAX_CHANGES_PER_REQUEST: usize = 64;
 
-/// Outcome of a post-commit website invalidation — mirrors the admin server's
-/// `RevalidateOutcome`. `Skipped` is the documented no-op (endpoint not
+/// Outcome of delivering post-commit work to the website. `Applied` is the
+/// existing API value for acceptance, which can include deferral to the ISR
+/// queue. `Skipped` is the documented no-op (endpoint not
 /// configured on this instance), distinct from `Failed` so callers can tell a
 /// real freshness problem apart from an intentionally unconfigured one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,11 +43,9 @@ impl Revalidation {
 /// counterpart of the admin server's `website-revalidate.ts`, minus the
 /// debounce queue (authorized API writes are far rarer than admin edits).
 ///
-/// The website caches all DB-backed content indefinitely and prerenders pages,
-/// so a committed change only becomes public after `POST /api/revalidate`
-/// expires the relevant dependencies. The typed `EntityChange` body is used —
-/// callers name entities, never routes — and the website resolves each change
-/// to the cache tags and route paths that consume it.
+/// The website resolves each typed entity change to the cache tags and route
+/// paths that consume it. The content write commits immediately and the
+/// resulting dependencies are queued for public cache regeneration.
 #[derive(Clone, Debug, Default)]
 pub struct WebsiteRevalidator {
     base_url: Option<String>,
@@ -271,9 +270,7 @@ impl WebsiteRevalidator {
     }
 
     /// Posts bounded `{changes}` bodies to the website's `/api/revalidate`.
-    /// The `Skipped`/`Failed`/`Applied` outcomes mirror the admin server's
-    /// semantics — `Failed` callers surface the string in their result so the
-    /// client knows the committed write is not yet visible publicly.
+    /// Callers can surface `Failed` when delivery of a committed change fails.
     async fn post_changes(&self, changes: Vec<EntityChange<'_>>) -> Revalidation {
         let (Some(base), Some(secret)) = (self.base_url.as_deref(), self.secret.as_deref()) else {
             tracing::warn!(
@@ -282,7 +279,7 @@ impl WebsiteRevalidator {
             return Revalidation::Skipped;
         };
 
-        let url = format!("{}/api/revalidate", base.trim_end_matches('/'));
+        let url = format!("{}/api/revalidate?action=enqueue", base.trim_end_matches('/'));
         let client = match reqwest::Client::builder().timeout(TIMEOUT).build() {
             Ok(client) => client,
             Err(err) => {
@@ -435,7 +432,7 @@ mod tests {
 
         assert_eq!(outcome, Revalidation::Applied);
         let request = rx.recv().unwrap();
-        assert!(request.starts_with("POST /api/revalidate HTTP/1.1\r\n"));
+        assert!(request.starts_with("POST /api/revalidate?action=enqueue HTTP/1.1\r\n"));
         assert!(request.contains("x-revalidate-secret: sekret\r\n"));
         assert!(request.contains(
             r#"{"changes":[{"kind":"pedia-entries","uniqueNames":["משה","משה-רבנו"]}]}"#

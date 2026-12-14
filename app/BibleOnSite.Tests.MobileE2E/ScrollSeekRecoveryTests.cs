@@ -18,12 +18,7 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
     [Fact]
     public void SeekRecoversAStepOvershotPastTheViewport() => Scenario(() =>
     {
-        Page.Tap(Platform.FlyoutButton);
-        // The last drawer row sits below the fold on taller drawers (CI's
-        // Pixel 7); scroll the drawer to it rather than tapping blind, then
-        // tap through the page helper so a recycled view re-resolves.
-        Page.ScrollFlyoutTo("FlyoutPreferences");
-        Page.Tap("FlyoutPreferences");
+        Page.OpenReaderPreferences();
         Page.Tap("SettingsDisplayRow");
         // Start with a visible control in the first card. A large setup
         // swipe can carry a deeper control across the entire viewport
@@ -35,21 +30,13 @@ public sealed class ScrollSeekRecoveryTests(ITestOutputHelper output, MobileDevi
     });
 
     [Fact]
-    public void SeekRecoversAnOvershotFlyoutItem() => Scenario(() =>
+    public void SeekRecoversAnOvershotHomeTile() => Scenario(() =>
     {
-        Page.Tap(Platform.FlyoutButton);
-        // Same overshoot inside the flyout drawer on its FIRST row: a bottom
-        // row can never pass the top edge (the scroll clamps at the end), but
-        // a leading row does once deeper items fill the viewport. At densities
-        // where the item list already fits the drawer (the Android CI
-        // emulator), nothing can scroll off — skip rather than assert an
-        // unreachable precondition.
-        var id = "FlyoutAlHaperek";
-        if (!ScrolledOffscreen(id, () => Page.DragFlyoutSurface(down: true)))
-        {
-            Assert.Skip($"the flyout fits its viewport at this density, so {id} cannot overshoot");
-        }
-        Assert.NotNull(Page.ScrollFlyoutTo(id));
+        Page.ReturnHome();
+        const string id = "HomeDailyPerek";
+        Assert.True(ScrolledOffscreen(id, () => Platform.ScrollPageDown(Driver!)),
+            "the Home daily card never left the viewport");
+        Assert.NotNull(Page.ScrollToVisible(id));
     });
 
     private bool ScrolledOffscreen(string id, Action scrollDown)

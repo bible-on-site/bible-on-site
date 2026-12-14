@@ -293,6 +293,15 @@ mod tests {
         for rows_affected in [0, 1] {
             let db = Database::from_connection(
                 MockDatabase::new(DatabaseBackend::MySql)
+                    .append_query_results([if rows_affected > 0 {
+                        vec![dedication::Model {
+                            id: 7,
+                            subject: "existing".into(),
+                            expires_at: None,
+                        }]
+                    } else {
+                        vec![]
+                    }])
                     // Pre-delete link read (old-side invalidation payload).
                     .append_query_results::<
                         std::collections::BTreeMap<String, sea_orm::Value>,
@@ -352,7 +361,7 @@ mod tests {
             (
                 "mutation { deleteDedication(id: 7) }",
                 MockDatabase::new(DatabaseBackend::MySql)
-                    .append_exec_errors([DbErr::Custom("private database detail".into())]),
+                    .append_query_errors([DbErr::Custom("private database detail".into())]),
                 "INTERNAL_SERVER_ERROR",
                 500,
             ),

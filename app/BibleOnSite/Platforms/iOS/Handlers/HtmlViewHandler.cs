@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using UIKit;
@@ -18,6 +19,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = (handler, _) => handler.UpdateContent(),
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -129,7 +131,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
 
     private readonly record struct RenderStyle(
         HtmlTextAlignment Alignment, HtmlTextDirection Direction,
-        double FontSize, double LineHeight, double H1, double H2, double H3);
+        double FontSize, double LineHeight, double H1, double H2, double H3, Color? TextColor);
 
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
@@ -172,7 +174,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         var h2Scale = virtualView.H2FontSizeMultiplier;
         var h3Scale = virtualView.H3FontSizeMultiplier;
         var style = new RenderStyle(virtualView.TextAlignment, virtualView.TextDirection,
-            fontSize, virtualView.LineHeight, h1Scale, h2Scale, h3Scale);
+            fontSize, virtualView.LineHeight, h1Scale, h2Scale, h3Scale, virtualView.TextColor);
         if (style == _renderedStyle && string.Equals(html, _renderedHtml, StringComparison.Ordinal))
         {
             return;
@@ -206,7 +208,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 _ => NSWritingDirection.Natural
             }
         };
-        var textColor = GetTextColor();
+        var textColor = style.TextColor?.ToPlatform() ?? GetTextColor();
         /* The marker accent is the tint UITextView paints links with — the
            reference color the note-list letters must match. Read on the main
            thread: UIKit views must not be touched from the parse task. */
@@ -357,10 +359,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
     }
 
     /// <summary>
-    /// Y offset (density-independent units) of the match's line inside the
-    /// UITextView — null until the text is laid out.
+    /// Vertical bounds (density-independent units) of the match inside the
+    /// UITextView. Returns null until the positions are available.
     /// </summary>
-    internal NFloat? GetSearchMatchTopDips()
+    internal (double Top, double Bottom)? GetSearchMatchBoundsDips()
     {
         if (PlatformView is not { } viewport || VirtualView is not { HasSearchMatch: true } view)
         {
@@ -372,19 +374,22 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         {
             return null;
         }
-        var (start, _) = Helpers.SearchMatch.ToRawRange(
+        var (start, end) = Helpers.SearchMatch.ToRawRange(
             text,
             new Helpers.SearchMatchSpan(view.SearchMatchStart, view.SearchMatchLength));
-        var position = platformView.GetPosition(platformView.BeginningOfDocument,
-            (nint)Math.Clamp(start, 0, text.Length - 1));
-        if (position == null)
+        var startOffset = Math.Clamp(start, 0, text.Length - 1);
+        var endOffset = Math.Clamp(end - 1, startOffset, text.Length - 1);
+        var documentStart = platformView.BeginningOfDocument;
+        var firstPosition = platformView.GetPosition(documentStart, (nint)startOffset);
+        var lastPosition = endOffset == startOffset ? firstPosition : platformView.GetPosition(documentStart, (nint)endOffset);
+        if (firstPosition == null || lastPosition == null)
         {
             return null;
         }
-        var rect = platformView.GetCaretRectForPosition(position);
-        // The caret rect is already in text-view coordinates — the container
-        // inset is included, do not add it again.
-        return platformView.ConvertRectToView(rect, viewport).Y;
+        // The caret rects already include the text container inset.
+        var first = platformView.ConvertRectToView(platformView.GetCaretRectForPosition(firstPosition), viewport);
+        var last = platformView.ConvertRectToView(platformView.GetCaretRectForPosition(lastPosition), viewport);
+        return ((double)first.Y, (double)(last.Y + last.Height));
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
 	validateAudienceChange,
+	validateBulletinRecipientsRequest,
 	validateEmailQueueRequest,
 	validateInactivityUnsubscribe,
 	validateSubscriberChange,
@@ -44,6 +45,17 @@ export const setDailyBulletinEmailRollout = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const { setRolloutState } = await import("./rollout-state.server");
 		return setRolloutState(data);
+	});
+
+export const getDailyBulletinEmailRecipients = createServerFn({
+	method: "GET",
+})
+	.validator(validateBulletinRecipientsRequest)
+	.handler(async ({ data }) => {
+		const { readBulletinEmailRecipients } = await import(
+			"./bulletin-engagement.server"
+		);
+		return readBulletinEmailRecipients(data);
 	});
 
 export const getDailyBulletinEmailEngagement = createServerFn({

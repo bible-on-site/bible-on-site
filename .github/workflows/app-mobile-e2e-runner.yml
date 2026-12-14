@@ -21,7 +21,7 @@ on:
       shard:
         type: string
         default: ""
-      ios_plan_artifact:
+      shard_plan_artifact:
         description: "Shard-plan artifact; its shards/shard-N.json assigns this leg's cases (#2263)"
         type: string
         default: ""
@@ -87,15 +87,11 @@ jobs:
       # Same idea for the iOS device-state capture below: bump when the quiesce
       # or restore semantics change so a differently-captured dir cannot load.
       IOS_SIM_STATE_RECIPE: r1
-      # Single source for the .NET SDK and workload-set pins (see #1871):
-      # the toolchain cache id and the workload install read from here, and the
-      # Verify step asserts the resolved SDK matches. SDK installation itself
-      # is pinned by the root global.json, which must stay identical to this.
-      DOTNET_SDK_VERSION: "11.0.100"
       # .NET 11 workload sets are band-scoped to 11.0.1xx; 11.0.100.1 is the
       # band's first set and selects iOS 27.2 (Xcode 27.2 required) — the
       # matching Xcode_27* installation is selected below; #2566 tracked the
-      # earlier deferral while the image lagged.
+      # earlier deferral while the image lagged. Regression coverage validates
+      # this pin against the sdk-manifest band derived from root global.json.
       MAUI_WORKLOAD_SET: "11.0.100.1"
       # The Android legs pin the same 11.0.100.1 set: it ships Android SDK
       # 37.2.x, which honors AndroidR8ObfuscationMode and emits the r8.json
@@ -105,6 +101,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Resolve .NET SDK pin
+        id: dotnet-sdk
+        # The strict pin and manifest band are derived here; the workload-set
+        # pin stays explicit because iOS and Android can intentionally diverge.
+        run: node devops/github/ci/dotnet-toolchain.mjs --global-json global.json --github-output "$GITHUB_OUTPUT"
 
       # Restoring the emulator SDK after the Release APK build exhausted a
       # hosted runner's disk, killing its worker before tests or logs uploaded.
@@ -134,10 +136,7 @@ jobs:
       # at resolution time; this assertion makes a selection skew fail loudly
       # here instead of surfacing as an ios-build manifest mismatch on a retry.
       - name: Verify .NET SDK selection
-        run: |
-          resolved=$(dotnet --version)
-          echo "Resolved .NET SDK: $resolved (pinned: $DOTNET_SDK_VERSION)"
-          test "$resolved" = "$DOTNET_SDK_VERSION"
+        run: node devops/github/ci/dotnet-toolchain.mjs --global-json global.json --verify-resolved
 
       - name: Prepare managed test-host stack capture
         env:
@@ -216,7 +215,7 @@ jobs:
           # `dotnet --version` rolls forward to the newest SDK baked into the
           # image, which can differ between jobs on the same runner label; the
           # pinned SDK above is the version actually installed and used.
-          echo "id=xcode${XCODE_VER}-dotnet${{ env.DOTNET_SDK_VERSION }}-mauiios${{ env.MAUI_WORKLOAD_SET }}" >> "$GITHUB_OUTPUT"
+          echo "id=xcode${XCODE_VER}-dotnet${{ steps.dotnet-sdk.outputs.sdk-version }}-mauiios${{ env.MAUI_WORKLOAD_SET }}" >> "$GITHUB_OUTPUT"
 
       # Resolve-before-restore: the same selection boot uses, without the
       # runtime download — a miss leaves boot's download fallback untouched.
@@ -264,11 +263,11 @@ jobs:
       # selector falls back to the full applicable suite (#2085). Shadow mode
       # computes the deterministic subset for evidence while the suite still
       # runs everything; a discovery problem resolves to selectAll — never to
-      # a silently empty run. iOS shard legs skip this entirely: the plan job
+      # a silently empty run. Shard jobs skip this entirely: the plan job
       # already selected and partitioned the suite once for the whole matrix,
       # and each leg stages its assigned manifest below (#2263).
       - name: Download baseline and select affected tests
-        if: inputs.mode != 'build' && inputs.mode != 'release-smoke' && inputs.mode != 'device-tests' && inputs.ios_plan_artifact == ''
+        if: inputs.mode != 'build' && inputs.mode != 'release-smoke' && inputs.mode != 'device-tests' && inputs.shard_plan_artifact == ''
         id: selection
         background: true
         env:
@@ -401,24 +400,29 @@ jobs:
         background: true
         run: bun run --cwd app/mobile-e2e ios:wda
 
-      # Dynamic iOS shards (#2263): the plan job decided this leg's cases once
+      # The plan job decided this leg's cases once
       # for the whole matrix, so the leg stages its assigned manifest verbatim
       # instead of selecting again. A missing or mismatched manifest fails here
       # — never widens silently to the full suite.
-      - name: Download iOS shard plan
-        if: inputs.mode != 'build' && inputs.ios_plan_artifact != ''
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ inputs.ios_plan_artifact }}
-          path: ${{ runner.temp }}/ios-plan
+      - name: Download shard plan
+        if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD_PLAN_ARTIFACT: ${{ inputs.shard_plan_artifact }}
+          SHARD: ${{ inputs.shard }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "$SHARD_PLAN_ARTIFACT" \
+            --out "${{ runner.temp }}/shard-plan"
+          test -f "${{ runner.temp }}/shard-plan/shards/shard-$SHARD.json"
 
-      - name: Stage assigned iOS shard manifest
-        if: inputs.mode != 'build' && inputs.ios_plan_artifact != ''
+      - name: Stage assigned shard manifest
+        if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
         id: shard_manifest
         run: |
-          MANIFEST="${{ runner.temp }}/ios-plan/shards/shard-${{ inputs.shard }}.json"
+          MANIFEST="${{ runner.temp }}/shard-plan/shards/shard-${{ inputs.shard }}.json"
           if [ ! -f "$MANIFEST" ]; then
-            echo "::error::No shard manifest for iOS shard ${{ inputs.shard }} in ${{ inputs.ios_plan_artifact }}."
+            echo "::error::No manifest for ${{ inputs.platform }} shard ${{ inputs.shard }} in ${{ inputs.shard_plan_artifact }}."
             exit 1
           fi
           node -e '
@@ -426,12 +430,14 @@ jobs:
             const problems = [];
             if (m.shard !== Number(process.argv[2])) problems.push(`manifest is for shard ${m.shard}`);
             if (m.testedSha !== process.argv[3]) problems.push(`manifest tested ${m.testedSha}`);
+            if (m.platform !== process.argv[4]) problems.push(`manifest is for ${m.platform}`);
             if (!Array.isArray(m.selected) || m.selected.length === 0) problems.push("manifest assigns no cases");
-            if (problems.length > 0) throw new Error(`Bad iOS shard manifest: ${problems.join("; ")}.`);
-          ' "$MANIFEST" "${{ inputs.shard }}" "${{ github.sha }}"
+            if (problems.length > 0) throw new Error(`Bad shard manifest: ${problems.join("; ")}.`);
+          ' "$MANIFEST" "${{ inputs.shard }}" "${{ github.sha }}" "${{ inputs.platform_id }}"
           mkdir -p "$MOBILE_E2E_ARTIFACTS"
           cp "$MANIFEST" "$MOBILE_E2E_ARTIFACTS/case-manifest.json"
-          cp "${{ runner.temp }}/ios-plan/ios-shard-plan.json" "$MOBILE_E2E_ARTIFACTS/ios-shard-plan.json"
+          PLAN="${{ inputs.platform_id }}-shard-plan.json"
+          cp "${{ runner.temp }}/shard-plan/$PLAN" "$MOBILE_E2E_ARTIFACTS/$PLAN"
           echo "manifest=$MOBILE_E2E_ARTIFACTS/case-manifest.json" >> "$GITHUB_OUTPUT"
 
       # The simulator and WDA are already warming while the archive transfers.
@@ -473,16 +479,19 @@ jobs:
 
       # iOS legs stay on the Xcode-27-compatible set; Android legs take the
       # newer set carrying Android SDK 36.1.118 (#2708). Resolve once so the
-      # cache key and the install can never disagree.
+      # cache key and the install can never disagree, and fail before either
+      # when the pin no longer belongs to global.json's sdk-manifest band.
       - name: Resolve workload set pin
         if: inputs.mode != 'prebuilt-run'
         id: workload-set
         run: |
           if [ "${{ inputs.workload }}" = "maui-android" ]; then
-            echo "version=${{ env.MAUI_WORKLOAD_SET_ANDROID }}" >> "$GITHUB_OUTPUT"
+            version='${{ env.MAUI_WORKLOAD_SET_ANDROID }}'
           else
-            echo "version=${{ env.MAUI_WORKLOAD_SET }}" >> "$GITHUB_OUTPUT"
+            version='${{ env.MAUI_WORKLOAD_SET }}'
           fi
+          node devops/github/ci/dotnet-toolchain.mjs --global-json global.json --validate-workload-set "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # Linux images include root-owned SDK directories; tar must be able to
       # restore their metadata as the runner, just like the Android SDK below.
@@ -509,14 +518,14 @@ jobs:
             ${{ env.DOTNET_ROOT }}/metadata
             ${{ env.DOTNET_ROOT }}/sdk-manifests
             ${{ env.DOTNET_ROOT }}/template-packs
-          key: ${{ runner.os }}-${{ runner.arch }}-dotnet-${{ env.DOTNET_SDK_VERSION }}-${{ inputs.workload }}-${{ steps.workload-set.outputs.version }}
+          key: ${{ runner.os }}-${{ runner.arch }}-dotnet-${{ steps.dotnet-sdk.outputs.sdk-version }}-${{ inputs.workload }}-${{ steps.workload-set.outputs.version }}
 
       - name: Install MAUI workload
         if: inputs.mode != 'prebuilt-run'
-        # 11.0.100.1 selects the iOS 27.2 / Android 37.2 SDKs under SDK 11.
         # Foreign-band sdk-manifests claiming the same packs abort the install.
         run: |
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          feature_band='${{ steps.dotnet-sdk.outputs.feature-band }}'
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
           dotnet workload install ${{ inputs.workload }} --version ${{ steps.workload-set.outputs.version }}
 
@@ -786,8 +795,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2.38.0
         env:
           MOBILE_UDID: emulator-5554
-          # Empty in shadow mode: the manifest is reported, not enforced.
-          MOBILE_E2E_SELECTION: ${{ inputs.e2e_selection_mode == 'enforce' && steps.selection.outputs.manifest || '' }}
+          MOBILE_E2E_SELECTION: ${{ inputs.shard_plan_artifact != '' && steps.shard_manifest.outputs.manifest || (inputs.e2e_selection_mode == 'enforce' && steps.selection.outputs.manifest || '') }}
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
           arch: ${{ env.ANDROID_ABI }}
@@ -878,10 +886,13 @@ jobs:
       - name: Wait for iPhone simulator
         wait-all:
 
-      # The host is quiet here — simulator boot and WDA preparation drained at
-      # the gate above. The unit slice bounds a one-second loopback handshake
-      # (#3468), so it must not race those background preps; it still gates the
-      # expensive shard run below.
+      # The gate above drains simulator boot and WDA preparation, but this is
+      # still a device shard host rather than the pre-device build leg. The
+      # build leg already ran the unit tests whose assertions depend on precise
+      # host scheduling in a job where neither preparation runs; they must not
+      # repeat here, where a starvation spike can exceed their budgets (#3968).
+      # The remaining unit slice still validates the restored runtime and gates
+      # the expensive shard run below.
       - name: Validate restored runtimes without NuGet cache
         if: inputs.mode == 'prebuilt-run'
         working-directory: app
@@ -889,7 +900,7 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/ios-prebuilt-empty-nuget
         run: |
           dotnet devops/bin/Debug/_build.dll ListMobileE2E --configuration Debug
-          dotnet BibleOnSite.Tests.MobileE2E/bin/Debug/net11.0/BibleOnSite.Tests.MobileE2E.dll --filter-query '/[(Category=Unit)]' --progress off
+          dotnet BibleOnSite.Tests.MobileE2E/bin/Debug/net11.0/BibleOnSite.Tests.MobileE2E.dll --filter-trait Category=Unit --filter-not-trait HostTiming=Sensitive --progress off
           echo "NUGET_PACKAGES=$NUGET_PACKAGES" >> "$GITHUB_ENV"
 
       # The xcode-27-arm64 20261112.0361.1 runner image can destroy a simulator
@@ -914,7 +925,7 @@ jobs:
           # A planned leg always enforces its shard manifest — the partition is
           # the assignment, not a narrowing hint. Android legs keep shadow-mode
           # reporting: empty unless enforce passes the selection manifest.
-          MOBILE_E2E_SELECTION: ${{ inputs.ios_plan_artifact != '' && steps.shard_manifest.outputs.manifest || (inputs.e2e_selection_mode == 'enforce' && steps.selection.outputs.manifest || '') }}
+          MOBILE_E2E_SELECTION: ${{ inputs.shard_plan_artifact != '' && steps.shard_manifest.outputs.manifest || (inputs.e2e_selection_mode == 'enforce' && steps.selection.outputs.manifest || '') }}
         run: bun run --cwd app/mobile-e2e test
 
       # Coverage resets, dump pulls and device-diagnostics captures are
@@ -1002,7 +1013,7 @@ jobs:
             exit 0
           fi
           INCOMPLETE_ARGS=()
-          if [ "$PILOT_OUTCOME" != "success" ] || [ "${{ inputs.platform }}" = "iOS" ]; then
+          if [ "$PILOT_OUTCOME" != "success" ] || [ "${{ inputs.shard_plan_artifact }}" != "" ] || [ "${{ inputs.platform }}" = "iOS" ]; then
             INCOMPLETE_ARGS=(--incomplete)
           fi
           node devops/e2e-coverage-trees/e2e-coverage-trees.ts extract \
@@ -1026,7 +1037,7 @@ jobs:
           PILOT_OUTCOME: ${{ inputs.platform == 'iOS' && steps['pilot-ios'].outcome || steps.pilot.outcome }}
         run: |
           INCOMPLETE_ARGS=()
-          if [ "$PILOT_OUTCOME" != "success" ] || [ "${{ inputs.platform }}" = "iOS" ]; then
+          if [ "$PILOT_OUTCOME" != "success" ] || [ "${{ inputs.shard_plan_artifact }}" != "" ] || [ "${{ inputs.platform }}" = "iOS" ]; then
             INCOMPLETE_ARGS=(--incomplete)
           fi
           EXEC_ARGS=()
@@ -1042,11 +1053,10 @@ jobs:
 
       # Shadow-mode parity (#2085): score this leg's selection manifest
       # against the outcomes the full run observed — an unselected failure is
-      # the parity miss the rollout gate counts before enforcement. Android
-      # only: iOS legs execute a shard assignment, and suite-level parity is
-      # scored by merge_ios against the merged tree. Pure diagnostics.
+      # the parity miss the rollout gate counts before enforcement. Planned
+      # shards score parity after merge, when the full tree is available.
       - name: Verify shadow selection parity
-        if: inputs.mode != 'build' && inputs.mode != 'device-tests' && inputs.platform == 'Android' && (always() && !cancelled())
+        if: inputs.mode != 'build' && inputs.mode != 'device-tests' && inputs.platform == 'Android' && inputs.shard_plan_artifact == '' && (always() && !cancelled())
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts verify \
             --manifest "$MOBILE_E2E_ARTIFACTS/selection-manifest.json" \
@@ -1057,7 +1067,7 @@ jobs:
       # successful default-branch run; PR and merge-queue evidence stays
       # provisional inside the run's appium artifact.
       - name: Publish coverage-tree baseline
-        if: inputs.platform == 'Android' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && (steps.pilot.outcome == 'success' || steps['pilot-ios'].outcome == 'success') && steps.collect.outcome == 'success' && steps['silent-failures'].outcome == 'success'
+        if: inputs.platform == 'Android' && inputs.shard_plan_artifact == '' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.pilot.outcome == 'success' && steps.collect.outcome == 'success' && steps['silent-failures'].outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: app-mobile-e2e-coverage.master.${{ inputs.platform_id }}
@@ -1070,7 +1080,7 @@ jobs:
       # default-branch run refreshes it, so a partial or selected run can
       # never overwrite a complete baseline.
       - name: Publish app coverage baseline
-        if: inputs.platform == 'Android' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && (steps.pilot.outcome == 'success' || steps['pilot-ios'].outcome == 'success') && steps.coverage-apply.outcome == 'success' && steps['silent-failures'].outcome == 'success'
+        if: inputs.platform == 'Android' && inputs.shard_plan_artifact == '' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.pilot.outcome == 'success' && steps.coverage-apply.outcome == 'success' && steps['silent-failures'].outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: app-e2e-coverage.master.${{ inputs.artifact }}
@@ -1083,7 +1093,7 @@ jobs:
       # automation-id baseline above. Runs without exec coverage (no
       # template → no extracted tree) skip the publish.
       - name: Publish exec coverage-tree baseline
-        if: inputs.platform == 'Android' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && (steps.pilot.outcome == 'success' || steps['pilot-ios'].outcome == 'success') && steps['exec-tree'].outcome == 'success' && steps['exec-tree'].outputs.exec-coverage-tree != '' && steps['silent-failures'].outcome == 'success'
+        if: inputs.platform == 'Android' && inputs.shard_plan_artifact == '' && always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.pilot.outcome == 'success' && steps['exec-tree'].outcome == 'success' && steps['exec-tree'].outputs.exec-coverage-tree != '' && steps['silent-failures'].outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: app-mobile-e2e-exec-coverage.master.${{ inputs.artifact }}
@@ -1091,8 +1101,8 @@ jobs:
           retention-days: 90
           overwrite: true
 
-      - name: Upload iOS runner merge inputs
-        if: inputs.mode != 'build' && (inputs.platform == 'iOS' && always() && !cancelled())
+      - name: Upload runner merge inputs
+        if: inputs.mode != 'build' && inputs.shard_plan_artifact != '' && always() && !cancelled()
         uses: actions/upload-artifact@v7
         with:
           overwrite: true

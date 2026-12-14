@@ -30,34 +30,32 @@
 
     <Grid x:Name="MainGrid" RowDefinitions="Auto,*">
         <Grid x:Name="ReaderToolbar" Grid.Row="0" MinimumHeightRequest="56"
+              IsEnabled="{Binding IsVisible, Source={x:Reference PerekPickerPopup}, Converter={StaticResource InvertedBoolConverter}, x:DataType=controls:PerekPickerPopup}"
               BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
             <controls:SharedTopBar x:Name="NormalNavigationBar" NavigationAutomationId="ReaderNavigationButton">
                 <controls:SharedTopBar.CenterContent>
-                    <Grid>
-                <Button x:Name="NormalNavigationTitle"
+                    <Grid IsClippedToBounds="True">
+                <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="NormalNavigationTitle"
                    AutomationId="PerekSource"
                    Text="{Binding Source}"
                    FontSize="20"
                    Padding="12,0"
-                   HeightRequest="40"
-                   CornerRadius="14"
-                   BorderWidth="0"
                    IsVisible="True"
-                   BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}"
-                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                    VerticalOptions="Center"
                    HorizontalOptions="Fill"
                    Margin="4,0"
                    SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnPerekSourceClicked"/>
-                <controls:TappableView x:Name="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                        Margin="{Binding Margin, Source={x:Reference NormalNavigationTitle}, x:DataType=Button}"
                         Activated="OnPerekSourceClicked"
                         SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                         ToolTipProperties.Text="חיפוש (Ctrl+F)">
-                    <Border HeightRequest="40" Margin="4,0" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                    <Border HeightRequest="40" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
                             BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}">
                         <Label x:Name="SearchIntroductionText" Text="חיפוש בתנ&quot;ך..." FontSize="20" VerticalOptions="Center"
+                               MaxLines="1" LineBreakMode="TailTruncation"
                                HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                     </Border>
                 </controls:TappableView>
@@ -65,6 +63,7 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                     <!-- Fluent outlined/filled bookmark vectors: state must be visible
                          before and after the one-tap command, not only in preferences. -->
                     <controls:TappableView x:Name="ReaderBookmarkButton"
@@ -83,12 +82,13 @@
                                   Data="M6.19094 21.8547C5.6948 22.2117 5.00293 21.8571 5.00293 21.2459V6.25C5.00293 4.45507 6.458 3 8.25293 3H15.7513C17.5462 3 19.0013 4.45507 19.0013 6.25V21.2459C19.0013 21.8571 18.3094 22.2117 17.8133 21.8547L12.0021 17.6738L6.19094 21.8547Z"/>
                         </Grid>
                     </controls:TappableView>
-                    <Button x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
-                            Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontFamily="FluentIcons" FontSize="20"
-                            WidthRequest="48" HeightRequest="44" Padding="0" BackgroundColor="Transparent"
-                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                            VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
-                            Clicked="OnReaderMenuButtonClicked"/>
+                    <Grid VerticalOptions="Center">
+                        <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
+                                SemanticProperties.Description="אפשרויות הקריאה"
+                                Clicked="OnReaderMenuButtonClicked"/>
+                        <controls:ReaderToolsGlyph BindingContext="{x:Reference ReaderMenuButton}" x:DataType="Button"
+                                                   Opacity="{Binding Opacity}"/>
+                    </Grid>
                 </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
@@ -149,16 +149,27 @@
                           Position="{Binding CarouselPosition, Mode=TwoWay}"
                           CurrentItemChanged="OnCarouselItemChanged"
                           Loop="False"
-                          PeekAreaInsets="1"
                           Margin="0">
+                    <!-- Windows shows exactly one chapter in its measured
+                         viewport (#3923); touch keeps the one-dip swipe hint. -->
+                    <CarouselView.PeekAreaInsets>
+                        <OnPlatform x:TypeArguments="Thickness" Default="1">
+                            <On Platform="Windows" Value="0"/>
+                        </OnPlatform>
+                    </CarouselView.PeekAreaInsets>
                 <CarouselView.ItemTemplate>
                     <DataTemplate x:DataType="models:Perek">
                         <!-- Full perek page: header + CollectionView of pasukim.
                              On Windows the column caps at ReaderColumnMaxWidth and
                              centers (#2766) — full-bleed text on a maximized
                              monitor is unreadable; touch platforms fill. -->
-                        <Grid RowDefinitions="Auto,*"
-                              AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                        <Grid AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                            <!-- The carousel cell itself must fill the measured
+                                 viewport; only the reading column inside it is
+                                 capped/centered. Otherwise the cell shrink-wraps
+                                 to 920 dips and adjacent chapters peek into the
+                                 docked/undocked viewport on Windows (#3923). -->
+                            <Grid RowDefinitions="Auto,*">
                             <!-- Default must be PositiveInfinity — an explicit -1
                                  collapses the element on mobile (it counts as a set
                                  maximum, not as "unset"). -->
@@ -228,16 +239,10 @@
                                      recitation. Without installed audio the tap downloads
                                      the sefer's pack in place (#3704) — the spinner takes
                                      the button's slot until the recording plays. -->
-                                <Button x:Name="HeaderPlayButton"
+                                <Button Style="{x:Static controls:AppButtonStyles.CompactIcon}" x:Name="HeaderPlayButton"
                                         AutomationId="HeaderPlayButton"
                                         Text="{x:Static fonts:FluentUI.headphones_24_regular}"
-                                        FontFamily="FluentIcons"
                                         FontSize="20"
-                                        WidthRequest="40"
-                                        HeightRequest="40"
-                                        Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                         HorizontalOptions="Start"
                                         VerticalOptions="Center"
                                         Margin="8,0"
@@ -270,9 +275,9 @@
                                         <Binding Path="Pasukim"/>
                                         <Binding Path="BindingContext.IsShnayimMikraEnabled" Source="{x:Reference PerekPageRoot}"/>
                                         <Binding Path="BindingContext.FontFactor" Source="{x:Reference PerekPageRoot}"/>
-                                        <!-- Re-evaluates the items when הסתר שם השם changes so every
-                                             realized/recycled row re-reads Pasuk.FormattedText. -->
-                                        <Binding Path="BindingContext.DivineNameMaskingRevision" Source="{x:Reference PerekPageRoot}"/>
+                                        <!-- Re-evaluates the items when display-affecting text preferences change
+                                             so every realized/recycled row re-reads Pasuk.FormattedText. -->
+                                        <Binding Path="BindingContext.TextDisplayRevision" Source="{x:Reference PerekPageRoot}"/>
                                     </MultiBinding>
                                 </CollectionView.ItemsSource>
                                 <CollectionView.Footer>
@@ -340,11 +345,11 @@
                                     <VerticalStackLayout VerticalOptions="Center"
                                                          HorizontalOptions="Center"
                                                          Padding="20">
-                                        <Image Source="loading_book_anim.gif"
-                                               IsAnimationPlaying="True"
-                                               HeightRequest="60"
-                                               WidthRequest="60"
-                                               Aspect="AspectFit"/>
+                                        <controls:LoadingBookImage
+                                                                  IsAnimationPlaying="True"
+                                                                  HeightRequest="60"
+                                                                  WidthRequest="60"
+                                                                  Aspect="AspectFit"/>
                                         <Label Text="מתחבר לפרק..."
                                                AutomationId="PerekLoadingLabel"
                                                FontSize="18"
@@ -372,7 +377,7 @@
                                                              Pasukim="{Binding Pasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference PerekPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference PerekPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference PerekPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference PerekPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
@@ -385,6 +390,7 @@
                                                  BackgroundColor="Transparent"/>
                                 </VerticalStackLayout>
                             </ScrollView>
+                            </Grid>
                         </Grid>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
@@ -405,6 +411,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>
@@ -459,8 +466,8 @@
               PlayRequested="OnFocusedPlayClicked"/>
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>
         <controls:RecitationPlaybackHost x:Name="RecitationPlayerHost" Grid.Row="1"/>
-        <controls:PerekPickerPopup x:Name="PerekPickerPopup" Grid.Row="1"
-                                   ZIndex="200"
+        <controls:PerekPickerPopup x:Name="PerekPickerPopup" Grid.RowSpan="2"
+                                   ZIndex="600"
                                    PerekSelected="OnPerekPickerSelected"/>
     </Grid>
 

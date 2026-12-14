@@ -12,6 +12,7 @@ import {
 	validateApiSequence,
 } from "~/lib/tanahpedia/contribution-api";
 import type { Contribution } from "~/lib/tanahpedia/contributions";
+import { adminIsShuttingDown, onAdminShutdown } from "../admin-shutdown.server";
 import { query } from "../db";
 import { currentContributionApiContract } from "./contribution-api-adapters.server";
 import {
@@ -203,23 +204,35 @@ export async function migrateOpenContributionPrs(
 }
 
 let startup: Promise<unknown> | undefined;
+let shutdownRegistered = false;
 export function ensureContributionMigrationsStarted(): void {
-	if (startup) return;
+	if (startup || adminIsShuttingDown()) return;
+	if (!shutdownRegistered) {
+		onAdminShutdown(() => startup);
+		shutdownRegistered = true;
+	}
 	startup = import("./contribution-article-import.server")
-		.then(({ importLegacyArticleLinkProposals }) =>
-			importLegacyArticleLinkProposals(),
-		)
-		.then(() => migrateOpenContributionPrs())
+		.then(({ importLegacyArticleLinkProposals }) => {
+			if (!adminIsShuttingDown()) return importLegacyArticleLinkProposals();
+		})
+		.then(() => {
+			if (!adminIsShuttingDown()) return migrateOpenContributionPrs();
+		})
 		.then(async () => {
+			if (adminIsShuttingDown()) return;
 			const { refreshRegisteredContributionAgents } = await import(
 				"./contribution-agent-registry.server"
 			);
+			if (adminIsShuttingDown()) return;
 			await refreshRegisteredContributionAgents();
+			if (adminIsShuttingDown()) return;
 			const {
 				reconcileContributionAgentAssignments,
 				ensureContributionAgentRuntimeStarted,
 			} = await import("./contribution-agent-runtime.server");
+			if (adminIsShuttingDown()) return;
 			await reconcileContributionAgentAssignments();
+			if (adminIsShuttingDown()) return;
 			ensureContributionAgentRuntimeStarted();
 			const { ensureContributionRebasesStarted } = await import(
 				"./contribution-rebase-runtime.server"

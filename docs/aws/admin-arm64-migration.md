@@ -8,12 +8,12 @@ the [AWS architecture guide](architecture/aws-architecture.md).
 
 Since the amd64 retirement (#3794), a single `package_admin` job on the native
 ARM runner builds the admin Dockerfile and source version, with the
-`admin-arm64` build cache scope. Every packaged image must pass the native
-verifier before it is stored: genuine runner architecture, Linux image
-metadata, runtime `uname`, Cognito SSO redirect and server-function protection
-probes, plus a real read of a seeded bulletin PDF through the anonymous
-document endpoint against the verifier-owned disposable MySQL server — never
-production data.
+`admin-arm64` build cache scope. The native verifier checks the runner
+architecture, Linux image metadata, and container `uname` before the workflow
+stores the image. It checks that unauthenticated page requests redirect to
+Cognito and unauthenticated server-function requests return 401. Using its
+disposable MySQL fixture, it also checks that bulletin document URLs with both
+a seeded hash and an unknown hash redirect to Cognito.
 
 The ARM64 archive is the only release archive:
 `bible-on-site-admin-v<version>-arm64.tar.gz`. The release job requires the

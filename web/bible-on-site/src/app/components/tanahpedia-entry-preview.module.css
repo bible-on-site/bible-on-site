@@ -3,6 +3,8 @@
 	z-index: 10001;
 	/* Never wider than the viewport minus the positioning margin. */
 	max-width: min(320px, calc(100vw - 16px));
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
 	padding: 12px 16px;
 	background: #fff;
 	border: 1px solid #d1d5db;
@@ -57,6 +59,132 @@
 	font-style: italic;
 }
 
+.previewMedia {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.previewFigure {
+	margin: 0;
+}
+
+.previewImage {
+	display: block;
+	width: 100%;
+	height: 88px;
+	object-fit: cover;
+	border-radius: var(--radius-sm, 4px);
+	border: 1px solid #e5e7eb;
+	background: #f3f4f6;
+}
+
+.previewCredit {
+	display: flex;
+	gap: 4px;
+	align-items: flex-start;
+	margin-top: 3px;
+	font-size: 10.5px;
+	line-height: 1.35;
+	color: #6b7280;
+}
+
+.previewImageInfo {
+	flex: none;
+}
+
+.previewImageInfo summary {
+	cursor: pointer;
+}
+
+.previewImageInfo dl {
+	margin: 2px 0 0;
+}
+
+.previewImageInfoRow {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px;
+}
+
+.previewImageInfoRow dt {
+	font-weight: 700;
+}
+
+.previewImageInfoRow dd {
+	margin: 0;
+}
+
+.previewImageInfo a {
+	color: var(--link-accent, #1552ac);
+}
+
+.previewFacts {
+	margin: 8px 0 0;
+	font-size: 12px;
+	line-height: 1.45;
+}
+
+.previewFact {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 6px;
+	padding: 2px 0;
+}
+
+.previewFact dt {
+	font-weight: 700;
+	color: #374151;
+}
+
+.previewFact dd {
+	margin: 0;
+	color: #4b5563;
+}
+
+.previewFact a {
+	color: var(--link-accent, #1552ac);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+}
+
+.previewMap {
+	margin-top: 8px;
+	padding: 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.previewMapFrame {
+	/* Reserve the provider's final height while its lazy chunk loads. */
+	height: 150px;
+}
+
+.previewMapLegend {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+.previewMap :global(.leaflet-control-attribution) {
+	font-size: 8px;
+	padding: 1px 3px;
+}
+
+@media (max-width: 360px) {
+	.previewMedia {
+		grid-template-columns: 1fr;
+	}
+}
+
 @media (prefers-color-scheme: dark) {
 	.popover {
 		background: #1a1f2e;
@@ -75,6 +203,24 @@
 	.popoverSnippet h2,
 	.popoverSnippet h3,
 	.popoverSnippet h4 {
+		color: var(--accent-200);
+	}
+
+	.previewImage {
+		border-color: #3b4256;
+		background: #12151c;
+	}
+
+	.previewCredit,
+	.previewFact dd {
+		color: #9aa0a6;
+	}
+
+	.previewImageInfo a {
+		color: var(--accent-200);
+	}
+
+	.previewFact dt {
 		color: var(--accent-200);
 	}
 }

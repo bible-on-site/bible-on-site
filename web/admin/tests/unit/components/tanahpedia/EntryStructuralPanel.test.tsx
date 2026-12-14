@@ -68,8 +68,10 @@ vi.mock("~/server/tanahpedia/external-references", () => ({
 }));
 
 import { EntryStructuralPanel } from "~/components/tanahpedia/EntryStructuralPanel";
+import type { PlaceIdentificationRow } from "~/server/tanahpedia/structural";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
+import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
 
 function renderPanel(undoDurationMs = 30) {
 	const client = new QueryClient({
@@ -82,6 +84,23 @@ function renderPanel(undoDurationMs = 30) {
 			</UndoToastProvider>
 		</QueryClientProvider>,
 	);
+}
+
+function mockPlaceIdentifications(rows: PlaceIdentificationRow[]) {
+	getEntryStructuralContextMock.mockResolvedValue({
+		entryId: "entry-1",
+		linkedEntities: [
+			{
+				linkId: "place-link",
+				entityId: "place-entity",
+				entityType: "PLACE",
+				displayName: "ירושלים",
+				person: null,
+				place: { placeId: "place-id", identifications: rows },
+				externalReferences: [],
+			},
+		],
+	});
 }
 
 describe("EntryStructuralPanel", () => {
@@ -237,6 +256,7 @@ describe("EntryStructuralPanel", () => {
 									modern_name: "Jerusalem",
 									latitude: 31.77,
 									longitude: 35.23,
+									polygon: null,
 								},
 							],
 						},
@@ -615,6 +635,7 @@ describe("EntryStructuralPanel", () => {
 								modern_name: "Jerusalem City",
 								latitude: 31.8,
 								longitude: null,
+								polygon: null,
 							},
 							expect.objectContaining({ id: undefined, modern_name: "Zion" }),
 						],
@@ -626,6 +647,184 @@ describe("EntryStructuralPanel", () => {
 			await waitFor(() => {
 				expect(removeEntityMock).toHaveBeenCalledWith({ data: "place-link" });
 			});
+		});
+
+		it("inserts, previews, removes, and saves a polygon template", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(draft.value).toContain('"type":"Polygon"');
+			expect(
+				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).toBeInTheDocument();
+
+			fireEvent.click(controls.getByRole("button", { name: "הסר גבול" }));
+			expect(draft.value).toBe("");
+			expect(
+				controls.queryByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).not.toBeInTheDocument();
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			await waitFor(() =>
+				expect(replacePlaceIdentificationsMock).toHaveBeenCalled(),
+			);
+			const rows = replacePlaceIdentificationsMock.mock.calls[0][0].data.rows;
+			expect(rows[0].polygon).toEqual({
+				type: "Polygon",
+				coordinates: [
+					[
+						[35.23 - 0.01, 31.77 - 0.01],
+						[35.23 + 0.01, 31.77 - 0.01],
+						[35.23 + 0.01, 31.77 + 0.01],
+						[35.23 - 0.01, 31.77 + 0.01],
+						[35.23 - 0.01, 31.77 - 0.01],
+					],
+				],
+			});
+		});
+
+		it("shows invalid polygon feedback and the save error", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.change(
+				controls.getByLabelText("גבול שטח GeoJSON עבור זיהוי 1"),
+				{ target: { value: "{" } },
+			);
+			expect(controls.getByText("הפוליגון אינו תקין עדיין")).toBeInTheDocument();
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			expect(
+				await controls.findByText("פוליגון הזיהוי אינו JSON תקין"),
+			).toBeInTheDocument();
+			expect(replacePlaceIdentificationsMock).not.toHaveBeenCalled();
+		});
+
+		it("rejects syntactically valid JSON that is not a valid polygon", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.change(
+				controls.getByLabelText("גבול שטח GeoJSON עבור זיהוי 1"),
+				{
+					target: {
+						value: JSON.stringify({ type: "Polygon", coordinates: [] }),
+					},
+				},
+			);
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+
+			expect(
+				await controls.findByText(
+					"פוליגון הזיהוי אינו תקין: expected a GeoJSON Polygon object",
+				),
+			).toBeInTheDocument();
+			expect(replacePlaceIdentificationsMock).not.toHaveBeenCalled();
+		});
+
+		it("uses the default center and omits the pin in a polygon-only template", async () => {
+			mockPlaceIdentifications([
+				{
+					id: "identification-id",
+					modern_name: null,
+					latitude: null,
+					longitude: null,
+					polygon: null,
+				},
+			]);
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg") as HTMLElement;
+			const controls = within(card);
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(JSON.parse(draft.value)).toEqual({
+				type: "Polygon",
+				coordinates: [
+					[
+						[34.99, 31.49],
+						[35.01, 31.49],
+						[35.01, 31.51],
+						[34.99, 31.51],
+						[34.99, 31.49],
+					],
+				],
+			});
+			const preview = controls.getByRole("img", {
+				name: "תצוגת גבול מקדימה",
+			});
+			expect(preview.querySelector("circle")).toBeNull();
+		});
+
+		it("renders a stored polygon draft and preview", async () => {
+			const polygon: GeoJsonPolygon = {
+				type: "Polygon",
+				coordinates: [
+					[
+						[35.2, 31.7],
+						[35.3, 31.7],
+						[35.3, 31.8],
+						[35.2, 31.8],
+						[35.2, 31.7],
+					],
+				],
+			};
+			mockPlaceIdentifications([
+				{
+					id: "identification-id",
+					modern_name: "Jerusalem",
+					latitude: 31.77,
+					longitude: 35.23,
+					polygon,
+				},
+			]);
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg") as HTMLElement;
+			const controls = within(card);
+
+			const draft = controls.getByLabelText(
+				"גבול שטח GeoJSON עבור זיהוי 1",
+			) as HTMLTextAreaElement;
+			expect(draft.value).toBe(JSON.stringify(polygon));
+			const preview = controls.getByRole("img", {
+				name: "תצוגת גבול מקדימה",
+			});
+			expect(preview).toBeInTheDocument();
+			expect(preview.querySelector("circle")).not.toBeNull();
+
+			fireEvent.click(controls.getByRole("button", { name: "הסר גבול" }));
+			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
+			await waitFor(() =>
+				expect(replacePlaceIdentificationsMock).toHaveBeenCalled(),
+			);
+			const savedRows =
+				replacePlaceIdentificationsMock.mock.calls[0][0].data.rows;
+			expect(savedRows[0].polygon).toBeNull();
 		});
 
 		it("renders empty fields for a person and place row with null details", async () => {
@@ -664,6 +863,7 @@ describe("EntryStructuralPanel", () => {
 									modern_name: null,
 									latitude: null,
 									longitude: null,
+									polygon: null,
 								},
 							],
 						},
@@ -701,7 +901,9 @@ describe("EntryStructuralPanel", () => {
 			fireEvent.click(controls.getByRole("button", { name: "+ שורה" }));
 			expect(controls.getAllByPlaceholderText("שם מודרני")).toHaveLength(2);
 
-			fireEvent.click(controls.getAllByRole("button", { name: "מחק" })[1]);
+			fireEvent.click(
+				controls.getAllByRole("button", { name: "מחק זיהוי" })[1],
+			);
 			expect(controls.getAllByPlaceholderText("שם מודרני")).toHaveLength(1);
 
 			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
@@ -715,6 +917,7 @@ describe("EntryStructuralPanel", () => {
 								modern_name: "Jerusalem",
 								latitude: 31.77,
 								longitude: 35.23,
+								polygon: null,
 							},
 						],
 					},

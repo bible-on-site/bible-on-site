@@ -113,7 +113,11 @@ public sealed class PerushimHtmlScrollStabilityTests(ITestOutputHelper output, M
             }
         }
 
-        Assert.Equal(sourceBeforeStorm, Page.Source);
+        // The scroll can leave the toolbar hidden while the same chapter
+        // remains active. Read the title's native snapshot in either state.
+        var snapshots = Assert.IsType<IosSnapshotDriver>(Driver);
+        var sourceAfterStorm = Assert.Single(snapshots.FindSnapshots(Platform.AutomationId("PerekSource")));
+        Assert.Equal(sourceBeforeStorm, sourceAfterStorm.Snapshot.Text);
         // Opposite flicks need not cancel their inertia. The reader can remain
         // inside the huge note, with every verse outside the visible viewport.
         Page.ScrollBackTo("PasukText", verseBeforeStorm);

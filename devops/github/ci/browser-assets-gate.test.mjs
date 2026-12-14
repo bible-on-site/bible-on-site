@@ -46,7 +46,10 @@ test("accepts complete CDN responses and rejects incomplete or missing matches",
 		let remaining = 64;
 		const timer = setInterval(() => {
 			response.write(`${"x".repeat(65536)}\n`);
-			if (--remaining === 0) response.end();
+			if (--remaining === 0) {
+				clearInterval(timer);
+				response.end();
+			}
 		}, 1);
 		response.on("close", () => clearInterval(timer));
 	});

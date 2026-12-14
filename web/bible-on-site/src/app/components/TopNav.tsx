@@ -63,7 +63,11 @@ export function TopNav() {
 	useEffect(() => {
 		const nav = navRef.current;
 		if (!nav) return;
-		const update = () => {
+		// Scroll bursts share one document query and layout measurement per
+		// animation frame; the initial measurement stays synchronous.
+		let frame: number | null = null;
+		const measure = () => {
+			frame = null;
 			const hero = document.querySelector(
 				'body > [data-page-header="overlay"]',
 			)?.firstElementChild;
@@ -72,18 +76,22 @@ export function TopNav() {
 				: window.scrollY > 0;
 			nav.dataset.overContent = overContent ? "true" : "false";
 		};
-		update();
-		window.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
+		const schedule = () => {
+			if (frame == null) frame = window.requestAnimationFrame(measure);
+		};
+		measure();
+		window.addEventListener("scroll", schedule, { passive: true });
+		window.addEventListener("resize", schedule);
 		return () => {
-			window.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
+			if (frame != null) window.cancelAnimationFrame(frame);
+			window.removeEventListener("scroll", schedule);
+			window.removeEventListener("resize", schedule);
 		};
 	}, []);
 
 	return (
 		<nav ref={navRef} className="top-nav" aria-label="ניווט עליון">
-			<Link href="/" onClick={scrollHome}>
+			<Link href="/" className="top-nav-logo" onClick={scrollHome}>
 				<Image
 					src="/images/logos/header-logo-reversed.svg"
 					alt='תנ"ך על הפרק'
@@ -92,7 +100,12 @@ export function TopNav() {
 					width={1131}
 					height={340}
 					style={{
-						width: "clamp(80px, calc(100vw - 250px), 180px)",
+						// The floor must yield before the centered logo reaches the
+						// narrow-layout side controls: at ≤480px the leftmost control
+						// band ends at 104px, so an 80px floor overlapped it from
+						// 280px viewports down (#4000). The calc reserve already
+						// shrinks the logo ahead of the controls everywhere else.
+						width: "clamp(64px, calc(100vw - 250px), 180px)",
 						height: "auto",
 					}}
 				/>

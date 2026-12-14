@@ -56,6 +56,46 @@ public class PreferencesServiceTests : IDisposable
     }
 
     [Fact]
+    public void MinhagPreferences_DefaultToAllNormalizeAndPersistIndependentlyAcrossRestart()
+    {
+        _service.Load();
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+
+        _service.AliyahCustom = "חב\"ד";
+        _service.HaftaraCustom = "temani";
+        _service.AliyahCustom.Should().Be("חב\"ד");
+        _service.HaftaraCustom.Should().Be("temani");
+        _storage.Get("aliyahCustom", "missing").Should().Be("חב\"ד");
+        _storage.Get("haftaraCustom", "missing").Should().Be("temani");
+
+        _service.AliyahCustom = "not-a-custom";
+        _service.HaftaraCustom = "also-invalid";
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+
+        _service.AliyahCustom = "עדות המזרח";
+        _service.HaftaraCustom = "ashkenazi";
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.AliyahCustom.Should().Be("עדות המזרח");
+        restored.HaftaraCustom.Should().Be("ashkenazi",
+            "the two minhag choices use independent keys and survive restart separately");
+    }
+
+    [Fact]
+    public void MinhagPreferences_Load_NormalizesLegacyInvalidValues()
+    {
+        _storage.Set("aliyahCustom", "legacy-invalid");
+        _storage.Set("haftaraCustom", 42);
+
+        _service.Load();
+
+        _service.AliyahCustom.Should().Be("all");
+        _service.HaftaraCustom.Should().Be("all");
+    }
+
+    [Fact]
     public void NarrationRejectsNonfiniteValuesAndClampsPersistedOrChangedValues()
     {
         _storage.Set("recitationSpeed", double.NaN);
@@ -1031,6 +1071,54 @@ public class PreferencesServiceTests : IDisposable
 
         eventCount.Should().Be(0);
         _storage.Get("qriynotEnabled", false).Should().BeFalse("a no-op write never touches storage");
+    }
+
+    [Fact]
+    public void TaamimMode_DefaultsToMeshulav_Persists_AndPublishesAmbientMode()
+    {
+        _service.Load();
+        _service.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
+
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Tachton;
+        BibleOnSite.Helpers.TaamimVariants.Mode.Should().Be(BibleOnSite.Helpers.TaamimMode.Tachton);
+
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Tachton);
+    }
+
+
+    [Fact]
+    public void TaamimMode_InvalidAndRepeatedWrites_AreNormalizedWithoutRedundantNotifications()
+    {
+        _service.Load();
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Elyon;
+        var eventCount = 0;
+        _service.PreferencesChanged += (_, _) => eventCount++;
+
+        _service.TaamimMode = (BibleOnSite.Helpers.TaamimMode)999;
+        _service.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
+        _storage.Get(PreferencesService.TaamimModeKey, -1).Should().Be((int)BibleOnSite.Helpers.TaamimMode.Meshulav);
+        BibleOnSite.Helpers.TaamimVariants.Mode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
+        eventCount.Should().Be(1);
+
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Meshulav;
+        eventCount.Should().Be(1, "a repeated effective value is a no-op");
+
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Elyon;
+        _service.TaamimMode = BibleOnSite.Helpers.TaamimMode.Elyon;
+        eventCount.Should().Be(2, "a repeated valid enum value is also a no-op");
+    }
+
+    [Fact]
+    public void TaamimMode_InvalidStoredValue_FallsBackToMeshulav()
+    {
+        _storage.Set(PreferencesService.TaamimModeKey, 999);
+
+        _service.Load();
+
+        _service.TaamimMode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
+        BibleOnSite.Helpers.TaamimVariants.Mode.Should().Be(BibleOnSite.Helpers.TaamimMode.Meshulav);
     }
 
     #endregion

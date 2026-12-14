@@ -16,6 +16,9 @@ public sealed class ParashaDisplayItem
     /// <summary>A per-perek subheader inside a section.</summary>
     public bool IsPerekHeader { get; set; }
 
+    /// <summary>An aliyah boundary marker inside the Torah section.</summary>
+    public bool IsAliyahMarker { get; set; }
+
     /// <summary>The display pasuk for pasuk rows; null on headers.</summary>
     public PasukDisplayItem? Display { get; set; }
 
@@ -46,6 +49,9 @@ public sealed class ParashaDisplayItem
 
     public static ParashaDisplayItem PerekHeader(string text) =>
         new() { IsPerekHeader = true, Text = text };
+
+    public static ParashaDisplayItem AliyahMarker(string text) =>
+        new() { IsAliyahMarker = true, Text = text };
 
     public static ParashaDisplayItem PasukItem(PasukDisplayItem display, int perekId) =>
         PasukItem(display, perekId, null);

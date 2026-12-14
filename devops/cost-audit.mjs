@@ -158,7 +158,9 @@ export function spendQueries({ months = 3, service = null, today = new Date() } 
 	const daily = {
 		label: service ? `daily ${service} usage types` : "daily",
 		args: ce({
-			timePeriod: { start: currentMonth, end: firstOfMonth(currentMonth, 1) },
+			// The previous month rides along so spendAnomalies can compare the
+			// current month-to-date against the same days of the prior month.
+			timePeriod: { start: firstOfMonth(currentMonth, -1), end: firstOfMonth(currentMonth, 1) },
 			granularity: "DAILY",
 			groupKey: service ? "USAGE_TYPE" : "SERVICE",
 			filter: service ? JSON.stringify({ Dimensions: { Key: "SERVICE", Values: [service] } }) : null,
@@ -166,6 +168,43 @@ export function spendQueries({ months = 3, service = null, today = new Date() } 
 		}),
 	};
 	return [monthly, daily];
+}
+
+// A spend spike is flagged when a group's current month-to-date cost is both
+// SPIKE_FACTOR times the same days of the prior month and at least
+// SPIKE_MIN_EXCESS_USD higher in absolute terms. Both conditions together keep
+// small steady services (cents doubling to dimes) below the noise floor while
+// catching events like the October 2026 S3 egress jump ($0.04 to $65.72).
+export const SPIKE_FACTOR = 2;
+export const SPIKE_MIN_EXCESS_USD = 10;
+
+/**
+ * Compares per-group current month-to-date cost with the same day-of-month
+ * range of the prior month, using daily rows produced by spendQueries. CE
+ * data lags a day or two; the lag applies to the current month only, which
+ * biases toward fewer false alarms. Groups absent on either side count as 0.
+ */
+export function spendAnomalies(rows, today = new Date()) {
+	const currentMonth = firstOfMonth(today);
+	const priorMonth = firstOfMonth(currentMonth, -1);
+	const dayOfMonth = today.getUTCDate();
+	const totals = new Map();
+	for (const row of rows) {
+		const start = new Date(`${row.start}T00:00:00Z`);
+		if (Number.isNaN(start.getTime())) continue;
+		const entry = totals.get(row.group) ?? { current: 0, prior: 0 };
+		if (start >= currentMonth) entry.current += row.costUsd;
+		else if (start >= priorMonth && start.getUTCDate() <= dayOfMonth) entry.prior += row.costUsd;
+		totals.set(row.group, entry);
+	}
+	const spiked = [...totals.entries()]
+		.filter(([, t]) => t.current >= t.prior * SPIKE_FACTOR && t.current - t.prior >= SPIKE_MIN_EXCESS_USD)
+		.sort((a, b) => b[1].current - b[1].prior - (a[1].current - a[1].prior));
+	return {
+		ok: spiked.length === 0,
+		expected: `no group over ${SPIKE_FACTOR}x the same days last month with $${SPIKE_MIN_EXCESS_USD}+ excess`,
+		observed: spiked.length === 0 ? "no spend spike" : spiked.map(([group, t]) => `${group} $${t.prior.toFixed(2)}->$${t.current.toFixed(2)}`).join("; "),
+	};
 }
 
 /**
@@ -428,6 +467,11 @@ export async function audit({ profile = DEFAULT_PROFILE, months = 3, service = n
 			const json = await awsJsonPaginated(execute, query.args, profile, GLOBAL_REGION);
 			spend[query.label] = { rows: parseCostAndUsage(json) };
 		}
+		// Daily rows span the current and previous month; the spike comparison
+		// is a guardrail because an undetected cost regression is exactly what
+		// the audit exists to flag (the October 2026 S3 egress jump).
+		const dailyRows = spend[service ? `daily ${service} usage types` : "daily"]?.rows ?? [];
+		checks.push({ id: "spend-anomaly", title: "Month-to-date spend tracks the same days last month", ...spendAnomalies(dailyRows) });
 	}
 
 	return {
@@ -454,7 +498,7 @@ export function formatReport(report) {
 		"| check | status | expected | observed |",
 		"| --- | --- | --- | --- |",
 	];
-	for (const check of report.checks.filter((c) => GUARD_CHECKS.some((g) => g.id === c.id))) {
+	for (const check of report.checks.filter((c) => GUARD_CHECKS.some((g) => g.id === c.id) || c.id === "spend-anomaly")) {
 		lines.push(`| ${check.title} | ${status(check)} | ${check.expected ?? "-"} | ${check.observed ?? "-"} |`);
 	}
 	lines.push("\n## Observability (informational; gaps are recommendations, not failures)", "| check | observed | recommendation |", "| --- | --- | --- |");

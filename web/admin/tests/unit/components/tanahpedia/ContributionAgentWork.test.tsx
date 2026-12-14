@@ -16,12 +16,24 @@ import type {
 
 vi.mock("@tanstack/react-router", () => ({
 	Link: ({
+		to,
+		params,
 		search,
+		hash,
 		children,
 	}: {
-		search: { id: string };
+		to: string;
+		params?: Record<string, unknown>;
+		search?: { id?: string };
+		hash?: string;
 		children: React.ReactNode;
-	}) => <a href={`/pull-requests?id=${search.id}`}>{children}</a>,
+	}) => {
+		let path = to;
+		for (const [key, value] of Object.entries(params ?? {}))
+			path = path.replace(`$${key}`, String(value));
+		if (search?.id) path = `${path}?id=${search.id}`;
+		return <a href={`${path}${hash ? `#${hash}` : ""}`}>{children}</a>;
+	},
 }));
 
 function item(generation?: Partial<ContributionGeneration>): Contribution {
@@ -117,6 +129,7 @@ describe("agent work evidence", () => {
 			...item({
 				status: "completed",
 				agentId: "registered",
+				triggerEventIds: ["human-comment"],
 				result: {
 					outcome: "implemented",
 					summary: "Created a draft for review",
@@ -141,6 +154,10 @@ describe("agent work evidence", () => {
 		);
 		expect(screen.getByText("My workstation")).toBeInTheDocument();
 		expect(screen.getByText("Created a draft for review")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "אירוע 1" })).toHaveAttribute(
+			"href",
+			"/issue/1#contribution-event-human-comment",
+		);
 		expect(screen.queryByText(/ההצעה עודכנה לגרסה/)).not.toBeInTheDocument();
 	});
 	it("renders the result, current work version and exact triggering comments without granting approval", () => {
@@ -165,6 +182,7 @@ describe("agent work evidence", () => {
 						changed: true,
 					},
 				})}
+				proposals={[{ ...item(), id: "pr-2", number: 2 }]}
 			/>,
 		);
 		expect(screen.getByText(/AWS LLM/)).toBeInTheDocument();
@@ -175,11 +193,11 @@ describe("agent work evidence", () => {
 		);
 		expect(screen.getByRole("link", { name: "אירוע 1" })).toHaveAttribute(
 			"href",
-			"#contribution-event-human-comment",
+			"/pr/1#contribution-event-human-comment",
 		);
 		expect(screen.getByRole("link", { name: /פתיחת הצעה/ })).toHaveAttribute(
 			"href",
-			"/pull-requests?id=pr-2",
+			"/pr/2",
 		);
 		expect(screen.getByText(/נדרשת סקירה לפי כללי האישור/)).toBeInTheDocument();
 	});

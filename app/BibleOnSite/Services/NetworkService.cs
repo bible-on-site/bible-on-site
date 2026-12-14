@@ -20,8 +20,14 @@ public class NetworkService
 
     /// <summary>The production refresh set — bound lazily so the singletons
     /// resolve on recovery, not at construction.</summary>
-    internal static Task RefreshAllBound() =>
-        RefreshAllAsync(StarterService.Instance, MoedService.Instance);
+    internal static async Task RefreshAllBound()
+    {
+        await RefreshAllAsync(StarterService.Instance, MoedService.Instance);
+        // Connectivity recovery is the retry point for a deferred legacy-topic
+        // retirement/registration reconcile as well as cache refresh (#3937).
+        await PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+        await DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+    }
 
     /// <summary>Every API-backed cache refreshes together on connectivity
     /// recovery — starter data first, then the moadim catalogue (#3261), so a

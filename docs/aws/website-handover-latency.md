@@ -123,9 +123,11 @@ inconsistent corpus or recording manifest now fails the build instead of a
 deployment — a strictly earlier gate than the runtime check it replaces.
 
 At request time `src/data/db/warm-derived.ts` sha256-verifies the artifact
-against the shipped corpus `.br` bytes before trusting it, so a stale or
-missing artifact degrades to the identical live computation — never a gate,
-never wrong data. Recitation `audioUrl`s are the one deploy-dependent field:
+against the shipped corpus `.br` bytes before trusting it. A stale or missing
+artifact degrades search indexes to the identical live computation; recitation
+timings cannot be recomputed after the runtime corpus strips their source bulk,
+so recorded perakim fail closed rather than inventing timings. Recitation
+`audioUrl`s are the one deploy-dependent field:
 they are stripped from the stored tracks and re-attached from live storage
 settings per response, keeping the body byte-identical (verified in tests).
 Measured effect on a developer machine: the three index/recitation stages
@@ -135,8 +137,7 @@ and the ~8 MB response body is byte-identical to the computed package;
 the parsed artifact is shared process-wide through `globalThis` exactly like
 the corpus cache, so all route bundles read one copy. The same artifact
 serves first hits outside the health check (search, recitation extension).
-`WARM_DERIVED_DISABLE=1` forces live computation; `IS_TEST_ENV` keeps Jest
-on it always.
+`IS_TEST_ENV` keeps Jest on live computation always.
 
 The launcher registers SIGTERM and SIGINT handlers before spawning the server
 and starting the readiness probe. Initializing the first HTTP client can block

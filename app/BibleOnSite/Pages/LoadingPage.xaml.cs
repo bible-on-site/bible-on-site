@@ -51,10 +51,14 @@ public partial class LoadingPage : ContentPage, IAnalyticsScreenName
             // merge sees the loaded local state. Fire-and-forget: it never
             // blocks the reader and stays local-only when offline/anonymous.
             _ = PreferencesSyncService.Instance.StartAsync();
-            // Re-apply the stored daily-perek push opt-in (#1097): idempotent
-            // topic re-subscription covers reinstalls and token churn. Runs off
-            // the startup path — no-op on unsupported platforms and when off.
+            // Re-apply the stored central system-alert opt-in: idempotent topic
+            // re-subscription covers reinstalls and token churn. Runs off the
+            // startup path — no-op on unsupported platforms and when off.
             _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+            // Local daily reminders are the replacement delivery lane (#3937):
+            // this also performs the one-time legacy-topic retirement before
+            // scheduling, preventing duplicate upgraded-install delivery.
+            _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
 
             // Startup is local-first (#3886): wait only for the bundled reader
             // catalog and whatever starter/moadim snapshots already exist on

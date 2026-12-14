@@ -224,7 +224,7 @@ or fails before coverage publication, that commit still has no valid baseline;
 merging early does not create coverage evidence. Existing coverage thresholds
 and failure gates continue to apply. The README badge URLs stay branch-based.
 
-### 4. Packaging (Master `push`; API, Bulletin, Admin also pre-merge)
+### 4. Packaging and pre-merge builds
 
 `package_api`, `package_bulletin` and `package_admin` also run on PR, merge-queue and dispatch
 events whenever their module's `module_changed` or `ci_changed` fires. Those
@@ -234,21 +234,21 @@ or deployed; `cross_module_ci` gates them under the same triggers. Any
 Dockerfile under a module dir counts as `module_changed`; the shared
 `web/.dockerignore` context, `shared-dockerize.yml` (API) and
 `web/api/entities` (compiled into the Bulletin image) count as `ci_changed`.
-Website packaging also validates both native architectures on same-repository
-PRs and merge-queue events, without publishing release artifacts. Its SSG build
-uses the production DB through SSM and temporary RDS access. Fork PRs cannot
-run this privileged packaging path. Master pushes package website releases
-when website content changes; Website Performance validates the app pre-merge.
-Its `deps` stage layers cache through the `website-deps-cache.master.<arch>`
-baseline artifacts — trusted master pushes export the stage's BuildKit cache
-(`type=local`) and each packaging run restores the matching architecture's
-latest unexpired artifact; a missing or stale cache just builds cold.
-Artifact names are attacker-controlled, so only artifacts produced by a run on
-this repository's `master` branch are eligible — the restore filters the
-producing `workflow_run`'s repository and branch, never the name alone. The
-database-backed `builder` stage always runs fresh (`--no-cache-filter`).
+`Package Website Preview` checks the native ARM64 image against local MySQL
+fixture data on same-repository PRs, merge-queue events and manual runs from
+other refs. The preview job has no AWS OIDC permission. Fork PRs run the
+credential-free architecture checks. `Package Website` uses the production
+database through SSM and temporary RDS access on `master` pushes and manual
+runs from `master` that trigger packaging. `master` pushes publish the
+corresponding release. Website Performance also validates the app before merge.
+The website build uses the daemon's docker driver, so the large image lands
+directly in the local image store instead of making an export/import round
+trip through a docker-container builder. No remote dependency cache is
+maintained: native dependency installation is cheaper than the cache transfer
+and builder cleanup. The database-backed `builder` stage always runs fresh
+(`--no-cache-filter`).
 
-The shared package job normally removes its temporary database ingress in an
+The production package job normally removes its temporary database ingress in an
 `always()` step. If its hosted runner disappears, that step cannot run.
 [`rds-build-access-cleanup.yml`](../../../../.github/workflows/rds-build-access-cleanup.yml)
 therefore also cleans access after CI completes, using trusted default-branch
@@ -261,6 +261,30 @@ build before using AWS credentials on its rules, then rechecks each rule's
 ownership before revoking its exact ID and confirming absence. Active attempts
 and foreign rules are preserved. No new IAM permission, database credential,
 service setting or public URL is needed.
+
+Shared website packaging also uses the dedicated
+`ci-rds-build-access-lock` branch as its strongly serialized holder registry.
+The branch head's commit message records the mutex owner, each shared security
+group rule ID, and the builds holding that rule. Joining and leaving packaging
+jobs update that registry inside the same compare-and-swap lock transaction;
+EC2 holder tags are only backup/recovery metadata, so a stale tag read never
+decides whether the final holder may revoke access. Before reusing a registered
+rule, a packaging grant rechecks that rule ID under the same lock. A confirmed
+missing rule is replaced through the ordinary grant path while the registered
+holder set is carried onto the replacement; an inconclusive AWS read fails
+before any mutation instead of discarding those holders. Both
+`shared-dockerize.yml` and `rds-build-access-cleanup.yml` therefore require
+`contents: write` for the GitHub token even though the registry holds no
+source content. If the branch is absent, the first mutually exclusive registry
+operation bootstraps it with an empty tree and root state commit. Do not delete
+or rewrite the branch while any CI run can still package the website: doing so
+discards the authoritative holder set. If the branch becomes corrupted, first
+cancel or drain website packaging, then delete only that branch and dispatch
+the cleanup sweep; the sweep bootstraps an empty registry and uses the EC2
+backup tags conservatively while recovering completed leases. Restoring
+`contents: read` prevents new shared packaging grants before their first AWS
+mutation and must be treated as a CI access outage until the write permission
+is restored.
 
 For an older completed run, manually dispatch **Clean completed CI database
 access** with its exact `run_id` and `run_attempt` — or leave both empty to
@@ -289,7 +313,10 @@ job's ordinary cleanup.
   artifact or the bound master baseline) and dispatches `deploy-data`.
 - `bump_versions` — after any release, publishes the next version bump on
   master (`[skip ci]`), with collision-retry publication when a tag exists
-  elsewhere. See [version-verification.md](../../version-verification.md).
+  elsewhere. Because a direct master push invalidates every in-flight
+  merge-group validation, the publisher first waits for the merge queue to
+  be empty (bounded by a 45-minute budget inside the 60-minute job) before
+  pushing. See [version-verification.md](../../version-verification.md).
 
 #### Pending API recovery
 
@@ -529,27 +556,39 @@ queue has rebuilt a replacement. CI currently assigns each merge-group run a
 unique concurrency key, so normal PR supersession does not remove these runs.
 
 `reap-obsolete-merge-groups.yml` runs `--apply` with `actions: write` when a
-PR closes, validation runs are requested/started/completed, or a queue branch is
-deleted. It consumes trusted default-branch code and GitHub metadata, never a
-candidate checkout or artifact. The `pull_request_target: closed` event
-provides the privileged metadata context for fork PRs too; its checkout is
-always the trusted base commit. Run events reconcile validation that starts
-after the merge, including re-runs that do not emit a `requested` event,
-without a scheduled polling job or a separate credential.
+merge lands on `master`, validation starts, or a queue branch is deleted. It
+consumes trusted default-branch code and GitHub metadata, never a candidate
+checkout or artifact. The `push` event is the direct merged-PR signal: every
+merged PR lands there, including fork PRs, and its checkout is the trusted
+merge commit. GitHub restricts `pull_request_target` on public repositories
+unless an Actions policy allows it, so this controller deliberately does not
+use that event. Run starts reconcile validation that starts after the merge,
+including re-runs that do not emit a `requested` event, without a scheduled
+polling job or a separate credential. Because every pass reconciles the whole active
+inventory, `requested` is intentionally absent as a second lifecycle trigger;
+`in_progress` still catches that validation before it consumes a runner.
 The merged-PR and unmerged-queue passes use independent job concurrency
-groups. Each pass coalesces its own pending events without interrupting a
-running cancellation; a PR event cannot evict the queue pass's pending work.
+groups. Each pass serializes its own pending events without interrupting a
+running cancellation; a merged-validation pass cannot evict the queue pass's
+pending work.
 Validation of the controller itself uses normal PR concurrency to cancel
 superseded test jobs.
 
 `cancel-merged-pr-runs.mjs` cancels active PR, merge-group and native PR quality
-runs whose associated PRs have merged. It covers every workflow, follows
-GitHub's native pagination once per active status and validates each immutable
-run again before cancellation. Active inventories are not atomic snapshots:
-their `total_count` can change while runs start or finish. Successful
-`gh api --paginate --slurp` completion follows all pagination links; malformed
-pages, failed requests and counts above GitHub's 1,000-result filtered-search
-limit stop the pass. Later native events reconcile status transitions.
+runs whose associated PRs have merged. It covers every workflow, reads active
+status inventories concurrently and validates each immutable run again before
+cancellation. Each inventory page is a separate bounded `gh api --include`
+request so multi-page pagination cannot consume one child process's whole 10s
+deadline. When a broad paginating inventory is crowded by this maintenance
+workflow's own `workflow_run` rows, the scan switches to exact validation-event
+scopes for that burst. Active inventories are not atomic snapshots: their
+`total_count` can change while runs start or finish. Malformed pages, failed
+requests after the bounded transient-read retry, and counts above GitHub's
+1,000-result filtered-search limit stop the pass. Later native events
+reconcile status transitions. Independent association reads are batched, while
+mutable commit associations are read again at the final fence. A fresh queue
+fence protects each small cancellation batch rather than being repeated once
+per candidate.
 Master pushes, releases, dispatches, open PRs and commits still
 referenced by the live queue are preserved. A merged PR's unfinished checks
 are redundant validation; its normal master CI and deployment remain

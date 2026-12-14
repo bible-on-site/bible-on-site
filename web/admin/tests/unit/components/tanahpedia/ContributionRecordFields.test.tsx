@@ -10,9 +10,21 @@ import { WEBSITE_BASE } from "~/lib/website-base";
 
 const ID = "00000000-0000-4000-8000-000000000001",
 	OTHER = "00000000-0000-4000-8000-000000000002";
+const polygon = {
+	type: "Polygon",
+	coordinates: [
+		[
+			[35.2, 31.7],
+			[35.3, 31.7],
+			[35.3, 31.8],
+			[35.2, 31.8],
+			[35.2, 31.7],
+		],
+	],
+};
 const catalogue: ContributionCatalogue = {
 	people: [{ id: ID, name: "אברהם" }],
-	places: [],
+	places: [{ id: ID, name: "ירושלים" }],
 	entities: [],
 	references: {
 		person: [{ id: ID, name: "אברהם" }],
@@ -83,6 +95,23 @@ describe("category forms and domain diffs", () => {
 		change("נבואת טובה", "false");
 		expect(await submitted(submit)).toMatchObject({
 			after: { prophecyId: OTHER, isGood: false },
+		});
+	});
+	it("submits a place boundary as parsed GeoJSON instead of textarea text", async () => {
+		const submit = setup("place");
+		change("מקום", ID);
+		change("גבול שטח", JSON.stringify(polygon));
+		expect(await submitted(submit)).toMatchObject({
+			kind: "place",
+			after: { placeId: ID, polygon },
+		});
+	});
+	it("submits a blank place boundary as an explicit removal value", async () => {
+		const submit = setup("place");
+		change("מקום", ID);
+		expect(await submitted(submit)).toMatchObject({
+			kind: "place",
+			after: { placeId: ID, polygon: null },
 		});
 	});
 	it("edits disambiguation targets without exposing an operation JSON editor", async () => {

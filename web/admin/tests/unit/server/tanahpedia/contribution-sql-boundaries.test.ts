@@ -114,6 +114,63 @@ it.each([
 	},
 );
 
+it("includes and parses polygons in place-identification source facts", async () => {
+	const polygon = {
+		type: "Polygon",
+		coordinates: [
+			[
+				[35.2, 31.7],
+				[35.3, 31.7],
+				[35.3, 31.8],
+				[35.2, 31.8],
+				[35.2, 31.7],
+			],
+		],
+	};
+	mocks.one.mockResolvedValue({
+		placeId: id,
+		modernName: "City",
+		latitude: "31.5",
+		longitude: "35.2",
+		polygon: JSON.stringify(polygon),
+		altGroupId: null,
+	});
+
+	await expect(
+		readContributionSourceFact(conn, "place_identification", id),
+	).resolves.toEqual({
+		placeId: id,
+		modernName: "City",
+		latitude: 31.5,
+		longitude: 35.2,
+		polygon,
+		altGroupId: null,
+	});
+	expect(mocks.one.mock.calls[0][1]).toContain(
+		"longitude,polygon,alt_group_id",
+	);
+	expect(mocks.one.mock.calls[0][1]).toContain("FOR UPDATE");
+});
+it("falls back to null polygons in place source facts before the additive column deploys", async () => {
+	const missingColumn = Object.assign(
+		new Error("Unknown column 'polygon' in 'field list'"),
+		{ code: "ER_BAD_FIELD_ERROR" },
+	);
+	mocks.one.mockRejectedValueOnce(missingColumn).mockResolvedValueOnce({
+		placeId: id,
+		modernName: null,
+		latitude: null,
+		longitude: null,
+		polygon: null,
+		altGroupId: null,
+	});
+
+	await expect(
+		readContributionSourceFact(conn, "place_identification", id, false),
+	).resolves.toMatchObject({ placeId: id, polygon: null });
+	expect(mocks.one).toHaveBeenCalledTimes(2);
+	expect(mocks.one.mock.calls[1][1]).toContain("NULL AS polygon");
+});
 it("preserves the person-name scope when planning a deletion from a snapshot", async () => {
 	const fact = { personId: id, name: "Name" };
 	mocks.one.mockResolvedValue(fact);

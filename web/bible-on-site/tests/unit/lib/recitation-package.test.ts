@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import type { WarmDerived } from "@/data/db/warm-derived";
+import { recordingKey } from "@/lib/recitation";
 import { recitationPackage, recordingUrl } from "@/lib/recitation-package";
 
 const derivedKey = Symbol.for("bible-on-site.warm-derived");
@@ -16,8 +17,9 @@ function derivedFrom(tracks: ComputedTrack[]): WarmDerived {
 		// The stored artifact strips the deploy-time URL origin; the consumer
 		// re-attaches the immutable object key using live storage settings.
 		recitations: tracks.map(({ audioUrl, ...track }) => ({
+			version: 1,
+			audioKey: recordingKey(track.perekId, track.audioSha256, audioUrl),
 			...track,
-			audioKey: new URL(audioUrl).pathname.slice(1),
 		})),
 	};
 }

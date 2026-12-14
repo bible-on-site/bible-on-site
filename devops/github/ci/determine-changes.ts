@@ -87,6 +87,7 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 	"web/shared/bulletin-join/index.ts",
 	"web/shared/revalidate/index.ts",
 	"web/shared/tanahpedia/index.ts",
+	"web/shared/mysql",
 	"web/shared/reading-metrics",
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
@@ -187,6 +188,8 @@ export const MODULES = {
 			".github/workflows/app-mobile-e2e-runner.yml",
 			"devops/github/ci/audit-android-aab-size.mjs",
 			"devops/github/ci/audit-android-aab-size.test.mjs",
+			"devops/github/ci/dotnet-toolchain.mjs",
+			"devops/github/ci/dotnet-toolchain.test.mjs",
 			"devops/github/ci/e2e-impact",
 			"devops/e2e-coverage-trees",
 			// The cross-module job merges the app's coverage layers with it.
@@ -514,6 +517,8 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 				// Archive tables use the separately approved selective migration;
 				// adding them must not invoke the production data populator.
 				file === "data/mysql/private_archive_upgrade.sql" ||
+				// Browser reminder claims add one column by selective migration.
+				file === "data/mysql/tanah_web_push_upgrade.sql" ||
 				// Admin initializes its additive contribution table at startup;
 				// this migration must not publish the full production data payload.
 				file === "data/mysql/tanahpedia_contribution_upgrade.sql" ||
@@ -604,13 +609,11 @@ export function baseRevision(
 				: { kind: "sha", sha: before };
 		}
 		case "merge_group":
-			// Keep the immediate queue delta for diagnostics only. HEADGREEN can
-			// merge entries ahead using this group's checks, so main validates
-			// every module in the combined head rather than trusting this delta.
-			return {
-				kind: "sha",
-				sha: required(event.merge_group?.base_sha, "merge_group.base_sha"),
-			};
+			// The queue branch contains master plus every candidate this run can
+			// validate under HEADGREEN. Comparing with the live master branch —
+			// rather than the payload base, which may already contain a pending
+			// entry — scopes checks to exactly that combined unmerged delta.
+			return { kind: "branch", branch: "master" };
 		default:
 			return { kind: "branch", branch: "master" };
 	}
@@ -714,10 +717,8 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 	// Inert documentation requests no automatic validation when every
 	// touched path (rename sources included) falls within a documentation
 	// boundary and nothing routed any module's checks (#3621).
-	// The merge-group diff already spans the combined candidate — a
-	// batched code entry keeps docs_only false — while a tail group's own
-	// docs-only delta may skip because ALLGREEN requires every earlier entry's
-	// checks green before this group can merge.
+	// The merge-group comparison spans the combined unmerged candidate, so a
+	// batched code entry keeps docs_only false.
 	const docsOnly =
 		files.length > 0 &&
 		files.every(
@@ -736,12 +737,12 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 		!Object.values(changes).some(
 			(flags) => flags.module_changed || flags.ci_changed,
 		);
-	if (mergeGroup && !docsOnly && !renovateConfigOnly) {
-		// A preceding queue entry may still have unfinished checks. Validate
-		// the combined head conservatively, without any release intent.
+	if (mergeGroup) {
+		// Queue validation never carries release intent. Preserve the module's
+		// validation need as a check before erasing its delivery intent.
 		for (const flags of Object.values(changes)) {
+			flags.ci_changed ||= flags.module_changed;
 			flags.module_changed = false;
-			flags.ci_changed = true;
 		}
 	}
 	const lines = Object.entries(changes).flatMap(([key, flags]) => [
@@ -752,14 +753,9 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 		`data_schema_only_changed=${!mergeGroup && isSchemaOnlyDataChange(deliveryFiles)}`,
 	);
 	lines.push(`data_deploy_changed=${!mergeGroup && isDataDeployChange(files)}`);
-	// The queue event base can already contain an earlier unmerged entry.
-	// The required rehearsals must cover deployment inputs from that entry too.
-	const dataDeployCiChanged =
-		isDataDeployCiChange(files) ||
-		(mergeGroup &&
-			isDataDeployCiChange(
-				listChangedFiles({ kind: "branch", branch: "master" }, cwd),
-			));
+	// The queue comparison itself starts at live master, so deployment inputs
+	// from earlier unmerged entries are already present in `files`.
+	const dataDeployCiChanged = isDataDeployCiChange(files);
 	lines.push(`data_deploy_ci_changed=${dataDeployCiChanged}`);
 	lines.push(`docs_only=${docsOnly}`);
 	lines.push(`renovate_config_only=${renovateConfigOnly}`);

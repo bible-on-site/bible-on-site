@@ -327,6 +327,56 @@ describe("contribution input validation", () => {
 			longitude: null,
 			modernName: "ירושלים",
 		}));
+
+	it("accepts and preserves polygon tri-state semantics", () => {
+		const polygon = {
+			type: "Polygon",
+			coordinates: [
+				[
+					[35.2, 31.7],
+					[35.3, 31.7],
+					[35.3, 31.8],
+					[35.2, 31.8],
+					[35.2, 31.7],
+				],
+			],
+		} as const;
+		expect(
+			validateChange({
+				kind: "place",
+				after: { placeId: ID, latitude: 31.7, longitude: 35.2, polygon },
+			}).after,
+		).toMatchObject({ polygon });
+		expect(
+			validateChange({
+				kind: "place",
+				after: { placeId: ID, polygon: null },
+			}).after,
+		).toMatchObject({ polygon: null });
+		expect(
+			validateChange({ kind: "place", after: { placeId: ID } }).after,
+		).not.toHaveProperty("polygon");
+		expect(() =>
+			validateChange({
+				kind: "place",
+				after: {
+					placeId: ID,
+					polygon: {
+						type: "Polygon",
+						coordinates: [
+							[
+								[0, 0],
+								[2, 2],
+								[0, 2],
+								[2, 0],
+								[0, 0],
+							],
+						],
+					},
+				},
+			}),
+		).toThrow("Invalid identification polygon");
+	});
 	it("requires a real metadata target and forbids extra model fields", () => {
 		expect(
 			validateChange({
@@ -561,6 +611,54 @@ describe("domain diff", () => {
 		expect(changedFields({ ...change, before: null })).toEqual(["displayName"]);
 		expect(changedFields({ ...change, after: null })).toEqual(["displayName"]);
 		expect(changedFields({ ...change, after: change.before })).toEqual([]);
+	});
+
+	it("treats an omitted polygon as preservation rather than removal", () => {
+		const polygon = {
+			type: "Polygon",
+			coordinates: [
+				[
+					[35.2, 31.7],
+					[35.3, 31.7],
+					[35.3, 31.8],
+					[35.2, 31.8],
+					[35.2, 31.7],
+				],
+			],
+		};
+		const before = {
+			placeId: ID,
+			modernName: null,
+			latitude: 31.7,
+			longitude: 35.2,
+			polygon,
+			altGroupId: null,
+		};
+		const { polygon: _preservedPolygon, ...after } = before;
+		const change = {
+			kind: "place" as const,
+			targetId: ID,
+			before,
+			after,
+			labels: {},
+		};
+		expect(contributionHasEffect(change)).toBe(false);
+		expect(changedFields(change)).toEqual([]);
+		expect(
+			contributionHasEffect({
+				...change,
+				after: { ...after, modernName: "ירושלים" },
+			}),
+		).toBe(true);
+		expect(
+			changedFields({
+				...change,
+				after: { ...after, modernName: "ירושלים" },
+			}),
+		).toEqual(["modernName"]);
+		expect(
+			changedFields({ ...change, after: { ...after, polygon: null } }),
+		).toEqual(["polygon"]);
 	});
 });
 

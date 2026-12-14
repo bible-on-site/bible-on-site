@@ -328,6 +328,7 @@ CREATE TABLE `tanahpedia_place_identification` (
     `modern_name` varchar(255) DEFAULT NULL,
     `latitude` decimal(10, 8) DEFAULT NULL,
     `longitude` decimal(11, 8) DEFAULT NULL,
+    `polygon` json DEFAULT NULL COMMENT 'Optional GeoJSON Polygon geometry, coordinates in longitude/latitude order',
     `alt_group_id` char(36) DEFAULT NULL,
     PRIMARY KEY (`id`),
     KEY `idx_place_ident_place` (`place_id`),

@@ -57,7 +57,11 @@ export function SharedUnitText({
 	recitationWords?: boolean;
 }) {
 	return (
-		<article className={perekStyles.perekText} data-unit-text={scrollScope}>
+		<article
+			className={perekStyles.perekText}
+			data-unit-text={scrollScope}
+			data-tanahpedia-pesukim-scope=""
+		>
 			<Suspense>
 				<ScrollToUnitPasuk scope={scrollScope} />
 			</Suspense>

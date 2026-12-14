@@ -13,7 +13,43 @@ function escapeHtml(s: string): string {
 		.replace(/"/g, "&quot;");
 }
 
-export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[] }) {
+const POLYGON_COLORS = ["#4338ca", "#b45309", "#047857", "#be123c", "#7c3aed"];
+
+function identificationColor(id: string) {
+	let hash = 0;
+	for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	return POLYGON_COLORS[hash % POLYGON_COLORS.length];
+}
+
+function markerPopupHtml(marker: PlaceMapMarker): string {
+	const primary = escapeHtml(marker.placeName);
+	const secondary = marker.modernName
+		? ` <span dir="ltr">(${escapeHtml(marker.modernName)})</span>`
+		: "";
+	const url = marker.entryUniqueName
+		? `/pedia/${encodeURIComponent(marker.entryUniqueName)}`
+		: null;
+	const inner = url
+		? `<a href="${escapeHtml(url)}">${primary}</a>${secondary}`
+		: `${primary}${secondary}`;
+	return `<div dir="rtl">${inner}</div>`;
+}
+
+function polygonLatLngs(marker: PlaceMapMarker): [number, number][] {
+	return (
+		marker.polygon?.coordinates[0]?.map(
+			([lng, lat]) => [lat, lng] as [number, number],
+		) ?? []
+	);
+}
+
+export default function PlacesMapClient({
+	markers,
+	compact = false,
+}: {
+	markers: PlaceMapMarker[];
+	compact?: boolean;
+}) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const mapRef = useRef<import("leaflet").Map | null>(null);
 
@@ -32,7 +68,15 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 
-			const map = L.map(el, { scrollWheelZoom: true }).setView([31.46, 35.25], 8);
+			const map = L.map(el, {
+				dragging: !compact,
+				touchZoom: !compact,
+				doubleClickZoom: !compact,
+				boxZoom: !compact,
+				keyboard: !compact,
+				scrollWheelZoom: !compact,
+				zoomControl: !compact,
+			}).setView([31.46, 35.25], 8);
 			mapRef.current = map;
 
 			L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -41,29 +85,36 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				maxZoom: 19,
 			}).addTo(map);
 
-			const icon = L.divIcon({
-				className: styles.markerIconWrap,
-				html: `<span class="${styles.markerDot}" aria-hidden="true"></span>`,
-				iconSize: [16, 16],
-				iconAnchor: [8, 8],
-			});
-
 			const latLngs: [number, number][] = [];
 			for (const m of markers) {
+				const color = identificationColor(m.placeId);
+				if (m.polygon) {
+					const polygon = L.geoJSON(m.polygon, {
+						interactive: !compact,
+						style: {
+							color,
+							weight: 2,
+							fillColor: color,
+							fillOpacity: 0.14,
+						},
+					}).addTo(map);
+					if (!compact) polygon.bindPopup(markerPopupHtml(m));
+					latLngs.push(...polygonLatLngs(m));
+				}
+				if (m.lat == null || m.lng == null) continue;
 				latLngs.push([m.lat, m.lng]);
-				const primary = escapeHtml(m.placeName);
-				const secondary = m.modernName
-					? ` <span dir="ltr">(${escapeHtml(m.modernName)})</span>`
-					: "";
-				const url = m.entryUniqueName
-					? `/pedia/${encodeURIComponent(m.entryUniqueName)}`
-					: null;
-				const inner = url
-					? `<a href="${escapeHtml(url)}">${primary}</a>${secondary}`
-					: `${primary}${secondary}`;
-				L.marker([m.lat, m.lng], { icon })
-					.addTo(map)
-					.bindPopup(`<div dir="rtl">${inner}</div>`);
+				const icon = L.divIcon({
+					className: styles.markerIconWrap,
+					html: `<span class="${styles.markerDot}" style="background:${color}" aria-hidden="true"></span>`,
+					iconSize: [16, 16],
+					iconAnchor: [8, 8],
+				});
+				const pin = L.marker([m.lat, m.lng], {
+					icon,
+					interactive: !compact,
+					keyboard: !compact,
+				}).addTo(map);
+				if (!compact) pin.bindPopup(markerPopupHtml(m));
 			}
 
 			if (latLngs.length === 0) {
@@ -83,7 +134,13 @@ export default function PlacesMapClient({ markers }: { markers: PlaceMapMarker[]
 				mapRef.current = null;
 			}
 		};
-	}, [markers]);
+	}, [markers, compact]);
 
-	return <div ref={containerRef} className={styles.mapRoot} role="presentation" />;
+	return (
+		<div
+			ref={containerRef}
+			className={compact ? styles.compactMapRoot : styles.mapRoot}
+			role="presentation"
+		/>
+	);
 }

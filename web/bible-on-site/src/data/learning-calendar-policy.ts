@@ -1,5 +1,6 @@
 import {
 	HebrewDate,
+	hebcalDateToNumber,
 	isHebrewLeapYear,
 	uniformMonthToTemporalMonthCode,
 } from "@/util/hebdates-util";
@@ -79,12 +80,22 @@ export function visibleCalendarMonths(
 }
 
 /** Boundary months retain their dates without exposing a later cycle's study. */
+const visibleMonthCache = new Map<string, ReturnType<typeof buildMonth>>();
+
 export function buildVisibleCalendarMonth(
 	year: number,
 	month: number,
 	window: CalendarCycleWindow,
 ) {
-	return buildMonth(year, month).map((cell) => {
+	// Calendar grids and their flip presentation often request the same Hebrew
+	// months in one session. Hebrew-date construction dominates that work, and
+	// the resulting schedule is immutable by contract.
+	const cacheKey = `${year}:${month}:${hebcalDateToNumber(window.first.start)}:${hebcalDateToNumber(window.next.end)}`;
+	const cached = visibleMonthCache.get(cacheKey);
+	if (cached) {
+		return cached;
+	}
+	const visible = buildMonth(year, month).map((cell) => {
 		const day = cell.day;
 		if (
 			!day ||
@@ -103,6 +114,8 @@ export function buildVisibleCalendarMonth(
 			},
 		};
 	});
+	visibleMonthCache.set(cacheKey, visible);
+	return visible;
 }
 
 export type CalendarExportPeriod =

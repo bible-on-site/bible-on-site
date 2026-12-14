@@ -1,19 +1,23 @@
 import "@tanstack/react-start/server-only";
 import mysql from "mysql2/promise";
 import { ArchiveStore, type Sql } from "~/server/archive/store";
+import { onAdminShutdown } from "../admin-shutdown.server";
 import { resolveMysqlUrl } from "../db-config";
 import { databaseConnectionOptions } from "../db-tls.server";
 
 // Upload transitions may wait on S3. They never borrow an ordinary admin connection.
 let pool: mysql.Pool | undefined;
 function uploadPool() {
-	pool ??= mysql.createPool({
+	if (pool) return pool;
+	const created = mysql.createPool({
 		...databaseConnectionOptions(new URL(resolveMysqlUrl())),
 		connectionLimit: 3,
 		waitForConnections: true,
 		queueLimit: 25,
 	});
-	return pool;
+	pool = created;
+	onAdminShutdown(() => created.end());
+	return created;
 }
 
 function sql(connection: Pick<mysql.Pool, "execute">): Sql {

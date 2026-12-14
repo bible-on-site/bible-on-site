@@ -445,7 +445,8 @@ public partial class ParashaPage
                     // Display masking only — word/segment indices stay canonical
                     // so tapped-word recitation keeps its timing alignment.
                     // MaskText (not MaskValue): a bracketed qri holds several words.
-                    _ => DivineNameMasking.MaskText(segment.Value)
+                    _ => DivineNameMasking.MaskText(
+                        TaamimVariants.SegmentDisplayValue(pasuk, i))
                 }
             };
             var word = track!.GetWord(pasuk.PasukNum, i + 1);
@@ -469,7 +470,9 @@ public partial class ParashaPage
                 formatted.Spans.Add(new Span { Text = ")", TextColor = Pasuk.QriTextColor });
             }
 
-            if (i < pasuk.Segments.Count - 1 && segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) && !segment.EndsWithMaqaf)
+            if (i < pasuk.Segments.Count - 1 &&
+                segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
+                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }
@@ -511,7 +514,7 @@ public partial class ParashaPage
 
     /// <summary>Whether any perek the unit reads has a downloaded recording.</summary>
     private bool CanPlayUnit => _viewModel.Unit is { } unit &&
-        ParashaUnitText.PerekIdsForUnit(unit).Any(id => RecitationService.Instance.HasAudio(id));
+        ParashaUnitText.PerekIdsForUnit(unit, PreferencesService.Instance.HaftaraCustom).Any(id => RecitationService.Instance.HasAudio(id));
 
     private async void OnSelectionRecitationClicked(object? sender, EventArgs e)
     {
@@ -599,7 +602,7 @@ public partial class ParashaPage
         }
 
         var segments = RecitationRangePlanner.SegmentsForSlices(
-            ParashaUnitText.PerekSlicesForUnit(unit),
+            ParashaUnitText.PerekSlicesForUnit(unit, PreferencesService.Instance.HaftaraCustom),
             _viewModel.GetLoadedPasukim,
             RecitationService.Instance.GetTrack,
             RecitationService.Instance.HasAudio,

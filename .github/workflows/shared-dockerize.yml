@@ -6,10 +6,15 @@ on:
         required: true
         type: string
       perushim_data_artifact:
-        description: "perushim SQL artifact to load into the local SSG database ('' = build against prod RDS directly)"
+        description: Perushim SQL artifact to load into the local SSG database, when available
         required: false
         type: string
         default: ''
+      production_website_data:
+        description: Use production RDS on a master push or master workflow dispatch
+        required: false
+        type: boolean
+        default: false
       image_arch:
         description: Native API or website image architecture
         required: false
@@ -31,14 +36,11 @@ on:
       docker_artifact_name:
         description: The name of the Docker artifact.
         value: ${{ jobs.package.outputs.docker_artifact_name }}
-permissions:
-  contents: write
-  actions: read # Restores the website deps BuildKit cache (.master baseline artifact)
-  id-token: write # Required for AWS OIDC authentication
 env:
   MODULE_DIRECTORY: ${{ inputs.module_directory }}
   IS_NPM: ${{ inputs.module_directory == 'web/bible-on-site' }}
   IS_CARGO: ${{ inputs.module_directory == 'web/api' }}
+  USE_PRODUCTION_WEBSITE_DATA: ${{ inputs.module_directory == 'web/bible-on-site' && inputs.production_website_data && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
   SHARED_ROOT_DIR: web
   IMAGE_ARCH: ${{ inputs.image_arch }}
   MODULE_NAME: ${{ inputs.module_directory == 'web/bible-on-site' && 'website' || 'api' }}
@@ -67,7 +69,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Require a supported native image architecture
         run: |
@@ -129,7 +131,7 @@ jobs:
           key: ${{ steps.module-bun-cache.outputs.cache-primary-key }}
 
       - name: Setup Rust
-        if: ${{ env.IS_CARGO == 'true' }}
+        if: ${{ env.IS_CARGO == 'true' || (env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false') }}
         uses: dtolnay/rust-toolchain@stable
 
       - uses: taiki-e/install-action@v2
@@ -185,10 +187,12 @@ jobs:
           echo "Module directory structure:"
           tree -L 5
 
-      # The docker driver cannot export BuildKit caches. Both builds use one
-      # docker-container builder: the api exports type=gha scopes, the website
-      # publishes its deps stage cache to a .master artifact (#3682).
+      # The API exports type=gha caches, which require a docker-container
+      # builder. The website deliberately uses the daemon's docker driver so
+      # its large image lands directly in the local image store without a
+      # multi-minute export/import round trip.
       - name: Set up Docker Buildx (cache exporter)
+        if: ${{ env.IS_CARGO == 'true' }}
         id: buildx_container
         uses: docker/setup-buildx-action@v4
         with:
@@ -196,10 +200,10 @@ jobs:
             network=host
             image=moby/buildkit:v0.22.0
 
-      # --- RDS Access for SSG Build (Website only) ---
+      # --- RDS access for master website builds ---
       # Fetches DB_URL from SSM Parameter Store and dynamically whitelists runner IP
       - name: Configure AWS Credentials for RDS Access
-        if: ${{ env.IS_NPM == 'true' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' }}
         id: aws_creds
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -207,7 +211,7 @@ jobs:
           aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Fetch RDS credentials from AWS
-        if: ${{ env.IS_NPM == 'true' && steps.aws_creds.outcome == 'success' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.aws_creds.outcome == 'success' }}
         id: rds_creds
         run: |
           set -euo pipefail
@@ -231,39 +235,47 @@ jobs:
           echo "✓ Fetched DB_URL from SSM and security group $RDS_SG from RDS"
 
       - name: Grant owned runner access to RDS
-        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json
           RDS_SECURITY_GROUP: ${{ steps.rds_creds.outputs.rds_sg }}
+          GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/rds-build-access.mjs grant
 
       - name: Test RDS connectivity
-        if: ${{ env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
         run: |
-          # Wait for security group rule to propagate
-          sleep 10
+          # The connectivity retry below is itself the propagation wait: start
+          # probing immediately instead of paying a fixed quiet period first.
           # Extract host from DB_URL
           DB_HOST=$(node devops/github/ci/rds-build-access.mjs host)
           echo "Testing connectivity to $DB_HOST:3306..."
           # Test TCP connection
-          timeout 30 bash -c 'until nc -z "$1" 3306; do echo "Waiting for RDS..."; sleep 2; done' _ "$DB_HOST"
+          timeout 30 bash -c 'until nc -z -w 1 "$1" 3306; do echo "Waiting for RDS..."; sleep 2; done' _ "$DB_HOST"
           echo "✓ RDS connectivity verified"
       # --- End RDS Access Setup ---
 
       # --- Local SSG database (website only) ---
-      # Bake SSG pages from the post-deploy data state: a prod RDS dump plus a
-      # replay of the deploy manifest carrying the fresh perushim artifact.
-      # Preserve commentary identities and chapters retained by that replay.
-      # Falls back to querying prod RDS when no perushim
-      # artifact is available (e.g. an expired baseline).
+      # Pre-merge builds use the same fixtures as Website Performance. Master
+      # builds restore a fresh production dump and replay the deploy manifest
+      # when commentary SQL is available, and query RDS directly otherwise.
       - name: Set up local MySQL for SSG build data
-        if: ${{ env.IS_NPM == 'true' && inputs.perushim_data_artifact != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && inputs.perushim_data_artifact != '' }}
         uses: shogo82148/actions-setup-mysql@v1
         with:
           mysql-version: ${{ steps.rds_creds.outputs.mysql_version }}
+          root-password: test_123
+          distribution: "mysql"
+          auto-start: true
+
+      - name: Set up MySQL for the isolated website fixture
+        if: ${{ env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false' }}
+        uses: shogo82148/actions-setup-mysql@v1
+        with:
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -292,8 +304,28 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d data/mysql
 
+      - name: Populate the isolated website build database
+        if: ${{ env.IS_NPM == 'true' && env.USE_PRODUCTION_WEBSITE_DATA == 'false' }}
+        id: website_fixture
+        working-directory: data/mysql/db-populator
+        env:
+          DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
+        run: |
+          cargo run --locked --release
+          echo "db_url=$DB_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Capture the website ISR snapshot boundary
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.db_url != '' }}
+        id: isr_snapshot
+        working-directory: web/bible-on-site
+        env:
+          DB_URL: ${{ steps.rds_creds.outputs.db_url }}
+        run: |
+          set -euo pipefail
+          node scripts/website-isr-checkpoint.mjs >> "$GITHUB_OUTPUT"
+
       - name: Dump production data into local MySQL
-        if: ${{ env.IS_NPM == 'true' && inputs.perushim_data_artifact != '' && steps.rds_creds.outputs.db_url != '' }}
+        if: ${{ env.USE_PRODUCTION_WEBSITE_DATA == 'true' && inputs.perushim_data_artifact != '' && steps.rds_creds.outputs.db_url != '' }}
         id: dump_prod
         env:
           PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
@@ -307,23 +339,75 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
             https://truststore.pki.rds.amazonaws.com/il-central-1/il-central-1-bundle.pem \
             --output "$RDS_CA_BUNDLE"
-          MASKED_COLUMNS=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+          # Probe RDS with the same compression options as the data dump.
+          DUMP_PREFLIGHT=$(mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --batch --skip-column-names --database="$DB_NAME" \
-            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'")
-          if [[ "$MASKED_COLUMNS" != 0 ]]; then
+            --execute="SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND UPPER(EXTRA) LIKE '%MASKING POLICY%'; SHOW SESSION STATUS LIKE 'Compression_algorithm'")
+          mapfile -t PREFLIGHT_ROWS <<<"$DUMP_PREFLIGHT"
+          if [[ "${PREFLIGHT_ROWS[0]}" != 0 ]]; then
             echo "::error::The SSG database snapshot does not support column masking policies"
             exit 1
           fi
-          # Commentary catalogs and notes must be cloned before the additive
-          # replay, so SSG uses the same IDs and retained chapters as RDS.
+          DUMP_COMPRESSION=${PREFLIGHT_ROWS[1]:-unavailable}
+          DUMP_COMPRESSION=${DUMP_COMPRESSION#*$'\t'}
+          printf 'RDS dump preflight compression is %s\n' "${DUMP_COMPRESSION:-uncompressed}"
+          # Operational/admin rows are not reading-surface content. Do not copy
+          # user registrations, delivery artifacts or review-pipeline payloads
+          # into every build database. The reading catalogs themselves
+          # (parshan/perush/note included) always copy. Prefer Zstandard level 1
+          # on the data connection, with an uncompressed fallback.
           mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
             --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --compression-algorithms=zstd,uncompressed --zstd-compression-level=1 \
             --single-transaction --quick --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
             --set-gtid-purged=OFF --default-character-set=utf8mb4 \
             --databases "$DB_NAME" \
+            --ignore-table="$DB_NAME.tanah_article_link_checkpoint" \
+            --ignore-table="$DB_NAME.tanah_article_link_proposal" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_delivery" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_admission" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_cohort" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_notification" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_recipient" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_rollout" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_email_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_signup_intent" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_subscriber" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_telegram_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_telegram_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_job" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_settings" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_whatsapp_verification" \
+            --ignore-table="$DB_NAME.tanah_daily_bulletin_join_link_audit" \
+            --ignore-table="$DB_NAME.tanah_push_device" \
+            --ignore-table="$DB_NAME.tanah_web_push_subscription" \
+            --ignore-table="$DB_NAME.tanahpedia_article_link_import" \
+            --ignore-table="$DB_NAME.tanahpedia_article_link_import_lock" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution_agent" \
+            --ignore-table="$DB_NAME.tanahpedia_contribution_agent_bundle" \
+            --ignore-table="$DB_NAME.tanahpedia_entry_revision" \
+            --ignore-table="$DB_NAME.website_revalidation_queue" \
+            --ignore-table="$DB_NAME.website_revalidation_publication" \
+            --ignore-table="$DB_NAME.website_revalidation_warmup" \
+            --ignore-table="$DB_NAME.website_dedication_expiry_receipt" \
+            --ignore-table="$DB_NAME.website_dedication_expiry_snapshot" \
             | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
             | mysql -h 127.0.0.1 -u root -ptest_123
+          # Row exclusion removes the table definition too. The deploy manifest
+          # alters this pre-existing operational table rather than creating it,
+          # so copy only its production schema before the replay.
+          mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+            --ssl-ca="$RDS_CA_BUNDLE" --ssl-mode=VERIFY_IDENTITY \
+            --single-transaction --no-data --skip-add-drop-table --no-tablespaces --loose-skip-masking-policies --column-statistics=0 \
+            --set-gtid-purged=OFF --default-character-set=utf8mb4 \
+            "$DB_NAME" tanahpedia_entry_revision \
+            | sed -e 's/DEFINER[ ]*=[ ]*[^ ]* / /g' \
+            | mysql -h 127.0.0.1 -u root -ptest_123 "$DB_NAME"
           unset MYSQL_PWD
           echo "local_db_url=mysql://root:test_123@127.0.0.1:3306/$DB_NAME" >> "$GITHUB_OUTPUT"
 
@@ -344,92 +428,46 @@ jobs:
           python data/recitation/publish.py
           python data/recitation/audit.py
 
-      # #3682: the dep-stage layer cache moved off ECR. Trusted master pushes
-      # publish each native architecture's BuildKit cache as the
-      # `website-deps-cache.master.<arch>` baseline artifact; packaging restores
-      # the matching one. A missing, expired or unreadable payload builds cold.
-      # Only artifacts produced by a run on this repository's master branch are
-      # eligible: artifact names are attacker-controlled and a fork pull request
-      # could upload a same-named payload, so provenance is checked through
-      # workflow_run rather than trusting the name.
-      - name: Restore website dependency cache
-        if: ${{ env.IS_NPM == 'true' }}
-        id: deps_cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ARTIFACT_NAME="website-deps-cache.master.${IMAGE_ARCH}"
-          SRC=""
-          ARTIFACT_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=$ARTIFACT_NAME&per_page=100" \
-            --jq '[.artifacts[] | select(.expired == false
-              and .workflow_run.repository_id == ${{ github.repository_id }}
-              and .workflow_run.head_repository_id == ${{ github.repository_id }}
-              and .workflow_run.head_branch == "master")] | first | .id' || echo "")
-          if [ -n "$ARTIFACT_ID" ] && [ "$ARTIFACT_ID" != "null" ] && \
-             gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip" && \
-             mkdir -p "$RUNNER_TEMP/website-deps-cache" && \
-             unzip -o -q "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "$RUNNER_TEMP/website-deps-cache"; then
-            INDEX=$(find "$RUNNER_TEMP/website-deps-cache" -name index.json -print -quit || true)
-            if [ -n "$INDEX" ]; then
-              SRC=$(dirname "$INDEX")
-              echo "Restored dependency cache from $ARTIFACT_NAME"
-            else
-              echo "::warning::$ARTIFACT_NAME held no BuildKit cache index; building cold"
-            fi
-          else
-            echo "No usable $ARTIFACT_NAME artifact; building cold"
-          fi
-          echo "src=$SRC" >> "$GITHUB_OUTPUT"
-
-      # Refresh the baseline before the database-backed build, so a later SSG
-      # failure cannot starve the published cache. The export targets only the
-      # deps stage chain, keeping the large builder output out of the artifact.
-      - name: Export website dependency cache
-        if: ${{ env.IS_NPM == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        env:
-          DEPS_CACHE_SRC: ${{ steps.deps_cache.outputs.src }}
-        run: |
-          CACHE_ARGS=()
-          if [ -n "$DEPS_CACHE_SRC" ]; then CACHE_ARGS+=(--cache-from "type=local,src=$DEPS_CACHE_SRC"); fi
-          docker buildx build --builder "${{ steps.buildx_container.outputs.name }}" --network=host --progress=plain \
-            --target deps --platform "linux/$IMAGE_ARCH" --output type=cacheonly \
-            "${CACHE_ARGS[@]}" --cache-to "type=local,dest=$RUNNER_TEMP/website-deps-cache-export,mode=max" \
-            -f web/bible-on-site/Dockerfile web
-
-      - name: Publish website dependency cache artifact
-        if: ${{ env.IS_NPM == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: website-deps-cache.master.${{ inputs.image_arch }}
-          path: ${{ runner.temp }}/website-deps-cache-export
-          retention-days: 90
-          overwrite: true
-          include-hidden-files: true
-          if-no-files-found: error
+      # Website dependency installation is only a few seconds on the native
+      # runner. A persisted BuildKit deps cache cost much more in artifact
+      # transfer, image export/import, and builder cleanup than it saved, so
+      # the website intentionally builds without a remote layer cache.
 
       - name: Dockerize ${{ env.MODULE_NAME_CAPITALIZED }}
         shell: bash
         env:
-          DB_URL: ${{ steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url || '' }}
+          LOCAL_DB_URL: ${{ steps.website_fixture.outputs.db_url || steps.dump_prod.outputs.local_db_url }}
+          PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
           # Browser-facing asset CDN opt-in (#2576). Unset/empty keeps direct
           # S3 asset URLs; the build downloads opt-in uses ASSETS_BASE_URL and
           # stays a separate gate.
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
+          WEBSITE_ISR_CHECKPOINT: ${{ steps.isr_snapshot.outputs.checkpoint }}
         run: |
           CACHE_ARGS=()
           LABEL_ARGS=(--label "org.opencontainers.image.revision=$GITHUB_SHA"
             --label "org.opencontainers.image.version=${{ steps.get_module_version.outputs.MODULE_VERSION }}")
-          ASSETS_ARGS=()
+          WEBSITE_ARGS=()
           if [ "$IS_NPM" = true ]; then
-            # The deps image retains bun install --frozen-lockfile; the standalone runner image does not.
+            # The database-backed builder stage must render fresh production
+            # content even when the daemon has layers from an earlier attempt.
             CACHE_ARGS+=(--no-cache-filter builder)
-            DEPS_CACHE_SRC="${{ steps.deps_cache.outputs.src }}"
-            if [ -n "$DEPS_CACHE_SRC" ]; then CACHE_ARGS+=(--cache-from "type=local,src=$DEPS_CACHE_SRC"); fi
-            BUILD_COMMAND=(docker buildx build --builder "${{ steps.buildx_container.outputs.name }}" --load --progress=plain)
+            # The daemon's docker driver loads the image directly instead of
+            # exporting and reimporting a large tarball.
+            BUILD_COMMAND=(docker buildx build --builder default --load --progress=plain)
             # The website Dockerfile bakes this into static HTML and the
             # runner default; only the website consumes it.
-            ASSETS_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")
+            WEBSITE_ARGS+=(--build-arg ASSETS_BASE_URL="${BROWSER_ASSETS_BASE_URL}")
+            WEBSITE_ARGS+=(--build-arg WEBSITE_ISR_CHECKPOINT="${WEBSITE_ISR_CHECKPOINT}")
+            if [ -n "$LOCAL_DB_URL" ]; then
+              WEBSITE_ARGS+=(--build-arg DB_URL="$LOCAL_DB_URL")
+            elif [ "$USE_PRODUCTION_WEBSITE_DATA" = true ] && [ -n "$PROD_DB_URL" ]; then
+              WEBSITE_ARGS+=(--secret id=website_database,env=PROD_DB_URL)
+            else
+              echo '::error::The website build database is unavailable.'
+              exit 1
+            fi
           else
             # type=gha cache needs the docker-container builder (docker driver cannot export it).
             CACHE_SCOPE="${MODULE_NAME}${{ inputs.image_arch == 'arm64' && '-arm64' || '' }}"
@@ -441,9 +479,8 @@ jobs:
             --network=host \
             "${LABEL_ARGS[@]}" \
             "${CACHE_ARGS[@]}" \
-            "${ASSETS_ARGS[@]}" \
+            "${WEBSITE_ARGS[@]}" \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
-            --build-arg DB_URL="${DB_URL}" \
             --build-arg MAPBOX_PUBLIC_KEY="${MAPBOX_PUBLIC_TOKEN}" \
             -f ${{ env.MODULE_DIRECTORY }}/Dockerfile \
             -t ${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }} \
@@ -465,26 +502,51 @@ jobs:
         timeout-minutes: 8
         shell: bash
         env:
-          DB_URL: ${{ steps.rds_creds.outputs.db_url }}
+          DB_URL: ${{ steps.website_fixture.outputs.db_url || steps.dump_prod.outputs.local_db_url || steps.rds_creds.outputs.db_url }}
+          PROD_DB_URL: ${{ steps.rds_creds.outputs.db_url }}
           BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
         run: |
-          # Exercise the cold release image at the deployed Fargate limits.
-          # Its Dockerfile readiness check must pass before the first data request.
-          CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m --network host -e DB_URL "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
-          trap 'docker logs "$CONTAINER"; docker rm -f "$CONTAINER"' EXIT
-          READINESS_DEADLINE=$((SECONDS + 300))
-          while (( SECONDS < READINESS_DEADLINE )); do
-            READINESS_STATE=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$CONTAINER")
-            case "$READINESS_STATE" in
-              'running healthy') break ;;
-              'running starting') sleep 5 ;;
-              *) echo "Packaged website failed readiness: $READINESS_STATE"; exit 1 ;;
-            esac
-          done
-          if [ "$READINESS_STATE" != 'running healthy' ]; then
+          wait_for_ready() {
+            local container="$1" origin="$2" state
+            local deadline=$((SECONDS + 300))
+            while (( SECONDS < deadline )); do
+              state=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$container")
+              case "$state" in
+                'running healthy')
+                  curl -sf "$origin/api/health/ready" > /dev/null
+                  return
+                  ;;
+                'running starting') sleep 5 ;;
+                *) echo "Packaged website failed readiness: $state"; return 1 ;;
+              esac
+            done
             echo 'Packaged website did not become ready within 300 seconds'
-            exit 1
+            return 1
+          }
+
+          # Exercise the cold release image at the deployed Fargate limits.
+          # Corpus comparisons intentionally use the same snapshot as the static
+          # build. A master build also proves the exact image can become ready
+          # against RDS when the corpus check runs against the local snapshot.
+          CONTAINERS=()
+          cleanup_containers() {
+            local c
+            for c in "${CONTAINERS[@]}"; do
+              docker logs "$c"
+              docker rm -f "$c"
+            done
+          }
+          trap cleanup_containers EXIT
+          CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m --network host -e DB_URL "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
+          CONTAINERS+=("$CONTAINER")
+          RDS_CHECK_PID=""
+          if [ "$USE_PRODUCTION_WEBSITE_DATA" = true ] && [ "$DB_URL" != "$PROD_DB_URL" ]; then
+            RDS_CONTAINER=$(docker run -d --cpus 0.25 --memory 2048m -p 127.0.0.1:3001:3000 -e DB_URL="$PROD_DB_URL" "${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}")
+            CONTAINERS+=("$RDS_CONTAINER")
+            wait_for_ready "$RDS_CONTAINER" http://127.0.0.1:3001 &
+            RDS_CHECK_PID=$!
           fi
+          wait_for_ready "$CONTAINER" http://127.0.0.1:3000
           python data/recitation/deployment.py --origin http://127.0.0.1:3000 \
             --version "${{ steps.get_module_version.outputs.MODULE_VERSION }}" --check-playback --attempts 12 --interval 5
           # Browser-facing assets opt-in (#2576): when the variable is set, the
@@ -500,26 +562,30 @@ jobs:
               || { echo 'Recitation payload lacks the configured assets CDN host'; exit 1; }
           fi
           node web/bible-on-site/scripts/verify-public-content.mjs --origin http://127.0.0.1:3000 --database
+          if [ -n "$RDS_CHECK_PID" ]; then
+            wait "$RDS_CHECK_PID"
+          fi
 
-      - name: Export Docker Image to tarball
+      # Compress directly from the daemon stream instead of writing a multi-hundred-MB
+      # uncompressed tar and reading it back. pigz parallelizes compression when the
+      # runner image provides it; gzip remains the portable fallback.
+      - name: Export and compress Docker Image
+        working-directory: ${{ env.DOCKER_IMAGE_OUTPUT_DIR }}
         run: |
-          docker save ${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }} \
-            -o ${{ steps.prepare_dockerizing.outputs.DOCKER_IMAGE_TAR_PATH }}
+          set -o pipefail
+          if command -v pigz >/dev/null 2>&1; then COMPRESSOR=(pigz -c); else COMPRESSOR=(gzip -c); fi
+          docker save ${{ env.DOCKER_IMAGE_NAME }}:v${{ steps.get_module_version.outputs.MODULE_VERSION }}             | "${COMPRESSOR[@]}" > ${{ steps.prepare_dockerizing.outputs.DOCKER_IMAGE_TAR_GZ_NAME }}
 
       # --- RDS Cleanup (runs even if build fails) ---
       - name: Remove only this build's RDS access rule
-        if: ${{ always() && env.IS_NPM == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
+        if: ${{ always() && env.USE_PRODUCTION_WEBSITE_DATA == 'true' && steps.rds_creds.outputs.rds_sg != '' }}
         env:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           RDS_BUILD_ACCESS_LEASE: ${{ runner.temp }}/rds-build-access.json
           RDS_SECURITY_GROUP: ${{ steps.rds_creds.outputs.rds_sg }}
+          GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/rds-build-access.mjs cleanup
       # --- End RDS Cleanup ---
-      - name: GZip Docker Image
-        working-directory: ${{ env.DOCKER_IMAGE_OUTPUT_DIR }}
-        run: |
-          gzip -c -f ${{ steps.prepare_dockerizing.outputs.DOCKER_IMAGE_TAR_NAME }} > ${{ steps.prepare_dockerizing.outputs.DOCKER_IMAGE_TAR_GZ_NAME }}
-
       # Website PR candidates are retained for native qualification, not release.
       # Release consumes only the artifacts bound to the master push CI run.
       - name: Store Docker Image

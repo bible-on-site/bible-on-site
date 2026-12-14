@@ -23,13 +23,14 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
         Assert.Equal(2, session.Acquisitions);
         Assert.Equal(2, executor.Launches);
         Assert.Equal(2, executor.Terminations);
+        Assert.Single(executor.Commands, command => command == "actions");
         Assert.NotNull(test.StartupPage);
         Assert.Contains(_log, line => line.Contains("stayed bound to the terminated process"));
         Assert.DoesNotContain(_log, line => line.Contains("still faults"));
@@ -40,13 +41,111 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS");
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
         Assert.Equal(1, session.Acquisitions);
         Assert.Equal(1, executor.Launches);
+        Assert.Equal(new[] { "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        AssertTappedHomeAt(executor, 201);
         Assert.DoesNotContain(_log, line => line.Contains("stayed bound"));
+    }
+
+    [Fact]
+    public void SlowFirstHomeLookupOverlapsReaderReadiness()
+    {
+        var executor = new ChannelExecutor("iOS") { FirstHomeLookupCost = TimeSpan.FromSeconds(30) };
+        var session = CreateIosSession(executor);
+        TimeSpan WaitForReaderReady(TimeSpan budget)
+        {
+            // The app's independent startup settles fifteen seconds into the
+            // first Home observation. A probe invoked before that observation
+            // waits; one invoked after the slow lookup observes it complete.
+            var readyAt = executor.FirstHomeLookupStartedAt?.AddSeconds(15)
+                ?? executor.Clock.GetUtcNow().AddSeconds(15);
+            if (executor.Clock.GetUtcNow() < readyAt)
+            {
+                executor.Clock.Advance(readyAt - executor.Clock.GetUtcNow());
+            }
+            return budget;
+        }
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true,
+            clock: executor.Clock, waitForReaderReady: WaitForReaderReady);
+
+        test.ConnectNow();
+
+        Assert.Equal(1, session.Acquisitions);
+        Assert.Equal(new[] { "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        AssertTappedHomeAt(executor, 201);
+    }
+
+    [Fact]
+    public void AnExhaustedStartupBudgetKeepsTheDeadlineFailure()
+    {
+        var executor = new ChannelExecutor("iOS")
+        {
+            FirstHomeLookupCost = TimeSpan.FromSeconds(43),
+            HittableCost = TimeSpan.FromMilliseconds(2500),
+        };
+        var session = CreateIosSession(executor);
+        var readinessProbes = 0;
+        TimeSpan WaitForReaderReady(TimeSpan budget)
+        {
+            readinessProbes++;
+            return budget;
+        }
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true,
+            clock: executor.Clock, waitForReaderReady: WaitForReaderReady);
+
+        Assert.Throws<WebDriverTimeoutException>(test.ConnectNow);
+
+        Assert.Equal("home-1", Assert.Single(executor.HittableIds));
+        Assert.Equal(0, readinessProbes);
+        Assert.Empty(executor.Taps);
+    }
+
+    [Fact]
+    public void AStaleHomeHandleRefreshesTheTapFrameWithoutRecoveringTheSession()
+    {
+        var executor = new ChannelExecutor("iOS") { StaleFirstHomeHandle = true, StallStaleRead = true };
+        var session = CreateIosSession(executor);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
+
+        test.ConnectNow();
+
+        Assert.Equal(1, session.Acquisitions);
+        Assert.Equal(new[] { "HomeDailyPerek", "HomeDailyPerek", "PerekSource" }, executor.Locators);
+        Assert.Equal(new[] { "home-1", "home-2" }, executor.HittableIds);
+        AssertTappedHomeAt(executor, 211);
+    }
+
+    [Fact]
+    public void ExpiredStartupBudgetDoesNotUseTheAcceptedTapFrame()
+    {
+        var executor = new ChannelExecutor("iOS");
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        var frame = Assert.IsType<System.Drawing.Rectangle>(page.WaitForIosHomeTapTarget(
+            DateTime.UtcNow.AddSeconds(45), TimeSpan.FromSeconds(5)));
+
+        Assert.Throws<WebDriverTimeoutException>(() => page.OpenIosStartupReader(frame, DateTime.UtcNow));
+
+        Assert.Equal("HomeDailyPerek", Assert.Single(executor.Locators));
+        Assert.Empty(executor.Taps);
+    }
+
+    private static void AssertTappedHomeAt(ChannelExecutor executor, int x)
+    {
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+        var sequence = Assert.Single(executor.Taps);
+        var actions = Assert.IsAssignableFrom<IEnumerable<object>>(sequence["actions"]);
+        var move = Assert.IsType<Dictionary<string, object>>(actions.First());
+        Assert.Equal("viewport", move["origin"]);
+        Assert.Equal(x, move["x"]);
+        Assert.Equal(465, move["y"]);
     }
 
     [Fact]
@@ -54,7 +153,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, instrumented: true, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -72,7 +171,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true, StaysFaulted = true };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         // Snapshot-only scenarios must not report green on a reader nothing
         // can tap; the connect fails once the bounded repair is exhausted.
@@ -81,6 +180,7 @@ public sealed class IosStartupChannelTests
         Assert.Equal(2, session.Acquisitions);
         Assert.Equal(2, executor.Launches);
         Assert.Contains("still faults through a second launch", failure.Message);
+        Assert.DoesNotContain("actions", executor.Commands);
     }
 
     [Fact]
@@ -88,7 +188,7 @@ public sealed class IosStartupChannelTests
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true, Orientation = "LANDSCAPE" };
         var session = CreateIosSession(executor);
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -104,7 +204,7 @@ public sealed class IosStartupChannelTests
         var session = new ChannelSession(_artifacts,
             new AndroidDriver(executor, new AppiumOptions { PlatformName = "Android" }),
             new AndroidPlatformAdapter());
-        var test = new ChannelDeviceTest(new ListOutput(_log), session);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
 
         test.ConnectNow();
 
@@ -136,14 +236,16 @@ public sealed class IosStartupChannelTests
     }
 
     private sealed class ChannelDeviceTest(ITestOutputHelper output, IMobileDeviceSession session,
-        bool instrumented = false) : MobileDeviceTest(output, session)
+        TimeProvider clock, bool instrumented = false, Func<TimeSpan, TimeSpan>? waitForReaderReady = null)
+        : MobileDeviceTest(output, session)
     {
         protected override bool InstrumentedStartup => instrumented;
+        protected override TimeProvider Clock => clock;
         protected override TimeSpan WaitForReaderReady(string launchId, TimeSpan budget)
         {
             Assert.True(Guid.TryParseExact(launchId, "D", out _),
                 "an instrumented launch carries a canonical launch id");
-            return budget;
+            return waitForReaderReady?.Invoke(budget) ?? budget;
         }
         protected override TimeSpan LiveChannelProbe => TimeSpan.FromMilliseconds(700);
         public PerekPage StartupPage => Page;
@@ -159,17 +261,33 @@ public sealed class IosStartupChannelTests
         public void WriteLine(string format, params object[] args) => lines.Add(string.Format(format, args));
     }
 
-    // A snapshot lookup always resolves the reader's source button with its
-    // non-empty text. The live label read answers only when the automation
-    // session is bound to the running process — exactly the incident's fault.
+    private sealed class ChannelClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
+
+    // Home and the reader remain visible in snapshots. Only the live Home
+    // tap is faulted until the automation session is re-pinned.
     private sealed class ChannelExecutor(string platformName) : ICommandExecutor
     {
+        public ChannelClock Clock { get; } = new();
         public bool Faulted { get; set; }
         public bool StaysFaulted { get; init; }
+        public bool StaleFirstHomeHandle { get; init; }
+        public bool StallStaleRead { get; init; }
+        public TimeSpan FirstHomeLookupCost { get; init; }
+        public TimeSpan HittableCost { get; init; }
+        public DateTimeOffset? FirstHomeLookupStartedAt { get; private set; }
         public string Orientation { get; set; } = "PORTRAIT";
         public List<string> Commands { get; } = [];
+        public List<string> Locators { get; } = [];
+        public List<string> HittableIds { get; } = [];
+        public List<Dictionary<string, object>> Taps { get; } = [];
         public int Launches { get; private set; }
         public int Terminations { get; private set; }
+        private int _homeLookups;
         private readonly Dictionary<string, CommandInfo> _commands = [];
         public bool TryAddCommand(string name, CommandInfo? info) =>
             info != null && _commands.TryAdd(name, info);
@@ -178,7 +296,9 @@ public sealed class IosStartupChannelTests
         public Task<Response> ExecuteAsync(Command command)
         {
             Commands.Add(command.Name);
+            Clock.Advance(TimeSpan.FromMilliseconds(100));
             object? value = null;
+            var status = WebDriverResult.Success;
             if (command.Name == DriverCommand.NewSession)
             {
                 value = new Dictionary<string, object> { ["platformName"] = platformName };
@@ -201,16 +321,29 @@ public sealed class IosStartupChannelTests
             }
             else if (command.Name == DriverCommand.FindElements)
             {
+                var locator = (string)command.Parameters["value"]!;
+                Locators.Add(locator);
+                var home = locator == "HomeDailyPerek";
+                if (home)
+                {
+                    FirstHomeLookupStartedAt ??= Clock.GetUtcNow();
+                    Clock.Advance(FirstHomeLookupCost);
+                    _homeLookups++;
+                }
                 value = platformName == "iOS"
                     ? new object[]
                     {
                         new Dictionary<string, object>
                         {
-                            ["element-6066-11e4-a52e-4f735466cecf"] = "source",
+                            ["element-6066-11e4-a52e-4f735466cecf"] = home ? $"home-{_homeLookups}" : "source",
                             ["displayed"] = true,
                             ["text"] = "מלכים ב ז",
                             ["enabled"] = true,
-                            ["rect"] = new Dictionary<string, object>
+                            ["rect"] = home ? new Dictionary<string, object>
+                            {
+                                ["x"] = StaleFirstHomeHandle && _homeLookups > 1 ? 32 : 22,
+                                ["y"] = 345, ["width"] = 358, ["height"] = 241
+                            } : new Dictionary<string, object>
                             {
                                 ["x"] = 52, ["y"] = 68, ["width"] = 238, ["height"] = 44
                             }
@@ -224,17 +357,35 @@ public sealed class IosStartupChannelTests
                         }
                     };
             }
-            else if (command.Name == DriverCommand.GetElementAttribute)
+            else if (command.Name == DriverCommand.GetElementAttribute && (string)command.Parameters["name"]! == "hittable")
             {
-                value = (string)command.Parameters["name"]! == "hittable"
-                    ? (Faulted ? "false" : "true")
-                    : null;
+                var id = (string)command.Parameters["id"]!;
+                HittableIds.Add(id);
+                Clock.Advance(HittableCost);
+                if (StaleFirstHomeHandle && id == "home-1")
+                {
+                    if (StallStaleRead)
+                    {
+                        // With the retry poll's own 200ms sleep, this host stall exhausts a wall-clock 700ms probe.
+                        Thread.Sleep(600);
+                    }
+                    status = WebDriverResult.ObsoleteElement;
+                    value = new Dictionary<string, object> { ["message"] = "The Home tile was replaced." };
+                }
+                else
+                {
+                    value = Faulted ? "false" : "true";
+                }
+            }
+            else if (command.Name == DriverCommand.Actions)
+            {
+                Taps.AddRange(((IEnumerable<object>)command.Parameters["actions"]!).Cast<Dictionary<string, object>>());
             }
             else if (command.Name == DriverCommand.GetElementText)
             {
                 value = "מלכים ב ז";
             }
-            else if (command.Name == DriverCommand.IsElementDisplayed)
+            else if (command.Name == DriverCommand.IsElementDisplayed || command.Name == DriverCommand.IsElementEnabled)
             {
                 value = true;
             }
@@ -260,7 +411,7 @@ public sealed class IosStartupChannelTests
             {
                 Orientation = (string)command.Parameters["orientation"]!;
             }
-            return Task.FromResult(new Response("channel-session", value, WebDriverResult.Success));
+            return Task.FromResult(new Response("channel-session", value, status));
         }
     }
 }

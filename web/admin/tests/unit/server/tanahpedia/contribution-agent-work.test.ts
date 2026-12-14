@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 	lockContext: vi.fn(),
 	touch: vi.fn(),
 	article: vi.fn(),
+	mention: vi.fn(),
 	perek: vi.fn(),
 }));
 vi.mock(
@@ -40,6 +41,15 @@ vi.mock(
 vi.mock("~/server/tanahpedia/contribution-article-links.server", () => ({
 	readArticleLinkContext: mocks.article,
 }));
+vi.mock(
+	"~/server/tanahpedia/contribution-article-mentions.server",
+	async (original) => ({
+		...(await original<
+			typeof import("~/server/tanahpedia/contribution-article-mentions.server")
+		>()),
+		readArticleMentionSource: mocks.mention,
+	}),
+);
 vi.mock("~/server/db", () => ({ txQuery: mocks.query }));
 vi.mock("~/server/tanahpedia/contribution-store.server", () => ({
 	withContributions: async (fn: (conn: object) => Promise<unknown>) => fn({}),
@@ -360,6 +370,88 @@ describe("assignment-driven leased contribution work", () => {
 				{ properties: { outcome: { const: "clarification" } } },
 			],
 		});
+	});
+
+	it("stages a newly classified suffix when revising the same draft and retains its earlier links", async () => {
+		const html = "<p>משה מסר, ואחר כך קיבלנו ממשה שוב.</p>";
+		const contentHash = createHash("sha256").update(html).digest("hex");
+		const prior = {
+			entryId: id,
+			spanStart: html.indexOf("משה"),
+			spanEnd: html.indexOf("משה") + 3,
+			quote: "משה",
+			prefix: "",
+			suffix: " מסר, ואחר כך קיבלנו ממשה שוב.",
+		};
+		const full = {
+			entryId: id,
+			spanStart: html.indexOf("ממשה"),
+			spanEnd: html.indexOf("ממשה") + 4,
+			quote: "ממשה",
+			prefix: "משה מסר, ואחר כך קיבלנו ",
+			suffix: " שוב.",
+		};
+		const narrowed = {
+			...full,
+			spanStart: full.spanStart + 1,
+			quote: "משה",
+			prefix: `${full.prefix}מ`,
+		};
+		const change = { kind: "article_mentions", targetId: "27" } as const;
+		current().changes = [
+			{
+				...change,
+				before: null,
+				after: { contentHash, links: [prior] },
+				labels: {},
+			},
+		];
+		mocks.mention.mockResolvedValue({
+			articleId: "27",
+			contentHash,
+			title: "מאמר",
+			perekId: 52,
+		});
+		mocks.tool.mockResolvedValue({
+			data: { articleId: "27", occurrences: [full] },
+			catalogue: {
+				...empty,
+				targets: [
+					{ kind: "article_mentions", id: "27", current: { contentHash } },
+				],
+				references: { entry: [{ id, name: "משה רבנו" }] },
+				articleMentionGroundings: [
+					{
+						articleId: "27",
+						contentHash,
+						links: [full],
+						narrowedLinks: [{ classified: full, link: narrowed }],
+					},
+				],
+			},
+		});
+		const input = await claim();
+		const read = await readContributionWorkerContext({
+			...input,
+			name: "article_mention_candidates",
+			arguments: { id: "27", quote: "ממשה" },
+		});
+		if ("error" in read) throw new Error("Expected a source receipt");
+		await completeContributionAgentWork({
+			...input,
+			receipts: [read.receipt],
+			content: output("revised", {
+				draft: {
+					changes: [
+						{ ...change, after: { contentHash, links: [prior, full] } },
+					],
+				},
+			}),
+		});
+		expect(mocks.revise.mock.calls[0][2].changes).toEqual([
+			{ ...change, after: { contentHash, links: [prior, narrowed] } },
+		]);
+		expect(mocks.create).not.toHaveBeenCalled();
 	});
 
 	it("adds receipt-backed article evidence while revising the same PR and retaining its other fields", async () => {
@@ -1445,7 +1537,7 @@ describe("assignment-driven leased contribution work", () => {
 	it("uses current API article read receipts to resolve the same PR with known nested identities", async () => {
 		const input = await claim();
 		expect(input.apiVersion).toBe(CONTRIBUTION_API_VERSION);
-		expect(agent().installedVersion).toBe("tanahpedia-agents-v19");
+		expect(agent().installedVersion).toBe("tanahpedia-agents-v20");
 		mocks.tool.mockResolvedValue({
 			data: {
 				kind: "target:article_links",

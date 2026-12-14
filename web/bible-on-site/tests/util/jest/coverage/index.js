@@ -2,16 +2,43 @@ const { CoverageReport } = require("monocart-coverage-reports");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const {
+	mergeIstanbulCoverage,
+} = require("../../coverage/merge-istanbul-coverage");
 
 // ESM sanitize-coverage module - loaded dynamically since this is CommonJS
 let sanitizeCoverageModule = null;
 
-const COVERAGE_FILE = path.join(
-	process.cwd(),
-	".coverage",
-	"unit",
-	"istanbul-coverage.json",
-);
+const COVERAGE_DIR = path.join(process.cwd(), ".coverage", "unit");
+const LEGACY_COVERAGE_FILE = "istanbul-coverage.json";
+const COVERAGE_SHARD_PATTERN = /^istanbul-coverage-.+\.json$/;
+
+function coverageFileExists(file) {
+	return fs.existsSync(file); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
+}
+
+function readCoverageFile(file) {
+	return fs.readFileSync(file, "utf8"); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
+}
+
+function removeCoverageFile(file) {
+	fs.unlinkSync(file); // nosemgrep -- coverage shard path constrained by coverageFile()/listCoverageFiles to the package-owned coverage directory
+}
+
+function listCoverageFiles() {
+	if (!coverageFileExists(COVERAGE_DIR)) {
+		return [];
+	}
+	// Fixed package-owned coverage directory.
+	const entries = fs.readdirSync(COVERAGE_DIR); // nosemgrep -- fixed package-owned .coverage/unit directory
+	return entries
+		.filter(
+			(file) =>
+				file === LEGACY_COVERAGE_FILE || COVERAGE_SHARD_PATTERN.test(file),
+		)
+		.sort()
+		.map((file) => path.join(COVERAGE_DIR, file));
+}
 
 /**
  * Custom Jest reporter that collects coverage from SWC's coverage instrumentation plugin.
@@ -25,6 +52,14 @@ class MonocartCoverageReporter {
 	constructor(globalConfig, reporterOptions) {
 		this.globalConfig = globalConfig;
 		this.reporterOptions = reporterOptions;
+	}
+
+	onRunStart() {
+		// Unique shard names survive interrupted runs. Remove stale shards before
+		// workers start so only the current run contributes coverage.
+		for (const coverageFile of listCoverageFiles()) {
+			removeCoverageFile(coverageFile);
+		}
 	}
 
 	// biome-ignore lint/correctness/noUnusedFunctionParameters: framework required function signature
@@ -42,15 +77,20 @@ class MonocartCoverageReporter {
 			sanitizeCoverageModule.default?.sanitizeCoverage ||
 			sanitizeCoverageModule.default;
 
-		// Read coverage from the file written by jest.coverage-setup.js
-		if (!fs.existsSync(COVERAGE_FILE)) {
+		// Read the isolated coverage shards written by jest.coverage-setup.js.
+		const coverageFiles = listCoverageFiles();
+		if (coverageFiles.length === 0) {
 			console.warn(
-				`[MonocartCoverageReporter] Coverage file not found: ${COVERAGE_FILE}`,
+				`[MonocartCoverageReporter] Coverage files not found in: ${COVERAGE_DIR}`,
 			);
 			return;
 		}
 
-		const coverageData = JSON.parse(fs.readFileSync(COVERAGE_FILE, "utf8"));
+		let coverageData = {};
+		for (const coverageFile of coverageFiles) {
+			const suiteCoverage = JSON.parse(readCoverageFile(coverageFile));
+			coverageData = mergeIstanbulCoverage(coverageData, suiteCoverage);
+		}
 
 		if (!coverageData || Object.keys(coverageData).length === 0) {
 			console.warn("[MonocartCoverageReporter] No coverage data in file");
@@ -77,9 +117,11 @@ class MonocartCoverageReporter {
 			fs.writeFileSync(lcovPath, fixedContent);
 		}
 
-		// Clean up the intermediate coverage file
-		if (fs.existsSync(COVERAGE_FILE)) {
-			fs.unlinkSync(COVERAGE_FILE);
+		// Clean up the intermediate coverage shards.
+		for (const coverageFile of coverageFiles) {
+			if (coverageFileExists(coverageFile)) {
+				removeCoverageFile(coverageFile);
+			}
 		}
 	}
 }

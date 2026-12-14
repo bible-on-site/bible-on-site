@@ -25,10 +25,18 @@ node devops/cost-audit.mjs --months 6 --json    # six completed months, machine 
 node devops/cost-audit.mjs --service "Amazon Simple Storage Service"  # daily S3 usage-type drill-down
 ```
 
-Exit code is `1` when any guardrail drifts or cannot be verified, so the
-script can be wired into a scheduled check later without format changes.
+Exit code is `1` when any guardrail drifts or cannot be verified.
 Cost Explorer bills a small per-request fee for its API; `--skip-spend`
 performs none.
+
+## Scheduled run
+
+`.github/workflows/cost-audit.yml` runs the full audit daily (03:17 UTC) and
+on demand. A failing run is the alert: guardrail drift or a spend spike turns
+the scheduled run red and the report lands in the run summary. The workflow
+assumes the read-only `bible-on-site-cost-audit` IAM role documented in
+`cloudformation/cost-audit-role.yaml`; until that role is applied (a gated
+#2576 change) the run fails at its credential step.
 
 ### Guardrails checked (a mismatch fails the audit)
 
@@ -39,6 +47,7 @@ performs none.
 | nginx router | `i-0d811651c11294634` running `t3.small` | Router down = site down; unapproved resize/AMI churn |
 | VPC endpoints | SSM `vpce-0dd7903d30e03208c` + S3 `vpce-0388b3ea36b6a3214` available | Deleting them is gated; interface endpoints are also an hourly cost |
 | Asset CDN | `E1WMX9UV9D2726` enabled with `Managed-CachingDisabled` | Edge caching is a gated behavior change, not an accepted state |
+| Spend spike | No group's current month-to-date cost over 2x the same days of the prior month with $10+ excess | An undetected billing regression like the October 2026 S3 egress jump ($0.04 to $65.72); skipped entirely under `--skip-spend` |
 
 ### Observability rows (informational, never fail)
 

@@ -123,6 +123,9 @@ public class PreferencesService
     // shape: older clients keep reading and writing bookmarkedPerakim as int[].
     internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
+    internal const string TaamimModeKey = "taamimMode";
+    internal const string AliyahCustomKey = "aliyahCustom";
+    internal const string HaftaraCustomKey = "haftaraCustom";
     // Deliberately NOT synced (#1095): an Android-only device override that
     // must never leak to other platforms.
     private const string InAppBackButtonKey = "inAppBackButton";
@@ -461,6 +464,52 @@ public class PreferencesService
     }
 
     private bool _masoraMenuEnabled;
+    private TaamimMode _taamimMode = TaamimMode.Meshulav;
+    private string _aliyahCustom = MinhagPreferences.AllCustoms;
+    private string _haftaraCustom = MinhagPreferences.AllCustoms;
+
+    /// <summary>Selected aliyah division custom; "all" keeps every published layer visible.</summary>
+    public string AliyahCustom
+    {
+        get => _aliyahCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeAliyahCustom(value);
+            if (_aliyahCustom == value) { return; }
+            _aliyahCustom = value;
+            _storage.Set(AliyahCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    /// <summary>Selected Haftarah reading custom; "all" keeps every published variant visible.</summary>
+    public string HaftaraCustom
+    {
+        get => _haftaraCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeHaftaraCustom(value);
+            if (_haftaraCustom == value) { return; }
+            _haftaraCustom = value;
+            _storage.Set(HaftaraCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    /// <summary>עשרת הדברות cantillation display choice; display-only and persisted.</summary>
+    public TaamimMode TaamimMode
+    {
+        get => _taamimMode;
+        set
+        {
+            if (!Enum.IsDefined(value)) { value = TaamimMode.Meshulav; }
+            if (_taamimMode == value) { return; }
+            _taamimMode = value;
+            _storage.Set(TaamimModeKey, (int)value);
+            TaamimVariants.Apply(value);
+            OnPreferencesChanged();
+        }
+    }
 
     /// <summary>
     /// Whether the מסורה על הפרק flyout menu entry is shown. Opt-in only:
@@ -482,26 +531,50 @@ public class PreferencesService
         }
     }
 
-    private const string DailyPerekPushEnabledKey = "dailyPerekPushEnabled";
-    private bool _dailyPerekPushEnabled;
+    // The pre-split daily-push key intentionally remains the backing key: an
+    // upgrade carries the existing reminder intent into the local scheduler (#3937).
+    private const string DailyPerekReminderEnabledKey = "dailyPerekPushEnabled";
+    private bool _dailyPerekReminderEnabled;
+
+    /// <summary>True when the key existed before this build wrote it — the upgrade-migration signal.</summary>
+    internal bool HasStoredDailyPerekReminderPreference => _storage.ContainsKey(DailyPerekReminderEnabledKey);
 
     /// <summary>
-    /// Daily-perek push notification opt-in (#1097). Off by default; written
-    /// only after the platform subscription succeeds so the stored value never
+    /// Local daily-perek reminder opt-in. Off by default; written only after
+    /// the platform scheduler accepts the reminders so the stored value never
     /// claims a delivery that does not exist.
     /// </summary>
-    public bool DailyPerekPushEnabled
+    public bool DailyPerekReminderEnabled
     {
-        get => _dailyPerekPushEnabled;
+        get => _dailyPerekReminderEnabled;
         set
         {
-            if (_dailyPerekPushEnabled == value)
+            if (_dailyPerekReminderEnabled == value)
             {
                 return;
             }
 
-            _dailyPerekPushEnabled = value;
-            _storage.Set(DailyPerekPushEnabledKey, value);
+            _dailyPerekReminderEnabled = value;
+            _storage.Set(DailyPerekReminderEnabledKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    private const string SystemNotificationsEnabledKey = "systemNotificationsEnabled";
+    private bool _systemNotificationsEnabled;
+
+    /// <summary>Central system-alert opt-in, independent of the local daily reminder (#3937).</summary>
+    public bool SystemNotificationsEnabled
+    {
+        get => _systemNotificationsEnabled;
+        set
+        {
+            if (_systemNotificationsEnabled == value)
+            {
+                return;
+            }
+            _systemNotificationsEnabled = value;
+            _storage.Set(SystemNotificationsEnabledKey, value);
             OnPreferencesChanged();
         }
     }
@@ -664,9 +737,15 @@ public class PreferencesService
     public void Load()
     {
         _masoraMenuEnabled = _storage.Get(MasoraMenuEnabledKey, false);
-        _dailyPerekPushEnabled = _storage.Get(DailyPerekPushEnabledKey, false);
+        _dailyPerekReminderEnabled = _storage.Get(DailyPerekReminderEnabledKey, false);
+        _systemNotificationsEnabled = _storage.Get(SystemNotificationsEnabledKey, false);
         _alwaysOnTop = _storage.Get(AlwaysOnTopKey, false);
         _qriynotEnabled = _storage.Get(QriynotEnabledKey, true);
+        _aliyahCustom = MinhagPreferences.NormalizeAliyahCustom(_storage.Get(AliyahCustomKey, MinhagPreferences.AllCustoms));
+        _haftaraCustom = MinhagPreferences.NormalizeHaftaraCustom(_storage.Get(HaftaraCustomKey, MinhagPreferences.AllCustoms));
+        var storedTaamim = _storage.Get(TaamimModeKey, (int)TaamimMode.Meshulav);
+        _taamimMode = Enum.IsDefined((TaamimMode)storedTaamim) ? (TaamimMode)storedTaamim : TaamimMode.Meshulav;
+        TaamimVariants.Apply(_taamimMode);
         var storedBackButton = _storage.Get(InAppBackButtonKey, (int)InAppBackButtonPreference.PlatformDefault);
         _inAppBackButton = Enum.IsDefined((InAppBackButtonPreference)storedBackButton)
             ? (InAppBackButtonPreference)storedBackButton

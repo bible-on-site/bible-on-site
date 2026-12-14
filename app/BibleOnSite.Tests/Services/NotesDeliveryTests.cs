@@ -262,6 +262,111 @@ public class NotesDeliveryTests
     }
 
     [Fact]
+    public async Task SharedDownload_WhenOneRequestIsActive_DoesNotFetchThePackTwice()
+    {
+        await using var storage = new TestStorage();
+        var fetch = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pad = Pad();
+        pad.Setup(p => p.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
+            .Returns(fetch.Task);
+        var service = Create(storage, pad);
+
+        var active = service.DownloadRequestedNotesAsync();
+        var concurrent = service.DownloadRequestedNotesAsync();
+        try
+        {
+            service.DownloadState.Should().Be((true, 0d));
+            concurrent.IsCompletedSuccessfully.Should().BeTrue("the second settings screen uses the active state immediately");
+            (await concurrent).Should().BeNull();
+        }
+        finally
+        {
+            fetch.SetResult(false);
+            await Task.WhenAll(active, concurrent);
+        }
+
+        (await active).Should().BeFalse();
+        service.DownloadState.Should().Be((false, 0d));
+        pad.Verify(p => p.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedDownload_DiscardsOlderProgressAndKeepsTheLatestReportAfterCompletion(bool observeChanges)
+    {
+        await using var storage = new TestStorage();
+        var pad = Pad();
+        var service = Create(storage, pad);
+        var states = new List<(bool IsDownloading, double Progress)>();
+        if (observeChanges)
+        {
+            service.DownloadStateChanged += (_, _) => states.Add(service.DownloadState);
+        }
+
+        var context = new QueuedProgressContext();
+        var requests = new Queue<Action<IProgress<double>>>();
+        requests.Enqueue(progress => progress.Report(0.75));
+        requests.Enqueue(progress =>
+        {
+            // The first attempt's report arrives while the second download is active.
+            context.DispatchNext();
+            service.DownloadState.Should().Be((true, 0d));
+            states.Should().HaveCount(observeChanges ? 3 : 0);
+            progress.Report(1.25);
+        });
+        pad.Setup(p => p.FetchAsync("perushim_notes", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, IProgress<double> progress, CancellationToken _) =>
+            {
+                requests.Dequeue()(progress);
+                return Task.FromResult(false);
+            });
+
+        (await context.RequestDownload(service)).Should().BeFalse();
+        (await context.RequestDownload(service)).Should().BeFalse();
+        service.DownloadState.Should().Be((false, 0d));
+
+        // A late report from the latest request still belongs to that request.
+        context.DispatchNext();
+        service.DownloadState.Should().Be((false, 1d));
+        if (observeChanges)
+        {
+            states.Should().Equal((true, 0d), (false, 0d), (true, 0d), (false, 0d), (false, 1d));
+        }
+    }
+
+    private sealed class QueuedProgressContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> _pending = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) => _pending.Enqueue((callback, state));
+
+        public void DispatchNext()
+        {
+            var (callback, state) = _pending.Dequeue();
+            callback(state);
+        }
+
+        public Task<bool?> RequestDownload(PerushimNotesService service)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                // The fake store completes inline. Only reports captured by Progress<T> are queued.
+                var request = service.DownloadRequestedNotesAsync();
+                request.IsCompletedSuccessfully.Should().BeTrue();
+                return request;
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
+    }
+
+    [Fact]
     public async Task LoadChapterAsync_ReturnsNullForAPerekWithoutNotes()
     {
         await using var storage = new TestStorage();

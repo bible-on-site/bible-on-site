@@ -35,11 +35,19 @@ public static class DesktopLayout
     /// </summary>
     public static double ContentColumnMaxWidth { get; } = 960;
 
+    /// <summary>Width of the Shell navigation pane in dips.</summary>
+    public static double NavPaneWidth { get; } = 300;
+
     /// <summary>
-    /// Minimum window content width (dips) at which the flyout locks into a
-    /// persistent navigation pane instead of staying an overlay. Matches
-    /// WinUI's own expanded-pane threshold (1008): the 300-wide pane still
-    /// leaves ≥700 dips of content width below it.
+    /// Minimum reader viewport that must remain beside a docked navigation
+    /// pane. Below this the drawer stays an overlay instead of squeezing the
+    /// perek (#3923).
     /// </summary>
-    public static double NavPaneBreakpoint { get; } = 1008;
+    public static double ReaderViewportMinWidth { get; } = 700;
+
+    /// <summary>
+    /// Compatibility breakpoint for the stock 300-dip pane. The live decision
+    /// uses the measured pane width rather than assuming this exact total.
+    /// </summary>
+    public static double NavPaneBreakpoint => NavPaneWidth + ReaderViewportMinWidth;
 }

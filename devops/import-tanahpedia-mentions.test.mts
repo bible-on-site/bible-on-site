@@ -133,6 +133,7 @@ describe("annotation CLI database driver ownership", () => {
 					}
 					for (const relative of [
 						"web/bible-on-site/src/lib/db-config.ts",
+						"web/shared/mysql/loopback-auth.ts",
 						"web/shared/mysql/rds-ca.ts",
 					]) {
 						const destination = join(root, relative);

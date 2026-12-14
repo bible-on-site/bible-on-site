@@ -36,14 +36,16 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { ResultSetHeader } from "mysql2";
 import mysql from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../shared/mysql/loopback-auth";
 import {
+	READING_METRICS_CALC_VERSION,
+	READING_WORDS_PER_MINUTE,
+	countArticleHtmlBlocks,
 	countHtmlBlocks,
 	countTextWords,
 	estimateReadingSeconds,
 	htmlToPlainText,
 	pasukCountedText,
-	READING_METRICS_CALC_VERSION,
-	READING_WORDS_PER_MINUTE,
 } from "../../shared/reading-metrics/index";
 import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
 
@@ -86,9 +88,13 @@ function executor(conn: mysql.PoolConnection | mysql.Pool): Executor {
 	return { execute: exec };
 }
 
-const dbUrl =
-	process.env.DB_URL ?? "mysql://root:test_123@localhost:3306/tanah-dev";
-const pool = mysql.createPool(dbUrl);
+const dbUrl = new URL(
+	process.env.DB_URL ?? "mysql://root:test_123@localhost:3306/tanah-dev",
+);
+const pool = mysql.createPool({
+	uri: dbUrl.href,
+	...allowLoopbackMysqlPublicKeyRetrieval(dbUrl.hostname),
+});
 const db = executor(pool);
 
 function sha256(text: string): string {
@@ -304,6 +310,7 @@ async function backfillHtmlContent(opts: {
 	metricKeyCol: string;
 	blocksTable: string;
 	keyIsNumeric: boolean;
+	articleMainOnly?: boolean;
 }): Promise<number> {
 	const existing = await storedHashes(opts.metricTable, opts.metricKeyCol);
 	let lastKey: number | string = opts.keyIsNumeric ? 0 : "";
@@ -319,8 +326,11 @@ async function backfillHtmlContent(opts: {
 		if (batch.length === 0) break;
 		for (const row of batch) {
 			const html = row.content ?? "";
-			const { wordCount, blocks } = countHtmlBlocks(html);
-			const hash = sha256(htmlToPlainText(html));
+			const counted = opts.articleMainOnly
+				? countArticleHtmlBlocks(html)
+				: { ...countHtmlBlocks(html), countedText: htmlToPlainText(html) };
+			const { wordCount, blocks } = counted;
+			const hash = sha256(counted.countedText);
 			if (rowIsFresh(existing.get(String(row.k)), hash)) {
 				unchanged += 1;
 			} else {
@@ -607,6 +617,7 @@ async function main(): Promise<void> {
 			metricKeyCol: "article_id",
 			blocksTable: "tanah_article_metric_block",
 			keyIsNumeric: true,
+			articleMainOnly: true,
 		});
 		if (touched > 0) changed.add("article");
 	}

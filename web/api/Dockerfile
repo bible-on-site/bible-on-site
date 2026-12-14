@@ -1,3 +1,4 @@
+# Production CI builds this image natively for Linux ARM64.
 # Built with BuildKit in shared-dockerize.yml: docker buildx build --network=host
 # on a docker-container builder with type=gha layer cache.
 
@@ -6,7 +7,7 @@ ARG APP_NAME=api
 ################################################################################
 # Create a stage for building the application.
 
-FROM rust:1.100.0-alpine AS build
+FROM rust:1.100.1-alpine AS build
 ARG APP_NAME
 WORKDIR /app
 
@@ -36,7 +37,7 @@ RUN cargo build --locked --release && \
 # runtime dependencies for the application. This often uses a different base
 # image from the build stage where the necessary files are copied from the build
 # stage.
-FROM alpine:3.24.4 AS final
+FROM alpine:3.25.0 AS final
 
 # Create a non-privileged user that the app will run under.
 # See https://docs.docker.com/go/dockerfile-user-best-practices/

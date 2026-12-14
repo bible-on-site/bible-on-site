@@ -7,7 +7,7 @@ test.describe("Sefer left-page panel", () => {
 		void skipOnNotWideEnough;
 	});
 
-	test("shows פרשנים and מאמרים tabs flanking the date and switches panels", async ({
+	test("shows פירושים and מאמרים tabs flanking the date and switches panels", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -15,7 +15,7 @@ test.describe("Sefer left-page panel", () => {
 		await seferPage.openSeferViewForPerek(1);
 		const blank = page.locator('.he-book .page[data-page-index="4"]');
 		const tablist = blank.getByRole("tablist", { name: "בחירת תצוגה" });
-		const perushimTab = blank.getByRole("tab", { name: "פרשנים" });
+		const perushimTab = blank.getByRole("tab", { name: "פירושים" });
 		const articlesTab = blank.getByRole("tab", { name: "מאמרים" });
 
 		await expect(perushimTab).toHaveAttribute("aria-selected", "true");
@@ -58,7 +58,7 @@ test.describe("Sefer left-page panel", () => {
 					: "date",
 			),
 		);
-		expect(headerOrder).toEqual(["פרשנים", "date", "מאמרים"]);
+		expect(headerOrder).toEqual(["פירושים", "date", "מאמרים"]);
 
 		await articlesTab.click();
 		await expect
@@ -129,7 +129,7 @@ test.describe("Sefer left-page panel", () => {
 		// its future study date כ"ד תמוז ה'תשפ"ז, still inside cycle 4.
 		await page.goto("/929/500?book");
 		await seferPage.verifySeferViewIsOpen();
-		await expect(panelDate(98)).toHaveText("כ\"ד תמוז ה'תשפ\"ז");
+		await expect(panelDate(98)).toHaveText('כ"ד תמוז ה\'תשפ"ז');
 		await expect(panelDate(98)).not.toHaveText(todayLabel);
 	});
 
@@ -406,7 +406,7 @@ test.describe("Sefer left-page panel", () => {
 		await page.goto(`/929/1/${encodeURIComponent('רש"י')}?book`);
 		const blank = page.locator('.he-book .page[data-page-index="4"]');
 
-		await expect(blank.getByRole("tab", { name: "פרשנים" })).toHaveAttribute(
+		await expect(blank.getByRole("tab", { name: "פירושים" })).toHaveAttribute(
 			"aria-selected",
 			"true",
 			{ timeout: 60_000 },

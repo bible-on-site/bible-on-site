@@ -22,10 +22,15 @@ export function recitationPackage() {
 	if (derived) {
 		return {
 			version: 1,
-			tracks: derived.recitations.map((track) => {
-				const { perekId, audioKey, ...rest } = track;
-				return { perekId, audioUrl: assetsUrl(audioKey), ...rest };
-			}),
+			tracks: derived.recitations.map((track) => ({
+				perekId: track.perekId,
+				audioUrl: assetsUrl(track.audioKey),
+				audioSha256: track.audioSha256,
+				textSha256: track.textSha256,
+				durationMs: track.durationMs,
+				alignmentStatus: track.alignmentStatus,
+				words: track.alignmentStatus === "ready" ? track.words : [],
+			})),
 		};
 	}
 	const tracks = [];

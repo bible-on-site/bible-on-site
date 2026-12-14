@@ -534,14 +534,62 @@ describe("tanahpedia entry server functions", () => {
 
 	describe("deleteEntry", () => {
 		it("deletes the entry row", async () => {
-			mocks.execute.mockResolvedValue({ affectedRows: 1 });
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
 
 			await expect(deleteEntry({ data: "entry-1" })).resolves.toEqual({
 				success: true,
 			});
-			expect(mocks.execute).toHaveBeenCalledWith(
+			expect(mocks.txExecute).toHaveBeenCalledWith(
+				mocks.conn,
 				"DELETE FROM tanahpedia_entry WHERE id = ?",
 				["entry-1"],
+			);
+		});
+
+		it("stores a deadline on the canonical entry ID before deleting the assignment", async () => {
+			const expiry = "2030-01-01 00:00:00";
+			mocks.txQueryOne.mockResolvedValue({ id: "entry-1" });
+			mocks.txQuery
+				.mockResolvedValueOnce([{ id: 9, expiry }])
+				.mockResolvedValueOnce([]);
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
+			await deleteEntry({ data: "ENTRY-1" });
+
+			expect(mocks.txExecute.mock.calls).toEqual([
+				[
+					mocks.conn,
+					expect.stringContaining(
+						"INSERT INTO website_dedication_expiry_snapshot",
+					),
+					[
+						expect.any(String),
+						9,
+						expiry,
+						JSON.stringify([{ kind: "entry", entryId: "entry-1" }]),
+					],
+				],
+				[mocks.conn, "DELETE FROM tanahpedia_entry WHERE id = ?", ["ENTRY-1"]],
+			]);
+		});
+
+		it("does not reschedule an entry deadline with a delivery receipt", async () => {
+			const expiry = "2020-01-01 00:00:00";
+			mocks.txQueryOne.mockResolvedValue({ id: "entry-1" });
+			mocks.txQuery
+				.mockResolvedValueOnce([{ id: 9, expiry }])
+				.mockResolvedValueOnce([{ "1": 1 }]);
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
+			await deleteEntry({ data: "ENTRY-1" });
+
+			expect(mocks.txQuery).toHaveBeenLastCalledWith(
+				mocks.conn,
+				expect.stringContaining("FROM website_dedication_expiry_receipt"),
+				[9, expiry, "entry:entry-1"],
+			);
+			expect(mocks.txExecute).toHaveBeenCalledExactlyOnceWith(
+				mocks.conn,
+				"DELETE FROM tanahpedia_entry WHERE id = ?",
+				["ENTRY-1"],
 			);
 		});
 	});

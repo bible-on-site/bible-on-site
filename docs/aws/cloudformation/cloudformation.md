@@ -103,7 +103,9 @@ issue #2561.
 > **Note**: Key pair and SSL certificates must be set up manually.
 
 ### 5. `github-oidc.yaml`
-Reference for the GitHub Actions OIDC provider and deployment role.
+Reference for the GitHub Actions OIDC provider and production deployment roles.
+Use the [production access runbook](../github-actions-production-access.md)
+for the manual IAM trust update and verification.
 
 ### 6. `iam-identity-center.yaml`
 IAM Identity Center (SSO) configuration including permission sets.

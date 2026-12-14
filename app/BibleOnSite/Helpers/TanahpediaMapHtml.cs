@@ -84,9 +84,16 @@ public static class TanahpediaMapHtml
                 <div id="map" role="presentation"></div>
                 <script>
                     const markers = {{{payload}}};
+                    const palette = ['#4338ca', '#b45309', '#047857', '#be123c', '#7c3aed'];
+                    const colorFor = (id) => {
+                        let hash = 0;
+                        for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+                        return palette[hash % palette.length];
+                    };
+                    const pinMarkers = markers.filter((m) => typeof m.lat === 'number' && typeof m.lng === 'number');
                     const groups = [];
                     const byKey = new Map();
-                    for (const m of markers) {
+                    for (const m of pinMarkers) {
                         const key = m.lat + ',' + m.lng;
                         if (!byKey.has(key)) { byKey.set(key, groups.length); groups.push([m]); }
                         else { groups[byKey.get(key)].push(m); }
@@ -115,23 +122,34 @@ public static class TanahpediaMapHtml
 
                     let popup = null;
                     map.on('load', () => {
+                        map.addSource('tanahpedia-place-polygons', { type: 'geojson', data: {
+                            type: 'FeatureCollection',
+                            features: markers.filter((m) => m.polygon && m.polygon.coordinates).map((m) => ({
+                                type: 'Feature',
+                                geometry: m.polygon,
+                                properties: { markerIndex: markers.indexOf(m), color: colorFor(m.placeId || m.placeName) }
+                            }))
+                        }});
+                        map.addLayer({ id: 'tanahpedia-place-polygon-fill', type: 'fill',
+                            source: 'tanahpedia-place-polygons',
+                            paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.14 } });
+                        map.addLayer({ id: 'tanahpedia-place-polygon-outline', type: 'line',
+                            source: 'tanahpedia-place-polygons',
+                            paint: { 'line-color': ['get', 'color'], 'line-width': 2 } });
                         map.addSource('tanahpedia-places', { type: 'geojson', data: {
                             type: 'FeatureCollection',
                             features: groups.map((group, index) => ({
                                 type: 'Feature',
                                 geometry: { type: 'Point', coordinates: [group[0].lng, group[0].lat] },
-                                properties: { index }
+                                properties: { index, color: colorFor(group[0].placeId || group[0].placeName) }
                             }))
                         }});
                         map.addLayer({ id: 'tanahpedia-place-points', type: 'circle',
                             source: 'tanahpedia-places', slot: 'top',
-                            paint: { 'circle-radius': 9, 'circle-color': '#4338ca',
+                            paint: { 'circle-radius': 9, 'circle-color': ['get', 'color'],
                                 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
                     });
-                    map.on('click', 'tanahpedia-place-points', (event) => {
-                        const index = Number(event.features && event.features[0] && event.features[0].properties.index);
-                        const group = groups[index];
-                        if (!group) return;
+                    const showPopup = (group, lngLat) => {
                         const content = document.createElement('div');
                         for (const m of group) {
                             const place = document.createElement('div');
@@ -154,17 +172,37 @@ public static class TanahpediaMapHtml
                         }
                         if (popup) popup.remove();
                         popup = new mapboxgl.Popup({ offset: 14, closeOnClick: false })
-                            .setLngLat([group[0].lng, group[0].lat])
+                            .setLngLat(lngLat)
                             .setDOMContent(content)
                             .addTo(map);
+                    };
+                    map.on('click', 'tanahpedia-place-points', (event) => {
+                        const index = Number(event.features && event.features[0] && event.features[0].properties.index);
+                        const group = groups[index];
+                        if (group) showPopup(group, [group[0].lng, group[0].lat]);
+                    });
+                    map.on('click', 'tanahpedia-place-polygon-fill', (event) => {
+                        if (map.queryRenderedFeatures(event.point, { layers: ['tanahpedia-place-points'] }).length) return;
+                        const indices = [...new Set((event.features || [])
+                            .map((feature) => Number(feature.properties.markerIndex))
+                            .filter((index) => Number.isInteger(index)))];
+                        const group = indices.map((index) => markers[index]).filter(Boolean);
+                        if (group.length && event.lngLat) showPopup(group, [event.lngLat.lng, event.lngLat.lat]);
                     });
 
-                    if (markers.length === 1) {
-                        map.setCenter([markers[0].lng, markers[0].lat]);
+                    const positions = [];
+                    for (const m of markers) {
+                        if (typeof m.lat === 'number' && typeof m.lng === 'number') positions.push([m.lng, m.lat]);
+                        for (const position of (m.polygon && m.polygon.coordinates && m.polygon.coordinates[0]) || []) {
+                            positions.push(position);
+                        }
+                    }
+                    if (positions.length === 1) {
+                        map.setCenter(positions[0]);
                         map.setZoom(12.5);
-                    } else if (markers.length > 1) {
+                    } else if (positions.length > 1) {
                         const bounds = new mapboxgl.LngLatBounds();
-                        for (const m of markers) bounds.extend([m.lng, m.lat]);
+                        for (const position of positions) bounds.extend(position);
                         map.fitBounds(bounds, { padding: 64, maxZoom: 12.5, duration: 0 });
                     }
                 </script>
@@ -206,16 +244,23 @@ public static class TanahpediaMapHtml
                         maxZoom: 19
                     }).addTo(map);
 
-                    const icon = L.divIcon({
-                        className: '',
-                        html: '<span class="marker-dot" aria-hidden="true"></span>',
-                        iconSize: [14, 14],
-                        iconAnchor: [7, 7]
-                    });
-
+                    const palette = ['#4338ca', '#b45309', '#047857', '#be123c', '#7c3aed'];
+                    const colorFor = (id) => {
+                        let hash = 0;
+                        for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+                        return palette[hash % palette.length];
+                    };
                     const latLngs = [];
                     for (const m of markers) {
-                        latLngs.push([m.lat, m.lng]);
+                        const color = colorFor(m.placeId || m.placeName);
+                        let geometryLayer = null;
+                        if (m.polygon && m.polygon.coordinates) {
+                            geometryLayer = L.geoJSON(m.polygon, { style: {
+                                color, weight: 2, fillColor: color, fillOpacity: 0.14 } }).addTo(map);
+                            for (const position of m.polygon.coordinates[0] || []) {
+                                latLngs.push([position[1], position[0]]);
+                            }
+                        }
                         const name = document.createElement('span');
                         name.className = 'popup-name';
                         name.textContent = m.placeName;
@@ -235,7 +280,17 @@ public static class TanahpediaMapHtml
                             modern.textContent = ' (' + m.modernName + ')';
                             wrap.appendChild(modern);
                         }
-                        L.marker([m.lat, m.lng], { icon }).addTo(map).bindPopup(wrap);
+                        if (geometryLayer) geometryLayer.bindPopup(wrap);
+                        if (typeof m.lat === 'number' && typeof m.lng === 'number') {
+                            latLngs.push([m.lat, m.lng]);
+                            const icon = L.divIcon({
+                                className: '',
+                                html: '<span class="marker-dot" aria-hidden="true" style="background:' + color + '"></span>',
+                                iconSize: [14, 14],
+                                iconAnchor: [7, 7]
+                            });
+                            L.marker([m.lat, m.lng], { icon }).addTo(map).bindPopup(wrap);
+                        }
                     }
 
                     if (latLngs.length === 1) {

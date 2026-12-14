@@ -25,13 +25,10 @@ approved step): account **250598594267**, region **il-central-1**, cluster
 desired/running 1. Website/API run on-demand `FARGATE`; admin runs
 `FARGATE_SPOT` since 2026-10-24 ([rollout record](admin-spot-rollout.md)).
 
-> **Current delivery state (#3794):** production website and admin run ARM64
-> in prod, so their CI legs and release archives are now ARM64-only — each
-> release carries a single `*-v<version>-arm64.tar.gz` whose OCI index wraps
-> the verified ARM64 child alone. The API keeps its paired amd64+arm64
-> delivery. The paired-contract sections below are historical for
-> website/admin; they still describe the API contract and how rollback-era
-> paired releases were consumed.
+> **Current delivery state:** production website, API and admin run on
+> ARM64. Regular CI builds and releases one `*-v<version>-arm64.tar.gz` per
+> service. Index publication wraps the verified ARM64 child. The paired
+> contract below describes the original cutover and historical releases.
 
 ## Repository and registry feasibility
 
@@ -232,18 +229,17 @@ Three properties constrain the design:
    Before index publication, test `resume-image.mts` with an index media type
    and all referenced children present in the same repository. No support
    claim substitutes for that end-to-end qualification.
-3. **Per-arch build caches.** The website `deps` stage caches as a
-   `website-deps-cache.master.<arch>` Actions artifact published by trusted
-   master pushes, so the amd64 and arm64 baselines never cross-pollinate.
-   The `type=gha` scopes for api/admin similarly gain `-arm64` scopes.
+3. **Per-arch build caches.** The website does not maintain a remote deps
+   cache: native dependency installation is cheaper than cache transfer and
+   image export/import. The `type=gha` scopes for api/admin similarly gain
+   `-arm64` scopes.
 4. **Gate it.** Any added arm64 job must enter `cross_module_ci` under the
    same trigger condition as its amd64 twin (the merge-gating rule in
    `.github/instructions/aws-workflows.instructions.md`), so a broken arm64
-   build blocks merges exactly like an amd64 one. Website DB-backed SSG
-   now runs both native release builds for trusted repository PRs and merge
-   groups as well as selected master pushes. Fork PRs retain the existing
-   credential-free native dependency validation because SSG needs production
-   data/secrets. Only the master push artifacts may feed a published release.
+   build blocks merges exactly like an amd64 one. The website now checks
+   native ARM64 candidates against local MySQL for same-repository PRs and
+   merge groups. Production-backed SSG runs on `master` and only `master`
+   push artifacts may feed a published release.
    See [the website migration gates](website-arm64-migration.md).
 5. **Manifest/digest inspection in CI.** Record `crane manifest
    <repo>:v<ver>` / `docker buildx imagetools inspect` output (amd64 +
@@ -1144,12 +1140,22 @@ and any Actions artifact/cache storage charges. Current latest compressed
 image sizes were about 1099.5 MiB website, 14.8 MiB API and 124.5 MiB admin;
 summing image sizes is not an exact billed-storage measurement.
 
-Production migration remains unqualified: normal multi-arch release delivery
-and temporary-pin exit are not implemented; API/admin ECS readiness checks,
-full website SSG/runtime, isolated API worker/full admin mutation tests,
-representative comparative performance and retained/pullable rollback proof
-remain required. A compatible ARM build and one successful Spot placement do
-not remove these gates.
+At the time of the initial canary report, production migration remained
+unqualified: normal multi-arch release delivery and temporary-pin exit were not
+implemented; API/admin ECS readiness checks, full website SSG/runtime,
+isolated API worker/full admin mutation tests, representative comparative
+performance and retained/pullable rollback proof remained required. A
+compatible ARM build and one successful Spot placement did not remove those
+gates.
+
+Those gates were subsequently completed outside this initial report. Production
+website, API and admin now run ARM64, ordinary CI produces one
+`*-v<version>-arm64.tar.gz` release archive per service, and amd64 release
+archives were retired by #3794. Keep the historical qualification evidence below
+in that context; the current service-specific operational contracts are
+[website-arm64-migration.md](website-arm64-migration.md),
+[api-arm64-cutover.md](api-arm64-cutover.md), and
+[admin-arm64-migration.md](admin-arm64-migration.md).
 
 The initial report supplied repository/registry feasibility and published-rate
 estimates. It contained no successful ARM64 application build, isolated AWS

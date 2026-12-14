@@ -25,14 +25,16 @@ export interface PerekIndexEntry {
 	normalizedHeader: string;
 }
 
+/**
+ * Scoring needs only the normalized text; the display text and canonical
+ * reference of the few returned hits are re-derived per query from the
+ * corpus by (perekId, pasukNum) in `service.ts`, so the index does not keep
+ * a second copy of every verse in the server heap.
+ */
 export interface PasukIndexEntry {
 	perekId: number;
 	pasukNum: number;
-	/** Plain (vocalized) pasuk text for display/snippets. */
-	text: string;
 	normalized: string;
-	/** Canonical reference, e.g. "בראשית לב כג". */
-	reference: string;
 }
 
 const corpusKey = Symbol.for("bible-on-site.search-corpus");
@@ -67,16 +69,11 @@ function buildPasukIndex(): PasukIndexEntry[] {
 		for (const book of books) {
 			book.perakim.forEach((perek, perekIdx) => {
 				const perekId = book.perekFrom + perekIdx;
-				const { source } = getPerekByPerekId(perekId);
 				perek.pesukim.forEach((pasuk, pasukIdx) => {
-					const pasukNum = pasukIdx + 1;
-					const text = pasukPlainText(pasuk);
 					entries.push({
 						perekId,
-						pasukNum,
-						text,
-						normalized: normalizeSearchText(text),
-						reference: `${source} ${toLetters(pasukNum)}`,
+						pasukNum: pasukIdx + 1,
+						normalized: normalizeSearchText(pasukPlainText(pasuk)),
 					});
 				});
 			});

@@ -20,11 +20,15 @@ import {
 	type Contribution,
 	type ContributionGeneration,
 	record,
+	sameState,
 	textField,
 	uuidField,
 } from "~/lib/tanahpedia/contributions";
 import { txQuery } from "../db";
-import { appendAgentArticleMentionEvidence } from "./contribution-agent-article-mentions.server";
+import {
+	appendAgentArticleMentionEvidence,
+	materializeAgentArticleMentionChanges,
+} from "./contribution-agent-article-mentions.server";
 import { buildContributionAgentBundle } from "./contribution-agent-bundle.server";
 import {
 	type AgentCatalogue,
@@ -558,13 +562,19 @@ export async function completeContributionAgentWork(
 			assertContributionAgentVerbatimResult(item, result);
 			assertContributionAgentPreservationResult(item, result);
 			const preserved = contributionAgentPreservationConstraints(item);
-			if (result.draft?.changes)
+			if (result.draft?.changes) {
 				await assertCurrentAgentArticleGrounding(
 					conn,
 					result.draft.changes,
 					context.catalogue,
 					item.changes,
 				);
+				result.draft.changes = materializeAgentArticleMentionChanges(
+					result.draft.changes,
+					context.catalogue,
+					item.changes,
+				);
+			}
 			if (
 				result.draft &&
 				!preserved.some(({ field }) => field === "evidence")
@@ -602,6 +612,25 @@ export async function completeContributionAgentWork(
 						},
 					)
 				: false;
+			if (result.exactPlaceEntryChange) {
+				const [prepared] = item.changes;
+				if (
+					!changed ||
+					!prepared ||
+					item.changes.length !== 1 ||
+					!sameState(
+						{
+							kind: prepared.kind,
+							targetId: prepared.targetId,
+							after: prepared.after,
+						},
+						result.exactPlaceEntryChange,
+					)
+				)
+					throw new Error(
+						"הערך המוצע השתנה לפני שמירת הכותרת. יש לרענן את ההצעה ולבדוק את כתובת הערך.",
+					);
+			}
 			finish(item, changed, []);
 			await saveContribution(conn, item);
 			return { prIds: [] };

@@ -7,6 +7,7 @@
 	   panel page's date (.panelDate) — start this far below each leaf's
 	   top edge, so both baselines sit on one line across the spine. */
 	--sefer-leaf-header-offset: 17px;
+	--sefer-leaf-bottom-inset: 15px;
 }
 
 .bookArea {
@@ -38,7 +39,7 @@
 	background-color: var(--surface-elevated, white);
 	/* The top inset lives on the header itself so it can share the
 	   paired-header contract with the facing panel date (#2994). */
-	padding: 0 15px 15px;
+	padding: 0 15px var(--sefer-leaf-bottom-inset, 15px);
 	position: relative;
 	box-sizing: border-box;
 	display: flex;
@@ -91,13 +92,6 @@
 
 .perekTextScrollWrapper > * {
 	direction: rtl;
-}
-
-/* Lay out covered chapters at their scrollable width in one pass. The reader
-   restores auto overflow before revealing a page, so short chapters keep their
-   original full width and long chapters keep the same visible scrollbar. */
-:global(.flipbook-layout-dormant) .perekTextScrollWrapper {
-	overflow-y: scroll;
 }
 
 .pageHeaderRow {
@@ -602,8 +596,14 @@
 	border-bottom: 1px dashed var(--link-accent, #1a73e8);
 	transition: border-color 0.2s ease;
 }
+
+/* Density preferences reversibly remove href; without this override the
+   module class would keep the disabled occurrence visually linked. */
+.tanahpediaLink[data-tanahpedia-link-disabled] {
+	border-bottom: none;
+}
 @media (hover: hover) {
-	.tanahpediaLink:hover {
+	.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 		border-bottom-style: solid;
 		border-bottom-color: var(--link-accent-hover);
 	}
@@ -672,7 +672,7 @@
 	}
 
 	@media (hover: hover) {
-		.tanahpediaLink:hover {
+		.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 			border-bottom-color: var(--link-accent-hover);
 		}
 	}

@@ -12,8 +12,9 @@ function canonicalSefarim(): Sefarim {
 	if (server[canonicalCache]) return server[canonicalCache];
 	// Read the original number literals directly. Embedding this text in route
 	// JavaScript adds compilation work and separate runtime copies at startup.
-	// The prebuild Brotli copy is a tenth of the size, so a cold file cache does
-	// not stall the first request on a 40 MB read (issue #2881).
+	// The prebuild Brotli copy strips recitation timing/diagnostic bulk and is
+	// a small fraction of the source size, so a cold file cache does not stall
+	// the first request on a 40 MB read (issue #2881).
 	const data = JSON.parse(
 		brotliDecompressSync(
 			readFileSync(

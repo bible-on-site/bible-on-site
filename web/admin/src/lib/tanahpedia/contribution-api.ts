@@ -1,3 +1,4 @@
+import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import {
 	contributionArticleId,
 	validateArticleLinkState,
@@ -13,6 +14,7 @@ import {
 import { validatePlaceProfileBase } from "./contribution-place-profile";
 import { isContributionSourceFact } from "./contribution-specials";
 import {
+	type ChangeState,
 	type Contribution,
 	type ReviewedChange,
 	record,
@@ -46,6 +48,34 @@ export function migrationBlocked(item: Contribution): boolean {
 		(item.apiMigration?.status === "failed" ||
 			contributionApiVersion(item) !== CONTRIBUTION_API_VERSION)
 	);
+}
+
+function scalarSourceFactValue(value: unknown): boolean {
+	return (
+		value === null ||
+		typeof value === "boolean" ||
+		typeof value === "string" ||
+		(typeof value === "number" && Number.isFinite(value))
+	);
+}
+
+/** Source facts remain scalar-only except for the one structured geometry owned
+ * by place identifications. Canonicalizing the validated polygon keeps arbitrary
+ * nested object fields out of stored preconditions. */
+function canonicalSourceFactState(
+	kind: unknown,
+	state: Record<string, unknown>,
+): ChangeState | null {
+	let canonical: Record<string, unknown> | null = null;
+	for (const [key, value] of Object.entries(state)) {
+		if (scalarSourceFactValue(value)) continue;
+		if (key !== "polygon" || kind !== "place_identification") return null;
+		const validation = validateGeoJsonPolygon(value);
+		if (!validation.valid) return null;
+		canonical ??= { ...state };
+		canonical[key] = validation.polygon;
+	}
+	return (canonical ?? state) as ChangeState;
 }
 
 /** Validate both sides; a converted sequence must be renderable and executable
@@ -122,7 +152,8 @@ export function validateApiSequence(value: unknown): ReviewedChange[] {
 			);
 		if (change.sourceTarget !== undefined) {
 			const target = record(change.sourceTarget, "source target"),
-				state = record(target.state, "source fact");
+				state = record(target.state, "source fact"),
+				canonicalState = canonicalSourceFactState(target.kind, state);
 			if (
 				!needsSourceTarget ||
 				target.kind !== attachment.targetKind ||
@@ -132,19 +163,13 @@ export function validateApiSequence(value: unknown): ReviewedChange[] {
 				Object.keys(target).some((k) => !["kind", "id", "state"].includes(k)) ||
 				Object.keys(state).length === 0 ||
 				Object.keys(state).length > 40 ||
-				Object.values(state).some(
-					(v) =>
-						v !== null &&
-						typeof v !== "boolean" &&
-						typeof v !== "string" &&
-						!(typeof v === "number" && Number.isFinite(v)),
-				)
+				canonicalState === null
 			)
 				throw new Error("Invalid source-target preconditions");
 			sourceTarget = {
 				kind: attachment.targetKind,
 				id: attachment.targetId,
-				state: state as NonNullable<ReviewedChange["sourceTarget"]>["state"],
+				state: canonicalState,
 			};
 		}
 		let personNames: ReviewedChange["personNames"];

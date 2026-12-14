@@ -27,6 +27,10 @@ import {
 import { verifyServiceAccessToken } from "../auth";
 import { txQuery } from "../db";
 import {
+	readContributionAgentActivity,
+	readContributionAgentRunStatus,
+} from "./contribution-agent-activity.server";
+import {
 	installRegisteredContributionAgent,
 	listContributionAgents,
 	updateRegisteredContributionAgent,
@@ -80,6 +84,12 @@ export const getContributionAgents = createServerFn({ method: "GET" }).handler(
 		return listContributionAgents();
 	},
 );
+export const getContributionAgentActivity = createServerFn({
+	method: "GET",
+}).handler(async () => {
+	await contributionIdentity();
+	return withContributions((conn) => readContributionAgentActivity(conn));
+});
 export const installContributionAgent = createServerFn({ method: "POST" })
 	.validator((data: unknown) => data)
 	.handler(async ({ data }) => {
@@ -205,6 +215,46 @@ function hasVisualMigrationRepair(item: Contribution): boolean {
 	}
 }
 
+export const resolveContributionNumber = createServerFn({ method: "GET" })
+	.validator((value: unknown) => {
+		const input = record(value);
+		if (input.kind !== "issue" && input.kind !== "pr")
+			throw new Error("Issue or PR not found");
+		const number = Number(input.number);
+		if (!Number.isSafeInteger(number) || number < 1)
+			throw new Error("Issue or PR not found");
+		return { kind: input.kind, number };
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ id: string; kind: string }>(
+				conn,
+				"SELECT id, kind FROM tanahpedia_contribution WHERE number = ?",
+				[data.number],
+			);
+			const row = rows[0];
+			if (row?.kind !== data.kind) throw new Error("Issue or PR not found");
+			return { id: row.id, kind: data.kind, number: data.number };
+		});
+	});
+
+export const resolveContributionId = createServerFn({ method: "GET" })
+	.validator((id: unknown) => uuidField(id, "id"))
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ kind: "issue" | "pr"; number: number }>(
+				conn,
+				"SELECT kind, number FROM tanahpedia_contribution WHERE id = ?",
+				[data],
+			);
+			const row = rows[0];
+			if (!row) throw new Error("Issue or PR not found");
+			return { id: data, kind: row.kind, number: Number(row.number) };
+		});
+	});
+
 export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
@@ -214,6 +264,15 @@ export const getContribution = createServerFn({ method: "GET" })
 			let detail: ContributionDetail = hasVisualMigrationRepair(stored)
 				? { ...stored, canEditMigrationSequence: true }
 				: stored;
+			if (stored.generation) {
+				detail = {
+					...detail,
+					agentRunStatus: await readContributionAgentRunStatus(conn, {
+						...stored,
+						generation: stored.generation,
+					}),
+				};
+			}
 			const articleIds = new Set<string>();
 			const commentaryLocations = new Map<
 				string,
@@ -232,6 +291,11 @@ export const getContribution = createServerFn({ method: "GET" })
 			}
 			if (!migrationBlocked(stored)) {
 				for (const change of reviewedContributionChanges(stored)) {
+					if (
+						change.kind === "article_links" ||
+						change.kind === "article_mentions"
+					)
+						articleIds.add(String(change.targetId));
 					if (change.kind !== "source_reference") continue;
 					for (const state of [change.before, change.after]) {
 						const location = contributionCommentaryLocation(state);
@@ -239,6 +303,8 @@ export const getContribution = createServerFn({ method: "GET" })
 					}
 				}
 			}
+			if (stored.legacyArticleLinks)
+				articleIds.add(String(stored.legacyArticleLinks.articleId));
 			if (articleIds.size) {
 				const articles = await txQuery<{ id: number; perekId: number }>(
 					conn,
@@ -340,7 +406,9 @@ export const getContributionArticleMentionOccurrences = createServerFn({
 			const { articleId, title, perekId, contentHash, html } =
 				await readArticleMentionSource(conn, data.articleId);
 			const occurrences = data.quote.trim()
-				? findArticleMentionOccurrences(html, data.quote)
+				? findArticleMentionOccurrences(html, data.quote, {
+						includePrefixed: true,
+					})
 				: [];
 			const pageSize = ARTICLE_MENTION_PAGE_SIZE;
 			const total = occurrences.length;

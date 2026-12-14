@@ -4,5 +4,5 @@
 # does; bump both lines together when NVIDIA ships Windows again (#3461).
 nvidia-cublas-cu12==12.9.2.10; sys_platform == "win32"
 nvidia-cublas-cu12==12.9.3.13; sys_platform == "linux"
-nvidia-cudnn-cu12==9.28.1.4
+nvidia-cudnn-cu12==9.29.0.40
 nvidia-cuda-nvrtc-cu12==12.9.86

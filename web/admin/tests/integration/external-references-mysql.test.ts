@@ -11,6 +11,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 // Keep the database, transactions and dependency lookup real. Only the outgoing
@@ -104,6 +105,7 @@ beforeAll(async () => {
 		);
 	admin = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: 3306,
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),
@@ -199,7 +201,7 @@ describe("external identifier persistence and deployment", () => {
 						kind: "pedia-entity",
 						entityId: abraham,
 						entityType: "PERSON",
-					entryUniqueNames: expect.arrayContaining(["אברהם", "אברם"]),
+						entryUniqueNames: expect.arrayContaining(["אברהם", "אברם"]),
 						refPerekIds: [12],
 					},
 				],

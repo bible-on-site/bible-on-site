@@ -1,4 +1,5 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -6,6 +7,7 @@ using Xunit;
 
 namespace BibleOnSite.Tests.Helpers;
 
+[Collection("Application state")]
 public class ReaderSafeAreaTests
 {
     [Fact]
@@ -35,20 +37,30 @@ public class ReaderSafeAreaTests
     /// no gap shows, and <c>BottomBarTotalHeight</c> publishes the total the
     /// pasuk-list footers bind to.
     /// </summary>
-    [Fact]
-    public void BottomBarInset_ShiftsBarAndFanOverTheHomeIndicator()
+    [Theory]
+    [InlineData(false, 111d)]
+    [InlineData(true, 129d)]
+    public void BottomBarInset_ShiftsBarAndFanOverTheHomeIndicator(bool preview, double expectedHeight)
     {
         var page = new ContentPage();
         var bottomBar = new Grid();
         var fan = new ReaderFanMenu();
 
-        ReaderSafeArea.ApplyBottomBarInset(page, bottomBar, fan, 21, 90);
+        HomeUxPreview.TestEnabled = preview;
+        try
+        {
+            ReaderSafeArea.ApplyBottomBarInset(page, bottomBar, fan, 21, ReaderSafeArea.BottomBarHeight);
+        }
+        finally
+        {
+            HomeUxPreview.TestEnabled = null;
+        }
 
         Assert.Equal(21, bottomBar.TranslationY);
         Assert.Equal(new Thickness(0, 0, 0, 21), bottomBar.Padding);
-        Assert.Equal(111, bottomBar.HeightRequest);
+        Assert.Equal(expectedHeight, bottomBar.HeightRequest);
         Assert.Equal(new Thickness(0, 0, 0, -21), page.Padding);
-        Assert.Equal(111d, page.Resources["BottomBarTotalHeight"]);
+        Assert.Equal(expectedHeight, page.Resources["BottomBarTotalHeight"]);
     }
 
     /// <summary>

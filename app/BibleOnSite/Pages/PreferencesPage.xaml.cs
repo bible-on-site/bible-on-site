@@ -1,5 +1,6 @@
 using BibleOnSite.ViewModels;
 using BibleOnSite.Controls;
+using BibleOnSite.Services;
 
 namespace BibleOnSite.Pages;
 
@@ -34,6 +35,7 @@ public partial class PreferencesPage : PreferencesPageBase, IQueryAttributable
     private View? _packsView;
     private View? _overview;
     private bool _packsMode;
+    private bool _startPerushimDownload;
 
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
@@ -43,10 +45,13 @@ public partial class PreferencesPage : PreferencesPageBase, IQueryAttributable
         // page (#2926).
         if (query.TryGetValue("section", out var section) && section is "packs")
         {
+            _startPerushimDownload = query.TryGetValue(PreferencesNavigation.StartPerushimDownloadParameter,
+                out var download) && download is true;
             ShowPacks();
         }
         else
         {
+            _startPerushimDownload = false;
             ShowOverview();
         }
     }
@@ -85,13 +90,35 @@ public partial class PreferencesPage : PreferencesPageBase, IQueryAttributable
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (_packsMode)
-        {
-            await _packs!.LoadAsync();
-        }
-        else
+        await RefreshAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        _startPerushimDownload = false;
+        base.OnDisappearing();
+    }
+
+    internal async Task RefreshAsync()
+    {
+        if (!_packsMode)
         {
             await _viewModel.LoadAsync();
+            return;
+        }
+
+        var packs = _packs!;
+        await packs.LoadAsync();
+        if (!_startPerushimDownload)
+        {
+            return;
+        }
+
+        _startPerushimDownload = false;
+        var command = packs.DownloadPerushimCommand;
+        if (packs.ShowPerushimDownloadButton && command.CanExecute(null))
+        {
+            await command.ExecuteAsync(null);
         }
     }
 }

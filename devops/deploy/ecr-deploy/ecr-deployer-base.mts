@@ -1,4 +1,4 @@
-import { execSync, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -84,10 +84,8 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		publishIndex?: boolean;
 	}): void {
 		if (this.moduleName !== "api")
-			throw new Error(
-				"Dual archives and publish-index are supported only for API releases",
-			);
-		this.setDualImageOptions("API", options);
+			throw new Error("API image options require the API deployer");
+		this.setNativeImageOptions("API", options);
 	}
 	public setWebsiteImageOptions(options: {
 		arm64ArchivePath?: string;
@@ -96,7 +94,7 @@ export abstract class ECRDeployerBase extends DeployerBase {
 	}): void {
 		if (this.moduleName !== "website")
 			throw new Error("Website image options require the website deployer");
-		this.setDualImageOptions("Website", options);
+		this.setNativeImageOptions("Website", options);
 	}
 	public setAdminImageOptions(options: {
 		arm64ArchivePath?: string;
@@ -105,9 +103,9 @@ export abstract class ECRDeployerBase extends DeployerBase {
 	}): void {
 		if (this.moduleName !== "admin")
 			throw new Error("Admin image options require the admin deployer");
-		this.setDualImageOptions("Admin", options);
+		this.setNativeImageOptions("Admin", options);
 	}
-	private setDualImageOptions(
+	private setNativeImageOptions(
 		moduleLabel: string,
 		options: {
 			arm64ArchivePath?: string;
@@ -119,10 +117,8 @@ export abstract class ECRDeployerBase extends DeployerBase {
 			throw new Error(
 				`${moduleLabel} native publication requires docker-image-arm64 and source-ref`,
 			);
-		if (moduleLabel === "API" && !this.dockerImagePath)
-			throw new Error(
-				"API dual publication requires docker-image, docker-image-arm64 and source-ref",
-			);
+		if (moduleLabel === "API" && !this.dockerImagePath && !options.publishIndex)
+			throw new Error("ARM64-only API releases require OCI index publication");
 		this.nativeImageOptions = {
 			arm64ArchivePath: options.arm64ArchivePath,
 			sourceRef: options.sourceRef,
@@ -139,6 +135,25 @@ export abstract class ECRDeployerBase extends DeployerBase {
 
 	protected get dockerfilePath(): string {
 		return "Dockerfile";
+	}
+
+	protected get reuseLocalDockerImage(): boolean {
+		return true;
+	}
+
+	protected async buildLocalDockerImage(imageTag: string): Promise<void> {
+		execFileSync(
+			"docker",
+			[
+				"build",
+				"-t",
+				imageTag,
+				"-f",
+				this.dockerfilePath,
+				this.dockerBuildContext,
+			],
+			{ stdio: "inherit", cwd: this.getBuildCwd() },
+		);
 	}
 
 	protected async getRemoteVersion(): Promise<string | undefined> {
@@ -250,10 +265,6 @@ export abstract class ECRDeployerBase extends DeployerBase {
 
 		if (this.nativeImageOptions) {
 			const version = await this.getLocalVersion();
-			// Website/admin publish ARM64-only archives (#3794); API still
-			// requires the canonical amd64 archive alongside arm64.
-			if (this.moduleName === "api" && !this.dockerImagePath)
-				throw new Error("The canonical amd64 archive is required");
 			const prepared = await prepareAPIArchives({
 				amd64ArchivePath: this.dockerImagePath,
 				arm64ArchivePath: this.nativeImageOptions.arm64ArchivePath,
@@ -448,15 +459,16 @@ export abstract class ECRDeployerBase extends DeployerBase {
 		} else {
 			this.info(`Building Docker image: ${imageTag}`);
 
-			// Check if image exists locally
-			try {
-				execSync(`docker image inspect ${imageTag}`, { stdio: "pipe" });
+			const localImage = this.reuseLocalDockerImage
+				? spawnSync("docker", ["image", "inspect", imageTag], {
+						stdio: "ignore",
+					})
+				: undefined;
+			if (localImage?.status === 0) {
 				this.info(`Using existing local image: ${imageTag}`);
-			} catch {
-				// Image doesn't exist, need to build it
-				this.info(`Local image not found. Building from Dockerfile...`);
-				const buildCommand = `docker build -t ${imageTag} -f ${this.dockerfilePath} ${this.dockerBuildContext}`;
-				execSync(buildCommand, { stdio: "inherit", cwd: this.getBuildCwd() });
+			} else {
+				this.info("Building from Dockerfile...");
+				await this.buildLocalDockerImage(imageTag);
 			}
 
 			// Tag for ECR

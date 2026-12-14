@@ -9,6 +9,10 @@ export interface RecitationRecording {
 	textSha256: string;
 	durationMs: number;
 	alignmentStatus: "pending" | "needs_review" | "ready";
+	/** Fingerprint of the full source recording manifest and timings, present
+	 * only in the stripped production corpus so those edits still invalidate
+	 * warm-derived data. */
+	recitationSha256?: string;
 }
 
 interface Timeframe {
@@ -24,7 +28,7 @@ interface Timeframe {
 interface QriSegment {
 	type: "qri";
 	value: string;
-	recordingTimeFrame: Timeframe;
+	recordingTimeFrame?: Timeframe;
 	/**
 	 * Offset to the paired ktiv segment. Only set when qri differs from ktiv.
 	 * Usually negative (ktiv precedes qri), but can be 0 for orphan qri (קרי ולא כתיב).

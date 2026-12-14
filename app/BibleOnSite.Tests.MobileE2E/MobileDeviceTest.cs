@@ -44,6 +44,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected AppiumDriver? Driver => _session.Driver;
     protected MobilePlatformAdapter Platform => _session.Adapter;
     protected PerekPage Page { get; private set; } = null!;
+    protected virtual TimeProvider Clock => TimeProvider.System;
 
     // Scenarios that need extra launch environment (e.g. BIBLE_E2E_PERUSHIM
     // synthetic commentary data) return it here; the shared session applies it
@@ -226,6 +227,8 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         }
     }
 
+    private PerekPage CreatePage() => new(Driver!, Platform, Clock);
+
     protected virtual void Connect()
     {
         // Attribute session creation, app restart, startup wait and coverage
@@ -235,32 +238,16 @@ public abstract class MobileDeviceTest : IAsyncLifetime
             ? ReaderStartupReadiness.CreateLaunchId()
             : null;
         AcquireSession(launchId);
-        Page = new(Driver!, Platform);
-        AwaitReaderStartup(launchId);
-        // An iOS terminate can leave WebDriverAgent's automation session bound
-        // to the dead process: the relaunch then reports success and snapshot
-        // lookups resolve the new app's tree, but every live attribute read
-        // faults for "another pid" — the reader looks loaded while no element
-        // can ever be tapped (#3379). The ordinary restart is also the
-        // recovery: a clean terminate re-pins the session to the live process,
-        // exactly as the next scenario's launch did in the incident.
-        if (Configuration.Platform == MobilePlatform.IOS && LiveChannelFaulted())
+        Page = CreatePage();
+        var startupDeadline = StartHomeStartup();
+        if (Configuration.Platform == MobilePlatform.IOS)
         {
-            Output.WriteLine($"{Configuration.Platform}: the relaunched reader answers element " +
-                "lookups but its live attribute channel faults — the automation session stayed " +
-                "bound to the terminated process; launching once more to re-pin it.");
-            launchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
-            AcquireSession(launchId);
-            // The acquire may have rebuilt the session around a new driver, so
-            // the page object binds whatever the session answers now.
-            Page = new(Driver!, Platform);
-            AwaitReaderStartup(launchId);
-            // A snapshot-only scenario could report green on a reader nothing
-            // can tap, so the second proof fails the connect instead of
-            // leaving a broken channel to masquerade as a pass.
-            Assert.False(LiveChannelFaulted(), $"{Configuration.Platform}: the live attribute " +
-                "channel still faults through a second launch; the automation session stayed " +
-                "bound to the terminated process.");
+            OpenIosStartupReader(startupDeadline, launchId);
+        }
+        else
+        {
+            Page.WaitForHome(startupDeadline - Clock.GetUtcNow().UtcDateTime);
+            Page.WaitForStartup(startupDeadline - Clock.GetUtcNow().UtcDateTime);
         }
         // Launch code (App.xaml.cs, MauiProgram, startup navigation) only ever
         // runs before the first reset; attribute it to a startup dump so the
@@ -277,24 +264,14 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected virtual TimeSpan WaitForReaderReady(string launchId, TimeSpan budget) =>
         ReaderStartupReadiness.WaitForReady(launchId, budget);
 
-    private void AwaitReaderStartup(string? launchId)
+    private DateTime StartHomeStartup()
     {
-        if (launchId == null)
+        var deadline = Clock.GetUtcNow().UtcDateTime.Add(TimeSpan.FromSeconds(45));
+        if (Configuration.Platform == MobilePlatform.IOS)
         {
-            Page.WaitForStartup();
-            if (Configuration.Platform == MobilePlatform.IOS)
-            {
-                MobilePlatformAdapter.EnsurePortrait(Driver!);
-            }
-            return;
+            MobilePlatformAdapter.EnsurePortrait(Driver!, useViewportWhenUnknown: true);
         }
-        var budget = TimeSpan.FromSeconds(45);
-        var startup = Stopwatch.StartNew();
-        _ = WaitForReaderReady(launchId, budget);
-        // Creation/recovery can inherit landscape. Read orientation only
-        // after readiness, counting correction in the same startup budget.
-        MobilePlatformAdapter.EnsurePortrait(Driver!);
-        Page.WaitForStartup(budget - startup.Elapsed);
+        return deadline;
     }
 
     // Snapshot reads cannot prove the automation channel is live: the stale
@@ -304,27 +281,36 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     // window to lift; a persistent fault is the dead binding's signature.
     protected virtual TimeSpan LiveChannelProbe => TimeSpan.FromSeconds(5);
 
-    private bool LiveChannelFaulted()
+    private void OpenIosStartupReader(DateTime deadline, string? launchId)
     {
-        try
+        // WebDriverAgent can resolve the relaunched app's tree while its live
+        // session remains bound to the terminated process (#3379). Re-pin it
+        // once and require a fresh visible, hittable Home tile before tapping.
+        var frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
+        var readinessLaunchId = launchId;
+        if (frame == null)
         {
-            Page.WaitFor("PerekSource", Platform.CanTap, LiveChannelProbe);
-            return false;
+            Output.WriteLine($"{Configuration.Platform}: the relaunched Home answers element " +
+                "lookups but its live attribute channel faults — the automation session stayed " +
+                "bound to the terminated process; launching once more to re-pin it.");
+            readinessLaunchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
+            AcquireSession(readinessLaunchId);
+            Page = CreatePage();
+            deadline = StartHomeStartup();
+            frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
+            Assert.True(frame.HasValue, $"{Configuration.Platform}: the live attribute " +
+                "channel still faults through a second launch; the automation session stayed " +
+                "bound to the terminated process.");
         }
-        catch (WebDriverException exception) when (DeviceSessionDeath.Matches(exception)
-            || DeviceTransportLoss.Matches(exception))
+        var readinessRemaining = deadline - Clock.GetUtcNow().UtcDateTime;
+        if (readinessLaunchId != null && readinessRemaining > TimeSpan.Zero)
         {
-            // A dead session or lost transport belongs to the outer recovery
-            // classifiers, not to one more app restart.
-            throw;
+            // The app-side readiness signal is monotonic. Let the slow first
+            // accessibility lookup overlap its cold-start progression, then
+            // spend only the deadline left unused by that observation.
+            _ = WaitForReaderReady(readinessLaunchId, readinessRemaining);
         }
-        catch (WebDriverException)
-        {
-            // The lookup resolved the reader but no poll could answer hittable
-            // — timeout, persistent element fault, or a stale-element cache —
-            // the same signature the dead process binding produced (#3379).
-            return true;
-        }
+        Page.OpenIosStartupReader(frame.Value, deadline);
     }
 
     // Unit coverage substitutes IMobileDeviceSession to observe this path

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import mysql from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../../../shared/mysql/loopback-auth";
 
 /**
  * Regression coverage for the production failure reported at
@@ -23,6 +24,7 @@ test.beforeAll(async () => {
 	const url = new URL(process.env.DB_URL ?? "");
 	connection = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: Number(url.port || 3306),
 		user: url.username,
 		password: url.password,

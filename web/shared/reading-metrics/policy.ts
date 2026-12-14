@@ -21,8 +21,10 @@ export const READING_WORDS_PER_MINUTE = 220;
  * v1: script/style removal, entity decode, NFD mark strip (niqqud/taamim
  * never become words), quote/geresh/gershayim strip, maqaf and intra-word
  * hyphen join words, everything else separates.
+ * v2: article metrics count main prose only; recognized footnote/endnote
+ * apparatus no longer contributes words or progress units.
  */
-export const READING_METRICS_CALC_VERSION = 1;
+export const READING_METRICS_CALC_VERSION = 2;
 
 /**
  * estimatedReadingSeconds = ceil(wordCount * 60 / wordsPerMinute).

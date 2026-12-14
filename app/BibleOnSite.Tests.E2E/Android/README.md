@@ -22,3 +22,30 @@ python BibleOnSite.Tests.E2E/Android/perushim_sheet_regressions.py --adb <sdk>/p
 The default Back check uses the emulator SDK's `EmulatorController.sendKey` API, which follows the toolbar's key input path. Launch the dedicated emulator with `-grpc 8554` (localhost only), or select another local port with `--emulator-grpc-port`. The app-only alternative is `--back-source injected`, which uses Android's injected Back key and does not validate the emulator toolbar. The console's generic `event send EV_KEY:KEY_BACK` command takes a different path and is not a toolbar regression check.
 
 For the API 36 image used here, `hw.keyboard=no` omits the emulator's virtio keyboard device. Toolbar Back then delivers no key, including in Android Settings. Set `hw.keyboard=yes` in that dedicated AVD's `config.ini` and cold-start it without wiping data. Keep `hw.mainKeys=no` and the normal touch driver. Confirm Back leaves Android Settings before checking download and return in the app.
+
+## Home, search, and reader
+
+Build and install the app from `app/` with the repository's pinned SDK and the
+MAUI Android workload. To test live article counts, run
+`dotnet run --project devops -- RunAndroid --api-env prod`. To test the packaged
+scripture and offline home, use a fresh install and disconnect the emulator from
+the network before launch.
+
+On a dedicated emulator, run the native home suite with Python 3.11 or later
+and keep the captures outside the checkout:
+
+```powershell
+python -m pip install -r BibleOnSite.Tests.E2E/Android/requirements-home-ux.txt
+python BibleOnSite.Tests.E2E/Android/home_ux.py `
+  --serial <emulator-serial> --artifacts <output-directory>
+```
+
+Use `--checks` with comma-separated scenario names to select specific checks.
+Keep the emulator free of manual input and avoid builds on the host while the
+suite measures gestures. Start in light mode for the color checks. The
+commentary empty-state checks need the pack removed through Extension Packs.
+
+The suite checks daily chapter startup, home destinations, shared search,
+chapter swipes, fixed reader viewport, dock visibility and layering, stacked
+reader links, and light and dark button styles. It records real screenshots
+and a JSON report.

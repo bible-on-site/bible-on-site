@@ -442,10 +442,11 @@ name goes through the entry itself, not the alias API.
 
 Every write runs inside a transaction that takes a `FOR UPDATE` lock on the name's
 `synonym` rows, commits, then asks the website to revalidate the alias name and every
-affected entry. `revalidation` reports `APPLIED`, `FAILED` (committed — re-save to retry),
-or `SKIPPED` (the revalidator is not configured); a `FAILED`/`SKIPPED` result never rolls
-back the committed write. `removeTanahpediaEntryFromAlias` is the per-entry rollback path;
-when one target remains it also drops the leftover disambiguation label so the name becomes
+affected entry. `revalidation` reports `APPLIED` when the website accepts the
+work into its ISR queue, `FAILED` when delivery fails after commit, or
+`SKIPPED` when the revalidator lacks configuration. The database change
+commits in all three cases. `removeTanahpediaEntryFromAlias` is the per-entry rollback path.
+When one target remains it also drops the leftover disambiguation label so the name becomes
 a plain redirect again.
 
 ## Storage

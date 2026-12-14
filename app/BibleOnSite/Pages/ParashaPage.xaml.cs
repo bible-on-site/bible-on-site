@@ -90,6 +90,13 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ChapterSearch.SetSource(_viewModel.Source);
             }
+            if (e.PropertyName == nameof(ParashaViewModel.Articles) &&
+                _chrome.IsShowingArticles)
+            {
+                // A minhag change reloads the article list behind the open
+                // grid — the explicit ItemsSource must follow it.
+                ArticlesCollection.ItemsSource = _viewModel.Articles;
+            }
             if (e.PropertyName == nameof(ParashaViewModel.IsShnayimMikraEnabled) ||
                 e.PropertyName == nameof(ParashaViewModel.FontFactor))
             {
@@ -167,6 +174,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ReloadArticlesAsync = ShowUnitArticlesAsync,
                 CurrentUnit = () => _viewModel.Unit,
+                OpenNavigationAsync = () => { ParashaUnitPickerPopup.Show(_viewModel.UnitId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousUnit,
                 CanGoNext = () => _viewModel.CanGoToNextUnit,
@@ -176,6 +184,12 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
+        if (Config.HomeUxPreview.Enabled)
+        {
+            ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
+            ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
+                await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
+        }
     }
 
     /// <summary>
@@ -254,7 +268,8 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselUnits.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Unit),
 #endif
@@ -417,6 +432,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             // Perushim may have been installed (downloaded in Preferences) or cleared by the OS
             // since this page last appeared. Re-check and reload so they show without an app restart.
             await _displaySync.RefreshNotesIfAvailabilityChangedAsync();
+            // Rows live on the shared catalogue unit, so a search-opened
+            // reader may have rebuilt them with different display inputs
+            // (e.g. repeat mode off) while this page was hidden. The stamp
+            // check is a no-op when nothing changed.
+            if (_viewModel.Unit is { } visibleUnit)
+            {
+                await _viewModel.EnsureRowsLoadedAsync(visibleUnit);
+            }
             StartSearchIntroduction();
         }
         // Cold-start main-thread work is done — release the deferred e2e

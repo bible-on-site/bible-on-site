@@ -1,32 +1,49 @@
+import { revalidatePath, revalidateTag } from "next/cache";
+import {
+	NEXT_CACHE_IMPLICIT_TAG_ID,
+	NEXT_CACHE_SOFT_TAG_MAX_LENGTH,
+} from "next/dist/lib/constants";
+import { encodeHeaderSafe } from "next/dist/server/lib/encode-header-safe";
+import { removeTrailingSlash } from "next/dist/shared/lib/router/utils/remove-trailing-slash";
+import { after, type NextRequest, NextResponse } from "next/server";
 import { clearUnitSummaryPrefetch } from "@/app/components/reading/unit-summary-prefetch";
 import { seferIdByPerekId } from "@/lib/dedications/service";
 import {
 	ChangeValidationError,
 	parseEntityChanges,
 } from "@/lib/revalidate/contract";
+import { resolveEntityChanges } from "@/lib/revalidate/dependencies";
 import {
-	type ResolvedInvalidation,
-	resolveEntityChanges,
-} from "@/lib/revalidate/dependencies";
+	enqueueRevalidation,
+	getRevalidationQueueStatus,
+	type InvalidationWork,
+	publishRevalidation,
+	runRevalidationQueue,
+} from "@/lib/revalidate/queue";
 import { seferPerekDedicationsTag } from "@/lib/revalidate/tags";
+import { warmTargetPathAliases } from "@/lib/revalidate/warm-targets";
+import {
+	wakeWebsiteWarmup,
+	websiteWarmupStatus,
+} from "@/lib/revalidate/warmup-worker";
 import { collectSubmissionPaths, submitIndexNow } from "@/lib/seo/indexnow";
-import { revalidatePath, revalidateTag } from "next/cache";
-import { type NextRequest, NextResponse, after } from "next/server";
 
 /**
- * On-demand invalidation for public content caches.
+ * On-demand invalidation for public content caches. Writers submit the
+ * dependencies of committed changes. Opt in to batching with
+ * WEBSITE_ISR_QUEUE_ENABLED=true. The admin can inspect and run pending work
+ * using action=status and action=run even when new work is published immediately.
  *
- * Freshness contract: DB-backed reads are cached indefinitely
- * (`unstable_cache` with `revalidate: false`) and content pages are
- * prerendered, so a content change only becomes public when the admin app
- * calls this endpoint after commit.
+ * Only requests with action=enqueue can be batched. Legacy requests and
+ * clock-driven dedication expiry always publish immediately.
  *
  * Two ingress shapes:
  *
  * - JSON body `{ "changes": EntityChange[] }` — the admin-server contract.
  *   The website owns the dependency index and resolves each change to the
  *   entity-scoped cache tags and route paths whose output consumes it
- *   (see `src/lib/revalidate/`). The admin names entities, never routes.
+ *   (see `src/lib/revalidate/`). Resolving on intake preserves edges that
+ *   subsequent edits could remove before an operator runs the queue.
  *
  * - Query parameters (operator/manual path, kept for compatibility):
  *   - `path`: a site-relative route to invalidate (e.g. `/929/5`). A dynamic
@@ -47,27 +64,13 @@ import { type NextRequest, NextResponse, after } from "next/server";
  * plaintext hop). A `?secret=` query parameter is still accepted for
  * operator/manual calls.
  *
- * Tags are expired with `{ expire: 0 }` rather than the "max" profile: the
- * next request blocks on a fresh render instead of being served stale content
- * while it regenerates, so the editor sees the change on the first reload.
- * Revalidation itself is lazy — a `revalidateTag`/`revalidatePath` call marks
- * the entry stale; the HTML is rebuilt on the next visit to that route, not
- * eagerly inside this request.
- *
- * Note: invalidation is local to the instance that receives the call; with
- * multiple ECS tasks, the call must reach each of them (or a shared cache
- * handler must propagate tag state) for fresh content to be consistent.
+ * Each publication durably schedules eager regeneration. Website tasks rebuild
+ * their local static caches even when no reader visits the affected pages.
+ * Content saves can return once that work is recorded.
  */
 
 /** Body byte bound — a legitimate batch is a few KB of entity changes. */
 const MAX_BODY_BYTES = 64 * 1024;
-
-interface InvalidationWork {
-	tags: string[];
-	paths: string[];
-	patterns: { path: string; type: "page" | "layout" }[];
-	urls: string[];
-}
 
 function applyInvalidation(work: InvalidationWork) {
 	// Primed unit summaries predate this invalidation; drop them so a later
@@ -81,6 +84,67 @@ function applyInvalidation(work: InvalidationWork) {
 	}
 	for (const pattern of work.patterns) {
 		revalidatePath(pattern.path, pattern.type);
+	}
+}
+
+// Next implements path revalidation with implicit tags. Persist equivalent
+// tag keys so a replacement task can expire its original build seeds too.
+function applyPublishedInvalidation(work: InvalidationWork): string[] {
+	const tags = new Set(work.tags.map(encodeHeaderSafe));
+	for (const { path, type } of [
+		...work.paths.flatMap((path) =>
+			warmTargetPathAliases(path).map((alias) => ({
+				path: alias,
+				type: undefined,
+			})),
+		),
+		...work.patterns,
+	]) {
+		if (path.length > NEXT_CACHE_SOFT_TAG_MAX_LENGTH) continue;
+		const encoded = encodeHeaderSafe(removeTrailingSlash(path));
+		const key = type
+			? `${encoded.endsWith("/") ? encoded : `${encoded}/`}${type}`
+			: encoded;
+		tags.add(`${NEXT_CACHE_IMPLICIT_TAG_ID}${key}`);
+		if (key === "/") tags.add(`${NEXT_CACHE_IMPLICIT_TAG_ID}/index`);
+		if (key === "/index") tags.add(`${NEXT_CACHE_IMPLICIT_TAG_ID}/`);
+	}
+	applyInvalidation(work);
+	return [...tags];
+}
+
+function scheduleIndexNow(urls: string[]) {
+	const notifyPaths = collectSubmissionPaths(urls);
+	after(() => submitIndexNow(notifyPaths));
+}
+
+async function queueAction(action: "run" | "status", enabled: boolean) {
+	try {
+		let status = await getRevalidationQueueStatus();
+		if (action === "run") {
+			if (!status.running && status.pending > 0) {
+				const work = await runRevalidationQueue(applyPublishedInvalidation);
+				if (work) scheduleIndexNow(work.urls);
+				status = await getRevalidationQueueStatus();
+			}
+			wakeWebsiteWarmup(true);
+		}
+		const warmup = websiteWarmupStatus();
+		return NextResponse.json({
+			...status,
+			enabled,
+			...(warmup && {
+				warming: warmup.warming,
+				running: status.running || warmup.running,
+				lastFailure: warmup.lastFailure ?? status.lastFailure,
+			}),
+		});
+	} catch (error) {
+		console.error("Website revalidation queue request failed:", error);
+		return NextResponse.json(
+			{ error: "Website revalidation queue unavailable" },
+			{ status: 503 },
+		);
 	}
 }
 
@@ -99,6 +163,13 @@ export async function POST(request: NextRequest) {
 		}
 	}
 
+	const action = searchParams.get("action");
+	const queueEnabled = process.env.WEBSITE_ISR_QUEUE_ENABLED === "true";
+	if (action === "run" || action === "status")
+		return queueAction(action, queueEnabled);
+	if (action !== null && action !== "enqueue" && action !== "immediate") {
+		return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+	}
 	const path = searchParams.get("path");
 	const type = searchParams.get("type");
 	const tag = searchParams.get("tag");
@@ -119,7 +190,8 @@ export async function POST(request: NextRequest) {
 
 	// Typed entity changes arrive as a JSON body; resolve them through the
 	// website-owned dependency index.
-	let resolved: ResolvedInvalidation | null = null;
+	let resolved: Awaited<ReturnType<typeof resolveEntityChanges>> | null = null;
+	let kinds: string[] = [];
 	if (request.headers.get("content-type")?.includes("application/json")) {
 		const bodySize = Number(request.headers.get("content-length") ?? 0);
 		if (bodySize > MAX_BODY_BYTES) {
@@ -154,6 +226,7 @@ export async function POST(request: NextRequest) {
 		}
 		try {
 			resolved = await resolveEntityChanges(changes);
+			kinds = changes.map(({ kind }) => kind);
 		} catch (error) {
 			console.error("Dependency resolution failed:", error);
 			return NextResponse.json(
@@ -198,21 +271,30 @@ export async function POST(request: NextRequest) {
 				...(resolved?.patterns ?? []),
 				...(path?.includes("[") ? [{ path, type: pathType ?? "page" }] : []),
 			],
-			urls: [...(resolved?.urls ?? []), ...urls],
+			urls: [
+				...(path && !path.includes("[") ? [path] : []),
+				...(resolved?.urls ?? []),
+				...urls,
+			],
 		};
-		applyInvalidation(work);
+		const queueEligible = action === "enqueue";
+		if (queueEligible && queueEnabled) {
+			await enqueueRevalidation(work, kinds.length > 0 ? kinds : ["manual"]);
+			return NextResponse.json({ queued: true }, { status: 202 });
+		}
+		await publishRevalidation(
+			applyPublishedInvalidation(work),
+			queueEligible,
+			work,
+			kinds.length || 1,
+		);
+		wakeWebsiteWarmup();
 
-		// Notify IndexNow only after invalidation succeeded: a literal
-		// `path` is itself a changed public URL; resolved dependency paths
-		// and dynamic patterns cannot be enumerated further here.
-		const notifyPaths = collectSubmissionPaths([
-			...(path !== null && !path.includes("[") ? [path] : []),
-			...work.urls,
-		]);
-		after(() => submitIndexNow(notifyPaths));
+		scheduleIndexNow(work.urls);
 
 		return NextResponse.json({
 			revalidated: true,
+			...(queueEligible ? { queued: false } : {}),
 			...(tag ? { tag } : {}),
 			...(path ? { path } : {}),
 			...(type ? { type } : {}),

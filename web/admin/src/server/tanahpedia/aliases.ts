@@ -352,12 +352,10 @@ export const saveEntryAlias = createServerFn({ method: "POST" })
 			};
 		});
 
-		// Surface the invalidation outcome so the editor can warn when the
-		// public site still serves the previous name/content (#2763).
-		const websiteFresh = await revalidateWebsite(
+		const websiteUpdateQueued = await revalidateWebsite(
 			pediaInvalidation(pediaEntryPath(name)),
 		);
-		return { ...saved, websiteFresh };
+		return { ...saved, websiteUpdateQueued };
 	});
 
 /**
@@ -400,10 +398,10 @@ export const removeEntryFromAlias = createServerFn({ method: "POST" })
 			return { name, remainingTargets: targets.length };
 		});
 
-		const websiteFresh = await revalidateWebsite(
+		const websiteUpdateQueued = await revalidateWebsite(
 			pediaInvalidation(pediaEntryPath(name)),
 		);
-		return { ...result, websiteFresh };
+		return { ...result, websiteUpdateQueued };
 	});
 
 /** Deletes the name entirely — every entry's association with it. */
@@ -424,10 +422,10 @@ export const deleteAliasName = createServerFn({ method: "POST" })
 			return { name, removedTargets: targets.length };
 		});
 
-		const websiteFresh = await revalidateWebsite(
+		const websiteUpdateQueued = await revalidateWebsite(
 			pediaInvalidation(pediaEntryPath(name)),
 		);
-		return { ...removed, websiteFresh };
+		return { ...removed, websiteUpdateQueued };
 	});
 
 /**

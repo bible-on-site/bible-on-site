@@ -13,6 +13,7 @@ it("removes our SSL flag while preserving encoded credentials and driver options
 	expect(config).toEqual({
 		uri: "mysql://u%40n:p%40ss@localhost/test?connectionLimit=3",
 		ssl: undefined,
+		allowPublicKeyRetrieval: true,
 	});
 });
 it("requires CA and hostname verification for remote databases even with a disabled flag", () => {

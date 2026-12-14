@@ -1,4 +1,5 @@
 import type { Contributor } from "~/lib/tanahpedia/contributions";
+import { adminIsShuttingDown, onAdminShutdown } from "../admin-shutdown.server";
 import { query } from "../db";
 import { getAssignedContributionAgent } from "./contribution-agent-registry.server";
 import {
@@ -49,18 +50,24 @@ export function createContributionAgentRuntime(
 let runtime: ReturnType<typeof createContributionAgentRuntime> | undefined;
 
 export function ensureContributionAgentRuntimeStarted(): void {
-	if (runtime) return;
-	runtime = createContributionAgentRuntime(async () => {
+	if (runtime || adminIsShuttingDown()) return;
+	const started = createContributionAgentRuntime(async () => {
 		const { runAwsContributionAgentTask } = await import(
 			"./contribution-worker.server"
 		);
+		if (adminIsShuttingDown()) return { status: "idle" };
 		return runAwsContributionAgentTask();
 	});
-	runtime.kick();
+	runtime = started;
+	onAdminShutdown(() => {
+		started.stop();
+		return started.settled();
+	});
+	started.kick();
 }
 
 export function notifyContributionAgentWork(): void {
-	runtime?.kick();
+	if (!adminIsShuttingDown()) runtime?.kick();
 }
 
 const deploymentActor: Contributor = {

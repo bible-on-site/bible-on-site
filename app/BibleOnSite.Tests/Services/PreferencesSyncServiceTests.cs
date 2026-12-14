@@ -226,6 +226,34 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LocalMinhagPreferences_PushAsIndependentStringEntries()
+    {
+        _preferences.Load();
+        _preferences.AliyahCustom = "חב\"ד";
+        _preferences.HaftaraCustom = "temani";
+
+        await StartSignedInAsync();
+
+        var doc = _store.Document!;
+        doc.Entries["aliyahCustom"].Value.Should().Be("חב\"ד");
+        doc.Entries["haftaraCustom"].Value.Should().Be("temani");
+    }
+
+    [Fact]
+    public async Task RemoteNewerMinhagPreferences_ApplyIndependently()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(
+            ("aliyahCustom", "אשכנז", 20_000),
+            ("haftaraCustom", "sefaradi", 20_001)));
+
+        await StartSignedInAsync();
+
+        _preferences.AliyahCustom.Should().Be("אשכנז");
+        _preferences.HaftaraCustom.Should().Be("sefaradi");
+    }
+
+    [Fact]
     public async Task RemoteNewer_AppliesToPreferences_AndRecordsRemoteStamp()
     {
         _preferences.Load();

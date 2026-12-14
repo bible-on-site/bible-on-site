@@ -3,6 +3,7 @@ import type {
 	ChangeInput,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
+import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
 
 const mocks = vi.hoisted(() => ({
 	one: vi.fn(),
@@ -47,6 +48,18 @@ const parent = {
 	sourceCitation: "מקור",
 	birthOrder: 2,
 	altGroupId: null,
+};
+const polygon: GeoJsonPolygon = {
+	type: "Polygon",
+	coordinates: [
+		[
+			[35.2, 31.7],
+			[35.3, 31.7],
+			[35.3, 31.8],
+			[35.2, 31.8],
+			[35.2, 31.7],
+		],
+	],
 };
 function reviewed(
 	kind: ReviewedChange["kind"],
@@ -227,7 +240,81 @@ describe("typed contribution domain API", () => {
 		expect(await readChangeState(conn, "place", ID)).toEqual({
 			latitude: null,
 			longitude: null,
+			polygon: null,
 		});
+		mocks.one.mockResolvedValue({
+			latitude: null,
+			longitude: null,
+			polygon: JSON.stringify(polygon),
+		});
+		expect(await readChangeState(conn, "place", ID)).toMatchObject({
+			polygon,
+		});
+	});
+	it("reads pin-only place state while the polygon column is undeployed", async () => {
+		const missingColumn = Object.assign(
+			new Error("Unknown column 'polygon' in 'field list'"),
+			{ code: "ER_BAD_FIELD_ERROR" },
+		);
+		mocks.one.mockRejectedValueOnce(missingColumn).mockResolvedValueOnce({
+			placeId: ID,
+			modernName: null,
+			latitude: null,
+			longitude: null,
+			polygon: null,
+			altGroupId: null,
+		});
+
+		expect(await readChangeState(conn, "place", ID)).toMatchObject({
+			placeId: ID,
+			polygon: null,
+		});
+		expect(mocks.one).toHaveBeenCalledTimes(2);
+		expect(mocks.one.mock.calls[0][1]).toContain("polygon, alt_group_id");
+		expect(mocks.one.mock.calls[1][1]).toContain("NULL AS polygon");
+	});
+	it("keeps polygon omission as preservation throughout preparation", async () => {
+		const before = {
+			placeId: OTHER,
+			modernName: null,
+			latitude: 31.5,
+			longitude: 35.2,
+			polygon: JSON.stringify(polygon),
+			altGroupId: null,
+		};
+		mocks.one.mockResolvedValueOnce(before);
+		const [change] = await prepareChanges(conn, [
+			{
+				kind: "place",
+				targetId: ID,
+				after: {
+					placeId: OTHER,
+					modernName: "City",
+					latitude: 31.5,
+					longitude: 35.2,
+					altGroupId: null,
+				},
+			},
+		]);
+		expect(change.before?.polygon).toEqual(polygon);
+		expect(change.after).not.toHaveProperty("polygon");
+
+		mocks.one.mockResolvedValueOnce(before);
+		await expect(
+			prepareChanges(conn, [
+				{
+					kind: "place",
+					targetId: ID,
+					after: {
+						placeId: OTHER,
+						modernName: null,
+						latitude: 31.5,
+						longitude: 35.2,
+						altGroupId: null,
+					},
+				},
+			]),
+		).rejects.toThrow("does not change");
 	});
 	it("keeps absent targets absent", async () => {
 		mocks.one.mockResolvedValue(null);
@@ -266,7 +353,7 @@ describe("typed contribution domain API", () => {
 			modernName: base.modernName,
 			latitude: 34,
 		};
-		const live = { ...base, modernName: "concurrent name" };
+		const live = { ...base, modernName: "concurrent name", polygon };
 		mocks.one.mockResolvedValueOnce(live);
 		const [change] = await prepareChanges(
 			conn,
@@ -494,12 +581,46 @@ describe("typed contribution domain API", () => {
 			}),
 			"source",
 		);
+		expect(mocks.execute.mock.calls[0][1]).not.toContain("polygon");
 		expect(mocks.execute.mock.calls[0][2]).toEqual([
 			ID,
 			OTHER,
 			"City",
 			31.5,
 			35.2,
+			null,
+		]);
+	});
+	it("writes explicit polygon removal and replacement in place identifications", async () => {
+		const base = {
+			placeId: OTHER,
+			modernName: "City",
+			latitude: 31.5,
+			longitude: 35.2,
+			altGroupId: null,
+		};
+		await applyChange(
+			conn,
+			reviewed("place", { ...base, polygon: null }),
+			"source",
+		);
+		expect(mocks.execute.mock.calls[0][2]).toEqual([
+			ID,
+			OTHER,
+			"City",
+			31.5,
+			35.2,
+			null,
+			null,
+		]);
+		await applyChange(conn, reviewed("place", { ...base, polygon }), "source");
+		expect(mocks.execute.mock.calls[1][2]).toEqual([
+			ID,
+			OTHER,
+			"City",
+			31.5,
+			35.2,
+			JSON.stringify(polygon),
 			null,
 		]);
 	});
@@ -623,5 +744,42 @@ describe("typed contribution domain API", () => {
 		});
 		expect(result.references).toHaveProperty("person");
 		expect(result.references).toHaveProperty("war_side");
+	});
+	it("catalogues pin-only place targets while the polygon column is undeployed", async () => {
+		const missingColumn = Object.assign(
+			new Error("Unknown column 'i.polygon' in 'field list'"),
+			{ code: "ER_BAD_FIELD_ERROR" },
+		);
+		mocks.query.mockImplementation(async (_conn, sql: string) => {
+			if (sql.includes("FROM tanahpedia_place_identification")) {
+				if (!sql.includes("NULL AS polygon")) throw missingColumn;
+				return [
+					{
+						id: "place",
+						label: "City",
+						placeId: ID,
+						modernName: null,
+						latitude: "31.5",
+						longitude: "35.2",
+						polygon: null,
+						altGroupId: null,
+					},
+				];
+			}
+			return [];
+		});
+
+		const result = await contributionCatalogue(conn);
+
+		expect(result.targets).toHaveLength(1);
+		expect(result.targets[0].after).toMatchObject({
+			placeId: ID,
+			polygon: null,
+		});
+		const identificationQueries = mocks.query.mock.calls.filter(([, sql]) =>
+			sql.includes("FROM tanahpedia_place_identification"),
+		);
+		expect(identificationQueries).toHaveLength(2);
+		expect(identificationQueries[1][1]).toContain("NULL AS polygon");
 	});
 });

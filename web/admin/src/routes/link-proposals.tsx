@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { getArticleLinkContribution } from "~/server/article-link-proposals";
+import { resolveContributionId } from "~/server/tanahpedia/contributions";
 
 export const Route = createFileRoute("/link-proposals")({
 	validateSearch: (
@@ -14,9 +15,18 @@ export const Route = createFileRoute("/link-proposals")({
 	}),
 	beforeLoad: async ({ search }) => {
 		const id = await getArticleLinkContribution({ data: search });
+		if (!id) {
+			throw redirect({
+				to: "/",
+				search: { tab: "prs" },
+				replace: true,
+			});
+		}
+		const resolution = await resolveContributionId({ data: id });
+		if (resolution.kind !== "pr") throw redirect({ to: "/", replace: true });
 		throw redirect({
-			to: "/",
-			search: { tab: "prs", ...(id ? { id } : {}) },
+			to: "/pr/$number",
+			params: { number: String(resolution.number) },
 			replace: true,
 		});
 	},

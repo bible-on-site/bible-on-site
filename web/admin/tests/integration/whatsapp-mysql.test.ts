@@ -11,6 +11,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 vi.mock("~/server/render-daily.server", () => ({
@@ -154,6 +155,7 @@ beforeAll(async () => {
 		);
 	admin = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: 3306,
 		user: decodeURIComponent(url.username),
 		password: decodeURIComponent(url.password),

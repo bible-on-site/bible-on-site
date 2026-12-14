@@ -69,6 +69,16 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void AndroidTargetedSeekRewindsBeforeSearchingByResourceId()
+    {
+        var arguments = AndroidPlatformAdapter.ScrollToVisibleArguments("FontFactorSlider");
+        Assert.Equal("id", arguments["strategy"]);
+        Assert.Equal("com.tanah.daily929:id/FontFactorSlider", arguments["selector"]);
+        Assert.Equal(true, arguments["fromStart"]);
+        Assert.Equal(8, arguments["maxSwipes"]);
+    }
+
+    [Fact]
     public void PageLookupsByIdUseThePlainAccessibilityId()
     {
         var executor = new SnapshotExecutor([Entry("ready")]);
@@ -177,6 +187,23 @@ public sealed class NativeSnapshotTests
         Assert.Throws<WebDriverTimeoutException>(() =>
             page.WaitForStartup(TimeSpan.FromMilliseconds(milliseconds)));
 
+        Assert.Equal(0, executor.Lookups);
+    }
+
+    // Merge-queue run 47570178471: the Home tap overran the startup deadline,
+    // so the reader wait received the elapsed remainder as a negative timeout.
+    [Fact]
+    public void ElapsedWaitDeadlineReportsHowLongAgoItPassed()
+    {
+        var executor = new SnapshotExecutor([Entry("ready")]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        var failure = Assert.Throws<WebDriverTimeoutException>(() =>
+            page.WaitFor("PerekSource", _ => true, TimeSpan.FromSeconds(-13.333357)));
+
+        Assert.Equal("The deadline to find a visible element matching ByAccessibilityId(PerekSource) " +
+            "elapsed 13.333 seconds before the wait began.", failure.Message);
         Assert.Equal(0, executor.Lookups);
     }
 
@@ -355,6 +382,85 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void ScrollToVisibleAcceptsAHomeTileWhoseFinalLookupEndsAfterTheDeadline()
+    {
+        const string automationId = "HomeDailyPerek";
+        var now = DateTimeOffset.UnixEpoch;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            PageSource = """<XCUIElementTypeScrollView name="HomeScrollView" />""",
+            Respond = criteria =>
+            {
+                if (!Equals(criteria, automationId))
+                {
+                    return Array.Empty<object>();
+                }
+                targetLookups++;
+                if (targetLookups <= 12)
+                {
+                    now += TimeSpan.FromSeconds(3);
+                    return Array.Empty<object>();
+                }
+                if (targetLookups == 13)
+                {
+                    // The recovery lookup starts nine seconds before the deadline,
+                    // but its slow response lands one second after it.
+                    now += TimeSpan.FromSeconds(10);
+                }
+                return new object[] { Entry("tile", x: 22, y: 20, width: 50, height: 50) };
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
+
+        Assert.Equal("tile", page.ScrollToVisible(automationId).Id);
+        // Visibility returns the recovery match without another post-deadline poll.
+        Assert.Equal(13, targetLookups);
+    }
+
+    [Fact]
+    public void HomeTapWaitsForASettledFrameBeforeTapping()
+    {
+        var tile = Entry("tile", x: 22, y: 20, width: 50, height: 50);
+        tile["hittable"] = true;
+        var executor = new SnapshotExecutor([tile]);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.Tap("HomeParasha");
+
+        Assert.Equal(2, executor.Lookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
+    public void HomeTapReobservesAReplacedTileInsideTheSameTapBudget()
+    {
+        var moving = Entry("moving", x: 22, y: 20, width: 50, height: 50);
+        moving["hittable"] = true;
+        var settled = Entry("settled", x: 22, y: 20, width: 50, height: 50);
+        settled["hittable"] = true;
+        var targetLookups = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => ++targetLookups switch
+            {
+                1 => new object[] { moving },
+                2 => Array.Empty<object>(),
+                _ => new object[] { settled }
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.Tap("HomeParasha");
+
+        Assert.Equal(4, targetLookups);
+        Assert.Single(executor.Commands, command => command == "actions");
+    }
+
+    [Fact]
     public void PreloadedOffscreenElementsAreExcludedEvenWhenDisplayed()
     {
         var snapshot = Assert.Single(NativeElementSnapshot.Decode(new object[] { Entry("outside", x: 200) }));
@@ -454,6 +560,79 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void PickerRecoveryLooksUpTheVisibleControlBeforeAnotherDestinationProbe()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var lookups = new List<string>();
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria =>
+            {
+                lookups.Add((string)criteria!);
+                if (executor!.Actions.Count == 0 && criteria is "TextButton")
+                {
+                    now += TimeSpan.FromSeconds(2);
+                }
+                if (executor.Actions.Count == 1 && criteria is "PerekPickerPopup")
+                {
+                    now += TimeSpan.FromSeconds(6);
+                }
+                return criteria switch
+                {
+                    "TextButton" when executor.Actions.Count == 1 => new object[] { Entry("picker") },
+                    "PerekPickerPopup" when executor.Actions.Count == 2 => new object[] { Entry("popup") },
+                    _ => Array.Empty<object>(),
+                };
+            },
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now)).OpenPerekPicker();
+
+        Assert.Equal(new[] { "TextButton", "PerekPickerPopup", "TextButton", "PerekPickerPopup" }, lookups);
+        Assert.Equal(2, executor.Actions.Count);
+    }
+
+    private sealed class SnapshotClock(Func<DateTimeOffset> now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now();
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 4)]
+    [InlineData(true, 3)]
+    public void ScrollToStartTapsToolsUsingTheVisibleSnapshot(bool initiallyHidden, int expectedGestures)
+    {
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "ReaderMenuButton" => new object[]
+                {
+                    Entry("tools", displayed: !initiallyHidden || executor!.Actions.Count > 0,
+                        x: 8, y: 72, width: 52, height: 52)
+                },
+                "ReaderScrollToStart" when executor!.Actions.Count >= expectedGestures - 1
+                    => new object[] { Entry("scroll to start") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).ScrollReaderToStart();
+        Assert.Equal(expectedGestures, executor.Actions.Count);
+        // Only the action in the open sheet uses live hit-testing and geometry.
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementAttribute);
+        Assert.Single(executor.Commands, command => command == DriverCommand.GetElementRect);
+        var menuTouch = JsonSerializer.SerializeToElement(executor.Actions[^2]);
+        var pointerMove = menuTouch.GetProperty("actions")[0].GetProperty("actions")[0];
+        Assert.Equal(34, pointerMove.GetProperty("x").GetInt32());
+        Assert.Equal(98, pointerMove.GetProperty("y").GetInt32());
+    }
+
+    [Fact]
     public void TapReresolvesATargetRecycledBeforeTheGesture()
     {
         var executor = new SnapshotExecutor([Entry("button")]) { StaleOnRect = 1 };
@@ -518,14 +697,15 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
-    public void DismissPerushimSheetRetapsAfterTheFirstTapMisses()
+    public void DismissPerushimSheetUsesBackWhenTheDockIsCoveredAndRetriesAfterTheFirstTapMisses()
     {
         SnapshotExecutor? executor = null;
         executor = new SnapshotExecutor([])
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
+                "PerushimChevronButton" => throw new InvalidOperationException("The sheet covers the dock."),
                 "PerushimEmptyState" => executor!.Commands.Count(command => command == "actions") < 2
                     ? new object[] { Entry("empty state", displayed: false, x: 200) }
                     : Array.Empty<object>(),
@@ -544,7 +724,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" => new object[] { Entry("sheet") },
                 _ => Array.Empty<object>()
             }
@@ -564,7 +744,7 @@ public sealed class NativeSnapshotTests
         {
             Respond = criteria => criteria switch
             {
-                "PerushimChevronButton" => new object[] { Entry("chevron") },
+                "TopBarBackButton" => new object[] { Entry("back") },
                 "PerushimContentViewport" when !executor!.Commands.Contains("actions") =>
                     new object[] { Entry("sheet") },
                 _ => throw new WebDriverTimeoutException("The element observation timed out.")
@@ -595,17 +775,19 @@ public sealed class NativeSnapshotTests
     {
         var executor = new SnapshotExecutor([])
         {
+            WindowWidth = 320,
             Respond = criteria => criteria switch
             {
-                "CircularMenuButton" => new object[] { Entry("menu", x: 25, y: 10, width: 50, height: 50) },
-                "TextButton" => new object[] { Entry("text", x: 0, y: 10, width: 50, height: 50) },
-                "FullScreenButton" => new object[] { Entry("full", x: 0, y: 10, width: 50, height: 50) },
+                "PerushimChevronButton" => new object[] { Entry("commentary", x: 22, y: 10, width: 72, height: 72) },
+                "ArticlesButton" => new object[] { Entry("articles", x: 106, y: 14, width: 58, height: 64) },
+                "ReadingTabButton" => new object[] { Entry("reading", x: 166, y: 14, width: 58, height: 64) },
+                "TextButton" => new object[] { Entry("picker", x: 236, y: 10, width: 72, height: 72) },
                 _ => Array.Empty<object>()
             }
         };
         using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
         new PerekPage(driver, new IosPlatformAdapter()).AssertBottomNavigationLayout();
-        Assert.Equal(6, executor.Lookups);
+        Assert.Equal(8, executor.Lookups);
         Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
         Assert.DoesNotContain(DriverCommand.IsElementEnabled, executor.Commands);
     }
@@ -638,6 +820,7 @@ public sealed class NativeSnapshotTests
         public string Orientation { get; set; } = "PORTRAIT";
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
+        public int WindowWidth { get; init; } = 100;
         public bool TryAddCommand(string name, CommandInfo? info) => true;
         public void Dispose() { }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
@@ -704,7 +887,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = 100, ["height"] = 100 };
+                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = 100 };
             }
             else if (command.Name == DriverCommand.GetElementText)
             {

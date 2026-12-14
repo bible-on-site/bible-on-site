@@ -651,15 +651,15 @@ describe("collectPlaywrightTree", () => {
 				file: "e2e/a.test.ts",
 				titlePath: ["d", "t"],
 				realm: "browser",
-				coverage: { "/x/web/site/src/used.ts": {} },
+				coverageFiles: ["/x/web/site/src/used.ts"],
 			}));
-			write(artifacts, "coverage/dump2.json", JSON.stringify({
-				id: "e2e/a.test.ts :: d :: t",
-				project: "Desktop",
-				file: "e2e/a.test.ts",
-				titlePath: ["d", "t"],
+			write(artifacts, "coverage/shared-server.json", JSON.stringify({
+				id: "shared-server-coverage",
+				project: "shared",
+				file: "",
+				titlePath: [],
 				realm: "server",
-				coverage: { "/x/web/site/src/unused.ts": {} },
+				coverageFiles: ["/x/web/site/src/unused.ts"],
 			}));
 			write(artifacts, "test-results.json", JSON.stringify({
 				schema: "e2e-impact-results/1",

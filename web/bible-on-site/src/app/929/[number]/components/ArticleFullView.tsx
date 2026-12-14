@@ -128,9 +128,11 @@ export function ArticleFullView({
 						}
 						scope={`[data-article-view="${instanceId}"]`}
 						content={`.${articleStyles.articleBody}`}
+						excludeFootnotes
 					/>
 					<div
 						className={articleStyles.articleBody}
+						data-tanahpedia-article-scope=""
 						// nosemgrep -- DOMPurify-sanitized article HTML
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 						dangerouslySetInnerHTML={{

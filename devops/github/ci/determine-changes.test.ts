@@ -288,6 +288,8 @@ describe("detectChanges", () => {
 	for (const file of [
 		"devops/github/ci/audit-android-aab-size.mjs",
 		"devops/github/ci/audit-android-aab-size.test.mjs",
+		"devops/github/ci/dotnet-toolchain.mjs",
+		"devops/github/ci/dotnet-toolchain.test.mjs",
 	]) {
 		test(`${file} selects app validation without a release`, () => {
 			for (const [key, flags] of Object.entries(detectChanges([file]))) {
@@ -440,7 +442,9 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
-			// Directory-level entry: every runtime file under reading-metrics counts.
+			// Directory-level entries: every runtime file under these contracts counts.
+			"web/shared/mysql/loopback-auth.ts",
+			"web/shared/mysql/rds-ca.ts",
 			"web/shared/reading-metrics/text.ts",
 			"web/shared/reading-metrics/policy.ts",
 		]) {
@@ -1479,10 +1483,10 @@ describe("baseRevision", () => {
 		});
 	});
 
-	test("uses the merge-queue base", () => {
+	test("uses live master for a merge queue's combined candidate", () => {
 		assert.deepEqual(
 			baseRevision("merge_group", { merge_group: { base_sha: "c3" } }),
-			{ kind: "sha", sha: "c3" },
+			{ kind: "branch", branch: "master" },
 		);
 	});
 
@@ -1493,11 +1497,11 @@ describe("baseRevision", () => {
 		});
 	});
 
-	test("rejects a payload without its base", () => {
-		assert.throws(
-			() => baseRevision("merge_group", {}),
-			/merge_group.base_sha/,
-		);
+	test("does not depend on the merge-queue payload base", () => {
+		assert.deepEqual(baseRevision("merge_group", {}), {
+			kind: "branch",
+			branch: "master",
+		});
 	});
 });
 
@@ -1723,6 +1727,27 @@ describe("main", () => {
 		assert.match(output, /^data_deploy_changed=false$/m);
 	});
 
+	test("browser reminder schema and website changes release the website only", () => {
+		const { changes, output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"data/mysql/tanah_web_push_upgrade.sql",
+			"write",
+			undefined,
+			{
+				extraPaths: [
+					"web/bible-on-site/src/lib/web-push/service.ts",
+					"devops/deploy/data-deploy/test_lambda_parser.py",
+				],
+			},
+		);
+		assert.equal(changes.website.module_changed, true);
+		assert.equal(changes.data.module_changed, true);
+		assert.match(output, /^data_schema_only_changed=true$/m);
+		assert.match(output, /^data_deploy_changed=false$/m);
+		assert.match(output, /^data_deploy_ci_changed=true$/m);
+	});
+
 	test("a contribution migration push cannot publish the full data payload", () => {
 		const { changes, output } = run(
 			"push",
@@ -1783,7 +1808,14 @@ describe("main", () => {
 			"app/BibleOnSite/AppShell.xaml.cs",
 		);
 		for (const [key, flags] of Object.entries(changes)) {
-			assert.deepEqual(flags, { module_changed: false, ci_changed: true }, key);
+			assert.deepEqual(
+				flags,
+				{
+					module_changed: false,
+					ci_changed: key === "website" || key === "app",
+				},
+				key,
+			);
 		}
 		assert.match(output, /^data_schema_only_changed=false$/m);
 		assert.match(output, /^data_deploy_changed=false$/m);
@@ -1798,7 +1830,7 @@ describe("main", () => {
 			"write",
 			"docs/aws/cloudformation/data-deploy/requirements.txt",
 		);
-		assert.match(output, /^docs_only=true$/m);
+		assert.match(output, /^docs_only=false$/m);
 		assert.match(output, /^data_deploy_changed=false$/m);
 		assert.match(output, /^data_deploy_ci_changed=true$/m);
 	});
@@ -1812,9 +1844,15 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				path,
+				"write",
+				"docs/existing.md",
 			);
-			for (const flags of Object.values(changes)) {
-				assert.deepEqual(flags, { module_changed: false, ci_changed: true });
+			for (const [key, flags] of Object.entries(changes)) {
+				assert.deepEqual(
+					flags,
+					{ module_changed: false, ci_changed: key === "data" },
+					key,
+				);
 			}
 			assert.match(output, /^data_schema_only_changed=false$/m);
 			assert.match(output, /^data_deploy_changed=false$/m);
@@ -1979,6 +2017,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"docs/guide.md",
+				"write",
+				"docs/existing.md",
 			);
 			// Without the docs-only bypass the queue forces every ci_changed on;
 			// the docs delta must keep them all off so heavy jobs stay skipped.
@@ -1991,6 +2031,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"web/admin/docs/evidence/issue-1/after.webp",
+				"write",
+				"docs/existing.md",
 			);
 			noChecks(changes);
 			assert.match(output, /^docs_only=true$/m);
@@ -2005,8 +2047,15 @@ describe("main", () => {
 				undefined,
 				{ extraPaths: ["web/bible-on-site/src/page.tsx"] },
 			);
-			for (const flags of Object.values(changes))
-				assert.deepEqual(flags, { module_changed: false, ci_changed: true });
+			for (const [key, flags] of Object.entries(changes))
+				assert.deepEqual(
+					flags,
+					{
+						module_changed: false,
+						ci_changed: key === "website" || key === "api",
+					},
+					key,
+				);
 			assert.match(output, /^docs_only=false$/m);
 		});
 
@@ -2148,6 +2197,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"renovate.json",
+				"write",
+				"renovate.json5",
 			);
 			// Like docs_only, the queue must not inflate a config-only delta into
 			// the combined-candidate rehearsal (#3795).
@@ -2213,9 +2264,9 @@ describe("merge-group workflow contract", () => {
 		return section.split(/\n {2}[a-z][a-z0-9_]*:\n/)[0];
 	};
 	const condition = (name: string) => {
-		const value = job(name).match(/^ {4}if: (.+)$/m)?.[1];
+		const value = job(name).match(/^ {4}if: (?:>-\n((?: {6}[^\n]+\n?)+)|(.+)$)/m);
 		assert.ok(value, `Missing condition for ${name}`);
-		return value;
+		return value[1]?.trim().replace(/\s+/g, " ") ?? value[2];
 	};
 
 	test("routing regressions run before selection on every event without package dependencies", () => {
@@ -2323,7 +2374,7 @@ describe("merge-group workflow contract", () => {
 			ciChanged = true,
 			baselineAvailable = true,
 			succeeds = false,
-			versions = { amd64: "0.1.96", arm64: "0.1.96" },
+			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
 		) => {
 			const script = prerequisiteSource.replace(
@@ -2341,14 +2392,9 @@ describe("merge-group workflow contract", () => {
 							: "success";
 					}
 					if (expression === "needs.package_api.outputs.module_version")
-						return versions.amd64;
-					if (
-						expression === "needs.package_api_arm64.outputs.module_version" ||
-						expression === "needs.package_admin.outputs.module_version"
-					)
-						return versions.arm64;
-					if (expression === "needs.package_website.outputs.module_version")
-						return "0.2.600";
+						return apiVersion;
+					if (expression === "needs.package_admin.outputs.module_version")
+						return "0.1.96";
 					if (expression.includes("_ci_changed")) return String(ciChanged);
 					if (expression.includes("_module_changed")) return "false";
 					if (expression.includes(".outputs.is_"))
@@ -2368,37 +2414,18 @@ describe("merge-group workflow contract", () => {
 			scenarios.push({
 				label: `${event}/${failedJob ?? "all"}`,
 				succeeds,
-				script,
+				script: [
+					`GITHUB_REF=${event === "push" || event === "workflow_dispatch" ? "refs/heads/master" : "refs/pull/123/merge"}`,
+					`RELEASE_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website" ? "skipped" : "success"}`,
+					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
+					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
+					"PREVIEW_WEBSITE_PACKAGE_VERSION=0.2.600",
+					script,
+				].join("\n"),
 			});
 		};
 		evaluate("merge_group", undefined, true, true, true);
-		// Paired-image guards may arrive independently of the queue fixture.
-		// Keep output substitution strict and exercise missing/mismatched versions.
-		const versionGate =
-			prerequisites +
-			`
-if [ -z "\${{ needs.package_api.outputs.module_version }}" ] ||
-   [ "\${{ needs.package_api.outputs.module_version }}" != "\${{ needs.package_api_arm64.outputs.module_version }}" ]; then
-  exit 1
-fi
-`;
-		for (const [amd64, arm64] of [
-			["0.1.96", "0.1.96"],
-			["0.1.96", "0.1.95"],
-			["", ""],
-			["", "0.1.96"],
-			["0.1.96", ""],
-		] as const) {
-			evaluate(
-				"merge_group",
-				undefined,
-				true,
-				true,
-				amd64 !== "" && amd64 === arm64,
-				{ amd64, arm64 },
-				versionGate,
-			);
-		}
+		evaluate("merge_group", undefined, true, true, false, "");
 		assert.throws(
 			() =>
 				evaluate(
@@ -2425,6 +2452,7 @@ fi
 			"perushim_data",
 			"package_windows_pr",
 			"package_api",
+			"package_website_preview",
 			"package_bulletin",
 			"package_admin",
 			"validate_website_architectures",
@@ -2477,8 +2505,12 @@ fi
 	});
 
 	test("queue validation cannot run production website packaging or release jobs", () => {
+		const releasePackage = condition("package_website");
+		assert.match(releasePackage, /github\.ref == 'refs\/heads\/master'/);
+		assert.match(releasePackage, /github\.event_name == 'push'/);
+		assert.doesNotMatch(releasePackage, /pull_request|merge_group/);
+		assert.match(condition("package_website_preview"), /github\.event_name == 'merge_group'/);
 		for (const name of [
-			"package_website",
 			"release_website",
 			"release_api",
 			"release_app",

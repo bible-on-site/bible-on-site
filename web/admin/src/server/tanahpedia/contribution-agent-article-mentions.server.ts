@@ -15,7 +15,8 @@ import type {
 import { WEBSITE_BASE } from "~/lib/website-base";
 import { txQuery } from "../db";
 import {
-	findArticleMentionOccurrences,
+	articleMentionOccurrenceFinder,
+	articleMentionPrefixEnds,
 	readArticleMentionSource,
 } from "./contribution-article-mentions.server";
 import type { ModelCatalogue } from "./contribution-llm.server";
@@ -29,14 +30,20 @@ interface EntryMatch {
 	entityTypes: string | null;
 }
 
+type NarrowedArticleMention = {
+	classified: ArticleMentionLink;
+	link: ArticleMentionLink;
+};
+
 export interface AgentArticleMentionGrounding {
 	articleId: string;
 	contentHash: string;
 	links: ArticleMentionLink[];
+	narrowedLinks?: NarrowedArticleMention[];
 }
 
-function spellings(quote: string): string[] {
-	const normalized = quote
+function normalizeSpelling(quote: string): string {
+	return quote
 		.normalize("NFC")
 		.replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, "")
 		.replace(/[\u05BE-]/g, " ")
@@ -44,21 +51,15 @@ function spellings(quote: string): string[] {
 		.replace(/\u05F4/g, '"')
 		.trim()
 		.replace(/\s+/g, " ");
-	const variants = normalized ? [normalized] : [];
-	// Keep fused Hebrew prefixes in the displayed, reviewed anchor. Only the
-	// catalogue lookup uses the stripped forms, which still need contextual review.
-	const first = normalized.split(" ")[0];
-	for (let offset = 0; offset < 2; offset++) {
-		if (first.length - offset < 3 || !/[ובכלמשה]/.test(first[offset])) break;
-		variants.push(normalized.slice(offset + 1));
+}
+
+function spellingOffsets(quote: string): Map<string, number> {
+	const offsets = new Map<string, number>();
+	for (const offset of [0, ...articleMentionPrefixEnds(quote)]) {
+		const name = normalizeSpelling(quote.slice(offset));
+		if (name && !offsets.has(name)) offsets.set(name, offset);
 	}
-	return [
-		...new Set([
-			quote,
-			...variants,
-			...variants.map((name) => name.replace(/ /g, "-")),
-		]),
-	];
+	return offsets;
 }
 
 export async function readAgentArticleMentionCandidates(
@@ -68,7 +69,8 @@ export async function readAgentArticleMentionCandidates(
 	cursor: number,
 	limit: number,
 ) {
-	const occurrences = findArticleMentionOccurrences(article.html, quote).filter(
+	const find = articleMentionOccurrenceFinder(article.html);
+	const occurrences = find(quote).filter(
 		(occurrence) =>
 			!article.existing.some(
 				(link) =>
@@ -76,7 +78,15 @@ export async function readAgentArticleMentionCandidates(
 					occurrence.spanStart < link.spanEnd,
 			),
 	);
-	const names = spellings(quote);
+	const offsets = spellingOffsets(quote);
+	const variants = [...offsets.keys()];
+	const names = [
+		...new Set([
+			quote,
+			...variants,
+			...variants.map((name) => name.replace(/ /g, "-")),
+		]),
+	];
 	const args = names.map(() => "?").join(", ");
 	const matches = occurrences.length
 		? await txQuery<EntryMatch>(
@@ -128,12 +138,45 @@ export async function readAgentArticleMentionCandidates(
 		});
 	}
 	const tooManyMatches = matches.length > 100 || entries.size > 20;
+	const page = occurrences.slice(cursor, cursor + limit);
+	const narrowedLinks: NarrowedArticleMention[] = [];
+	const narrowedByOffset = new Map<
+		number,
+		Map<number, Omit<ArticleMentionLink, "entryId">>
+	>();
+	for (const entry of tooManyMatches ? [] : entries.values()) {
+		// Prefer an entry's full-phrase match. Otherwise retain the longest
+		// exact alias and discard only the fused prefixes before it.
+		const offset = Math.min(
+			...entry.matches.map(
+				({ matchedName }) =>
+					offsets.get(normalizeSpelling(matchedName)) ?? Infinity,
+			),
+		);
+		if (offset === 0 || !Number.isFinite(offset)) continue;
+		let byEnd = narrowedByOffset.get(offset);
+		if (!byEnd) {
+			byEnd = new Map(
+				find(quote, offset).map((anchor) => [anchor.spanEnd, anchor]),
+			);
+			narrowedByOffset.set(offset, byEnd);
+		}
+		for (const anchor of page) {
+			const narrowed = byEnd.get(anchor.spanEnd);
+			if (narrowed)
+				narrowedLinks.push({
+					classified: { entryId: entry.entryId, ...anchor },
+					link: { entryId: entry.entryId, ...narrowed },
+				});
+		}
+	}
 	return {
 		articleId: article.articleId,
 		contentHash: article.contentHash,
 		entries: tooManyMatches ? [] : [...entries.values()],
 		tooManyMatches,
-		occurrences: occurrences.slice(cursor, cursor + limit),
+		occurrences: page,
+		narrowedLinks,
 		total: occurrences.length,
 		nextCursor: cursor + limit < occurrences.length ? cursor + limit : null,
 	};
@@ -234,6 +277,52 @@ export function assertAgentArticleMentionReferences(
 		throw new Error(
 			"The agent's article link must match an exact occurrence and entry returned by its article mention reads",
 		);
+}
+
+/** Project an already validated whole occurrence and entry selection to its exact link text. */
+export function materializeAgentArticleMentionChanges(
+	changes: ChangeInput[],
+	catalogue: ModelCatalogue,
+	preservedChanges: Contribution["changes"] = [],
+): ChangeInput[] {
+	const change = changes[0];
+	if (change?.kind !== "article_mentions") return changes;
+	const preserved = new Set(
+		preservedChanges.flatMap((operation) =>
+			operation.kind === change.kind &&
+			operation.targetId === change.targetId &&
+			operation.after
+				? (
+						operation.after as unknown as ArticleMentionChangeInput["after"]
+					).links.map(canonicalJson)
+				: [],
+		),
+	);
+	const narrowed = new Map(
+		catalogue.articleMentionGroundings
+			?.filter(
+				(grounding) =>
+					grounding.articleId === change.targetId &&
+					grounding.contentHash === change.after.contentHash,
+			)
+			.flatMap((grounding) =>
+				(grounding.narrowedLinks ?? []).map(
+					({ classified, link }) => [canonicalJson(classified), link] as const,
+				),
+			),
+	);
+	const links = change.after.links.map((link) => {
+		const key = canonicalJson(link);
+		return preserved.has(key) ? link : (narrowed.get(key) ?? link);
+	});
+	if (links.every((link, index) => link === change.after.links[index]))
+		return changes;
+	return [
+		validateArticleMentionChange({
+			...change,
+			after: { ...change.after, links },
+		}),
+	];
 }
 
 const ANCHOR_EVIDENCE_NOTE =

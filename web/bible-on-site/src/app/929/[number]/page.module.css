@@ -117,8 +117,14 @@
 	border-bottom: 1px dashed var(--link-accent, #1a73e8);
 	transition: border-color 0.2s ease;
 }
+
+/* Density preferences reversibly remove href; without this override the
+   module class would keep the disabled occurrence visually linked. */
+.tanahpediaLink[data-tanahpedia-link-disabled] {
+	border-bottom: none;
+}
 @media (hover: hover) {
-	.tanahpediaLink:hover {
+	.tanahpediaLink:not([data-tanahpedia-link-disabled]):hover {
 		border-bottom-style: solid;
 		border-bottom-color: var(--link-accent-hover);
 	}

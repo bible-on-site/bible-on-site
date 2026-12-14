@@ -393,6 +393,10 @@ public partial class PerekPage
             return;
         }
 
+        // The focused overlay can take the pointer release from the verse row.
+        _longPressTokenSource?.Cancel();
+        _pressedPasukNum = -1;
+
         // A pasuk preview that is still playing keeps playing into the focused
         // view — its words highlight there live and the bar can pause it.
         ResetRecitationContext(stopPlayback: false);
@@ -499,7 +503,8 @@ public partial class PerekPage
                     // Display masking only — word/segment indices stay canonical
                     // so tapped-word recitation keeps its timing alignment.
                     // MaskText (not MaskValue): a bracketed qri holds several words.
-                    _ => DivineNameMasking.MaskText(segment.Value)
+                    _ => DivineNameMasking.MaskText(
+                        TaamimVariants.SegmentDisplayValue(pasuk, i))
                 }
             };
             var word = track!.GetWord(pasuk.PasukNum, i + 1);
@@ -520,7 +525,9 @@ public partial class PerekPage
                 formatted.Spans.Add(new Span { Text = ")", TextColor = Pasuk.QriTextColor });
             }
 
-            if (i < pasuk.Segments.Count - 1 && segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) && !segment.EndsWithMaqaf)
+            if (i < pasuk.Segments.Count - 1 &&
+                segment.Type is not (SegmentType.Ptuha or SegmentType.Stuma) &&
+                !TaamimVariants.SegmentEndsWithMaqaf(pasuk, i))
             {
                 formatted.Spans.Add(new Span { Text = " " });
             }

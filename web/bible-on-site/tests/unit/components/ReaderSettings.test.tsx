@@ -48,6 +48,7 @@ import {
 	getSeferScrollSyncSettings,
 	SEFER_SCROLL_SYNC_KEY,
 } from "@/lib/sefer-scroll-sync-settings";
+import { setTaamimContext } from "@/lib/taamim";
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -60,7 +61,9 @@ beforeAll(() => {
 beforeEach(() => {
 	localStorage.clear();
 	mockPathname("/929/1");
+	setTaamimContext(null);
 	document.documentElement.removeAttribute("style");
+	delete document.documentElement.dataset.taamim;
 	document.documentElement.removeAttribute("data-sefer-view");
 	document.documentElement.removeAttribute("data-sefer-scroll-sync-capable");
 	document.documentElement.removeAttribute("data-book-view");
@@ -193,10 +196,85 @@ test("one settings button opens display controls and preserves existing preferen
 		lineStep: 2,
 		wordStep: 4,
 		fontId: 0,
+		tanahpediaPesukim: "all",
+		tanahpediaArticles: "all",
 		haftaraCustom: "all",
+		taamim: "meshulav",
 		v: READER_SETTINGS_VERSION,
 	});
 });
+
+test("mount applies a cantillation choice stored by another tab", () => {
+	localStorage.setItem(
+		READER_SETTINGS_STORAGE_KEY,
+		JSON.stringify({ taamim: "elyon", v: READER_SETTINGS_VERSION }),
+	);
+	render(<ReaderSettings />);
+	expect(document.documentElement.dataset.taamim).toBe("elyon");
+});
+
+test.each([
+	"/929/70",
+	"/929/158",
+	"/מסורה/150",
+	"/masora/534",
+	"/פרשה/יתרו",
+	"/parasha/ואתחנן",
+])(
+	"taamim preference appears inside the applicable reading context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.getByTestId("taamim-setting")).toBeInTheDocument();
+	},
+);
+
+test.each([
+	"/",
+	"/929/71",
+	"/929/157",
+	"/מסורה/148",
+	"/masora/544",
+	"/פרשה/שמות",
+	"/parasha/נצבים",
+])(
+	"taamim preference stays hidden outside the passage context %s",
+	async (pathname) => {
+		mockPathname(pathname);
+		await openPanel();
+		expect(screen.queryByTestId("taamim-setting")).toBeNull();
+	},
+);
+
+test("taamim preference persists and the active sefer spread overrides the flat pathname", async () => {
+	mockPathname("/929/70");
+	setTaamimContext({ applicable: false, source: "sefer" });
+	await openPanel();
+	expect(screen.queryByTestId("taamim-setting")).toBeNull();
+
+	act(() => setTaamimContext({ applicable: true, source: "sefer" }));
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג חלוקת העליות" }),
+		{ target: { value: 'חב"ד' } },
+	);
+	fireEvent.change(
+		screen.getByRole("combobox", { name: "מנהג קריאת ההפטרה" }),
+		{ target: { value: "temani" } },
+	);
+	const select = await screen.findByRole("combobox", {
+		name: "טעמי עשרת הדברות",
+	});
+	fireEvent.change(select, { target: { value: "tachton" } });
+	expect(
+		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
+	).toMatchObject({
+		aliyahCustom: 'חב"ד',
+		haftaraCustom: "temani",
+		taamim: "tachton",
+	});
+	expect(document.documentElement.dataset.taamim).toBe("tachton");
+});
+
 test("independent aliyah and haftarah customs persist and expose an all-customs default", () => {
 	render(<ReaderSettings />);
 	fireEvent.click(screen.getByRole("button", { name: "הגדרות קריאה" }));
@@ -210,14 +288,22 @@ test("independent aliyah and haftarah customs persist and expose an all-customs 
 	expect(aliyah).toHaveValue("all");
 	expect(haftara).toHaveValue("all");
 	expect(within(aliyah).getByRole("option", { name: 'חב"ד' })).toBeDefined();
-	expect(within(aliyah).getByRole("option", { name: "עדות המזרח" })).toBeDefined();
+	expect(
+		within(aliyah).getByRole("option", { name: "עדות המזרח" }),
+	).toBeDefined();
 	expect(within(aliyah).getByRole("option", { name: "אשכנז" })).toBeDefined();
 
 	fireEvent.change(aliyah, { target: { value: 'חב"ד' } });
 	fireEvent.change(haftara, { target: { value: "temani" } });
 
-	expect(document.documentElement).toHaveAttribute("data-aliyah-custom", 'חב"ד');
-	expect(document.documentElement).toHaveAttribute("data-haftara-custom", "temani");
+	expect(document.documentElement).toHaveAttribute(
+		"data-aliyah-custom",
+		'חב"ד',
+	);
+	expect(document.documentElement).toHaveAttribute(
+		"data-haftara-custom",
+		"temani",
+	);
 	expect(
 		JSON.parse(localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null"),
 	).toEqual(
@@ -229,6 +315,50 @@ test("independent aliyah and haftarah customs persist and expose an all-customs 
 	);
 	expect(aliyah).toHaveValue('חב"ד');
 	expect(haftara).toHaveValue("temani");
+});
+
+test("display settings save pesukim and article link preferences independently", async () => {
+	await openPanel();
+	const display = within(screen.getByRole("region", { name: "תצוגה" }));
+	const references = display.getByRole("button", { name: "הפניות" });
+	expect(references).toHaveAttribute("aria-expanded", "false");
+	fireEvent.click(references);
+
+	const pesukim = display.getByRole("group", { name: "פסוקים" });
+	const articles = display.getByRole("group", { name: "מאמרים" });
+	for (const group of [pesukim, articles]) {
+		expect(
+			within(group).getByRole("radio", { name: "כל המופעים" }),
+		).toBeChecked();
+	}
+
+	fireEvent.click(
+		within(pesukim).getByRole("radio", { name: "מופע ראשון בלבד" }),
+	);
+	let stored = JSON.parse(
+		localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null",
+	);
+	expect(stored).toEqual(
+		expect.objectContaining({
+			tanahpediaPesukim: "first",
+			tanahpediaArticles: "all",
+		}),
+	);
+
+	fireEvent.click(within(articles).getByRole("radio", { name: "כבוי" }));
+	stored = JSON.parse(
+		localStorage.getItem(READER_SETTINGS_STORAGE_KEY) ?? "null",
+	);
+	expect(stored).toEqual(
+		expect.objectContaining({
+			tanahpediaPesukim: "first",
+			tanahpediaArticles: "off",
+		}),
+	);
+	expect(
+		within(pesukim).getByRole("radio", { name: "מופע ראשון בלבד" }),
+	).toBeChecked();
+	expect(within(articles).getByRole("radio", { name: "כבוי" })).toBeChecked();
 });
 
 test("using the open panel does not close popovers underneath it", () => {
@@ -741,9 +871,7 @@ for (const path of ["/parasha/1", "/masora/1"]) {
 		await act(async () => {});
 		// The shared book flag is up, but only the 929 Sefer view renders
 		// Perek tabs — other divisions never show the group (#3873).
-		expect(document.documentElement.hasAttribute("data-book-view")).toBe(
-			true,
-		);
+		expect(document.documentElement.hasAttribute("data-book-view")).toBe(true);
 		expect(screen.queryByRole("group", { name: "סימניות פרקים" })).toBeNull();
 	});
 }

@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { createConnection } from "node:net";
 import { captureTestHostStacks, monitorTestHostShutdown } from "./test-host-diagnostics.mjs";
-import { listenScenarioFailures, watchScenarioFailures } from "./scenario-failure-monitor.mjs";
+import { classifyScenarioCaptureFailures, listenScenarioFailures, watchScenarioFailures } from "./scenario-failure-monitor.mjs";
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "mobile-host-stacks-"));
@@ -197,7 +197,9 @@ test("loopback deadline never replies or publishes an ack while cancelled captur
   assert.equal((await response).reply, "");
   assert.equal(aborted, true);
   await assert.rejects(readFile(join(directory, failureId + ".ack.json")), { code: "ENOENT" });
-  await assert.rejects(monitor.stop(), AggregateError);
+  const result = await monitor.stop();
+  assert.equal(result.captureFailures.length, 1);
+  assert.match(result.captureFailures[0].message, /deadline expired/);
   release.resolve({ status: "captured" });
   await Promise.resolve();
   await assert.rejects(readFile(join(directory, failureId + ".ack.json")), { code: "ENOENT" });
@@ -266,7 +268,9 @@ test("capture rejection is acknowledged and reported by stop without an unhandle
   await publishFailure(directory, failureRequest()); await monitor.notify(failureId); await acknowledged.promise;
   const ack = JSON.parse(await readFile(join(directory, `${failureId}.ack.json`), "utf8"));
   assert.equal(ack.status, "error"); assert.equal(ack.id, failureId); assert.match(ack.error, /native capture failed/);
-  await assert.rejects(monitor.stop(), error => error instanceof AggregateError && error.errors.some(item => /native capture failed/.test(item.message)));
+  const result = await monitor.stop();
+  assert.equal(result.captureFailures.length, 1);
+  assert.match(result.captureFailures[0].message, /native capture failed/);
 });
 
 test("returned capture errors preserve structured diagnostics in the acknowledgement and stop result", { timeout: 5000 }, async t => {
@@ -275,7 +279,20 @@ test("returned capture errors preserve structured diagnostics in the acknowledge
   const monitor = scenarioMonitor(t, directory, async () => ({ status: "error", error }), { observe: acknowledged.resolve });
   await publishFailure(directory, failureRequest()); await monitor.notify(failureId); await acknowledged.promise;
   assert.deepEqual(JSON.parse(await readFile(join(directory, `${failureId}.ack.json`), "utf8")), { id: failureId, status: "error", error });
-  await assert.rejects(monitor.stop(), failure => failure instanceof AggregateError && failure.errors.some(item => item.message === error.message));
+  const result = await monitor.stop();
+  assert.equal(result.captureFailures.length, 1);
+  assert.equal(result.captureFailures[0].message, error.message);
+});
+
+test("the final xUnit outcome distinguishes recovered transient and unrecovered capture errors", () => {
+  const failure = new Error("native capture failed");
+  const recovered = classifyScenarioCaptureFailures(0, [failure]);
+  assert.equal(recovered.unrecovered, false);
+  assert.match(recovered.error.message, /Recovered transient/);
+  const unrecovered = classifyScenarioCaptureFailures(1, [failure]);
+  assert.equal(unrecovered.unrecovered, true);
+  assert.match(unrecovered.error.message, /Unrecovered/);
+  assert.equal(classifyScenarioCaptureFailures(0, []), null);
 });
 
 test("a deadline-limited capture acknowledges expired without failing the monitor", { timeout: 5000 }, async t => {
@@ -361,7 +378,9 @@ test("canonical UTC offsets are accepted and a deadline aborts capture without a
   }));
   void monitor.notify(failureId);
   await started.promise;
-  await assert.rejects(monitor.stop(), AggregateError);
+  const result = await monitor.stop();
+  assert.equal(result.captureFailures.length, 1);
+  assert.match(result.captureFailures[0].message, /deadline expired/);
   assert.equal(aborted, true);
   await assert.rejects(readFile(join(directory, `${failureId}.ack.json`)), { code: "ENOENT" });
   release.resolve({ status: "captured" });

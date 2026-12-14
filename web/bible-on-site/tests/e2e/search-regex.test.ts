@@ -1,4 +1,5 @@
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import {
 	searchArticles,
 	searchAuthors,
@@ -27,6 +28,7 @@ test.beforeAll(async () => {
 	const url = new URL(process.env.DB_URL ?? "");
 	connection = await mysql.createConnection({
 		host: url.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(url.hostname),
 		port: Number(url.port || 3306),
 		user: url.username,
 		password: url.password,

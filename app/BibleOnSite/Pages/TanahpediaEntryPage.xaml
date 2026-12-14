@@ -315,10 +315,8 @@
                        FontAttributes="Bold"
                        HorizontalTextAlignment="Center"
                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
-                <Button Text="חזרה לתנכפדיה"
+                <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Text="חזרה לתנכפדיה"
                         Clicked="OnBackToPediaClicked"
-                        BackgroundColor="{StaticResource Primary}"
-                        TextColor="White"
                         HorizontalOptions="Center"/>
             </VerticalStackLayout>
 
@@ -326,11 +324,11 @@
             <VerticalStackLayout VerticalOptions="Center"
                                  HorizontalOptions="Center"
                                  IsVisible="{Binding IsLoading}">
-                <Image Source="loading_book_anim.gif"
-                       IsAnimationPlaying="True"
-                       HeightRequest="60"
-                       WidthRequest="60"
-                       Aspect="AspectFit"/>
+                <controls:LoadingBookImage
+                                          IsAnimationPlaying="True"
+                                          HeightRequest="60"
+                                          WidthRequest="60"
+                                          Aspect="AspectFit"/>
                 <Label Text="טוען ערך..."
                        FontSize="16"
                        HorizontalTextAlignment="Center"/>
@@ -351,10 +349,8 @@
                        FontSize="14"
                        HorizontalTextAlignment="Center"
                        TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
-                <Button Text="נסו שוב"
+                <Button Style="{x:Static controls:AppButtonStyles.Primary}" Text="נסו שוב"
                         Command="{Binding LoadCommand}"
-                        BackgroundColor="{StaticResource Primary}"
-                        TextColor="White"
                         HorizontalOptions="Center"/>
             </VerticalStackLayout>
         </Grid>

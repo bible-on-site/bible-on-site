@@ -12,8 +12,8 @@
 	"license": "MIT",
 	"description": "",
 	"devDependencies": {
-		"@playwright/test": "^1.63.0",
-		"@types/node": "^26.6.3",
+		"@playwright/test": "1.65.1",
+		"@types/node": "26.6.11",
 		"cross-env": "10.1.0"
 	},
 	"packageManager": "bun@1.4.5"

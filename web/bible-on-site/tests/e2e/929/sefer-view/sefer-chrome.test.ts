@@ -93,6 +93,56 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		// direction — the bar sits right, beside the spine.
 		const panelLeaf = page.locator('.he-book .page[data-page-index="4"]');
 		await expect(panelLeaf).toHaveAttribute("data-scrollbar-side", "right");
+		const picker = panelLeaf.getByRole("list", { name: "בחירת פרשנים" });
+		const commentary = panelLeaf.locator("[data-sefer-commentary-scroll]");
+		const measureAlignment = async () => {
+			const [leafBox, scriptureBox, pickerBox, commentaryBox] =
+				await Promise.all([
+					panelLeaf.boundingBox(),
+					scriptureScroll.boundingBox(),
+					picker.boundingBox(),
+					commentary.boundingBox(),
+				]);
+			if (!leafBox || !scriptureBox || !pickerBox || !commentaryBox) {
+				return null;
+			}
+			return {
+				pickerAtSpine:
+					Math.abs(
+						pickerBox.x + pickerBox.width - (leafBox.x + leafBox.width),
+					) <= 1,
+				pickerStartsAtScripture: Math.abs(pickerBox.y - scriptureBox.y) <= 1,
+				commentaryEndsAtScripture:
+					Math.abs(
+						commentaryBox.y +
+							commentaryBox.height -
+							(scriptureBox.y + scriptureBox.height),
+					) <= 1,
+			};
+		};
+		const aligned = {
+			pickerAtSpine: true,
+			pickerStartsAtScripture: true,
+			commentaryEndsAtScripture: true,
+		};
+		await expect.poll(measureAlignment).toEqual(aligned);
+		await scriptureLeaf
+			.locator("[data-sefer-scripture-header]")
+			.evaluate((el) => {
+				el.style.paddingBottom = "16px";
+			});
+		await expect.poll(measureAlignment).toEqual(aligned);
+		await scriptureLeaf
+			.locator("[data-sefer-scripture-header]")
+			.evaluate((el) => {
+				el.style.removeProperty("padding-bottom");
+			});
+		await expect.poll(measureAlignment).toEqual(aligned);
+
+		await test.info().attach("sefer-aligned-scrollbars", {
+			body: await page.screenshot(),
+			contentType: "image/png",
+		});
 		await panelLeaf.getByRole("tab", { name: "מאמרים" }).click();
 		const articlesScroll = panelLeaf.locator('[class*="articlesScroll"]');
 		await expect(articlesScroll).toBeVisible();
@@ -231,7 +281,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		// The body-level portal cannot inherit the panel's tokens implicitly;
 		// both the dialog and its sticky controls must remain opaque surfaces.
 		expect(fs.coverColor.toLowerCase()).toBe("#8b0000");
-		expect(fs.coverAffectsBackground).toBe(true);
+		expect(fs.coverAffectsBackground).toBe(false);
 		expect(fs.dialogBackgroundAlpha).toBe(1);
 		expect(fs.dialogBackgroundLuminance).toBeGreaterThan(0.8);
 		expect(fs.controlsBackgroundAlpha).toBe(1);
@@ -251,10 +301,8 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		);
 		const darkFs = await measureSurface();
 		expect(darkFs.coverColor.toLowerCase()).toBe("#8b0000");
-		expect(darkFs.coverAffectsBackground).toBe(true);
+		expect(darkFs.coverAffectsBackground).toBe(false);
 		expect(darkFs.dialogBackgroundAlpha).toBe(1);
-		// Opacity and cover influence alone cannot distinguish the dark paper
-		// mixin from the light one: both are opaque cover-tinted surfaces.
 		expect(darkFs.dialogBackgroundLuminance).toBeLessThan(0.1);
 		expect(darkFs.controlsBackgroundAlpha).toBe(1);
 

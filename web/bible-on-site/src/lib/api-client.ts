@@ -4,6 +4,7 @@
  */
 
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth.ts";
 import { databaseTls, parseDbUrl } from "./db-config";
 
 // Database configuration from environment variables
@@ -17,13 +18,15 @@ function getDbConfig(): mysql.PoolOptions {
 	const defaultDb =
 		process.env.NODE_ENV === "development" ? "tanah-dev" : "tanah";
 	const host = process.env.DB_HOST || "127.0.0.1";
+	const ssl = databaseTls(host);
 	return {
 		host,
 		port: Number.parseInt(process.env.DB_PORT || "3306", 10),
 		user: process.env.DB_USER || "root",
 		password: process.env.DB_PASSWORD || "",
 		database: process.env.DB_NAME || defaultDb,
-		ssl: databaseTls(host),
+		ssl,
+		...(ssl ? {} : allowLoopbackMysqlPublicKeyRetrieval(host)),
 	};
 }
 

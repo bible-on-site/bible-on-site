@@ -18,6 +18,13 @@ test("a legitimately empty selection yields an empty matrix", () => {
   assert.deepEqual(shardMatrix(plan()), { shard: [] });
 });
 
+test("emits a matrix for Android and rejects an inconsistent platform", () => {
+  const android = { ...plan(["a"], ["b"]), kind: "android-shard-plan", platform: "android" };
+  assert.deepEqual(shardMatrix(android), { shard: ["1", "2"] });
+  assert.throws(() => shardMatrix({ ...android, kind: "ios-shard-plan" }), /schema-1/);
+  assert.throws(() => shardMatrix({ ...android, runSet: ["a", "c"] }), /partition/);
+});
+
 test("rejects malformed or overlapping plans instead of emitting a bad matrix", () => {
   assert.throws(() => shardMatrix({ kind: "other" }), /ios-shard-plan/);
   assert.throws(() => shardMatrix(plan(["a"], [])), /Malformed shard/);

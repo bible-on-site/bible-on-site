@@ -31,6 +31,7 @@ describe("reader-settings", () => {
 		delete document.documentElement.dataset.tanakhFont;
 		delete document.documentElement.dataset.aliyahCustom;
 		delete document.documentElement.dataset.haftaraCustom;
+		delete document.documentElement.dataset.taamim;
 	});
 
 	afterEach(() => jest.restoreAllMocks());
@@ -100,6 +101,9 @@ describe("reader-settings", () => {
 			lineStep: 2,
 			wordStep: 0,
 			fontId: 0,
+			taamim: "meshulav",
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -116,6 +120,9 @@ describe("reader-settings", () => {
 			lineStep: 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			taamim: "meshulav",
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 		setStoredReaderSettings({ fontStep: 3, lineStep: 1, wordStep: 4 });
@@ -125,6 +132,53 @@ describe("reader-settings", () => {
 		).toBe(`${PEREK_WORD_SPACINGS[4]}em`);
 		expect(READER_SETTINGS_BOOTSTRAP).toContain(
 			JSON.stringify(PEREK_WORD_SPACINGS),
+		);
+	});
+
+	it("roundtrips the עשרת הדברות mode and applies it before paint", () => {
+		setStoredReaderSettings({ taamim: "tachton" });
+		expect(getStoredReaderSettings().taamim).toBe("tachton");
+		runBootstrap();
+		expect(document.documentElement.dataset.taamim).toBe("tachton");
+		applyReaderSettings({ taamim: "elyon" });
+		expect(document.documentElement.dataset.taamim).toBe("elyon");
+	});
+
+	it("migrates v2 reader settings without losing the font and defaults to משולב", () => {
+		localStorage.setItem(
+			READER_SETTINGS_STORAGE_KEY,
+			JSON.stringify({ v: 2, fontId: 1, fontStep: 3 }),
+		);
+		expect(getStoredReaderSettings()).toMatchObject({
+			fontId: 1,
+			fontStep: 3,
+			taamim: "meshulav",
+			v: READER_SETTINGS_VERSION,
+		});
+		runBootstrap();
+		expect(document.documentElement.dataset.tanakhFont).toBe("noto");
+		expect(document.documentElement.dataset.taamim).toBe("meshulav");
+	});
+
+	it("normalizes independent Tanahpedia link choices with all as the legacy default", () => {
+		expect(DEFAULT_READER_SETTINGS.tanahpediaPesukim).toBe("all");
+		expect(DEFAULT_READER_SETTINGS.tanahpediaArticles).toBe("all");
+		localStorage.setItem(
+			READER_SETTINGS_STORAGE_KEY,
+			JSON.stringify({ tanahpediaPesukim: "first" }),
+		);
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "first",
+				tanahpediaArticles: "all",
+			}),
+		);
+		setStoredReaderSettings({ tanahpediaArticles: "off" });
+		expect(getStoredReaderSettings()).toEqual(
+			expect.objectContaining({
+				tanahpediaPesukim: "all",
+				tanahpediaArticles: "off",
+			}),
 		);
 	});
 
@@ -145,6 +199,9 @@ describe("reader-settings", () => {
 			lineStep: 0,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			taamim: "meshulav",
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -160,6 +217,9 @@ describe("reader-settings", () => {
 			lineStep: PEREK_LINE_HEIGHTS.length - 1,
 			wordStep: DEFAULT_READER_SETTINGS.wordStep,
 			fontId: 0,
+			taamim: "meshulav",
+			tanahpediaPesukim: "all",
+			tanahpediaArticles: "all",
 			v: READER_SETTINGS_VERSION,
 		});
 	});
@@ -250,7 +310,7 @@ describe("reader-settings", () => {
 			JSON.stringify(PEREK_TANAKH_FONTS),
 		);
 		expect(READER_SETTINGS_BOOTSTRAP).toContain(
-			`s.v===${READER_SETTINGS_VERSION}&&s.fontId!=null`,
+			`s.v>=2&&s.fontId!=null`,
 		);
 	});
 

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
 import {
+	execute,
 	lockedTransaction,
 	query,
 	txExecute,
@@ -26,6 +27,7 @@ export interface DailySendResult {
 	sent: number;
 	removed: number;
 	failed: number;
+	duplicates: number;
 }
 
 // The server POSTs to stored endpoints, so only known browser push services are
@@ -154,7 +156,9 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
  */
 export async function sendDailyPerek(
 	perekId: number,
+	reminderDate: string,
 	endpoint?: string,
+	studyDayEndsAt?: Date,
 ): Promise<DailySendResult> {
 	setVapidDetails(
 		process.env.VAPID_SUBJECT as string,
@@ -170,33 +174,79 @@ export async function sendDailyPerek(
 		: await query<{ endpoint: string; p256dh: string; auth: string }>(
 				"SELECT endpoint, p256dh, auth FROM tanah_web_push_subscription",
 			);
-	const result: DailySendResult = { sent: 0, removed: 0, failed: 0 };
+	const result: DailySendResult = {
+		sent: 0,
+		removed: 0,
+		failed: 0,
+		duplicates: 0,
+	};
 	for (let i = 0; i < rows.length; i += SEND_BATCH_SIZE) {
 		await Promise.all(
 			rows.slice(i, i + SEND_BATCH_SIZE).map(async (row) => {
+				let claimed = false;
 				try {
+					if (endpoint === undefined) {
+						// An atomic claim suppresses repeated or racing scheduled runs.
+						// A targeted operator check has its own delivery intent.
+						const claim = await execute(
+							"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date < ?)",
+							[reminderDate, endpointHash(row.endpoint), reminderDate],
+						);
+						if (claim.affectedRows === 0) {
+							result.duplicates++;
+							return;
+						}
+						claimed = true;
+					}
+					const ttl = studyDayEndsAt
+						? Math.min(
+								DAILY_TTL_SECONDS,
+								Math.floor((studyDayEndsAt.getTime() - Date.now()) / 1000),
+							)
+						: DAILY_TTL_SECONDS;
+					if (ttl <= 0) return;
 					await sendNotification(
 						{
 							endpoint: row.endpoint,
 							keys: { p256dh: row.p256dh, auth: row.auth },
 						},
 						payload,
-						{ TTL: DAILY_TTL_SECONDS, topic: "daily-perek", urgency: "normal" },
+						{ TTL: ttl, topic: "daily-perek", urgency: "normal" },
 					);
 					result.sent++;
 				} catch (error) {
+					const providerError = error instanceof WebPushError ? error : null;
 					if (
-						error instanceof WebPushError &&
-						(error.statusCode === 404 || error.statusCode === 410)
+						providerError?.statusCode === 404 ||
+						providerError?.statusCode === 410
 					) {
 						await deleteSubscription(row.endpoint);
 						result.removed++;
 						return;
 					}
+					// A 429 confirms rejection. Keep the claim if delivery is
+					// uncertain or the provider requested a retry delay.
+					if (
+						claimed &&
+						providerError?.statusCode === 429 &&
+						providerError.headers["retry-after"] === undefined
+					) {
+						try {
+							await execute(
+								"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = NULL WHERE endpoint_hash = ? AND last_daily_reminder_date = ?",
+								[endpointHash(row.endpoint), reminderDate],
+							);
+						} catch (releaseError) {
+							console.warn("Web push claim release failed", {
+								message:
+									releaseError instanceof Error ? releaseError.message : null,
+							});
+						}
+					}
 					// Provider errors contain the subscription endpoint and response
 					// details. Keep those private while retaining the failure status.
 					console.warn("Web push delivery failed", {
-						statusCode: error instanceof WebPushError ? error.statusCode : null,
+						statusCode: providerError?.statusCode ?? null,
 					});
 					result.failed++;
 				}

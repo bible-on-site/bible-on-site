@@ -77,6 +77,7 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
                 ExitFullscreenButton = ExitFullScreenButton,
                 ArticlesView = ArticlesCollection,
                 ReaderContent = MoedRowsCollection,
+                PreviewReadingSurface = MoedReadingSurface,
                 // This reader has no ⋮ options menu — nothing to re-scope.
                 MenuPanel = null,
                 ReadingProgressIndicator = null,
@@ -88,6 +89,8 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
             {
                 ReloadArticlesAsync = ShowUnitArticlesAsync,
                 CurrentUnit = () => _viewModel.Unit,
+                OpenNavigationAsync = () => ShellAppNavigator.Instance.GoToAsync(
+                    AppRoutes.FlyoutPage(AppRoutes.Moadim, Shell.Current.CurrentState.Location.OriginalString)),
                 ScrollReadingToStart = () => ReaderScrollTop.ScrollListToStart(MoedRowsCollection),
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousUnit,

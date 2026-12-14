@@ -25,6 +25,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = (handler, view) =>
+            handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -56,7 +58,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     private double _measuredHeight = -1;
     private double _inflightWidth = double.NaN;
     // Last StaticLayout built by the background measure — also a fallback for
-    // GetSearchMatchTopDips before the platform view lays itself out.
+    // GetSearchMatchBoundsDips before the platform view lays itself out.
     private Android.Text.Layout? _measuredLayout;
 
     // Built content is shared across recycled cells: identical notes rebind
@@ -225,10 +227,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         return false;
     }
 
-    private Android.Graphics.Color GetTextColor() =>
-        IsDarkMode()
-            ? Android.Graphics.Color.ParseColor("#e0e0e0")
-            : Android.Graphics.Color.ParseColor("#1a1a1a");
+    private Android.Graphics.Color GetTextColor(Color? textColor = null) =>
+        textColor?.ToPlatform() ?? Android.Graphics.Color.ParseColor(IsDarkMode() ? "#e0e0e0" : "#1a1a1a");
 
     private void UpdateContent()
     {
@@ -419,7 +419,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         NativeReaderTrace.Write($"text-apply:start length={content.Text.Length}");
         platformView.SetText(text, TextView.BufferType.Spannable);
         NativeReaderTrace.Write("text-apply:end");
-        platformView.SetTextColor(GetTextColor());
+        platformView.SetTextColor(GetTextColor(virtualView.TextColor));
         // Rendered text arrived after the original empty-cell measure.
         ((IView)virtualView).InvalidateMeasure();
     }
@@ -475,12 +475,12 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     }
 
     /// <summary>
-    /// Y offset (density-independent units) of the match's line inside the
+    /// Vertical bounds (density-independent units) of the match inside the
     /// TextView — null until a text layout exists. Falls back to the last
     /// StaticLayout built by the background measure (same width + layout
-    /// params, so identical line tops) when the view has not laid out yet.
+    /// params, so identical lines) when the view has not laid out yet.
     /// </summary>
-    internal double? GetSearchMatchTopDips()
+    internal (double Top, double Bottom)? GetSearchMatchBoundsDips()
     {
         var platformView = PlatformView;
         var layout = platformView?.Layout ?? _measuredLayout;
@@ -490,12 +490,14 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         {
             return null;
         }
-        var (start, _) = Helpers.SearchMatch.ToRawRange(
+        var (start, end) = Helpers.SearchMatch.ToRawRange(
             platformView.Text,
             new Helpers.SearchMatchSpan(view.SearchMatchStart, view.SearchMatchLength));
-        var offset = System.Math.Clamp(start, 0, platformView.Text.Length - 1);
-        var top = layout.GetLineTop(layout.GetLineForOffset(offset));
-        return Context?.FromPixels(top) ?? top;
+        var startOffset = System.Math.Clamp(start, 0, platformView.Text.Length - 1);
+        var endOffset = System.Math.Clamp(end - 1, startOffset, platformView.Text.Length - 1);
+        var top = layout.GetLineTop(layout.GetLineForOffset(startOffset));
+        var bottom = layout.GetLineTop(layout.GetLineForOffset(endOffset) + 1);
+        return (Context?.FromPixels(top) ?? top, Context?.FromPixels(bottom) ?? bottom);
     }
 
     // A recycled cell or new text must not inherit a pending width measurement.

@@ -9,6 +9,11 @@ import {
 	type FamilyUnionEndReason,
 	type FamilyUnionType,
 } from "~/server/tanahpedia/family-api-spec";
+import {
+	type GeoJsonPolygon,
+	validateGeoJsonPolygon,
+} from "../../../../shared/tanahpedia/geojson";
+import type { ContributionAgentRunStatus } from "./contribution-agent-activity";
 import { CONTRIBUTION_AGENT_TARGET_KINDS } from "./contribution-agent-read-kinds";
 import type {
 	ContributionAgentProvider,
@@ -137,6 +142,8 @@ export interface PlaceChange {
 	modernName: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	/** Omitted preserves a stored polygon; null explicitly removes it. */
+	polygon?: GeoJsonPolygon | null;
 	altGroupId: string | null;
 }
 
@@ -229,7 +236,7 @@ export interface ReviewedChange {
 	sourceTarget?: {
 		kind: string;
 		id: string;
-		state: Record<string, string | number | boolean | null>;
+		state: ChangeState;
 	};
 }
 
@@ -260,6 +267,11 @@ export interface ContributionEvent {
 		dismissals: ContributionDismissal[];
 	};
 	responses?: ContributionAgentResponse[];
+	agentReviewHandoff?: {
+		reviewEventId: string;
+		agentName: string;
+		enqueued: boolean;
+	};
 	run?: {
 		jobId: string;
 		agentId: string;
@@ -416,6 +428,8 @@ export function contributionIssueLinks(
 }
 
 export interface ContributionDetail extends Contribution {
+	/** Queue position and lease status at the time the detail was read. */
+	agentRunStatus?: ContributionAgentRunStatus;
 	/** A failed current-version sequence still has inputs the visual editor can load. */
 	canEditMigrationSequence?: boolean;
 	/** Current public article routes for display, independent of stored revisions. */
@@ -570,6 +584,7 @@ export const FIELD_LABELS: Record<string, string> = {
 	modernName: "שם מודרני",
 	latitude: "קו רוחב",
 	longitude: "קו אורך",
+	polygon: "גבול שטח",
 	displayName: "שם תצוגה",
 	title: "כותרת",
 	uniqueName: "שם ייחודי",
@@ -583,6 +598,32 @@ export function assigneeLabel(assignee: Assignee): string {
 		aws_llm: CONTRIBUTION_UI.awsLlm,
 		local_llm: CONTRIBUTION_UI.localLlm,
 	}[assignee.kind];
+}
+
+/** Generated PRs initially sit with the reviewer. Explicit assignments take
+ * precedence over returning review feedback to the generating agent. */
+export function agentForDefaultReviewAssignee(
+	item: Contribution,
+): Extract<Assignee, { kind: "local_llm" | "aws_llm" }> | undefined {
+	const { assignee, author } = item;
+	if (
+		item.kind !== "pr" ||
+		item.provenance?.provider !== "contribution_agent" ||
+		assignee.kind !== "human" ||
+		assignee.id !== "doradsoft" ||
+		item.events.some((event) => event.kind === "assigned") ||
+		(author.kind !== "local_llm" && author.kind !== "aws_llm") ||
+		!author.id.startsWith("agent:")
+	)
+		return;
+	try {
+		return {
+			kind: author.kind,
+			agentId: uuidField(author.id.slice(6), "agentId"),
+		};
+	} catch {
+		return;
+	}
 }
 
 export function record(
@@ -856,12 +897,25 @@ export function validateChange(value: unknown): ChangeInput {
 			"modernName",
 			"latitude",
 			"longitude",
+			"polygon",
 			"altGroupId",
 		]);
 		const latitude = coordinate(after.latitude, "latitude", 90),
 			longitude = coordinate(after.longitude, "longitude", 180);
 		if ((latitude === null) !== (longitude === null))
 			throw new Error("Latitude and longitude must be supplied together");
+		let polygon: GeoJsonPolygon | null | undefined;
+		if (after.polygon !== undefined) {
+			if (after.polygon === null) polygon = null;
+			else {
+				const validation = validateGeoJsonPolygon(after.polygon);
+				if (!validation.valid)
+					throw new Error(
+						`Invalid identification polygon: ${validation.error}`,
+					);
+				polygon = validation.polygon;
+			}
+		}
 		return {
 			kind,
 			targetId,
@@ -870,6 +924,7 @@ export function validateChange(value: unknown): ChangeInput {
 				modernName: optionalText(after.modernName, "modernName", 255),
 				latitude,
 				longitude,
+				...(polygon !== undefined ? { polygon } : {}),
 				altGroupId: alt(),
 			},
 		};
@@ -930,6 +985,21 @@ export function validateChanges(value: unknown): ChangeInput[] {
 	return changes;
 }
 
+export function latestContributionReview(
+	pr: Pick<Contribution, "events" | "revision">,
+	revision = pr.revision,
+): ContributionEvent | undefined {
+	return [...pr.events]
+		.reverse()
+		.find(
+			(event) =>
+				event.revision === revision &&
+				event.actor.kind === "human" &&
+				event.actor.isDoradsoft &&
+				["approved", "changes_requested"].includes(event.kind),
+		);
+}
+
 export function reviewStatus(
 	pr: Contribution,
 ): "exempt" | "approved" | "changes_requested" | "required" {
@@ -937,15 +1007,7 @@ export function reviewStatus(
 	const revisionAuthor = pr.revisionAuthor ?? pr.author;
 	if (revisionAuthor.kind === "human" && revisionAuthor.isDoradsoft)
 		return "exempt";
-	const review = [...pr.events]
-		.reverse()
-		.find(
-			(event) =>
-				event.revision === pr.revision &&
-				event.actor.kind === "human" &&
-				event.actor.isDoradsoft &&
-				["approved", "changes_requested"].includes(event.kind),
-		);
+	const review = latestContributionReview(pr);
 	return review?.kind === "approved"
 		? "approved"
 		: review?.kind === "changes_requested"
@@ -1004,6 +1066,25 @@ export function assertMergeAllowed(pr: Contribution): void {
 export function sameState(a: unknown, b: unknown): boolean {
 	return canonicalJson(a) === canonicalJson(b);
 }
+
+/** Compare complete record states while honoring the place polygon tri-state:
+ * when the proposal omits the additive field, applying it preserves the stored
+ * value, so the field cannot make the proposal a diff by itself. */
+export function changeStatesEqual(
+	kind: ChangeInput["kind"],
+	before: ChangeState | null,
+	after: ChangeState | null,
+): boolean {
+	if (kind === "place" && before && after && !Object.hasOwn(after, "polygon")) {
+		const compareBefore = { ...before };
+		const compareAfter = { ...after };
+		delete compareBefore.polygon;
+		delete compareAfter.polygon;
+		return sameState(compareBefore, compareAfter);
+	}
+	return sameState(before, after);
+}
+
 export function contributionHasEffect(change: ReviewedChange): boolean {
 	if (change.kind === "article_mentions")
 		return articleMentionsHaveEffect(
@@ -1021,7 +1102,7 @@ export function contributionHasEffect(change: ReviewedChange): boolean {
 			change.after as unknown as PlaceProfileChange,
 		);
 	return (
-		!sameState(change.before, change.after) ||
+		!changeStatesEqual(change.kind, change.before, change.after) ||
 		(change.kind === "metadata" &&
 			Boolean(
 				change.personNames?.some((n) => n.name !== change.after?.displayName),
@@ -1035,8 +1116,17 @@ export function changedFields(change: ReviewedChange): string[] {
 			...Object.keys(change.before ?? {}),
 			...Object.keys(change.after ?? {}),
 		]),
-	].filter(
-		(key) =>
-			!sameState(change.before?.[key] ?? null, change.after?.[key] ?? null),
-	);
+	].filter((key) => {
+		if (
+			change.kind === "place" &&
+			key === "polygon" &&
+			change.after &&
+			!Object.hasOwn(change.after, "polygon")
+		)
+			return false;
+		return !sameState(
+			change.before?.[key] ?? null,
+			change.after?.[key] ?? null,
+		);
+	});
 }

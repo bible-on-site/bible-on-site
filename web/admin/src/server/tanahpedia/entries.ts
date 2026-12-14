@@ -14,7 +14,11 @@ import {
 	txExecute,
 	txQueryOne,
 } from "../db";
-import { isMissingMysqlSchema } from "./sql-helpers";
+import { syncDedicationExpiry } from "../dedication-expiry";
+import {
+	ensureDedicationExpirySnapshots,
+	preserveDeletedDedicationTarget,
+} from "../dedication-expiry-snapshots.server";
 import { recomputeEntryMetrics } from "../reading-metrics";
 import { pediaEntryChange, revalidateWebsite } from "../website-revalidate";
 import {
@@ -28,6 +32,7 @@ import {
 	saveEntryRevisioned,
 	translateEntryWriteError,
 } from "./revisions";
+import { isMissingMysqlSchema } from "./sql-helpers";
 
 const ANIMAL_KIND_KEYS = ["BEHEMA", "CHAYA", "OF", "SHERETZ"] as const;
 const ANIMAL_PURITY_KEYS = ["TAHOR", "TAMEH"] as const;
@@ -101,9 +106,7 @@ export const listTanahpediaEntriesForAdmin = createServerFn({ method: "POST" })
 			PERSON_ROLE_KEYS.includes(category as (typeof PERSON_ROLE_KEYS)[number])
 		) {
 			const roleTable =
-				PERSON_ROLE_TABLES[
-					category as (typeof PERSON_ROLE_KEYS)[number]
-				];
+				PERSON_ROLE_TABLES[category as (typeof PERSON_ROLE_KEYS)[number]];
 			return await query<TanahpediaEntryListItem>(
 				`SELECT DISTINCT ent.id, ent.unique_name, ent.title, ent.created_at, ent.updated_at
 				 FROM tanahpedia_entry ent
@@ -397,7 +400,16 @@ export const deleteEntry = createServerFn({ method: "POST" })
 		// Resolve the change's dependencies before the delete — afterwards the
 		// row and its entity/synonym/source links are unresolvable.
 		const changes = await pediaChangesForEntryIds([id]);
-		await execute("DELETE FROM tanahpedia_entry WHERE id = ?", [id]);
+		await ensureDedicationExpirySnapshots();
+		const affectedDedications = await transaction(async (conn) => {
+			const expiryIds = await preserveDeletedDedicationTarget(conn, {
+				kind: "entry",
+				entryId: id,
+			});
+			await txExecute(conn, "DELETE FROM tanahpedia_entry WHERE id = ?", [id]);
+			return expiryIds;
+		});
+		for (const id of affectedDedications) void syncDedicationExpiry(id, false);
 		await revalidateWebsite(changes);
 		return { success: true };
 	});

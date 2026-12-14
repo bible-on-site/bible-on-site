@@ -17,7 +17,6 @@ public partial class ExtensionPacksViewModel : ObservableObject
     private readonly RecitationService _recitationService;
     private readonly Func<SearchIndexService>? _searchIndex;
     private readonly IAppNavigator _navigator;
-    private CancellationTokenSource? _perushimDownload;
 
     /// <summary>קריינות book-pack management: per-book rows, download-all and remove-all.</summary>
     public RecitationPacksViewModel Packs { get; }
@@ -49,6 +48,11 @@ public partial class ExtensionPacksViewModel : ObservableObject
             static (service, handler) => service.Changed += handler,
             static (service, handler) => service.Changed -= handler,
             static model => model.OnRecitationChanged(null, EventArgs.Empty));
+        BibleOnSite.Helpers.WeakEventSubscription.Subscribe(this, _perushimNotesService,
+            static (service, handler) => service.DownloadStateChanged += handler,
+            static (service, handler) => service.DownloadStateChanged -= handler,
+            static model => model.RefreshPerushimDownloadState());
+        RefreshPerushimDownloadState();
     }
 
     /// <summary>Whether perushim notes are installed and available.</summary>
@@ -70,6 +74,7 @@ public partial class ExtensionPacksViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowPerushimDownloadButton))]
     [NotifyPropertyChangedFor(nameof(ShowPerushimRemove))]
     [NotifyPropertyChangedFor(nameof(PerushimDownloadStatusText))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadPerushimCommand))]
     private bool _isPerushimDownloading;
 
     /// <summary>Download progress in the range 0..1 (stays 0 until the first report).</summary>
@@ -159,52 +164,44 @@ public partial class ExtensionPacksViewModel : ObservableObject
         OnPropertyChanged(nameof(PerushimNotesStatusText));
     }
 
+    private void RefreshPerushimDownloadState()
+    {
+        var state = _perushimNotesService.DownloadState;
+        var finished = IsPerushimDownloading && !state.IsDownloading;
+        IsPerushimDownloading = state.IsDownloading;
+        PerushimDownloadProgress = state.Progress;
+        if (finished)
+        {
+            NotifyPerushimState();
+        }
+    }
+
+    private bool CanDownloadPerushim() => !IsPerushimDownloading;
+
     /// <summary>
     /// Downloads perushim notes (PAD or HTTP) on demand.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDownloadPerushim))]
     public async Task DownloadPerushimAsync()
     {
-        if (IsPerushimDownloading)
+        if (!CanDownloadPerushim())
         {
             return;
         }
 
-        IsPerushimDownloading = true;
-        PerushimDownloadProgress = 0;
-        using var cancellation = new CancellationTokenSource();
-        _perushimDownload = cancellation;
         try
         {
-            var progress = new Progress<double>(p =>
-            {
-                // Reject only reports from a superseded attempt: Progress<T>
-                // dispatches asynchronously, so this attempt's own reports may
-                // legitimately land after the finally below. The field keeps
-                // pointing at this CTS until the next download replaces it.
-                if (_perushimDownload != cancellation)
-                {
-                    return;
-                }
-                PerushimDownloadProgress = Math.Clamp(p, 0, 1);
-            });
-            var ok = await _perushimNotesService.TryDownloadNotesAsync(progress, cancellation.Token);
-            if (!ok)
+            if (await _perushimNotesService.DownloadRequestedNotesAsync() is false)
             {
                 await _navigator.DisplayAlertAsync("שגיאה", "לא ניתן להוריד את חבילת הפירושים. נסו שוב מאוחר יותר.", "אישור");
             }
         }
         catch (OperationCanceledException) { /* The cancel action restores the idle install affordance. */ }
-        finally
-        {
-            IsPerushimDownloading = false;
-            NotifyPerushimState();
-        }
     }
 
     /// <summary>Cancels the running perushim download where the platform delivery supports it.</summary>
     [RelayCommand]
-    private void CancelPerushimDownload() => _perushimDownload?.Cancel();
+    private void CancelPerushimDownload() => _perushimNotesService.CancelRequestedDownload();
 
     private void OnRecitationChanged(object? sender, EventArgs e) => OnPropertyChanged(nameof(RecitationStateText));
 }

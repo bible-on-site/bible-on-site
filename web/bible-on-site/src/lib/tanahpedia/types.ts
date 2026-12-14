@@ -4,6 +4,7 @@ import type {
 	AnimalPurity,
 	EntityType,
 } from "../../../../shared/tanahpedia/index";
+import type { GeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import type { ReadingMetric } from "../reading-metrics";
 
 export type {
@@ -184,6 +185,8 @@ export interface PlaceIdentification {
 	modernName: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	/** Optional GeoJSON Polygon geometry, longitude/latitude order. */
+	polygon: GeoJsonPolygon | null;
 	altGroupId: string | null;
 }
 
@@ -606,8 +609,11 @@ export interface PlaceMapMarker {
 	placeId: string;
 	placeName: string;
 	modernName: string | null;
-	lat: number;
-	lng: number;
+	/** Optional polygon geometry; lon/lat coordinate order. */
+	polygon: GeoJsonPolygon | null;
+	/** Pin coordinates; null for polygon-only identifications. */
+	lat: number | null;
+	lng: number | null;
 	entryUniqueName: string | null;
 }
 

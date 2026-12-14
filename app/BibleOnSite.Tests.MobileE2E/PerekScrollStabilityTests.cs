@@ -59,6 +59,7 @@ public sealed class PerekScrollStabilityTests(ITestOutputHelper output, MobileDe
             new System.Drawing.Rectangle(brakeLocation, brakeSize),
             DriverTelemetry.WindowSize(Driver))]);
 
+        Page.RevealReaderControls();
         Assert.NotEmpty(Page.Source);
         Assert.NotEmpty(Page.FirstPasuk);
     });

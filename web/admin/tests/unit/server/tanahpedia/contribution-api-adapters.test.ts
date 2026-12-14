@@ -430,6 +430,84 @@ it("adds source-fact preconditions in the explicit v2-to-v3 step", async () => {
 			"Invalid source-target",
 		);
 });
+it("migrates older place citations whose upgraded source facts include polygons", async () => {
+	const polygon = {
+			type: "Polygon" as const,
+			coordinates: [
+				[
+					[35, 31],
+					[35.1, 31],
+					[35.1, 31.1],
+					[35, 31.1],
+					[35, 31],
+				],
+			],
+		},
+		target = {
+			kind: "place_identification",
+			id: nameId,
+			state: {
+				placeId: nameId,
+				modernName: "City",
+				latitude: 31.5,
+				longitude: 35.2,
+				polygon,
+				altGroupId: null,
+			},
+		};
+	const operation = {
+		kind: "source_reference",
+		targetId: id,
+		before: null,
+		after: {
+			targetKind: target.kind,
+			targetId: nameId,
+			sourceType: "other",
+			sourceText: "source",
+			perekId: null,
+			pasukNumber: null,
+			perushId: null,
+		},
+		labels: {},
+	};
+	mocks.source.mockResolvedValue(target);
+	mocks.sourceLabels.mockResolvedValue({ [`placeId:${nameId}`]: "City" });
+	const contract = currentContributionApiContract({} as never),
+		result = await convertApiVersionAsync(
+			[operation] as unknown,
+			2,
+			contract.version,
+			contract.adapters,
+		);
+
+	expect(validateApiSequence(result.payload)[0].sourceTarget).toEqual(target);
+	expect(
+		validateApiSequence([{ ...operation, sourceTarget: target }])[0]
+			.sourceTarget,
+	).toEqual(target);
+	const noisyPolygon = { ...polygon, noise: true };
+	const canonicalized = validateApiSequence([
+		{
+			...operation,
+			sourceTarget: {
+				...target,
+				state: { ...target.state, polygon: noisyPolygon },
+			},
+		},
+	])[0].sourceTarget?.state.polygon;
+	expect(canonicalized).toEqual(polygon);
+	expect(canonicalized).not.toHaveProperty("noise");
+	for (const sourceTarget of [
+		{
+			...target,
+			state: { ...target.state, polygon: { ...polygon, coordinates: [] } },
+		},
+		{ ...target, state: { ...target.state, extra: { nested: true } } },
+	])
+		expect(() => validateApiSequence([{ ...operation, sourceTarget }])).toThrow(
+			"Invalid source-target",
+		);
+});
 it("upgrades legacy metadata under entity-first locks and retains the original source", async () => {
 	const source = [structuredClone(legacy)],
 		contract = currentContributionApiContract({} as never);

@@ -8,7 +8,10 @@ import {
 } from "@/lib/app-push";
 import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
 import { getCurrentDate } from "@/util/date";
-import { constructTsetAwareHDate } from "@/util/hebdates-util";
+import {
+	constructTsetAwareHDate,
+	getNextJerusalemNightfall,
+} from "@/util/hebdates-util";
 
 export const dynamic = "force-dynamic";
 
@@ -65,12 +68,18 @@ export async function POST(request: Request) {
 		}
 		token = candidate;
 	}
-	const day = resolveCalendarDay(constructTsetAwareHDate(getCurrentDate()));
+	const now = getCurrentDate();
+	const day = resolveCalendarDay(constructTsetAwareHDate(now));
 	if (day.status !== "study" || day.perekId === undefined) {
 		return NextResponse.json({ skipped: day.status });
 	}
 	try {
-		const send = await sendDailyPerekToDevices(day.perekId, token);
+		const send = await sendDailyPerekToDevices(
+			day.perekId,
+			getNextJerusalemNightfall(now),
+			token,
+		);
+		if (send.skipped) return NextResponse.json({ skipped: send.skipped });
 		// `curl --fail-with-body` is the only signal the scheduled workflow
 		// has: a run where every attempted send failed must come back
 		// non-2xx (#3499), and a targeted delivery check that matched

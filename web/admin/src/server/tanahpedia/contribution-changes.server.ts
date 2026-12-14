@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import type { PoolConnection } from "mysql2/promise";
 import {
 	validateArticleMentionBase,
@@ -18,6 +19,7 @@ import {
 	type ChangeInput,
 	type ChangeState,
 	type ReviewedChange,
+	changeStatesEqual,
 	sameState,
 	validateChange,
 } from "~/lib/tanahpedia/contributions";
@@ -57,6 +59,7 @@ import {
 	specialContributionTargets,
 } from "./contribution-specials.server";
 import { assertEntryFieldsValid } from "./revisions";
+import { isMissingMysqlSchemaOrColumn } from "./sql-helpers";
 
 type State = ChangeState;
 
@@ -102,12 +105,34 @@ const READS = {
 	 u.alt_group_id AS altGroupId FROM tanahpedia_person_union u
 	 JOIN tanahpedia_lookup_union_type t ON t.id = u.union_type_id
 	 LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id WHERE u.id = ?`,
-	place: `SELECT place_id AS placeId, modern_name AS modernName, latitude, longitude, alt_group_id AS altGroupId
+	place: `SELECT place_id AS placeId, modern_name AS modernName, latitude, longitude, polygon, alt_group_id AS altGroupId
 	 FROM tanahpedia_place_identification WHERE id = ?`,
 	metadata: "SELECT name AS displayName FROM tanahpedia_entity WHERE id = ?",
 	entry:
 		"SELECT title, unique_name AS uniqueName FROM tanahpedia_entry WHERE id = ?",
 };
+
+async function readPlaceIdentificationState(
+	conn: PoolConnection,
+	targetId: string,
+	current: boolean,
+): Promise<State | null> {
+	const lock = current ? " FOR UPDATE" : "";
+	try {
+		return await txQueryOne<State>(conn, `${READS.place}${lock}`, [targetId]);
+	} catch (error) {
+		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; reading pin-only contribution data",
+		);
+		return txQueryOne<State>(
+			conn,
+			`SELECT place_id AS placeId, modern_name AS modernName, latitude, longitude, NULL AS polygon, alt_group_id AS altGroupId
+	 FROM tanahpedia_place_identification WHERE id = ?${lock}`,
+			[targetId],
+		);
+	}
+}
 
 export async function readChangeState(
 	conn: PoolConnection,
@@ -140,14 +165,18 @@ export async function readChangeState(
 		return readAliasMapping(conn, targetId, context, current);
 	if (kind === "source_reference")
 		return readSourceReference(conn, targetId, current);
-	const row = await txQueryOne<State>(
-		conn,
-		`${READS[kind]}${current ? " FOR UPDATE" : ""}`,
-		[targetId],
-	);
+	const row =
+		kind === "place"
+			? await readPlaceIdentificationState(conn, targetId, current)
+			: await txQueryOne<State>(
+					conn,
+					`${READS[kind]}${current ? " FOR UPDATE" : ""}`,
+					[targetId],
+				);
 	if (row && kind === "place") {
 		for (const key of ["latitude", "longitude"])
 			if (row[key] !== null) row[key] = Number(row[key]);
+		row.polygon = parseGeoJsonPolygonColumn(row.polygon);
 	}
 	return row;
 }
@@ -262,6 +291,8 @@ function refreshedRecord(
 
 	const proposed = input.after as unknown as State;
 	const after = { ...proposed };
+	const preserveOmittedPolygon =
+		input.kind === "place" && !Object.hasOwn(proposed, "polygon");
 	const untouched = (field: string) => {
 		const value = proposed[field] ?? null;
 		return (
@@ -274,6 +305,7 @@ function refreshedRecord(
 		input.kind === "source_reference" && !destination.every(untouched);
 	for (const [field, value] of Object.entries(before)) {
 		if (movesSource && destination.includes(field)) continue;
+		if (preserveOmittedPolygon && field === "polygon") continue;
 		if (untouched(field)) after[field] = value;
 	}
 	if (input.kind === "alias_mapping") {
@@ -391,7 +423,7 @@ export async function prepareChanges(
 		);
 		input = refreshedRecord(input, before, previous);
 		const after = input.after as unknown as State | null;
-		if (sameState(before, after) && !options.refresh)
+		if (changeStatesEqual(input.kind, before, after) && !options.refresh)
 			throw new Error("This proposal does not change the target");
 		const labels = await referenceLabels(conn, input);
 		// Preserve the old graph's names when a relationship changes members.
@@ -516,13 +548,39 @@ export async function applyChange(
 		return;
 	}
 	if (input.kind === "place") {
-		await txExecute(
-			conn,
-			`INSERT INTO tanahpedia_place_identification (id, place_id, modern_name, latitude, longitude, alt_group_id)
-		 VALUES (?, ?, ?, ?, ?, ?) AS proposed ON DUPLICATE KEY UPDATE place_id = proposed.place_id, modern_name = proposed.modern_name,
-		 latitude = proposed.latitude, longitude = proposed.longitude, alt_group_id = proposed.alt_group_id`,
-			[id, a.placeId, a.modernName, a.latitude, a.longitude, a.altGroupId],
-		);
+		const polygon =
+			a.polygon === undefined
+				? undefined
+				: a.polygon === null
+					? null
+					: JSON.stringify(a.polygon);
+		if (polygon === undefined) {
+			// Older proposal clients do not know the additive polygon field: their
+			// update must preserve whatever polygon is already stored.
+			await txExecute(
+				conn,
+				`INSERT INTO tanahpedia_place_identification (id, place_id, modern_name, latitude, longitude, alt_group_id)
+			 VALUES (?, ?, ?, ?, ?, ?) AS proposed ON DUPLICATE KEY UPDATE place_id = proposed.place_id, modern_name = proposed.modern_name,
+			 latitude = proposed.latitude, longitude = proposed.longitude, alt_group_id = proposed.alt_group_id`,
+				[id, a.placeId, a.modernName, a.latitude, a.longitude, a.altGroupId],
+			);
+		} else {
+			await txExecute(
+				conn,
+				`INSERT INTO tanahpedia_place_identification (id, place_id, modern_name, latitude, longitude, polygon, alt_group_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?) AS proposed ON DUPLICATE KEY UPDATE place_id = proposed.place_id, modern_name = proposed.modern_name,
+			 latitude = proposed.latitude, longitude = proposed.longitude, polygon = proposed.polygon, alt_group_id = proposed.alt_group_id`,
+				[
+					id,
+					a.placeId,
+					a.modernName,
+					a.latitude,
+					a.longitude,
+					polygon,
+					a.altGroupId,
+				],
+			);
+		}
 		return;
 	}
 	if (input.kind === "parent_child") {
@@ -693,6 +751,30 @@ async function createEntryShell(
 	return { subtypeId };
 }
 
+async function contributionPlaceIdentificationRows(conn: PoolConnection) {
+	const select = (
+		polygonSelect: string,
+	) => `SELECT i.id, CONCAT(e.name, ' - ', COALESCE(i.modern_name, '')) AS label,
+		 i.place_id AS placeId, i.modern_name AS modernName, i.latitude, i.longitude, ${polygonSelect}, i.alt_group_id AS altGroupId
+		 FROM tanahpedia_place_identification i JOIN tanahpedia_place p ON p.id = i.place_id
+		 JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000`;
+	try {
+		return await txQuery<State & { id: string; label: string }>(
+			conn,
+			select("i.polygon"),
+		);
+	} catch (error) {
+		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; cataloguing pin-only contribution data",
+		);
+		return txQuery<State & { id: string; label: string }>(
+			conn,
+			select("NULL AS polygon"),
+		);
+	}
+}
+
 export async function contributionCatalogue(conn: PoolConnection) {
 	const [people, places, entities] = await Promise.all([
 		txQuery<{ id: string; name: string }>(
@@ -733,13 +815,7 @@ export async function contributionCatalogue(conn: PoolConnection) {
 		 JOIN tanahpedia_lookup_union_type t ON t.id = u.union_type_id LEFT JOIN tanahpedia_lookup_union_end_reason r ON r.id = u.end_reason_id
 		 ORDER BY e1.name, e2.name LIMIT 3000`,
 		),
-		txQuery<State & { id: string; label: string }>(
-			conn,
-			`SELECT i.id, CONCAT(e.name, ' - ', COALESCE(i.modern_name, '')) AS label,
-		 i.place_id AS placeId, i.modern_name AS modernName, i.latitude, i.longitude, i.alt_group_id AS altGroupId
-		 FROM tanahpedia_place_identification i JOIN tanahpedia_place p ON p.id = i.place_id
-		 JOIN tanahpedia_entity e ON e.id = p.entity_id ORDER BY e.name LIMIT 2000`,
-		),
+		contributionPlaceIdentificationRows(conn),
 	]);
 	const targets = [
 		...parentChild.map(({ id, label, ...after }) => ({
@@ -754,16 +830,24 @@ export async function contributionCatalogue(conn: PoolConnection) {
 			label,
 			after,
 		})),
-		...identifications.map(({ id, label, ...after }) => ({
-			kind: "place",
-			id,
-			label,
-			after: {
-				...after,
-				latitude: after.latitude === null ? null : Number(after.latitude),
-				longitude: after.longitude === null ? null : Number(after.longitude),
-			} as State,
-		})),
+		...identifications.map(({ id, label, ...after }) => {
+			const polygon = parseGeoJsonPolygonColumn(after.polygon);
+			return {
+				kind: "place",
+				id,
+				label,
+				after: {
+					...after,
+					latitude: after.latitude === null ? null : Number(after.latitude),
+					longitude: after.longitude === null ? null : Number(after.longitude),
+					...(polygon
+						? { polygon }
+						: after.polygon == null
+							? { polygon: null }
+							: {}),
+				} as State,
+			};
+		}),
 	];
 	const structured = await structuredContributionCatalogue(conn);
 	const special = await specialContributionTargets(conn);

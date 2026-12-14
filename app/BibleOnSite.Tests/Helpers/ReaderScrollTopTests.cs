@@ -130,6 +130,21 @@ public class ReaderScrollTopTests
     }
 
     [Fact]
+    public void ScrollCurrentUnitToStart_DoesNotUseTheFirstVerseWhenTheListHasAHeader()
+    {
+        var root = new Grid();
+        root.AddLogicalChild(RealizedItem(CurrentUnit, tikkun: false, out var list, out _));
+        list.Header = new Label { Text = "Chapter heading" };
+        var requests = 0;
+        list.ScrollToRequested += (_, _) => requests++;
+
+        ReaderScrollTop.ScrollCurrentUnitToStart(root, CurrentUnit).Should().BeFalse(
+            "there is no native viewport in the managed test");
+
+        requests.Should().Be(0, "the header sits above item zero");
+    }
+
+    [Fact]
     public void ScrollCurrentUnitToStart_ScrollsTheTikkunSurfaceWhenItIsVisible()
     {
         var root = new Grid();

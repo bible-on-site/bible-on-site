@@ -29,8 +29,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@tanstack/react-router-devtools", () => ({
 	TanStackRouterDevtools: () => null,
 }));
-vi.mock("~/components/RevalidationWarning", () => ({
-	RevalidationWarning: () => null,
+vi.mock("~/components/WebsiteRevalidationQueue", () => ({
+	WebsiteRevalidationQueue: () => (
+		<button type="button">תור עדכוני האתר</button>
+	),
 }));
 
 import { Route } from "~/routes/__root";
@@ -89,6 +91,9 @@ describe("RootDocument", () => {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
 		expect(screen.getByText("התנתק")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "תור עדכוני האתר" }),
+		).toBeInTheDocument();
 	});
 
 	it("renders no copyright symbol, year, or footer strip", () => {
@@ -105,6 +110,9 @@ describe("RootDocument", () => {
 			server.pathname = path;
 			renderRoot();
 			expect(screen.getByRole("link", { name: "ארכיון" })).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "תור עדכוני האתר" }),
+			).not.toBeInTheDocument();
 		},
 	);
 

@@ -42,9 +42,17 @@ triplicated across Perek/Parasha/Masora) were replaced by the shared
 reader's entry surface on pages that expose one, with a generic fallback
 to the shared top bar's navigation button for ordinary pages.
 
-## Adaptive navigation pane
+## Home navigation
 
-Above `DesktopLayout.NavPaneBreakpoint` (1008 dips of window content
+The app starts on Home. Its search control, daily chapter, and destination
+tiles are keyboard accessible. The page toolbar's Home button returns to that
+root. The title bar provides the Windows Back control. Use the reader options
+menu to jump to the beginning of a reading or open Preferences while keeping
+the current reader in the back stack.
+
+## Adaptive navigation pane in the fallback layout
+
+For builds using the fallback layout (`-p:UseHomeNavigation=false`), above `DesktopLayout.NavPaneBreakpoint` (1008 dips of window content
 width — WinUI's own expanded-pane threshold) the Shell flyout locks into
 a persistent navigation pane beside the content; below it the flyout
 returns to a transient overlay. The decision logic lives in

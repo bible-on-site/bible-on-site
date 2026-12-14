@@ -38,6 +38,7 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnitId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Heading))]
     [NotifyPropertyChangedFor(nameof(ContextText))]
     [NotifyPropertyChangedFor(nameof(HasContext))]
@@ -178,6 +179,9 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
 
     /// <summary>The current moed's DB id (0 while none is loaded).</summary>
     public int UnitId => Unit?.Id ?? 0;
+
+    /// <summary>Whether the displayed unit overlaps either עשרת הדברות passage.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.RangesOverlapPassage((Unit?.Sections ?? []).SelectMany(s => s.Ranges));
 
     /// <summary>The moed's Hebrew display name.</summary>
     public string Heading => Unit?.Name ?? string.Empty;

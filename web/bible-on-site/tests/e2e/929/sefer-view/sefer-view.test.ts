@@ -100,6 +100,79 @@ test.describe("Sefer view", () => {
 	test.beforeEach(({ skipOnNotWideEnough }) => {
 		void skipOnNotWideEnough;
 	});
+	// The reader blanked past the visible-content deadline on a loaded host
+	// because its resources loaded strictly after hydration: the lazy reader
+	// chunk, then the sefer JSON, then the engine chunk, one effect at a
+	// time (#3972). The fix warms them at bundle evaluation, so the sefer
+	// JSON fetch must start before the reader chunk even finishes loading.
+	test("an initial book navigation fetches the sefer before the reader chunk finishes loading (#3972)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		// Chunk URLs are hashed in production, so the reader chunk is
+		// identified by content: the load-failure text exists only in
+		// LoadedSefer's lazy chunk graph.
+		const readerChunkUrls = new Set<string>();
+		await page.route("**/_next/static/chunks/**", async (route) => {
+			const response = await route.fetch();
+			if ((response.headers()["content-type"] ?? "").includes("script")) {
+				const body = await response.text();
+				if (body.includes("לא ניתן לטעון את הספר")) {
+					readerChunkUrls.add(response.url());
+				}
+			}
+			await route.fulfill({ response });
+		});
+		await page.goto("/929/300?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		const { jsonStart, readerChunkEnd } = await page.evaluate((urls) => {
+			const entries = performance.getEntriesByType(
+				"resource",
+			) as PerformanceResourceTiming[];
+			const json = entries.find((entry) =>
+				entry.name.includes("/generated/sefarim/"),
+			);
+			const chunk = entries.find((entry) => urls.includes(entry.name));
+			return {
+				jsonStart: json?.startTime ?? -1,
+				readerChunkEnd: chunk?.responseEnd ?? -1,
+			};
+		}, [...readerChunkUrls]);
+		expect(jsonStart).toBeGreaterThan(0);
+		expect(readerChunkEnd).toBeGreaterThan(0);
+		expect(jsonStart).toBeLessThan(readerChunkEnd);
+	});
+
+	// Before the fix the activation cascade ended by hiding the flat chapter
+	// only after hydration, so the browser laid out and painted a whole
+	// chapter — pesukim, commentaries, carousels — that the overlay then
+	// discarded unread. On a loaded host that wasted rendering work starved
+	// the main thread past the activation deadlines (#3972). The bootstrap
+	// now hides the flat chapter at module evaluation, before hydration even
+	// starts, so the attribute must already be present when the document
+	// becomes interactive — hydration effects can only run after it.
+	test("an initial book navigation hides the flat chapter before hydration (#3972)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.addInitScript(() => {
+			document.addEventListener("DOMContentLoaded", () => {
+				(
+					window as unknown as { __bookViewAtInteractive?: boolean }
+				).__bookViewAtInteractive =
+					document.documentElement.hasAttribute("data-book-view");
+			});
+		});
+		await page.goto("/929/300?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		const hiddenBeforeHydration = await page.evaluate(
+			() =>
+				(window as unknown as { __bookViewAtInteractive?: boolean })
+					.__bookViewAtInteractive,
+		);
+		expect(hiddenBeforeHydration).toBe(true);
+	});
+
 	test("covered chapter panels inherit the pane visibility mask", async ({
 		page,
 	}) => {
@@ -142,6 +215,34 @@ test.describe("Sefer view", () => {
 				),
 			),
 		).toBe(true);
+	});
+	test("resting spread leaves paint text without a composited layer (#3927)", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/929/125?book", { waitUntil: "load" });
+		await waitForVisibleTurnContent(page);
+		// A composited leaf rasterizes once and is then offset as a bitmap, so
+		// the left leaf's fractional translateX lands between device pixels and
+		// softens its text. The resting spread must stay flat with no composited
+		// scrollport underneath.
+		const styles = await page
+			.locator(".he-book .page--paper.current-page")
+			.evaluateAll((leaves) =>
+				leaves.map((leaf) => ({
+					transformStyle: getComputedStyle(leaf).transformStyle,
+					scrollportWillChange: getComputedStyle(
+						// Safe to assert non-null: the library always mounts a
+						// scrollport inside a paper leaf.
+						leaf.querySelector(".flipbook-page-scrollport")!,
+					).willChange,
+				})),
+			);
+		expect(styles.length).toBeGreaterThan(0);
+		for (const style of styles) {
+			expect(style.transformStyle).toBe("flat");
+			expect(style.scrollportWillChange).toBe("auto");
+		}
 	});
 	for (const mode of ["leaf", "pinned", "hidden"] as const) {
 		test(`inactive listening controls preserve held page pixels with ${mode} bookmarks`, async ({

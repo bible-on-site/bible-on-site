@@ -632,7 +632,7 @@ test("website deployer validates both archives and retains the API option bounda
 					arm64ArchivePath: paths.arm64,
 					sourceRef,
 				}),
-			/only for API/,
+			/API image options require the API deployer/,
 		);
 		deployer.setWebsiteImageOptions({
 			arm64ArchivePath: paths.arm64,
@@ -735,7 +735,7 @@ test("admin deployer validates both archives and retains the API/website option 
 					arm64ArchivePath: paths.arm64,
 					sourceRef,
 				}),
-			/only for API/,
+			/API image options require the API deployer/,
 		);
 		assert.throws(
 			() =>
@@ -888,8 +888,6 @@ test("ON publishes exactly two verified OCI descriptors with byte sizes and plat
 		assert.equal(registry.images.get("latest")?.digest, result.canonicalDigest);
 	}));
 
-// Website/admin ship the ARM64 archive alone since the amd64 retirement
-// (#3794): one staged child, one index member, or one canonical manifest.
 test("an ARM64-only payload publishes its single verified child in both modes", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "api-publisher-test-"));
 	try {
@@ -1124,7 +1122,7 @@ test("legacy single-archive retry remains compatible with immutable versions/lat
 		assert.throws(
 			() =>
 				other.setAPIImageOptions({ arm64ArchivePath: "arm.tar", sourceRef }),
-			/only for API/,
+			/API image options require the API deployer/,
 		);
 	}));
 
@@ -1185,6 +1183,61 @@ test("real ECRDeployerBase integrates dual validation and index promotion withou
 		await deployer.run();
 		assert.equal(registry.images.get(`v${version}`)?.mediaType, OCI_INDEX);
 		assert.deepEqual(registry.puts, [`v${version}`, "latest"]);
+	}));
+
+test("API deployer accepts an ARM64-only OCI index and keeps the existing amd64 child", async () =>
+	fixture(async (prepared, paths) => {
+		const registry = new Registry();
+		await publishAPIImages(prepared, registry.options(prepared));
+		const amd64Tag = `v${version}-amd64`;
+		const oldAmd64 = registry.images.get(amd64Tag);
+		assert.ok(oldAmd64);
+
+		// Publish a fresh version from the same ARM64 fixture bytes with a
+		// new embedded version label, as native packaging would.
+		const nextVersion = "0.1.97";
+		await writeFile(
+			paths.arm64,
+			gzipSync(dockerArchive("arm64", { version: nextVersion })),
+		);
+		const next = await prepareAPIArchives({
+			arm64ArchivePath: paths.arm64,
+			sourceRef,
+			version: nextVersion,
+		});
+		try {
+			registry.images.set(`v${nextVersion}-arm64`, child(next.images[0]));
+			class NextRelease extends ExistingRelease {
+				protected override async getLocalVersion() {
+					return nextVersion;
+				}
+			}
+			const deployer = new NextRelease(
+				"api",
+				repositoryName,
+				repositoryName,
+				registry.client,
+				{ region: "test", accountId: "test" },
+			);
+			const options = { arm64ArchivePath: paths.arm64, sourceRef };
+			assert.throws(
+				() => deployer.setAPIImageOptions(options),
+				/require OCI index publication/,
+			);
+			deployer.setAPIImageOptions({ ...options, publishIndex: true });
+			await deployer.run();
+			const latest = registry.images.get("latest");
+			assert.ok(latest);
+			assert.equal(latest.mediaType, OCI_INDEX);
+			assert.equal(
+				latest.digest,
+				registry.images.get(`v${nextVersion}`)?.digest,
+			);
+			assert.equal(registry.images.has(`v${nextVersion}-amd64`), false);
+			assert.equal(registry.images.get(amd64Tag), oldAmd64);
+		} finally {
+			await next.dispose();
+		}
 	}));
 
 test("deployer rejects a bad second archive before any ECR command or write", async () =>
@@ -1374,7 +1427,7 @@ test("once latest is an index neither dual default-OFF nor legacy API may downgr
 			registry.options(prepared);
 		await assert.rejects(
 			publishAPIImages(prepared, defaultOptions),
-			/every subsequent release requires both/,
+			/every subsequent release requires native archives and publish-index/,
 		);
 		assert.deepEqual(registry.pushed, []);
 		assert.deepEqual(registry.puts, []);
@@ -1387,7 +1440,7 @@ test("once latest is an index neither dual default-OFF nor legacy API may downgr
 		);
 		await assert.rejects(
 			deployer.run(),
-			/every subsequent release requires both/,
+			/every subsequent release requires native archives and publish-index/,
 		);
 		assert.deepEqual(registry.puts, []);
 		assert.equal(registry.images.get("latest")?.digest, established.digest);
@@ -1415,7 +1468,7 @@ test("a late index promotion is rechecked immediately before latest changes", as
 		} as unknown as ECRClient;
 		await assert.rejects(
 			publishAPIImages(prepared, { ...registry.options(prepared), client }),
-			/every subsequent release requires both/,
+			/every subsequent release requires native archives and publish-index/,
 		);
 		assert.ok(registry.images.has(`v${version}`));
 		assert.ok(!registry.puts.includes("latest"));

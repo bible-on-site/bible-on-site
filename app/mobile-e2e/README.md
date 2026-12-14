@@ -26,6 +26,11 @@ prefix impersonating the app. This avoids expensive process snapshots. Confirmed
 and timeout failures fail the run. `MOBILE_KEEP_APP=1` retains the review app.
 The existing 15-second session-delete limit and the pilot deadline (below) remain intact.
 
+CI partitions the Android Appium suite into up to two jobs using measured
+case runtimes. Each job builds the app, runs its assigned manifest on a
+separate emulator, and keeps the 15-minute pilot deadline. The merge checks
+that every planned case ran exactly once before publishing combined coverage.
+
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
 (#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
@@ -81,8 +86,8 @@ compilation outside session startup; `bun run test` also prepares the agent loca
 See the [Appium prebuilt-agent guide](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/).
 
 The pilot covers packaged scripture and bottom navigation, adjacent perek
-navigation with matching source **and** pesukim, and native flyout/preferences
-navigation back to the original perek. The Debug app points to a closed local
+navigation with matching source **and** pesukim, and reader Tools navigation
+to preferences and back to the original perek. The Debug app points to a closed local
 endpoint for this pilot, so startup exercises offline behavior without relying
 on production or an external API. The build restores any local API override
 after packaging. Canonical content comes from the existing packaged database.
@@ -110,9 +115,9 @@ closes that gap: `bun run build:release-smoke` builds the **Release** pipeline
 compiled in) as an x86_64 APK — the ABI the CI emulator can run — and
 `bun run release-smoke` installs and launches it on the same cached AVD.
 
-Each launch must reach a genuinely usable reader (the same `PerekSource`
-readiness the Appium `WaitForStartup` uses), keep the process and foreground
-activity alive past the original crash window, and print
+Each launch must show an enabled daily chapter card on Home and open the
+matching `PerekSource` after a native tap, keep the process alive past the
+original crash window, and print
 `[Analytics] collection enabled=false`. That line proves the Release branch
 ran `Initialize` + `set_IsAnalyticsCollectionEnabled` — the exact member that
 NRE'd — while keeping suite traffic out of production analytics (#2120); a
@@ -167,9 +172,9 @@ exercises the real touch target of rounded floating controls while avoiding
 XCTest's automatic hit-point selection. Native device logs record menu press,
 release, click and completed animations to diagnose touch delivery. Android uses
 native element clicks. UI assertions and readiness deadlines remain shared.
-The startup gate requires a visible, nonempty perek source within the same
-45-second deadline as ordinary scenario lookups and navigation. A failure
-captures device diagnostics.
+The startup gate waits for the enabled Home daily chapter card, opens it,
+and requires a visible, nonempty perek source within one 45-second budget.
+A failure captures device diagnostics.
 On iOS a slow terminate can leave WebDriverAgent's automation session bound to
 the dead process: the relaunch reports success and snapshot lookups resolve the
 new app's tree, while every live hit-test attribute answers `false` forever
@@ -254,8 +259,9 @@ Both legs cache the workload payload under `$DOTNET_ROOT` (`packs`,
 `<os>-<arch>-dotnet-<sdk>-<workload>-<set>` — the `dotnet workload install`
 download is a multi-GB silent NuGet fetch (~6 min cold), and restored packs
 turn the install into a verify no-op. Exact key only: a partial restore is
-worse than downloading. `DOTNET_SDK_VERSION`/`MAUI_WORKLOAD_SET` are the single
-source for the pins shared by setup-dotnet, the toolchain id and the install.
+worse than downloading. The SDK in the key is derived from root `global.json`;
+`MAUI_WORKLOAD_SET` remains the explicit workload pin shared by the toolchain
+id and install, validated against that file's sdk-manifest band.
 Saves run in the background on `push`/`workflow_dispatch` misses.
 
 ## iOS simulator state caching
@@ -351,7 +357,7 @@ Screenshots are captured for each scenario. Failed scenarios also save native
 view trees; content assertions still inspect the complete native tree.
 These captures are saved alongside
 timestamped Appium and device logs, TRX and JUnit reports, under `app/.artifacts/mobile-e2e/<platform>`
-(each iOS shard runner uploads its own artifact — including the executed
+(each shard runner uploads its own artifact — including the executed
 `case-manifest.json` — and the merge produces the combined top-level
 `coverage-evidence/`).
 iOS also exports app lifecycle logs and fresh app crash reports. Failed runs
@@ -416,9 +422,8 @@ CI runs the shared iOS build on the dynamically planned shard legs: each
 runner's cases come from its assigned manifest, so groupings follow measured
 runtimes rather than a fixed partition (#2263). The merge requires one
 artifact per planned shard and a disjoint union covering the whole planned
-run set. Each device retains its startup coverage dump. Android continues to
-run all six shared cases on one leg. Both scroll storms use at most two flicks
-per request, retaining 80 pasuk flicks and 40 commentary flicks.
+run set. Each device retains its startup coverage dump. Both scroll storms use
+at most two flicks per request, retaining 80 pasuk flicks and 40 commentary flicks.
 
 Large commentary accessibility frames are measured once per document/width in a
 detached background CoreText layout. Native accessibility snapshots read those

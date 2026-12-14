@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Tests.MobileE2E.Configuration;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -114,6 +115,13 @@ public abstract class MobilePlatformAdapter
     public abstract void ScrollPageUp(AppiumDriver driver);
 
     /// <summary>
+    /// Lets a platform perform its own device-side seek before the shared
+    /// sweep. Returns false when no such seek exists or it cannot complete,
+    /// in which case the caller keeps its portable edge-reversing fallback.
+    /// </summary>
+    public virtual bool TryScrollToVisible(AppiumDriver driver, string automationId) => false;
+
+    /// <summary>
     /// The vertical band where an injected gesture may begin without tripping
     /// system navigation: below the status-bar shade strip and above the
     /// gesture-pill strip. A touch starting outside it is claimed as
@@ -214,11 +222,9 @@ public abstract class MobilePlatformAdapter
     {
     }
 
-    internal static void EnsurePortrait(AppiumDriver driver)
+    internal static void EnsurePortrait(AppiumDriver driver, bool useViewportWhenUnknown = false)
     {
-        // The tracked orientation only needs a live read once per driver —
-        // rotation writes update it through the telemetry funnel.
-        if (DriverTelemetry.Orientation(driver) != ScreenOrientation.Portrait)
+        if (DriverTelemetry.Orientation(driver, useViewportWhenUnknown) != ScreenOrientation.Portrait)
         {
             driver.Orientation = ScreenOrientation.Portrait;
         }
@@ -403,6 +409,7 @@ public abstract class MobilePlatformAdapter
         new Dictionary<string, string>
         {
             ["BIBLE_E2E"] = "1",
+            [ReaderChromeIdleState.AutomationPinEnvironmentVariable] = "1",
             ["BIBLE_E2E_COVERAGE_PORT"] = AppCoverage.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BIBLE_E2E_COVERAGE_TOKEN"] = AppCoverage.Token
         };
@@ -566,9 +573,46 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
     public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
 
+    public override bool TryScrollToVisible(AppiumDriver driver, string automationId)
+    {
+        try
+        {
+            driver.ExecuteScript("mobile: scroll", ScrollToVisibleArguments(automationId));
+            return true;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            // A missing target, an unsupported driver command, or a surface the
+            // device-side seek cannot classify falls back to the portable sweep.
+            return false;
+        }
+    }
+
+    internal static Dictionary<string, object> ScrollToVisibleArguments(string automationId) => new()
+    {
+        ["strategy"] = "id",
+        ["selector"] = $"com.tanah.daily929:id/{automationId}",
+        // The target can sit either above or below the current position after a
+        // large step overshoots it. Rewinding inside the same device-side
+        // command avoids one host round-trip per viewport of the recovery sweep.
+        ["fromStart"] = true,
+        // Eight partial-page swipes cover the bounded settings surface while keeping
+        // even a native miss well inside the caller's 45-second recovery deadline.
+        ["maxSwipes"] = 8,
+    };
+
     private void ScrollPage(AppiumDriver driver, string direction)
     {
         var window = DriverTelemetry.WindowSize(driver);
+        var down = direction == "down";
+        var home = driver.FindElements(AutomationId("HomeScrollView")).FirstOrDefault();
+        if (home is not null && HomeScrollGestureBand(window, home.Rect) is { } homeBand)
+        {
+            // Use one settled drag. A native scrollGesture can return false
+            // after reaching an edge, which would issue a second drag.
+            DragWindow(driver, window, down, homeBand);
+            return;
+        }
         // The driver-level scroll gesture drives the scrollable surface itself.
         // Constrain its swipe to the page band: the full-window probe started
         // inside the system gesture strip and gesture navigation claimed it
@@ -587,8 +631,21 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
         });
         if (scrolled is not bool ok || !ok)
         {
-            DragWindow(driver, window, direction == "down");
+            DragWindow(driver, window, down);
         }
+    }
+
+    internal static System.Drawing.Rectangle? HomeScrollGestureBand(
+        System.Drawing.Size window, System.Drawing.Rectangle home)
+    {
+        // Home's fixed search header can extend into the upper fifth of the
+        // window. Start inside the measured body in either direction.
+        var content = System.Drawing.Rectangle.Intersect(PageGestureBand(window), home);
+        if (content.Width <= 0 || content.Height < 4)
+        {
+            return null;
+        }
+        return System.Drawing.Rectangle.Inflate(content, 0, -Math.Max(1, content.Height / 10));
     }
 
     /// <summary>
@@ -599,17 +656,27 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
     /// beginning on a full-width font Slider changes — and persists — the
     /// preference instead of scrolling.
     /// </summary>
-    private static void DragWindow(AppiumDriver driver, System.Drawing.Size window, bool down)
+    private static void DragWindow(AppiumDriver driver, System.Drawing.Size window, bool down,
+        System.Drawing.Rectangle? homeBand = null)
     {
+        int x, startY, endY;
+        if (homeBand is { } band)
+        {
+            x = band.Left + band.Width / 2;
+            (startY, endY) = down ? (band.Bottom - 1, band.Top) : (band.Top, band.Bottom - 1);
+        }
+        else
+        {
+            x = window.Width / 2;
+            startY = DragStartClearOfControls(driver, x, window.Height, down);
+            endY = down
+                ? Math.Max(startY - window.Height * 3 / 5, window.Height / 10)
+                : Math.Min(startY + window.Height * 3 / 5, window.Height * 9 / 10);
+        }
         var finger = new PointerInputDevice(PointerKind.Touch, "finger");
         var sequence = new ActionSequence(finger, 0);
-        var x = window.Width / 2;
-        var startY = DragStartClearOfControls(driver, x, window.Height, down);
         sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, startY, TimeSpan.Zero));
         sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
-        var endY = down
-            ? Math.Max(startY - window.Height * 3 / 5, window.Height / 10)
-            : Math.Min(startY + window.Height * 3 / 5, window.Height * 9 / 10);
         sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, endY, TimeSpan.FromMilliseconds(350)));
         // Release at rest: lifting the pointer while it still moves flings the
         // surface, which can carry the page several viewports past the gesture

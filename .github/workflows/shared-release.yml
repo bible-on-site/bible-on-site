@@ -118,7 +118,10 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Release notes need the previous module tag and its commit range.
+          # Keep every commit/tag but omit historical blobs; only the checked
+          # out tip and path-walk trees are needed.
           fetch-depth: 0
+          filter: blob:none
 
       - name: Configure Git
         run: |

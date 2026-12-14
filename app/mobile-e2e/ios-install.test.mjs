@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { setImmediate as tick } from "node:timers/promises";
 import { bundleDigest, executeIosCommand, iosNodeEnvironment, prepareIosApp, verifyNodeInterpreter } from "./ios-install.mjs";
 import { iosBootDiagnosticOutput } from "./ios-boot-diagnostics.mjs";
 
@@ -230,6 +231,49 @@ test("normal preparation proves reset, exact installed payload and session ident
     assert.ok(!args.includes("erase") && !args.includes("shutdown"));
   }
   assert.ok(calls.at(-1).timeout < calls[0].timeout);
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+async function until(condition) {
+  const deadline = Date.now() + 10000;
+  while (!condition()) {
+    if (Date.now() >= deadline) return false;
+    await tick();
+  }
+  return true;
+}
+
+test("the source digest overlaps the simctl device lookup", async t => {
+  const { config, calls, appPath } = await fixture(t);
+  const gate = deferred();
+  let digests = 0;
+  const digest = (path, check) => ++digests === 1 ? gate.promise : bundleDigest(path, check);
+  const pending = prepareIosApp({ ...config, digest });
+  assert(await until(() => calls.some(call => call.args[1] === "list")));
+  assert.equal(digests, 1);
+  gate.resolve(await bundleDigest(appPath));
+  const result = await pending;
+  assert.equal(result.bundleSha256, await bundleDigest(appPath));
+});
+
+test("the post-install source re-read overlaps the installed-bundle verification", async t => {
+  const { config, calls, appPath } = await fixture(t);
+  const gate = deferred();
+  let digests = 0;
+  const digest = (path, check) => ++digests === 2 ? gate.promise : bundleDigest(path, check);
+  const pending = prepareIosApp({ ...config, digest });
+  assert(await until(() => calls.some(call => call.args[1] === "install")));
+  // The installed-bundle digest (call 3) must start while the source re-read
+  // (call 2, gated) is still pending — the two reads run concurrently.
+  assert(await until(() => digests >= 3));
+  gate.resolve(await bundleDigest(appPath));
+  const result = await pending;
+  assert.equal(result.bundleSha256, await bundleDigest(appPath));
 });
 
 test("a confirmed absent app needs no uninstall", async t => {

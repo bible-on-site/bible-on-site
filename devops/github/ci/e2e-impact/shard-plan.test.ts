@@ -144,10 +144,27 @@ describe("buildPlan", () => {
 			config: config({ targetMs: 25 * 60_000 }),
 		});
 		assert.equal(plan.shards.length, 3);
+		assert.equal(plan.kind, "ios-shard-plan");
 		assert.equal(plan.totals.caseMs, 60 * 60_000);
 		assert.equal(plan.totals.makespanMs, DEFAULT_SETUP_MS + 30 * 60_000);
 		assert.deepEqual(plan.totals.unmeasuredIds, ["C"]);
 		assert.equal(plan.runSet.join(","), "A,B,C");
+	});
+
+	test("balances Android cases into the requested two shards and preserves the manifest platform", () => {
+		const plan = buildPlan({
+			...base,
+			platform: "android",
+			runSet: ["A", "B", "C", "D"],
+			estimates: [
+				estimate("A", 300_000), estimate("B", 250_000),
+				estimate("C", 150_000), estimate("D", 100_000),
+			],
+			config: config({ maxShards: 2, targetMs: 8 * 60_000 }),
+		});
+		assert.equal(plan.kind, "android-shard-plan");
+		assert.deepEqual(plan.shards.map((shard) => shard.tests), [["A", "D"], ["B", "C"]]);
+		assert.equal(shardManifest(plan, plan.shards[0], new Map()).platform, "android");
 	});
 
 	test("a duplicate run-set id is an invalid manifest, not a shard to plan", () => {
@@ -159,6 +176,18 @@ describe("buildPlan", () => {
 				config: config(),
 			}),
 			/duplicate/,
+		);
+	});
+
+	test("repeated case estimates cannot replace a different case in the plan", () => {
+		assert.throws(
+			() => buildPlan({
+				...base,
+				runSet: ["A", "B"],
+				estimates: [estimate("A", 60_000), estimate("A", 60_000)],
+				config: config(),
+			}),
+			/partition/,
 		);
 	});
 

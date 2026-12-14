@@ -10,10 +10,11 @@
 import { createHash } from "node:crypto";
 import type mysql from "mysql2/promise";
 import {
-	countHtmlBlocks,
-	estimateReadingSeconds,
 	READING_METRICS_CALC_VERSION,
 	READING_WORDS_PER_MINUTE,
+	countArticleHtmlBlocks,
+	countHtmlBlocks,
+	estimateReadingSeconds,
 } from "../../../shared/reading-metrics/index";
 import { htmlToPlainText } from "../../../shared/reading-metrics/text";
 import { txExecute } from "./db";
@@ -53,10 +54,17 @@ async function recomputeMetrics(
 	conn: mysql.PoolConnection,
 	write: MetricWrite,
 	contentHtml: string | null,
+	articleMainOnly = false,
 ): Promise<void> {
-	const { wordCount, blocks } = countHtmlBlocks(contentHtml);
+	const counted = articleMainOnly
+		? countArticleHtmlBlocks(contentHtml)
+		: {
+				...countHtmlBlocks(contentHtml),
+				countedText: htmlToPlainText(contentHtml ?? ""),
+			};
+	const { wordCount, blocks } = counted;
 	const estimatedSeconds = estimateReadingSeconds(wordCount);
-	const sourceHash = metricSourceHash(htmlToPlainText(contentHtml ?? ""));
+	const sourceHash = metricSourceHash(counted.countedText);
 
 	await txExecute(
 		conn,
@@ -126,6 +134,7 @@ export async function recomputeArticleMetrics(
 				blocksKeyColumn: "article_id",
 			},
 			contentHtml,
+			true,
 		);
 	} catch (error) {
 		if (!isReadingMetricsSchemaMissing(error)) throw error;

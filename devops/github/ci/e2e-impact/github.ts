@@ -86,14 +86,36 @@ function httpsGet(url: URL, token: string | null, depth: number): Promise<HttpRe
 	});
 }
 
+class GitHubApiError extends Error {
+	readonly status: number;
+
+	constructor(status: number, path: string, body: Buffer) {
+		super(`GitHub API ${status} for ${path}: ${body.toString("utf8")}`);
+		this.status = status;
+	}
+}
+
+const TRANSIENT_NETWORK_ERRORS = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENETRESET", "ECONNABORTED"]);
+
 async function apiGet(path: string, token: string): Promise<Buffer> {
 	const url = new URL(path, `https://${API_HOST}`);
 	if (url.hostname !== API_HOST) {
 		throw new Error(`Refusing API host ${url.hostname}`);
 	}
-	const result = await httpsGet(url, token, 0);
+	let result: HttpResult | undefined;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			result = await httpsGet(url, token, 0);
+			break;
+		} catch (error) {
+			const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+			if (!TRANSIENT_NETWORK_ERRORS.has(code) || attempt === 2) throw error;
+			await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+		}
+	}
+	if (result === undefined) throw new Error(`GitHub API request did not complete for ${path}`);
 	if (result.status < 200 || result.status >= 300) {
-		throw new Error(`GitHub API ${result.status} for ${path}: ${result.body.toString("utf8")}`);
+		throw new GitHubApiError(result.status, path, result.body);
 	}
 	return result.body;
 }
@@ -128,19 +150,31 @@ export async function findArtifact(
 		: { id: artifact.id, name: artifact.name, createdAt: artifact.created_at };
 }
 
-/** Downloads and extracts an artifact zip into `outDir`. */
+/** Downloads a baseline archive, with an optional fallback for unavailable archives. */
 export async function downloadArtifact(
 	repo: string,
 	artifact: ArtifactInfo,
 	token: string,
 	outDir: string,
-): Promise<string[]> {
+	allowUnavailableArchive = false,
+): Promise<string[] | null> {
 	assertRepoName(repo);
-	const zip = await apiGet(
-		`/repos/${repo}/actions/artifacts/${artifact.id}/zip`,
-		token,
-	);
-	return extractZip(zip, outDir);
+	try {
+		const zip = await apiGet(
+			`/repos/${repo}/actions/artifacts/${artifact.id}/zip`,
+			token,
+		);
+		return extractZip(zip, outDir);
+	} catch (error) {
+		if (
+			allowUnavailableArchive &&
+			error instanceof GitHubApiError &&
+			[404, 410, 503].includes(error.status)
+		) {
+			return null;
+		}
+		throw error;
+	}
 }
 
 /**

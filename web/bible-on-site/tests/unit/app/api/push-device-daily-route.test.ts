@@ -12,6 +12,7 @@ jest.mock("@/lib/app-push", () => {
 jest.mock("server-only", () => ({}));
 
 import { POST } from "@/app/api/push/device/daily/route";
+import { getNextJerusalemNightfall } from "@/util/hebdates-util";
 
 const TOKEN = `fcm-token:${"x".repeat(140)}`;
 const call = (authorization?: string, body?: unknown) =>
@@ -76,7 +77,11 @@ describe("POST /api/push/device/daily", () => {
 			const response = await call("Bearer s3cret");
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, undefined);
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				getNextJerusalemNightfall(new Date("2026-11-01T06:00:00Z")),
+				undefined,
+			);
 			expect(body).toEqual({
 				perekId: expect.any(Number),
 				sent: 1,
@@ -85,11 +90,29 @@ describe("POST /api/push/device/daily", () => {
 			});
 		});
 
+		it("returns a skip when the study day ends before the send", async () => {
+			mockSend.mockResolvedValue({
+				sent: 0,
+				removed: 0,
+				failed: 0,
+				skipped: "study-day-ended",
+			});
+
+			const response = await call("Bearer s3cret", { token: TOKEN });
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ skipped: "study-day-ended" });
+		});
+
 		it("targets one device when the body names a token", async () => {
 			const response = await call("Bearer s3cret", { token: TOKEN });
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, TOKEN);
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				expect.any(Date),
+				TOKEN,
+			);
 		});
 
 		it("returns 502 when every attempted send failed (#3499)", async () => {
@@ -127,7 +150,11 @@ describe("POST /api/push/device/daily", () => {
 			const response = await callRaw("Bearer s3cret", "");
 			const body = await response.json();
 			expect(response.status).toBe(200);
-			expect(mockSend).toHaveBeenCalledWith(body.perekId, undefined);
+			expect(mockSend).toHaveBeenCalledWith(
+				body.perekId,
+				getNextJerusalemNightfall(new Date("2026-11-01T06:00:00Z")),
+				undefined,
+			);
 		});
 
 		it.each([

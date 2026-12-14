@@ -9,6 +9,7 @@ import { ensureContributionMigrationsStarted } from "~/server/tanahpedia/contrib
 const mocks = vi.hoisted(() => ({
 	appFetch: vi.fn(),
 	rescan: vi.fn(),
+	startDiscovery: vi.fn(),
 	startWorker: vi.fn(),
 	parseCookie: vi.fn(),
 	verifyIdToken: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("@tanstack/react-start/server-entry", () => ({
 }));
 vi.mock("~/server/dedication-expiry", () => ({
 	rescanDedicationExpiries: mocks.rescan,
+	startDedicationExpiryDiscovery: mocks.startDiscovery,
 }));
 vi.mock("~/server/email-worker-runtime.server", () => ({
 	ensureEmailWorkerStarted: mocks.startWorker,
@@ -95,6 +97,7 @@ describe("admin startup integration", () => {
 		);
 		const entry = await loadEntry();
 		expect(mocks.rescan).toHaveBeenCalledOnce();
+		expect(mocks.startDiscovery).toHaveBeenCalledOnce();
 		expect(mocks.startWorker).not.toHaveBeenCalled();
 
 		const pending = entry.fetch(unauthenticatedRpc());
@@ -110,6 +113,7 @@ describe("admin startup integration", () => {
 		expect(mocks.appFetch).not.toHaveBeenCalled();
 		await entry.fetch(unauthenticatedRpc());
 		expect(mocks.rescan).toHaveBeenCalledOnce();
+		expect(mocks.startDiscovery).toHaveBeenCalledOnce();
 	});
 
 	it("contains a failed dedication catch-up while keeping request startup and auth operational", async () => {
@@ -148,6 +152,7 @@ describe("admin startup integration", () => {
 			vi.stubEnv(name, "");
 			const entry = await loadEntry();
 			expect(mocks.rescan).not.toHaveBeenCalled();
+			expect(mocks.startDiscovery).not.toHaveBeenCalled();
 			expect(mocks.startWorker).not.toHaveBeenCalled();
 			expect((await entry.fetch(unauthenticatedRpc())).status).toBe(401);
 			expect(mocks.startWorker).toHaveBeenCalledOnce();

@@ -555,10 +555,10 @@ test.describe("Sefer commentary navigation", () => {
 					.locator("[data-sefer-commentary-scroll]")
 					.evaluate((el) => el.scrollTop),
 			).toBe(hiddenCommentaryPosition);
-			await blank.getByRole("tab", { name: "פרשנים" }).click();
+			await blank.getByRole("tab", { name: "פירושים" }).click();
 			await expect(blank.locator("[data-perush-pasuk]").first()).toBeVisible();
 
-			// The very first scroll after reopening פרשנים must already sync the
+			// The very first scroll after reopening פירושים must already sync the
 			// facing pane. Nudging scripture keeps the same first covered pasuk at
 			// the reading line, so only a live listener can pull commentary back
 			// from the hidden position it kept while מאמרים was active.
@@ -1238,8 +1238,8 @@ test.describe("Sefer commentary navigation", () => {
 			await expect(back).toBeVisible({ timeout: 60_000 });
 			await back.click();
 			// The article deep view keeps the מאמרים tab active on back; the
-			// perush tags live on the פרשנים side.
-			await blank.getByRole("tab", { name: "פרשנים" }).click();
+			// perush tags live on the פירושים side.
+			await blank.getByRole("tab", { name: "פירושים" }).click();
 			await expect(
 				blank.getByRole("button", { name: /בחירת אבן עזרא/ }),
 			).toBeVisible();

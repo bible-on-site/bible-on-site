@@ -84,11 +84,11 @@ public class TikkunFlowViewTests
         rig.View.HeightRequest.Should().BeGreaterThan(0);
         rig.View.RepeatEachPasuk = true;
         rig.View.HideMarks = true;
-        rig.View.MaskingRevision = 7;
+        rig.View.TextDisplayRevision = 7;
         rig.View.TextFontSize = 24;
         rig.View.RepeatEachPasuk.Should().BeTrue();
         rig.View.HideMarks.Should().BeTrue();
-        rig.View.MaskingRevision.Should().Be(7);
+        rig.View.TextDisplayRevision.Should().Be(7);
         rig.View.TextFontSize.Should().Be(24);
         var same = rig.View.Pasukim;
         rig.View.Pasukim = same;
@@ -154,7 +154,7 @@ public class TikkunFlowViewTests
         using var rig = new Rig("וַיַּ֧רְא וַיַּ֧רְא");
         var first = rig.Draw();
         rig.Draw().Should().Equal(first);
-        rig.View.MaskingRevision++;
+        rig.View.TextDisplayRevision++;
         rig.Draw().Should().Equal(first);
         rig.Shapes.Count(s => s.Text == "וַיַּ֧רְא").Should().Be(1);
         rig.Canvas.Verify(c => c.GetStringSize(It.IsAny<string>(), It.IsAny<IFont>(), It.IsAny<float>()), Times.Never);

@@ -16,6 +16,7 @@ use tracing_actix_web::TracingLogger;
 
 use crate::providers::Database;
 use crate::services::article_search::{self, ArticleSearchIndex};
+use crate::services::dedications_service::ensure_expiry_snapshot_schema;
 
 use super::access_gate::{AccessGate, gate_middleware};
 use super::profile::Profile;
@@ -49,6 +50,11 @@ impl ActixApp {
         let listener = TcpListener::bind(bind_addr(|name| env::var(name).ok()))?;
         let port = listener.local_addr().unwrap().port();
         let db: Database = Database::new().await?;
+        // MySQL DDL implicitly commits; provision these tables outside any
+        // dedication write transaction. The admin worker can also create them.
+        if let Err(error) = ensure_expiry_snapshot_schema(db.get_connection()).await {
+            tracing::error!(%error, "dedication expiry tracking tables unavailable");
+        }
         // Derived article-search index: loads its persisted snapshot, then a
         // background worker keeps it in sync with tanah_article via the queue
         // table and periodic hash reconcile.

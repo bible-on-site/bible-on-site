@@ -188,7 +188,7 @@ public class MauiPushStateStoreTests
     }
 }
 
-public class PerekPreferencesViewModelPushTests
+public class PerekPreferencesViewModelNotificationTests
 {
     private sealed class FakePush : IPushNotificationService
     {
@@ -197,7 +197,6 @@ public class PerekPreferencesViewModelPushTests
         public Task<PushEnableResult>? PendingResult { get; set; }
         public bool Fail { get; set; }
         public List<bool> SetCalls { get; } = [];
-
         public bool IsSupported => Supported;
         public string? CurrentToken => null;
         public string? NotificationUserId => null;
@@ -205,16 +204,32 @@ public class PerekPreferencesViewModelPushTests
         public Task<PushEnableResult> SetEnabledAsync(bool enabled, CancellationToken ct)
         {
             SetCalls.Add(enabled);
-            return Fail
-                ? Task.FromException<PushEnableResult>(new IOException("push unavailable"))
-                : PendingResult ?? Task.FromResult(NextResult);
+            return Fail ? Task.FromException<PushEnableResult>(new IOException("push unavailable")) : PendingResult ?? Task.FromResult(NextResult);
         }
         public Task ApplyEnabledPreferenceAsync(CancellationToken ct) => Task.CompletedTask;
         public void DispatchNotificationTap(IReadOnlyDictionary<string, string>? data)
         {
-            // Taps are asserted through AppLinkHelper, not this fake.
+            // No-op: preference tests do not exercise system-alert taps.
         }
         public Task EnsureInitializedAsync(CancellationToken ct) => Task.CompletedTask;
+#pragma warning restore S1172
+    }
+
+    private sealed class FakeDailyReminders : IDailyPerekReminderService
+    {
+        public PushEnableResult NextResult = PushEnableResult.Enabled;
+        public bool Supported = true;
+        public Task<PushEnableResult>? PendingResult { get; set; }
+        public bool Fail { get; set; }
+        public List<bool> SetCalls { get; } = [];
+        public bool IsSupported => Supported;
+#pragma warning disable S1172 // Fake satisfies the service contract; ct is interface-required.
+        public Task<PushEnableResult> SetEnabledAsync(bool enabled, CancellationToken ct)
+        {
+            SetCalls.Add(enabled);
+            return Fail ? Task.FromException<PushEnableResult>(new IOException("reminders unavailable")) : PendingResult ?? Task.FromResult(NextResult);
+        }
+        public Task ApplyEnabledPreferenceAsync(CancellationToken ct) => Task.CompletedTask;
 #pragma warning restore S1172
     }
 
@@ -241,124 +256,158 @@ public class PerekPreferencesViewModelPushTests
 #pragma warning restore S1172
     }
 
-    [Fact]
-    public async Task DailyPerekPushEnabled_SetTrue_DelegatesToPushService()
+    private static (PerekPreferencesViewModel ViewModel, PreferencesService Prefs, FakePush Push,
+        FakeDailyReminders Daily, FakeNavigator Navigator) CreateViewModel(
+        PushEnableResult pushResult = PushEnableResult.Enabled,
+        PushEnableResult dailyResult = PushEnableResult.Enabled)
     {
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
-        var push = new FakePush();
-        var vm = new PerekPreferencesViewModel(prefs, push, new FakeNavigator(false));
+        var push = new FakePush { NextResult = pushResult };
+        var daily = new FakeDailyReminders { NextResult = dailyResult };
+        var navigator = new FakeNavigator(false);
+        return (new PerekPreferencesViewModel(prefs, push, navigator, daily), prefs, push, daily, navigator);
+    }
 
-        await vm.SetDailyPerekPushAsync(true);
+    [Fact]
+    public async Task DailyReminderSetTrue_DelegatesToLocalReminderServiceOnly()
+    {
+        var (vm, _, push, daily, _) = CreateViewModel();
+
+        await vm.SetDailyPerekReminderAsync(true);
+
+        daily.SetCalls.Should().Equal(true);
+        push.SetCalls.Should().BeEmpty("the daily reminder lane is local and independent");
+    }
+
+    [Fact]
+    public async Task SystemNotificationsSetTrue_DelegatesToPushServiceOnly()
+    {
+        var (vm, _, push, daily, _) = CreateViewModel();
+
+        await vm.SetSystemNotificationsAsync(true);
 
         push.SetCalls.Should().Equal(true);
+        daily.SetCalls.Should().BeEmpty("system alerts are central and independent");
     }
 
     [Fact]
-    public async Task DailyPerekPushEnabled_WhenDenied_OpensExplanationDialog()
+    public async Task DailyReminderWhenDenied_OpensExplanationAndLeavesPreferenceOff()
     {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
-        prefs.Load();
-        var push = new FakePush { NextResult = PushEnableResult.PermissionDenied };
-        var navigator = new FakeNavigator(false);
-        var vm = new PerekPreferencesViewModel(prefs, push, navigator);
+        var (vm, prefs, _, _, navigator) = CreateViewModel(dailyResult: PushEnableResult.PermissionDenied);
 
-        await vm.SetDailyPerekPushAsync(true);
+        await vm.SetDailyPerekReminderAsync(true);
 
-        navigator.ChoiceCalls.Should().Be(1, "denial explains where to re-enable in system settings");
-        prefs.DailyPerekPushEnabled.Should().BeFalse();
+        navigator.ChoiceCalls.Should().Be(1);
+        prefs.DailyPerekReminderEnabled.Should().BeFalse();
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
     }
 
     [Fact]
-    public async Task DailyPerekPushEnabled_WhenFailed_ShowsAlert()
+    public async Task SystemNotificationsWhenFailed_ShowsAlertAndLeavesPreferenceOff()
     {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
-        prefs.Load();
-        var push = new FakePush { NextResult = PushEnableResult.Failed };
-        var navigator = new FakeNavigator(false);
-        var vm = new PerekPreferencesViewModel(prefs, push, navigator);
+        var (vm, prefs, _, _, navigator) = CreateViewModel(pushResult: PushEnableResult.Failed);
 
-        await vm.SetDailyPerekPushAsync(true);
+        await vm.SetSystemNotificationsAsync(true);
 
         navigator.AlertCalls.Should().Be(1);
+        prefs.SystemNotificationsEnabled.Should().BeFalse();
     }
 
     [Fact]
-    public void NotificationsSupported_MirrorsPlatformSupport()
+    public void SupportProperties_MirrorTheirIndependentLanes()
     {
         var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         prefs.Load();
+        var vm = new PerekPreferencesViewModel(prefs,
+            new FakePush { Supported = false }, new FakeNavigator(false), new FakeDailyReminders { Supported = true });
 
-        new PerekPreferencesViewModel(prefs, new FakePush { Supported = true }, new FakeNavigator(false))
-            .NotificationsSupported.Should().BeTrue();
-        new PerekPreferencesViewModel(prefs, new FakePush { Supported = false }, new FakeNavigator(false))
-            .NotificationsSupported.Should().BeFalse();
+        vm.DailyRemindersSupported.Should().BeTrue();
+        vm.SystemNotificationsSupported.Should().BeFalse();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DailyPerekPushEnabled_WhenUnchanged_DoesNotCallPlatform(bool enabled)
+    public void NotificationSetters_WhenUnchanged_DoNotCallEitherService(bool enabled)
     {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
-        prefs.DailyPerekPushEnabled = enabled;
-        var push = new FakePush();
-        var vm = new PerekPreferencesViewModel(prefs, push, new FakeNavigator(false));
+        var (vm, prefs, push, daily, _) = CreateViewModel();
+        prefs.DailyPerekReminderEnabled = enabled;
+        prefs.SystemNotificationsEnabled = enabled;
 
-        vm.DailyPerekPushEnabled = enabled;
-        prefs.DailyPerekPushEnabled = enabled;
+        vm.DailyPerekReminderEnabled = enabled;
+        vm.SystemNotificationsEnabled = enabled;
 
-        vm.DailyPerekPushEnabled.Should().Be(enabled);
+        daily.SetCalls.Should().BeEmpty();
         push.SetCalls.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task DailyPerekPushEnabled_DoesNotStartOverlappingChanges_AndAllowsRetry()
+    public async Task InFlightDailyChange_DoesNotBlockIndependentSystemChange()
     {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
         var completion = new TaskCompletionSource<PushEnableResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var push = new FakePush { PendingResult = completion.Task };
-        var vm = new PerekPreferencesViewModel(prefs, push, new FakeNavigator(false));
-        var change = vm.SetDailyPerekPushAsync(true);
+        var (vm, _, push, daily, _) = CreateViewModel();
+        daily.PendingResult = completion.Task;
 
-        vm.DailyPerekPushEnabled = true;
+        var dailyChange = vm.SetDailyPerekReminderAsync(true);
+        vm.SystemNotificationsEnabled = true;
+
         push.SetCalls.Should().Equal(true);
         completion.SetResult(PushEnableResult.Enabled);
-        await change;
-        vm.DailyPerekPushEnabled = true;
-
-        push.SetCalls.Should().Equal(true, true);
+        await dailyChange;
     }
 
     [Fact]
-    public async Task DailyPerekPushEnabled_WhenDenied_CanAcceptOpeningSystemSettings()
+    public async Task DailyReminderWhenServiceThrows_NotifiesAndAllowsRetry()
     {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
-        var push = new FakePush { NextResult = PushEnableResult.PermissionDenied };
-        var navigator = new FakeNavigator(true);
-        var vm = new PerekPreferencesViewModel(prefs, push, navigator);
-
-        await vm.SetDailyPerekPushAsync(true);
-
-        navigator.ChoiceCalls.Should().Be(1);
-        vm.DailyPerekPushEnabled.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task DailyPerekPushEnabled_WhenPlatformThrows_NotifiesAndAllowsRetry()
-    {
-        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
-        var push = new FakePush { Fail = true };
-        var vm = new PerekPreferencesViewModel(prefs, push, new FakeNavigator(false));
+        var (vm, _, _, daily, _) = CreateViewModel();
+        daily.Fail = true;
         var properties = new List<string?>();
         vm.PropertyChanged += (_, e) => properties.Add(e.PropertyName);
 
-        await vm.SetDailyPerekPushAsync(true);
+        await vm.SetDailyPerekReminderAsync(true);
 
-        properties.Should().Contain(nameof(PerekPreferencesViewModel.DailyPerekPushEnabled));
-        vm.DailyPerekPushEnabled.Should().BeFalse();
+        properties.Should().Contain(nameof(PerekPreferencesViewModel.DailyPerekReminderEnabled));
+        vm.DailyPerekReminderEnabled.Should().BeFalse();
+        daily.Fail = false;
+        vm.DailyPerekReminderEnabled = true;
+        daily.SetCalls.Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task SystemNotificationsWhenServiceThrows_NotifiesAndAllowsRetry()
+    {
+        var (vm, _, push, _, _) = CreateViewModel();
+        push.Fail = true;
+        var properties = new List<string?>();
+        vm.PropertyChanged += (_, e) => properties.Add(e.PropertyName);
+
+        await vm.SetSystemNotificationsAsync(true);
+
+        properties.Should().Contain(nameof(PerekPreferencesViewModel.SystemNotificationsEnabled));
+        vm.SystemNotificationsEnabled.Should().BeFalse();
         push.Fail = false;
-        vm.DailyPerekPushEnabled = true;
+        vm.SystemNotificationsEnabled = true;
         push.SetCalls.Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task NotificationPermissionDenied_WhenUserAcceptsSystemSettings_CompletesTheSettingsPath()
+    {
+        var navigator = new FakeNavigator(true);
+        var prefs = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+        prefs.Load();
+        var settingsOpens = 0;
+        var acceptingVm = new PerekPreferencesViewModel(
+            prefs,
+            new FakePush { NextResult = PushEnableResult.PermissionDenied },
+            navigator,
+            new FakeDailyReminders(),
+            () => settingsOpens++);
+
+        await acceptingVm.SetSystemNotificationsAsync(true);
+
+        navigator.ChoiceCalls.Should().Be(1);
+        settingsOpens.Should().Be(1);
     }
 }

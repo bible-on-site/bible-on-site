@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection } from "mysql2/promise";
 import { canonicalJson } from "~/lib/canonical-json";
+import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
+import { contributionReviewDispatch } from "~/lib/tanahpedia/contribution-agent-review";
 import {
 	CONTRIBUTION_API_VERSION,
 	migrationBlocked,
@@ -19,8 +21,10 @@ import {
 	validateContributionSubjectKey,
 } from "~/lib/tanahpedia/contribution-subjects";
 import {
+	agentForDefaultReviewAssignee,
 	assertMergeAllowed,
 	assigneeLabel,
+	type ChangeState,
 	type Contribution,
 	type ContributionEvent,
 	type ContributionGeneration,
@@ -43,6 +47,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { ensureArticleSearchQueue } from "../article-content-write.server";
 import { query } from "../db";
+import { ensureDedicationExpirySnapshots } from "../dedication-expiry-snapshots.server";
 import {
 	articleChange,
 	pediaInvalidation,
@@ -230,7 +235,11 @@ export async function applyContributionAgentRevision(
 					}))
 				: draft.changes,
 		),
-		{ refresh: true },
+		{
+			refresh: true,
+			previous:
+				item.changes[0]?.kind === "article_mentions" ? item.changes : undefined,
+		},
 	);
 	evidence = await refreshArticleLinkEvidence(conn, { changes, evidence });
 	if (
@@ -434,17 +443,64 @@ export async function queueAssignedContributionAgent(
 		item.state !== "open" ||
 		item.articleLinkMerge ||
 		item.reviewDraft ||
-		!["human", "system"].includes(actor.kind) ||
-		(item.assignee.kind !== "local_llm" && item.assignee.kind !== "aws_llm")
+		!["human", "system"].includes(actor.kind)
 	)
 		return false;
-	const agent = await getAssignedContributionAgent(conn, item.assignee);
+	const requestedReviewEventId =
+		item.kind === "pr" && triggerEventIds.length
+			? [...item.events]
+					.reverse()
+					.find(
+						({ kind, id }) =>
+							kind === "changes_requested" && triggerEventIds.includes(id),
+					)?.id
+			: undefined;
+	const returningAgent =
+		requestedReviewEventId && agentForDefaultReviewAssignee(item);
+	const assignee = returningAgent || item.assignee;
+	if (assignee.kind !== "local_llm" && assignee.kind !== "aws_llm")
+		return false;
+	// A config update waiting on this lock will reconcile after this PR
+	// enters the agent's queue. An earlier update is visible to the locked read.
+	const agent = await getAssignedContributionAgent(
+		conn,
+		assignee,
+		Boolean(returningAgent),
+	).catch((error: unknown) => {
+		if (
+			returningAgent &&
+			error instanceof Error &&
+			[
+				"Registered agent not found",
+				"Agent provider does not match the assignee",
+			].includes(error.message)
+		)
+			return null;
+		throw error;
+	});
+	if (!agent) return false;
+	item.assignee = assignee;
 	const canRun = agent.enabled && Boolean(agent.model);
 	const previousTriggers =
 		item.generation &&
-		["queued", "running", "needs_input"].includes(item.generation.status)
+		["queued", "running", "needs_input", "failed"].includes(
+			item.generation.status,
+		)
 			? (item.generation.triggerEventIds ?? [])
 			: [];
+	const triggers = new Set([...previousTriggers, ...triggerEventIds]);
+	let reviewEventId = requestedReviewEventId;
+	if (!reviewEventId && item.kind === "pr" && previousTriggers.length) {
+		const responses = latestContributionAgentResponses(item.events);
+		reviewEventId = [...item.events]
+			.reverse()
+			.find(
+				(event) =>
+					event.kind === "changes_requested" &&
+					triggers.has(event.id) &&
+					responses.get(event.id)?.status !== "addressed",
+			)?.id;
+	}
 	item.generation = {
 		id: randomUUID(),
 		status: canRun ? "queued" : "needs_input",
@@ -472,15 +528,25 @@ export async function queueAssignedContributionAgent(
 		bundleHash: agent.bundleHash,
 		agentVersion: agent.version,
 		trigger,
-		triggerEventIds: [...new Set([...previousTriggers, ...triggerEventIds])],
+		triggerEventIds: [...triggers],
 	};
 	addEvent(
 		item,
 		actor,
 		"generation_queued",
-		canRun ? "המשימה נשלחה לסוכן המשויך" : (item.generation.error ?? ""),
+		canRun
+			? reviewEventId
+				? ""
+				: "המשימה נשלחה לסוכן המשויך"
+			: (item.generation.error ?? ""),
 	);
 	const event = item.events[item.events.length - 1];
+	if (reviewEventId)
+		event.agentReviewHandoff = {
+			reviewEventId,
+			agentName: agent.name,
+			enqueued: canRun,
+		};
 	event.run = {
 		jobId: item.generation.id,
 		agentId: agent.id,
@@ -875,6 +941,15 @@ export async function editContribution(
 			]);
 			return saveContribution(conn, item);
 		}
+		const heldReview = item.reviewDraft
+			? [...item.events]
+					.reverse()
+					.find(
+						(event) =>
+							event.kind === "changes_requested" &&
+							event.revision === item.revision,
+					)
+			: undefined;
 		rememberRevision(item);
 		if (item.articleLinkMerge) {
 			addEvent(
@@ -907,6 +982,7 @@ export async function editContribution(
 		addEvent(item, actor, "edited", "העדכון מבטל אישורים של גרסאות קודמות");
 		await queueAssignedContributionAgent(conn, item, actor, "edit", [
 			item.events[item.events.length - 1].id,
+			...(heldReview ? [heldReview.id] : []),
 		]);
 		return saveContribution(conn, item);
 	}).then(wakeAgent);
@@ -970,12 +1046,46 @@ export async function recoverContributionSequence(
 	}).then(wakeAgent);
 }
 
+async function redispatchContributionReview(
+	id: string,
+	input: Record<string, unknown>,
+	actor: Contributor,
+): Promise<Contribution> {
+	if (actor.kind !== "human" || !actor.isDoradsoft)
+		throw new Error("רק doradsoft יכול לשלוח מחדש בקשת שינויים לסוכן.");
+	const reviewEventId = uuidField(input.reviewEventId, "reviewEventId");
+	const result = await withContributions(async (conn) => {
+		const item = await readContribution(conn, id, true);
+		const dispatch = contributionReviewDispatch(item);
+		if (!dispatch || dispatch.review.id !== reviewEventId)
+			throw new Error(
+				"בקשת השינויים כבר אינה זמינה לשליחה. יש לרענן את ההצעה ולבדוק את השיוך ואת מצב הסקירה.",
+			);
+		// Concurrent clicks can arrive with the version from before the handoff.
+		// Return the existing work under the same lock without waking it again.
+		if (dispatch.status !== "retryable") return { item, dispatched: false };
+		assertVersion(item, input.version);
+		if (
+			!(await queueAssignedContributionAgent(conn, item, actor, "manual", [
+				reviewEventId,
+			]))
+		)
+			throw new Error(
+				"הבקשה לא נשלחה. יש לשייך את ההצעה לסוכן זמין ולנסות שוב.",
+			);
+		return { item: await saveContribution(conn, item), dispatched: true };
+	});
+	return result.dispatched ? wakeAgent(result.item) : result.item;
+}
+
 export async function updateContribution(
 	raw: unknown,
 	actor: Contributor,
 ): Promise<Contribution> {
 	const input = record(raw),
 		id = uuidField(input.id, "id");
+	if (input.action === "redispatch_review")
+		return redispatchContributionReview(id, input, actor);
 	return withContributions(async (conn) => {
 		const item = await readContribution(conn, id, true);
 		assertVersion(item, input.version);
@@ -1106,6 +1216,50 @@ export async function updateContribution(
 	}).then(wakeAgent);
 }
 
+function normalizeLegacyPlaceCoordinateStrings(
+	state: ChangeState | null,
+): ChangeState | null {
+	if (!state) return state;
+	let normalized: ChangeState | null = null;
+	for (const key of ["latitude", "longitude"]) {
+		const value = state[key];
+		// mysql2 surfaced DECIMAL columns as strings when older snapshots were
+		// captured. Only well-formed decimal notation is normalized; every other
+		// value keeps its strict canonical comparison.
+		if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value)) continue;
+		normalized ??= { ...state };
+		normalized[key] = Number(value);
+	}
+	return normalized ?? state;
+}
+
+function sameStateAfterPlacePolygonUpgrade(
+	kind: string,
+	current: ChangeState | null,
+	reviewed: ChangeState | null,
+): boolean {
+	const placeKind = kind === "place" || kind === "place_identification";
+	const normalizedCurrent = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(current)
+		: current;
+	const normalizedReviewed = placeKind
+		? normalizeLegacyPlaceCoordinateStrings(reviewed)
+		: reviewed;
+	const comparableCurrent =
+		placeKind &&
+		normalizedCurrent &&
+		normalizedCurrent.polygon === null &&
+		normalizedReviewed &&
+		!Object.hasOwn(normalizedReviewed, "polygon")
+			? Object.fromEntries(
+					Object.entries(normalizedCurrent).filter(
+						([key]) => key !== "polygon",
+					),
+				)
+			: normalizedCurrent;
+	return sameState(comparableCurrent, normalizedReviewed);
+}
+
 async function applyReviewedChanges(
 	conn: PoolConnection,
 	item: Contribution,
@@ -1127,7 +1281,8 @@ async function applyReviewedChanges(
 		await assertMetadataNames(conn, change);
 		if (
 			change.sourceTarget &&
-			!sameState(
+			!sameStateAfterPlacePolygonUpgrade(
+				change.sourceTarget.kind,
 				await readContributionSourceFact(
 					conn,
 					change.sourceTarget.kind,
@@ -1139,7 +1294,7 @@ async function applyReviewedChanges(
 			throw new Error(
 				"Conflict: the cited fact changed. Refresh the source proposal before merging.",
 			);
-		if (!sameState(current, change.before))
+		if (!sameStateAfterPlacePolygonUpgrade(change.kind, current, change.before))
 			throw new Error(
 				`Conflict: ${change.kind} changed since this PR was prepared. Edit the PR to review a fresh diff.`,
 			);
@@ -1170,6 +1325,7 @@ export async function mergeContribution(
 			"./contribution-article-import.server"
 		);
 		await ensureArticleLinkPromotionSchema();
+		await ensureDedicationExpirySnapshots();
 		prepared = await withContributions(async (conn) => {
 			const item = await readContribution(conn, id, true);
 			assertVersion(item, prepared.version);
@@ -1210,6 +1366,7 @@ export async function mergeContribution(
 		if (isArticleLinkPr(item)) await applyReviewedArticleLinks(conn, item);
 		else await applyReviewedChanges(conn, item);
 		item.state = "merged";
+		cancelGeneration(item, "The PR was merged");
 		delete item.articleLinkMerge;
 		item.rebasePending = true;
 		addEvent(

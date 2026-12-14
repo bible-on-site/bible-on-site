@@ -376,12 +376,18 @@ async function main() {
   const { increment } = require(compiled);
   const values = [increment(2), increment(-1)];
   fs.mkdirSync('.coverage/unit', { recursive: true });
-  fs.writeFileSync('.coverage/unit/istanbul-coverage.json', JSON.stringify(globalThis.__coverage__));
-  await new Reporter({}, { outputDir: '.coverage/unit', reports: ['lcovonly'] }).onRunComplete(new Set(), {});
+  fs.writeFileSync('.coverage/unit/istanbul-coverage-stale.json', 'not-json');
+  const reporter = new Reporter({}, { outputDir: '.coverage/unit', reports: ['lcovonly'] });
+  reporter.onRunStart();
+  const serializedCoverage = JSON.stringify(globalThis.__coverage__);
+  fs.writeFileSync('.coverage/unit/istanbul-coverage-worker-a.json', serializedCoverage);
+  fs.writeFileSync('.coverage/unit/istanbul-coverage-worker-b.json', serializedCoverage);
+  await reporter.onRunComplete(new Set(), {});
   const lcov = fs.readFileSync('.coverage/unit/lcov.info', 'utf8');
+  const hits = [...lcov.matchAll(/^DA:\\d+,(\\d+)/gm)].map(match => Number(match[1]));
   console.log(JSON.stringify({ values, hasSource: lcov.replaceAll('\\\\', '/').includes('src/alpha.ts'),
-    positiveLines: [...lcov.matchAll(/^DA:\\d+,[1-9]\\d*/gm)].length,
-    rawRemoved: !fs.existsSync('.coverage/unit/istanbul-coverage.json') }));
+    maxHits: Math.max(...hits), positiveLines: hits.filter(hit => hit > 0).length,
+    rawRemoved: fs.readdirSync('.coverage/unit').every(file => !/^istanbul-coverage.*\\.json$/.test(file)) }));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
 `,
@@ -397,6 +403,7 @@ main().catch(error => { console.error(error); process.exitCode = 1; });
 			expect(summary).toMatchObject({
 				values: [3, 0],
 				hasSource: true,
+				maxHits: 4,
 				rawRemoved: true,
 			});
 			expect(summary.positiveLines).toBeGreaterThan(0);

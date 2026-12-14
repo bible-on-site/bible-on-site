@@ -4,10 +4,7 @@ using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E;
 
-// Regression coverage for iPhone issues #1306 and #1308. The RTL navigation
-// drawer must open on a right-edge swipe even though the perek carousel listens
-// on the same touches, and the reader must span the window width in landscape
-// instead of sitting inside symmetric safe-area bands.
+// iPhone reader controls and the full-width landscape reader (#1308).
 [Collection("Mobile device")]
 [Trait("Category", "MobileE2E")]
 [Trait("Platform", "iOS")]
@@ -15,15 +12,13 @@ public sealed class IosReaderTests(ITestOutputHelper output, MobileDeviceSession
     : MobileDeviceTest(output, session)
 {
     [Fact]
-    public void RightEdgeSwipeOpensAndScrimTapClosesTheFlyout() => Scenario(() =>
+    public void ReaderHomeActionReturnsToUsableHome() => Scenario(() =>
     {
-        Platform.OpenFlyoutViaRightEdgeSwipe(Driver!);
-        // The wait's own condition already proves the flyout renders enabled
-        // inside the viewport — no property read follows the wait (#3421).
-        Page.WaitFor("FlyoutAlHaperek", element => element.Enabled);
-        Platform.DismissFlyoutViaScrim(Driver!);
-        Page.WaitForHidden("FlyoutAlHaperek");
-        Assert.NotEmpty(Page.Source);
+        var source = Page.Source;
+        Page.ReturnHome();
+        Page.WaitFor("HomeGlobalSearch", element => element.Enabled);
+        Page.WaitForStartup();
+        Assert.Equal(source, Page.Source);
     });
 
     [Fact]

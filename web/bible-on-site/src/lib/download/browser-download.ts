@@ -18,7 +18,10 @@ export function attachmentFilename(
 		if (utf8) {
 			try {
 				const decoded = decodeURIComponent(
-					utf8[1].trim().replace(/^UTF-8''/i, "").replace(/^"|"$/g, ""),
+					utf8[1]
+						.trim()
+						.replace(/^UTF-8''/i, "")
+						.replace(/^"|"$/g, ""),
 				);
 				if (decoded) {
 					return decoded;
@@ -84,5 +87,10 @@ export function triggerBrowserDownload(blob: Blob, filename: string): void {
 	// Browsers do not necessarily read the blob during click(): Firefox and
 	// Safari queue the download and fetch it later, so an immediate revoke
 	// can cancel it. Release the object URL after a generous window instead.
-	setTimeout(() => URL.revokeObjectURL(url), 30_000);
+	// In hybrid runtimes the revoke is best-effort cleanup and must not keep
+	// the process alive merely because a download handoff happened.
+	const revokeTimer = setTimeout(() => URL.revokeObjectURL(url), 30_000);
+	if (typeof revokeTimer === "object") {
+		revokeTimer.unref();
+	}
 }

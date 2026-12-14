@@ -1,4 +1,5 @@
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml;
@@ -40,6 +41,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = MapTextColor,
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -507,6 +509,25 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
     private static void MapHtmlContent(HtmlViewHandler handler, HtmlView view)
         => handler.UpdateContent();
+
+    private static void MapTextColor(HtmlViewHandler handler, HtmlView view)
+    {
+        if (view.TextColor is { } color)
+        {
+            handler.PlatformView.Foreground = color.ToPlatform();
+        }
+        else if (handler.PlatformView.ReadLocalValue(RichTextBlock.ForegroundProperty) != DependencyProperty.UnsetValue)
+        {
+            handler.PlatformView.ClearValue(RichTextBlock.ForegroundProperty);
+        }
+        else
+        {
+            return;
+        }
+
+        // Hosted quote and raised text controls copy the document foreground.
+        handler.UpdateContent();
+    }
 
     private static void MapFontSize(HtmlViewHandler handler, HtmlView view)
         => handler.UpdateContent();

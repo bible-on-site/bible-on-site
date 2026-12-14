@@ -19,6 +19,7 @@ import { GoogleAnalytics } from "./components/GoogleAnalytics";
 import { JsonLd } from "./components/JsonLd";
 import { NavBar } from "./components/NavBar";
 import { TanahpediaEntryPreview } from "./components/TanahpediaEntryPreview";
+import { TanahpediaLinkPreferences } from "./components/TanahpediaLinkPreferences";
 import { TopNav } from "./components/TopNav";
 
 export const metadata: Metadata = {
@@ -88,7 +89,9 @@ export default function RootLayout({
 
 				<NavBar version={packageJson.version} />
 				{children}
-				{/* Site-wide entity-link preview delegate (#3712). */}
+				{/* Reader-controlled entity-link density (#3877) and the shared
+				    hover/focus preview delegate (#3712). */}
+				<TanahpediaLinkPreferences />
 				<TanahpediaEntryPreview />
 			</body>
 		</html>

@@ -36,6 +36,7 @@ public partial class MasoraViewModel : ObservableObject, IPerushimSheetViewModel
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnitId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Heading))]
     [NotifyPropertyChangedFor(nameof(SeferId))]
     [NotifyPropertyChangedFor(nameof(SeferName))]
@@ -191,6 +192,9 @@ public partial class MasoraViewModel : ObservableObject, IPerushimSheetViewModel
     #region Unit Properties
 
     public int UnitId => Unit?.UnitId ?? 0;
+
+    /// <summary>Whether the displayed unit overlaps either עשרת הדברות passage.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.RangesOverlapPassage(Unit?.Ranges ?? []);
 
     public string Heading => Unit?.Heading ?? string.Empty;
 

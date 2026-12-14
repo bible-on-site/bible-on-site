@@ -99,6 +99,9 @@ public static class TikkunKorimTextBuilder
         {
             var segment = pasuk.Segments[i];
             var reciting = pasuk.RecitingSegment == i + 1;
+            var displayValue = segment.Type is SegmentType.Ktiv or SegmentType.Qri
+                ? TaamimVariants.DisplayValue(pasuk.PerekId, pasuk.PasukNum, pasuk.SegmentIndexOffset + i + 1, segment.Value)
+                : segment.Value;
             switch (segment.Type)
             {
                 case SegmentType.Ptuha:
@@ -114,7 +117,7 @@ public static class TikkunKorimTextBuilder
                     // the note label pieces glue to the value (no space before ")").
                     AppendText(words, "(קְרִי: ", QriNoteColor, NoteFontScale, bold: false,
                         joinPrevious);
-                    AppendText(words, DivineNameMasking.MaskText(segment.Value), reciting ? RecitingColor : QriNoteColor,
+                    AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : QriNoteColor,
                         1f, bold: false, glueToPrevious: false);
                     AppendText(words, ")", QriNoteColor, NoteFontScale, bold: false,
                         glueToPrevious: true);
@@ -123,7 +126,7 @@ public static class TikkunKorimTextBuilder
                 case SegmentType.Ktiv:
                 case SegmentType.Qri: // same-as-ktiv qri — plain text
                     // הסתר שם השם applies at display time only — segments stay canonical.
-                    AppendText(words, DivineNameMasking.MaskText(segment.Value), reciting ? RecitingColor : null,
+                    AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : null,
                         1f, bold: false, joinPrevious);
                     break;
 
@@ -132,7 +135,7 @@ public static class TikkunKorimTextBuilder
                         "Unknown verse segment type");
             }
 
-            joinPrevious = segment.EndsWithMaqaf;
+            joinPrevious = displayValue.EndsWith('־');
         }
     }
 

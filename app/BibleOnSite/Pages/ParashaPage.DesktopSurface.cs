@@ -1,3 +1,4 @@
+using BibleOnSite.Config;
 using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Pages;
@@ -16,19 +17,23 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 {
 	bool IWindowsDesktopSurface.DismissTopmostSurface() => TryHandleReaderBack();
 
-	void IWindowsDesktopSurface.FocusInitialElement()
+	bool IWindowsDesktopSurface.FocusInitialElement()
 	{
-		if (Shell.Current?.CurrentPage == this && !ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen)
 		{
-			NormalNavigationBar.NavigationButton.Focus();
+			return HomeUxPreview.Enabled && Shell.Current?.CurrentPage == this
+				&& NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
+		ChapterSearch.FocusInput();
+		return true;
 	}
 
-	void IWindowsSearchSurface.OpenDesktopSearch() => OnParashaSourceClicked(this, EventArgs.Empty);
+	Task IWindowsSearchSurface.OpenDesktopSearchAsync() =>
+		ParashaUnitPickerPopup.IsVisible ? Task.CompletedTask : OpenReaderSearchAsync();
 
 	void IWindowsFullscreenSurface.ToggleDesktopFullscreen()
 	{
-		if (!ChapterSearch.IsSearchOpen)
+		if (!ChapterSearch.IsSearchOpen && !ParashaUnitPickerPopup.IsVisible)
 		{
 			_chrome.ToggleFullScreen();
 		}

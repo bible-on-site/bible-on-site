@@ -133,11 +133,11 @@ test("failure handoff samples the pinned process while all existing caps remain 
   request.pending = false; request.status = 500;
   f.calls.length = 0;
   assert.deepEqual(await diagnostics.failure(failureSignal()), { status: "captured", pid: 8421 });
-  assert.deepEqual(f.calls.map(x => x.command), [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample", inspectorPath, "sudo"]);
-  assert.deepEqual(f.calls.map(x => x.options.timeout), [5000, 5000, 5000, 5000, 5000, 10000]);
+  assert.deepEqual(f.calls.map(x => x.command), [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample"]);
+  assert.deepEqual(f.calls.map(x => x.options.timeout), [5000, 5000, 5000, 5000]);
   assert.ok(f.calls.every(x => x.options.signal === f.calls[0].options.signal));
   assert.ok(f.calls.at(-1).args.includes("8421"));
-  assert.ok(f.calls.at(-1).args.includes("settings set target.detach-on-error true"));
+  assert.ok(f.calls.every(call => call.command !== "sudo"));
   const evidence = JSON.parse(readFileSync(join(f.directory, `native-failure-${failureSignal().id}.json`), "utf8"));
   assert.equal(evidence.request.test, "Preferences scenario");
   assert.equal(evidence.observation.request.status, 500);
@@ -160,8 +160,8 @@ test("confirmed reader startup failure pins its current app without any pending 
   assert.deepEqual(await diagnostics.failure(failure), { status: "captured", pid: 8421 });
   assert.equal(reads, 1);
   assert.deepEqual(f.calls.map(call => call.command),
-    [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample", inspectorPath, "sudo"]);
-  assert.deepEqual(f.calls.map(call => call.options.timeout), [5000, 5000, 5000, 5000, 5000, 10000]);
+    [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample"]);
+  assert.deepEqual(f.calls.map(call => call.options.timeout), [5000, 5000, 5000, 5000]);
   assert.ok(f.calls.every(call => call.options.signal === f.calls[0].options.signal));
   const evidence = JSON.parse(readFileSync(join(f.directory, `native-failure-${failure.id}.json`), "utf8"));
   assert.equal(evidence.observation.pid, 8421);
@@ -181,7 +181,7 @@ test("reader startup accepts .NET UTC timestamps with seven fractional digits an
 
   assert.deepEqual(await diagnostics.failure(failure), { status: "captured", pid: 8421 });
   assert.ok(f.calls.some(call => call.command === "/usr/bin/sample"));
-  assert.ok(f.calls.some(call => call.command === "sudo"));
+  assert.ok(f.calls.every(call => call.command !== "sudo"));
   const evidence = JSON.parse(readFileSync(join(f.directory, `native-failure-${failure.id}.json`), "utf8"));
   assert.equal(evidence.observation.scenarioStartedAtUtc, failure.scenarioStartedAtUtc);
   assert.equal(evidence.request.deadlineUtc, failure.deadlineUtc);
@@ -371,7 +371,7 @@ test("the failed scenario's last fast-completing command pins the current app at
   const failure = failureSignal({ scenarioStartedAtUtc: "2026-10-28T16:32:10Z" });
   assert.deepEqual(await diagnostics.failure(failure), { status: "captured", pid: 8421 });
   assert.deepEqual(f.calls.map(call => call.command),
-    [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample", inspectorPath, "sudo"]);
+    [inspectorPath, "xcrun", inspectorPath, "/usr/bin/sample"]);
   const evidence = JSON.parse(readFileSync(join(f.directory, `native-failure-${failure.id}.json`), "utf8"));
   assert.equal(evidence.observation.pid, 8421);
   assert.equal(evidence.observation.source, "passive app identity pinned when the scenario issued the command");
@@ -487,7 +487,7 @@ test("a completed HTTP 200 lookup retains its pending capture identity within th
   assert.equal(evidence.observation.request.pending, false);
   assert.equal(evidence.observation.capturedRequest.pending, true);
   assert.equal(evidence.request.scenarioStartedAtUtc, failure.scenarioStartedAtUtc);
-  assert.ok(f.calls.some(call => call.command === "sudo"));
+  assert.ok(f.calls.every(call => call.command !== "sudo"));
 });
 
 for (const [label, observation, failure] of [
@@ -574,18 +574,16 @@ test("a stuck simulator frame cannot block the independently captured pinned sta
       if (args.includes("screenshot")) return frame;
       if (command === "/usr/bin/sample") {
         writeFileSync(args.at(-1), "sampled native stack");
+        finishFrame(Object.assign(new Error("simulator unresponsive"), { killed: true, signal: "SIGTERM" }));
         return { stdout: "", stderr: "" };
       }
-      assert.equal(command, "sudo");
-      assert.ok(f.calls.some(call => call.args.includes("screenshot")));
-      finishFrame(Object.assign(new Error("simulator unresponsive"), { killed: true, signal: "SIGTERM" }));
-      return { stdout: "pinned stack", stderr: "" };
+      assert.fail(`unexpected debugger fallback: ${command}`);
     } });
   assert.equal(result.status, "error", "the failed frame remains an error");
   assert.equal(result.frameError.signal, "SIGTERM");
-  assert.equal(readFileSync(join(f.directory, "stuck-frame-stack-8421.txt"), "utf8"), "pinned stack");
+  assert.equal(readFileSync(join(f.directory, "stuck-frame-sample-8421.txt"), "utf8"), "sampled native stack");
   assert.equal(readFileSync(join(f.directory, "stuck-frame-threads-8421.txt"), "utf8"), "8421 259 W 0 0 main-thread\n");
-  assert.deepEqual(f.calls.map(call => call.options.timeout), [5000, 5000, 5000, 5000, 5000, 10000]);
+  assert.deepEqual(f.calls.map(call => call.options.timeout), [5000, 5000, 5000, 5000]);
   assert.ok(f.calls.every(call => call.options.signal === f.calls[0].options.signal));
   assert.ok(f.calls.every(call => !call.args.includes("spawn") && call.command !== "ps"));
 });
@@ -600,16 +598,28 @@ test("a killed kernel thread capture retains its own error beside surviving evid
       if (command === inspectorPath && args[0] === "--threads") throw threadsKilled;
       if (command === inspectorPath) return { stdout: OWNED, stderr: "" };
       if (args.includes("screenshot")) writeFileSync(args.at(-1), "frame");
+      if (command === "/usr/bin/sample") writeFileSync(args.at(-1), "sampled native stack");
       return { stdout: "pinned stack", stderr: "" };
     } });
   assert.equal(result.status, "error", "a failed kernel capture keeps the error status");
   assert.equal(result.threadsError.signal, "SIGTERM");
   assert.equal(JSON.parse(readFileSync(join(f.directory, "dead-threads-threads-error.json"), "utf8")).signal, "SIGTERM");
-  assert.equal(readFileSync(join(f.directory, "dead-threads-stack-8421.txt"), "utf8"), "pinned stack");
+  assert.equal(readFileSync(join(f.directory, "dead-threads-sample-8421.txt"), "utf8"), "sampled native stack");
   assert.equal(readFileSync(join(f.directory, "dead-threads.png"), "utf8"), "frame");
 });
 
-test("a native sample finishes before debugger attachment and survives a failed debugger", async t => {
+test("a usable native sample completes the failure capture without attaching a debugger", async t => {
+  const f = diagnosticFixture(t);
+  const result = await samplePinnedIosApp({ udid, pid: 8421,
+    prefix: join(f.directory, "sample-only"), deadlineUtc: failureSignal().deadlineUtc, now: f.now,
+    execute: f.execute });
+  assert.equal(result.status, "captured");
+  assert.equal(readFileSync(join(f.directory, "sample-only-sample-8421.txt"), "utf8"), "sampled native stack");
+  assert.ok(f.calls.some(call => call.command === "/usr/bin/sample"));
+  assert.ok(f.calls.every(call => call.command !== "sudo"), "a usable one-second sample avoids the expensive debugger attach");
+});
+
+test("an empty native sample finishes before debugger attachment and preserves the debugger failure", async t => {
   const f = diagnosticFixture(t);
   let finishSample;
   const sample = new Promise(resolve => { finishSample = resolve; });
@@ -619,7 +629,6 @@ test("a native sample finishes before debugger attachment and survives a failed 
       if (command === "/usr/bin/sample") {
         f.calls.push({ command, args, options });
         assert.deepEqual(args, ["8421", "1", "-file", join(f.directory, "sample-before-debugger-sample-8421.txt")]);
-        writeFileSync(args.at(-1), "native call tree\nmain-thread waiting in InitializeComponent");
         await sample;
         return { stdout: "", stderr: "" };
       }
@@ -636,13 +645,12 @@ test("a native sample finishes before debugger attachment and survives a failed 
   const result = await sampling;
   assert.equal(result.status, "error");
   assert.equal(result.error.signal, "SIGTERM");
-  assert.equal(readFileSync(join(f.directory, "sample-before-debugger-sample-8421.txt"), "utf8"),
-    "native call tree\nmain-thread waiting in InitializeComponent");
+  assert.ok(!readdirSync(f.directory).includes("sample-before-debugger-sample-8421.txt"));
   assert.equal(JSON.parse(readFileSync(join(f.directory, "sample-before-debugger-stack-error.json"), "utf8")).signal,
     "SIGTERM");
 });
 
-test("a killed native sample retains partial output and falls back to the existing debugger", async t => {
+test("a killed native sample uses its partial output without attaching the debugger", async t => {
   const f = diagnosticFixture(t);
   const sampleKilled = Object.assign(new Error("sample timed out"), { killed: true, signal: "SIGTERM" });
   const result = await samplePinnedIosApp({ udid, pid: 8421,
@@ -655,12 +663,27 @@ test("a killed native sample retains partial output and falls back to the existi
       }
       return f.execute(command, args, options);
     } });
-  assert.equal(result.status, "captured", "a successful debugger remains usable after a failed sample");
+  assert.equal(result.status, "captured", "partial native frames remain useful after a killed sample");
   assert.equal(result.sampleError.signal, "SIGTERM");
   assert.equal(readFileSync(join(f.directory, "partial-sample-sample-8421.txt"), "utf8"), "partial native call tree");
   assert.equal(JSON.parse(readFileSync(join(f.directory, "partial-sample-sample-error.json"), "utf8")).signal, "SIGTERM");
-  assert.equal(readFileSync(join(f.directory, "partial-sample-stack-8421.txt"), "utf8"), "captured");
-  assert.ok(f.calls.at(-1).args.includes("--attach-pid"));
+  assert.ok(!readdirSync(f.directory).includes("partial-sample-stack-8421.txt"));
+  assert.ok(f.calls.every(call => call.command !== "sudo"));
+});
+
+test("a stale native sample cannot satisfy the current failure capture", async t => {
+  const f = diagnosticFixture(t);
+  const prefix = join(f.directory, "stale-sample");
+  writeFileSync(`${prefix}-sample-8421.txt`, "stale output from an earlier run");
+  const result = await samplePinnedIosApp({ udid, pid: 8421,
+    prefix, deadlineUtc: failureSignal().deadlineUtc, now: f.now,
+    execute: async (command, args, options) => {
+      if (command === "/usr/bin/sample") throw Object.assign(new Error("sample never started"), { signal: "SIGTERM" });
+      return f.execute(command, args, options);
+    } });
+  assert.equal(result.status, "captured");
+  assert.ok(f.calls.some(call => call.command === "sudo"));
+  assert.equal(readFileSync(`${prefix}-stack-8421.txt`, "utf8"), "captured");
 });
 
 for (const listing of ["", "8421 Z " + appPath(udid), "8421 L " + appPath("B8D3DB6B-98FB-4E92-9ACE-9BC307F7FDE7")]) {
@@ -674,16 +697,19 @@ for (const listing of ["", "8421 Z " + appPath(udid), "8421 L " + appPath("B8D3D
           f.calls.push({ command, args, options });
           return { stdout: listing, stderr: "" };
         }
-        const captured = await f.execute(command, args, options);
-        if (command === "/usr/bin/sample") sampled = true;
-        return captured;
+        if (command === "/usr/bin/sample") {
+          sampled = true;
+          f.calls.push({ command, args, options });
+          return { stdout: "", stderr: "" };
+        }
+        return f.execute(command, args, options);
       } });
     assert.equal(result.status, "error");
     assert.equal(result.error.message, "Pinned process no longer belongs to this simulator; no debugger attached.");
     assert.ok(f.calls.every(call => call.command !== "sudo"));
     assert.equal(readFileSync(join(f.directory, "replaced-after-sample-process-8421.txt"), "utf8"), OWNED);
     assert.equal(readFileSync(join(f.directory, "replaced-after-sample-before-debugger-processes.txt"), "utf8"), listing);
-    assert.equal(readFileSync(join(f.directory, "replaced-after-sample-sample-8421.txt"), "utf8"), "sampled native stack");
+    assert.ok(!readdirSync(f.directory).includes("replaced-after-sample-sample-8421.txt"));
   });
 }
 
@@ -694,7 +720,11 @@ test("ownership inspection and native sampling share the existing fifteen-second
     prefix: join(f.directory, "remaining-budget"), deadlineUtc: "2026-10-28T17:33:00Z", now: () => clock,
     execute: async (command, args, options) => {
       if (command === inspectorPath && args[0] !== "--threads" && f.calls.length === 0) clock += 5000;
-      if (command === "/usr/bin/sample") clock += 3000;
+      if (command === "/usr/bin/sample") {
+        clock += 3000;
+        f.calls.push({ command, args, options });
+        return { stdout: "", stderr: "" };
+      }
       return f.execute(command, args, options);
     } });
   assert.equal(result.status, "captured");
@@ -709,14 +739,18 @@ test("a native sample cannot start a debugger after consuming the remaining hand
     prefix: join(f.directory, "sample-deadline"), deadlineUtc: "2026-10-28T16:33:05Z", now: () => clock,
     execute: async (command, args, options) => {
       if (command === inspectorPath && args[0] !== "--threads") clock += 1000;
-      if (command === "/usr/bin/sample") clock += 4000;
+      if (command === "/usr/bin/sample") {
+        clock += 4000;
+        f.calls.push({ command, args, options });
+        return { stdout: "", stderr: "" };
+      }
       return f.execute(command, args, options);
     } });
   assert.equal(result.status, "error");
   assert.equal(result.error.message, "Failure sampling deadline expired.");
   assert.equal(f.calls.at(-1).command, "/usr/bin/sample");
   assert.equal(f.calls.at(-1).options.timeout, 4000);
-  assert.equal(readFileSync(join(f.directory, "sample-deadline-sample-8421.txt"), "utf8"), "sampled native stack");
+  assert.ok(!readdirSync(f.directory).includes("sample-deadline-sample-8421.txt"));
   assert.ok(f.calls.every(call => call.command !== "sudo"));
 });
 

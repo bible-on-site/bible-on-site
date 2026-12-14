@@ -13,7 +13,7 @@ public class PreferencesPageBase : ContentPage
         // navigation-time BackChrome apply must land on the same value — a
         // late correction is what reflowed headers in 5.0.210.
         ShowBack = BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
-            PreferencesService.Instance.InAppBackButton);
+            PreferencesService.Instance.InAppBackButton, Config.HomeUxPreview.Enabled);
     }
 
     public static readonly BindableProperty ShowBackProperty =

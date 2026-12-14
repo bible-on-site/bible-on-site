@@ -9,9 +9,9 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
-import { RevalidationWarning } from "~/components/RevalidationWarning";
 import { TopBar } from "~/components/TopBar";
 import { UndoToastProvider } from "~/components/UndoToast";
+import { WebsiteRevalidationQueue } from "~/components/WebsiteRevalidationQueue";
 import appCss from "../styles/app.css?url";
 
 const queryClient = new QueryClient({
@@ -61,10 +61,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 			<body className="bg-gray-50 min-h-screen font-sans">
 				<UndoToastProvider>
 					<TopBar archive={archive} />
-					{!archive && <RevalidationWarning />}
 					<main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 						{children}
 					</main>
+					{!archive && <WebsiteRevalidationQueue />}
 					{!archive && <TanStackRouterDevtools position="bottom-right" />}
 				</UndoToastProvider>
 				<Scripts />

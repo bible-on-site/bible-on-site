@@ -1,4 +1,4 @@
-/* Sefer blank-page panel (#2544): פרשנים/מאמרים tabs flanking the date,
+/* Sefer blank-page panel (#2544): פירושים/מאמרים tabs flanking the date,
    diagonal inner tab edges, the wrapping
    perush tag list, pasuk-grouped commentary, and the articles masonry. */
 
@@ -9,18 +9,16 @@
 .panelRoot,
 .articleFullscreen {
 	--sefer-panel-cover: var(--cover-color, #6b5835);
-	--sefer-panel-paper: color-mix(in srgb, var(--sefer-panel-cover) 8%, #fffdf5);
+	--sefer-panel-paper: var(--surface-elevated, #fff);
 	--sefer-panel-muted-fill: color-mix(in srgb, var(--sefer-panel-cover) 14%, #f0ead8);
 	--sefer-panel-hover-fill: color-mix(in srgb, var(--sefer-panel-cover) 20%, #e8e0cc);
 	--sefer-panel-border: color-mix(in srgb, var(--sefer-panel-cover) 34%, #d4c9a8);
-	--sefer-panel-border-soft: color-mix(in srgb, var(--sefer-panel-cover) 24%, #e0d8c0);
 	--sefer-panel-ink: color-mix(in srgb, var(--sefer-panel-cover) 30%, #463923);
 	--sefer-panel-ink-strong: color-mix(in srgb, var(--sefer-panel-cover) 30%, #302818);
-	/* The lightest covers still tint the text colors; their share stays low
-	   enough for a 4.5:1 normal-text contrast floor on the paper wash. */
 	--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 20%, #62513a);
 	--sefer-panel-selected: color-mix(in srgb, var(--sefer-panel-cover) 34%, #39301f);
 	--sefer-panel-selected-ink: #fffdf5;
+	--sefer-panel-active-tab: color-mix(in srgb, var(--sefer-panel-cover) 25%, #eeeadf);
 }
 
 .panelRoot {
@@ -31,6 +29,7 @@
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
+	padding-bottom: var(--sefer-leaf-bottom-inset, 15px);
 }
 
 /* The leaf's free outer edge stays a page-turn surface (#2994): the same
@@ -55,9 +54,9 @@
 }
 
 .panelTab {
-	--tab-fill: var(--sefer-panel-muted-fill);
+	--tab-fill: color-mix(in srgb, var(--sefer-panel-paper) 88%, var(--muted-text));
+	--tab-hover-fill: color-mix(in srgb, var(--sefer-panel-paper) 82%, var(--muted-text));
 	--tab-border: var(--sefer-panel-border);
-	--tab-active-fill: var(--sefer-panel-paper);
 	appearance: none;
 	font: inherit;
 	min-width: 0;
@@ -108,7 +107,8 @@
 	inset: 1px 1px 0;
 	z-index: -1;
 	clip-path: var(--tab-closed-clip);
-	background: var(--tab-active-fill);
+	background: var(--sefer-panel-active-tab);
+	box-shadow: inset 0 0 7px rgb(255 255 255 / 0.16);
 	transition: clip-path 0.24s ease;
 }
 .panelTab[aria-selected="true"]::after {
@@ -122,20 +122,26 @@
 
 @media (hover: hover) {
 	.panelTab:hover {
-		--tab-fill: var(--sefer-panel-hover-fill);
+		--tab-fill: var(--tab-hover-fill);
 	}
-}
-
-.panelTab:focus-visible {
-	--tab-border: #1a73e8;
-	text-decoration: underline;
-	text-underline-offset: 4px;
 }
 
 .panelTab[aria-selected="true"] {
 	--tab-border: var(--sefer-panel-muted);
-	color: var(--sefer-panel-ink-strong);
 	font-weight: 700;
+}
+
+.panelTab:focus-visible {
+	--tab-border: var(--link-accent);
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+
+@media (forced-colors: active) {
+	.panelTab[aria-selected="true"] {
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
 }
 
 /* Paired-header contract (#2994): the date sits on the same baseline as
@@ -165,8 +171,6 @@
 	min-height: 0;
 	margin-top: 0;
 	display: grid;
-	border: 1px solid var(--sefer-panel-border);
-	border-radius: 0 0 var(--radius-md) var(--radius-md);
 	background: var(--sefer-panel-paper);
 	overflow: hidden;
 }
@@ -247,7 +251,7 @@
 	pointer-events: none;
 }
 
-/* ─── פרשנים panel ─────────────────────────────────── */
+/* ─── פירושים panel ─────────────────────────────────── */
 
 .tagArea {
 	display: flex;
@@ -255,8 +259,8 @@
 	flex-shrink: 0;
 	min-height: 0;
 	max-height: 45%;
-	padding: 10px 12px 6px;
-	border-bottom: 1px dashed var(--sefer-panel-border-soft);
+	padding: var(--sefer-picker-offset, 10px) 0 6px;
+	border-bottom: 1px dashed var(--border-subtle);
 }
 
 .tagList {
@@ -271,7 +275,7 @@
 	flex-direction: var(--sefer-spine-row, row);
 	gap: 6px;
 	margin: 0;
-	padding: 0;
+	padding: 4px 12px;
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -329,14 +333,15 @@
 	align-items: center;
 	gap: 8px;
 	margin-top: 8px;
+	padding-inline: 12px;
 	font-size: 0.78rem;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 }
 
 /* Reading-time estimate for a single displayed perush (#2607). */
 .scopeMetric {
 	font-size: 0.72rem;
-	color: var(--sefer-panel-muted);
+	color: var(--muted-text);
 }
 
 .scopeToggle {
@@ -369,7 +374,7 @@
 	gap: 8px;
 	flex-shrink: 0;
 	padding: 8px 12px;
-	border-bottom: 1px dashed var(--sefer-panel-border-soft);
+	border-bottom: 1px dashed var(--border-subtle);
 }
 
 .deepTitle {
@@ -382,13 +387,13 @@
 .deepName {
 	font-size: 0.95rem;
 	font-weight: 700;
-	color: var(--sefer-panel-ink);
+	color: var(--foreground);
 	margin: 0;
 }
 
 .deepParshan {
 	font-size: 0.75rem;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 }
 
 /* Selection scope under the deep-linked perush's title (#2607): the
@@ -396,7 +401,7 @@
    the narrowed scope stays explicit. */
 .deepScope {
 	font-size: 0.72rem;
-	color: var(--sefer-panel-muted);
+	color: var(--muted-text);
 }
 
 /* Reading-time estimate on the deep-linked perush header (#2607). */
@@ -404,7 +409,7 @@
 	display: block;
 	font-size: 0.72rem;
 	font-weight: 400;
-	color: var(--sefer-panel-muted);
+	color: var(--muted-text);
 }
 
 .deepBack {
@@ -444,8 +449,8 @@
 }
 
 .commentaryGroup {
-	--highlight-rest-border: var(--sefer-panel-border);
-	border-right: 3px solid var(--sefer-panel-border);
+	--highlight-rest-border: var(--border-subtle);
+	border-right: 3px solid var(--highlight-rest-border);
 	padding-right: 12px;
 	margin-bottom: 14px;
 	scroll-margin-block-start: 8px;
@@ -498,14 +503,14 @@
 }
 
 .commentaryPerush + .commentaryPerush {
-	border-top: 1px dashed var(--sefer-panel-border-soft);
+	border-top: 1px dashed var(--border-subtle);
 	padding-top: 8px;
 }
 
 .commentaryPerushName {
 	font-size: 0.8rem;
 	font-weight: 700;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 	margin-bottom: 4px;
 }
 
@@ -601,7 +606,7 @@
 .noteContent + .noteContent {
 	margin-top: 8px;
 	padding-top: 8px;
-	border-top: 1px dashed var(--sefer-panel-border-soft);
+	border-top: 1px dashed var(--border-subtle);
 }
 
 .noteError {
@@ -625,7 +630,7 @@
 .emptyState {
 	margin: 0;
 	padding: 16px;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 	font-size: 0.9rem;
 	text-align: center;
 }
@@ -694,7 +699,7 @@
 
 .articleCardAuthorName {
 	font-size: 0.75rem;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 }
 
 .articleCardTitle {
@@ -708,7 +713,7 @@
 .articleCardAbstract {
 	font-size: 0.8rem;
 	line-height: 1.55;
-	color: #555;
+	color: var(--muted-text);
 	display: -webkit-box;
 	-webkit-line-clamp: 4;
 	line-clamp: 4;
@@ -736,7 +741,7 @@
 	display: block;
 	margin-top: 4px;
 	font-size: 0.72rem;
-	color: var(--sefer-panel-muted);
+	color: var(--muted-text);
 }
 
 /* ─── לקריאה נוספת group (#3752) — secondary coverage below the
@@ -746,14 +751,14 @@
 .furtherReadingGroup {
 	margin-top: 4px;
 	padding-top: 10px;
-	border-top: 1px solid var(--sefer-panel-border);
+	border-top: 1px solid var(--border-subtle);
 }
 
 .furtherReadingTitle {
 	margin: 0 0 10px;
 	font-size: 0.85rem;
 	font-weight: 700;
-	color: var(--hc-muted, var(--sefer-panel-muted));
+	color: var(--muted-text);
 }
 
 /* ─── Article fullscreen (item 7) ───────────────────── */
@@ -803,11 +808,9 @@
 @media (prefers-color-scheme: dark) {
 	.panelRoot,
 	.articleFullscreen {
-		--sefer-panel-paper: color-mix(in srgb, var(--sefer-panel-cover) 13%, #1f1a12);
 		--sefer-panel-muted-fill: color-mix(in srgb, var(--sefer-panel-cover) 20%, #2a241a);
 		--sefer-panel-hover-fill: color-mix(in srgb, var(--sefer-panel-cover) 27%, #342c1e);
 		--sefer-panel-border: color-mix(in srgb, var(--sefer-panel-cover) 38%, #4a4030);
-		--sefer-panel-border-soft: color-mix(in srgb, var(--sefer-panel-cover) 28%, #3a3226);
 		--sefer-panel-ink: color-mix(in srgb, var(--sefer-panel-cover) 30%, #d0bd92);
 		--sefer-panel-ink-strong: color-mix(in srgb, var(--sefer-panel-cover) 24%, #e5d7b2);
 		--sefer-panel-muted: color-mix(in srgb, var(--sefer-panel-cover) 20%, #baa980);
@@ -815,51 +818,17 @@
 		   parchment in the fill for the dark chip text to clear 4.5:1. */
 		--sefer-panel-selected: color-mix(in srgb, var(--sefer-panel-cover) 30%, #d5c49b);
 		--sefer-panel-selected-ink: #211a10;
+		--sefer-panel-active-tab: color-mix(in srgb, var(--sefer-panel-cover) 10%, #0b0f16);
 	}
 
 	.panelTab {
-		--tab-fill: var(--sefer-panel-muted-fill);
-		--tab-active-fill: var(--sefer-panel-paper);
-		--tab-border: var(--sefer-panel-border);
+		--tab-fill: #2c303d;
+		--tab-hover-fill: #373b48;
 		color: var(--hc-muted, var(--sefer-panel-ink-strong));
-	}
-
-	@media (hover: hover) {
-		.panelTab:hover {
-			--tab-fill: var(--sefer-panel-hover-fill);
-		}
-	}
-
-	.panelTab[aria-selected="true"] {
-		--tab-border: var(--sefer-panel-muted);
-		color: var(--sefer-panel-ink-strong);
-	}
-
-	/* .panelDate needs no dark override (#2994): it now reads
-	   --pasuk-num-color, the same token .pageHeaderRow uses, so it
-	   tracks the facing header color in every scheme. */
-
-	.panelStage {
-		border-color: var(--sefer-panel-border);
-		background: var(--sefer-panel-paper);
-	}
-
-	.panel {
-		background: var(--sefer-panel-paper);
-	}
-
-	.tagArea,
-	.deepHeader {
-		border-color: var(--sefer-panel-border-soft);
 	}
 
 	.noteContent {
 		color: #e8eaed;
-	}
-
-	.commentaryPerush + .commentaryPerush,
-	.noteContent + .noteContent {
-		border-color: var(--sefer-panel-border-soft);
 	}
 
 	.perushTag {
@@ -880,15 +849,6 @@
 		color: var(--sefer-panel-selected-ink);
 	}
 
-	.scopeRow,
-	.commentaryPerushName,
-	.deepParshan,
-	.articleCardAuthorName,
-	.articleCardAbstract,
-	.emptyState {
-		color: var(--hc-muted, var(--sefer-panel-muted));
-	}
-
 	.scopeToggle,
 	.deepBack,
 	.noteRetry {
@@ -905,14 +865,8 @@
 		}
 	}
 
-	.deepName,
 	.articleCardTitle {
 		color: var(--hc-muted, var(--sefer-panel-ink));
-	}
-
-	.commentaryGroup {
-		--highlight-rest-border: var(--sefer-panel-border);
-		border-right-color: var(--sefer-panel-border);
 	}
 
 	.commentaryGroup[data-pasuk-highlight] {
@@ -931,28 +885,12 @@
 		}
 	}
 
-	.articleCard {
-		background: var(--sefer-panel-paper);
-		border-color: var(--sefer-panel-border);
-	}
-
 	@media (hover: hover) {
 		.articleCard:hover {
 			border-color: var(--hc-muted, var(--sefer-panel-muted));
 		}
 	}
 
-	.panelArticleOverlay {
-		background: var(--sefer-panel-paper);
-	}
-
-	.articleFullscreen {
-		background: var(--sefer-panel-paper);
-	}
-
-	.articleFullscreenBody [data-article-view] > fieldset {
-		background: var(--sefer-panel-paper);
-	}
 }
 
 .commentaryGroup[data-pasuk-highlight="fading"] {

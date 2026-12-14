@@ -8,6 +8,7 @@ import {
 	bulletinApprovalSql,
 	planBulletinApprovals,
 } from "~/server/bulletin-approval-plan";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 
 const schema = `bulletin_approval_${randomBytes(10).toString("hex")}`;
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -67,6 +68,7 @@ print(json.dumps(namespace["parse_statements"](namespace["preprocess_sql"](sys.s
 async function apply(sql: string): Promise<void> {
 	const connection = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: 3306,
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -106,6 +108,7 @@ beforeAll(async () => {
 		);
 	admin = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: 3306,
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),

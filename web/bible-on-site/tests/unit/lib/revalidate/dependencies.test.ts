@@ -10,6 +10,10 @@
 jest.mock("../../../../src/lib/api-client", () => ({
 	query: jest.fn(),
 }));
+jest.mock("node:fs/promises", () => ({
+	...jest.requireActual("node:fs/promises"),
+	readFile: jest.fn(),
+}));
 
 // Closed fixture: parasha unit 1 covers perek 5 (torah) and perek 6
 // (haftara); unit 2 has no auxiliary ranges; masora unit 1 covers perek 9.
@@ -39,9 +43,15 @@ jest.mock("../../../../src/lib/authors", () => ({
 	normalizeAuthorName: (name: string) => name.trim(),
 }));
 
+import { readFile } from "node:fs/promises";
+import { decodePathParams } from "next/dist/server/lib/router-utils/decode-path-params";
 import { query } from "../../../../src/lib/api-client";
 import { SEFER_NAME_BY_ID } from "../../../../src/lib/dedications/service";
 import { resolveEntityChanges } from "../../../../src/lib/revalidate/dependencies";
+import {
+	isIndexedWarmTarget,
+	resolveWarmTargets,
+} from "../../../../src/lib/revalidate/warm-targets";
 
 const mockQuery = query as jest.MockedFunction<typeof query>;
 
@@ -626,6 +636,40 @@ describe("resolveEntityChanges", () => {
 		expect(out.tags).toContain("tanahpedia-mention-refs");
 	});
 
+	it("warms a new pedia entry with literal URL punctuation without a build target", async () => {
+		const name = 'מי אמר? #1 50% "נח"';
+		const publicPath = `/pedia/${encodeURIComponent(name)}`;
+		stubDb({ entryId: "new-entry" });
+		jest
+			.mocked(readFile)
+			.mockResolvedValueOnce(
+				JSON.stringify({ version: 1, tags: [], owners: [], entries: [] }),
+			);
+
+		const out = await resolveEntityChanges([
+			{ kind: "pedia-entry", uniqueName: name },
+		]);
+
+		expect(out.paths).toContain('/pedia/מי אמר%3F %231 50%25 "נח"');
+		expect(out.tags).toContain(`_N_T_${decodePathParams(publicPath)}`);
+		expect(await isIndexedWarmTarget(publicPath)).toBe(false);
+		expect(await resolveWarmTargets(out)).toEqual([
+			"/sitemap.xml",
+			publicPath,
+			"/pedia",
+		]);
+	});
+
+	it("keeps quoted and literal-escape pedia names distinct", async () => {
+		stubDb({ entryId: null });
+		const out = await resolveEntityChanges([
+			{ kind: "pedia-entries", uniqueNames: ['שם "נח"', "שם %22נח%22"] },
+		]);
+		expect(out.paths).toContain('/pedia/שם "נח"');
+		expect(out.paths).toContain("/pedia/שם %2522נח%2522");
+		expect(out.tags).toContain("_N_T_/pedia/שם %22נח%22");
+	});
+
 	it("resolves a pedia entity through its live links unioned with the event", async () => {
 		stubDb({
 			entityEntries: ["משה"],
@@ -1070,7 +1114,7 @@ describe("resolveEntityChanges", () => {
 			expect.arrayContaining([
 				"/parasha/2",
 				"/929/5/9",
-				"/pedia/persons#abraham",
+				"/pedia/persons%23abraham",
 			]),
 		);
 	});

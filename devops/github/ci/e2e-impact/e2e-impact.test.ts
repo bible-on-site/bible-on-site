@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,12 +33,104 @@ import {
 	scanAutomationIds,
 } from "./collect-appium.ts";
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
-import { extractZip } from "./github.ts";
+import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
 } from "../../../e2e-coverage-trees/model.ts";
+
+test("only optional baseline downloads can fall back when artifact storage is busy", async (context) => {
+	const statuses = [503, 503, 403];
+	const mockRequest = (_options: unknown, onResponse: (response: EventEmitter) => void) => {
+		const response = Object.assign(new EventEmitter(), {
+			statusCode: statuses.shift(),
+			headers: {},
+		});
+		return Object.assign(new EventEmitter(), {
+			end() {
+				queueMicrotask(() => {
+					onResponse(response);
+					response.emit("data", Buffer.from("fixture response"));
+					response.emit("end");
+				});
+			},
+		});
+	};
+	context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+	syncBuiltinESMExports();
+	const artifact = { id: 123, name: "api-e2e-coverage.master", createdAt: "" };
+	try {
+		assert.equal(
+			await downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			null,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused"),
+			/GitHub API 503/,
+		);
+		await assert.rejects(
+			downloadArtifact("owner/repo", artifact, "fixture", "unused", true),
+			/GitHub API 403/,
+		);
+	} finally {
+		context.mock.restoreAll();
+		syncBuiltinESMExports();
+	}
+});
+
+test("artifact API reads retry transient connection resets before failing", async (context) => {
+	let calls = 0;
+	const mockRequest = (_options: unknown, onResponse: (response: EventEmitter) => void) => {
+		calls++;
+		const request = new EventEmitter() as EventEmitter & { end(): void };
+		request.end = () => {
+			queueMicrotask(() => {
+				if (calls < 3) {
+					request.emit("error", Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
+					return;
+				}
+				const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
+				onResponse(response);
+				response.emit("data", Buffer.from(JSON.stringify({ artifacts: [] })));
+				response.emit("end");
+			});
+		};
+		return request;
+	};
+	context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+	syncBuiltinESMExports();
+	try {
+		assert.equal(await findArtifact("owner/repo", "app-mobile-e2e-plan.1.ios", "fixture"), null);
+		assert.equal(calls, 3);
+	} finally {
+		context.mock.restoreAll();
+		syncBuiltinESMExports();
+	}
+});
+
+test("artifact API network retry stops on permanent errors and after the bounded attempts", async (context) => {
+	for (const [code, expectedCalls] of [["EINVAL", 1], ["ECONNRESET", 3]]) {
+		let calls = 0;
+		const mockRequest = () => {
+			calls++;
+			const request = new EventEmitter() as EventEmitter & { end(): void };
+			request.end = () => queueMicrotask(() =>
+				request.emit("error", Object.assign(new Error(`controlled ${code}`), { code })));
+			return request;
+		};
+		context.mock.method(https, "request", mockRequest as unknown as typeof https.request);
+		syncBuiltinESMExports();
+		try {
+			await assert.rejects(findArtifact("owner/repo", "artifact", "fixture"),
+				code === "EINVAL" ? /EINVAL/ : /ECONNRESET/);
+			assert.equal(calls, expectedCalls);
+		} finally {
+			context.mock.restoreAll();
+			syncBuiltinESMExports();
+		}
+	}
+});
 
 // ── Fixtures ────────────────────────────────────────────────────────────
 

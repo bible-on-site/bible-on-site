@@ -1,5 +1,6 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { SESSION_EXPIRED_PREFIX } from "./lib/server-fn-errors";
+import { trackAdminRequest } from "./server/admin-shutdown.server";
 import {
 	buildClearSessionCookie,
 	buildSessionCookie,
@@ -10,7 +11,10 @@ import {
 	verifyIdToken,
 	verifyServiceAccessToken,
 } from "./server/auth";
-import { rescanDedicationExpiries } from "./server/dedication-expiry";
+import {
+	rescanDedicationExpiries,
+	startDedicationExpiryDiscovery,
+} from "./server/dedication-expiry";
 import { ensureEmailWorkerStarted } from "./server/email-worker-runtime.server";
 import {
 	measureCovEnabled,
@@ -28,6 +32,7 @@ if (productionRuntime()) ensureContributionMigrationsStarted();
 // was down. Skipped when the website endpoint is not configured — every
 // flush would no-op on the same check anyway.
 if (process.env.VITE_WEBSITE_URL && process.env.REVALIDATE_SECRET) {
+	startDedicationExpiryDiscovery();
 	void rescanDedicationExpiries().catch((error) =>
 		console.error("dedication expiry rescan failed:", error),
 	);
@@ -67,8 +72,8 @@ function resolveRequestOrigin(request: Request): {
 	};
 }
 
-export default createServerEntry({
-	async fetch(request) {
+const server = {
+	async fetch(request: Request) {
 		// A transient database failure clears the startup guard. Health checks
 		// and later requests can restart the pass without another deployment.
 		if (productionRuntime()) ensureContributionMigrationsStarted();
@@ -165,6 +170,14 @@ export default createServerEntry({
 		}
 
 		return handler.fetch(request);
+	},
+};
+
+export default createServerEntry({
+	fetch(request) {
+		return productionRuntime()
+			? trackAdminRequest(() => server.fetch(request))
+			: server.fetch(request);
 	},
 });
 

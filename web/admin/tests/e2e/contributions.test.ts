@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import { canonicalJson } from "../../src/lib/canonical-json";
 import { CONTRIBUTION_API_VERSION } from "../../src/lib/tanahpedia/contribution-api";
 import { CONTRIBUTION_RECORDS } from "../../src/lib/tanahpedia/contribution-records";
@@ -30,6 +31,33 @@ async function capture(
 		await page.screenshot({ path, fullPage: true, style });
 	}
 	await info.attach(name, { path, contentType: "image/png" });
+}
+
+/** Reads the created contribution id from either legacy queue URLs or the
+ * canonical numbered detail routes, resolving the number through the store. */
+async function createdContributionId(page: Page): Promise<string> {
+	const url = new URL(page.url());
+	const direct = url.searchParams.get("id");
+	if (direct) return direct;
+	const match = url.pathname.match(/^\/(issue|pr)\/(\d+)/);
+	if (!match) throw new Error("Created contribution URL missing");
+	const database = new URL(process.env.DB_URL ?? "");
+	database.searchParams.delete("ssl-mode");
+	const connection = await mysql.createConnection({
+		uri: database.toString(),
+		...allowLoopbackMysqlPublicKeyRetrieval(database.hostname),
+	});
+	try {
+		const [rows] = await connection.execute<RowDataPacket[]>(
+			"SELECT id FROM tanahpedia_contribution WHERE number = ?",
+			[Number(match[2])],
+		);
+		const id = rows[0]?.id as string | undefined;
+		if (!id) throw new Error("Created contribution row missing");
+		return id;
+	} finally {
+		await connection.end();
+	}
 }
 
 test.describe("Issues and typed pull requests", () => {
@@ -230,8 +258,7 @@ test.describe("Issues and typed pull requests", () => {
 		page: Page,
 		title: string,
 	) {
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		const agent = JSON.stringify({
 			id: "e2e-place-agent",
 			name: "Local LLM",
@@ -239,9 +266,10 @@ test.describe("Issues and typed pull requests", () => {
 			isDoradsoft: false,
 		});
 		reviewerDatabase.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(
-			reviewerDatabase.toString(),
-		);
+		const connection = await mysql.createConnection({
+			uri: reviewerDatabase.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(reviewerDatabase.hostname),
+		});
 		try {
 			// Treat the fixture as a proposal from an agent so reviewer approval is required.
 			const [result] = await connection.execute<mysql.ResultSetHeader>(
@@ -436,10 +464,12 @@ test.describe("Issues and typed pull requests", () => {
 		const database = contributionReviewerDatabase();
 		const title = `רעמסס - בדיקת שחזור ${randomUUID().slice(0, 8)}`;
 		await createRamesesProposal(page, title);
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		database.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(database.toString());
+		const connection = await mysql.createConnection({
+			uri: database.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(database.hostname),
+		});
 		try {
 			// Exercise a real validator error from a malformed stored before snapshot.
 			// Only the owned, loopback proposal changes. The proposed fields stay valid.
@@ -647,8 +677,7 @@ test.describe("Issues and typed pull requests", () => {
 			.getByRole("button", { name: "פתיחת פנייה", exact: true })
 			.click();
 		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-		const issueId = new URL(page.url()).searchParams.get("id");
-		if (!issueId) throw new Error("Created issue ID missing");
+		const issueId = await createdContributionId(page);
 		await expect(
 			page.getByText("העבודה נמצאת בתור", { exact: true }),
 		).toBeVisible();
@@ -820,7 +849,7 @@ test.describe("Issues and typed pull requests", () => {
 			).toHaveAttribute("aria-selected", "true");
 			await expect(page.getByRole("table")).toContainText("אברם");
 			await capture(page, testInfo, "workstation-model-pr-review-gate");
-			const prId = new URL(page.url()).searchParams.get("id");
+			const prId = await createdContributionId(page);
 			if (!prId) throw new Error("Generated PR ID missing");
 			await page.getByLabel("אחראי", { exact: true }).selectOption("local_llm");
 			await page
@@ -1019,7 +1048,10 @@ test.describe("Issues and typed pull requests", () => {
 				"Article-link E2E requires a disposable loopback Tanah fixture",
 			);
 		address.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(address.toString());
+		const connection = await mysql.createConnection({
+			uri: address.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(address.hostname),
+		});
 		const articleName = `מאמר קישורים לבדיקה ${randomUUID().slice(0, 8)}`;
 		const content = "<p>הפניה מפורשת לבראשית א א לצורך בדיקת קישורי המאמר.</p>";
 		let articleId: number | undefined, authorId: number | undefined;
@@ -1128,11 +1160,12 @@ test.describe("Issues and typed pull requests", () => {
 					.click();
 				await expect(page).toHaveURL(
 					(url) =>
-						url.pathname === "/" &&
-						url.searchParams.get("tab") === "prs" &&
-						Boolean(url.searchParams.get("id")),
+						(url.pathname === "/" &&
+							url.searchParams.get("tab") === "prs" &&
+							Boolean(url.searchParams.get("id"))) ||
+						/^\/pr\/\d+/.test(url.pathname),
 				);
-				return new URL(page.url()).searchParams.get("id");
+				return createdContributionId(page);
 			};
 			const generatedId = await discover();
 			await expect(
@@ -1182,16 +1215,19 @@ test.describe("Issues and typed pull requests", () => {
 	}, testInfo) => {
 		const address = contributionReviewerDatabase();
 		address.searchParams.delete("ssl-mode");
-		const conn = await mysql.createConnection(address.toString());
+		const conn = await mysql.createConnection({
+			uri: address.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(address.hostname),
+		});
 		const entryId = randomUUID();
 		const nonce = entryId.slice(0, 8);
 		const entrySlug = `article-reference-${nonce}`;
 		const entryTitle = `משה רבנו - ערך בדיקה ${nonce}`;
 		const articleTitle = `אזכור בתנכפדיה - מאמר בדיקה ${nonce}`;
 		const original =
-			'<p data-fixture="original"><em>לפי המסורת</em>, משה הוביל את העם.</p>';
+			'<p data-fixture="original"><em>לפי המסורת</em>, ממשה למד העם.</p>';
 		const revised =
-			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, בן עמרם הוביל את העם.</p>';
+			'<p data-fixture="preserve"><em>בגרסה המעודכנת</em>, לבן עמרם הקשיב העם.</p>';
 		const reviewer = process.env.TANAHPEDIA_DEV_ACTOR?.trim() === "doradsoft";
 		let articleId: number | undefined, authorId: number | undefined;
 		try {
@@ -1245,7 +1281,7 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(page.getByRole("heading", { level: 1 })).toContainText(
 				title,
 			);
-			const prId = new URL(page.url()).searchParams.get("id");
+			const prId = await createdContributionId(page);
 			expect(prId).toBeTruthy();
 
 			const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
@@ -1254,6 +1290,7 @@ test.describe("Issues and typed pull requests", () => {
 			});
 			await changes.click();
 			await expect(review.locator("mark")).toHaveText("משה");
+			await expect(review.locator("mark").locator("..")).toContainText("ממשה");
 			const destinationHref = await review
 				.getByRole("link", { name: entryTitle })
 				.getAttribute("href");
@@ -1307,7 +1344,7 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(page.getByRole("heading", { level: 1 })).toContainText(
 				title,
 			);
-			expect(new URL(page.url()).searchParams.get("id")).toBe(prId);
+			expect(await createdContributionId(page)).toBe(prId);
 			await changes.click();
 			await expect(review.locator("mark")).toHaveText("בן עמרם");
 			await expect(repair).toHaveCount(0);
@@ -1433,8 +1470,7 @@ test.describe("Issues and typed pull requests", () => {
 				await expect(page.getByRole("heading", { level: 1 })).toContainText(
 					title,
 				);
-				const id = new URL(page.url()).searchParams.get("id");
-				if (!id) throw new Error("Created PR ID missing");
+				const id = await createdContributionId(page);
 				proposedIds.push(id);
 			}
 
@@ -1546,11 +1582,13 @@ test.describe("Issues and typed pull requests", () => {
 			!/^\/tanah_(?:test|e2e_[a-f0-9]{4,16})$/.test(configured.pathname)
 		)
 			throw new Error("Migration E2E requires a loopback Tanah test fixture");
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		// mysql2 does not accept the Rust populator's URL-only ssl-mode option.
 		configured.searchParams.delete("ssl-mode");
-		const connection = await mysql.createConnection(configured.toString());
+		const connection = await mysql.createConnection({
+			uri: configured.toString(),
+			...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
+		});
 		try {
 			const [rows] = await connection.execute<RowDataPacket[]>(
 				"SELECT data FROM tanahpedia_contribution WHERE id=? AND title=?",

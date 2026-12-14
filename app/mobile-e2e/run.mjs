@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { promisify } from "node:util";
 import { monitorNativeInteractions } from "./native-hang-monitor.mjs";
 import { iosInteractionDiagnostics, readLoggedIosAppPid, sampleIosFallback, samplePinnedIosApp } from "./ios-interaction-diagnostics.mjs";
-import { listenScenarioFailures } from "./scenario-failure-monitor.mjs";
+import { classifyScenarioCaptureFailures, listenScenarioFailures } from "./scenario-failure-monitor.mjs";
 import { probeAppiumReadiness, waitForAppiumReadiness } from "./appium-readiness.mjs";
 import { prepareWda } from "./prepare-wda.mjs";
 import { exportNativeLog, iosAutomationLogArguments, iosHostLogArguments, startIosClassicHostLog, startNativeLog, stopNativeLogStreams } from "./native-logs.mjs";
@@ -221,11 +221,8 @@ try {
       ],
     });
   }
-  failureMonitor = interactions ? await listenScenarioFailures(failureDirectory, async (request, { signal } = {}) => {
-    const result = await interactions.failure(request, { signal });
-    if (result.status === "error") diagnosticsFailed = true;
-    return result;
-  }) : undefined;
+  failureMonitor = interactions ? await listenScenarioFailures(failureDirectory,
+    (request, { signal } = {}) => interactions.failure(request, { signal })) : undefined;
   const ready = await waitForAppiumReadiness({ observe: observeReadiness, exited: () => serverExit,
     probe: (options) => probeAppiumReadiness({ ...options, port: Number(appiumPort) }) });
   if (!ready) throw new Error(`Appium did not become ready. See ${artifacts}/appium.log`);
@@ -266,8 +263,18 @@ try {
     console.error("Could not capture test-host shutdown stacks:", error);
   }
   try {
-    await phase("scenario-failure-monitor", () => failureMonitor?.stop());
+    const scenarioDiagnostics = await phase("scenario-failure-monitor", () => failureMonitor?.stop());
     failureObserverConfirmed = true;
+    const captureFailures = scenarioDiagnostics?.captureFailures ?? [];
+    const captureOutcome = classifyScenarioCaptureFailures(process.exitCode, captureFailures);
+    if (captureOutcome) {
+      if (captureOutcome.unrecovered) {
+        diagnosticsFailed = true;
+        console.error(captureOutcome.error);
+      } else {
+        console.warn(captureOutcome.error);
+      }
+    }
   } catch (error) {
     diagnosticsFailed = true;
     console.error("Could not finish scenario-failure handoff:", error);

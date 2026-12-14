@@ -35,10 +35,10 @@ export const sha = (text) =>
 	"sha256:" + createHash("sha256").update(text).digest("hex");
 const IMAGE_TYPE = "application/vnd.oci.image.manifest.v1+json";
 const INDEX_TYPE = "application/vnd.oci.image.index.v1+json";
-export function makeImages(label) {
+export function makeImages(label, architectures = ["amd64", "arm64"]) {
 	const manifests = new Map(),
 		children = {};
-	for (const architecture of ["amd64", "arm64"]) {
+	for (const architecture of architectures) {
 		const bytes = stableStringify({
 			schemaVersion: 2,
 			mediaType: IMAGE_TYPE,
@@ -201,23 +201,24 @@ export function task(def, image, letter = "a", at = -60000) {
 }
 
 export class Backend {
-	constructor({ pinnedBaseline = false } = {}) {
+	constructor({ pinnedBaseline = false, arm64Only = false } = {}) {
 		this.at = 0;
 		this.calls = [];
 		this.records = [];
 		this.tags = { existing: "preserved" };
 		this.oldImages = makeImages("old");
-		this.newImages = makeImages("new");
+		this.newImages = makeImages("new", arm64Only ? ["arm64"] : undefined);
 		this.manifests = new Map([
 			...this.oldImages.manifests,
 			...this.newImages.manifests,
 		]);
 		const baselineDigest = pinnedBaseline
-			? this.oldImages.children.amd64
+			? this.oldImages.children[arm64Only ? "arm64" : "amd64"]
 			: this.oldImages.root;
 		this.original = definition(
 			9,
 			pinnedBaseline ? `${IMAGE_URI}@${baselineDigest}` : undefined,
+			arm64Only ? "ARM64" : "X86_64",
 		);
 		this.current = structuredClone(this.original);
 		this.definitions = new Map([[definitionArn(9), this.original]]);

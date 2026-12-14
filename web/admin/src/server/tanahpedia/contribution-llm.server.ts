@@ -41,6 +41,7 @@ import {
 	agentArticleMentionVariants,
 	appendAgentArticleMentionEvidence,
 	assertAgentArticleMentionReferences,
+	materializeAgentArticleMentionChanges,
 } from "./contribution-agent-article-mentions.server";
 import {
 	agentPlaceProfileVariants,
@@ -1063,7 +1064,7 @@ export async function createGeneratedContributionPrs(
 			issueId: id,
 			title: textField(draft.title, "title"),
 			description: textField(draft.description, "description", 20000),
-			changes,
+			changes: materializeAgentArticleMentionChanges(changes, modelCatalogue),
 			// Keep selected sources in the issue's order and include each once.
 			evidence,
 			assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },

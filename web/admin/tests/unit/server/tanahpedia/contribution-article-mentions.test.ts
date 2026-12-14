@@ -184,6 +184,171 @@ it("shows surrounding prose across inline formatting while rejecting formatted w
 	expect(findArticleMentionOccurrences(source, "שלים")).toEqual([]);
 });
 
+it("offers Hebrew-prefix suffixes to editors and skips unrelated fragments", () => {
+	const source = "<p>מִמֹשֶׁה. לֹמֹשֶׁה. ברמֹשֶׁה. למֹשֶׁהו. 2ממֹשֶׁה.</p>";
+	const quote = "מֹשֶׁה";
+	expect(findArticleMentionOccurrences(source, quote)).toEqual([]);
+	const matches = findArticleMentionOccurrences(source, quote, {
+		includePrefixed: true,
+	});
+	expect(matches.map(({ spanStart }) => spanStart)).toEqual([
+		source.indexOf(quote),
+		source.indexOf(quote, source.indexOf(quote) + 1),
+	]);
+	expect(
+		findArticleMentionOccurrences("<p>ובמִירושלים.</p>", "ירושלים", {
+			includePrefixed: true,
+		}),
+	).toEqual([]);
+	expect(
+		findArticleMentionOccurrences("<p><b>וּבִ</b>ירושלים.</p>", "ירושלים", {
+			includePrefixed: true,
+		}),
+	).toHaveLength(1);
+});
+
+it.each([
+	{ html: "<p>וג'ורג'יה.</p>", quote: "ג'ורג'" },
+	{ html: "<p>וג'ורג'יה.</p>", quote: "וג'ורג" },
+	{ html: "<p>ג'ורג'יה.</p>", quote: "'ורג'יה" },
+	{ html: "<p>ג'ורג'יה.</p>", quote: "ורג'יה" },
+	{ html: "<p>גּ'וֹרְג׳יָה.</p>", quote: "גּ'וֹרְג׳" },
+	{ html: "<p>גּ'וֹרְג׳יָה.</p>", quote: "וֹרְג׳יָה" },
+	{ html: "<p>א'במשה.</p>", quote: "משה" },
+	{ html: "<p>וג׳ורג׳<b>יה</b>.</p>", quote: "ג׳ורג׳" },
+	{ html: "<p>וג&#39;ורג&#39;יה.</p>", quote: "וג'ורג" },
+	{ html: "<p>בצה״ל.</p>", quote: "בצה" },
+	{ html: '<p>בצה"ל.</p>', quote: "ל" },
+])("skips partial joined words ($quote)", ({ html, quote }) => {
+	expect(findArticleMentionOccurrences(html, quote)).toEqual([]);
+	expect(
+		findArticleMentionOccurrences(html, quote, { includePrefixed: true }),
+	).toEqual([]);
+});
+
+it("accepts complete joined names, terminal abbreviations and quoted words", () => {
+	const html = "<p>וג'ורג'יה, ג'ורג' כתב 'משה' ור' יצחק.</p>";
+	const options = { includePrefixed: true };
+	for (const quote of ["ג'ורג'יה", "ג'ורג'", "משה", "ר' יצחק"]) {
+		const matches = findArticleMentionOccurrences(html, quote, options);
+		expect(matches).toHaveLength(1);
+		expect(html.slice(matches[0].spanStart, matches[0].spanEnd)).toBe(quote);
+	}
+	expect(findArticleMentionOccurrences(html, "וג'ורג'יה")).toHaveLength(1);
+	expect(findArticleMentionOccurrences(html, "ג'ורג'")).toHaveLength(1);
+});
+
+it("keeps unrelated Latin possessive matching", () => {
+	expect(
+		findArticleMentionOccurrences("<p>James's report.</p>", "James"),
+	).toHaveLength(1);
+});
+
+it("keeps only an exact saved legacy anchor that splits a joined name", async () => {
+	const source = "<p>וג'ורג'יה.</p>";
+	const quote = "וג'ורג'";
+	const input = {
+		kind: "article_mentions",
+		targetId: articleId,
+		after: {
+			contentHash: hash(source),
+			links: [
+				{
+					entryId,
+					quote,
+					spanStart: 3,
+					spanEnd: 3 + quote.length,
+					prefix: "",
+					suffix: "יה.",
+				},
+			],
+		},
+	} satisfies ArticleMentionChangeInput;
+	db.one.mockResolvedValue(currentArticle(source));
+	await expect(prepareArticleMentionChange(conn, input)).rejects.toThrow(
+		"בחר את המופע מחדש",
+	);
+	await expect(
+		prepareArticleMentionChange(
+			conn,
+			{
+				...input,
+				after: {
+					...input.after,
+					links: [{ ...input.after.links[0], entryId: otherEntryId }],
+				},
+			},
+			{ previous: input.after },
+		),
+	).rejects.toThrow("בחר את המופע מחדש");
+	const reviewed = await prepareArticleMentionChange(conn, input, {
+		previous: input.after,
+	});
+	expect(reviewed.after).toEqual(input.after);
+	await applyArticleMentionChange(conn, reviewed);
+	expect(db.execute).toHaveBeenCalledOnce();
+
+	db.one.mockResolvedValue(currentArticle("<p>הקדמה.</p><p>וג'ורג'יה.</p>"));
+	await expect(
+		prepareArticleMentionChange(conn, input, {
+			refresh: true,
+			previous: input.after,
+		}),
+	).rejects.toThrow("בחר את המופע מחדש");
+});
+
+it.each([
+	{ source: "<p>ור' יצחק הקלמן כתב.</p>", quote: "ר' יצחק הקלמן", prefix: "ו" },
+	{ source: "<p>וּר׳ יצחק הקלמן כתב.</p>", quote: "ר׳ יצחק הקלמן", prefix: "וּ" },
+	{ source: '<p>ור" יצחק הקלמן כתב.</p>', quote: 'ר" יצחק הקלמן', prefix: "ו" },
+	{
+		source: "<p>ובְר״ יצחק הקלמן כתב.</p>",
+		quote: "ר״ יצחק הקלמן",
+		prefix: "ובְ",
+	},
+])(
+	"finds exact abbreviation spans after a Hebrew prefix",
+	({ source, quote, prefix }) => {
+		const [anchor, ...others] = findArticleMentionOccurrences(source, quote, {
+			includePrefixed: true,
+		});
+		expect(others).toHaveLength(0);
+		expect(anchor).toMatchObject({ prefix, quote });
+		expect(source.slice(anchor.spanStart, anchor.spanEnd)).toBe(quote);
+	},
+);
+
+it("rebases and publishes a narrowed Hebrew word while retaining the exact prefix and entity markup", async () => {
+	const source = "<p>הוא בא &#x5de;ִ&#x5d9;רושלים.</p>";
+	const [anchor] = findArticleMentionOccurrences(source, "ירושלים", {
+		includePrefixed: true,
+	});
+	expect(anchor.prefix).toBe("הוא בא מִ");
+	expect(source.slice(anchor.spanStart, anchor.spanEnd)).toBe("&#x5d9;רושלים");
+	const input = {
+		kind: "article_mentions",
+		targetId: articleId,
+		after: { contentHash: hash(source), links: [{ entryId, ...anchor }] },
+	} satisfies ArticleMentionChangeInput;
+	const edited = "<p>הקדמה.</p><p>הוא בא &#x5de;ִ&#x5d9;רושלים.</p>";
+	db.one.mockResolvedValue(currentArticle(edited));
+	const prepared = await prepareArticleMentionChange(conn, input, {
+		refresh: true,
+	});
+	await applyArticleMentionChange(conn, prepared);
+	expect(db.execute).toHaveBeenCalledWith(
+		conn,
+		expect.stringContaining("UPDATE tanah_article SET content"),
+		[
+			"<p>הקדמה.</p><p>הוא בא &#x5de;ִ" +
+				articleLink("ירושלים", "&#x5d9;רושלים") +
+				".</p>",
+			42,
+			hash(edited),
+		],
+	);
+});
+
 it("reads a specific current snapshot and blocks missing articles", async () => {
 	const source = await readArticleMentionSource(conn, articleId);
 	expect(source).toEqual({

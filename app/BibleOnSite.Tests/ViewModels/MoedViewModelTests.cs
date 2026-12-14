@@ -14,6 +14,28 @@ namespace BibleOnSite.Tests.ViewModels;
 public class MoedViewModelTests
 {
     [Fact]
+    public async Task IsTaamimApplicable_ReflectsEverySectionRange()
+    {
+        await using var fixture = new Fixture();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+        fixture.Model.Unit = new MoedUnit
+        {
+            Slug = "taamim",
+            Name = "מועד",
+            Sections =
+            [
+                new MoedSection { Label = "א", Ranges = [new MoedRange { StartPerekId = 1, StartPasuk = 1, EndPerekId = 1, EndPasuk = 2 }] },
+                new MoedSection { Label = "ב", Ranges = [new MoedRange { StartPerekId = 158, StartPasuk = 6, EndPerekId = 158, EndPasuk = 6 }] },
+            ],
+        };
+
+        fixture.Model.IsTaamimApplicable.Should().BeTrue();
+
+        fixture.Model.Unit.Sections[1].Ranges = [new MoedRange { StartPerekId = 2, StartPasuk = 1, EndPerekId = 2, EndPasuk = 2 }];
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ReopenedUnit_StillLoadsCanonicalTextAndOffersInstalledRecitation()
     {
         RecitationTrack Pending(int id) => new(id, $"u{id}", "h", "t", 5000, "pending", []);

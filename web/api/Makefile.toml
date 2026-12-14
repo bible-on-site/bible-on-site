@@ -193,10 +193,22 @@ args = [
   "test(=services::article_search::tests::mysql_batched_publication_matches_scalar_and_rolls_back)",
 ]
 
+# Run the unsigned-wire regression separately so MockDatabase-only coverage
+# cannot hide the production type mismatch behind #3935.
+[tasks.coverage-mysql-reading-metrics]
+dependencies = ["coverage-unit-dir-create", "coverage-batched-publication"]
+command = "cargo"
+args = [
+  "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
+  "--output-path", ".coverage/unit/lcov.info",
+  "--run-ignored", "only", "--no-tests", "fail", "-E",
+  "test(=services::reading_metrics_service::tests::mysql_unsigned_metric_columns_decode)",
+]
+
 # CI provides a separate empty MySQL database. Preserve the unit profiles and
 # fail if the ignored real-session regression is missing or renamed.
 [tasks.coverage-cold-start-wait]
-dependencies = ["coverage-unit-dir-create", "coverage-batched-publication"]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-reading-metrics"]
 command = "cargo"
 args = [
   "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",

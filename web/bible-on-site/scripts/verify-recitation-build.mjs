@@ -42,24 +42,32 @@ async function largestJavaScript(directory) {
 }
 
 const canonicalFile = "src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json";
-const original = await fingerprint(path.join(website, canonicalFile));
 const compressed = path.join(appDir, `${canonicalFile}.br`);
-const decompressed = brotliDecompressSync(readFileSync(compressed));
+const generatedCompressed = await fingerprint(
+	path.join(website, `${canonicalFile}.br`),
+);
+const compressedBytes = readFileSync(compressed);
 const standalone = {
-	bytes: decompressed.length,
-	sha256: createHash("sha256").update(decompressed).digest("hex"),
-	compressedBytes: (await stat(compressed)).size,
+	bytes: compressedBytes.length,
+	sha256: createHash("sha256").update(compressedBytes).digest("hex"),
 };
 if (
-	original.bytes !== standalone.bytes ||
-	original.sha256 !== standalone.sha256
+	generatedCompressed.bytes !== standalone.bytes ||
+	generatedCompressed.sha256 !== standalone.sha256
 )
 	throw new Error(
-		"Standalone canonical data differs from the original source bytes",
+		"Standalone canonical data differs from the stripped runtime corpus",
 	);
+const decompressed = brotliDecompressSync(compressedBytes);
+const decompressedText = decompressed.toString("utf8");
+if (
+	decompressedText.includes('"recordingTimeFrame"') ||
+	decompressedText.includes('"acceptancePolicy"')
+)
+	throw new Error("Standalone canonical data still contains recitation bulk");
 // The warm-up artifact must be traced into the standalone layout and bound
 // to exactly the corpus bytes the server hashes at boot (#2997): a missing or
-// stale artifact silently downgrades cold starts to live computation.
+// stale artifact degrades search cold starts and disables recitation timings.
 const derivedFile = "src/data/db/warm-derived.generated.json.br";
 const derived = JSON.parse(
 	brotliDecompressSync(readFileSync(path.join(appDir, derivedFile))).toString(
@@ -86,7 +94,7 @@ console.log(
 		largestServerJavaScript: largest,
 	}),
 );
-if (largest.bytes >= original.bytes)
+if (largest.bytes >= decompressed.length)
 	throw new Error(
 		"Production server JavaScript still contains a canonical-data-sized payload",
 	);

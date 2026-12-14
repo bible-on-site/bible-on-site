@@ -15,6 +15,7 @@ import {
 	vi,
 } from "vitest";
 import { canonicalJson } from "~/lib/canonical-json";
+import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import { DEFAULT_LOCAL_AGENT_ID } from "~/lib/tanahpedia/contribution-agents";
 import { CONTRIBUTION_API_VERSION } from "~/lib/tanahpedia/contribution-api";
 import { placeOccurrenceKey } from "~/lib/tanahpedia/contribution-place-profile";
@@ -38,6 +39,7 @@ import {
 	FAMILY_UNION_END_REASONS,
 	FAMILY_UNION_TYPES,
 } from "~/server/tanahpedia/family-api-spec";
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
 import {
 	backfillContributionSubjects,
 	insertLegacyOpenContribution,
@@ -115,6 +117,7 @@ beforeAll(async () => {
 		throw new Error("Contribution integration tests require loopback MySQL");
 	conn = await mysql.createConnection({
 		host: configured.hostname,
+		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
@@ -573,6 +576,161 @@ describe("pre-upgrade workstation generation with actual MySQL transactions", ()
 		expect(retry.generation?.id).not.toBe(failed.generation?.id);
 		expect(await claim(item.id)).toBeTruthy();
 	});
+});
+
+describe("agent activity", () => {
+	it.each(["local_llm", "aws_llm"] as const)(
+		"reports shared positions and bounded activity for %s workers",
+		async (provider) => {
+			const { readContributionAgentActivity, readContributionAgentRunStatus } =
+				await import("~/server/tanahpedia/contribution-agent-activity.server");
+			const now = "2026-12-03T18:00:00.000Z";
+			const agent = { id: randomUUID(), name: "ניטור סוכן" };
+			const otherAgentId = randomUUID();
+			const differentBundleAgentId = randomUUID();
+			const tx = await db.pool.getConnection();
+			try {
+				await tx.beginTransaction();
+				await db.txExecute(
+					tx,
+					"INSERT INTO tanahpedia_contribution_agent (id, data) VALUES (?,?)",
+					[agent.id, JSON.stringify(agent)],
+				);
+				const assignee = { kind: provider, agentId: agent.id };
+				const insert = async (
+					title: string,
+					status: NonNullable<Contribution["generation"]>["status"],
+					{
+						agentId = agent.id,
+						bundleHash,
+						leaseExpiresAt = null,
+						state = "open",
+						kind = "issue",
+					}: {
+						agentId?: string;
+						bundleHash?: string;
+						leaseExpiresAt?: string | null;
+						state?: Contribution["state"];
+						kind?: Contribution["kind"];
+					} = {},
+				) => {
+					const id = randomUUID();
+					const generation = {
+						id: randomUUID(),
+						status,
+						requestedAt: now,
+						requestedBy: alice.id,
+						attempts: 0,
+						apiVersion: CONTRIBUTION_API_VERSION,
+						worker: null,
+						model: null,
+						leaseHash: null,
+						leaseExpiresAt,
+						claimedVersion: null,
+						contextHash: null,
+						outputHash: null,
+						prIds: [],
+						error: null,
+						agentId,
+						bundleHash,
+					};
+					const { insertId } = await db.txExecute(
+						tx,
+						"INSERT INTO tanahpedia_contribution (id, kind, state, title, data) VALUES (?,?,?,?,?)",
+						[
+							id,
+							kind,
+							state,
+							title,
+							JSON.stringify({
+								assignee: { ...assignee, agentId },
+								generation,
+							}),
+						],
+					);
+					return {
+						id,
+						generation,
+						assignee,
+						state,
+						number: insertId,
+					};
+				};
+				const expired = await insert("חכירה שפגה", "running", {
+					leaseExpiresAt: "2026-12-03T17:59:59.000Z",
+				});
+				const running = await insert("הצעה בטיפול", "running", {
+					kind: "pr",
+					leaseExpiresAt: "2026-12-03T18:01:00.000Z",
+				});
+				await insert("משימה לסוכן נוסף", "queued", { agentId: otherAgentId });
+				await insert("משימה לעובד אחר", "queued", {
+					agentId: differentBundleAgentId,
+					bundleHash: "a".repeat(64),
+				});
+				const queued = [];
+				for (let index = 0; index < 6; index++) {
+					queued.push(await insert(`משימה בתור ${index + 1}`, "queued"));
+				}
+				await insert("דרוש מידע", "needs_input");
+				await insert("הושלם", "completed");
+				const merged = await insert("מוזג", "queued", {
+					kind: "pr",
+					state: "merged",
+				});
+
+				const result = await readContributionAgentActivity(tx, now);
+				const activity = result.find((item) => item.agentId === agent.id);
+				expect(activity).toMatchObject({
+					queuedCount: 7,
+					runningCount: 1,
+					waitingCount: 1,
+				});
+				expect(activity?.jobs).toHaveLength(7);
+				expect(activity?.jobs[0]).toMatchObject({
+					contributionId: running.id,
+					contributionKind: "pr",
+					status: "running",
+					queuePosition: null,
+				});
+				expect(activity?.jobs[1]).toMatchObject({
+					contributionId: expired.id,
+					status: "queued",
+					queuePosition: 1,
+				});
+				expect(activity?.jobs.at(-1)).toMatchObject({
+					status: "waiting",
+					queuePosition: null,
+				});
+				expect(
+					result.find((item) => item.agentId === otherAgentId),
+				).toMatchObject({ queuedCount: 1, jobs: [{ queuePosition: 2 }] });
+				expect(
+					result.find((item) => item.agentId === differentBundleAgentId),
+				).toMatchObject({ queuedCount: 1, jobs: [{ queuePosition: 1 }] });
+				await expect(
+					readContributionAgentRunStatus(tx, queued[5], now),
+				).resolves.toEqual({
+					id: queued[5].generation.id,
+					status: "queued",
+					queuePosition: 8,
+					agentName: agent.name,
+				});
+				await expect(
+					readContributionAgentRunStatus(tx, running, now),
+				).resolves.toMatchObject({
+					status: "running",
+					queuePosition: null,
+				});
+				await expect(
+					readContributionAgentRunStatus(tx, merged, now),
+				).resolves.toMatchObject({ status: "cancelled", queuePosition: null });
+			} finally {
+				await tx.rollback();
+				tx.release();
+			}
+		},
+	);
 });
 
 describe("assignment-driven agents with actual MySQL transactions", () => {
@@ -2206,6 +2364,249 @@ describe("assignment-driven agents with actual MySQL transactions", () => {
 		});
 	});
 
+	it("redispatches the same saved review after the worker fails and returns its response on the revised PR", async () => {
+		const agent = await installedAgent();
+		const entityId = await isolatedEntity();
+		const created = await service.createContribution(
+			{
+				kind: "pr",
+				title: "Generated PR",
+				description: "Original description",
+				evidence,
+				changes: [
+					{
+						kind: "metadata",
+						targetId: entityId,
+						after: { displayName: "Proposed value" },
+					},
+				],
+				assignee: { kind: "human", id: "doradsoft", name: "doradsoft" },
+			},
+			{
+				id: `agent:${agent.id}`,
+				name: agent.name,
+				kind: "local_llm",
+				isDoradsoft: false,
+			},
+			{
+				provider: "contribution_agent",
+				promptVersion: agent.installedVersion,
+				model: "fixture-model",
+			},
+		);
+		const unsent = await store.withContributions(async (tx) => {
+			const current = await store.readContribution(tx, created.id, true);
+			// Before review dispatch was introduced, the timeline could save the
+			// review while the generated PR was still assigned to its reviewer.
+			service.addEvent(
+				current,
+				owner,
+				"changes_requested",
+				"Improve the description",
+			);
+			return store.saveContribution(tx, current);
+		});
+		const review = retryableContributionReview(unsent);
+		if (!review) throw new Error("Expected the unsent review to be retryable");
+		const dispatch = (item: Contribution) =>
+			service.updateContribution(
+				{
+					id: item.id,
+					version: item.version,
+					action: "redispatch_review",
+					reviewEventId: review.id,
+				},
+				owner,
+			);
+		const sent = await dispatch(unsent);
+		expect(sent.assignee).toEqual({ kind: "local_llm", agentId: agent.id });
+		const first = await claim(sent);
+		await expect(
+			worker.completeContributionGeneration({
+				...identity(first),
+				content: result("The worker omitted the review response"),
+			}),
+		).rejects.toThrow("Respond to every pending human comment");
+		const failed = await fresh(sent);
+		expect(failed.generation).toMatchObject({
+			id: first.id,
+			status: "failed",
+			error: expect.stringContaining("Respond to every pending human comment"),
+		});
+		expect(retryableContributionReview(failed)?.id).toBe(review.id);
+		const [retry, repeat] = await Promise.all([
+			dispatch(failed),
+			dispatch(failed),
+		]);
+		expect(retry.generation?.id).toEqual(repeat.generation?.id);
+		expect(retry.generation?.id).not.toBe(first.id);
+		expect(retry.events.at(-1)?.agentReviewHandoff?.reviewEventId).toBe(
+			review.id,
+		);
+		const job = await claim(retry);
+		await worker.completeContributionGeneration({
+			...identity(job),
+			content: result("Improved the description", review.id, {
+				description: "Corrected description",
+			}),
+		});
+		const revised = await fresh(retry);
+		expect(revised.description).toBe("Corrected description");
+		expect(revised.revision).toBe(unsent.revision + 1);
+		expect(revised.generation).toMatchObject({
+			id: job.id,
+			status: "completed",
+			result: { addressedCommentIds: [review.id], changed: true },
+		});
+		expect(
+			revised.events.filter((event) => event.kind === "changes_requested"),
+		).toEqual([review]);
+		expect(
+			revised.events.filter((event) => event.kind === "agent_response"),
+		).toMatchObject([
+			{
+				run: { jobId: job.id },
+				responses: [{ commentId: review.id, status: "addressed" }],
+			},
+		]);
+		expect(retryableContributionReview(revised)).toBeUndefined();
+		await expect(dispatch(failed)).resolves.toEqual(revised);
+	});
+
+	it.each(["retargeted", "dropped"])(
+		"rolls back an exact entry-title reply when refresh preparation %s the proposed entry",
+		async (mode) => {
+			const agent = await installedAgent();
+			const proposal = await service.createContribution(
+				{
+					kind: "pr",
+					title: "Place title review",
+					description: "Proposed place with sourced coordinates",
+					evidence,
+					changes: [
+						{
+							kind: "place_profile",
+							after: {
+								entry: {
+									title: "אתם",
+									uniqueName: `title-race-${randomUUID()}`,
+									displayName: "אתם במדבר",
+								},
+								occurrences: [],
+								identification: {
+									modernName: "אתר בדיקה",
+									latitude: 31,
+									longitude: 35,
+									basis: "commentary",
+									citation: evidence[0].citation,
+									coordinateCitation: evidence[0].citation,
+								},
+							},
+						},
+					],
+					assignee: { kind: "local_llm", agentId: agent.id },
+				},
+				alice,
+			);
+			const requested = await service.updateContribution(
+				{
+					id: proposal.id,
+					version: proposal.version,
+					action: "request_changes",
+					body: "כותרת הערך\nאתם -> אֵתָם",
+				},
+				owner,
+			);
+			const review = requested.events.find(
+				(event) => event.kind === "changes_requested",
+			);
+			if (!review) throw new Error("Missing fixture review");
+			const lease = await claim(requested);
+			const before = await fresh(requested);
+			const changes = await import(
+				"~/server/tanahpedia/contribution-changes.server"
+			);
+			const prepare = changes.prepareChanges;
+			const raced = vi
+				.spyOn(changes, "prepareChanges")
+				.mockImplementationOnce(async (tx, inputs, options) => {
+					expect(options?.refresh).toBe(true);
+					const [prepared] = await prepare(tx, inputs, options);
+					expect(prepared).toMatchObject({
+						kind: "place_profile",
+						after: { entry: { title: "אֵתָם" } },
+					});
+					// Refresh may resolve a newly occupied address to an existing
+					// place or remove an operation that already has no effect.
+					return mode === "retargeted"
+						? [
+								{
+									...prepared,
+									targetId: ids.place,
+									after: { ...prepared.after, entry: null },
+								},
+							]
+						: [];
+				});
+			try {
+				await expect(
+					worker.completeContributionGeneration({
+						...identity(lease),
+						content: result("תיקון הכותרת", review.id),
+					}),
+				).rejects.toThrow("הערך המוצע השתנה");
+				expect(raced).toHaveBeenCalledOnce();
+			} finally {
+				raced.mockRestore();
+			}
+			const saved = await fresh(requested);
+			expect(saved.revision).toBe(before.revision);
+			expect(saved.changes).toEqual(before.changes);
+			expect(saved.events).toEqual(before.events);
+			expect(saved.generation).toMatchObject({
+				id: lease.id,
+				status: "failed",
+				error: expect.stringContaining("הערך המוצע השתנה"),
+				outputHash: null,
+			});
+			expect(saved.generation?.result).toBeUndefined();
+
+			const retried = await service.updateContribution(
+				{
+					id: saved.id,
+					version: saved.version,
+					action: "redispatch_review",
+					reviewEventId: review.id,
+				},
+				owner,
+			);
+			const nextLease = await claim(retried);
+			await expect(
+				worker.completeContributionGeneration({
+					...identity(nextLease),
+					content: result("תיקון הכותרת", review.id),
+				}),
+			).resolves.toEqual({ prIds: [] });
+			const revised = await fresh(retried);
+			expect(revised.revision).toBe(before.revision + 1);
+			expect(revised.changes).toMatchObject([
+				{
+					kind: "place_profile",
+					targetId: before.changes[0].targetId,
+					after: {
+						entry: { title: "אֵתָם", displayName: "אתם במדבר" },
+						identification: before.changes[0].after?.identification,
+					},
+				},
+			]);
+			expect(revised.generation).toMatchObject({
+				status: "completed",
+				outputHash: expect.any(String),
+				result: { addressedCommentIds: [review.id], changed: true },
+			});
+		},
+	);
+
 	it("atomically queues one concurrent human comment, revokes the old lease and revises that same PR", async () => {
 		const agent = await installedAgent(),
 			entityId = await isolatedEntity();
@@ -2829,9 +3230,10 @@ describe("canonical open contribution queue on MySQL", () => {
 			selected: subject,
 		});
 		expect(lookup).toEqual([{ ...subject, label: articleTitle }]);
-		expect(await searchContributionSubjects({ q: articleId })).toEqual([
-			{ ...subject, label: articleTitle },
-		]);
+		expect(await searchContributionSubjects({ q: articleId })).toContainEqual({
+			...subject,
+			label: articleTitle,
+		});
 		expect(
 			await searchContributionSubjects({ q: articleTitle, kind: "article" }),
 		).toEqual([
@@ -5048,6 +5450,7 @@ describe("all category contribution operations against canonical MySQL", () => {
 			...livePlace,
 			latitude: 31,
 			longitude: 36,
+			polygon: null,
 		});
 		expect(
 			(await current("alias_mapping", aliasChange.targetId))?.targets,

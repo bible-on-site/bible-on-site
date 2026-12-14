@@ -79,14 +79,16 @@ test.describe("Article page", () => {
 		// bottom).
 		const ordering = await articleView.evaluate((article) => {
 			const children = Array.from(article.children);
-			const row = article.querySelector('[data-flipbook-no-flip]');
+			const row = article.querySelector("[data-flipbook-no-flip]");
 			const header = article.querySelector("header");
 			const body = article.querySelector('[class*="articleBody"]');
 			const follows = (before: Element | null, after: Element | null) =>
 				before != null &&
 				after != null &&
-				!!(before.compareDocumentPosition(after) &
-					Node.DOCUMENT_POSITION_FOLLOWING);
+				!!(
+					before.compareDocumentPosition(after) &
+					Node.DOCUMENT_POSITION_FOLLOWING
+				);
 			return {
 				rowLast: children[children.length - 1] === row?.parentElement,
 				rowAfterHeader: follows(header, row),
@@ -192,5 +194,57 @@ test.describe("Article page", () => {
 		await expect(
 			articleView.getByRole("heading", { name: /בראשית ברא/ }),
 		).toBeVisible();
+	});
+	test("completes stored reading progress before the footnotes begin (#3876)", async ({
+		page,
+	}) => {
+		await page.goto("/929/320/8");
+		const articleView = page.locator("#article-view");
+		await expect(articleView).toBeVisible({ timeout: 10_000 });
+		const progress = articleView.getByRole("progressbar", {
+			name: "התקדמות קריאה",
+		});
+		await expect(progress).toBeVisible();
+		// Stale metric rows that still include footnotes change the block count
+		// and force the whole-content fallback; asserting exact positional blocks
+		// keeps the completion assertion meaningful instead of masking staleness.
+		await expect(progress).toHaveAttribute("data-positioning", "blocks");
+
+		const scroll = await articleView.evaluate((article) => {
+			const body = article.querySelector('[class*="articleBody"]');
+			const footnotes = body?.querySelector("section.footnotes");
+			if (
+				!(body instanceof HTMLElement) ||
+				!(footnotes instanceof HTMLElement)
+			) {
+				throw new Error("article footnote fixture missing");
+			}
+			const documentTop = (el: HTMLElement) =>
+				el.getBoundingClientRect().top + window.scrollY;
+			const maxScroll =
+				document.documentElement.scrollHeight - window.innerHeight;
+			return {
+				proseEndScroll: documentTop(footnotes) - window.innerHeight,
+				maxScroll,
+				footnoteTop: documentTop(footnotes),
+			};
+		});
+		expect(scroll.proseEndScroll).toBeGreaterThan(0);
+		expect(scroll.proseEndScroll).toBeLessThan(scroll.maxScroll);
+
+		// At this position the first footnote is exactly below the viewport.
+		// Because stored calc-v2 rows count only the prose, the position bar is
+		// already complete rather than waiting for the reference apparatus.
+		await page.evaluate(
+			(y) => window.scrollTo({ top: y, behavior: "instant" }),
+			scroll.proseEndScroll,
+		);
+		await expect(progress).toHaveAttribute("aria-valuenow", "100");
+
+		await page.evaluate(
+			(y) => window.scrollTo({ top: y, behavior: "instant" }),
+			scroll.maxScroll,
+		);
+		await expect(progress).toHaveAttribute("aria-valuenow", "100");
 	});
 });

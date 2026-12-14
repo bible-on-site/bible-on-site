@@ -67,6 +67,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         SetupCarouselNavigation();
         SubscribeAppLinks();
         SetupPlatformChrome();
+        ConfigureHomeUxPreview();
         DebugLog.Write("[Startup] PerekPage constructed");
     }
 
@@ -82,6 +83,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         SetupCarouselNavigation();
         SubscribeAppLinks();
         SetupPlatformChrome();
+        ConfigureHomeUxPreview();
     }
 
     /// <summary>
@@ -148,6 +150,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 ReloadArticlesAsync = () => { LoadArticles(); return Task.CompletedTask; },
                 CurrentUnit = () => _viewModel.Perek,
+                OpenNavigationAsync = () => { PerekPickerPopup.Show(_viewModel.PerekId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousPerek,
                 CanGoNext = () => _viewModel.CanGoToNextPerek,
@@ -169,6 +172,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         if (isFullScreen)
         {
             ChapterSearch.Close();
+        }
+        else if (Config.HomeUxPreview.Enabled)
+        {
+            RevealHomeUxControls();
         }
         Shell.SetNavBarIsVisible(this, false);
         _platformChrome.RefreshNativeBack();
@@ -231,9 +238,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselPerakim.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen
+                    || PerushimPanel.IsOpen || ReaderMenuOverlay.IsVisible,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Perek),
+                ReadingDragChanged = OnHomeUxReadingDragChanged,
 #endif
             });
     }
@@ -296,6 +306,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     protected override void OnDisappearing()
     {
+#if MACCATALYST
+        ClearMacSearchVerseAnchor();
+#endif
         FinishSearchIntroduction();
         _platformChrome.Disappearing();
         _carousel.Disappearing();
@@ -317,6 +330,19 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
+#if MACCATALYST
+        if (sender is CollectionView { BindingContext: Perek current } list
+            && current.PerekId == _viewModel.PerekId
+            && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
+            && (nativeList.Dragging || nativeList.Decelerating))
+        {
+            ClearMacSearchVerseAnchor();
+        }
+#endif
+        if (sender is CollectionView readingList)
+        {
+            UpdateHomeUxScroll(readingList, e.VerticalDelta);
+        }
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
@@ -385,6 +411,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 _isLoading = false;
                 _carousel.ConsumePendingResnap();
+#if MACCATALYST
+                await RestoreMacSearchVerseAfterResizeAsync();
+#endif
             }
         }
         else if (_viewModel.PerekId > 0 && !_isLoading)
@@ -417,8 +446,16 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         _platformChrome.ScheduleHistoryRefresh();
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+        // Android is still walking its child array during Loaded. Reparenting
+        // the chapter header here synchronously corrupts that attachment pass.
+        if (sender is CollectionView list && Config.HomeUxPreview.Enabled)
+        {
+            Dispatcher.Dispatch(() => ConfigureHomeUxReadingSurface(list));
+        }
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>
     /// Runs the full first-load sequence for this reader: resolve the perek to
@@ -484,7 +521,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         // Windows: a carousel realized mid Shell push can keep its items panel
         // anchored at a stale offset — re-anchor natively once settled.
         DebugLog.Write("[PerekLoad] stage=initial-resnap-start");
-        _carousel.ResnapAfterLoad();
+        _carousel.ResnapAfterLoad(_searchReaderResult != null);
         DebugLog.Write("[PerekLoad] stage=initial-resnap-complete");
 
         DebugLog.Write("[PerekLoad] stage=initial-search-landing-start");
@@ -574,6 +611,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             _isLoading = false;
             _carousel.ConsumePendingResnap();
+#if MACCATALYST
+            await RestoreMacSearchVerseAfterResizeAsync();
+#endif
         }
     }
 
@@ -594,9 +634,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void OnAppLinkRequested(object? sender, AppLinkHelper.AppLinkTarget target)
     {
-        // Only the original reader handles app links; search readers are pushed
-        // above it and must not compete to navigate a page that has been popped.
-        if (Shell.Current?.Navigation.NavigationStack.OfType<PerekPage>().FirstOrDefault() is { } rootReader && rootReader != this)
+        // Preview navigation returns to the deepest reader route; ordinary
+        // navigation returns to the original root reader. The target must be
+        // applied by the same reader that navigation leaves visible.
+        var readers = Shell.Current?.Navigation.NavigationStack.OfType<PerekPage>();
+        var linkReader = Config.HomeUxPreview.Enabled ? readers?.LastOrDefault() : readers?.FirstOrDefault();
+        if (linkReader is not null && linkReader != this)
         {
             return;
         }
@@ -631,7 +674,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                     // A link is dependent navigation, not a repeated tap:
                     // queue behind any in-flight transition so the
                     // return-to-reader request cannot be deduplicated away.
-                    await ShellAppNavigator.Instance.GoToQueuedAsync(AppRoutes.FlyoutPage(AppRoutes.Perek));
+                    var readerRoute = Config.HomeUxPreview.Enabled
+                        ? AppRoutes.FlyoutPage(AppRoutes.Perek, shell.CurrentState.Location.OriginalString)
+                        : AppRoutes.FlyoutPage(AppRoutes.Perek);
+                    await ShellAppNavigator.Instance.GoToQueuedAsync(readerRoute);
                 }
                 if (generation != _appLinkGeneration)
                 {
@@ -1021,6 +1067,17 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         var searching = ChapterSearch.IsSearchOpen;
         Shell.SetNavBarIsVisible(this, false);
         ReaderToolbar.IsVisible = !ExitFullScreenButton.IsVisible;
+        if (Config.HomeUxPreview.Enabled)
+        {
+            if (selectionBarMode || searching || _focusedPasuk is not null)
+            {
+                RevealHomeUxControls();
+            }
+            else
+            {
+                RefreshIdleHomeUxControls();
+            }
+        }
         (Shell.Current as AppShell)?.SetPageNavHidden(this, selectionBarMode || searching);
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { IsVisible = !searching });
         // Selection mode paints the shared accent over the whole band; otherwise
@@ -1086,26 +1143,37 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private async void OnSelectionShareClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
-        if (!string.IsNullOrEmpty(text))
+        if (_viewModel.Perek is not { Pasukim: { } pasukim } perek)
         {
-            var selectedNumbers = _viewModel.Perek?.Pasukim?
-                .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum))
-                .Select(pasuk => pasuk.PasukNum)
-                .ToList() ?? [];
-            var url = ScriptureShareLinkBuilder.ForPerekSelection(
-                _viewModel.PerekId, selectedNumbers, _viewModel.Perek?.Pasukim?.Count ?? 0);
-            await Share.RequestAsync(new ShareTextRequest
-            {
-                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
-                Title = _viewModel.Source,
-            });
+            return;
         }
+        var selected = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)).ToList();
+        var url = ScriptureShareLinkBuilder.ForPerekSelection(perek.PerekId,
+            selected.Select(pasuk => pasuk.PasukNum).ToArray(), pasukim.Count);
+        await SharePesukimAsync(selected, url);
+    }
+
+    private Task ShareChapterAsync() =>
+        _viewModel.Perek is { Pasukim: { Count: > 0 } pasukim } perek
+            ? SharePesukimAsync(pasukim, ScriptureShareLinkBuilder.ForPerek(perek.PerekId))
+            : Task.CompletedTask;
+
+    private Task SharePesukimAsync(IEnumerable<Pasuk> pasukim, string url)
+    {
+        var source = _viewModel.Source;
+        var text = ScriptureShareLinkBuilder.FormatPerekText(source, pasukim);
+        return string.IsNullOrEmpty(text) ? Task.CompletedTask : Share.RequestAsync(new ShareTextRequest
+        {
+            Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+            Title = source,
+        });
     }
 
     private async void OnSelectionCopyClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
+        var selected = _viewModel.Perek?.Pasukim?
+            .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)) ?? [];
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, selected);
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1114,26 +1182,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         await Clipboard.SetTextAsync(text);
         SelectionHaptics.Trigger();
         await SelectionBar.FlashCopiedAsync();
-    }
-
-    private string GetSelectedPesukimText()
-    {
-        if (_viewModel.Perek == null)
-        {
-            return string.Empty;
-        }
-
-        var selected = _viewModel.Perek.Pasukim?
-            .Where(p => _viewModel.IsPasukSelected(p.PasukNum))
-            .OrderBy(p => p.PasukNum)
-            .ToList();
-        if (selected == null || selected.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var lines = selected.Select(p => $"{p.PasukNumHeb}. {p.Text}");
-        return $"{_viewModel.Source}\n\n{string.Join("\n", lines)}";
     }
 
     #endregion
@@ -1230,8 +1278,22 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     }
 
     /// <summary>Feeds the Debug-only תיקון scroll-offset E2E probe (#2624).</summary>
-    private void OnTikkunScrolled(object? sender, ScrolledEventArgs e) =>
+    private void OnTikkunScrolled(object? sender, ScrolledEventArgs e)
+    {
         ReaderScrollTop.NoteScrollOffset(sender, e);
+        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
+            || !ReferenceEquals(owner, _viewModel.Perek))
+        {
+            return;
+        }
+
+#if ANDROID
+        UpdateHomeUxScroll(flow, 0);
+#else
+        UpdateHomeUxScroll(flow, e.ScrollY - _homeUxTikkunOffset);
+        _homeUxTikkunOffset = e.ScrollY;
+#endif
+    }
 
     /// <summary>Publishes the initial "tsy:0" so the probe is visible at rest (#2624).</summary>
     private void OnTikkunLoaded(object? sender, EventArgs e)

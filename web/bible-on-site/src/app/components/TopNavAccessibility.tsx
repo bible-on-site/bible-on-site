@@ -16,7 +16,10 @@ import {
 	READER_SETTINGS_STORAGE_KEY,
 	type ReaderSettings,
 	setStoredReaderSettings,
+	TANAHPEDIA_LINK_CHOICE_LABELS,
+	TANAHPEDIA_LINK_CHOICES,
 	TANAKH_FONT_LABELS,
+	type TanahpediaLinkChoice,
 } from "@/lib/reader-settings";
 import {
 	applySiteA11ySettings,
@@ -48,13 +51,10 @@ const sameA11y = (a: SiteA11ySettings, b: SiteA11ySettings) =>
  * that suppress the search button but mount no gear (e.g. /929/authors) the
  * trigger takes the left-edge slot instead of docking beside a missing gear.
  * The controls reuse the perek reader display settings so they stay in sync
- * with the הגדרות קריאה dialog instead of competing with it. Site-wide
- * ניגודיות גבוהה and קו תחתון לקישורים persist in their own store
- * (site-a11y-settings.ts) — the reader-settings schema only owns scripture
- * display fields (#2767). The reset restores both the display adjustments
- * and the site toggles — unrelated preferences, recitation settings and
- * user data are untouched. The last item is the maintained הצהרת נגישות
- * link (issue #2396).
+ * with the הגדרות קריאה dialog. Pedia routes also expose the shared article
+ * link-density choice. Site-wide contrast and link underlines have their own
+ * store (#2767). The reset covers typography and site accessibility toggles.
+ * The last item is the maintained הצהרת נגישות link (issue #2396).
  */
 export function TopNavAccessibility() {
 	const pathname = usePathname();
@@ -162,15 +162,19 @@ export function TopNavAccessibility() {
 	};
 
 	const reset = () => {
+		const readerReset = {
+			...DEFAULT_READER_SETTINGS,
+			tanahpediaPesukim: settings.tanahpediaPesukim,
+			tanahpediaArticles: settings.tanahpediaArticles,
+		};
 		const atDefault =
 			sameSettings(settings, DEFAULT_READER_SETTINGS) &&
 			sameA11y(a11y, DEFAULT_SITE_A11Y_SETTINGS);
-		// The menu owns typography and site accessibility toggles only —
-		// minhag preferences live in the same reader-settings schema but
-		// are independent reader choices this reset must not erase (#3883).
+		// Link density and minhag are independent reader choices that survive
+		// the accessibility reset (#3883).
 		const stored = getStoredReaderSettings();
 		const resetReaderSettings = {
-			...DEFAULT_READER_SETTINGS,
+			...readerReset,
 			aliyahCustom: stored.aliyahCustom,
 			haftaraCustom: stored.haftaraCustom,
 		};
@@ -193,6 +197,8 @@ export function TopNavAccessibility() {
 	// next to the search button.
 	const nextToPrefs = hasReaderSettingsGear(pathname);
 	const edgeDocked = !nextToPrefs && isReaderPathname(pathname);
+	const showTanahpediaDensity =
+		pathname === "/pedia" || pathname.startsWith("/pedia/");
 	const dockClass = nextToPrefs
 		? " top-nav-accessibility--after-prefs"
 		: edgeDocked
@@ -321,6 +327,26 @@ export function TopNavAccessibility() {
 								}
 							/>
 						</label>
+						{showTanahpediaDensity && (
+							<label>
+								קישורים בין ערכי תנכפדיה
+								<select
+									value={settings.tanahpediaArticles}
+									onChange={(event) =>
+										update({
+											tanahpediaArticles: event.currentTarget
+												.value as TanahpediaLinkChoice,
+										})
+									}
+								>
+									{TANAHPEDIA_LINK_CHOICES.map((choice) => (
+										<option key={choice} value={choice}>
+											{TANAHPEDIA_LINK_CHOICE_LABELS[choice]}
+										</option>
+									))}
+								</select>
+							</label>
+						)}
 					</div>
 					<button type="button" className={styles.reset} onClick={reset}>
 						איפוס התאמות נגישות

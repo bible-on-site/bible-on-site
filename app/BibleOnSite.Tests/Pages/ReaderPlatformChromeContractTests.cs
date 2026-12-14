@@ -143,6 +143,15 @@ public class ReaderPlatformChromeContractTests
 
     // — Surface contract: the search bar declares the shared interface ——————
 
+    [Theory]
+    [InlineData("PerekPage.DesktopSurface.cs")]
+    [InlineData("ParashaPage.DesktopSurface.cs")]
+    public void Reader_search_restoration_focuses_the_input(string codeFile)
+    {
+        CodeBehind(codeFile).Should().Contain("ChapterSearch.FocusInput();",
+            "Back can restore an already-open reader search after its native presenter is gone; both search readers re-focus it (#3923)");
+    }
+
     [Fact]
     public void FloatingSearchBar_declares_the_reader_search_surface()
     {

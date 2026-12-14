@@ -70,40 +70,44 @@ async function handlePageCoverage(page: Page) {
 	}
 
 	await page.evaluate(async () => {
-		if (window.__coverage__) {
-			window.collectIstanbulCoverage(window.__coverage__);
-		}
-		// The server realm drains independently of browser coverage: a page
-		// can hold client counters while its SSR route also executed
-		// server-only modules. Server-side counters accumulate on the shared
-		// dev-server process, so this drain is tagged "server" for the
-		// impact collector.
-		const res = await fetch("/api/dev/coverage");
-		const serverCoverage = await res.json();
-		if (serverCoverage && Object.keys(serverCoverage).length > 0) {
-			window.collectIstanbulCoverage(serverCoverage, "server");
+		const coverage = window.__coverage__;
+		window.__coverage__ = {};
+		if (coverage && Object.keys(coverage).length > 0) {
+			window.collectIstanbulCoverage(coverage);
 		}
 	});
+	// Server counters belong to the shared dev-server process rather than this
+	// test. Draining them here cannot produce exact per-test evidence under
+	// parallel workers and serializes the whole instrumentation map hundreds of
+	// times; playwright-global-teardown-coverage.js drains them once instead.
+}
+
+function collectCoverage(coverage: CoverageData, realm: "browser" | "server") {
+	sanitizeCoverage(coverage as never); // TODO: fix types / migrate sanitizeCoverage to TS
+	if (Object.keys(coverage).length === 0) return;
+	// Per-test evidence for the deterministic e2e-impact selector (#2085):
+	// the map lands under .coverage/e2e-impact/coverage/.
+	dumpImpactCoverage(test.info(), realm, coverage);
+	addCoverageReport(coverage, test.info());
 }
 
 async function coverageSetup(context: BrowserContext) {
 	await context.addInitScript(() =>
 		window.addEventListener("beforeunload", () => {
-			window.collectIstanbulCoverage(window.__coverage__);
+			// Context close also fires beforeunload after the fixture's explicit
+			// drain. Move the map out so that close does not serialize the same
+			// large instrumentation object a second time.
+			const coverage = window.__coverage__;
+			window.__coverage__ = {};
+			if (coverage && Object.keys(coverage).length > 0) {
+				window.collectIstanbulCoverage(coverage);
+			}
 		}),
 	);
 	await context.exposeFunction(
 		"collectIstanbulCoverage",
 		(coverage?: CoverageData, realm: "browser" | "server" = "browser") => {
-			if (coverage) {
-				sanitizeCoverage(coverage as never); // TODO: fix types / migrate sanitizeCoverage to TS
-				if (Object.keys(coverage).length > 0) {
-					// Per-test evidence for the deterministic e2e-impact selector
-					// (#2085): the map lands under .coverage/e2e-impact/coverage/.
-					dumpImpactCoverage(test.info(), realm, coverage);
-					addCoverageReport(coverage, test.info());
-				}
-			}
+			if (coverage) collectCoverage(coverage, realm);
 		},
 	);
 }
