@@ -1160,12 +1160,12 @@ public class AppFixture : IAsyncLifetime
             rowWait.Candidates = observations;
             return visibleResult;
         }, TimeSpan.FromSeconds(45));
-        var timeoutBecause = result is null
-            ? HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait))
-            : string.Empty;
-        result.Should().NotBeNull(timeoutBecause);
+        if (result is null)
+        {
+            Assert.Fail(HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait)));
+        }
         MainWindow.Focus();
-        Click(result!);
+        Click(result);
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
