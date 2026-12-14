@@ -32,7 +32,6 @@ public class ViewModelDefaultsTests
             var sound = new SoundPreferencesViewModel();
             sound.RecitationVolume.Should().Be(1);
             sound.LessonsVolume.Should().Be(1);
-            sound.EffectsVolume.Should().Be(1);
             var support = new SupportPreferencesViewModel();
             support.ExportLogsCommand.Should().NotBeNull();
             var bookmarks = new BookmarksPreferencesViewModel();

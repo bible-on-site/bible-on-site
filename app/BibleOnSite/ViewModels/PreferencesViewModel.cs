@@ -165,7 +165,7 @@ public partial class PreferencesViewModel : DivineNamePreferencesViewModel
 
     /// <summary>Current channel levels for the שמע row.</summary>
     public string SoundSummaryText =>
-        $"קריינות {_preferencesService.RecitationVolume:P0} · שיעורים {_preferencesService.LessonsVolume:P0} · אפקטים {_preferencesService.EffectsVolume:P0}";
+        $"קריינות {_preferencesService.RecitationVolume:P0} · שיעורים {_preferencesService.LessonsVolume:P0}";
 
     /// <summary>
     /// Loads preferences from device storage.
