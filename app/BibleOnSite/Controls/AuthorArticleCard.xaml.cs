@@ -6,7 +6,9 @@ namespace BibleOnSite.Controls;
 /// Article card for one author's listing: title, perek source and bounded
 /// opening/search preview without repeating the author identity on every card.
 /// </summary>
+#pragma warning disable S2333 // MAUI XAML generates the other partial declaration.
 public partial class AuthorArticleCard : ContentView
+#pragma warning restore S2333
 {
     public static readonly BindableProperty ArticleProperty = BindableProperty.Create(
         nameof(Article),
