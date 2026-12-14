@@ -165,6 +165,39 @@ pub fn strip_html(html: &str) -> String {
     out.trim().to_string()
 }
 
+/// Removes one leading article-title heading. Authored articles repeat the
+/// title in an `<h1>` before the body; list previews already render the title
+/// separately, so including that heading would waste much of the preview.
+pub(crate) fn strip_leading_h1(html: &str) -> &str {
+    let trimmed = html.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 8
+        || bytes[0] != b'<'
+        || !bytes[1].eq_ignore_ascii_case(&b'h')
+        || bytes[2] != b'1'
+        || !matches!(bytes[3], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
+    {
+        return html;
+    }
+    let Some(open_end) = bytes.iter().position(|b| *b == b'>') else {
+        return html;
+    };
+    for pos in open_end + 1..bytes.len().saturating_sub(4) {
+        if bytes[pos] == b'<'
+            && bytes[pos + 1] == b'/'
+            && bytes[pos + 2].eq_ignore_ascii_case(&b'h')
+            && bytes[pos + 3] == b'1'
+            && matches!(bytes[pos + 4], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
+        {
+            let Some(close_end) = bytes[pos..].iter().position(|b| *b == b'>') else {
+                return html;
+            };
+            return &trimmed[pos + close_end + 1..];
+        }
+    }
+    html
+}
+
 /// Decodes the HTML entities that appear in article content: the named XML
 /// entities plus `&nbsp;`, and numeric (decimal/hex) character references.
 fn decode_entity(entity: &str) -> Option<char> {
@@ -473,6 +506,22 @@ mod tests {
     fn strip_html_truncated_tag_is_safe() {
         assert_eq!(strip_html("abc <p"), "abc");
         assert_eq!(strip_html("<img src=\"x\">tail"), "tail");
+    }
+
+    #[test]
+    fn strip_leading_h1_removes_only_the_leading_title_heading() {
+        assert_eq!(
+            strip_leading_h1("<h1>כותרת המאמר</h1><p>גוף המאמר</p>"),
+            "<p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_h1("<H1 class=\"title\">כותרת</H1><p>גוף המאמר</p>"),
+            "<p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_h1("<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"),
+            "<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"
+        );
     }
 
     // The same cases are asserted in search-normalize.test.ts (website),

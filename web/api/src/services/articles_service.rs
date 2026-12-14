@@ -15,10 +15,11 @@ use sea_orm::{ColumnTrait, DbErr, DerivePartialModel, EntityTrait, QueryFilter, 
 pub const ARTICLE_OPENING_PREVIEW_WORDS: usize = 20;
 
 /// Plain-text opening of an article body: the first configured whole words,
-/// with one ellipsis when the body continues. Markup is stripped through the
-/// same block-aware conversion the article search index uses.
+/// with one ellipsis when the body continues. The duplicated leading title
+/// heading is omitted; remaining markup is stripped through the same
+/// block-aware conversion the article search index uses.
 pub fn opening_preview(content: Option<&str>) -> Option<String> {
-    let plain = text::strip_html(content?);
+    let plain = text::strip_html(text::strip_leading_h1(content?));
     let mut words = plain.split_whitespace();
     let preview = words
         .by_ref()
@@ -640,6 +641,16 @@ mod tests {
         let preview = opening_preview(Some("<p>אחת <b>שתיים</b></p>")).unwrap();
 
         assert_eq!(preview, "אחת שתיים");
+    }
+
+    #[test]
+    fn opening_preview_omits_the_duplicated_leading_title_heading() {
+        let preview = opening_preview(Some(
+            "<h1>מלחמת עמלק – ויהי ידיו אמונה</h1><p>החכמה הא-להית המחנכת</p>",
+        ))
+        .unwrap();
+
+        assert_eq!(preview, "החכמה הא-להית המחנכת");
     }
 
     #[test]
