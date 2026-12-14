@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import {
 	classify,
 	deepestMtime,
+	dirContentMtime,
 	isBenignDirty,
 	isCheckoutRemnant,
 	isIgnoredDir,
@@ -171,6 +172,37 @@ describe("deepestMtime", () => {
 	});
 });
 
+describe("dirContentMtime", () => {
+	it("sees nested writes as fresh and idle content as old", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			mkdirSync(join(root, "bin", "Debug", "net11.0"), { recursive: true });
+			writeFileSync(join(root, "bin", "Debug", "net11.0", "app.dll"), "x");
+			const cutoff = Date.now() - 3 * 86400_000;
+			// Just-written content is fresh relative to the cutoff.
+			assert.ok(dirContentMtime(root, cutoff) >= cutoff);
+			// Age everything past the cutoff and the tree reads as idle.
+			const old = new Date(Date.now() - 5 * 86400_000);
+			utimesSync(join(root, "bin", "Debug", "net11.0", "app.dll"), old, old);
+			for (const d of ["bin", join("bin", "Debug"), join("bin", "Debug", "net11.0")])
+				utimesSync(join(root, d), old, old);
+			assert.ok(dirContentMtime(root, cutoff) < cutoff);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("returns ~now on budget exhaustion — unknown is not idle", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			for (let i = 0; i < 5; i++) writeFileSync(join(root, `f${i}`), "x");
+			const before = Date.now();
+			assert.ok(dirContentMtime(root, before - 1, 2) >= before);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("parseDays", () => {
 	it("accepts valid non-negative numbers", () => {
 		assert.equal(parseDays("0", "--idle-days"), 0);
@@ -224,6 +256,10 @@ describe("isRegenerableIgnored", () => {
 			"app/.nuke/temp/",
 			"app/BibleOnSite/Platforms/Windows/ExtensionPacks/",
 			"web/bible-on-site/public/generated/",
+			"web/bible-on-site/public/fonts/",
+			"web/bible-on-site/public/fonts/AlHeperekUI-400.woff2",
+			"web/bible-on-site/public/apple-touch-icon.png",
+			"web/bible-on-site/public/font-license.txt",
 			"app/BibleOnSite/Platforms/Android/DerivedData/",
 			"web/admin/client-catalog.generated.json",
 			"web/bible-on-site/next-env.d.ts",
