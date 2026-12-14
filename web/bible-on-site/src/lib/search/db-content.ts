@@ -458,6 +458,19 @@ export interface NoteHit {
 	plain: string;
 }
 
+function compareNoteHits(
+	left: Scored<NoteHit>,
+	right: Scored<NoteHit>,
+): number {
+	return (
+		right.score - left.score ||
+		left.entry.perekId - right.entry.perekId ||
+		left.entry.pasukNum - right.entry.pasukNum ||
+		left.entry.perushId - right.entry.perushId ||
+		left.entry.noteIdx - right.entry.noteIdx
+	);
+}
+
 /**
  * Search commentary notes. Returns at most one hit per
  * (perush, perek, pasuk) — the highest-scoring note_idx fragment —
@@ -486,11 +499,11 @@ export async function searchPerushNotes(
 			SELECT n.perush_id, n.perek_id, n.pasuk, n.note_idx, n.note_content
 			  FROM note n
 			 WHERE ${where}
-			 ORDER BY n.perek_id, n.pasuk
+			 ORDER BY n.perek_id, n.pasuk, n.perush_id, n.note_idx
 			 LIMIT ${innerCandidateLimit(1, terms.length)}
 		 ) n2
 		 JOIN perush p ON n2.perush_id = p.id
-		 ORDER BY ${rank.orderBy}, n2.perek_id, n2.pasuk
+		 ORDER BY ${rank.orderBy}, n2.perek_id, n2.pasuk, n2.perush_id, n2.note_idx
 		 LIMIT ${CANDIDATE_LIMIT}`,
 		[...params, ...rank.params],
 	);
@@ -514,18 +527,11 @@ export async function searchPerushNotes(
 			},
 		};
 		const existing = best.get(key);
-		if (!existing || hit.score > existing.score) {
+		if (!existing || compareNoteHits(hit, existing) < 0) {
 			best.set(key, hit);
 		}
 	}
-	return [...best.values()]
-		.sort(
-			(left, right) =>
-				right.score - left.score ||
-				left.entry.perekId - right.entry.perekId ||
-				left.entry.pasukNum - right.entry.pasukNum,
-		)
-		.slice(0, limit);
+	return [...best.values()].sort(compareNoteHits).slice(0, limit);
 }
 
 /** Display reference for a perush hit, e.g. "רש"י בראשית א א". */
