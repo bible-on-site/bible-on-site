@@ -14,7 +14,7 @@ increments.
 | `Esc` | Peels the topmost transient surface only — never navigates, never exits. |
 | `Ctrl+F` | Opens/re-focuses the in-page search on Perek and Parasha readers, and on Tanahpedia (landing + entity-type), Articles and Authors pages (`IWindowsSearchSurface`). |
 | `PgUp` / `PgDn` | Previous/next reading unit on all four readers (Perek, Parasha, Masora, Moed — `IWindowsUnitNavSurface`). Only fires while no transient surface owns input and the corpus has a previous/next unit. |
-| Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates. Horizontal wheel input and modified wheel chords are not repurposed. |
+| Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates; a unit whose content fits entirely already sits at both edges. Wheel input over fixed reader chrome outside every pane (a unit heading, the column gutters) neither scrolls nor navigates. Horizontal wheel input and modified wheel chords are not repurposed. |
 | `F11` | Toggles the reader fullscreen presentation on Perek, Parasha and Masora (`IWindowsFullscreenSurface`); `Esc`/Back still exit it first. Ignored while the flyout is open or on non-reader pages. |
 | `Tab` / `Enter` / `Space` | Flyout rows are native WinUI buttons on Windows — focusable, activatable, with hover/pressed/focus visuals and automation names. |
 

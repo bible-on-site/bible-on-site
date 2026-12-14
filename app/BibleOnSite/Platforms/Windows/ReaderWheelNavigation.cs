@@ -64,8 +64,8 @@ internal sealed class ReaderWheelNavigation
 		{
 			// The inner ItemsView/ScrollViewer marks wheel input handled while
 			// it scrolls. handledEventsToo lets the reader boundary see that
-			// same event and decide only whether the scroll chain had room;
-			// the handler never re-routes or rewrites a scrollable event.
+			// same event and decide only whether the scroll chain had room.
+			// The handler never re-routes or rewrites a scrollable event.
 			_platformElement.AddHandler(UIElement.PointerWheelChangedEvent, _pointerWheelChanged, handledEventsToo: true);
 		}
 	}
@@ -75,29 +75,33 @@ internal sealed class ReaderWheelNavigation
 		var properties = args.GetCurrentPoint(null).Properties;
 		var wheelDelta = properties.MouseWheelDelta;
 		var scrollDirection = wheelDelta < 0 ? 1 : -1;
-		var contentCanScroll = _platformElement is { } boundary
-			&& CanScrollContent(args.OriginalSource as DependencyObject, scrollDirection, boundary);
+		// Null means the pointer rests on fixed reader chrome (a unit heading,
+		// the gutters around a column) outside every reading pane. Ordinary
+		// surface input owns the wheel there exactly like a pane that can
+		// still scroll — it neither navigates nor carries partial detents.
+		var paneCanScroll = _platformElement is { } boundary
+			? CanScrollContent(args.OriginalSource as DependencyObject, scrollDirection, boundary)
+			: null;
 		if (_accumulator.Feed(
 			wheelDelta,
 			properties.IsHorizontalMouseWheel,
 			args.KeyModifiers != VirtualKeyModifiers.None,
-			contentCanScroll) is { } direction)
+			inputOverflowsEdge: paneCanScroll == false) is { } direction
+			&& _tryNavigateUnit(direction))
 		{
-			if (_tryNavigateUnit(direction))
-			{
-				args.Handled = true;
-			}
+			args.Handled = true;
 		}
 	}
 
 	/// <summary>
-	/// Whether the innermost vertical scrolling pane in the source's native
+	/// Whether the innermost vertical reading pane in the source's native
 	/// ancestry can still scroll in <paramref name="direction"/> (+1 down,
-	/// -1 up). Horizontal panes are skipped because they have no vertical
-	/// scrollable extent; the walk stops at the reader boundary so an outer
-	/// Shell surface never claims the reader's wheel.
+	/// -1 up), or null when the ancestry holds no reading pane at all.
+	/// Horizontal panes are skipped because they have no vertical scrollable
+	/// extent; the walk stops at the reader boundary so an outer Shell
+	/// surface never claims the reader's wheel.
 	/// </summary>
-	private static bool CanScrollContent(DependencyObject? source, int direction, UIElement boundary)
+	private static bool? CanScrollContent(DependencyObject? source, int direction, UIElement boundary)
 	{
 		for (var current = source; current is not null; current = VisualTreeHelper.GetParent(current))
 		{
@@ -110,23 +114,29 @@ internal sealed class ReaderWheelNavigation
 				break;
 			}
 		}
-		return false;
+		return null;
 	}
 
-	/// <summary>WinUI has two vertical panes: legacy ScrollViewer and the ScrollView used by ItemsView collections.</summary>
+	/// <summary>
+	/// WinUI has two vertical panes: legacy ScrollViewer and the ScrollView
+	/// used by ItemsView collections. A pane whose horizontal extent dominates
+	/// its vertical one (the unit carousel) is not a vertical reading pane.
+	/// A vertical pane whose content fits entirely has no room in either
+	/// direction, so it already sits at both edges and overflows immediately.
+	/// </summary>
 	private static bool? CanScrollVertically(DependencyObject element, int direction)
 	{
 		switch (element)
 		{
 			case ScrollViewer scrollViewer
 				when scrollViewer.VerticalScrollMode != Microsoft.UI.Xaml.Controls.ScrollMode.Disabled
-					&& scrollViewer.ScrollableHeight > ScrollEdgeEpsilon:
+					&& scrollViewer.ScrollableWidth <= scrollViewer.ScrollableHeight + ScrollEdgeEpsilon:
 				return direction > 0
 					? scrollViewer.VerticalOffset < scrollViewer.ScrollableHeight - ScrollEdgeEpsilon
 					: scrollViewer.VerticalOffset > ScrollEdgeEpsilon;
 			case WScrollView scrollView
 				when scrollView.VerticalScrollMode != Microsoft.UI.Xaml.Controls.ScrollingScrollMode.Disabled
-					&& scrollView.ScrollableHeight > ScrollEdgeEpsilon:
+					&& scrollView.ScrollableWidth <= scrollView.ScrollableHeight + ScrollEdgeEpsilon:
 				return direction > 0
 					? scrollView.VerticalOffset < scrollView.ScrollableHeight - ScrollEdgeEpsilon
 					: scrollView.VerticalOffset > ScrollEdgeEpsilon;

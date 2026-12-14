@@ -156,10 +156,11 @@ public static class DesktopUnitNavigation
 /// (#2766). High-resolution wheels report several small deltas per detent, so
 /// one unit changes only after a full <c>WHEEL_DELTA</c> (120) accumulated in
 /// one direction. While the scrollable pane under the pointer can still move
-/// in that direction the wheel belongs to ordinary content scrolling and the
-/// accumulator resets; only overflow at its edge becomes previous/next-unit
-/// navigation. Horizontal wheel input and modified wheel chords are never
-/// repurposed.
+/// in that direction — or the pointer rests on fixed reader chrome outside
+/// every pane — the wheel belongs to ordinary surface input and the
+/// accumulator resets; only overflow at a reading pane's edge becomes
+/// previous/next-unit navigation. Horizontal wheel input and modified wheel
+/// chords are never repurposed.
 /// </summary>
 public sealed class DesktopWheelUnitAccumulator
 {
@@ -171,16 +172,18 @@ public sealed class DesktopWheelUnitAccumulator
     /// <summary>
     /// Feeds one vertical wheel event. Returns -1 for previous (wheel away
     /// from the user) or +1 for next (wheel towards the user) once a full
-    /// detent accumulates; otherwise null. A scrollable pane, horizontal
-    /// wheel, modifier chord or direction change starts a new accumulation.
+    /// detent accumulates; otherwise null. Input that does not overflow a
+    /// reading edge — a pane that can still scroll, or fixed reader chrome
+    /// outside every pane — horizontal wheel, modifier chord or direction
+    /// change starts a new accumulation.
     /// </summary>
-    public int? Feed(int wheelDelta, bool isHorizontal, bool hasModifier, bool contentCanScroll)
+    public int? Feed(int wheelDelta, bool isHorizontal, bool hasModifier, bool inputOverflowsEdge)
     {
         if (wheelDelta == 0)
         {
             return null;
         }
-        if (isHorizontal || hasModifier || contentCanScroll)
+        if (isHorizontal || hasModifier || !inputOverflowsEdge)
         {
             Reset();
             return null;

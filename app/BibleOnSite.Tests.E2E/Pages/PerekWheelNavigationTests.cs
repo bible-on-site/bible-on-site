@@ -218,7 +218,7 @@ public sealed class PerekWheelNavigationTests(OfflineReaderFixture fixture)
 		Console.WriteLine("wheel-visible-pasukim:");
 		foreach (var (index, pasuk) in VisiblePasukim().Take(16).Index())
 		{
-			var rendered = "<untested>";
+			string rendered;
 			try
 			{
 				rendered = fixture.IsRenderedAtCenter(pasuk).ToString();

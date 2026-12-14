@@ -153,8 +153,8 @@ public sealed class ReaderCarousel
             }
 #endif
             // Center cannot degenerate into MakeVisible's no-op when one edge
-            // of the adjacent unit already peeks into the viewport on Windows;
-            // a full-width unit lands centered either way.
+            // of the adjacent unit already peeks into the viewport on Windows.
+            // A full-width unit lands centered either way.
             _ui.Carousel.ScrollTo(index, position: ScrollToPosition.Center, animate: false);
         }
         finally
