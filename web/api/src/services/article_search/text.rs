@@ -165,10 +165,21 @@ pub fn strip_html(html: &str) -> String {
     out.trim().to_string()
 }
 
-/// Removes one leading article-title heading. Authored articles repeat the
-/// title in an `<h1>` before the body; list previews already render the title
-/// separately, so including that heading would waste much of the preview.
-pub(crate) fn strip_leading_h1(html: &str) -> &str {
+/// Removes one leading `<h1>` only when its text repeats the article title.
+/// Authored articles often duplicate the title before the body; section
+/// headings with different text are part of the opening and must be kept.
+pub(crate) fn strip_leading_title_h1<'a>(html: &'a str, title: &str) -> &'a str {
+    let Some((heading, rest)) = leading_h1_parts(html) else {
+        return html;
+    };
+    if normalize(&strip_html(heading)) == normalize(title) {
+        rest
+    } else {
+        html
+    }
+}
+
+fn leading_h1_parts(html: &str) -> Option<(&str, &str)> {
     let trimmed = html.trim_start();
     let bytes = trimmed.as_bytes();
     if bytes.len() < 8
@@ -177,11 +188,9 @@ pub(crate) fn strip_leading_h1(html: &str) -> &str {
         || bytes[2] != b'1'
         || !matches!(bytes[3], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
     {
-        return html;
+        return None;
     }
-    let Some(open_end) = bytes.iter().position(|b| *b == b'>') else {
-        return html;
-    };
+    let open_end = bytes.iter().position(|b| *b == b'>')?;
     for pos in open_end + 1..bytes.len().saturating_sub(4) {
         if bytes[pos] == b'<'
             && bytes[pos + 1] == b'/'
@@ -189,13 +198,11 @@ pub(crate) fn strip_leading_h1(html: &str) -> &str {
             && bytes[pos + 3] == b'1'
             && matches!(bytes[pos + 4], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
         {
-            let Some(close_end) = bytes[pos..].iter().position(|b| *b == b'>') else {
-                return html;
-            };
-            return &trimmed[pos + close_end + 1..];
+            let close_end = bytes[pos..].iter().position(|b| *b == b'>')?;
+            return Some((&trimmed[open_end + 1..pos], &trimmed[pos + close_end + 1..]));
         }
     }
-    html
+    None
 }
 
 /// Decodes the HTML entities that appear in article content: the named XML
@@ -509,17 +516,24 @@ mod tests {
     }
 
     #[test]
-    fn strip_leading_h1_removes_only_the_leading_title_heading() {
+    fn strip_leading_title_h1_removes_only_a_leading_repeated_title() {
         assert_eq!(
-            strip_leading_h1("<h1>כותרת המאמר</h1><p>גוף המאמר</p>"),
+            strip_leading_title_h1("<h1>כותרת המאמר</h1><p>גוף המאמר</p>", "כותרת המאמר"),
             "<p>גוף המאמר</p>"
         );
         assert_eq!(
-            strip_leading_h1("<H1 class=\"title\">כותרת</H1><p>גוף המאמר</p>"),
+            strip_leading_title_h1(
+                "<H1 class=\"title\">כותרת המאמר</H1><p>גוף המאמר</p>",
+                "כותרת המאמר",
+            ),
             "<p>גוף המאמר</p>"
         );
         assert_eq!(
-            strip_leading_h1("<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"),
+            strip_leading_title_h1("<h1>פתיחת המאמר</h1><p>גוף המאמר</p>", "כותרת המאמר"),
+            "<h1>פתיחת המאמר</h1><p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_title_h1("<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>", "כותרת מאוחרת",),
             "<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"
         );
     }

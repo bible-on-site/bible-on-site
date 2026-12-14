@@ -88,7 +88,7 @@ impl Article {
     /// Bounded plain-text opening of the body for article list cards. Resolved
     /// only when selected so unselected list queries never scan full HTML.
     async fn opening_preview(&self) -> Option<String> {
-        articles_service::opening_preview(self.article_content.as_deref())
+        articles_service::opening_preview(self.article_content.as_deref(), &self.name)
     }
 
     /// The article's persisted covering sources, ordered by coordinate.
