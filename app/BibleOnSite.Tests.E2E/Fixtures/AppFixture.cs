@@ -1160,11 +1160,10 @@ public class AppFixture : IAsyncLifetime
             rowWait.Candidates = observations;
             return visibleResult;
         }, TimeSpan.FromSeconds(45));
-        if (result is null)
-        {
-            var diagnostic = CaptureChapterRowWaitDiagnostic(rowWait);
-            result.Should().NotBeNull(HitTestDiagnostics.FormatChapterRowFailureBecause(diagnostic));
-        }
+        var timeoutBecause = result is null
+            ? HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait))
+            : string.Empty;
+        result.Should().NotBeNull(timeoutBecause);
         MainWindow.Focus();
         Click(result!);
         (await WaitForElementAsync(window => window
