@@ -287,7 +287,9 @@ for (const [operation, args] of [
       env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
       execute: async (...executeArgs) => {
         calls.push(["async", ...executeArgs]);
-        if (JSON.stringify(executeArgs[1]) === JSON.stringify(args)) throw new Error(`${operation} warmup failed`);
+        const isTarget = executeArgs[1].length === args.length &&
+          executeArgs[1].every((value, index) => value === args[index]);
+        if (isTarget) throw new Error(`${operation} warmup failed`);
         return { stdout: "" };
       },
     }), error => error?.message === `${operation} warmup failed`);
