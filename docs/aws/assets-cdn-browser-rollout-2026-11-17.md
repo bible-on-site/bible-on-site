@@ -103,6 +103,8 @@ other migrations stay gated for their own approvals, none resumed here:
   audit — live verification and console work remain owner-side.
 - Optional admin scale-to-zero schedule; further log-retention reduction
   (needs archive/restore verification).
-- Explicitly skipped by Dorad: website/admin ARM64 (#2562), router
-  replacement (#2561), whole-site edge trial (#2508); HTTP/3 follow-up is
-  scoped to #2990. This change neither resumes nor blocks any of them.
+- ARM64 (#2562) is no longer a remaining umbrella item: production website,
+  API and admin run ARM64 and amd64 release archives were retired by #3794.
+  Router replacement (#2561) and the whole-site edge trial (#2508)
+  remain explicitly skipped by Dorad; HTTP/3 follow-up is scoped to #2990.
+  This change neither resumes nor blocks any of them.
