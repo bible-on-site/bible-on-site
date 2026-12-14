@@ -683,8 +683,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
         protected override void OnDraw(Android.Graphics.Canvas canvas)
         {
-            DrawHorizontalRules(canvas);
+            // The view background can be opaque in dark mode, so the rules
+            // must paint after the text pass rather than underneath it.
             base.OnDraw(canvas);
+            DrawHorizontalRules(canvas);
         }
 
         private void DrawHorizontalRules(Android.Graphics.Canvas canvas)
@@ -744,18 +746,18 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         void ILineHeightSpan.ChooseHeight(Java.Lang.ICharSequence? text, int start, int end,
             int spanstartv, int lineHeight, Android.Graphics.Paint.FontMetricsInt? fm)
         {
-            // Despite its name, Android supplies a vertical position as
-            // spanstartv. If the input unexpectedly is not the spanned text,
-            // comparing it with this line's position is the only ownership
-            // signal available.
+            // Android documents spanstartv as the span's start offset. Prefer
+            // the span itself when the input is spanned (the normal layout
+            // path); the offset is the ownership fallback for a plain wrapper.
             var ownsLine = text is ISpanned spanned
                 ? OwnsLine(spanned, start, end)
-                : spanstartv == lineHeight;
+                : spanstartv >= start && spanstartv < end;
             if (fm is null || !ownsLine)
             {
                 return;
             }
-            var extra = System.Math.Max(1, fm.Descent - fm.Ascent);
+            var fontHeight = fm.Descent - fm.Ascent;
+            var extra = System.Math.Max(1, fontHeight > 0 ? fontHeight : lineHeight);
             if (_before)
             {
                 fm.Ascent -= extra;

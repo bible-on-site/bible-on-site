@@ -117,13 +117,18 @@ public static class HtmlMediaExtractor
 
         var doc = new HtmlDocument();
         doc.LoadHtml(html);
-        // Windows renders even alt-less images as placeholders, so they are
-        // content rather than divider-only markup.
-        var hasImage = doc.DocumentNode.Descendants().Any(node =>
+        return !HasIndependentlyRenderableContent(doc.DocumentNode);
+    }
+
+    /// <summary>Whether the fragment contains markup a platform renderer can
+    /// show even when <see cref="HtmlRuns"/> produces no text for it. Windows
+    /// renders every image as a placeholder, including an alt-less image;
+    /// media never reaches this predicate because extraction has already
+    /// split playable audio/video into media segments.</summary>
+    private static bool HasIndependentlyRenderableContent(HtmlNode documentNode) =>
+        documentNode.Descendants().Any(node =>
             node.NodeType == HtmlNodeType.Element
             && node.Name.Equals("img", StringComparison.OrdinalIgnoreCase));
-        return !hasImage;
-    }
 
     private static bool IsMediaNode(HtmlNode node)
     {

@@ -296,6 +296,18 @@ public class HtmlMediaExtractorTests
     }
 
     [Fact]
+    public void keeps_a_nested_alt_less_image_and_divider_as_html_even_without_media()
+    {
+        var segments = HtmlMediaExtractor.ExtractSegments(
+            "<figure><img src=\"photo.png\"></figure><hr>");
+
+        segments.Should().ContainSingle();
+        segments[0].Kind.Should().Be(SegmentKind.Html);
+        segments[0].Html.Should().Contain("<img src=\"photo.png\">");
+        segments[0].Html.Should().Contain("<hr>");
+    }
+
+    [Fact]
     public void drops_br_only_fragments_left_between_media_elements()
     {
         var segments = HtmlMediaExtractor.ExtractSegments(
