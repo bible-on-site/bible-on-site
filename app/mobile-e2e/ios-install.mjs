@@ -163,6 +163,8 @@ async function digestFilesInParallel(files, checkDeadline) {
   })();
   try {
     const results = await Promise.all(lanes.map(lane => runDigestWorker(lane.files, control, workers)));
+    if (deadlineFailure) throw deadlineFailure;
+    checkDeadline();
     const digests = new Map(results.flat());
     for (const file of files) {
       file.digest = digests.get(file.key);
