@@ -384,11 +384,15 @@ async fn run(cli: Cli) -> Result<()> {
             execute_script_chunked(&mut conn, &data_path, "data").await?;
         }
 
+        // Re-applied here so `mysql-populate-data-only` upgrades databases
+        // whose note location index predates deterministic search ordering,
+        // even when no optional commentary fixture is being imported.
+        if table_exists(&mut conn, "note").await? {
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+        }
+
         let perushim_data_path = base_path.join(&cli.perushim_data_script);
         if perushim_data_path.exists() {
-            // Re-applied here so `mysql-populate-data-only` upgrades databases
-            // whose note location index predates deterministic search ordering.
-            apply_note_index_upgrade(&mut conn, base_path).await?;
             execute_script_chunked(&mut conn, &perushim_data_path, "perushim-data").await?;
         }
 
@@ -1052,6 +1056,21 @@ async fn apply_column_add_if_missing(
 
     println!("Column '{}.{}' added successfully", table_name, column_name);
     Ok(())
+}
+
+async fn table_exists(conn: &mut MySqlConnection, table_name: &str) -> Result<bool> {
+    let count: i64 = query_scalar::<MySql, i64>(
+        "SELECT COUNT(*) \
+         FROM information_schema.TABLES \
+         WHERE TABLE_SCHEMA = DATABASE() \
+           AND TABLE_NAME = ?",
+    )
+    .bind(table_name)
+    .fetch_one(&mut *conn)
+    .await
+    .with_context(|| format!("Failed to check table '{}'", table_name))?;
+
+    Ok(count > 0)
 }
 
 async fn column_exists(
@@ -2445,6 +2464,19 @@ SELECT 1"#;
             // those populated rows while exercising the real data-only CLI and
             // chunked commentary-import path with the fixture opt-out flag.
             reference_data_file.write_all(b"SELECT 1;\n")?;
+
+            // Data-only population upgrades an existing notes table even when
+            // the optional corpus fixture is absent. Model its old index, point
+            // at a missing fixture, and verify the real CLI converges it.
+            raw_sql("ALTER TABLE note DROP INDEX idx_note_perek_pasuk, ADD KEY idx_note_perek_pasuk (perek_id, pasuk);")
+                .execute(&mut conn).await?;
+            run(Cli::parse_from([
+                "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
+                "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
+                "--perushim-data-script", "missing-perushim-data.sql",
+            ])).await?;
+            assert_eq!(query_scalar::<MySql, String>("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND INDEX_NAME = 'idx_note_perek_pasuk'").fetch_one(&mut conn).await?, "perek_id,pasuk,perush_id,note_idx");
+
             commentary_data_file.write_all(
                 "INSERT INTO note (perush_id, perek_id, pasuk, note_idx, note_content)
                  SELECT id, 1, 1, 31001, 'data-only imported note' FROM perush
