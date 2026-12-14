@@ -35,6 +35,16 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 	position: relative;
 }
 
+/* One deliberately plain scrollbar contract for every Sefer reading
+   surface (#3904): browser-width, browser controls and system colors.
+   Keeping color/width at auto also defers the whole control to forced-
+   colors mode instead of painting an inaccessible custom thumb. */
+.sefer-leaf-scroller,
+.he-book .flipbook-page-scrollport {
+	scrollbar-width: auto;
+	scrollbar-color: auto;
+}
+
 /* Prepare the covered back face before the next turn starts. Keep the hint
    off the current spread and hover folds to preserve their text antialiasing.
    Leaf owns the inline hint throughout an active drag or animation. */
@@ -43,11 +53,27 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 }
 
 /* Keep the original pane content ready before the paper's crease moves.
-   A steady hint lets both faces reuse their rendering during consecutive turns.
+   The hint belongs only on covered faces: on the resting spread a composited
+   scrollport under the leaf's fractional translateX rasterizes text between
+   device pixels, blurring it (#3927). Consecutive turns still reuse the
+   covered face's rendering, and a leaf owns its inline hint during motion.
    Chrome can change glyph-edge smoothing in motion; text layout, font styles,
    colors, controls and resting-page appearance stay intact. */
-.he-book .page--paper > .flipbook-page-scrollport {
+.he-book .page--paper:not(.current-page) > .flipbook-page-scrollport {
 	will-change: opacity;
+}
+
+/* The library's `transform-style: preserve-3d` promotes every leaf to its
+   own composited layer. A layer rasterizes once and is then offset as a
+   bitmap, so on the resting spread the left leaf's fractional translateX
+   lands between device pixels and softens its text — the right leaf sits
+   at an integer offset and stays crisp (#3927). Flattening the resting
+   spread repaints the text into the page layer where glyph edges snap to
+   pixels again. Only the resting spread flattens: flipping/folded leaves
+   keep preserve-3d so the fold's backface culling and 3D scene survive,
+   and `current-page` only marks leaves while they rest or turn. */
+.he-book .page--paper.current-page:not(.page--flipping):not(.page--folded) {
+	transform-style: flat;
 }
 
 /* Skip covered pane painting while retaining its layout and existing masks.

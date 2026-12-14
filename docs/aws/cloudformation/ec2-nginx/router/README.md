@@ -46,3 +46,46 @@ reproduction confirmed that the standalone check changed its own proxy
 directory from `www-data` to `nobody` while leaving production paths untouched.
 This permission failure is separate from the earlier rollout stalls tracked in
 [#2016](https://github.com/bible-on-site/bible-on-site/issues/2016).
+
+## Correlate a website health probe
+
+On the two canonical HTTPS website hosts, nginx generates an `X-Request-ID`
+for each `GET` or `HEAD /api/health`. It sends that ID to the website task and
+returns it to the client. The health row in `/var/log/nginx/release-probes.log`
+records `request_id`, `host`, `method` and the existing request and upstream
+timings. These logs omit the query string and client address.
+
+For an approved diagnostic window, run a website task with
+`ENABLE_HEALTH_REQUEST_DIAGNOSTICS=1`. After nginx and the website are serving
+the candidate, take a sample from the remote vantage and repeat from the
+comparison vantage with curl 7.84 or later.
+
+```sh
+node devops/latency-baseline.mjs --correlate --origin https://xn--febl3a.co.il --samples 1 > health-ttfb.json
+```
+
+Under `monitors["website health"].raw`, each sample reports `request_id`, UTC
+timestamps, status, and cumulative DNS, TCP, TLS, TTFB and total durations in
+milliseconds. Use this probe to retain the response header. The public
+UptimeRobot timeseries only provides a timestamp and a value.
+
+Search the current and rotated router logs for the exact ID. Read
+`request_time`, `connect_time`, `header_time` and `response_time` in seconds.
+In the `/ecs/bible-on-site-website` CloudWatch log group, find the same ID:
+
+```text
+fields @timestamp, @logStream, method, status, started_at, duration_ms
+| filter event = "health_request_timing" and request_id = "<request_id>"
+```
+
+The task duration covers Node HTTP request dispatch through response finish.
+The log stream identifies the task. A longer nginx upstream header time can
+include network time and time spent waiting before Node dispatches the request.
+Check [event-loop diagnostics](../../../../website/website.md#server-event-loop-diagnostics-2991)
+on that task during the same UTC interval to investigate queueing or pauses.
+A router-generated error can have an ID without a corresponding task record.
+If the client received no headers, the sample has no ID to join.
+
+Unset `ENABLE_HEALTH_REQUEST_DIAGNOSTICS` on the next approved task revision
+to stop task-level emission. To roll back the router changes, restore the
+previous config and use the validation and reload steps above.

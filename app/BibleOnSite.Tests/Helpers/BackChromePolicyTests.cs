@@ -84,6 +84,19 @@ public class BackChromePolicyTests
             InAppBackButtonPreference.Hide).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.PlatformDefault, true)]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.Show, true)]
+    [InlineData(BackChromePlatform.Android, InAppBackButtonPreference.Hide, false)]
+    [InlineData(BackChromePlatform.Apple, InAppBackButtonPreference.Hide, true)]
+    [InlineData(BackChromePlatform.Windows, InAppBackButtonPreference.Show, false)]
+    public void HomeNavigationRespectsExplicitAndroidBackAndTheWindowsTitleBar(
+        BackChromePlatform platform, InAppBackButtonPreference preference, bool visible)
+    {
+        BackChromePolicy.ShowCapsuleBack(platform, preference, useHomeNavigation: true)
+            .Should().Be(visible);
+    }
+
     [Fact]
     public void NavBarBack_NeverShowsOnWindows()
     {
@@ -108,4 +121,16 @@ public class BackChromePolicyTests
         BackChromePolicy.ShowNavBarBack(true, BackChromePlatform.Android,
             InAppBackButtonPreference.Hide).Should().BeFalse();
     }
+	[Theory]
+	[InlineData(BackChromePlatform.Android, true)]
+	[InlineData(BackChromePlatform.Apple, true)]
+	[InlineData(BackChromePlatform.Other, true)]
+	[InlineData(BackChromePlatform.Windows, false)]
+	public void ShowTopBarNavigation_WindowsMovesTheHamburgerToTheTitleBar(
+		BackChromePlatform platform, bool expected)
+	{
+		BackChromePolicy.ShowTopBarNavigation(platform).Should().Be(expected,
+			"Windows has one navigation row in the window title bar (#3923)");
+	}
+
 }

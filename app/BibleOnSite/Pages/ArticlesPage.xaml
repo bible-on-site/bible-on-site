@@ -5,6 +5,7 @@
              xmlns:models="clr-namespace:BibleOnSite.Models"
              xmlns:fonts="clr-namespace:Fonts"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.ArticlesPage"
              x:DataType="viewmodels:ArticlesViewModel"
              Title="{Binding DisplayTitle}"
@@ -45,17 +46,10 @@
                             </controls:ToolbarPill>
                      </controls:SharedTopBar.CenterContent>
                      <controls:SharedTopBar.TrailingContent>
-                            <Button x:Name="ClearSearchButton"
+                            <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ClearSearchButton"
                                     IsVisible="False"
                                     Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
-                                    FontFamily="FluentIcons"
                                     FontSize="24"
-                                    WidthRequest="48"
-                                    HeightRequest="44"
-                                    Padding="0"
-                                    BorderWidth="0"
-                                    BackgroundColor="Transparent"
-                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                     VerticalOptions="Center"
                                     SemanticProperties.Description="ניקוי החיפוש"
                                     AutomationId="ClearArticlesSearchButton"
@@ -82,10 +76,22 @@
                             TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
               </Grid>
 
-              <!-- Articles Grid with CollectionView for lazy loading/virtualization -->
-              <CollectionView Grid.Row="2"
+              <!-- Articles Grid with CollectionView for lazy loading/virtualization.
+                   Windows: two cards stretched to monitor width are
+                   unscannable — cap and center the column (#2766). -->
+              <CollectionView Grid.Row="2" AutomationId="ArticlesCollectionView"
                               ItemsSource="{Binding Articles}"
                               Margin="8,8,8,0">
+                     <CollectionView.MaximumWidthRequest>
+                            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                                   <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                            </OnPlatform>
+                     </CollectionView.MaximumWidthRequest>
+                     <CollectionView.HorizontalOptions>
+                            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
+                                   <On Platform="Windows" Value="Center"/>
+                            </OnPlatform>
+                     </CollectionView.HorizontalOptions>
                      <CollectionView.ItemsLayout>
                             <GridItemsLayout Orientation="Vertical"
                                              Span="2"
@@ -94,12 +100,11 @@
                      </CollectionView.ItemsLayout>
                      <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="models:Article">
-                                   <controls:ArticleCard Article="{Binding .}" ShowPerekSource="True">
-                                          <controls:ArticleCard.GestureRecognizers>
-                                                 <TapGestureRecognizer Tapped="OnArticleTapped"
-                                                                       CommandParameter="{Binding .}"/>
-                                          </controls:ArticleCard.GestureRecognizers>
-                                   </controls:ArticleCard>
+                                   <controls:TappableView Activated="OnArticleTapped"
+                                                          CommandParameter="{Binding .}"
+                                                          SemanticProperties.Description="{Binding Name}">
+                                          <controls:ArticleCard Article="{Binding .}" ShowPerekSource="True"/>
+                                   </controls:TappableView>
                             </DataTemplate>
                      </CollectionView.ItemTemplate>
               </CollectionView>
@@ -112,12 +117,12 @@
                                    IsVisible="{Binding HasArticles, Converter={StaticResource InvertedBoolConverter}}">
                      <!-- Loading State -->
                      <VerticalStackLayout IsVisible="{Binding IsLoading}">
-                            <Image Source="loading_book_anim.gif"
-                                   IsAnimationPlaying="{Binding IsLoading}"
-                                   HeightRequest="60"
-                                   WidthRequest="60"
-                                   Aspect="AspectFit"
-                                   Margin="0,10,0,0"/>
+                            <controls:LoadingBookImage
+                                                      IsAnimationPlaying="{Binding IsLoading}"
+                                                      HeightRequest="60"
+                                                      WidthRequest="60"
+                                                      Aspect="AspectFit"
+                                                      Margin="0,10,0,0"/>
                             <Label Text="מתחבר למאמרים..."
                                    FontSize="16"
                                    HorizontalTextAlignment="Center"

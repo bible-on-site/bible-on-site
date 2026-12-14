@@ -177,6 +177,26 @@ describe("tanahpedia entry server functions", () => {
 			expect(String(sql)).not.toContain("tanahpedia_person");
 			expect(params).toEqual(["PERSON"]);
 		});
+
+		it("reads an empty listing while the role table is undeployed", async () => {
+			mocks.query.mockRejectedValue({ code: "ER_NO_SUCH_TABLE" });
+
+			await expect(
+				listTanahpediaEntriesForAdmin({
+					data: { category: "TANAH_COMMENTATOR" },
+				}),
+			).resolves.toEqual([]);
+		});
+
+		it("propagates a real database error from the role listing", async () => {
+			mocks.query.mockRejectedValue(new Error("connection lost"));
+
+			await expect(
+				listTanahpediaEntriesForAdmin({
+					data: { category: "PROPHET" },
+				}),
+			).rejects.toThrow("connection lost");
+		});
 	});
 
 	describe("getTanahpediaCategoryCounts", () => {
@@ -211,6 +231,33 @@ describe("tanahpedia entry server functions", () => {
 			expect(result.counts.CHAYA).toBe(0);
 			expect(result.labels).toMatchObject({ PERSON: "אישים" });
 			expect(mocks.query).toHaveBeenCalledTimes(3);
+		});
+
+		it("degrades role counts to zero while the role tables are undeployed", async () => {
+			mocks.query.mockImplementation((sql: string) => {
+				if (String(sql).includes("person_role_prophet")) {
+					return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+				}
+				return Promise.resolve([]);
+			});
+
+			const result = await getTanahpediaCategoryCounts();
+
+			expect(result.counts.PROPHET).toBe(0);
+			expect(result.counts.TANAH_COMMENTATOR).toBe(0);
+		});
+
+		it("propagates a real database error from the role counts", async () => {
+			mocks.query.mockImplementation((sql: string) => {
+				if (String(sql).includes("person_role_prophet")) {
+					return Promise.reject(new Error("connection lost"));
+				}
+				return Promise.resolve([]);
+			});
+
+			await expect(getTanahpediaCategoryCounts()).rejects.toThrow(
+				"connection lost",
+			);
 		});
 	});
 
@@ -487,14 +534,62 @@ describe("tanahpedia entry server functions", () => {
 
 	describe("deleteEntry", () => {
 		it("deletes the entry row", async () => {
-			mocks.execute.mockResolvedValue({ affectedRows: 1 });
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
 
 			await expect(deleteEntry({ data: "entry-1" })).resolves.toEqual({
 				success: true,
 			});
-			expect(mocks.execute).toHaveBeenCalledWith(
+			expect(mocks.txExecute).toHaveBeenCalledWith(
+				mocks.conn,
 				"DELETE FROM tanahpedia_entry WHERE id = ?",
 				["entry-1"],
+			);
+		});
+
+		it("stores a deadline on the canonical entry ID before deleting the assignment", async () => {
+			const expiry = "2030-01-01 00:00:00";
+			mocks.txQueryOne.mockResolvedValue({ id: "entry-1" });
+			mocks.txQuery
+				.mockResolvedValueOnce([{ id: 9, expiry }])
+				.mockResolvedValueOnce([]);
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
+			await deleteEntry({ data: "ENTRY-1" });
+
+			expect(mocks.txExecute.mock.calls).toEqual([
+				[
+					mocks.conn,
+					expect.stringContaining(
+						"INSERT INTO website_dedication_expiry_snapshot",
+					),
+					[
+						expect.any(String),
+						9,
+						expiry,
+						JSON.stringify([{ kind: "entry", entryId: "entry-1" }]),
+					],
+				],
+				[mocks.conn, "DELETE FROM tanahpedia_entry WHERE id = ?", ["ENTRY-1"]],
+			]);
+		});
+
+		it("does not reschedule an entry deadline with a delivery receipt", async () => {
+			const expiry = "2020-01-01 00:00:00";
+			mocks.txQueryOne.mockResolvedValue({ id: "entry-1" });
+			mocks.txQuery
+				.mockResolvedValueOnce([{ id: 9, expiry }])
+				.mockResolvedValueOnce([{ "1": 1 }]);
+			mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
+			await deleteEntry({ data: "ENTRY-1" });
+
+			expect(mocks.txQuery).toHaveBeenLastCalledWith(
+				mocks.conn,
+				expect.stringContaining("FROM website_dedication_expiry_receipt"),
+				[9, expiry, "entry:entry-1"],
+			);
+			expect(mocks.txExecute).toHaveBeenCalledExactlyOnceWith(
+				mocks.conn,
+				"DELETE FROM tanahpedia_entry WHERE id = ?",
+				["ENTRY-1"],
 			);
 		});
 	});

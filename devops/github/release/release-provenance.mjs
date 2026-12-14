@@ -50,12 +50,17 @@ export function nativeImageArtifacts(payload) {
 	if (
 		!image ||
 		!/^\d+$/.test(String(payload.ci_run_id)) ||
-		payload.released_artifact_name !== amd64 ||
-		payload.released_arm64_artifact_name !== arm64
+		payload.released_arm64_artifact_name !== arm64 ||
+		(payload.released_artifact_name !== undefined &&
+			payload.released_artifact_name !== amd64)
 	) {
 		throw new Error(
 			"Native platform artifacts do not match published CI provenance",
 		);
 	}
-	return { amd64, arm64 };
+	// Current releases carry one ARM64 archive. Preserve the amd64 member of
+	// earlier paired releases when verifying or replaying their provenance.
+	return payload.released_artifact_name === undefined
+		? { arm64 }
+		: { amd64, arm64 };
 }

@@ -18,7 +18,7 @@ const silentServer = `console.log('CHILD ' + process.pid); setInterval(() => {},
 
 // A separate node:test process proves failure reporting and stdio really finish.
 // The outer test owns the probe's process group, including its failure cleanup.
-async function probe(t, body, { timeout = 2_000 } = {}) {
+async function probe(t, body) {
 	const directory = await mkdtemp(
 		path.join(os.tmpdir(), "bible-fixture-probe-"),
 	);
@@ -28,10 +28,14 @@ async function probe(t, body, { timeout = 2_000 } = {}) {
 		`import { test } from 'node:test';
 import { once } from 'node:events';
 import { fixture } from ${JSON.stringify(fixtureModule)};
-test('fixture lifecycle probe', { timeout: ${timeout} }, async (t) => {
-  const server = await fixture(t, ${JSON.stringify(silentServer)});
-  await server.waitFor('CHILD ');
+test('fixture lifecycle probe', { timeout: 2000 }, async (t) => {
+  const exitWait = new AbortController();
+  const server = await fixture({
+    after: t.after.bind(t),
+    signal: AbortSignal.any([t.signal, exitWait.signal]),
+  }, ${JSON.stringify(silentServer)});
   console.log('OWNED_WRAPPER ' + server.wrapper.pid);
+  await server.waitFor('CHILD ');
   ${body}
 });`,
 	);
@@ -39,7 +43,8 @@ test('fixture lifecycle probe', { timeout: ${timeout} }, async (t) => {
 	delete environment.NODE_TEST_CONTEXT;
 	const child = spawn(
 		process.execPath,
-		["--test", "--test-reporter=tap", file],
+		// This subprocess already isolates the one generated test file.
+		["--test", "--test-isolation=none", "--test-reporter=tap", file],
 		{
 			detached: true,
 			stdio: ["ignore", "pipe", "pipe"],
@@ -143,10 +148,20 @@ test(
 	"a timed out exit wait still tears down the fixture",
 	nativeSignals,
 	async (t) => {
-		const result = await probe(t, "await server.exited;", { timeout: 300 });
+		const result = await probe(
+			t,
+			`
+    // Start the intentional timeout after the fixture's startup handshake.
+    await t.test('wait for the live wrapper to exit', { timeout: 300 }, async (wait) => {
+      wait.signal.addEventListener('abort', () => exitWait.abort(wait.signal.reason), { once: true });
+      await server.exited;
+    });
+  `,
+		);
 		assert.equal(result.signal, null);
 		assert.equal(result.code, 1, result.output);
 		assert.match(result.output, /testTimeoutFailure/);
+		assert.match(result.output, /test timed out after 300ms/);
 	},
 );
 

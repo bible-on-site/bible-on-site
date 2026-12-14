@@ -8,6 +8,15 @@
   z-index: 0;
 }
 
+.compactMapRoot {
+  width: 100%;
+  height: 150px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  z-index: 0;
+}
+
 .markerIconWrap {
   background: transparent;
   border: none;
@@ -28,7 +37,9 @@
   flex-direction: column;
   gap: 8px;
   min-width: 110px;
-  font: 0.95rem/1.4 inherit;
+  font-family: var(--font-al-heperek), system-ui, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.4;
   text-align: right;
 }
 
@@ -63,6 +74,12 @@
   background: #f8fafc;
   color: #475569;
   text-align: center;
+}
+
+.compactMapError {
+  min-height: 150px;
+  padding: 12px;
+  font-size: 0.85rem;
 }
 
 /* Leaflet overrides for RTL context */

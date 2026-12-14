@@ -2,8 +2,9 @@ name: Web Push Daily Perek
 
 # Triggers the website's daily perek push notification (#1096). The route
 # itself skips Shabbat, review days and days without a scheduled perek, so
-# the schedule only needs to pick the delivery time: 05:00 UTC is 07:00/08:00
-# in Israel. Scheduled runs broadcast to every subscriber and wait for the
+# the workflow starts at 10:00 Jerusalem time, Sunday through Thursday.
+# Quarter-hourly attempts through 11:45 give delayed or dropped GitHub runs
+# chances to catch up. The sender deduplicates repeats. Scheduled runs wait for the
 # repository variable WEB_PUSH_ENABLED=`true` plus the PUSH_SEND_SECRET
 # secret matching the website's environment. A manual dispatch is always
 # allowed but must name exactly one subscription endpoint, so the
@@ -12,7 +13,8 @@ name: Web Push Daily Perek
 
 on:
   schedule:
-    - cron: "0 5 * * 0-5"
+    - cron: "*/15 10-11 * * 0-4"
+      timezone: "Asia/Jerusalem"
   workflow_dispatch:
     inputs:
       endpoint:
@@ -42,6 +44,8 @@ jobs:
           PUSH_SEND_SECRET: ${{ secrets.PUSH_SEND_SECRET }}
           SITE_ORIGIN: ${{ vars.WEB_PUSH_SITE_ORIGIN || 'https://xn--febl3a.co.il' }}
         run: |
+          printf 'configured_time=%s %s\n' "10:00" "Asia/Jerusalem"
+          printf 'sender_step_started_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           args=(-X POST -H "Authorization: Bearer ${PUSH_SEND_SECRET}")
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             # Step env values appear in public logs. Read the private URL

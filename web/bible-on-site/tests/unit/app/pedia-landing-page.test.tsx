@@ -66,6 +66,22 @@ test("mutes zero-entry categories with a coming-soon label but keeps them linked
 	expect(screen.queryByText("0 ערכים")).toBeNull();
 });
 
+test("sorts populated categories before coming-soon categories", async () => {
+	jest.mocked(getCategoryCounts).mockResolvedValue({
+		...counts,
+		PERSON: 0,
+	});
+	render(await TanahpediaLandingPage());
+	const section = screen
+		.getByRole("heading", { name: "קטגוריות" })
+		.closest("section");
+	if (!section) throw new Error("Categories section is missing");
+	const groups = section.querySelectorAll(".categoryGroup");
+	expect(groups.length).toBeGreaterThan(1);
+	expect(groups[0]).toHaveTextContent("מקומות");
+	expect(groups[groups.length - 1]).toHaveTextContent("אישים");
+});
+
 test("uses today's Hebrew date and renders events, sayings, people, and recent entries", async () => {
 	const today = constructTsetAwareHDate(new Date());
 	jest.mocked(getTodayInTanahEntities).mockResolvedValue([
@@ -173,3 +189,15 @@ test.each([
 		expect(getTodayInTanahEntities).toHaveBeenCalledWith(1, expectedDay);
 	},
 );
+
+test("honors MOCK_DATE over the system clock for today's Hebrew date", async () => {
+	// 21 Sivan 5784 — a different Hebrew day/month than the fake clock's.
+	process.env.MOCK_DATE = "2024-06-27T12:00:00+03:00";
+	render(await TanahpediaLandingPage());
+	delete process.env.MOCK_DATE;
+	const mocked = constructTsetAwareHDate(new Date("2024-06-27T12:00:00+03:00"));
+	expect(getTodayInTanahEntities).toHaveBeenCalledWith(
+		mocked.getUniformMonth(),
+		mocked.day,
+	);
+});

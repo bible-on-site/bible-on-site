@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Tests.MobileE2E.Configuration;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -65,12 +66,25 @@ public abstract class MobilePlatformAdapter
     }
     protected abstract By LocateAnyOfAutomationIds(string[] ids);
     public abstract By FlyoutButton { get; }
+
+    /// <summary>
+    /// The flyout drawer's scroll surface. Its ScrollView carries no
+    /// AutomationId on Android, so it is located by class there.
+    /// </summary>
+    public abstract By FlyoutScroller { get; }
     public virtual bool CanTap(AppiumElement element) => element.Enabled;
     public abstract bool IsChecked(AppiumElement element);
     // SemanticProperties.Description surfaces as content-desc on Android and
     // label on iOS; drivers reject an unknown attribute instead of returning
     // null, so each platform asks for only its own name.
     public abstract string? SemanticDescription(AppiumElement element);
+    /// <summary>
+    /// The element's widget type ("android.widget.EditText",
+    /// "XCUIElementTypeSearchField"). <c>TagName</c> cannot serve cross-platform:
+    /// UiAutomator2's /name endpoint answers content-desc, and since server 11.6
+    /// it returns null there, which the Selenium client rejects.
+    /// </summary>
+    public abstract string? ElementType(AppiumElement element);
     public virtual void Tap(AppiumDriver driver, AppiumElement element) => element.Click();
 
     public static (System.Drawing.Point Location, System.Drawing.Size Size) ReadFrame(AppiumElement element)
@@ -84,6 +98,39 @@ public abstract class MobilePlatformAdapter
     }
     public abstract void GoBack(AppiumDriver driver);
     public virtual void DismissSearchSheet(AppiumDriver driver) => GoBack(driver);
+
+    /// <summary>
+    /// Scrolls the page's scrollable surface one viewport down so a deeper
+    /// section (e.g. הסתר שם השם under תצוגה preferences) enters view. Prefers
+    /// the driver's own scroll command — a pointer drag that starts on a
+    /// Switch or Slider row revalues that control instead of scrolling — and
+    /// falls back to a center-anchored drag only when the surface reports the
+    /// gesture cannot move it.
+    /// </summary>
+    public abstract void ScrollPageDown(AppiumDriver driver);
+
+    /// <summary>
+    /// Scrolls the page's scrollable surface one step toward its top.
+    /// </summary>
+    public abstract void ScrollPageUp(AppiumDriver driver);
+
+    /// <summary>
+    /// Lets a platform perform its own device-side seek before the shared
+    /// sweep. Returns false when no such seek exists or it cannot complete,
+    /// in which case the caller keeps its portable edge-reversing fallback.
+    /// </summary>
+    public virtual bool TryScrollToVisible(AppiumDriver driver, string automationId) => false;
+
+    /// <summary>
+    /// The vertical band where an injected gesture may begin without tripping
+    /// system navigation: below the status-bar shade strip and above the
+    /// gesture-pill strip. A touch starting outside it is claimed as
+    /// Home/Overview or edge-back before the page sees it — the full-window
+    /// scrollGesture probe swiped up from ~95% height and the launcher
+    /// swallowed the app (LAUNCHER_TASK_DISMISS_SWIPE_UP).
+    /// </summary>
+    internal static System.Drawing.Rectangle PageGestureBand(System.Drawing.Size window) =>
+        new(0, window.Height / 5, window.Width, window.Height * 3 / 5);
 
     public void RevealTrailingSearchChips(AppiumDriver driver)
     {
@@ -175,26 +222,42 @@ public abstract class MobilePlatformAdapter
     {
     }
 
-    internal static void EnsurePortrait(AppiumDriver driver)
+    internal static void EnsurePortrait(AppiumDriver driver, bool useViewportWhenUnknown = false)
     {
-        // The tracked orientation only needs a live read once per driver —
-        // rotation writes update it through the telemetry funnel.
-        if (DriverTelemetry.Orientation(driver) != ScreenOrientation.Portrait)
+        if (DriverTelemetry.Orientation(driver, useViewportWhenUnknown) != ScreenOrientation.Portrait)
         {
             driver.Orientation = ScreenOrientation.Portrait;
         }
     }
 
-    public AppiumOptions CreateOptions(MobileTestConfiguration configuration)
+    public AppiumOptions CreateOptions(MobileTestConfiguration configuration) =>
+        CreateOptions(configuration, null);
+
+    public AppiumOptions CreateOptions(MobileTestConfiguration configuration,
+        IReadOnlyDictionary<string, string>? environment) =>
+        CreateOptions(configuration, AppCoverage.Enabled, environment);
+
+    internal AppiumOptions CreateOptions(MobileTestConfiguration configuration, bool coverageEnabled) =>
+        CreateOptions(configuration, coverageEnabled, null);
+
+    internal AppiumOptions CreateOptions(MobileTestConfiguration configuration, bool coverageEnabled,
+        IReadOnlyDictionary<string, string>? environment)
     {
         var android = configuration.Platform == MobilePlatform.Android;
+        configuration.VerifiedIosApp?.VerifyIdentity(configuration);
+        var verifiedIos = !android && configuration.VerifiedIosApp != null;
         var options = new AppiumOptions
         {
             PlatformName = android ? "Android" : "iOS",
             AutomationName = android ? "UiAutomator2" : "XCUITest",
-            DeviceName = configuration.DeviceId,
-            App = configuration.AppPath
+            DeviceName = configuration.DeviceId
         };
+        // An owned, verified iOS install avoids Appium's redundant executable
+        // metadata subprocesses and reinstall. Android keeps its existing path.
+        if (!verifiedIos)
+        {
+            options.App = configuration.AppPath;
+        }
         options.AddAdditionalAppiumOption("udid", configuration.DeviceId);
         if (!string.IsNullOrWhiteSpace(configuration.PlatformVersion))
         {
@@ -205,17 +268,19 @@ public abstract class MobilePlatformAdapter
         // must reuse it under noReset — a driver-initiated reinstall has
         // no incremental opt-out and would reintroduce the libmonodroid
         // open_from_bundles SIGSEGV (#2773).
-        var reuseInstalledApp = configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
+        var reuseInstalledApp = verifiedIos || configuration.KeepAppForReview || (android && configuration.AppPreinstalled);
         options.AddAdditionalAppiumOption("noReset", reuseInstalledApp);
-        // Android fully uninstalls the app. iOS resets and reinstalls it through
-        // noReset=false and enforceAppInstall=true while the device stays booted.
+        // Verified iOS preparation owns the fresh install of this exact AUT.
+        // Keep Appium from repeating it or performing a warning-only scrub.
         options.AddAdditionalAppiumOption("fullReset", android && !reuseInstalledApp);
         // noReset keeps a leftover app process alive across sessions, and
         // UiAutomator2's session-start short-circuits the launch when the
         // package already runs — a prior class's mid-navigation screen would
         // then leak into the next session. forceAppLaunch keeps every session
         // start on the deterministic fresh launch the suite relies on.
-        options.AddAdditionalAppiumOption("forceAppLaunch", android && reuseInstalledApp);
+        // iOS must apply the scenario environment even if a prior process is
+        // still alive (for example after session recovery or review reuse).
+        options.AddAdditionalAppiumOption("forceAppLaunch", android ? reuseInstalledApp : verifiedIos || environment != null);
         options.AddAdditionalAppiumOption("newCommandTimeout", 120);
         if (android)
         {
@@ -233,12 +298,34 @@ public abstract class MobilePlatformAdapter
             // restarts whose adb activateApp calls drop extras.
             options.AddAdditionalAppiumOption("optionalIntentArguments",
                 $"--ez BIBLE_E2E true --es BIBLE_E2E_COVERAGE_TOKEN {AppCoverage.Token}");
+            // UiAutomator2 resets its accessibility cache before every element
+            // lookup, and that reset opens with UiDevice.waitForIdle: a ~500ms
+            // accessibility quiet window (10s cap) paid per lookup whether the
+            // UI ever settles or not. The master run that hit the 15-minute
+            // pilot deadline spent 517s in 789 findElements calls (515ms
+            // average on hits, 952ms on misses — elements are absent precisely
+            // while the UI churns, so misses idle longer) plus the same wait
+            // after every click. The page objects already poll explicit element
+            // state instead of relying on implicit synchronization — the same
+            // argument as the iOS settings below — so the idle gate is dead
+            // time and the quiet window never gates a lookup again.
+            options.AddAdditionalAppiumOption("settings", new Dictionary<string, object>
+            {
+                ["waitForIdleTimeout"] = 0
+            });
         }
         else
         {
             options.AddAdditionalAppiumOption("bundleId", "com.tanah.daily929");
-            options.AddAdditionalAppiumOption("autoAcceptAlerts", true);
-            options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            // WDA's automatic alert monitor snapshots every active app. Keep
+            // it off while the coverage startup endpoint owns synchronization.
+            // Coverage scenarios handle any alerts explicitly for the whole
+            // session: re-enabling requires a selector that changes acceptance.
+            options.AddAdditionalAppiumOption("autoAcceptAlerts", !coverageEnabled);
+            if (!verifiedIos)
+            {
+                options.AddAdditionalAppiumOption("enforceAppInstall", true);
+            }
             options.AddAdditionalAppiumOption("isHeadless", true);
             // run.mjs exports device/lifecycle/crash logs independently. Appium's
             // duplicate live stream can stall cold simulator session startup.
@@ -310,7 +397,7 @@ public abstract class MobilePlatformAdapter
             options.AddAdditionalAppiumOption("processArguments",
                 new Dictionary<string, object>
                 {
-                    ["env"] = new Dictionary<string, string>(IosE2eEnvironment)
+                    ["env"] = IosLaunchEnvironment(environment)
                 });
         }
         return options;
@@ -322,9 +409,23 @@ public abstract class MobilePlatformAdapter
         new Dictionary<string, string>
         {
             ["BIBLE_E2E"] = "1",
+            [ReaderChromeIdleState.AutomationPinEnvironmentVariable] = "1",
             ["BIBLE_E2E_COVERAGE_PORT"] = AppCoverage.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BIBLE_E2E_COVERAGE_TOKEN"] = AppCoverage.Token
         };
+
+    internal static Dictionary<string, string> IosLaunchEnvironment(IReadOnlyDictionary<string, string>? environment)
+    {
+        var merged = new Dictionary<string, string>(IosE2eEnvironment);
+        if (environment != null)
+        {
+            foreach (var (key, value) in environment)
+            {
+                merged[key] = value;
+            }
+        }
+        return merged;
+    }
 
     public static MobilePlatformAdapter For(MobilePlatform platform) => platform switch
     {
@@ -338,6 +439,19 @@ public sealed record LayoutExpectations(double MinimumButtonExtent = 44, double 
 
 public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 {
+    private readonly TimeProvider _backClock;
+    private readonly Action<TimeSpan> _backDelay;
+
+    public AndroidPlatformAdapter() : this(TimeProvider.System, Thread.Sleep)
+    {
+    }
+
+    internal AndroidPlatformAdapter(TimeProvider backClock, Action<TimeSpan> backDelay)
+    {
+        _backClock = backClock;
+        _backDelay = backDelay;
+    }
+
     public override string AppId => "com.tanah.daily929";
 
     public override void RestartApp(AppiumDriver driver,
@@ -350,12 +464,307 @@ public sealed class AndroidPlatformAdapter : MobilePlatformAdapter
 
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("checked") == "true";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("content-desc");
+    public override string? ElementType(AppiumElement element) => element.GetAttribute("className");
     // MAUI maps AutomationId to Android resource-id, preserving screen-reader text.
     protected override By LocateAutomationId(string id) => By.Id($"com.tanah.daily929:id/{id}");
     protected override By LocateAnyOfAutomationIds(string[] ids) =>
         By.XPath($"//*[{string.Join(" or ", ids.Select(id => $"@resource-id='com.tanah.daily929:id/{id}'"))}]");
     public override By FlyoutButton => AutomationId("ReaderNavigationButton");
-    public override void GoBack(AppiumDriver driver) => driver.Navigate().Back();
+    // The drawer's ScrollView carries no AutomationId; it is the scrollable one
+    // (the outer shell container is a non-scrollable ScrollView).
+    public override By FlyoutScroller => By.XPath("//android.widget.ScrollView[@scrollable='true']");
+    public override void GoBack(AppiumDriver driver)
+    {
+        // The shell consumes every Back that lands inside the Navigating to
+        // Navigated settle window (NavigationSettleWatch) — re-entering the
+        // pipeline there can pop the page beneath the transitioning one, so
+        // a press in that window is dropped by design and pressBack still
+        // reports success. The idle-quiet lookups used to hide this because
+        // every wait ended only after transitions settled; with the idle
+        // wait disabled the waits accept a pushed page mid-animation, the
+        // press is consumed, and the flyout/preferences tests sit one page
+        // deep until their wait expires. Press only into a quiet tree — a
+        // change observed afterwards is then the press's own pop, not the
+        // tail of the push it raced — confirm the turn, and reissue once,
+        // the same one-retry idiom the iOS back gesture uses for dropped
+        // navigation input.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var before = SettledTree(driver);
+            driver.Navigate().Back();
+            if (PageTurned(driver, before))
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The tree once it has stayed unchanged for <see cref="BackQuietWindow"/>,
+    /// bounded by the shell's own 2s consume bound (NavigationSettleWatch):
+    /// past it no transition owns Back, so a perpetually churning page gets
+    /// its press without waiting longer than the guard could. A quiet
+    /// tree is the only state a Back press can be attributed to: pressing
+    /// into an animating transition leaves no way to tell its pop from the
+    /// transition's own rewrite. Two equal samples are not enough — a push
+    /// can hold one frame between animation steps while its settle window
+    /// still owns Back until Navigated.
+    /// </summary>
+    private string SettledTree(AppiumDriver driver)
+    {
+        var deadline = _backClock.GetUtcNow().AddSeconds(2);
+        var last = driver.PageSource;
+        var quietSince = _backClock.GetUtcNow();
+        while (_backClock.GetUtcNow() < deadline && _backClock.GetUtcNow() - quietSince < BackQuietWindow)
+        {
+            // Each sample is a full tree dump on the device; the poll cadence
+            // keeps the dump loop from saturating the accessibility server.
+            _backDelay(TimeSpan.FromMilliseconds(100));
+            var current = driver.PageSource;
+            if (!string.Equals(current, last, StringComparison.Ordinal))
+            {
+                last = current;
+                quietSince = _backClock.GetUtcNow();
+            }
+        }
+        return last;
+    }
+
+    /// <summary>
+    /// The quiet span androidx's waitForIdle requires before it calls the
+    /// device idle — paid here once per Back instead of once per lookup.
+    /// </summary>
+    private static readonly TimeSpan BackQuietWindow = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Whether a back press became a navigation: the tree changed and then
+    /// went quiet again. The pop animation rewrites the tree for a few
+    /// hundred milliseconds, and a press landing inside it is consumed the
+    /// same way, so the press is confirmed only once consecutive snapshots
+    /// agree. A tree that changed without settling still proves the press
+    /// landed — nothing else mutates a tree that was quiet at press time —
+    /// one that never changed does not.
+    /// </summary>
+    private bool PageTurned(AppiumDriver driver, string before)
+    {
+        var deadline = _backClock.GetUtcNow().AddSeconds(3);
+        var changed = false;
+        var last = before;
+        while (_backClock.GetUtcNow() < deadline)
+        {
+            var current = driver.PageSource;
+            if (string.Equals(current, last, StringComparison.Ordinal))
+            {
+                if (changed)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                changed = true;
+                last = current;
+            }
+            _backDelay(TimeSpan.FromMilliseconds(100));
+        }
+        return changed;
+    }
+
+    public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
+    public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
+
+    public override bool TryScrollToVisible(AppiumDriver driver, string automationId)
+    {
+        try
+        {
+            driver.ExecuteScript("mobile: scroll", ScrollToVisibleArguments(automationId));
+            return true;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            // A missing target, an unsupported driver command, or a surface the
+            // device-side seek cannot classify falls back to the portable sweep.
+            return false;
+        }
+    }
+
+    internal static Dictionary<string, object> ScrollToVisibleArguments(string automationId) => new()
+    {
+        ["strategy"] = "id",
+        ["selector"] = $"com.tanah.daily929:id/{automationId}",
+        // The target can sit either above or below the current position after a
+        // large step overshoots it. Rewinding inside the same device-side
+        // command avoids one host round-trip per viewport of the recovery sweep.
+        ["fromStart"] = true,
+        // Eight partial-page swipes cover the bounded settings surface while keeping
+        // even a native miss well inside the caller's 45-second recovery deadline.
+        ["maxSwipes"] = 8,
+    };
+
+    private void ScrollPage(AppiumDriver driver, string direction)
+    {
+        var window = DriverTelemetry.WindowSize(driver);
+        var down = direction == "down";
+        var home = driver.FindElements(AutomationId("HomeScrollView")).FirstOrDefault();
+        if (home is not null && HomeScrollGestureBand(window, home.Rect) is { } homeBand)
+        {
+            // Use one settled drag. A native scrollGesture can return false
+            // after reaching an edge, which would issue a second drag.
+            DragWindow(driver, window, down, homeBand);
+            return;
+        }
+        // The driver-level scroll gesture drives the scrollable surface itself.
+        // Constrain its swipe to the page band: the full-window probe started
+        // inside the system gesture strip and gesture navigation claimed it
+        // as Home/Overview. It returns false when the surface ignores the
+        // accessibility scroll action — MauiScrollView does not answer it —
+        // in which case the injected drag takes over (see ScrollTikkunDown).
+        var band = PageGestureBand(window);
+        var scrolled = driver.ExecuteScript("mobile: scrollGesture", new Dictionary<string, object>
+        {
+            ["left"] = 0,
+            ["top"] = band.Top,
+            ["width"] = window.Width,
+            ["height"] = band.Height,
+            ["direction"] = direction,
+            ["percent"] = 0.9,
+        });
+        if (scrolled is not bool ok || !ok)
+        {
+            DragWindow(driver, window, down);
+        }
+    }
+
+    internal static System.Drawing.Rectangle? HomeScrollGestureBand(
+        System.Drawing.Size window, System.Drawing.Rectangle home)
+    {
+        // Home's fixed search header can extend into the upper fifth of the
+        // window. Start inside the measured body in either direction.
+        var content = System.Drawing.Rectangle.Intersect(PageGestureBand(window), home);
+        if (content.Width <= 0 || content.Height < 4)
+        {
+            return null;
+        }
+        return System.Drawing.Rectangle.Inflate(content, 0, -Math.Max(1, content.Height / 10));
+    }
+
+    /// <summary>
+    /// Fallback for surfaces that ignore the accessibility scroll action: one
+    /// drag at horizontal center across the page band. The start point must
+    /// sit clear of gesture-claiming controls: a SeekBar or Switch claims the
+    /// pointer on ACTION_DOWN and blocks parent interception, so a drag
+    /// beginning on a full-width font Slider changes — and persists — the
+    /// preference instead of scrolling.
+    /// </summary>
+    private static void DragWindow(AppiumDriver driver, System.Drawing.Size window, bool down,
+        System.Drawing.Rectangle? homeBand = null)
+    {
+        int x, startY, endY;
+        if (homeBand is { } band)
+        {
+            x = band.Left + band.Width / 2;
+            (startY, endY) = down ? (band.Bottom - 1, band.Top) : (band.Top, band.Bottom - 1);
+        }
+        else
+        {
+            x = window.Width / 2;
+            startY = DragStartClearOfControls(driver, x, window.Height, down);
+            endY = down
+                ? Math.Max(startY - window.Height * 3 / 5, window.Height / 10)
+                : Math.Min(startY + window.Height * 3 / 5, window.Height * 9 / 10);
+        }
+        var finger = new PointerInputDevice(PointerKind.Touch, "finger");
+        var sequence = new ActionSequence(finger, 0);
+        sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, startY, TimeSpan.Zero));
+        sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
+        sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, endY, TimeSpan.FromMilliseconds(350)));
+        // Release at rest: lifting the pointer while it still moves flings the
+        // surface, which can carry the page several viewports past the gesture
+        // and keeps the source changing between polls, so a settled edge never
+        // reads identical twice and the seek keeps scrolling in one direction.
+        // Holding in place first lets the release velocity decay to zero and
+        // the page settles where the drag ended.
+        sequence.AddAction(finger.CreatePause(TimeSpan.FromMilliseconds(300)));
+        sequence.AddAction(finger.CreatePointerUp(MouseButton.Left));
+        driver.PerformActions([sequence]);
+    }
+
+    /// <summary>
+    /// Picks the drag start y whose (x, y) point does not land inside a
+    /// gesture-claiming control (SeekBar, Switch, EditText) in the current
+    /// page source. A downward scroll's drag prefers the window's lower
+    /// fifth; an upward scroll's drag mirrors it at the upper fifth.
+    /// </summary>
+    private static int DragStartClearOfControls(AppiumDriver driver, int x, int windowHeight, bool down)
+    {
+        var claimed = new List<System.Drawing.Rectangle>();
+        try
+        {
+            foreach (var node in System.Xml.Linq.XDocument.Parse(driver.PageSource).Descendants())
+            {
+                var cls = node.Attribute("class")?.Value;
+                if (cls is null ||
+                    (!cls.Contains("SeekBar") && !cls.Contains("Switch") && !cls.Contains("EditText")))
+                {
+                    continue;
+                }
+                var bounds = System.Text.RegularExpressions.Regex.Match(
+                    node.Attribute("bounds")?.Value ?? "", @"\[(\d+),(\d+)\]\[(\d+),(\d+)\]");
+                if (bounds.Success)
+                {
+                    var left = int.Parse(bounds.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    var top = int.Parse(bounds.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    claimed.Add(new System.Drawing.Rectangle(left, top,
+                        int.Parse(bounds.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture) - left,
+                        int.Parse(bounds.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture) - top));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is WebDriverException or System.Xml.XmlException)
+        {
+            // Without a source snapshot the drag keeps its historical start.
+            return down ? windowHeight * 4 / 5 : windowHeight / 5;
+        }
+        return ChooseDragStartClearOfControls(x, windowHeight, claimed, down);
+    }
+
+    /// <summary>
+    /// The (x, y)-scan behind <see cref="DragStartClearOfControls"/>: prefers
+    /// the window's lower fifth (upper fifth when scanning for an upward
+    /// drag), steps away from the preferred edge past claiming controls while
+    /// a start remains inside the opposite system strip (~15%), then scans
+    /// back the other way.
+    /// </summary>
+    internal static int ChooseDragStartClearOfControls(
+        int x, int windowHeight, IReadOnlyList<System.Drawing.Rectangle> claimed, bool preferLowerHalf = true)
+    {
+        var preferred = preferLowerHalf ? windowHeight * 4 / 5 : windowHeight / 5;
+        var driftLimit = preferLowerHalf ? windowHeight * 17 / 20 : windowHeight * 3 / 20;
+        var farLimit = preferLowerHalf ? windowHeight / 5 : windowHeight * 4 / 5;
+        bool Clear(int y) => claimed.All(r => !r.Contains(x, y));
+        // Step past the far edge of every control claiming (x, y).
+        int Step(int y, bool descending) => descending
+            ? claimed.Where(r => r.Contains(x, y)).Max(r => r.Bottom) + 1
+            : claimed.Where(r => r.Contains(x, y)).Min(r => r.Top) - 1;
+        bool Inside(int y, int limit, bool descending) => descending ? y < limit : y > limit;
+        var descending = preferLowerHalf;
+        var y = preferred;
+        while (Inside(y, driftLimit, descending) && !Clear(y))
+        {
+            y = Step(y, descending);
+        }
+        if (Inside(y, driftLimit, descending))
+        {
+            return y;
+        }
+        descending = !descending;
+        y = preferred + (descending ? 1 : -1);
+        while (Inside(y, farLimit, descending) && !Clear(y))
+        {
+            y = Step(y, descending);
+        }
+        return Inside(y, farLimit, descending) ? y : preferred;
+    }
     public override AppiumDriver CreateDriver(Uri server, AppiumOptions options) =>
         new AndroidTimedDriver(server, options);
 }
@@ -365,28 +774,35 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     public override string AppId => "com.tanah.daily929";
 
     public override void RestartApp(AppiumDriver driver,
-        IReadOnlyDictionary<string, string>? environment)
+        IReadOnlyDictionary<string, string>? environment) =>
+        RestartApp(driver, environment, AppCoverage.Enabled);
+
+    internal void RestartApp(AppiumDriver driver,
+        IReadOnlyDictionary<string, string>? environment, bool coverageEnabled)
     {
+        if (coverageEnabled)
+        {
+            SuppressStartupAlertMonitoring(driver);
+        }
         driver.TerminateApp(AppId);
+        // Correct the device while the AUT is stopped. An orientation read
+        // after launch can otherwise request an early accessibility snapshot.
+        EnsurePortrait(driver);
         // Activation brings a running app forward. After termination, XCTest's
         // activate path can block without launching a new process. Always use
         // the explicit launch path and replace its complete environment, so
         // synthetic commentary variables cannot leak into the next scenario.
-        var env = new Dictionary<string, string>(IosE2eEnvironment);
-        if (environment != null)
-        {
-            foreach (var (key, value) in environment)
-            {
-                env[key] = value;
-            }
-        }
         Relaunch(driver, "mobile: launchApp", new Dictionary<string, object>
         {
             ["bundleId"] = AppId,
-            ["environment"] = env
+            ["environment"] = IosLaunchEnvironment(environment)
         });
-        EnsurePortrait(driver);
     }
+
+    internal static void SuppressStartupAlertMonitoring(AppiumDriver driver) =>
+        // Pinned WDA 16.17.7 disables FBAlertsMonitor for an empty selector.
+        // Updating defaultAlertAction alone leaves its background scans active.
+        ((IOSDriver)driver).SetSetting("autoClickAlertSelector", "");
 
     // XCTDaemon budgets each launch (~30s observed); on a loaded simulator
     // SpringBoard can still be releasing the terminated instance when the
@@ -411,6 +827,7 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     public override void DismissSearchSheet(AppiumDriver driver) => Tap(driver, driver.FindElement(AutomationId("SearchSheetDismissButton")));
     public override bool IsChecked(AppiumElement element) => element.GetAttribute("value") == "1";
     public override string? SemanticDescription(AppiumElement element) => element.GetAttribute("label");
+    public override string? ElementType(AppiumElement element) => element.TagName;
     protected override By LocateAutomationId(string id) => MobileBy.AccessibilityId(id);
     // WDA re-snapshots every match to build a findElements response, so a
     // lookup costs matches x tree size; filter natively to return only targets.
@@ -426,6 +843,7 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     protected override By LocateAnyOfAutomationIds(string[] ids) =>
         new ByIosNSPredicate($"name IN {{{string.Join(",", ids.Select(id => $"'{id}'"))}}}");
     public override By FlyoutButton => AutomationId("ReaderNavigationButton");
+    public override By FlyoutScroller => AutomationId("FlyoutScrollView");
     public override bool CanTap(AppiumElement element) => element.Enabled
         && string.Equals(element.GetAttribute("hittable"), "true", StringComparison.OrdinalIgnoreCase);
     public override void Tap(AppiumDriver driver, AppiumElement element)
@@ -447,21 +865,29 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
         var before = driver.PageSource;
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            // The shared capsule back is the app's visible back control on the
-            // custom top-bar pages (preferences, readers) — all outside UIKit's
-            // navigation bar (#2467).
-            var button = driver.FindElements(AutomationId("TopBarBackButton"))
-                .FirstOrDefault(element => element.Displayed && CanTap(element))
-                ?? driver.FindElements(By.XPath("//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"))
-                    .FirstOrDefault(element => element.Displayed && CanTap(element));
-            if (button != null)
+            try
             {
-                Tap(driver, button);
+                // The shared capsule back is the app's visible back control on the
+                // custom top-bar pages (preferences, readers) — all outside UIKit's
+                // navigation bar (#2467).
+                var button = driver.FindElements(AutomationId("TopBarBackButton"))
+                    .FirstOrDefault(element => element.Displayed && CanTap(element))
+                    ?? driver.FindElements(By.XPath("//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"))
+                        .FirstOrDefault(element => element.Displayed && CanTap(element));
+                if (button != null)
+                {
+                    Tap(driver, button);
+                }
+                else
+                {
+                    // Reader jumps keep the hamburger. Use iOS's standard RTL edge-back gesture.
+                    driver.PerformActions([CreateEdgeSwipeSequence(DriverTelemetry.WindowSize(driver))]);
+                }
             }
-            else
+            catch (StaleElementReferenceException)
             {
-                // Reader jumps keep the hamburger. Use iOS's standard RTL edge-back gesture.
-                driver.PerformActions([CreateEdgeSwipeSequence(DriverTelemetry.WindowSize(driver))]);
+                // The tree churned mid-resolve or mid-tap; the next attempt
+                // re-evaluates on a fresh snapshot.
             }
             if (PageChanged(driver, before))
             {
@@ -471,6 +897,61 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     }
     private static bool PageChanged(AppiumDriver driver, string before) =>
         !string.Equals(driver.PageSource, before, StringComparison.Ordinal);
+    public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
+    public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
+
+    /// <summary>
+    /// `mobile: scroll` is a silent no-op on this app's surfaces: unscoped it
+    /// acts on the Application container, and scoped to the ScrollView itself
+    /// WDA's accessibility scroll still never moves a MauiScrollView (the
+    /// target's rect is byte-identical before and after). A real pointer drag
+    /// through PerformActions reaches it reliably — the same mechanism the
+    /// edge swipe and flyout drags use. The page's tallest scrollable owns the
+    /// gesture: the reader's pasuk list is a CollectionView, so scroll,
+    /// collection and table surfaces all qualify, and the tallest wins over
+    /// horizontal chip strips. The pointer pauses at rest before release so
+    /// the drop reads as a stop, not a fling that keeps the surface drifting.
+    /// </summary>
+    private static void ScrollPage(AppiumDriver driver, string direction)
+    {
+        var down = direction == "down";
+        var surface = driver.FindElements(By.XPath(
+            "//XCUIElementTypeScrollView | //XCUIElementTypeCollectionView | //XCUIElementTypeTable"))
+            .OrderByDescending(e => e.Rect.Height)
+            .FirstOrDefault();
+        var bounds = ChooseScrollBounds(PageGestureBand(DriverTelemetry.WindowSize(driver)),
+            surface?.Rect);
+        var x = bounds.Left + bounds.Width / 2;
+        var finger = new PointerInputDevice(PointerKind.Touch, "finger");
+        var sequence = new ActionSequence(finger, 0);
+        sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport,
+            x, down ? bounds.Bottom - bounds.Height / 5 : bounds.Top + bounds.Height / 5,
+            TimeSpan.Zero));
+        sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
+        sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport,
+            x, down ? bounds.Top + bounds.Height / 5 : bounds.Bottom - bounds.Height / 5,
+            TimeSpan.FromMilliseconds(350)));
+        sequence.AddAction(finger.CreatePause(TimeSpan.FromMilliseconds(300)));
+        sequence.AddAction(finger.CreatePointerUp(MouseButton.Left));
+        driver.PerformActions([sequence]);
+    }
+
+    /// <summary>
+    /// The rectangle a page-scroll drag is played inside: the surface clipped to
+    /// the gesture band. An off-band surface intersects to an empty rectangle —
+    /// both pointer moves would land on the same point (a press, not a scroll) —
+    /// so an empty or absent surface falls back to the band itself.
+    /// </summary>
+    internal static System.Drawing.Rectangle ChooseScrollBounds(
+        System.Drawing.Rectangle band, System.Drawing.Rectangle? surface)
+    {
+        if (surface == null)
+        {
+            return band;
+        }
+        var bounds = System.Drawing.Rectangle.Intersect(band, surface.Value);
+        return bounds.Height > 0 ? bounds : band;
+    }
     public override AppiumDriver CreateDriver(Uri server, AppiumOptions options) =>
         // The five-minute client budget fits inside the ten-minute per-test hang
         // guard, together with the scenario.

@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { SendMessageBatchCommand, SQSClient } from "@aws-sdk/client-sqs";
+import { SQSClient } from "@aws-sdk/client-sqs";
 import type { PoolConnection } from "mysql2/promise";
 import {
 	type BulletinTelegramState,
@@ -14,6 +14,7 @@ import {
 	validateTelegramQueueRequest,
 } from "~/lib/bulletin-telegram";
 import { validateBulletinDate } from "~/lib/daily-bulletin";
+import { publishJobs } from "./bulletin-queue.server";
 import { readPreparedBulletin } from "./daily-bulletins.server";
 import {
 	execute,
@@ -206,33 +207,6 @@ async function existingRequest(
 	);
 }
 
-async function publishJobs(
-	client: SQSClient,
-	queueUrl: string,
-	jobs: { id: string }[],
-	signal?: AbortSignal,
-): Promise<void> {
-	const abortSignal = signal ?? AbortSignal.timeout(15_000);
-	try {
-		for (let offset = 0; offset < jobs.length; offset += 10) {
-			abortSignal.throwIfAborted();
-			const entries = jobs.slice(offset, offset + 10).map(({ id }) => ({
-				Id: id,
-				MessageBody: JSON.stringify({ kind: "telegram.send", jobId: id }),
-			}));
-			const result = await client.send(
-				new SendMessageBatchCommand({ QueueUrl: queueUrl, Entries: entries }),
-				{ abortSignal },
-			);
-			abortSignal.throwIfAborted();
-			const accepted = new Set(result.Successful?.map((entry) => entry.Id));
-			if (result.Failed?.length || entries.some(({ Id }) => !accepted.has(Id)))
-				throw new Error(QUEUE_FAILED);
-		}
-	} catch {
-		throw new Error(QUEUE_FAILED);
-	}
-}
 async function publishQueued(
 	id: string,
 	runtime: TelegramRuntime,
@@ -244,7 +218,14 @@ async function publishQueued(
 	if (!jobs.length) return;
 	const client = new SQSClient({ region: runtime.region, maxAttempts: 1 });
 	try {
-		await publishJobs(client, runtime.queueUrl, jobs);
+		await publishJobs(
+			client,
+			runtime.queueUrl,
+			"telegram.send",
+			jobs,
+			undefined,
+			QUEUE_FAILED,
+		);
 	} finally {
 		client.destroy();
 	}
@@ -277,7 +258,7 @@ export async function enqueueBulletinTelegram(
 		/[\r\n/\\]/.test(prepared.filename)
 	)
 		throw new Error(FAILED);
-	const caption = `${prepared.source}\n${prepared.input.hebrewDate} (${value.date})\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/${prepared.input.perekId}`;
+	const caption = `${prepared.source}\n${prepared.input.hebrewDate}\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/${prepared.input.perekId}`;
 	if (
 		caption.length > 1024 ||
 		!Number.isSafeInteger(prepared.input.perekId) ||
@@ -557,7 +538,14 @@ export async function reconcileTelegramOutbox(
 				"SELECT id FROM tanah_daily_bulletin_telegram_job WHERE status = 'queued' ORDER BY id LIMIT 100",
 			);
 			sweepSignal.throwIfAborted();
-			await publishJobs(client, queueUrl, queued, sweepSignal);
+			await publishJobs(
+				client,
+				queueUrl,
+				"telegram.send",
+				queued,
+				sweepSignal,
+				QUEUE_FAILED,
+			);
 		});
 	} catch {
 		throw new Error(QUEUE_FAILED);

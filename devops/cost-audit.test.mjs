@@ -12,6 +12,7 @@ import {
 	main,
 	parseArgs,
 	parseCostAndUsage,
+	spendAnomalies,
 	spendQueries,
 	summarizeUsage,
 } from "./cost-audit.mjs";
@@ -53,7 +54,8 @@ test("month boundaries stay on the exclusive-end convention", () => {
 	assert.ok(monthly.args.includes("Start=2026-08-01,End=2026-11-01"));
 	assert.ok(monthly.args.includes("MONTHLY"));
 	assert.ok(monthly.args.includes("Type=DIMENSION,Key=SERVICE"));
-	assert.ok(daily.args.includes("Start=2026-11-01,End=2026-12-01"));
+	// The prior month rides along so spendAnomalies can compare month-to-date.
+	assert.ok(daily.args.includes("Start=2026-10-01,End=2026-12-01"));
 	assert.ok(daily.args.includes("DAILY"));
 	assert.ok(!daily.args.includes("--filter"));
 	// Service-grouped rows mix incompatible units, so quantity is only
@@ -442,4 +444,90 @@ test("main prints the report and propagates the ok verdict", async () => {
 	const help = [];
 	assert.equal(await main(["--help"], { write: (line) => help.push(line) }), true);
 	assert.ok(help[0].includes(USAGE));
+});
+
+test("spendAnomalies flags October-shaped spikes and ignores noise", () => {
+	const today = new Date("2026-11-09T12:00:00Z");
+	const row = (start, group, costUsd) => ({ start, group, costUsd, costUnit: "USD", usageAmount: null, usageUnit: null });
+	const rows = [
+		// The October 2026 S3 shape: prior month-to-date cents, current tens of dollars.
+		row("2026-10-01", "Amazon Simple Storage Service", 0.01),
+		row("2026-10-05", "Amazon Simple Storage Service", 0.02),
+		row("2026-11-01", "Amazon Simple Storage Service", 12.5),
+		row("2026-11-05", "Amazon Simple Storage Service", 18.0),
+		// Steady small service doubling within the noise floor: not a spike.
+		row("2026-10-03", "AWS Lambda", 0.02),
+		row("2026-11-03", "AWS Lambda", 0.05),
+		// Stable large service well under the factor.
+		row("2026-10-04", "Amazon Elastic Compute Cloud", 8.0),
+		row("2026-11-04", "Amazon Elastic Compute Cloud", 9.5),
+	];
+	const result = spendAnomalies(rows, today);
+	assert.equal(result.ok, false);
+	assert.match(result.observed, /Amazon Simple Storage Service \$0\.03->\$30\.50/);
+	assert.ok(!result.observed.includes("Lambda"));
+	assert.ok(!result.observed.includes("Elastic Compute Cloud"));
+
+	// Days of the prior month past today's day-of-month never enter the
+	// baseline: the excluded $100 must not hide the spike, and a zero baseline
+	// is itself new spend worth flagging.
+	const lateRows = [
+		row("2026-10-15", "Amazon Simple Storage Service", 100.0),
+		row("2026-11-05", "Amazon Simple Storage Service", 30.0),
+	];
+	assert.equal(spendAnomalies(lateRows, today).ok, false);
+	// With the late day correctly excluded the prior baseline is 0; had it been
+	// counted, the $100 baseline would have suppressed the flag.
+	const includedRows = [
+		row("2026-10-05", "Amazon Simple Storage Service", 100.0),
+		row("2026-11-05", "Amazon Simple Storage Service", 30.0),
+	];
+	assert.equal(spendAnomalies(includedRows, today).ok, true);
+
+	// No rows at all is quiet, not an error.
+	assert.equal(spendAnomalies([], today).ok, true);
+	assert.equal(spendAnomalies([], today).observed, "no spend spike");
+});
+
+test("audit wires the spend spike comparison as a failing guardrail", async () => {
+	const spike = structuredClone(HEALTHY);
+	spike["get-cost-and-usage"] = {
+		ResultsByTime: [
+			{
+				TimePeriod: { Start: new Date().toISOString().slice(0, 8) + "01", End: "" },
+				Groups: [{ Keys: ["Amazon Simple Storage Service"], Metrics: { UnblendedCost: { Amount: "40", Unit: "USD" } } }],
+			},
+		],
+	};
+	const report = await audit({ profile: "ops", months: 1 }, { execute: fakeAws(spike) });
+	const anomaly = report.checks.find((c) => c.id === "spend-anomaly");
+	assert.ok(anomaly, "spend-anomaly check present when spend is collected");
+	assert.equal(anomaly.ok, false);
+	assert.equal(report.ok, false);
+
+	const quiet = await audit({ profile: "ops", months: 1 }, { execute: fakeAws(HEALTHY) });
+	const quietAnomaly = quiet.checks.find((c) => c.id === "spend-anomaly");
+	assert.equal(quietAnomaly.ok, true);
+	assert.equal(quiet.ok, true);
+
+	// --skip-spend skips the anomaly check entirely: zero Cost Explorer calls.
+	const skipped = await audit({ profile: "ops", skipSpend: true }, { execute: fakeAws(HEALTHY) });
+	assert.equal(skipped.checks.some((c) => c.id === "spend-anomaly"), false);
+});
+
+test("formatReport renders the spend-anomaly row in the guardrail table", () => {
+	const text = formatReport({
+		generatedAt: "2026-11-09T00:00:00.000Z",
+		account: ACCOUNT_ID,
+		region: REGION,
+		profile: "ops",
+		ok: false,
+		checks: [
+			{ id: "spend-anomaly", title: "Month-to-date spend tracks the same days last month", ok: false, expected: "no spike", observed: "Amazon S3 $0.03->$30.50" },
+			{ id: "budgets", title: "Budgets", observed: "none configured", recommendation: "see template" },
+		],
+		spend: {},
+	});
+	const guardrailSection = text.split("## Observability")[0];
+	assert.match(guardrailSection, /Month-to-date spend tracks the same days last month \| DRIFT/);
 });

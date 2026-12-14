@@ -32,7 +32,9 @@ public partial class ParashaPage
         _searchHeaderHeight = _searchHeader.HeightRequest;
     }
 
-    private async void OnParashaSourceClicked(object? sender, EventArgs e)
+    private async void OnParashaSourceClicked(object? sender, EventArgs e) => await OpenReaderSearchAsync();
+
+    private async Task OpenReaderSearchAsync()
     {
         ReaderMenuOverlay.Close();
         var sourceBounds = SearchIntroduction.IsVisible ? SearchIntroduction.Bounds : NormalNavigationTitle.Bounds;
@@ -134,7 +136,6 @@ public partial class ParashaPage
         _searchIntroductionPending = true;
         SearchIntroduction.IsVisible = true;
         SearchIntroduction.Opacity = 0;
-        SearchIntroduction.WidthRequest = -1;
         SearchIntroductionText.Opacity = 1;
         SearchIntroductionText.Scale = 1;
 #if IOS
@@ -148,24 +149,23 @@ public partial class ParashaPage
         // The permanent navigation control stays available during loading and
         // search landing. Animate only the decorative introduction above it.
         NormalNavigationTitle.Opacity = 1;
-        var sourceWidth = NormalNavigationBar.Width - NormalNavigationBar.EdgeChromeWidth - NormalNavigationTitle.Margin.HorizontalThickness;
-        var introductionWidth = Math.Min(ReaderToolbar.Width - 8, sourceWidth * 1.06);
-        if (sourceWidth <= 0 || introductionWidth <= 0)
+        if (NormalNavigationTitle.Width <= 0)
         {
             FinishSearchIntroduction();
             return;
         }
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Center;
         var animation = new Animation(progress =>
         {
-            var reveal = Math.Min(progress / 0.18, 1);
-            var contraction = Easing.CubicInOut.Ease(Math.Clamp((progress - 0.6) / 0.4, 0, 1));
-            SearchIntroduction.Opacity = reveal * (1 - contraction);
-            SearchIntroduction.Scale = 0.96 + 0.04 * reveal;
-            SearchIntroduction.WidthRequest = introductionWidth + (sourceWidth - introductionWidth) * contraction;
-            SearchIntroductionText.Opacity = 1 - contraction;
-            SearchIntroductionText.Scale = 1 - 0.2 * contraction;
-
+            var frame = SearchIntroductionGeometry.Compute(NormalNavigationTitle.Width, progress);
+            if (frame == null)
+            {
+                SearchIntroduction.Opacity = 0;
+                return;
+            }
+            SearchIntroduction.Opacity = frame.Opacity;
+            SearchIntroduction.Scale = frame.Scale;
+            SearchIntroductionText.Opacity = frame.TextOpacity;
+            SearchIntroductionText.Scale = frame.TextScale;
         });
         animation.Commit(this, SearchIntroductionAnimation, 16, 1400, Easing.Linear, (_, _) => FinishSearchIntroduction());
     }
@@ -179,8 +179,6 @@ public partial class ParashaPage
         _searchIntroductionPending = false;
         this.AbortAnimation(SearchIntroductionAnimation);
         SearchIntroduction.IsVisible = false;
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Fill;
-        SearchIntroduction.WidthRequest = -1;
         NormalNavigationTitle.IsVisible = true;
         NormalNavigationTitle.Opacity = 1;
     }
@@ -204,7 +202,11 @@ public partial class ParashaPage
         _preserveSearchOnDisappear = true;
         try
         {
-            if (result is AuthorSearchResult author)
+            if (result is ScreenSearchResult screen)
+            {
+                await ShellAppNavigator.Instance.GoToAsync(screen.Destination.Route);
+            }
+            else if (result is AuthorSearchResult author)
             {
                 await ShellAppNavigator.Instance.GoToAsync($"ArticlesPage?authorId={author.Author.Id}&authorName={Uri.EscapeDataString(author.Author.Name)}");
             }

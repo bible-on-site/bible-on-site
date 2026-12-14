@@ -6,10 +6,12 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { useContext } from "react";
 import RecitationPlayer, {
 	RecitationHeader,
 	RecitationLink,
 	RecitationPasukControl,
+	RecitationTextContext,
 	RecitationVerse,
 	RecitationWordControl,
 	stopRecitation,
@@ -152,6 +154,12 @@ function ModeAwareScripture({ onRender }: { onRender: () => void }) {
 	);
 }
 
+function TextStateRenderProbe({ onRender }: { onRender: () => void }) {
+	useContext(RecitationTextContext);
+	onRender();
+	return null;
+}
+
 async function openPlayer() {
 	const view = render(
 		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
@@ -226,6 +234,31 @@ test("scripture mode consumers stay stable through progress and playback frames"
 	expect(
 		screen.queryByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" }),
 	).toBeNull();
+});
+
+test("resume loading keeps scripture text consumers stable", async () => {
+	let textRenders = 0;
+	render(
+		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
+			<RecitationHeader title="בריאת העולם" />
+			<TextStateRenderProbe onRender={() => textRenders++} />
+			<RecitationWordControl pasuk={1} segment={1}>
+				בְּרֵאשִׁית
+			</RecitationWordControl>
+		</RecitationPlayer>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "מצב הקראה" }));
+	fireEvent.click(await screen.findByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	fireEvent.click(screen.getByRole("button", { name: "השהיית ההקראה" }));
+	await screen.findByText("מושהה");
+
+	const pausedRenders = textRenders;
+	fireEvent.click(screen.getByRole("button", { name: "המשך ההקראה" }));
+	await screen.findByText("משמיע…");
+	// Paused and resume-loading both mean "not advancing"; only the final
+	// transition back to playing may invalidate scripture text consumers.
+	expect(textRenders - pausedRenders).toBe(1);
 });
 
 test("plain reader words regain playback controls only when listening is ready", async () => {
@@ -341,7 +374,12 @@ test("chapter Play during a word preview starts continuous playback at the bookm
 });
 
 test("verse pauses resume mid-pasuk and continue through the rest of the perek", async () => {
-	saveRecitationSettings({ speed: 1, volume: 1, versePauseMs: 1000 });
+	saveRecitationSettings({
+		speed: 1,
+		volume: 1,
+		versePauseMs: 1000,
+		autoScroll: true,
+	});
 	await openPlayer();
 	fireEvent.click(screen.getByRole("button", { name: "השמעת המילה בָּרָא" }));
 	await screen.findByText("משמיע…");
@@ -610,7 +648,12 @@ test("chapter-only recordings use the same volume, speed and resumable audio eng
 		ok: true,
 		json: async () => ({ ...manifest, alignmentStatus: "needs_review" }),
 	});
-	saveRecitationSettings({ speed: 1.5, volume: 0.4, versePauseMs: 1000 });
+	saveRecitationSettings({
+		speed: 1.5,
+		volume: 0.4,
+		versePauseMs: 1000,
+		autoScroll: true,
+	});
 	const view = await openPlayer();
 	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
 	await screen.findByText("משמיע…");
@@ -628,12 +671,17 @@ test("chapter-only recordings use the same volume, speed and resumable audio eng
 	expect(clipResume).toHaveBeenCalledTimes(1);
 	expect(chapterPlay).toHaveBeenCalledTimes(1);
 	act(() =>
-		saveRecitationSettings({ speed: 0.75, volume: 0.6, versePauseMs: 1000 }),
+		saveRecitationSettings({
+			speed: 0.75,
+			volume: 0.6,
+			versePauseMs: 1000,
+			autoScroll: true,
+		}),
 	);
 	expect(setOptions).toHaveBeenLastCalledWith(0.75, 0.6);
 	localStorage.setItem(
 		RECITATION_SETTINGS_KEY,
-		JSON.stringify({ speed: 2, volume: 0.2, versePauseMs: 1000 }),
+		JSON.stringify({ speed: 2, volume: 0.2, versePauseMs: 1000, autoScroll: true }),
 	);
 	fireEvent(window, new Event("storage"));
 	expect(setOptions).toHaveBeenLastCalledWith(2, 0.2);
@@ -1036,9 +1084,17 @@ test("scripture controls render inertly without a provider and on the server", a
 			</RecitationWordControl>
 			<RecitationPasukControl pasuk={1}>א</RecitationPasukControl>
 			<RecitationVerse pasuk={1}>בראשית א</RecitationVerse>
+			<RecitationLink
+				perek={1}
+				link={<a href="/pedia/example">בראשית</a>}
+			>
+				בְּרֵאשִׁית
+			</RecitationLink>
 		</>,
 	);
 	expect(screen.queryByRole("button")).toBeNull();
+	// No provider at all — the link always keeps its anchor.
+	expect(screen.getByRole("link", { name: "בראשית" })).toBeTruthy();
 	expect(screen.getByText("בראשית א")).toHaveAttribute(
 		"data-sefer-pasuk",
 		"1",
@@ -1087,4 +1143,263 @@ test("verse highlights advance beyond the clicked control and stop cancels the a
 	expect(frames.size).toBe(0);
 	view.unmount();
 	expect(frames.size).toBe(0);
+});
+
+test("perek-scoped controls resolve against the chapter player's pasuk keys", async () => {
+	render(
+		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
+			<RecitationHeader title="פרק" />
+			<RecitationPasukControl pasuk={1} perek={7}>
+				א
+			</RecitationPasukControl>
+			<RecitationLink
+				perek={1}
+				link={<a href="/pedia/example">בראשית</a>}
+			>
+				<RecitationWordControl pasuk={1} segment={1}>
+					בְּרֵאשִׁית
+				</RecitationWordControl>
+			</RecitationLink>
+		</RecitationPlayer>,
+	);
+	// Listening is off — the perek-scoped link keeps its anchor (the
+	// chapter context has no per-perek `enabledFor`, so `enabled` rules).
+	expect(screen.getByRole("link", { name: "בראשית" })).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "מצב הקראה" }));
+	await screen.findByRole("button", { name: "השמעת כל הפרק" });
+	expect(screen.queryByRole("link", { name: "בראשית" })).toBeNull();
+	// "7:1" has no manifest range — the pasuk control stays inert even
+	// though listening mode is on.
+	expect(screen.queryByRole("button", { name: "השמעת פסוק א" })).toBeNull();
+});
+
+const belowFoldRect = {
+	top: 2000,
+	bottom: 2016,
+	left: 0,
+	right: 40,
+	width: 40,
+	height: 16,
+	x: 0,
+	y: 2000,
+	toJSON: () => ({}),
+} as DOMRect;
+const inViewRect = {
+	top: 40,
+	bottom: 56,
+	left: 0,
+	right: 40,
+	width: 40,
+	height: 16,
+	x: 0,
+	y: 40,
+	toJSON: () => ({}),
+} as DOMRect;
+
+test("playback scrolls the spoken word into view when it sits below the fold", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const word = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	frame(2000);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledWith({
+		behavior: "instant",
+		block: "nearest",
+	});
+});
+
+test("auto-scroll applies to active playback immediately without restarting it", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const first = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	const second = screen.getByRole("button", { name: "השמעת המילה בָּרָא" });
+	jest.spyOn(first, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	jest.spyOn(second, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: false,
+		}),
+	);
+	frame(1250);
+	expect(first).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).not.toHaveBeenCalled();
+	// Re-enabling mid-word follows the still-active off-screen word at once.
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: true,
+		}),
+	);
+	expect(first).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledWith({
+		behavior: "instant",
+		block: "nearest",
+	});
+	frame(2000);
+	expect(second).toHaveAttribute("aria-pressed", "true");
+});
+
+test("auto-scroll does not follow a frozen highlight while playback is paused", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	frame(1250);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledTimes(1);
+	scrollIntoView.mockClear();
+
+	fireEvent.click(screen.getByRole("button", { name: "השהיית ההקראה" }));
+	await screen.findByText("מושהה");
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: false,
+		}),
+	);
+	act(() =>
+		saveRecitationSettings({
+			speed: 1,
+			volume: 1,
+			versePauseMs: null,
+			autoScroll: true,
+		}),
+	);
+
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+test("playback leaves the scroll alone while the spoken word is already visible", async () => {
+	await openPlayer();
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(inViewRect);
+	frame(1250);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+test("playback follows the spoken word inside its own scrollable pane", async () => {
+	render(
+		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
+			<RecitationHeader title="פרק" />
+			<div data-testid="pane" style={{ overflowY: "auto" }}>
+				<RecitationWordControl pasuk={1} segment={1}>
+					בְּרֵאשִׁית
+				</RecitationWordControl>
+			</div>
+		</RecitationPlayer>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "מצב הקראה" }));
+	await screen.findByRole("button", { name: "השמעת כל הפרק" });
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	const pane = screen.getByTestId("pane");
+	Object.defineProperty(pane, "scrollHeight", {
+		value: 2000,
+		configurable: true,
+	});
+	Object.defineProperty(pane, "clientHeight", {
+		value: 200,
+		configurable: true,
+	});
+	jest.spyOn(pane, "getBoundingClientRect").mockReturnValue({
+		top: 0,
+		bottom: 200,
+		left: 0,
+		right: 400,
+		width: 400,
+		height: 200,
+		x: 0,
+		y: 0,
+		toJSON: () => ({}),
+	} as DOMRect);
+	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	// The word renders inside the pane's own bounds but past its scroll
+	// window — clipped words count as not visible.
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue({
+		...inViewRect,
+		top: 260,
+		bottom: 276,
+		y: 260,
+	} as DOMRect);
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	frame(1250);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledWith({
+		behavior: "instant",
+		block: "nearest",
+	});
+});
+
+test("playback follows the spoken word when the page scrolls the document", async () => {
+	render(
+		<RecitationPlayer hasRecording perekId={1} pesukim={pesukim}>
+			<RecitationHeader title="פרק" />
+			<div data-testid="root" style={{ overflowY: "auto" }}>
+				<RecitationWordControl pasuk={1} segment={1}>
+					בְּרֵאשִׁית
+				</RecitationWordControl>
+			</div>
+		</RecitationPlayer>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "מצב הקראה" }));
+	await screen.findByRole("button", { name: "השמעת כל הפרק" });
+	const scrollIntoView = jest.fn();
+	Element.prototype.scrollIntoView = scrollIntoView;
+	const root = screen.getByTestId("root");
+	Object.defineProperty(root, "scrollHeight", {
+		value: 5000,
+		configurable: true,
+	});
+	Object.defineProperty(root, "clientHeight", {
+		value: 768,
+		configurable: true,
+	});
+	// Document-level scrolling (globals.css sets html/body overflow-x
+	// hidden, so the root's overflow-y computes to "auto"): the ancestor's
+	// bounds span the whole document, not the viewport.
+	jest.spyOn(root, "getBoundingClientRect").mockReturnValue({
+		top: -1200,
+		bottom: 3800,
+		left: 0,
+		right: 400,
+		width: 400,
+		height: 5000,
+		x: 0,
+		y: -1200,
+		toJSON: () => ({}),
+	} as DOMRect);
+	const word = screen.getByRole("button", { name: "השמעת המילה בְּרֵאשִׁית" });
+	jest.spyOn(word, "getBoundingClientRect").mockReturnValue(belowFoldRect);
+	fireEvent.click(screen.getByRole("button", { name: "השמעת כל הפרק" }));
+	await screen.findByText("משמיע…");
+	frame(1250);
+	expect(word).toHaveAttribute("aria-pressed", "true");
+	expect(scrollIntoView).toHaveBeenCalledWith({
+		behavior: "instant",
+		block: "nearest",
+	});
 });

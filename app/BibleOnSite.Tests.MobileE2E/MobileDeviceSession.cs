@@ -1,5 +1,8 @@
 using BibleOnSite.Tests.MobileE2E.Configuration;
 using BibleOnSite.Tests.MobileE2E.Platforms;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using Xunit;
@@ -25,6 +28,8 @@ public interface IMobileDeviceSession
 public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
 {
     private readonly MobileDeviceSessionFactory _sessions = new();
+    private readonly Func<Uri, AppiumOptions, TimeSpan, AppiumDriver> _createDriver;
+    private readonly Func<MobileTestConfiguration, TimeSpan, VerifiedIosApp> _prepareIos;
 
     public MobilePlatformAdapter Adapter { get; }
     public MobileTestConfiguration Configuration { get; }
@@ -39,6 +44,17 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
     {
         Configuration = configuration;
         Adapter = MobilePlatformAdapter.For(configuration.Platform);
+        _createDriver = (server, options, budget) => configuration.Platform == MobilePlatform.IOS
+            ? new IosSnapshotDriver(server, options, budget) : Adapter.CreateDriver(server, options);
+        _prepareIos = IosAppInstallation.Prepare;
+    }
+
+    internal MobileDeviceSession(MobileTestConfiguration configuration,
+        Func<Uri, AppiumOptions, TimeSpan, AppiumDriver> createDriver,
+        Func<MobileTestConfiguration, TimeSpan, VerifiedIosApp> prepareIos) : this(configuration)
+    {
+        _createDriver = createDriver;
+        _prepareIos = prepareIos;
     }
 
     public ValueTask InitializeAsync() => default;
@@ -67,13 +83,13 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
         var created = Driver == null;
         if (created)
         {
-            CreateWithOneRetry();
+            CreateWithOneRetry(environment);
         }
         // A brand-new session already launched the app with the suite
-        // environment, so a scenario with no extra variables has nothing to
-        // restart — and the app is mid cold-start then, exactly the window a
-        // terminate+launch cycle can wedge in.
-        if (created && environment == null)
+        // environment. iOS also receives the scenario variables and launch ID
+        // through processArguments, so it must finish that single cold start
+        // instead of being terminated while still initializing.
+        if (created && (environment == null || Configuration.Platform == MobilePlatform.IOS))
         {
             return;
         }
@@ -83,8 +99,7 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
         }
         catch (WebDriverException exception) when (DeviceSessionDeath.Matches(exception))
         {
-            Rebuild();
-            Adapter.RestartApp(Driver!, environment);
+            Rebuild(environment);
         }
         catch (WebDriverException exception) when (DeviceTransportLoss.Matches(exception)
             && MobileDeviceTest.TransportRecovery(exception))
@@ -100,12 +115,11 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
             // the session id stays allocated (iOS shard: 'mobileLaunchApp' did
             // not receive any response within 120000 ms). Rebuild once rather
             // than issue the launch again into the same dead agent.
-            Rebuild();
-            Adapter.RestartApp(Driver!, environment);
+            Rebuild(environment);
         }
     }
 
-    private void Rebuild()
+    private void Rebuild(IReadOnlyDictionary<string, string>? environment)
     {
         try
         {
@@ -115,26 +129,32 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
         {
             // The dropped session has nothing left for Appium to clean.
         }
-        Create();
+        Create(environment);
+        // iOS session creation already launched with the current environment.
+        // Android retains its existing activation path after replacement.
+        if (Configuration.Platform != MobilePlatform.IOS)
+        {
+            Adapter.RestartApp(Driver!, environment);
+        }
     }
 
-    private void CreateWithOneRetry()
+    private void CreateWithOneRetry(IReadOnlyDictionary<string, string>? environment)
     {
         try
         {
-            Create();
+            Create(environment);
         }
         catch (WebDriverException exception) when (DeviceSessionDeath.Matches(exception))
         {
             // Confirmed deaths need no gate; recovery only heals adb when the
             // death rode a dropped transport.
             MobileDeviceTest.TransportRecovery(exception);
-            Create();
+            Create(environment);
         }
         catch (WebDriverException exception) when (DeviceTransportLoss.Matches(exception)
             && MobileDeviceTest.TransportRecovery(exception))
         {
-            Create();
+            Create(environment);
         }
     }
 
@@ -145,29 +165,120 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
     // zombie teardown colliding with the next session.
     private void CloseDriver()
     {
+        Exception? teardownFailure = null;
+        Exception? disposalFailure = null;
         try
         {
             try
             {
-                Driver?.Quit();
+                QuitConfirmed();
             }
             catch (WebDriverException exception) when (DeviceTransportLoss.Matches(exception)
                 && MobileDeviceTest.TransportRecovery(exception))
             {
-                Driver?.Quit();
+                QuitConfirmed();
             }
+        }
+        catch (Exception exception) //NOSONAR - Preserve any teardown failure across mandatory resource cleanup.
+        {
+            teardownFailure = exception;
         }
         finally
         {
-            Driver?.Dispose();
-            Driver = null;
+            // Selenium Dispose sends another DELETE and suppresses its error.
+            // Release the same executor resources without duplicating an
+            // unconfirmed teardown or pretending that it succeeded.
+            try
+            {
+                Driver?.CommandExecutor.Dispose();
+            }
+            catch (Exception exception) //NOSONAR - Resource-disposal failures must never hide an uncertain DELETE response.
+            {
+                disposalFailure = exception;
+            }
+            finally
+            {
+                Driver = null;
+            }
+        }
+        if (teardownFailure != null && disposalFailure != null)
+        {
+            throw new AggregateException("Session teardown and executor disposal both failed.", teardownFailure, disposalFailure);
+        }
+        if (disposalFailure != null)
+        {
+            // A disposal error's message cannot prove the remote session died.
+            throw new InvalidOperationException("Device command executor resources could not be released.", disposalFailure);
+        }
+        if (teardownFailure != null)
+        {
+            ExceptionDispatchInfo.Capture(teardownFailure).Throw();
         }
     }
 
-    private void Create()
+    private void QuitConfirmed()
+    {
+        if (Driver == null)
+        {
+            return;
+        }
+        // WebDriver.Quit calls Dispose, which catches WebDriverException and
+        // clears SessionId even when DELETE failed. Use the public custom
+        // command API so the existing death/transport classifier and cleanup
+        // latch receive the real response, retaining SessionId for an earned
+        // transport-recovery retry. The server route/deadline stay unchanged.
+        const string command = "bibleConfirmedQuit";
+        Driver.RegisterCustomDriverCommand(command,
+            new HttpCommandInfo(HttpCommandInfo.DeleteCommand, "/session/{sessionId}"));
+        Driver.ExecuteCustomDriverCommand(command, new Dictionary<string, object>());
+    }
+
+    private void Create(IReadOnlyDictionary<string, string>? environment)
     {
         Driver = _sessions.Create(() =>
-            Adapter.CreateDriver(Configuration.Server, Adapter.CreateOptions(Configuration)));
+        {
+            var started = Stopwatch.StartNew();
+            var preparationMs = 0L;
+            var phase = "preparation";
+            var success = false;
+            try
+            {
+                var configuration = Configuration;
+                var budget = TimeSpan.FromMinutes(5);
+                if (configuration.Platform == MobilePlatform.IOS)
+                {
+                    var proof = _prepareIos(configuration, budget - started.Elapsed);
+                    proof.VerifyIdentity(configuration);
+                    configuration = configuration with { VerifiedIosApp = proof };
+                    preparationMs = started.ElapsedMilliseconds;
+                }
+                phase = "driver";
+                var options = Adapter.CreateOptions(configuration, environment);
+                if (configuration.Platform == MobilePlatform.IOS)
+                {
+                    budget -= started.Elapsed;
+                    if (budget <= TimeSpan.Zero)
+                    {
+                        throw new TimeoutException("iOS preparation exhausted the 300 second session deadline.");
+                    }
+                }
+                var driver = _createDriver(configuration.Server, options, budget);
+                success = true;
+                return driver;
+            }
+            finally
+            {
+                if (Configuration.Platform == MobilePlatform.IOS)
+                {
+                    Console.WriteLine("iOS session startup: " + JsonSerializer.Serialize(new {
+                        udid = Configuration.DeviceId, phase, success,
+                        preparationMs = phase == "preparation" ? started.ElapsedMilliseconds : preparationMs,
+                        driverMs = phase == "driver" ? started.ElapsedMilliseconds - preparationMs : 0,
+                        combinedMs = started.ElapsedMilliseconds, deadlineMs = 300000
+                    }));
+                }
+            }
+        });
         Adapter.OnSessionRecreated();
     }
 }

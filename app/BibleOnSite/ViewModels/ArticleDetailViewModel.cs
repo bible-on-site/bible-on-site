@@ -9,6 +9,7 @@ namespace BibleOnSite.ViewModels;
 /// </summary>
 public partial class ArticleDetailViewModel : ObservableObject
 {
+    private static readonly TimeSpan LoadingIndicatorDelay = TimeSpan.FromMilliseconds(750);
     private readonly Services.IAppNavigator _navigator;
     private readonly IShare _share;
 
@@ -24,9 +25,16 @@ public partial class ArticleDetailViewModel : ObservableObject
     private Article? _article;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoadingIndicator))]
+    [NotifyPropertyChangedFor(nameof(LoadStatusMessage))]
     private bool _isLoading = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoadingIndicator))]
+    private bool _loadingIndicatorDelayElapsed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LoadStatusMessage))]
     private string? _errorMessage;
 
     /// <summary>0–1 word-weighted reading position over the article body
@@ -49,6 +57,32 @@ public partial class ArticleDetailViewModel : ObservableObject
     /// </summary>
     public bool HasContent => !string.IsNullOrEmpty(Article?.ArticleContent);
 
+    public bool ShowLoadingIndicator => IsLoading && LoadingIndicatorDelayElapsed;
+
+    public string? LoadStatusMessage => IsLoading || HasContent ? null : ErrorMessage ?? "אין תוכן זמין";
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        if (!value) { LoadingIndicatorDelayElapsed = false; }
+    }
+
+    internal async Task ShowLoadingIndicatorAfterDelayAsync(CancellationToken cancellationToken,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        try
+        {
+            await (delay ?? Task.Delay)(LoadingIndicatorDelay, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested && IsLoading)
+            {
+                LoadingIndicatorDelayElapsed = true;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A completed load or a navigation away leaves no delayed indicator.
+        }
+    }
+
     /// <summary>
     /// Gets the article content wrapped with RTL justify styling.
     /// </summary>
@@ -66,13 +100,14 @@ public partial class ArticleDetailViewModel : ObservableObject
     <meta charset=""UTF-8"">
     <meta name=""viewport"" content=""width=device-width, initial-scale=1.0"">
     <style>
+        {BibleOnSite.Helpers.BrandFonts.WebViewCss}
         * {{
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }}
         body {{
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            font-family: 'Al Heperek Font UI', sans-serif;
             font-size: 16px;
             line-height: 1.6;
             direction: rtl;
@@ -154,6 +189,7 @@ public partial class ArticleDetailViewModel : ObservableObject
         Article = article;
         IsLoading = false;
         OnPropertyChanged(nameof(HasContent));
+        OnPropertyChanged(nameof(LoadStatusMessage));
         OnPropertyChanged(nameof(StyledContent));
         OnPropertyChanged(nameof(WebViewContent));
         OnPropertyChanged(nameof(ArticleName));
@@ -161,6 +197,22 @@ public partial class ArticleDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(AuthorImageUrl));
         OnPropertyChanged(nameof(ShareUrl));
         OnPropertyChanged(nameof(ReadingTimeBadge));
+    }
+
+    /// <summary>
+    /// Resolves missing author metadata onto the already displayed article.
+    /// The model itself is mutable, while the bindings still need explicit
+    /// change notifications for the dependent author properties (#3886).
+    /// </summary>
+    public void ResolveAuthor(Author? author)
+    {
+        if (Article == null || Article.Author != null || author == null || author.Id != Article.AuthorId)
+        {
+            return;
+        }
+        Article.Author = author;
+        OnPropertyChanged(nameof(AuthorName));
+        OnPropertyChanged(nameof(AuthorImageUrl));
     }
 
     /// <summary>
@@ -198,7 +250,8 @@ public partial class ArticleDetailViewModel : ObservableObject
             scrollY,
             viewportHeight,
             scrollContentHeight,
-            childExtents);
+            childExtents,
+            pinCompletionToCountedEnd: true);
     }
 
 #if MAUI

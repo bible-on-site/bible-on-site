@@ -143,6 +143,22 @@ test("admin archives bind their own module, CI provenance and canonical filename
 	);
 });
 
+test("an ARM64-only payload verifies the single published archive", (t) => {
+	for (const moduleName of ["website", "admin", "api"]) {
+		const { release, payload, options } = fixture(t, moduleName);
+		delete payload.released_artifact_name;
+		release.body = `<!-- release-delivery:${JSON.stringify(payload)} -->`;
+		release.assets.splice(0, 1);
+		assert.deepEqual(nativeImageArtifacts(payload), {
+			arm64: payload.released_arm64_artifact_name,
+		});
+		assert.deepEqual(
+			verifyAPIImageAssets(release, { ...options, moduleName }),
+			[release.assets[0].name],
+		);
+	}
+});
+
 test("the CLI entry binds lookup to the canonical API version", (t) => {
 	const { release, options } = fixture(t);
 	const result = main(

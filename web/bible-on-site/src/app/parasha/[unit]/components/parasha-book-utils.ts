@@ -5,6 +5,7 @@ import {
 	parashaCanonicalSlug,
 	resolveParashaSegment,
 } from "@/data/parasha/parasha-slugs";
+import type { ParashaCustom } from "@/data/parasha/parasha-units";
 import type { AuxiliaryReading, ScriptureRange } from "@/lib/reading/contract";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { toLetters, toNumber } from "gematry";
@@ -25,6 +26,8 @@ export { PARASHA_ROOT };
  * and cannot reach the canonical corpus).
  */
 export interface ParashaBookHaftara extends AuxiliaryReading {
+	/** Published communities this variant applies to. */
+	customs: ParashaCustom[];
 	note?: string;
 	/** Scripture reference span(s), formatted server-side. */
 	refSpan: string;

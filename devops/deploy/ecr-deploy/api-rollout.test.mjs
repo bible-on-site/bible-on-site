@@ -6,6 +6,9 @@ import {
 	fixture,
 	NEW_INSTANCE,
 	ownedTags,
+	RESTORED_INSTANCE,
+	ROLLBACK_DEPLOYMENT_ARN,
+	task,
 	taskArn,
 } from "./api-rollout-fixtures.test.mjs";
 import { IMAGE_URI, LIMITS } from "./api-rollout-state.mjs";
@@ -115,7 +118,10 @@ function laggingHistoryFixture(successAt = 115000) {
 	f.backend.hook = async (name, input) => {
 		if (name === "ListServiceDeployments" && !input.status)
 			return { serviceDeployments: [{ serviceDeploymentArn: deploymentArn }] };
-		if (name === "DescribeServiceDeployments")
+		if (
+			name === "DescribeServiceDeployments" &&
+			input.serviceDeploymentArns[0] === deploymentArn
+		)
 			return {
 				serviceDeployments: [
 					{
@@ -217,6 +223,29 @@ test("ARM pinned and normal latest use actual native descriptors without changin
 	assert.equal(f.backend.state().desiredCount, 1);
 });
 
+test("ARM64-only release hands over from a paired index and pins the old ARM64 child", async () => {
+	const f = fixture({ arm64Only: true });
+	const result = await runAPIRollout({ ...f, arm64Only: true });
+	assert.equal(result.changed, true);
+	assert.deepEqual(result.runtime.actualCPUArchitectures, ["arm64"]);
+	assert.equal(result.image.child, f.backend.newImages.children.arm64);
+	const rollback = f.backend.records.find(
+		(row) => row.name === "rollback-prepared",
+	);
+	assert.equal(rollback.value.image.child, f.backend.oldImages.children.arm64);
+});
+
+test("an ARM64-only release cannot publish over a running x86 API", async () => {
+	const f = fixture();
+	await assert.rejects(
+		runAPIRollout({ ...f, arm64Only: true }),
+		/requires an already ARM64 API service/,
+	);
+	assert.equal(f.backend.published, false);
+	assert.equal(f.backend.updates, 0);
+	assert.equal(f.backend.definitions.size, 1);
+});
+
 test("an already-current registry/runtime releases only its own lease without deploying", async () => {
 	const f = fixture();
 	f.backend.newImages = f.backend.oldImages;
@@ -265,6 +294,163 @@ test("a public 502 triggers control-plane rollback before any fresh public basel
 	assert.ok(f.monitor.rows.some((row) => !row.passed));
 	assert.ok(f.backend.records.some((row) => row.name === "recovery-completed"));
 });
+
+test("native rollback uses exact history when the restored primary summary lags", async () => {
+	const f = fixture();
+	f.monitor.failPublic = true;
+	f.backend.mutateService = (value) => {
+		if (f.backend.recovering) {
+			value.deployments[0].rolloutState = "IN_PROGRESS";
+			value.deployments.push({
+				id: "ecs-svc/22",
+				status: "INACTIVE",
+				rolloutState: "FAILED",
+			});
+		}
+	};
+	f.backend.hook = async (name, input) => {
+		if (name === "ListServiceDeployments" && !input.status)
+			return {
+				serviceDeployments: [
+					{ serviceDeploymentArn: ROLLBACK_DEPLOYMENT_ARN },
+					{
+						serviceDeploymentArn: ROLLBACK_DEPLOYMENT_ARN.replace(
+							/rollback$/,
+							"initial",
+						),
+					},
+				],
+			};
+	};
+	await assert.rejects(runAPIRollout(f), /sample failed/);
+	const proof = f.backend.records.find(
+		(row) => row.name === "rollback-completed-proof",
+	);
+	assert.equal(proof.value.serviceDeploymentArn, ROLLBACK_DEPLOYMENT_ARN);
+	assert.equal(proof.value.legacyRolloutState, "IN_PROGRESS");
+	assert.equal(proof.value.task, f.backend.old.taskArn);
+	assert.equal(f.backend.protected, false);
+	assert.deepEqual(ownedTags(f.backend), []);
+	assert.ok(
+		f.backend.releasedAt >= f.backend.rollbackAt + 16000 + LIMITS.cache,
+	);
+	assert.ok(
+		f.backend.calls.every(
+			(row) => row.name !== "ListServiceDeployments" || row.input.status,
+		),
+	);
+});
+
+test("native rollback waits for delayed revision counts before releasing protection", async () => {
+	const f = fixture();
+	f.monitor.failPublic = true;
+	const call = f.aws.call;
+	f.aws.call = async (operation, input) => {
+		const result = await call(operation, input);
+		if (operation === "DescribeServiceDeployments") {
+			const deployment = result.serviceDeployments[0];
+			if (
+				deployment.status === "ROLLBACK_SUCCESSFUL" &&
+				f.backend.at - f.backend.rollbackAt < 21000
+			)
+				deployment.targetServiceRevision.pendingTaskCount = 1;
+		}
+		return result;
+	};
+	await assert.rejects(runAPIRollout(f), /sample failed/);
+	assert.ok(
+		f.backend.releasedAt >= f.backend.rollbackAt + 21000 + LIMITS.cache,
+	);
+	assert.equal(f.backend.protected, false);
+	assert.deepEqual(ownedTags(f.backend), []);
+});
+
+for (const [trigger, expectedStops] of [
+	["DescribeServiceDeployments", 0],
+	["StopServiceDeployment", 1],
+]) {
+	test(`native rollback follows an automatic rollback that wins the ${trigger} race`, async () => {
+		const f = fixture();
+		f.monitor.failPublic = true;
+		f.backend.hook = async (operation) => {
+			if (operation !== trigger || f.backend.recovering) return;
+			f.backend.beginRollback();
+			f.backend.at += 16000;
+			if (trigger === "StopServiceDeployment") {
+				throw Object.assign(new Error("ECS already rolled back"), {
+					name: "ConflictException",
+				});
+			}
+		};
+		await assert.rejects(runAPIRollout(f), /sample failed/);
+		assert.equal(f.backend.updates, 1);
+		assert.equal(
+			f.backend.calls.filter((row) => row.name === "StopServiceDeployment")
+				.length,
+			expectedStops,
+		);
+		assert.ok(
+			f.backend.records.some((row) => row.name === "rollback-completed-proof"),
+		);
+		assert.equal(f.backend.protected, false);
+		assert.deepEqual(ownedTags(f.backend), []);
+	});
+}
+
+test("a stop conflict without matching rollback readback retains protection", async () => {
+	const f = fixture();
+	f.monitor.failPublic = true;
+	f.backend.hook = async (operation) => {
+		if (operation === "StopServiceDeployment") {
+			throw Object.assign(new Error("ECS stop conflict"), {
+				name: "ConflictException",
+			});
+		}
+	};
+	await assert.rejects(runAPIRollout(f), /rollout and recovery failed/);
+	assert.equal(f.backend.protected, true);
+	assert.equal(ownedTags(f.backend).length, 1);
+	assert.equal(f.backend.releasedAt, null);
+	assert.equal(
+		f.backend.calls.filter((row) => row.name === "StopServiceDeployment")
+			.length,
+		1,
+	);
+});
+
+for (const [label, change] of [
+	[
+		"a different restored revision",
+		(deployment) => {
+			deployment.rollback.serviceRevisionArn =
+				deployment.targetServiceRevision.arn;
+		},
+	],
+	[
+		"a surviving target task",
+		(deployment) => {
+			deployment.targetServiceRevision.runningTaskCount = 1;
+		},
+	],
+]) {
+	test(`native rollback retains protection with ${label}`, async () => {
+		const f = fixture();
+		f.monitor.failPublic = true;
+		const call = f.aws.call;
+		f.aws.call = async (operation, input) => {
+			const result = await call(operation, input);
+			if (operation === "DescribeServiceDeployments") {
+				const deployment = result.serviceDeployments[0];
+				if (deployment.status === "ROLLBACK_SUCCESSFUL") change(deployment);
+			}
+			return result;
+		};
+		await assert.rejects(runAPIRollout(f), /rollout and recovery failed/);
+		assert.equal(f.backend.protected, true);
+		assert.equal(ownedTags(f.backend).length, 1);
+		assert.equal(f.backend.releasedAt, null);
+	});
+}
 
 test("30s readiness failure restores the already-running source with the existing budgets", async () => {
 	const f = fixture();
@@ -346,6 +532,7 @@ test("ambiguous recovery preserves owned protection and records the exact bounde
 	);
 	assert.equal(failed.value.protectedTask, taskArn("a"));
 	assert.ok(Number.isFinite(failed.value.expiration));
+	assert.match(failed.value.location, /APIRolloutAWS\.rollback/);
 	assert.equal(f.monitor.running, false);
 });
 
@@ -401,6 +588,75 @@ test("post-completion recovery protects the replacement before restoring the old
 			(lease) => !lease.protected && Object.keys(lease.tags).length === 0,
 		),
 	);
+});
+
+test("automatic rollback after source protection cleared reuses the restored source", async () => {
+	const f = fixture();
+	const wait = f.wait;
+	f.wait = async (ms) => {
+		if (f.backend.releasedAt !== null && !f.backend.recovering) {
+			assert.equal(f.backend.old.lastStatus, "RUNNING");
+			assert.notEqual(
+				f.backend.current.taskDefinitionArn,
+				f.backend.original.taskDefinitionArn,
+			);
+			f.backend.beginRollback();
+			f.backend.at += 16000;
+			f.monitor.rows.push({ passed: false, route: "public-sample" });
+		}
+		await wait(ms);
+	};
+	await assert.rejects(
+		runAPIRollout({ ...f, imageMode: "pinned" }),
+		/sample failed/,
+	);
+	assert.equal(f.backend.updates, 1);
+	assert.equal(f.backend.current.taskDefinitionArn, definitionArn(9));
+	assert.ok(f.backend.records.some((row) => row.name === "recovery-completed"));
+	assert.equal(f.backend.otherLeases.size, 0);
+	assert.ok(
+		f.backend.calls.every((row) => row.name !== "StopServiceDeployment"),
+	);
+});
+
+test("completed automatic rollback reuses a recreated task on the original revision", async () => {
+	const f = fixture({ pinnedBaseline: true });
+	f.monitor.failFinalContracts = true;
+	const contracts = f.monitor.contracts.bind(f.monitor);
+	f.monitor.contracts = async (version, expected, instance) => {
+		if (version === f.version) {
+			assert.equal(f.backend.old.lastStatus, "STOPPED");
+			f.backend.beginRollback(
+				task(
+					f.backend.original,
+					f.backend.oldImages.children.amd64,
+					"c",
+					f.backend.at,
+				),
+			);
+			f.backend.at += LIMITS.readiness + 1000;
+		}
+		return contracts(version, expected, instance);
+	};
+	await assert.rejects(
+		runAPIRollout({ ...f, imageMode: "pinned" }),
+		/changed contract/,
+	);
+	assert.equal(f.backend.updates, 1);
+	assert.equal(f.backend.current.taskDefinitionArn, definitionArn(9));
+	assert.equal(
+		f.backend.records.find((row) => row.name === "rollback-prepared")?.value
+			.definition,
+		definitionArn(9),
+	);
+	assert.equal(f.backend.old.lastStatus, "STOPPED");
+	assert.equal(f.backend.otherLeases.size, 0);
+	assert.equal(
+		f.backend.records.find((row) => row.name === "recovery-completed")?.value
+			.task,
+		taskArn("c"),
+	);
+	assert.equal(f.monitor.contractCalls.at(-1)?.instance, RESTORED_INSTANCE);
 });
 
 test("pre-mutation checks leave another ongoing deployment alone and remove only our lease", async () => {
@@ -482,5 +738,82 @@ test("the source grant must cover both existing rollout and recovery windows wit
 				row.name === "UpdateTaskProtection" && row.input.protectionEnabled,
 		).length,
 		1,
+	);
+});
+
+for (const status of ["DEACTIVATING", "STOPPING", "DEPROVISIONING"]) {
+	test(`marker rejection during ${status} still waits for terminal drain before completing rollout`, async () => {
+		const f = fixture();
+		f.backend.hook = async (name, input) => {
+			if (
+				name === "ListTagsForResource" &&
+				input.resourceArn === f.backend.old.taskArn &&
+				f.backend.releasedAt !== null
+			) {
+				f.backend.old.lastStatus = status;
+				f.backend.old.desiredStatus = "STOPPED";
+				throw Object.assign(new Error("The specified task is stopped"), {
+					name: "InvalidParameterException",
+				});
+			}
+		};
+		const result = await runAPIRollout(f);
+		assert.equal(result.protectionReleased, true);
+		assert.equal(f.backend.old.lastStatus, "STOPPED");
+		assert.equal(f.backend.updates, 1);
+		assert.ok(result.elapsedMs >= f.backend.releasedAt + 5000 + LIMITS.cache);
+		assert.ok(result.elapsedMs < LIMITS.overall);
+		assert.ok(
+			f.backend.records.some(
+				(row) =>
+					row.name === "protection-marker-retiring" &&
+					row.value.lastStatus === status,
+			),
+		);
+		assert.equal(
+			f.backend.records.some(
+				(row) =>
+					row.name === "rollout-failed" || row.name === "recovery-started",
+			),
+			false,
+		);
+		assert.equal(
+			f.backend.calls.some((row) => row.name === "StopServiceDeployment"),
+			false,
+		);
+	});
+}
+
+test("an acknowledged retiring marker cannot complete a rollout before the old task stops", async () => {
+	const f = fixture();
+	const evolve = f.backend.evolve.bind(f.backend);
+	f.backend.evolve = () => {
+		evolve();
+		if (f.backend.releasedAt !== null && !f.backend.recovering) {
+			f.backend.old.lastStatus = "STOPPING";
+			f.backend.old.desiredStatus = "STOPPED";
+		}
+	};
+	f.backend.hook = async (name, input) => {
+		if (
+			name === "ListTagsForResource" &&
+			input.resourceArn === f.backend.old.taskArn &&
+			f.backend.releasedAt !== null
+		) {
+			f.backend.evolve();
+			throw Object.assign(new Error("The specified task is stopped"), {
+				name: "InvalidParameterException",
+			});
+		}
+	};
+	await assert.rejects(runAPIRollout(f), /API ECS completion exceeded 180s/);
+	assert.ok(f.backend.at >= LIMITS.completion);
+	assert.ok(
+		f.backend.records.some((row) => row.name === "protection-marker-retiring"),
+	);
+	assert.ok(f.backend.records.some((row) => row.name === "rollout-failed"));
+	assert.equal(
+		f.backend.records.some((row) => row.name === "rollout-completed"),
+		false,
 	);
 });

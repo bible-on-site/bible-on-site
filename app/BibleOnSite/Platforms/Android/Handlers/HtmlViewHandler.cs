@@ -25,6 +25,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
         [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.TextColor)] = (handler, view) =>
+            handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
         [nameof(HtmlView.FontSize)] = MapFontSize,
         [nameof(HtmlView.FontFactor)] = MapFontFactor,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
@@ -56,7 +58,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     private double _measuredHeight = -1;
     private double _inflightWidth = double.NaN;
     // Last StaticLayout built by the background measure — also a fallback for
-    // GetSearchMatchTopDips before the platform view lays itself out.
+    // GetSearchMatchBoundsDips before the platform view lays itself out.
     private Android.Text.Layout? _measuredLayout;
 
     // Built content is shared across recycled cells: identical notes rebind
@@ -67,8 +69,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
     /// <summary>Style inputs baked into the rendered spans. Alignment, font size and
     /// line height are view-level (Gravity/TextSize/lineSpacing), so they are
-    /// deliberately not part of the render key — changing them never re-parses.</summary>
-    private readonly record struct RenderStyle(HtmlTextDirection Direction, double H1, double H2, double H3);
+    /// deliberately not part of the render key — changing them never re-parses.
+    /// Dark mode IS baked in: the quote accent color lands inside the cached
+    /// spans, so a theme flip must re-render rather than repaint (#3443).</summary>
+    private readonly record struct RenderStyle(HtmlTextDirection Direction, double H1, double H2, double H3, bool Dark);
 
     /// <summary>Cache key: the html plus everything that shapes its rendered spans.</summary>
     private readonly record struct RenderKey(string Html, RenderStyle Style);
@@ -107,6 +111,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     protected override TextView CreatePlatformView()
     {
         var textView = new TextView(Context);
+        textView.Typeface = this.GetRequiredService<IFontManager>()
+            .GetTypeface(Microsoft.Maui.Font.OfSize(BrandFonts.RegularFamily, 14));
         textView.SetTextColor(GetTextColor());
         // Required for the TanahLinkSpan spans installed at apply time.
         textView.MovementMethod = LinkMovementMethod.Instance;
@@ -125,6 +131,13 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         base.ConnectHandler(platformView);
         VirtualView.HtmlContentChanged += OnHtmlContentChanged;
         VirtualView.StyleChanged += OnStyleChanged;
+        /* UiMode is in MainActivity's ConfigurationChanges, so this handler
+           survives a system theme flip — the quote accent and text colors
+           baked into the cached spans must re-render with it (#3443). */
+        if (Microsoft.Maui.Controls.Application.Current is { } app)
+        {
+            app.RequestedThemeChanged += OnRequestedThemeChanged;
+        }
     }
 
     protected override void DisconnectHandler(TextView platformView)
@@ -139,11 +152,16 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         _measureContext = null;
         VirtualView.HtmlContentChanged -= OnHtmlContentChanged;
         VirtualView.StyleChanged -= OnStyleChanged;
+        if (Microsoft.Maui.Controls.Application.Current is { } app)
+        {
+            app.RequestedThemeChanged -= OnRequestedThemeChanged;
+        }
         base.DisconnectHandler(platformView);
     }
 
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
+    private void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => UpdateContent();
 
     /// <summary>
     /// Force the native TextView to measure with EXACTLY the full available width.
@@ -199,20 +217,18 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             Context.FromPixels(PlatformView.MeasuredHeight));
     }
 
-    private Android.Graphics.Color GetTextColor()
+    private bool IsDarkMode()
     {
-        if (Context?.Resources?.Configuration != null)
+        if (Context?.Resources?.Configuration is { } config)
         {
-            var nightMode = Context.Resources.Configuration.UiMode & Android.Content.Res.UiMode.NightMask;
-            var isDarkMode = nightMode == Android.Content.Res.UiMode.NightYes;
-
-            return isDarkMode
-                ? Android.Graphics.Color.ParseColor("#e0e0e0")
-                : Android.Graphics.Color.ParseColor("#1a1a1a");
+            var nightMode = config.UiMode & Android.Content.Res.UiMode.NightMask;
+            return nightMode == Android.Content.Res.UiMode.NightYes;
         }
-
-        return Android.Graphics.Color.ParseColor("#1a1a1a");
+        return false;
     }
+
+    private Android.Graphics.Color GetTextColor(Color? textColor = null) =>
+        textColor?.ToPlatform() ?? Android.Graphics.Color.ParseColor(IsDarkMode() ? "#e0e0e0" : "#1a1a1a");
 
     private void UpdateContent()
     {
@@ -240,7 +256,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
         var style = new RenderStyle(virtualView.TextDirection,
             virtualView.H1FontSizeMultiplier, virtualView.H2FontSizeMultiplier,
-            virtualView.H3FontSizeMultiplier);
+            virtualView.H3FontSizeMultiplier, IsDarkMode());
         if (style == _renderedStyle && string.Equals(html, _renderedHtml, StringComparison.Ordinal))
         {
             return;
@@ -354,6 +370,21 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
                 builder.SetSpan(new AccentColorSpan(), span.Start, span.End, flags);
             }
         }
+        /* Quote paragraphs get the platform's own block-quote idiom: each
+           nesting level adds a QuoteSpan, whose stripe stacks at the
+           paragraph's leading edge — the right side under the RTL mark the
+           plan prepends (#3443). The translucent accent stays behind the
+           text and tracks the theme through the render key's Dark flag. */
+        var quoteColor = key.Style.Dark
+            ? Android.Graphics.Color.Argb(0x80, 0xAA, 0xCB, 0xFF)
+            : Android.Graphics.Color.Argb(0x80, 0x15, 0x52, 0xAC);
+        foreach (var block in plan.QuoteBlocks)
+        {
+            for (var level = 0; level < block.Depth; level++)
+            {
+                builder.SetSpan(new QuoteSpan(quoteColor), block.Start, block.End, SpanTypes.ExclusiveExclusive);
+            }
+        }
         return new RenderedContent(plan.Text, new SpannableString(builder));
     }
 
@@ -388,7 +419,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         NativeReaderTrace.Write($"text-apply:start length={content.Text.Length}");
         platformView.SetText(text, TextView.BufferType.Spannable);
         NativeReaderTrace.Write("text-apply:end");
-        platformView.SetTextColor(GetTextColor());
+        platformView.SetTextColor(GetTextColor(virtualView.TextColor));
         // Rendered text arrived after the original empty-cell measure.
         ((IView)virtualView).InvalidateMeasure();
     }
@@ -444,12 +475,12 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     }
 
     /// <summary>
-    /// Y offset (density-independent units) of the match's line inside the
+    /// Vertical bounds (density-independent units) of the match inside the
     /// TextView — null until a text layout exists. Falls back to the last
     /// StaticLayout built by the background measure (same width + layout
-    /// params, so identical line tops) when the view has not laid out yet.
+    /// params, so identical lines) when the view has not laid out yet.
     /// </summary>
-    internal double? GetSearchMatchTopDips()
+    internal (double Top, double Bottom)? GetSearchMatchBoundsDips()
     {
         var platformView = PlatformView;
         var layout = platformView?.Layout ?? _measuredLayout;
@@ -459,12 +490,14 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         {
             return null;
         }
-        var (start, _) = Helpers.SearchMatch.ToRawRange(
+        var (start, end) = Helpers.SearchMatch.ToRawRange(
             platformView.Text,
             new Helpers.SearchMatchSpan(view.SearchMatchStart, view.SearchMatchLength));
-        var offset = System.Math.Clamp(start, 0, platformView.Text.Length - 1);
-        var top = layout.GetLineTop(layout.GetLineForOffset(offset));
-        return Context?.FromPixels(top) ?? top;
+        var startOffset = System.Math.Clamp(start, 0, platformView.Text.Length - 1);
+        var endOffset = System.Math.Clamp(end - 1, startOffset, platformView.Text.Length - 1);
+        var top = layout.GetLineTop(layout.GetLineForOffset(startOffset));
+        var bottom = layout.GetLineTop(layout.GetLineForOffset(endOffset) + 1);
+        return (Context?.FromPixels(top) ?? top, Context?.FromPixels(bottom) ?? bottom);
     }
 
     // A recycled cell or new text must not inherit a pending width measurement.

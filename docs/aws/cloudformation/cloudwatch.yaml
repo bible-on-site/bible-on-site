@@ -44,6 +44,9 @@ Metadata:
     |--------|--------|--------|-------------------|-------------------|
     | cpu-target-tracking | ECSServiceAverageCPUUtilization | 70% | 300s | 600s |
     | memory-target-tracking | ECSServiceAverageMemoryUtilization | 80% | 300s | 600s |
+    The single-task-cpu-scale-out step policy adds one task after one minute above
+    70% CPU when the observed desired and running counts are both one. It has a
+    300s cooldown. Target tracking continues to handle scale-in.
 
     SNS TOPIC:
     | Topic | ARN | Purpose |
@@ -53,8 +56,12 @@ Metadata:
 
     CLOUDWATCH ALARMS:
     Auto-created by Target Tracking:
-    - CPU: AlarmHigh (scale-out when CPU > 70%), AlarmLow (scale-in when CPU < 70%)
-    - Memory: AlarmHigh (scale-out when memory > 80%), AlarmLow (scale-in when memory < 80%)
+    - CPU: AlarmHigh (> 70% for 3 minutes), AlarmLow (< 63% for 15 minutes)
+    - Memory: AlarmHigh (> 80% for 3 minutes), AlarmLow (< 72% for 15 minutes)
+    The bible-on-site-website-single-task-cpu-scale-out alarm invokes the step policy.
+    For a manual rollout, create the alarm with actions disabled, verify the
+    expression and policy ARN, then enable its action. For rollback, disable
+    this alarm's actions, delete the alarm, then delete the step policy.
     Custom deployment/health alarms:
     | Alarm | Metric | Condition | Period | Eval Periods | Action |
     |-------|--------|-----------|--------|-------------|--------|
@@ -151,6 +158,78 @@ Resources:
           PredefinedMetricType: ECSServiceAverageMemoryUtilization
         ScaleOutCooldown: 300
         ScaleInCooldown: 600
+
+  WebsiteSingleTaskCPUScaleOutPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: single-task-cpu-scale-out
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref WebsiteScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ChangeInCapacity
+        Cooldown: 300
+        MetricAggregationType: Average
+        StepAdjustments:
+          - MetricIntervalLowerBound: 0
+            ScalingAdjustment: 1
+
+  WebsiteSingleTaskCPUScaleOutAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: bible-on-site-website-single-task-cpu-scale-out
+      AlarmDescription: Add a website task when one task is desired and running and CPU averages more than 70 percent for one minute
+      ActionsEnabled: true
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref WebsiteSingleTaskCPUScaleOutPolicy
+      Metrics:
+        - Id: eligible_cpu
+          # Anchor the expression to CPU so earlier count samples do not mask a late CPU sample.
+          Expression: IF(cpu, IF(desired == 1, IF(running == 1, cpu, 0), 0), 0)
+          ReturnData: true
+        - Id: cpu
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/ECS
+              MetricName: CPUUtilization
+              Dimensions:
+                - Name: ClusterName
+                  Value: bible-on-site-cluster
+                - Name: ServiceName
+                  Value: bible-on-site-website
+            Period: 60
+            Stat: Average
+        - Id: desired
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: ECS/ContainerInsights
+              MetricName: DesiredTaskCount
+              Dimensions:
+                - Name: ClusterName
+                  Value: bible-on-site-cluster
+                - Name: ServiceName
+                  Value: bible-on-site-website
+            Period: 60
+            Stat: Maximum
+        - Id: running
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: ECS/ContainerInsights
+              MetricName: RunningTaskCount
+              Dimensions:
+                - Name: ClusterName
+                  Value: bible-on-site-cluster
+                - Name: ServiceName
+                  Value: bible-on-site-website
+            Period: 60
+            Stat: Maximum
 
   # =============================================================================
   # SNS Topic: ECS Deployment Alerts

@@ -1,5 +1,6 @@
 namespace BibleOnSite.Pages;
 
+using BibleOnSite.Behaviors;
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
@@ -16,7 +17,7 @@ using Microsoft.Maui.Layouts;
 // Codacy: S2333 false positive — partial is required by the XAML code
 // generator and by the back-handling partial parts.
 #pragma warning disable S2333
-public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
+public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScreenName //NOSONAR
 #pragma warning restore S2333
 {
     private readonly MasoraViewModel _viewModel;
@@ -92,6 +93,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
                 ExitFullscreenButton = ExitFullScreenButton,
                 ArticlesView = ArticlesCollection,
                 ReaderContent = MasoraCarousel,
+                // This reader has no ⋮ options menu — nothing to re-scope.
+                MenuPanel = null,
+                // This reader has no reading-position indicator yet.
+                ReadingProgressIndicator = null,
                 Toolbar = ReaderToolbar,
                 Host = MainGrid,
                 ContentArea = ContentArea,
@@ -100,12 +105,14 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
             {
                 ReloadArticlesAsync = ShowUnitArticlesAsync,
                 CurrentUnit = () => _viewModel.Unit,
+                OpenNavigationAsync = () => { MasoraUnitPickerPopup.Show(_viewModel.UnitId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousUnit,
                 CanGoNext = () => _viewModel.CanGoToNextUnit,
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
     }
 
@@ -128,13 +135,14 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
                 BottomBar = BottomBar,
                 FanMenu = FanMenu,
                 Carousel = MasoraCarousel,
-                BackSensitiveOverlays = [ExitFullScreenButton],
+                BackSensitiveOverlays = [ExitFullScreenButton, FocusedPasukOverlay],
                 PerushimSheet = PerushimPanel,
                 StatusBarColorSource = ReaderToolbar,
+                SelectionSurface = SelectionBar,
             },
             new ReaderPlatformChromeActions
             {
-                OwnsReturnSurface = () => ExitFullScreenButton.IsVisible || PerushimPanel.IsOpen,
+                OwnsReturnSurface = OwnsReaderReturnSurface,
                 TryHandleBack = TryHandleReaderBack,
             });
     }
@@ -172,9 +180,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
     /// <summary>
     /// Wires the shared carousel coordinator (#2573) — programmatic-scroll
     /// guard, rotation resnap and the Android swipe settle — through the one
-    /// implementation every reader page uses. Masora rows carry no long-press
-    /// arming, so the dispatched-touch plug stays unwired; the articles view
-    /// still suppresses swipe tracking while it shows.
+    /// implementation every reader page uses. Masora rows now arm their
+    /// long-press selection through the same dispatched-touch plug the other
+    /// readers use (#3260); the articles view and the focused-pasuk overlay
+    /// suppress swipe tracking while they show.
     /// </summary>
     private void SetupCarousel()
     {
@@ -185,13 +194,18 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
                 LoadingOverlay = CarouselLoadingOverlay,
                 FanMenu = FanMenu,
                 SwipeExcluded = [BottomBar, PerushimPanel, ExitFullScreenButton, MasoraUnitPickerPopup],
+                PressExcluded = [FanMenu.ToggleButton, SelectionBar],
             },
             new ReaderCarouselActions
             {
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselUnits.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null,
+#if ANDROID
+                ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Unit),
+#endif
             });
     }
 
@@ -245,8 +259,11 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
     /// <summary>Jumps the carousel to a programmatically requested unit index.</summary>
     private void OnViewModelNavigationRequested(int index)
     {
+        ResetRecitationSession();
         _carousel.ScrollToUnit(index);
 
+        ClearAllSelections();
+        SetAnalyticsScreenForUnit();
         _chrome.RefreshPrevNext();
 
         _ = UpdateArticlesCountAsync();
@@ -272,6 +289,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
     /// <summary>Refreshes articles and nav-button visuals after a unit change (main thread).</summary>
     private void OnUnitChangedOnMainThread()
     {
+        ClearAllSelections();
         _ = UpdateArticlesCountAsync();
         if (_chrome.IsShowingArticles)
         {
@@ -285,6 +303,8 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
+        SubscribeRecitation();
+        await InitializeRecitationAsync();
 
         if (_viewModel.Unit == null && !_isLoading)
         {
@@ -301,6 +321,21 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
         // search-index warmup so it cannot starve the accessibility snapshot.
         Services.SearchIndexService.NotifyStartupSettled();
         _platformChrome.ScheduleHistoryRefresh();
+    }
+
+    protected override void OnNavigatedTo(NavigatedToEventArgs args)
+    {
+        base.OnNavigatedTo(args);
+        CarouselLoadingOverlay.ReaderNavigatedTo();
+        _carousel.ReaderNavigatedTo();
+        SetAnalyticsScreenForUnit();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        CarouselLoadingOverlay.ReaderNavigatedFrom();
+        _carousel.ReaderNavigatedFrom();
+        base.OnNavigatedFrom(args);
     }
 
     private void OnReaderListLoaded(object? sender, EventArgs e) =>
@@ -346,6 +381,11 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
 
             // Hide loading overlay — carousel is ready
             CarouselLoadingOverlay.Hide();
+            _carousel.ResnapAfterLoad();
+
+            // The initial visit's screen_view: NavigatedTo fired before the
+            // unit resolved, so the resolved-identity emit lives here (#3378).
+            SetAnalyticsScreenForUnit();
 
             // Update articles count badge
             await UpdateArticlesCountAsync();
@@ -381,6 +421,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
     protected override void OnDisappearing()
     {
         _platformChrome.Disappearing();
+        ResetRecitationSession();
+        PreferencesService.Instance.PreferencesChanged -= OnRecitationPreferencesChanged;
+        RecitationService.Instance.Changed -= OnRecitationPackageChanged;
+        RecitationService.Instance.PlaybackStopRequested -= OnPlaybackStopRequested;
         _carousel.Disappearing();
         base.OnDisappearing();
     }
@@ -410,6 +454,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
 
         // Synchronous state update — fast, no guard needed.
         _viewModel.Unit = unit;
+        SetAnalyticsScreenForUnit();
         _chrome.RefreshPrevNext();
 
         // Fire async tasks in the background — never block the next swipe
@@ -488,6 +533,35 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
 
     #endregion
 
+    #region Analytics
+
+    /// <summary>
+    /// The reader reports its own logical screen from page lifecycle and
+    /// carousel swipes — transitions a Shell-level screen_view would
+    /// double-count — so the Shell report is suppressed.
+    /// </summary>
+    public AnalyticsScreen? AnalyticsScreen => null;
+
+    /// <summary>
+    /// Emits the visible surface's screen_view once the masora unit resolves
+    /// (#3378): the reader itself (Masora/{id} + unit heading) or, while the
+    /// articles view is up, its masora-scoped list. A pre-load NavigatedTo
+    /// with id 0 never emits — the post-load call owns the initial visit.
+    /// </summary>
+    private void SetAnalyticsScreenForUnit()
+    {
+        if (_viewModel.UnitId <= 0)
+        {
+            return;
+        }
+        AnalyticsScreens.Report(_chrome.IsShowingArticles
+            ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Masora,
+                _viewModel.UnitId, _viewModel.Heading)
+            : AnalyticsScreens.ForMasora(_viewModel.UnitId, _viewModel.Heading));
+    }
+
+    #endregion
+
     #region Back
 
     protected override bool OnBackButtonPressed()
@@ -499,17 +573,60 @@ public partial class MasoraPage : ContentPage, IQueryAttributable //NOSONAR
     {
         // Topmost transient surfaces own Back first (#2766): fullscreen,
         // then the unit picker and the open fan menu previously fell
-        // through to page navigation while still visible.
-        if (ExitFullScreenButton.IsVisible)
-        { _chrome.ExitFullScreen(); return true; }
-        if (MasoraUnitPickerPopup.IsVisible)
-        { MasoraUnitPickerPopup.Hide(); return true; }
-        if (FanMenu.IsOpen)
-        { _ = FanMenu.CloseAsync(); return true; }
-        if (PerushimPanel.IsOpen)
-        { PerushimPanel.CloseImmediate(); return true; }
-        return false;
+        // through to page navigation while still visible. The shared policy
+        // ranks them foreground-first, including the focused-pasuk overlay
+        // added alongside shared recitation playback (#3307, #3260).
+        var owner = ResolveBackOwner();
+        switch (owner)
+        {
+            case ReaderBackSurface.ExitFullScreen:
+                _chrome.ExitFullScreen();
+                return true;
+            case ReaderBackSurface.UnitPicker:
+                MasoraUnitPickerPopup.Hide();
+                return true;
+            case ReaderBackSurface.FanMenu:
+                _ = FanMenu.CloseAsync();
+                return true;
+            case ReaderBackSurface.PerushimSheet:
+                PerushimPanel.CloseImmediate();
+                return true;
+            case ReaderBackSurface.FocusedPasuk:
+            case ReaderBackSurface.SelectionSurfaces:
+                ClearAllSelections();
+                return true;
+            default:
+                return false;
+        }
     }
+
+    /// <summary>
+    /// The transient surface that owns input right now, in the shared
+    /// foreground-first order — <see cref="ReaderBackSurface.None"/> means a
+    /// plain Back falls through to navigation and PgUp/PgDn may step units
+    /// (#2766).
+    /// </summary>
+    private ReaderBackSurface ResolveBackOwner() => ReaderBackPolicy.Resolve(
+        exitFullScreenVisible: ExitFullScreenButton.IsVisible,
+        unitPickerOpen: MasoraUnitPickerPopup.IsVisible,
+        fanMenuOpen: FanMenu.IsOpen,
+        menuOverlayOpen: false,
+        chapterSearchOpen: false,
+        focusedPasuk: _focusedPasuk != null,
+        perushimSheetOpen: PerushimPanel.IsOpen,
+        selectionSurfacesActive: ReaderSurfaceState.IsActive(_viewModel.SelectedPasukCount,
+            _unitRecitationSelection, focusedPasuk: false, Recitation.Cursor.PlayingKey != null));
+
+    /// <summary>
+    /// The capsule back affordance stays enabled while any transient surface
+    /// the back pipeline serves is up (#2467).
+    /// </summary>
+    private bool OwnsReaderReturnSurface() =>
+        ExitFullScreenButton.IsVisible
+        || PerushimPanel.IsOpen
+        || ReaderSurfaceState.IsActive(_viewModel.SelectedPasukCount,
+            _unitRecitationSelection, _focusedPasuk != null,
+            Recitation.Cursor.PlayingKey != null);
 
     /// <summary>
     /// Links inside rendered note content: /929/ targets navigate natively,

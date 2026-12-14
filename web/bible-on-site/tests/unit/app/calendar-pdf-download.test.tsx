@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { StrictMode } from "react";
 
 import {
@@ -103,6 +109,12 @@ function deferred<T>(value: T) {
 
 function clickSpy() {
 	return jest.spyOn(HTMLAnchorElement.prototype, "click");
+}
+
+async function flushAsyncWork() {
+	for (let i = 0; i < 10; i++) {
+		await act(async () => {});
+	}
 }
 
 describe("CalendarPdfDownload", () => {
@@ -252,11 +264,10 @@ describe("CalendarPdfDownload", () => {
 		render(<CalendarPdfDownload request={REQUEST} scopeLabel={SCOPE} />);
 
 		fireEvent.click(screen.getByRole("button", { name: /הורדת PDF/ }));
+		await flushAsyncWork();
 
-		await waitFor(() =>
-			expect(screen.getByRole("status")).toHaveTextContent(
-				`הורדת PDF של ${SCOPE} החלה`,
-			),
+		expect(screen.getByRole("status")).toHaveTextContent(
+			`הורדת PDF של ${SCOPE} החלה`,
 		);
 		expect(global.fetch).toHaveBeenCalledWith(API_URL);
 	});
@@ -423,9 +434,7 @@ describe("CalendarPdfDownload", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: /הורדת PDF/ }));
 		manifestGate.resolve();
-		await waitFor(() =>
-			expect(global.fetch).toHaveBeenCalledWith(API_URL),
-		);
+		await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(API_URL));
 		unmount();
 		apiGate.resolve();
 

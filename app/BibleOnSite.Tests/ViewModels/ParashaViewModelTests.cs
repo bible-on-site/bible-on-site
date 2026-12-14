@@ -15,6 +15,76 @@ namespace BibleOnSite.Tests.ViewModels;
 /// </summary>
 public class ParashaViewModelTests
 {
+    [Fact]
+    public async Task IsTaamimApplicable_IncludesTorahAndHaftaraRanges()
+    {
+        await using var fixture = new Fixture();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+        fixture.Model.Unit = new ParashaUnit
+        {
+            Slug = "יתרו",
+            SeferName = "שמות",
+            Heading = "יתרו",
+            TorahRange = new ScriptureRange { StartPerekId = 69, StartPasuk = 1, EndPerekId = 69, EndPasuk = 2 },
+            Haftarot =
+            [
+                new AuxiliaryReading
+                {
+                    Id = "haftara",
+                    Label = "ספרדים",
+                    Ranges = [new ScriptureRange { StartPerekId = 70, StartPasuk = 2, EndPerekId = 70, EndPasuk = 2 }],
+                },
+            ],
+        };
+
+        fixture.Model.IsTaamimApplicable.Should().BeTrue();
+        fixture.Model.Unit.Haftarot.Clear();
+        fixture.Model.IsTaamimApplicable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_CurrentRows_AreNotRebuilt()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        unit.Rows.Should().NotBeEmpty();
+        unit.RowsBuildKey.Should().NotBeNullOrEmpty(
+            "rows record the inputs they were built with so staleness is detectable");
+        var rowsBefore = unit.Rows;
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().BeSameAs(rowsBefore,
+            "rows matching the current display inputs must stay cached");
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_StaleMinhagRows_Rebuild()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit = fixture.Model.Unit!;
+        var freshKey = unit.RowsBuildKey;
+        freshKey.Should().NotBeNullOrEmpty();
+        var rowsBefore = unit.Rows;
+
+        // The process-wide catalogue retains unit rows after the reader
+        // closes — rows built before a minhag change must not survive a
+        // later session.
+        unit.RowsBuildKey = "stale-minhag";
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(rowsBefore,
+            "rows stamped with outdated display inputs must rebuild");
+        unit.RowsBuildKey.Should().Be(freshKey);
+        unit.Rows.Should().NotBeEmpty();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public TestStorage Storage { get; } = new();
@@ -235,6 +305,16 @@ public class ParashaViewModelTests
         var pesukim = fixture.Model.GetSelectedPesukim();
         pesukim.Select(p => p.PerekId).Should().Equal(1, 2);
         pesukim.Select(p => p.Pasuk.PasukNum).Should().Equal(2, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull(
+            "the primary Torah reading uses canonical unsuffixed anchors");
+        fixture.Model.Unit!.Rows.Where(row => row.PerekId == 4)
+            .Should().OnlyContain(row => row.ReadingScope != null);
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(4, 1);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi");
+        fixture.Model.ClearSelected();
+        fixture.Model.ToggleSelectedPasuk(1, 2);
+        fixture.Model.ToggleSelectedPasuk(2, 2);
 
         // Toggling again removes just that canonical position.
         fixture.Model.ToggleSelectedPasuk(1, 2);
@@ -246,6 +326,86 @@ public class ParashaViewModelTests
         fixture.Model.Unit!.Rows.Should().OnlyContain(r => r.Display == null || !r.Display.Pasuk.IsSelected);
     }
 
+
+    [Fact]
+    public async Task ToggleSelectedPasuk_UsesThePressedReadingOccurrenceForShareAnchors()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var overlapping = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.PerekId == 4 && row.PasukNum == 2)
+            .ToList();
+        overlapping.Select(row => row.ReadingScope).Should()
+            .Equal("haftara-ashkenazi", "haftara-temani");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-temani",
+            "the share link must target the Haftarah copy the reader pressed, not the first canonical match");
+
+        fixture.Model.ToggleSelectedPasuk(4, 2, overlapping[1].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2);
+        fixture.Model.GetFirstSelectedAnchorScope().Should().Be("haftara-ashkenazi",
+            "removing the selection forgets its occurrence, so a caller without row identity keeps reader-order fallback");
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_MultiSelection_KeepsCoordinateAndScopeTogether()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+
+        // Re-shape the seeded Haftarot so the later תימנים reading starts
+        // with a pasuk the earlier אשכנזים reading lacks, then continues into
+        // an overlapping pasuk. Reader-order selection alone would rank the
+        // overlapping pasuk first because its earlier copy renders first.
+        var dbPath = Path.Join(fixture.Storage.Root, "sefaria-dump-5784-sivan-4.tanah_view.sqlite");
+        var db = new SQLite.SQLiteAsyncConnection(dbPath);
+        try
+        {
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_pasuk = 2 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-ashkenazi' AND range_index = 0");
+            await db.ExecuteAsync(
+                "UPDATE tanah_reading_unit_range SET start_perek_id = 4, start_pasuk = 1, end_perek_id = 4, end_pasuk = 3 " +
+                "WHERE division_id = 'parasha' AND unit_id = 1 AND auxiliary_id = 'haftara-temani'");
+        }
+        finally
+        {
+            await db.CloseAsync();
+        }
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var temaniRows = fixture.Model.Unit!.Rows
+            .Where(row => row.Display != null && row.ReadingScope == "haftara-temani"
+                && row.PerekId == 4 && row.PasukNum is 1 or 2)
+            .OrderBy(row => row.PasukNum)
+            .ToList();
+        temaniRows.Select(row => row.PasukNum).Should().Equal(1, 2);
+        fixture.Model.ToggleSelectedPasuk(4, 1, temaniRows[0].ReadingScope);
+        fixture.Model.ToggleSelectedPasuk(4, 2, temaniRows[1].ReadingScope);
+
+        fixture.Model.GetSelectedPesukim()
+            .Select(item => (item.PerekId, item.Pasuk.PasukNum))
+            .Should().Equal(new[] { (4, 2), (4, 1) },
+                "the regression setup ranks the overlapping pasuk by its earlier אשכנזים copy");
+        var occurrence = fixture.Model.GetFirstSelectedReadingOccurrence();
+        occurrence.Should().NotBeNull();
+        var selected = occurrence!.Value;
+        selected.PerekId.Should().Be(4);
+        selected.PasukNum.Should().Be(1,
+            "the first selected occurrence inside the pressed תימנים reading precedes the overlap");
+        selected.AnchorScope.Should().Be("haftara-temani");
+
+        var url = ScriptureShareLinkBuilder.ForReadingSelection(
+            "פרשה", fixture.Model.Unit.Slug,
+            [(selected.PerekId, selected.PasukNum)], selected.AnchorScope);
+        url.Should().Be(
+            $"https://תנך.co.il/פרשה/{Uri.EscapeDataString("בראשית")}#pasuk-4-1-haftara-temani",
+            "the shared coordinate and scope must come from the same pressed occurrence");
+    }
+
     [Fact]
     public async Task Selection_WithoutUnit_StaysEmpty()
     {
@@ -255,6 +415,73 @@ public class ParashaViewModelTests
         fixture.Model.GetSelectedPesukim().Should().BeEmpty();
         fixture.Model.ClearSelected();
         fixture.Model.SelectedPasukCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_WithoutUnitOrSelection_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+
+        // Before any load there is no unit to scan at all.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // A loaded unit with no selection has no occurrence either.
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetFirstSelectedReadingOccurrence_PressedOccurrenceMissingFromRows_ReturnsNull()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // The recorded pressed scope belongs to no rendered row — e.g. the
+        // reading it was pressed in no longer renders after the division
+        // rearranged. The lookup must not invent a different occurrence.
+        fixture.Model.ToggleSelectedPasuk(4, 1, "haftara-no-such-reading");
+
+        fixture.Model.GetFirstSelectedReadingOccurrence().Should().BeNull();
+        fixture.Model.GetFirstSelectedAnchorScope().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnitSwitch_ClearsSelectionFlagsOnLeftUnitRows()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        var unit1 = fixture.Model.Unit!;
+        fixture.Model.ToggleSelectedPasuk(1, 2);
+        unit1.Rows.Where(r => r.Display is not null && r.PerekId == 1 && r.PasukNum == 2)
+            .Should().OnlyContain(r => r.Display!.Pasuk.IsSelected);
+
+        await fixture.Model.NavigateToUnitAsync(2);
+
+        // ClearSelected() can only reach the displayed unit's rows — the flag
+        // on the left unit's cached rows must be cleared by the unit change
+        // itself, or navigating back shows a phantom selection.
+        unit1.Rows.Should().OnlyContain(r => r.Display == null || !r.Display.Pasuk.IsSelected);
+    }
+
+    [Fact]
+    public async Task LoadedPasukim_CachesFullPerekForRecitationBounds()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Model.LoadByUnitIdAsync(1);
+
+        // Recitation bounds checks (track.Matches) hash the whole canonical
+        // perek — the unit's rows can't supply it; the load cache does.
+        fixture.Model.GetLoadedPasukim(1).Should().NotBeNullOrEmpty();
+        fixture.Model.GetLoadedPasukim(2).Should().NotBeNullOrEmpty();
+        fixture.Model.GetLoadedPasukim(999).Should().BeNull();
     }
 
     [Fact]
@@ -452,7 +679,7 @@ public class ParashaViewModelTests
         fixture.Model.HasPerushim.Should().BeTrue();
         fixture.Model.FilteredPerushim.Should().NotBeEmpty();
 
-        // The selection-menu search narrows the list without hiding entries.
+        // The selection-menu search narrows the bound rows to the match (#3306).
         fixture.Model.PerushNameFilter = "Ramb";
         fixture.Model.FilteredPerushim.Select(p => p.Name).Should().Equal("Ramban");
         fixture.Model.PerushimEmptyMessage.Should().Be("לא נמצאו פירושים תואמים");
@@ -797,6 +1024,12 @@ public class ParashaViewModelTests
         await fixture.Model.PreloadAdjacentRowsAsync(1);
         other.Rows.Should().NotBeEmpty();
 
+        // Recitation queries canonical pasukim for every perek a loaded
+        // unit covers — a preloaded-only perek must not come back null.
+        fixture.Model.GetLoadedPasukim(other.TorahRange.EndPerekId)
+            .Should().NotBeNullOrEmpty();
+        fixture.Model.GetLoadedPasukim(999).Should().BeNull();
+
         // A second pass finds everything already loaded — nothing to do.
         await fixture.Model.PreloadAdjacentRowsAsync(1);
 
@@ -804,6 +1037,147 @@ public class ParashaViewModelTests
         await fixture.Model.PreloadAdjacentRowsAsync(999);
         await using var unloaded = new Fixture();
         await unloaded.Model.PreloadAdjacentRowsAsync(1); // service not loaded
+    }
+
+    [Fact]
+    public async Task PreloadAdjacentRows_PopulatesTheCanonicalPasukCache()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Parasha.LoadAsync(); // catalogue up, no unit navigated
+
+        fixture.Model.GetLoadedPasukim(1).Should().BeNull();
+
+        await fixture.Model.PreloadAdjacentRowsAsync(1);
+
+        // Recitation track matching hashes canonical pesukim by perek for
+        // any loaded unit — a perek reached only through preload must still
+        // resolve, not come back null (#3261 review).
+        fixture.Model.GetLoadedPasukim(1).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_SecondReaderWithDifferentRepeatMode_FirstReaderRevalidates()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        // A search-opened reader shares the process-wide catalogue with the
+        // original reader but starts with repeat mode off. Regression: the
+        // hidden reader's revalidation must restore rows matching its own
+        // display inputs, including their checked inline commentary (#3996 review).
+        fixture.Model.IsShnayimMikraEnabled = true;
+        await fixture.Model.LoadByUnitIdAsync(1);
+        fixture.Model.ToggleCheckedPerush(1);
+
+        var unit = fixture.Model.Unit!;
+        var repeatKey = unit.RowsBuildKey;
+        var repeatRows = unit.Rows;
+        repeatKey.Should().NotBeNullOrEmpty();
+        var initialRows = RenderedPasukRows();
+        initialRows.Should().HaveCount(2,
+            "שניים מקרא renders the pasuk twice before the search reader clobbers the shared rows");
+        initialRows.Select(row => row.Display!.IsLastCopy).Should().Equal(false, true);
+        initialRows[0].Display!.PerushNotes.Should().BeEmpty(
+            "only the repeated copy carries commentary");
+        initialRows[1].Display!.PerushNotes.Should().ContainSingle(note => note.PerushId == 1,
+            "the original reader's checked commentary is inline before navigation");
+
+        var searchReader = new ParashaViewModel(
+            fixture.Parasha,
+            new PerekDataService(new LocalDatabaseService(fixture.Storage.FileSystem.Object)),
+            fixture.Preferences,
+            null, fixture.Notes, null, _ => false, () => 0);
+        searchReader.IsShnayimMikraEnabled.Should().BeFalse();
+        await searchReader.EnsureRowsLoadedAsync(unit);
+
+        unit.Rows.Should().NotBeSameAs(repeatRows,
+            "the search reader rebuilds shared rows with its own inputs");
+        unit.RowsBuildKey.Should().NotBe(repeatKey);
+        var singleRows = RenderedPasukRows();
+        singleRows.Should().ContainSingle(
+            "the search reader's single-copy rows replace the repeated rows");
+        singleRows[0].Display!.PerushNotes.Should().BeEmpty(
+            "the replacement rows start without the hidden reader's annotations");
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.RowsBuildKey.Should().Be(repeatKey,
+            "revalidation must restore rows built from the visible reader's inputs");
+        var restoredRows = RenderedPasukRows();
+        restoredRows.Should().HaveCount(2,
+            "revalidation restores both שניים מקרא copies");
+        restoredRows.Select(row => row.Display!.IsLastCopy).Should().Equal(false, true);
+        restoredRows[0].Display!.PerushNotes.Should().BeEmpty(
+            "the first copy still renders scripture without commentary");
+        restoredRows[1].Display!.PerushNotes.Should().ContainSingle(note => note.PerushId == 1,
+            "revalidation reapplies the returning reader's checked commentary to the fresh rows");
+        var note = restoredRows[1].Display!.PerushNotes.Single();
+        (await note.ContentLoader!())[0].Should().Be("inside");
+
+        List<ParashaDisplayItem> RenderedPasukRows() => unit.Rows
+            .Where(row => row.Display is not null && row.PerekId == 1 && row.PasukNum == 2)
+            .ToList();
+    }
+
+    [Fact]
+    public async Task EnsureRowsLoadedAsync_SecondReaderWithSameRepeatMode_RevalidatesInlineCommentary()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        // Even when both readers use the same rows, they share their mutable
+        // pasuk objects. A search selection can therefore replace the hidden
+        // reader's inline commentary without changing RowsBuildKey.
+        await fixture.Model.LoadByUnitIdAsync(1);
+        fixture.Model.ToggleCheckedPerush(1);
+
+        var unit = fixture.Model.Unit!;
+        var sharedRows = unit.Rows;
+        var sharedKey = unit.RowsBuildKey;
+        RenderedPasukRow().Display!.PerushNotes.Should().ContainSingle(note => note.PerushId == 1,
+            "the original reader starts with Rashi inline");
+
+        var searchReader = new ParashaViewModel(
+            fixture.Parasha,
+            new PerekDataService(new LocalDatabaseService(fixture.Storage.FileSystem.Object)),
+            fixture.Preferences,
+            new PerushimCatalogService(fixture.Storage.FileSystem.Object),
+            fixture.Notes, null, _ => false, () => 0);
+        await searchReader.LoadByUnitIdAsync(1);
+        searchReader.ShowPerushForSearch(2);
+
+        unit.Rows.Should().BeSameAs(sharedRows,
+            "matching display inputs do not rebuild the shared rows");
+        RenderedPasukRow().Display!.PerushNotes.Should().ContainSingle(note => note.PerushId == 2,
+            "the search reader's selection mutates the same pasuk objects");
+
+        await fixture.Model.EnsureRowsLoadedAsync(unit);
+
+        unit.RowsBuildKey.Should().Be(sharedKey);
+        unit.Rows.Should().BeSameAs(sharedRows,
+            "commentary revalidation must not rebuild structurally current rows");
+        var note = RenderedPasukRow().Display!.PerushNotes.Should().ContainSingle(
+            n => n.PerushId == 1,
+            "revalidation restores the returning reader's selection even without a row rebuild").Which;
+        (await note.ContentLoader!())[0].Should().Be("inside");
+
+        ParashaDisplayItem RenderedPasukRow() => unit.Rows.Single(row =>
+            row.Display is not null && row.PerekId == 1 && row.PasukNum == 2);
+    }
+
+    [Fact]
+    public async Task ConvenienceCtor_WithoutDedicatedSeams_DelegatesToTheFullOne()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        await fixture.Parasha.LoadAsync();
+
+        var model = new ParashaViewModel(
+            fixture.Parasha,
+            new PerekDataService(new LocalDatabaseService(fixture.Storage.FileSystem.Object)),
+            fixture.Preferences,
+            null, fixture.Notes, null, _ => false, () => 0);
+
+        model.Unit.Should().BeNull();
     }
 
     [Fact]

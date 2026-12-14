@@ -1,4 +1,5 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 
@@ -25,6 +26,12 @@ public class SearchEntryTests
         Assert.Equal("בראשית", field.Text);
         Assert.Equal(search ? FlowDirection.RightToLeft : FlowDirection.MatchParent, field.FlowDirection);
         ((IElementHandler)handler).DisconnectHandler();
+    }
+
+    [Fact]
+    public void SearchFieldUsesTheAppFont()
+    {
+        Assert.Equal(BrandFonts.RegularFamily, new SearchEntry().FontFamily);
     }
 
     [Fact]

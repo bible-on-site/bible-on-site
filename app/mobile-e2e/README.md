@@ -7,8 +7,8 @@ on an individual device run sequentially. On Android the pilot installs the
 app itself with a deterministic `adb install --no-incremental` — IncFS
 incremental installs can crash Xamarin in libmonodroid's open_from_bundles
 (#2773) — and sessions reuse that install under noReset; a driver-initiated
-install has no incremental opt-out. On iOS the first session installs and
-resets the app. Later scenarios restart the app's process with their launch
+install has no incremental opt-out. The iOS suite starts with a clean app.
+Later scenarios restart the app's process with their launch
 environment. The install and built search index survive these restarts.
 Appium operates the simulator headlessly.
 
@@ -26,9 +26,22 @@ prefix impersonating the app. This avoids expensive process snapshots. Confirmed
 and timeout failures fail the run. `MOBILE_KEEP_APP=1` retains the review app.
 The existing 15-second session-delete limit and the pilot deadline (below) remain intact.
 
+CI partitions the Android Appium suite into up to two jobs using measured
+case runtimes. Each job builds the app, runs its assigned manifest on a
+separate emulator, and keeps the 15-minute pilot deadline. The merge checks
+that every planned case ran exactly once before publishing combined coverage.
+
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
-(#2263). Before the matrix expands, the `plan_ios` job discovers the suite
+(#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
+bundle identity and Mach-O headers, then installs it on its exact simulator
+within the existing pilot budget. Successful completion of the synchronous
+install supplies the bundle ID to Appium, and the first session launch verifies
+that the installed app is available. Session recovery
+reinstalls the selected bundle to guarantee a clean replacement. Local review
+runs retain their existing app and data behavior.
+
+Before the matrix expands, the `plan_ios` job discovers the suite
 statically, resolves the diff against the published coverage baseline, and
 partitions the selected cases with a deterministic longest-processing-time
 assignment balanced by the baseline's rolling per-case runtimes — unmeasured
@@ -73,8 +86,8 @@ compilation outside session startup; `bun run test` also prepares the agent loca
 See the [Appium prebuilt-agent guide](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/).
 
 The pilot covers packaged scripture and bottom navigation, adjacent perek
-navigation with matching source **and** pesukim, and native flyout/preferences
-navigation back to the original perek. The Debug app points to a closed local
+navigation with matching source **and** pesukim, and reader Tools navigation
+to preferences and back to the original perek. The Debug app points to a closed local
 endpoint for this pilot, so startup exercises offline behavior without relying
 on production or an external API. The build restores any local API override
 after packaging. Canonical content comes from the existing packaged database.
@@ -102,9 +115,9 @@ closes that gap: `bun run build:release-smoke` builds the **Release** pipeline
 compiled in) as an x86_64 APK — the ABI the CI emulator can run — and
 `bun run release-smoke` installs and launches it on the same cached AVD.
 
-Each launch must reach a genuinely usable reader (the same `PerekSource`
-readiness the Appium `WaitForStartup` uses), keep the process and foreground
-activity alive past the original crash window, and print
+Each launch must show an enabled daily chapter card on Home and open the
+matching `PerekSource` after a native tap, keep the process alive past the
+original crash window, and print
 `[Analytics] collection enabled=false`. That line proves the Release branch
 ran `Initialize` + `set_IsAnalyticsCollectionEnabled` — the exact member that
 NRE'd — while keeping suite traffic out of production analytics (#2120); a
@@ -159,9 +172,19 @@ exercises the real touch target of rounded floating controls while avoiding
 XCTest's automatic hit-point selection. Native device logs record menu press,
 release, click and completed animations to diagnose touch delivery. Android uses
 native element clicks. UI assertions and readiness deadlines remain shared.
-The startup gate requires a visible, nonempty perek source within the same
-45-second deadline as ordinary scenario lookups and navigation. A failure
-captures device diagnostics.
+The startup gate waits for the enabled Home daily chapter card, opens it,
+and requires a visible, nonempty perek source within one 45-second budget.
+A failure captures device diagnostics.
+On iOS a slow terminate can leave WebDriverAgent's automation session bound to
+the dead process: the relaunch reports success and snapshot lookups resolve the
+new app's tree, while every live hit-test attribute answers `false` forever
+(#3379). Content readiness alone cannot prove the channel is live, so connect
+then polls the `hittable` predicate the scenario's first tap needs for up to
+five seconds — a transient startup overlay clears inside that window — and a
+persistent fault triggers one more terminate/launch to re-pin the session with
+a fresh launch identity. A channel still faulting after the second launch fails
+the connect: a snapshot-only scenario must not report green on a reader nothing
+can tap.
 iOS disables XCTest idle checks (`waitForIdleTimeout` 0): every proxied WDA
 command otherwise waits for the app main thread to stay quiet for the whole
 threshold, which a reader that keeps re-rendering commentary cells (or a
@@ -218,9 +241,12 @@ entries, including `snapshot.lock.lock`; snapshot payload and configuration stay
 intact. These locks contain host-local ownership state, so importing a PID from
 another runner can prevent a valid snapshot from booting. Active or unknown
 ownership blocks cleanup and cache publication. Shutdown keeps its existing
-deadlines and signals only validated emulator PIDs. When manifest resolution
-fails, both keys degrade to
-`unresolved`, which always misses and never saves — the run falls back to the
+deadlines and signals only validated emulator PIDs. An SDK shutdown watchdog
+that exits between the process snapshot and its first native identity lookup
+is retained only as a reason to wait for a fresh process/ADB absence check.
+It is never signalled, and its PID cannot authorize a subsequently reused live
+process. The real-process Linux regression exercises that exit race. When
+manifest resolution fails, both keys degrade to `unresolved`, which always misses and never saves — the run falls back to the
 original download path. Maintenance: bump `AVD_SNAPSHOT_RECIPE` when boot
 options, device profile, readiness flow or the runner-action version change;
 bump nothing else by hand — emulator and system-image updates rotate keys on
@@ -233,8 +259,9 @@ Both legs cache the workload payload under `$DOTNET_ROOT` (`packs`,
 `<os>-<arch>-dotnet-<sdk>-<workload>-<set>` — the `dotnet workload install`
 download is a multi-GB silent NuGet fetch (~6 min cold), and restored packs
 turn the install into a verify no-op. Exact key only: a partial restore is
-worse than downloading. `DOTNET_SDK_VERSION`/`MAUI_WORKLOAD_SET` are the single
-source for the pins shared by setup-dotnet, the toolchain id and the install.
+worse than downloading. The SDK in the key is derived from root `global.json`;
+`MAUI_WORKLOAD_SET` remains the explicit workload pin shared by the toolchain
+id and install, validated against that file's sdk-manifest band.
 Saves run in the background on `push`/`workflow_dispatch` misses.
 
 ## iOS simulator state caching
@@ -253,13 +280,33 @@ provisioning inside `simctl boot`. Capture runs post-test through
 `ios-sim-state.mjs quiesce`: it removes the test app and WebDriverAgent so the
 saved state stays clean (a leftover app could make Appium skip reinstalling the
 fresh build), then shuts the device down so the directory is a consistent
-Shutdown image rather than a mid-write Booted one. Only a fully Booted device
+Shutdown image rather than a mid-write Booted one. A device the lifecycle
+measurement already powered off is booted again first — app removal needs a
+booted device, and the extra boot does not change what the directory captures.
+Only a fully Booted device
 whose UDID matches the resolved key is captured — a runtime download, a
 deregistered device or an unfinished boot all degrade to `saved=false` and the
 run simply falls back to a cold boot next time. Saves follow the same
 push/`workflow_dispatch` publishing rule as the Android caches; pull requests
 only restore. Bump `IOS_SIM_STATE_RECIPE` when the capture or restore semantics
 change.
+
+## iOS host lifecycle evidence
+
+iOS legs stream the host's CoreSimulator-side records the whole run
+(`simulator-host-live.log`, `simulator-host-classic-live.log`) so a device
+that disappears mid-suite still leaves its host-side context. After tests and
+coverage finish, `verify-ios-host-log.mjs` shuts down this job's own device
+through a recorded `xcrun simctl shutdown` and measures what the host
+observers actually retain — per source, at info and debug level, including a
+post-hoc `log show` sweep. See
+[`docs/devops/ios-host-lifecycle-evidence.md`](../../docs/devops/ios-host-lifecycle-evidence.md)
+for the capture inventory, measurement fields, reproduction command and the
+measured macOS/Xcode findings.
+
+## iOS verified installation
+
+CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
 
 ## Running locally
 
@@ -310,7 +357,7 @@ Screenshots are captured for each scenario. Failed scenarios also save native
 view trees; content assertions still inspect the complete native tree.
 These captures are saved alongside
 timestamped Appium and device logs, TRX and JUnit reports, under `app/.artifacts/mobile-e2e/<platform>`
-(each iOS shard runner uploads its own artifact — including the executed
+(each shard runner uploads its own artifact — including the executed
 `case-manifest.json` — and the merge produces the combined top-level
 `coverage-evidence/`).
 iOS also exports app lifecycle logs and fresh app crash reports. Failed runs
@@ -354,8 +401,11 @@ and requests one CoreSimulator frame in `native-interaction.png`, with the
 existing five-second capture deadline. This is an observation while the
 ordinary interaction deadline remains 45 seconds: a successful 42-second
 lookup must not be treated as a failed test. A failed frame probe retains an
-error artifact without replacing the test result. Process queries and LLDB
-stack capture run only after a failed pilot, never alongside healthy tests.
+error artifact without replacing the test result. Every issued request also
+pins the live log's app identity at issue time, so a request that faults
+inside milliseconds — never reaching the pending capture — still names the
+process the failed scenario last drove. Process queries and LLDB stack
+capture run only after a failed pilot, never alongside healthy tests.
 Native live logs use info level so accessibility debug logging does not
 amplify the workload being measured. Pilot and interaction limits are unchanged.
 
@@ -372,9 +422,8 @@ CI runs the shared iOS build on the dynamically planned shard legs: each
 runner's cases come from its assigned manifest, so groupings follow measured
 runtimes rather than a fixed partition (#2263). The merge requires one
 artifact per planned shard and a disjoint union covering the whole planned
-run set. Each device retains its startup coverage dump. Android continues to
-run all six shared cases on one leg. Both scroll storms use at most two flicks
-per request, retaining 80 pasuk flicks and 40 commentary flicks.
+run set. Each device retains its startup coverage dump. Both scroll storms use
+at most two flicks per request, retaining 80 pasuk flicks and 40 commentary flicks.
 
 Large commentary accessibility frames are measured once per document/width in a
 detached background CoreText layout. Native accessibility snapshots read those

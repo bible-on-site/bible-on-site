@@ -9,7 +9,6 @@ BASH_BIN = { source = "${CARGO_MAKE_RUST_TARGET_OS}", default_value = "bash", ma
 
 HOST = "127.0.0.1"
 PORT = 3003
-BUMP_VERSION_SCRIPT_PATH = { source = "${CARGO_MAKE_RUST_TARGET_OS}", default_value = "/devops/bump_version.sh", mapping = { "windows" = "\\devops\\bump_version.sh" } }
 
 [tasks.run-api]
 env = { PROFILE = "dev" }
@@ -163,13 +162,23 @@ args = [
 # Run a separate exact selection so missing tests fail and the shared fixture
 # is never mutated by concurrent nextest processes. Accumulate existing profiles.
 [tasks.coverage-full-retrain-documents]
-dependencies = ["coverage-unit-dir-create", "coverage-mysql-timestamps"]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-editorial-token"]
 command = "cargo"
 args = [
   "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
   "--output-path", ".coverage/unit/lcov.info",
   "--run-ignored", "only", "--no-tests", "fail", "-E",
   "test(=services::article_search::tests::mysql_full_retrain_prunes_removed_and_out_of_scope_documents)",
+]
+
+[tasks.coverage-mysql-editorial-token]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-timestamps"]
+command = "cargo"
+args = [
+  "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
+  "--output-path", ".coverage/unit/lcov.info",
+  "--run-ignored", "only", "--no-tests", "fail", "-E",
+  "test(=services::article_relationships_service::tests::mysql_preserves_existing_editorial_token)",
 ]
 
 # Run a separate exact selection so missing tests fail and the shared fixture
@@ -184,10 +193,22 @@ args = [
   "test(=services::article_search::tests::mysql_batched_publication_matches_scalar_and_rolls_back)",
 ]
 
+# Run the unsigned-wire regression separately so MockDatabase-only coverage
+# cannot hide the production type mismatch behind #3935.
+[tasks.coverage-mysql-reading-metrics]
+dependencies = ["coverage-unit-dir-create", "coverage-batched-publication"]
+command = "cargo"
+args = [
+  "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
+  "--output-path", ".coverage/unit/lcov.info",
+  "--run-ignored", "only", "--no-tests", "fail", "-E",
+  "test(=services::reading_metrics_service::tests::mysql_unsigned_metric_columns_decode)",
+]
+
 # CI provides a separate empty MySQL database. Preserve the unit profiles and
 # fail if the ignored real-session regression is missing or renamed.
 [tasks.coverage-cold-start-wait]
-dependencies = ["coverage-unit-dir-create", "coverage-batched-publication"]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-reading-metrics"]
 command = "cargo"
 args = [
   "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
@@ -268,11 +289,3 @@ args = [
 [tasks.version]
 command = "echo"
 args = ["${CARGO_MAKE_CRATE_VERSION}"]
-
-[tasks.bump-version]
-command = "${BASH_BIN}"
-args = [
-  "${CARGO_MAKE_WORKING_DIRECTORY}${BUMP_VERSION_SCRIPT_PATH}",
-  "-v",
-  "${CARGO_MAKE_CRATE_VERSION}",
-]

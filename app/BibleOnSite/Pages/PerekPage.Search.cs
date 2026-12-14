@@ -13,6 +13,15 @@ public partial class PerekPage
 {
     private bool _preserveSearchOnDisappear;
     private SearchResult? _searchReaderResult;
+#if MACCATALYST
+    private MacSearchVerseAnchor? _macSearchVerseAnchor;
+
+    private sealed record MacSearchVerseAnchor(long LoadStamp, PasukSearchResult Result)
+    {
+        public bool Landing { get; set; }
+        public bool ResizePending { get; set; }
+    }
+#endif
 
     /// <summary>Perek requested via the calendarReader?perekId= query route.</summary>
     private int? _pendingPerekId;
@@ -37,7 +46,27 @@ public partial class PerekPage
 
     private async void OnPerekSourceClicked(object? sender, EventArgs e)
     {
+        if (PerekPickerPopup.IsVisible)
+        {
+            return;
+        }
+        if (!Config.HomeUxPreview.Enabled)
+        {
+            await OpenReaderSearchAsync();
+            return;
+        }
         ReaderMenuOverlay.Close();
+        await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
+    }
+
+    private async Task OpenReaderSearchAsync()
+    {
+        ReaderMenuOverlay.Close();
+        if (ChapterSearch.IsSearchOpen)
+        {
+            ChapterSearch.FocusInput();
+            return;
+        }
         var sourceBounds = SearchIntroduction.IsVisible ? SearchIntroduction.Bounds : NormalNavigationTitle.Bounds;
         FinishSearchIntroduction();
         var opening = ChapterSearch.OpenAsync();
@@ -137,7 +166,6 @@ public partial class PerekPage
         _searchIntroductionPending = true;
         SearchIntroduction.IsVisible = true;
         SearchIntroduction.Opacity = 0;
-        SearchIntroduction.WidthRequest = -1;
         SearchIntroductionText.Opacity = 1;
         SearchIntroductionText.Scale = 1;
 #if IOS
@@ -151,24 +179,23 @@ public partial class PerekPage
         // The permanent navigation control stays available during loading and
         // search landing. Animate only the decorative introduction above it.
         NormalNavigationTitle.Opacity = 1;
-        var sourceWidth = NormalNavigationBar.Width - NormalNavigationBar.EdgeChromeWidth - NormalNavigationTitle.Margin.HorizontalThickness;
-        var introductionWidth = Math.Min(ReaderToolbar.Width - 8, sourceWidth * 1.06);
-        if (sourceWidth <= 0 || introductionWidth <= 0)
+        if (NormalNavigationTitle.Width <= 0)
         {
             FinishSearchIntroduction();
             return;
         }
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Center;
         var animation = new Animation(progress =>
         {
-            var reveal = Math.Min(progress / 0.18, 1);
-            var contraction = Easing.CubicInOut.Ease(Math.Clamp((progress - 0.6) / 0.4, 0, 1));
-            SearchIntroduction.Opacity = reveal * (1 - contraction);
-            SearchIntroduction.Scale = 0.96 + 0.04 * reveal;
-            SearchIntroduction.WidthRequest = introductionWidth + (sourceWidth - introductionWidth) * contraction;
-            SearchIntroductionText.Opacity = 1 - contraction;
-            SearchIntroductionText.Scale = 1 - 0.2 * contraction;
-
+            var frame = SearchIntroductionGeometry.Compute(NormalNavigationTitle.Width, progress);
+            if (frame == null)
+            {
+                SearchIntroduction.Opacity = 0;
+                return;
+            }
+            SearchIntroduction.Opacity = frame.Opacity;
+            SearchIntroduction.Scale = frame.Scale;
+            SearchIntroductionText.Opacity = frame.TextOpacity;
+            SearchIntroductionText.Scale = frame.TextScale;
         });
         animation.Commit(this, SearchIntroductionAnimation, 16, 1400, Easing.Linear, (_, _) => FinishSearchIntroduction());
     }
@@ -182,8 +209,6 @@ public partial class PerekPage
         _searchIntroductionPending = false;
         this.AbortAnimation(SearchIntroductionAnimation);
         SearchIntroduction.IsVisible = false;
-        SearchIntroduction.HorizontalOptions = LayoutOptions.Fill;
-        SearchIntroduction.WidthRequest = -1;
         NormalNavigationTitle.IsVisible = true;
         NormalNavigationTitle.Opacity = 1;
     }
@@ -236,7 +261,11 @@ public partial class PerekPage
         _preserveSearchOnDisappear = true;
         try
         {
-            if (result is AuthorSearchResult author)
+            if (result is ScreenSearchResult screen)
+            {
+                await ShellAppNavigator.Instance.GoToAsync(screen.Destination.Route);
+            }
+            else if (result is AuthorSearchResult author)
             {
                 await ShellAppNavigator.Instance.GoToAsync($"ArticlesPage?authorId={author.Author.Id}&authorName={Uri.EscapeDataString(author.Author.Name)}");
             }
@@ -282,6 +311,81 @@ public partial class PerekPage
     {
         var result = _searchReaderResult;
         _searchReaderResult = null;
+#if MACCATALYST
+        _macSearchVerseAnchor = Config.HomeUxPreview.Enabled && result is PasukSearchResult verse
+            && verse.PerekId == _viewModel.PerekId
+            ? new MacSearchVerseAnchor(_viewModel.ReaderLoadStamp, verse) { Landing = true }
+            : null;
+        if (_macSearchVerseAnchor is { } anchor)
+        {
+            try
+            {
+                await LandSearchReaderLocationAsync(result);
+            }
+            finally
+            {
+                anchor.Landing = false;
+            }
+            await RestoreMacSearchVerseAfterResizeAsync();
+            return;
+        }
+#endif
+        await LandSearchReaderLocationAsync(result);
+    }
+
+#if MACCATALYST
+    private bool CanLandMacSearchVerse(MacSearchVerseAnchor anchor) =>
+        ReferenceEquals(_macSearchVerseAnchor, anchor) && _homeUxActive
+        && anchor.LoadStamp == _viewModel.ReaderLoadStamp && anchor.Result.PerekId == _viewModel.PerekId
+        && PerekCarousel.IsVisible && !_viewModel.IsTikkunKorimEnabled && !_chrome.IsShowingArticles
+        && !ExitFullScreenButton.IsVisible && !ChapterSearch.IsSearchOpen;
+
+    private void ClearMacSearchVerseAnchor() => _macSearchVerseAnchor = null;
+
+    private async Task OnMacSearchCarouselSizeChangedAsync()
+    {
+        if (_macSearchVerseAnchor is { } anchor && CanLandMacSearchVerse(anchor))
+        {
+            anchor.ResizePending = true;
+            await RestoreMacSearchVerseAfterResizeAsync();
+        }
+    }
+
+    private async Task RestoreMacSearchVerseAfterResizeAsync()
+    {
+        if (_isLoading || _macSearchVerseAnchor is not { ResizePending: true, Landing: false } anchor)
+        {
+            return;
+        }
+
+        anchor.Landing = true;
+        try
+        {
+            // The outer carousel queues its own resize work first. Leave the
+            // size notification before locating and scrolling the inner list.
+            await Task.Yield();
+            while (anchor.ResizePending && CanLandMacSearchVerse(anchor))
+            {
+                anchor.ResizePending = false;
+                await LandSearchReaderLocationAsync(anchor.Result);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Console.Error.WriteLine($"[SearchLanding] Mac resize recovery failed: {ex.Message}");
+        }
+        finally
+        {
+            anchor.Landing = false;
+        }
+    }
+#endif
+
+    private async Task LandSearchReaderLocationAsync(SearchResult? result)
+    {
+#if MACCATALYST
+        var macAnchor = _macSearchVerseAnchor is { } anchor && ReferenceEquals(anchor.Result, result) ? anchor : null;
+#endif
         var pasukNum = result switch
         {
             PasukSearchResult verse => verse.Pasuk.PasukNum,
@@ -307,6 +411,7 @@ public partial class PerekPage
         var matchTarget = noteHit == null
             ? null
             : await SearchMatch.ResolvePerushTargetAsync(noteHit, pasuk.PerushNotes);
+        var landingToolbar = Config.HomeUxPreview.Enabled ? ReaderToolbar : null;
 
         // The carousel realizes its chapter list after the page is laid out,
         // and a just-enabled perush repaints its note views asynchronously —
@@ -319,7 +424,19 @@ public partial class PerekPage
         var pasukScrolls = 0;
         for (var attempt = 0; attempt < 120; attempt++)
         {
+#if MACCATALYST
+            if (macAnchor is not null && !CanLandMacSearchVerse(macAnchor))
+            {
+                return;
+            }
+#endif
             var list = FindReaderPasukList();
+#if MACCATALYST
+            if (macAnchor is not null && list?.IsVisible != true)
+            {
+                list = null;
+            }
+#endif
             // A perush hit anchors the copy that hosts the notes — the last copy
             // in שניים מקרא (#2403); a pasuk hit keeps the first/marked copy.
             var item = list?.ItemsSource?.Cast<object>().OfType<PasukDisplayItem>()
@@ -327,21 +444,28 @@ public partial class PerekPage
                     (matchTarget == null ? !display.IsRepeatedCopy : display.IsLastCopy));
             if (list != null && item != null)
             {
+                var landingDock = landingToolbar == null ? null : BottomBar.VisiblePreviewSurface;
                 bool landed;
                 if (matchTarget is { } target)
                 {
-                    var perush = SearchMatchLanding.TryLandOnPerushMatch(list, target.Display, target.Span);
+                    var perush = SearchMatchLanding.TryLandOnPerushMatch(
+                        list, target.Display, target.Span, landingToolbar, landingDock);
                     landed = perush == SearchMatchLanding.PerushLanding.Landed;
                     if (perush == SearchMatchLanding.PerushLanding.NotReady)
                     {
-                        // The matched note row is not realized yet — keep the
-                        // pasuk row pinned at the top so it materializes.
-                        pasukScrolls = SearchMatchLanding.AnchorPasukRow(list, item, pasukScrolls);
+                        // Realize the note by bringing its verse into view
+                        // without starting it under the overlapping toolbar.
+                        pasukScrolls = landingToolbar is null
+                            ? SearchMatchLanding.AnchorPasukRow(list, item, pasukScrolls)
+                            : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, landingDock, pasukScrolls)
+                                .PasukScrolls;
                     }
                 }
                 else
                 {
-                    (landed, pasukScrolls) = SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls);
+                    (landed, pasukScrolls) = landingToolbar is null
+                        ? SearchMatchLanding.LandOnPasukRow(list, item, pasukScrolls)
+                        : SearchMatchLanding.LandOnPasukRowBelowToolbar(list, item, landingToolbar, landingDock, pasukScrolls);
                 }
                 stableFrames = landed ? stableFrames + 1 : 0;
                 if (stableFrames >= 4)
@@ -349,6 +473,12 @@ public partial class PerekPage
                     return;
                 }
             }
+#if MACCATALYST
+            else if (macAnchor is not null)
+            {
+                stableFrames = 0;
+            }
+#endif
             await Task.Delay(50);
         }
 #if IOS || MACCATALYST

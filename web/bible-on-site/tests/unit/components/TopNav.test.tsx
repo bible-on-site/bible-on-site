@@ -1,14 +1,17 @@
 /**
  * @jest-environment jsdom
  */
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import Image from "next/image";
 import sharp from "sharp";
 
 let mockPathname = "/";
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
 	usePathname: () => mockPathname,
+	useRouter: () => ({ push: mockPush }),
 }));
 
 // next/jest injects development's unoptimized setting; exercise the real
@@ -30,9 +33,19 @@ import { TopNav } from "@/app/components/TopNav";
 
 const searchLink = () => screen.queryByRole("link", { name: "חיפוש" });
 
+const flushAnimationFrame = () =>
+	act(
+		() =>
+			new Promise<void>((resolve) => {
+				window.requestAnimationFrame(() => resolve());
+			}),
+	);
+
 describe("TopNav", () => {
 	beforeEach(() => {
 		mockPathname = "/";
+		mockPush.mockClear();
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});
 
 	it("links the logo home and exposes an icon-only labelled search button", () => {
@@ -43,6 +56,7 @@ describe("TopNav", () => {
 
 		const logo = screen.getByRole("img", { name: 'תנ"ך על הפרק' });
 		expect(logo.closest("a")).toHaveAttribute("href", "/");
+		expect(logo.closest("a")).toHaveClass("top-nav-logo");
 
 		// Icon-only: the accessible name comes from aria-label, and the
 		// button renders no visible text (#2154).
@@ -53,11 +67,88 @@ describe("TopNav", () => {
 		expect(search).not.toHaveTextContent(/\S/);
 	});
 
-	it("serves a real DPR3 header bitmap directly while other images remain optimized", async () => {
-		const bitmap = await sharp(
+	it("resets scrolling immediately when the logo is activated at home", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		scrollTo.mockRestore();
+	});
+
+	it.each([
+		["query", "/?q=1"],
+		["fragment", "/#privacyPolicy"],
+	])("clears a same-home %s when resetting to the top", (_label, homeUrl) => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		window.history.pushState(null, "", homeUrl);
+		try {
+			render(<TopNav />);
+			fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+			expect(scrollTo).toHaveBeenLastCalledWith({
+				top: 0,
+				behavior: "instant",
+			});
+			expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
+		} finally {
+			window.history.pushState(null, "", "/");
+			scrollTo.mockRestore();
+		}
+	});
+
+	it("freezes source scrolling and resets home only after the route commits", () => {
+		mockPathname = "/donation";
+		Object.defineProperty(window, "scrollY", {
+			value: 400,
+			configurable: true,
+		});
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		const { rerender } = render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }));
+		expect(scrollTo).toHaveBeenNthCalledWith(1, {
+			top: 400,
+			behavior: "instant",
+		});
+		expect(scrollTo).not.toHaveBeenCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		expect(mockPush).toHaveBeenCalledWith("/", { scroll: false });
+		mockPathname = "/";
+		rerender(<TopNav />);
+		expect(scrollTo).toHaveBeenLastCalledWith({
+			top: 0,
+			behavior: "instant",
+		});
+		scrollTo.mockRestore();
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+	});
+
+	it("leaves modified logo clicks to the browser without touching scroll", () => {
+		const scrollTo = jest
+			.spyOn(window, "scrollTo")
+			.mockImplementation(() => {});
+		render(<TopNav />);
+		fireEvent.click(screen.getByRole("img", { name: 'תנ"ך על הפרק' }), {
+			ctrlKey: true,
+		});
+		expect(scrollTo).not.toHaveBeenCalled();
+		scrollTo.mockRestore();
+	});
+
+	it("serves the responsive vector wordmark directly while other images remain optimized", async () => {
+		const vector = await sharp(
 			resolve(
 				__dirname,
-				"../../../public/images/logos/logo-white-letters-69.webp",
+				"../../../../shared/branding/logos/header-logo-reversed.svg",
 			),
 		).metadata();
 		render(
@@ -71,36 +162,107 @@ describe("TopNav", () => {
 				/>
 			</>,
 		);
-
 		const logo = screen.getByRole("img", { name: 'תנ"ך על הפרק' });
 		expect(logo).toHaveAttribute(
 			"src",
-			"/images/logos/logo-white-letters-69.webp",
+			"/images/logos/header-logo-reversed.svg",
 		);
 		expect(logo).not.toHaveAttribute("srcset");
 		expect(logo).toHaveAttribute("loading", "eager");
-		expect(logo).toHaveAttribute("width", "69");
-		expect(logo).toHaveAttribute("height", "50");
-		expect(logo).toHaveStyle({ width: "72px", height: "auto" });
+		expect(logo).toHaveAttribute("width", String(vector.width));
+		expect(logo).toHaveAttribute("height", String(vector.height));
 		expect(logo.closest("a")).toHaveAttribute("href", "/");
-
-		// Inspect the actual served bitmap: a responsive srcset alone cannot
-		// provide detail if the encoded source still contains only 69 pixels.
-		const displayedWidth = Number.parseFloat(logo.style.width);
-		const displayedHeight =
-			(displayedWidth * Number(logo.getAttribute("height"))) /
-			Number(logo.getAttribute("width"));
-		expect(bitmap.format).toBe("webp");
-		expect(bitmap.width ?? 0).toBeGreaterThanOrEqual(
-			Math.ceil(displayedWidth * 3),
+		expect(vector.format).toBe("svg");
+		const svg = readFileSync(
+			resolve(
+				__dirname,
+				"../../../../shared/branding/logos/header-logo-reversed.svg",
+			),
+			"utf8",
 		);
-		expect(bitmap.height ?? 0).toBeGreaterThanOrEqual(
-			Math.ceil(displayedHeight * 3),
-		);
-
+		expect(svg).not.toContain("#F4F9FF");
+		expect(svg).toContain('fill="#FFFFFF"');
+		expect(svg).toContain('fill="#C6DFFF"');
+		expect(svg).toContain('fill="#65A5FF"');
 		const control = screen.getByRole("img", { name: "Optimizer control" });
 		expect(control.getAttribute("src")).toContain("/_next/image?");
 		expect(control).toHaveAttribute("srcset");
+	});
+
+	it("marks an overlay header as readable once page content scrolls underneath", async () => {
+		const overlay = document.createElement("main");
+		overlay.dataset.pageHeader = "overlay";
+		const hero = document.createElement("section");
+		overlay.append(hero);
+		document.body.prepend(overlay);
+		let heroBottom = 500;
+		hero.getBoundingClientRect = () =>
+			({
+				bottom: heroBottom,
+				top: 0,
+				left: 0,
+				right: 0,
+				width: 0,
+				height: heroBottom,
+				x: 0,
+				y: 0,
+				toJSON: () => ({}),
+			}) as DOMRect;
+		render(<TopNav />);
+		const nav = screen.getByRole("navigation", { name: "ניווט עליון" });
+		expect(nav.dataset.overContent).toBe("false");
+		heroBottom = 0;
+		fireEvent.scroll(window);
+		await flushAnimationFrame();
+		expect(nav.dataset.overContent).toBe("true");
+		overlay.remove();
+	});
+
+	it("shares one overlay layout measurement across a scroll burst", async () => {
+		const overlay = document.createElement("main");
+		overlay.dataset.pageHeader = "overlay";
+		const hero = document.createElement("section");
+		overlay.append(hero);
+		document.body.prepend(overlay);
+		let measurements = 0;
+		hero.getBoundingClientRect = () => {
+			measurements++;
+			return {
+				bottom: 500,
+				top: 0,
+				left: 0,
+				right: 0,
+				width: 0,
+				height: 500,
+				x: 0,
+				y: 0,
+				toJSON: () => ({}),
+			} as DOMRect;
+		};
+		render(<TopNav />);
+		expect(measurements).toBe(1);
+
+		fireEvent.scroll(window);
+		fireEvent.scroll(window);
+		fireEvent.scroll(window);
+		await flushAnimationFrame();
+
+		expect(measurements).toBe(2);
+		overlay.remove();
+	});
+
+	it("uses the scroll fallback when no overlay hero is present", async () => {
+		render(<TopNav />);
+		const nav = screen.getByRole("navigation", { name: "ניווט עליון" });
+		expect(nav.dataset.overContent).toBe("false");
+		Object.defineProperty(window, "scrollY", {
+			value: 100,
+			configurable: true,
+		});
+		fireEvent.scroll(window);
+		await flushAnimationFrame();
+		expect(nav.dataset.overContent).toBe("true");
+		Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 	});
 
 	it("renders exactly the logo and search entries, in that order", () => {

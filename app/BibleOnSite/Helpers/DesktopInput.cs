@@ -17,10 +17,11 @@ public interface IWindowsDesktopSurface
 
     /// <summary>
     /// Moves keyboard focus to the page's sensible entry point after
-    /// arriving at the page, so a keyboard-only session lands somewhere
-    /// useful instead of nowhere.
+    /// arriving at the page. Returns true when the page owns the focus
+    /// hand-off (for example an open search surface); false lets the window
+    /// chrome use its navigation row as the keyboard entry point (#3923).
     /// </summary>
-    void FocusInitialElement();
+    bool FocusInitialElement();
 }
 
 /// <summary>
@@ -30,7 +31,7 @@ public interface IWindowsDesktopSurface
 public interface IWindowsSearchSurface
 {
     /// <summary>Opens (or re-focuses) the page's search surface.</summary>
-    void OpenDesktopSearch();
+    Task OpenDesktopSearchAsync();
 }
 
 /// <summary>
@@ -42,6 +43,23 @@ public interface IWindowsFullscreenSurface
 {
     /// <summary>Enters or leaves the reader's fullscreen presentation.</summary>
     void ToggleDesktopFullscreen();
+}
+
+/// <summary>
+/// Optional extension for reader pages that can step one reading unit
+/// (perek / parasha unit / masora unit) from the keyboard (#2766). PgUp and
+/// PgDn ride this surface; a scrollable list that owns focus still handles
+/// them itself, so the accelerator only reaches here when the keys are free.
+/// </summary>
+public interface IWindowsUnitNavSurface
+{
+    /// <summary>
+    /// Steps one unit in <paramref name="direction"/> (-1 previous, +1 next).
+    /// Returns false — leaving the key unhandled — while a transient surface
+    /// (picker, fan, search, selection, fullscreen chrome) owns input or the
+    /// edge of the corpus is reached.
+    /// </summary>
+    bool TryNavigateUnit(int direction);
 }
 
 /// <summary>What the Back key/accelerator/mouse-back should do.</summary>
@@ -81,6 +99,14 @@ public static class DesktopInputPlan
                 : hasInAppHistory ? DesktopBackRoute.NavigateBack : DesktopBackRoute.Consume;
 
     /// <summary>
+    /// Whether the visible Windows title-bar Back has real work. At a root
+    /// page it stays disabled — except while the transient navigation overlay
+    /// is open, when the same Back pipeline peels that overlay first (#3923).
+    /// </summary>
+    public static bool IsBackActionAvailable(bool flyoutOpen, bool hasInAppHistory) =>
+        flyoutOpen || hasInAppHistory;
+
+    /// <summary>
     /// Decides where an Escape press goes. Escape never navigates and
     /// never exits: it only peels the topmost transient layer.
     /// </summary>
@@ -88,4 +114,39 @@ public static class DesktopInputPlan
     /// surface dismissed); false to leave the key unhandled.</returns>
     public static bool EvaluateEscape(bool flyoutOpen, bool surfaceDismissed)
         => flyoutOpen || surfaceDismissed;
+}
+
+/// <summary>
+/// Pure gating for PgUp/PgDn unit stepping shared by the readers (#2766):
+/// a transient surface that owns Back also owns unit stepping, and a
+/// command that cannot run (corpus edge) leaves the key unhandled.
+/// </summary>
+public static class DesktopUnitNavigation
+{
+    /// <summary>
+    /// Executes <paramref name="next"/> for a positive direction or
+    /// <paramref name="previous"/> otherwise. Returns false when
+    /// <paramref name="backOwner"/> is any surface other than
+    /// <see cref="ReaderBackSurface.None"/> — stepping never rips a
+    /// reading unit out from under a picker, menu, search or selection —
+    /// or when the chosen command cannot run, so the key press stays
+    /// unhandled.
+    /// </summary>
+    public static bool TryStep(ReaderBackSurface backOwner,
+        System.Windows.Input.ICommand? next, System.Windows.Input.ICommand? previous, int direction)
+    {
+        if (backOwner != ReaderBackSurface.None)
+        {
+            return false;
+        }
+
+        var command = direction > 0 ? next : previous;
+        if (command?.CanExecute(null) != true)
+        {
+            return false;
+        }
+
+        command.Execute(null);
+        return true;
+    }
 }

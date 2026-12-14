@@ -39,6 +39,8 @@ public class StarterService : BaseGraphQLService
     }
 
     private readonly PerekScheduleService _scheduleService;
+    private readonly object _refreshGate = new();
+    private Task<Exception?>? _refreshInFlight;
 
     /// <summary>
     /// List of all authors loaded from the API.
@@ -66,6 +68,31 @@ public class StarterService : BaseGraphQLService
     /// </summary>
     public bool IsFromCache { get; private set; }
 
+    private readonly object _starterDataChangedGate = new();
+    private EventHandler? _starterDataChanged;
+
+    /// <summary>
+    /// Raised whenever a complete starter snapshot replaces the in-memory
+    /// authors/articles/counters. Subscribers must marshal to the UI thread.
+    /// </summary>
+    public event EventHandler? StarterDataChanged
+    {
+        add
+        {
+            lock (_starterDataChangedGate)
+            {
+                _starterDataChanged += value;
+            }
+        }
+        remove
+        {
+            lock (_starterDataChangedGate)
+            {
+                _starterDataChanged -= value;
+            }
+        }
+    }
+
     private const string GetStarterQuery = """
         query GetStarter {
             starter {
@@ -82,6 +109,11 @@ public class StarterService : BaseGraphQLService
                     abstract
                     name
                     priority
+                    coverageVerified
+                    coveringSources {
+                        perekId
+                        pasuk
+                    }
                     readingMetric {
                         wordCount
                         estimatedSeconds
@@ -110,7 +142,11 @@ public class StarterService : BaseGraphQLService
             return;
         }
 
-        await LoadFromApiAsync();
+        var refreshError = await RefreshSharedAsync();
+        if (refreshError != null)
+        {
+            throw refreshError;
+        }
     }
 
     /// <summary>
@@ -123,7 +159,11 @@ public class StarterService : BaseGraphQLService
             return;
         }
 
-        await LoadFromApiAsync();
+        var refreshError = await RefreshSharedAsync();
+        if (refreshError != null)
+        {
+            throw refreshError;
+        }
     }
 
     /// <summary>
@@ -138,12 +178,13 @@ public class StarterService : BaseGraphQLService
 
         if (response?.Starter == null)
         {
-            return;
+            throw new InvalidOperationException("Starter response was empty");
         }
 
         ApplyResponse(response);
         IsFromCache = false;
         IsLoaded = true;
+        NotifyStarterDataChanged();
 
         // Finish persisting before reporting a completed load, so immediate offline
         // restarts can use the response and tests can observe the durable result.
@@ -186,6 +227,10 @@ public class StarterService : BaseGraphQLService
                     Name = a.Name,
                     Priority = a.Priority,
                     ReadingMetric = a.ReadingMetric?.ToModel(),
+                    CoverageVerified = a.CoverageVerified,
+                    CoveringSources = (a.CoveringSources ?? [])
+                        .Select(s => new ArticleCoveringSource(s.PerekId, s.Pasuk))
+                        .ToList(),
                     Author = author
                 };
             })
@@ -244,6 +289,24 @@ public class StarterService : BaseGraphQLService
             return Articles.Where(a => a.Id == articleId).Take(1).ToList();
         }
         return GetArticlesByPerekId(perekId);
+    }
+
+    /// <summary>
+    /// לקריאה נוספת (#3752): articles from OTHER perakim whose verified
+    /// covering sources map a pasuk of the viewed perek — the secondary
+    /// recommendations below the perek's own list. Independent of the daily
+    /// override (#3098): an assigned article still replaces the primary list
+    /// while this one keeps reflecting coverage. Articles already deduped by
+    /// the one-row-per-article snapshot; a perek with no matches gets [].
+    /// </summary>
+    public List<Article> GetFurtherReadingArticles(int perekId)
+    {
+        return Articles
+            .Where(a => a.CoverageVerified
+                && a.PerekId != perekId
+                && a.CoveringSources.Any(s => s.PerekId == perekId))
+            .OrderBy(a => a.Priority)
+            .ToList();
     }
 
     /// <summary>
@@ -311,43 +374,23 @@ public class StarterService : BaseGraphQLService
             : 0;
 
     /// <summary>
-    /// Primary startup method.  Tries the API once, falls back to local cache,
-    /// and if neither is available proceeds with empty data so the app can start.
-    /// Never blocks indefinitely.
+    /// Loads the durable starter cache without touching the network. Startup
+    /// awaits only this local step; a cache miss or failure simply means there
+    /// is no starter data to show yet.
     /// </summary>
-    public async Task LoadWithRetryAsync()
+    internal async Task<bool> LoadCachedAsync()
     {
         if (IsLoaded)
         {
-            return;
+            return true;
         }
 
-        // 1. Try the API (single attempt with 5-second timeout)
         try
         {
-            Console.WriteLine("Loading starter data from API...");
-            await LoadFromApiAsync();
-            if (IsLoaded)
-            {
-                Console.WriteLine($"Loaded {Authors.Count} authors from API");
-                return;
-            }
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: starter API failure falls back to local cache
-        catch (Exception ex) //NOSONAR — starter API failure falls back to local cache.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"API unavailable: {ex}");
-        }
-
-        // 2. Fall back to local cache
-        try
-        {
-            Console.WriteLine("Trying local cache...");
             if (await LoadFromCacheAsync())
             {
                 Console.WriteLine($"Loaded {Authors.Count} authors from cache");
-                return;
+                return true;
             }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: cache load failure proceeds offline without articles
@@ -356,17 +399,59 @@ public class StarterService : BaseGraphQLService
             #pragma warning restore S2221
             Console.Error.WriteLine($"Cache load failed: {ex}");
         }
-
-        // 3. No data — proceed empty; articles/authors just won't be shown
-        Console.WriteLine("No starter data available — proceeding offline without articles");
+        return false;
     }
 
     /// <summary>
-    /// Attempts to refresh starter data from the API.  Called when the device
-    /// comes back online after starting in offline mode.
+    /// Primary interactive load. Local data wins immediately when present and
+    /// the API refreshes in the background; with no usable cache, the caller
+    /// awaits one bounded refresh so an online first run can still render.
+    /// Failures always keep the last successful in-memory data.
     /// </summary>
-    public async Task TryRefreshAsync()
+    public async Task LoadWithRetryAsync()
     {
+        if (IsLoaded)
+        {
+            return;
+        }
+
+        if (await LoadCachedAsync())
+        {
+            _ = TryRefreshAsync();
+            return;
+        }
+
+        await TryRefreshAsync();
+        if (!IsLoaded)
+        {
+            Console.WriteLine("No starter data available — proceeding offline without articles");
+        }
+    }
+
+    /// <summary>
+    /// Refreshes starter data from the API in the background. Concurrent
+    /// callers share the in-flight request; a failure is log-only and never
+    /// clears the last successful data.
+    /// </summary>
+    public async Task<Exception?> TryRefreshAsync()
+    {
+        return await RefreshSharedAsync();
+    }
+
+    private Task<Exception?> RefreshSharedAsync()
+    {
+        lock (_refreshGate)
+        {
+            return _refreshInFlight ??= RefreshOnceAsync();
+        }
+    }
+
+    private async Task<Exception?> RefreshOnceAsync()
+    {
+        // Let RefreshSharedAsync publish the task before it can complete; a fast
+        // cache/network test double may otherwise finish synchronously and
+        // leave the in-flight slot permanently occupied.
+        await Task.Yield();
         try
         {
             Console.WriteLine("Refreshing starter data from API...");
@@ -375,12 +460,21 @@ public class StarterService : BaseGraphQLService
             {
                 Console.WriteLine($"Refreshed {Authors.Count} authors from API");
             }
+            return null;
         }
         #pragma warning disable S2221 // Deliberate failure boundary: background refresh failure is log-only
         catch (Exception ex) //NOSONAR — background refresh failure is log-only.
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"Refresh failed: {ex}");
+            return ex;
+        }
+        finally
+        {
+            lock (_refreshGate)
+            {
+                _refreshInFlight = null;
+            }
         }
     }
 
@@ -421,7 +515,18 @@ public class StarterService : BaseGraphQLService
         ApplyResponse(response);
         IsFromCache = true;
         IsLoaded = true;
+        NotifyStarterDataChanged();
         return true;
+    }
+
+    private void NotifyStarterDataChanged()
+    {
+        EventHandler? handler;
+        lock (_starterDataChangedGate)
+        {
+            handler = _starterDataChanged;
+        }
+        handler?.Invoke(this, EventArgs.Empty);
     }
 
     #endregion
@@ -458,7 +563,12 @@ public class StarterService : BaseGraphQLService
         string? Abstract,
         string Name,
         int Priority,
-        ReadingMetricData? ReadingMetric = null);
+        ReadingMetricData? ReadingMetric = null,
+        bool CoverageVerified = false,
+        List<CoveringSourceData>? CoveringSources = null);
+
+    /// <summary>One canonical perek+pasuk coordinate an article covers (#2189).</summary>
+    internal record CoveringSourceData(int PerekId, int Pasuk);
 
     /// <summary>Persisted reading metric as the API returns it (issue #2607); serialized into the local cache so offline starts keep the badge.</summary>
     internal record ReadingMetricData(

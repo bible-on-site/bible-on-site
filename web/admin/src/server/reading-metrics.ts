@@ -10,13 +10,15 @@
 import { createHash } from "node:crypto";
 import type mysql from "mysql2/promise";
 import {
-	countHtmlBlocks,
-	estimateReadingSeconds,
 	READING_METRICS_CALC_VERSION,
 	READING_WORDS_PER_MINUTE,
+	countArticleHtmlBlocks,
+	countHtmlBlocks,
+	estimateReadingSeconds,
 } from "../../../shared/reading-metrics/index";
 import { htmlToPlainText } from "../../../shared/reading-metrics/text";
 import { txExecute } from "./db";
+import { isMysqlSchemaMissing } from "./mysql-errors";
 
 /** sha256 hex of the normalized counted text — the stored `source_hash`. */
 export function metricSourceHash(countedText: string): string {
@@ -29,14 +31,10 @@ export function metricSourceHash(countedText: string): string {
  * a real write failure and must still propagate.
  */
 export function isReadingMetricsSchemaMissing(error: unknown): boolean {
-	if (typeof error !== "object" || error === null) return false;
-	const { code, errno } = error as { code?: unknown; errno?: unknown };
-	return (
-		code === "ER_NO_SUCH_TABLE" ||
-		code === "ER_BAD_FIELD_ERROR" ||
-		errno === 1146 ||
-		errno === 1054
-	);
+	return isMysqlSchemaMissing(error, {
+		codes: ["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR"],
+		errnos: [1146, 1054],
+	});
 }
 
 interface MetricWrite {
@@ -56,10 +54,17 @@ async function recomputeMetrics(
 	conn: mysql.PoolConnection,
 	write: MetricWrite,
 	contentHtml: string | null,
+	articleMainOnly = false,
 ): Promise<void> {
-	const { wordCount, blocks } = countHtmlBlocks(contentHtml);
+	const counted = articleMainOnly
+		? countArticleHtmlBlocks(contentHtml)
+		: {
+				...countHtmlBlocks(contentHtml),
+				countedText: htmlToPlainText(contentHtml ?? ""),
+			};
+	const { wordCount, blocks } = counted;
 	const estimatedSeconds = estimateReadingSeconds(wordCount);
-	const sourceHash = metricSourceHash(htmlToPlainText(contentHtml ?? ""));
+	const sourceHash = metricSourceHash(counted.countedText);
 
 	await txExecute(
 		conn,
@@ -129,6 +134,7 @@ export async function recomputeArticleMetrics(
 				blocksKeyColumn: "article_id",
 			},
 			contentHtml,
+			true,
 		);
 	} catch (error) {
 		if (!isReadingMetricsSchemaMissing(error)) throw error;

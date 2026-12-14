@@ -94,6 +94,33 @@ public sealed class AppConfig
         return _mapboxToken;
     }
 
+    // Cached API signing credential from build-time config (api-signing-key.txt)
+    private ApiSigningCredential? _apiSigningCredential;
+    private bool _apiSigningCredentialLoaded;
+
+    /// <summary>
+    /// The app-signing credential for the API access gate (#3066), packaged by
+    /// CI as api-signing-key.txt ("key-id:secret") — the same gitignored
+    /// raw-asset channel as mapbox-token.txt — or the API_SIGNING_KEY env
+    /// override for local signing tests. Null without either source: the
+    /// build stays unsigned (the gate's observe/grace lane).
+    /// </summary>
+    public async Task<ApiSigningCredential?> GetApiSigningCredentialAsync()
+    {
+        var envCredential = ApiSigningCredential.Parse(Environment.GetEnvironmentVariable("API_SIGNING_KEY"));
+        if (envCredential is not null)
+        {
+            return envCredential;
+        }
+
+        if (!_apiSigningCredentialLoaded)
+        {
+            _apiSigningCredential = ApiSigningCredential.Parse(await ReadPackagedValueAsync("api-signing-key.txt"));
+            _apiSigningCredentialLoaded = true;
+        }
+        return _apiSigningCredential;
+    }
+
     /// <summary>Reads a trimmed packaged raw-asset value; null when missing/blank.</summary>
     private async Task<string?> ReadPackagedValueAsync(string assetName)
     {
@@ -115,11 +142,20 @@ public sealed class AppConfig
 
     /// <summary>
     /// Gets the appropriate API URL based on build configuration.
-    /// Priority: 1) Build-time override (api-config.txt), 2) Environment variable, 3) Default based on build config.
+    /// Windows E2E launches can override the packaged URL. Other launches use
+    /// the packaged URL first, then API_URL, then the build default.
     /// In DEBUG mode, uses DevApiUrl only on emulators (real devices use production API).
     /// </summary>
     public string GetApiUrl()
     {
+#if WINDOWS || BIBLEONSITE_UNIT_TESTS
+        var e2eApiUrl = Environment.GetEnvironmentVariable("BIBLE_E2E_API_URL");
+        if (!string.IsNullOrEmpty(e2eApiUrl))
+        {
+            return e2eApiUrl;
+        }
+#endif
+
         // Check build-time override first (synchronous check of cached value)
         if (_apiUrlOverrideLoaded && !string.IsNullOrEmpty(_apiUrlOverride))
         {
@@ -161,6 +197,7 @@ public sealed class AppConfig
     {
         await GetApiUrlOverrideAsync();
         await GetMapboxAccessTokenAsync();
+        await GetApiSigningCredentialAsync();
     }
 
     /// <summary>

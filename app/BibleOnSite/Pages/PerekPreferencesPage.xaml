@@ -27,13 +27,14 @@
                      tappable on any width, including with increased text size. -->
                 <VerticalStackLayout Spacing="10">
 
+                    <controls:TappableView AutomationId="PerekTodaysOption"
+                                           SemanticProperties.Description="הפרק של היום"
+                                           Command="{Binding SelectTodaysPerekCommand}">
                     <Border Padding="14,12"
                             StrokeShape="RoundRectangle 10"
                             Stroke="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray600}}"
                             StrokeThickness="1.5"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}"
-                            AutomationId="PerekTodaysOption"
-                            SemanticProperties.Description="הפרק של היום">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
                         <Border.Triggers>
                             <DataTrigger TargetType="Border"
                                          Binding="{Binding IsPerekToLoadTodays}"
@@ -44,9 +45,6 @@
                             </DataTrigger>
                         </Border.Triggers>
                         <Grid ColumnDefinitions="Auto,*">
-                            <Grid.GestureRecognizers>
-                                <TapGestureRecognizer Command="{Binding SelectTodaysPerekCommand}"/>
-                            </Grid.GestureRecognizers>
                             <Label Text="{x:Static fonts:FluentUI.checkmark_circle_24_regular}"
                                    FontFamily="FluentIcons"
                                    FontSize="22"
@@ -73,14 +71,16 @@
                             </VerticalStackLayout>
                         </Grid>
                     </Border>
+                    </controls:TappableView>
 
+                    <controls:TappableView AutomationId="PerekLastLearntOption"
+                                           SemanticProperties.Description="האחרון שלמדתי"
+                                           Command="{Binding SelectLastLearntPerekCommand}">
                     <Border Padding="14,12"
                             StrokeShape="RoundRectangle 10"
                             Stroke="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray600}}"
                             StrokeThickness="1.5"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}"
-                            AutomationId="PerekLastLearntOption"
-                            SemanticProperties.Description="האחרון שלמדתי">
+                            BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
                         <Border.Triggers>
                             <DataTrigger TargetType="Border"
                                          Binding="{Binding IsPerekToLoadLastLearnt}"
@@ -91,9 +91,6 @@
                             </DataTrigger>
                         </Border.Triggers>
                         <Grid ColumnDefinitions="Auto,*">
-                            <Grid.GestureRecognizers>
-                                <TapGestureRecognizer Command="{Binding SelectLastLearntPerekCommand}"/>
-                            </Grid.GestureRecognizers>
                             <Label Text="{x:Static fonts:FluentUI.checkmark_circle_24_regular}"
                                    FontFamily="FluentIcons"
                                    FontSize="22"
@@ -120,7 +117,35 @@
                             </VerticalStackLayout>
                         </Grid>
                     </Border>
+                    </controls:TappableView>
                 </VerticalStackLayout>
+            </VerticalStackLayout>
+
+            <!-- ═══ מנהגי קריאה ═══ -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="מנהגי קריאה" FontSize="14" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}" Padding="4,0,0,0"/>
+                <Border Padding="16" StrokeShape="RoundRectangle 12"
+                        Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}" StrokeThickness="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
+                    <VerticalStackLayout Spacing="14">
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="מנהג חלוקת העליות" FontSize="15"/>
+                            <Picker ItemsSource="{Binding AliyahCustomOptions}" SelectedIndex="{Binding AliyahCustomIndex}"
+                                    AutomationId="AliyahMinhagPicker"
+                                    SemanticProperties.Description="מנהג חלוקת העליות"/>
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="מנהג קריאת ההפטרה" FontSize="15"/>
+                            <Picker ItemsSource="{Binding HaftaraCustomOptions}" SelectedIndex="{Binding HaftaraCustomIndex}"
+                                    AutomationId="HaftaraMinhagPicker"
+                                    SemanticProperties.Description="מנהג קריאת ההפטרה"/>
+                            <Label Text="אם לא פורסמה הפטרה נפרדת למנהג הנבחר, מוצגות ההפטרות הכלליות של הפרשה."
+                                   FontSize="12" LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
             </VerticalStackLayout>
 
             <!-- ═══ קריינות ═══ -->
@@ -179,7 +204,7 @@
                 </Border>
             </VerticalStackLayout>
             <!-- ═══ התראות (#1097) — only where the platform can push ═══ -->
-            <VerticalStackLayout Spacing="8" IsVisible="{Binding NotificationsSupported}">
+            <VerticalStackLayout Spacing="8" IsVisible="{Binding DailyRemindersSupported}">
                 <Label Text="התראות"
                        FontSize="14"
                        FontAttributes="Bold"
@@ -202,9 +227,31 @@
                                    TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
                         </VerticalStackLayout>
                         <Switch Grid.Column="1"
-                                IsToggled="{Binding DailyPerekPushEnabled}"
+                                IsToggled="{Binding DailyPerekReminderEnabled}"
                                 AutomationId="DailyPerekPushSwitch"
                                 SemanticProperties.Description="התראה על הפרק היומי"/>
+                    </Grid>
+                </Border>
+                <Border Padding="16"
+                        IsVisible="{Binding SystemNotificationsSupported}"
+                        StrokeShape="RoundRectangle 12"
+                        Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}"
+                        StrokeThickness="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray900}}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="התראות מערכת"
+                                   FontSize="15"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
+                            <Label Text="עדכונים חשובים מהאפליקציה"
+                                   FontSize="12"
+                                   LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                        </VerticalStackLayout>
+                        <Switch Grid.Column="1"
+                                IsToggled="{Binding SystemNotificationsEnabled}"
+                                AutomationId="SystemNotificationsSwitch"
+                                SemanticProperties.Description="התראות מערכת"/>
                     </Grid>
                 </Border>
             </VerticalStackLayout>

@@ -28,14 +28,16 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     /// stale perek's lines — the latest perek always wins (#2731).</summary>
     private int _dedicationVersion;
 
-    /// <summary>Reports whether a perek has downloaded recitation audio (production: RecitationService).</summary>
-    private readonly Func<int, bool>? _hasPerekAudio;
+    /// <summary>Reports whether a perek has a published recitation — catalogued track,
+    /// downloaded or not (production: RecitationService).</summary>
+    private readonly Func<int, bool>? _hasPerekRecitation;
 
     // Using fields with [ObservableProperty] - the MVVMTK0045 warnings are acceptable
     // as we're not targeting AOT scenarios for WinRT marshalling.
 #pragma warning disable MVVMTK0045
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PerekId))]
+    [NotifyPropertyChangedFor(nameof(IsTaamimApplicable))]
     [NotifyPropertyChangedFor(nameof(Additional))]
     [NotifyPropertyChangedFor(nameof(AdditionalHeb))]
     [NotifyPropertyChangedFor(nameof(Header))]
@@ -48,6 +50,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     [NotifyPropertyChangedFor(nameof(SeferTanahUsName))]
     [NotifyPropertyChangedFor(nameof(Source))]
     [NotifyPropertyChangedFor(nameof(IsBookmarked))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkOutlineVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBookmarkFilledVisible))]
+    [NotifyPropertyChangedFor(nameof(BookmarkActionDescription))]
     [NotifyPropertyChangedFor(nameof(NextPerekId))]
     [NotifyPropertyChangedFor(nameof(PreviousPerekId))]
     [NotifyPropertyChangedFor(nameof(CanGoToNextPerek))]
@@ -162,12 +167,14 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             // notifications; raise them here too for the unsaved toggle path.
             OnPropertyChanged();
             OnPropertyChanged(nameof(ShowHeaderPlayButton));
+            OnPropertyChanged(nameof(HeaderPlayVisible));
         }
     }
 
-    /// <summary>Whether a recitation is downloaded for the currently displayed perek.</summary>
+    /// <summary>Whether a recitation is published for the currently displayed perek.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowHeaderPlayButton))]
+    [NotifyPropertyChangedFor(nameof(HeaderPlayVisible))]
     private bool _hasCurrentPerekRecitation;
 
     /// <summary>
@@ -178,8 +185,20 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     [ObservableProperty]
     private double _readingProgress;
 
-    /// <summary>The header play button shows only while קריינות is checked and audio exists.</summary>
+    /// <summary>
+    /// True while a Play tap's sefer pack is still downloading (#3704) — the
+    /// header button yields its slot to a spinner for the wait.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderPlayVisible))]
+    private bool _isRecitationDownloading;
+
+    /// <summary>The header play button shows while קריינות is checked and a
+    /// recitation is published for this perek — installed or not (#3704).</summary>
     public bool ShowHeaderPlayButton => IsQriynotEnabled && HasCurrentPerekRecitation;
+
+    /// <summary>The headphones glyph itself hides while its sefer downloads.</summary>
+    public bool HeaderPlayVisible => ShowHeaderPlayButton && !IsRecitationDownloading;
 #pragma warning restore MVVMTK0045
 
     partial void OnIsTikkunKorimEnabledChanged(bool value)
@@ -313,7 +332,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     }
 
     /// <summary>
-    /// Re-evaluates whether the currently displayed perek has a downloaded
+    /// Re-evaluates whether the currently displayed perek has a published
     /// recitation — controls the קריינות menu item and header play button.
     /// Called when the perek changes and after the recitation package updates.
     /// </summary>
@@ -321,12 +340,12 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
     private void RefreshRecitationAvailability(Perek? perek)
     {
-        HasCurrentPerekRecitation = _hasPerekAudio != null && perek is { } current &&
-            _hasPerekAudio(current.PerekId);
+        HasCurrentPerekRecitation = _hasPerekRecitation != null && perek is { } current &&
+            _hasPerekRecitation(current.PerekId);
     }
 
     public PerekViewModel() : this(PreferencesService.Instance, null,
-        hasPerekAudio: perekId => RecitationService.Instance.HasAudio(perekId))
+        hasPerekRecitation: perekId => RecitationService.Instance.GetTrack(perekId) != null)
     {
     }
 
@@ -336,8 +355,8 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     }
 
     public PerekViewModel(PreferencesService preferencesService, Func<int, Perek?>? perekLoader,
-        Func<int, bool>? hasPerekAudio)
-        : this(preferencesService, perekLoader, null, null, null, null, null, null, hasPerekAudio)
+        Func<int, bool>? hasPerekRecitation)
+        : this(preferencesService, perekLoader, null, null, null, null, null, null, hasPerekRecitation)
     {
     }
 
@@ -353,16 +372,16 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public PerekViewModel(PreferencesService preferencesService, Func<int, Perek?>? perekLoader,
         PerekDataService? perekDataService, PerushimCatalogService? catalogService,
         PerushimNotesService? notesService, IAppNavigator? navigator,
-        IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekAudio)
+        IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekRecitation)
         : this(preferencesService, perekLoader, perekDataService, catalogService, notesService,
-            navigator, fileSystem, share, hasPerekAudio, null)
+            navigator, fileSystem, share, hasPerekRecitation, null)
     {
     }
 
     public PerekViewModel(PreferencesService preferencesService, Func<int, Perek?>? perekLoader,
         PerekDataService? perekDataService, PerushimCatalogService? catalogService,
         PerushimNotesService? notesService, IAppNavigator? navigator,
-        IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekAudio,
+        IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekRecitation,
         IDedicationService? dedicationService)
     {
         _preferencesService = preferencesService;
@@ -373,14 +392,24 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         _navigator = navigator ?? ShellAppNavigator.Instance;
         _fileSystem = fileSystem ?? FileSystem.Current;
         _share = share ?? Share.Default;
-        _hasPerekAudio = hasPerekAudio;
+        _hasPerekRecitation = hasPerekRecitation;
         _dedicationService = dedicationService ?? DedicationService.Instance;
         _perushChapter = null;
 
         // Sync FontFactor from preferences and listen for changes
         _fontFactor = _preferencesService.PasukFontFactor;
-        _divineNameMaskingRevision = DivineNameMasking.Revision;
+        _textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
         WeakPreferencesSubscription.Subscribe(this, _preferencesService, static model => model.RefreshPreferences());
+
+        // E2E-only mode preset: the Windows suite cannot reliably reach the
+        // real reader menu — CarouselView keeps stale peers with plausible
+        // state that claim the same AutomationIds. Launching with the flag
+        // renders תיקון קוראים (with שניים מקרא) from boot instead.
+        if (Environment.GetEnvironmentVariable("BIBLE_E2E_TIKKUN") == "1")
+        {
+            _isShnayimMikraEnabled = true;
+            _isTikkunKorimEnabled = true;
+        }
     }
 
     /// <summary>Effective pasuk scaling factor: master × pasuk percent (#2461).</summary>
@@ -388,12 +417,13 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private double _fontFactor = 1.0;
 
     /// <summary>
-    /// Bumped whenever הסתר שם השם settings change. Bound into the pasukim
-    /// ItemsSource MultiBinding and TikkunFlowView.MaskingRevision so every
-    /// realized or recycled text row re-renders with the new masking.
+    /// Bumped whenever הסתר שם השם or עשרת הדברות display settings change.
+    /// Bound into the pasukim ItemsSource MultiBinding and
+    /// TikkunFlowView.TextDisplayRevision so every realized or recycled text
+    /// row re-renders with the active display text.
     /// </summary>
     [ObservableProperty]
-    private int _divineNameMaskingRevision;
+    private int _textDisplayRevision;
 
     /// <summary>הסתר שם השם toggle — persisted through PreferencesService.</summary>
     public bool DivineNameMaskingEnabled
@@ -417,6 +447,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
     public int PerekId => Perek?.PerekId ?? 0;
 
+    /// <summary>Whether the displayed perek contains עשרת הדברות variant text.</summary>
+    public bool IsTaamimApplicable => TaamimVariants.IsPassagePerek(PerekId);
+
     public int? Additional => Perek?.Additional;
 
     public string AdditionalHeb => Additional?.ToHebrewLetters() ?? string.Empty;
@@ -428,6 +461,20 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public string HebDate => Perek?.HebDate ?? string.Empty;
 
     public bool IsBookmarked => Perek != null && _preferencesService.IsBookmarked(PerekId);
+
+    public bool IsBookmarkOutlineVisible => !IsBookmarked;
+
+    public bool IsBookmarkFilledVisible => IsBookmarked;
+
+    /// <summary>Screen-reader action for the current one-tap bookmark state.</summary>
+    public string BookmarkActionDescription
+    {
+        get
+        {
+            var source = string.IsNullOrWhiteSpace(Source) ? "הפרק" : Source;
+            return IsBookmarked ? $"הסרת סימנייה: {source}" : $"שמירת סימנייה: {source}";
+        }
+    }
 
     public int NextPerekId => Perek == null ? 0 : Math.Min(929, PerekId + 1);
 
@@ -461,15 +508,16 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     /// </summary>
     public bool HasArticles => ArticlesCount > 0;
 
-    /// <summary>Find commentary names in the selection menu — scrolls to the
-    /// first match rather than hiding the rest.</summary>
+    /// <summary>Find commentary names in the selection menu — narrows the
+    /// visible picker rows to matching perushim (#3306).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FilteredPerushim))]
     [NotifyPropertyChangedFor(nameof(PerushimEmptyMessage))]
     private string _perushNameFilter = string.Empty;
 
-    /// <summary>Perushim matching <see cref="PerushNameFilter"/> — the list
-    /// shows all of <see cref="Perushim"/>; this drives search scroll-to.</summary>
+    /// <summary>Perushim matching <see cref="PerushNameFilter"/> — the picker
+    /// rows bind this, so typing filters the list in place; an empty filter
+    /// restores all of <see cref="Perushim"/>.</summary>
     public List<Perush> FilteredPerushim
     {
         get
@@ -572,9 +620,15 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     /// <summary>
     /// Orphans every in-flight load attempt. Navigation paths that set the
     /// perek directly (carousel swipe, prev/next, app link) call this so a
-    /// detached attempt's late writes cannot replace the newer perek.
+    /// detached attempt's late writes cannot replace the newer perek. The
+    /// perushim generation moves with it — a direct navigation is also a new
+    /// owner of the commentary pipeline.
     /// </summary>
-    public void InvalidatePendingLoads() => Interlocked.Increment(ref _loadGeneration);
+    public void InvalidatePendingLoads()
+    {
+        Interlocked.Increment(ref _loadGeneration);
+        Interlocked.Increment(ref _perushimLoadGeneration);
+    }
 
     /// <summary>
     /// Stamp of the newest reader load/navigation. A caller holding the stamp a
@@ -717,6 +771,14 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     /// </summary>
     public async Task LoadPerushimAsync(int perekId)
     {
+        // Swipes, navigations and the notes-materialization completion hook all
+        // fire overlapping loads — possibly for the same perek — and every one
+        // suspends at catalog init, notes init, chapter decode and the metric
+        // read. The newest call owns publication: a superseded load resuming
+        // late must not republish the catalog, the checked ids or the pasuk
+        // note rows over state the newer load (or the user's selection)
+        // already produced (#3310).
+        var stamp = Interlocked.Increment(ref _perushimLoadGeneration);
         if (TryApplySyntheticPerushimForE2e(perekId)) { return; }
 
         await _catalogService.InitializeAsync();
@@ -736,6 +798,11 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             await _notesService.InitializeAsync();
         }
 
+        if (!IsCurrentPerushimLoad(stamp, perekId))
+        {
+            return;
+        }
+
         PerushimCatalogAvailable = _catalogService.IsAvailable;
         PerushimNotesAvailable = _notesService.IsAvailable;
         PerushimNotesPending = notesMaterializing && !PerushimNotesAvailable;
@@ -744,11 +811,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
         if (!PerushimNotesAvailable || !PerushimCatalogAvailable)
         {
-            // A stale load must not wipe the perushim of the perek now on screen.
-            if (IsStalePerushimLoad(perekId))
-            {
-                return;
-            }
             _perushChapter = null;
             _perushNotesCache = new List<PerekPerushNote>();
             // Set CheckedPerushim BEFORE Perushim so the CollectionView sees correct state
@@ -782,7 +844,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             perushById = perushIds.Count == 0 ? new() : await _catalogService.GetPerushimByIdsAsync(perushIds);
         }
 
-        if (IsStalePerushimLoad(perekId))
+        if (!IsCurrentPerushimLoad(stamp, perekId))
         {
             return;
         }
@@ -797,9 +859,6 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             return;
         }
 
-        _perushNotesCache = new();
-        _perushChapter = chapter;
-
         // Order perushim by priority (Targum first, Rashi second, etc.)
         var orderedPerushim = perushIds
             .Select(id => perushById.GetValueOrDefault(id))
@@ -808,31 +867,37 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             .Cast<Perush>()
             .ToList();
 
-        // Preserve checked perushim that are also available in the new perek.
-        // Set CheckedPerushim BEFORE Perushim so the CollectionView binding
-        // sees the correct checked state when it re-renders items.
-        var availableIds = new HashSet<int>(perushIds);
-        CheckedPerushim = CheckedPerushim.Where(id => availableIds.Contains(id)).Take(_preferencesService.InlineCommentaryLimit).ToList();
         // Stored per-perush reading metrics for the sheet badges (issue #2607)
         // — one batched read, decorated before the non-observable list is
-        // published so the badge binds once; a stale swipe skips decorating.
-        if (!IsStalePerushimLoad(perekId))
+        // published so the badge binds once. A load that loses currency below
+        // mutates nothing observable: every write lives in the publish tail
+        // after the final check (#3310).
+        var metrics = await _notesService.GetPerushMetricsForPerekAsync(perekId);
+        // The metric await added a second suspension — a swipe or a newer
+        // same-perek reload during it must still discard this load's results
+        // before publication.
+        if (!IsCurrentPerushimLoad(stamp, perekId))
         {
-            var metrics = await _notesService.GetPerushMetricsForPerekAsync(perekId);
-            // The metric await added a second suspension — a swipe during it
-            // must still discard this load's results before publication.
-            if (IsStalePerushimLoad(perekId))
+            return;
+        }
+        foreach (var perush in orderedPerushim)
+        {
+            if (metrics.TryGetValue(perush.Id, out var metric))
             {
-                return;
-            }
-            foreach (var perush in orderedPerushim)
-            {
-                if (metrics.TryGetValue(perush.Id, out var metric))
-                {
-                    perush.ReadingMetric = metric;
-                }
+                perush.ReadingMetric = metric;
             }
         }
+
+        _perushNotesCache = new();
+        _perushChapter = chapter;
+
+        // Preserve checked perushim that are also available in the new perek —
+        // restricted to ids the catalog can render, so a notes-only id cannot
+        // keep an invisible check alive. Set CheckedPerushim BEFORE Perushim
+        // so the CollectionView binding sees the correct checked state when
+        // it re-renders items.
+        var availableIds = new HashSet<int>(orderedPerushim.Select(p => p.Id));
+        CheckedPerushim = CheckedPerushim.Where(id => availableIds.Contains(id)).Take(_preferencesService.InlineCommentaryLimit).ToList();
 
         Perushim = orderedPerushim;
 
@@ -842,10 +907,29 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     }
 
     /// <summary>
+    /// Currency of the freshest perushim load. <see cref="IsStalePerushimLoad"/>
+    /// rejects a load whose perek moved on, but two overlapping loads for the
+    /// SAME perek — a carousel resnap beside the notes-materialization
+    /// completion reload, or a navigation beside the initial load — both pass
+    /// that check, so whichever resumed last published last and could swap
+    /// bound lists and note rows mid-selection (#3310). The newest call's
+    /// stamp must match before any observable write.
+    /// </summary>
+    private long _perushimLoadGeneration;
+
+    /// <summary>
     /// Swiping fires a LoadPerushimAsync per perek without awaiting it; a slower, older load
     /// must not overwrite the perushim and inline notes of the perek now on screen.
     /// </summary>
     private bool IsStalePerushimLoad(int perekId) => Perek != null && Perek.PerekId != perekId;
+
+    /// <summary>
+    /// True while the load holding <paramref name="stamp"/> still owns the
+    /// perushim pipeline: no newer load call superseded it and the perek it
+    /// loaded for is still the one on screen.
+    /// </summary>
+    private bool IsCurrentPerushimLoad(long stamp, int perekId) =>
+        stamp == Interlocked.Read(ref _perushimLoadGeneration) && !IsStalePerushimLoad(perekId);
 
     // E2E hook (BIBLE_E2E_PERUSHIM=1): fabricate notes so the HtmlView
     // commentary path is exercised in CI, where no asset pack exists. Excluded
@@ -1335,7 +1419,15 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         }
 
         _preferencesService.ToggleBookmark(PerekId);
+        NotifyBookmarkState();
+    }
+
+    private void NotifyBookmarkState()
+    {
         OnPropertyChanged(nameof(IsBookmarked));
+        OnPropertyChanged(nameof(IsBookmarkOutlineVisible));
+        OnPropertyChanged(nameof(IsBookmarkFilledVisible));
+        OnPropertyChanged(nameof(BookmarkActionDescription));
     }
 
     #endregion
@@ -1481,19 +1573,21 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             FontFactor = _preferencesService.PasukFontFactor;
         }
-        if (_divineNameMaskingRevision != DivineNameMasking.Revision)
+        var textDisplayRevision = DivineNameMasking.Revision + TaamimVariants.Revision;
+        if (_textDisplayRevision != textDisplayRevision)
         {
-            DivineNameMaskingRevision = DivineNameMasking.Revision;
+            TextDisplayRevision = textDisplayRevision;
         }
         OnPropertyChanged(nameof(DivineNameMaskingEnabled));
         OnPropertyChanged(nameof(IsQriynotEnabled));
         OnPropertyChanged(nameof(ShowHeaderPlayButton));
+        OnPropertyChanged(nameof(HeaderPlayVisible));
         OnPropertyChanged(nameof(InlineCommentaryLimitMessage));
         OnPropertyChanged(nameof(InlineCommentaryLimit));
         OnPropertyChanged(nameof(PerushimSelectionStatus));
         OnPropertyChanged(nameof(PerushimLimitReached));
         // A remote sync can replace the bookmark set — refresh the reader icon.
-        OnPropertyChanged(nameof(IsBookmarked));
+        NotifyBookmarkState();
         if (CheckedPerushim.Count > _preferencesService.InlineCommentaryLimit)
         {
             CheckedPerushim = CheckedPerushim.Take(_preferencesService.InlineCommentaryLimit).ToList();

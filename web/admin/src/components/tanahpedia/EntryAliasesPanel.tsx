@@ -5,6 +5,7 @@ import {
 	EntryLinkPicker,
 } from "~/components/editor/EntryLinkPicker";
 import { searchEntriesForLink } from "~/components/editor/entryLinkSearch";
+import { useUndoAction } from "~/components/UndoToast";
 import { classifySaveError } from "~/lib/server-fn-errors";
 import {
 	aliasKindForTargetCount,
@@ -13,6 +14,7 @@ import {
 	validateAliasSpec,
 } from "~/lib/tanahpedia/pedia-names";
 import { isRevisionConflictError } from "~/lib/tanahpedia/revisions-shared";
+import { useDebouncedValue } from "~/lib/use-debounced-value";
 import {
 	checkPediaName,
 	deleteAliasName,
@@ -21,6 +23,7 @@ import {
 	removeEntryFromAlias,
 	saveEntryAlias,
 } from "~/server/tanahpedia/aliases";
+import { WEBSITE_REVALIDATION_QUEUE_KEY } from "~/server/website-revalidation-queue";
 
 interface EntryAliasesPanelProps {
 	entryId: string;
@@ -55,15 +58,6 @@ interface EditorState {
 
 const NAME_CHECK_DEBOUNCE_MS = 300;
 
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-	const [debounced, setDebounced] = useState(value);
-	useEffect(() => {
-		const t = setTimeout(() => setDebounced(value), delayMs);
-		return () => clearTimeout(t);
-	}, [value, delayMs]);
-	return debounced;
-}
-
 function CopyButton({ url }: { url: string }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
@@ -91,9 +85,8 @@ function CopyButton({ url }: { url: string }) {
  * כתובות נוספות / שמות חלופיים - the alias manager.
  *
  * Explicit save boundary (separate from the entry draft): every "שמור כתובת"
- * applies the whole target set of that name atomically and publishes it
- * immediately — including when the name is shared with other entries, which
- * is always called out in the UI.
+ * saves the whole target set of that name atomically and queues the public
+ * website update, including when the name is shared with other entries.
  */
 export function EntryAliasesPanel({
 	entryId,
@@ -112,22 +105,15 @@ export function EntryAliasesPanel({
 	const [editor, setEditor] = useState<EditorState | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
-	const [freshness, setFreshness] = useState<string | null>(null);
+	const [websiteUpdateQueued, setWebsiteUpdateQueued] = useState<boolean>();
 
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: aliasesKey });
 
-	// The commit succeeded but the public site may still serve the previous
-	// name/content — flag it right here instead of waiting on the global
-	// banner's poll (#2763), and refresh that status query immediately.
-	const flagFreshness = (websiteFresh: boolean | undefined) => {
-		setFreshness(
-			websiteFresh === false
-				? "השינוי נשמר, אך עדכון האתר הציבורי לא הוחל - הקישור עלול להציג תוכן ישן עד שהרענון יושלם."
-				: null,
-		);
+	const refreshQueue = (queued: boolean) => {
+		setWebsiteUpdateQueued(queued);
 		void queryClient.invalidateQueries({
-			queryKey: ["website-revalidation-status"],
+			queryKey: WEBSITE_REVALIDATION_QUEUE_KEY,
 		});
 	};
 
@@ -141,11 +127,11 @@ export function EntryAliasesPanel({
 			void invalidate();
 			setEditor(null);
 			setActionError(null);
-			flagFreshness(saved.websiteFresh);
+			refreshQueue(saved.websiteUpdateQueued);
 			setNotice(
 				saved.kind === "disambiguation"
-					? `נשמר - «${saved.name}» מציג כעת דף פירושונים עם ${saved.targetCount} ערכים.`
-					: `נשמר - «${saved.name}» מפנה ישירות לערך היעד.`,
+					? `השם "${saved.name}" נשמר כדף פירושונים עם ${saved.targetCount} ערכים.`
+					: `נשמרה הפניה מהשם "${saved.name}" לערך היעד.`,
 			);
 		},
 		onError: (err) =>
@@ -162,7 +148,7 @@ export function EntryAliasesPanel({
 		onSuccess: (result) => {
 			void invalidate();
 			setActionError(null);
-			flagFreshness(result.websiteFresh);
+			refreshQueue(result.websiteUpdateQueued);
 			setNotice(
 				result.remainingTargets === 0
 					? `השם «${result.name}» נמחק לגמרי.`
@@ -176,9 +162,13 @@ export function EntryAliasesPanel({
 		mutationFn: (name: string) => deleteAliasName({ data: { name } }),
 		onSuccess: (result) => {
 			void invalidate();
-			setEditor(null);
+			// The deferred delete can resolve while another name is open in the
+			// editor — closing it unconditionally would discard that draft.
+			setEditor((current) =>
+				current?.editingName === result.name ? null : current,
+			);
 			setActionError(null);
-			flagFreshness(result.websiteFresh);
+			refreshQueue(result.websiteUpdateQueued);
 			setNotice(
 				`השם «${result.name}» נמחק לגמרי (${result.removedTargets} יעדים).`,
 			);
@@ -196,7 +186,7 @@ export function EntryAliasesPanel({
 	const openCreate = () => {
 		setNotice(null);
 		setActionError(null);
-		setFreshness(null);
+		setWebsiteUpdateQueued(undefined);
 		setEditor({
 			nameInput: "",
 			editingName: null,
@@ -210,7 +200,7 @@ export function EntryAliasesPanel({
 	const openEdit = (alias: EntryAliasView) => {
 		setNotice(null);
 		setActionError(null);
-		setFreshness(null);
+		setWebsiteUpdateQueued(undefined);
 		setEditor({
 			nameInput: alias.name,
 			editingName: alias.name,
@@ -229,14 +219,17 @@ export function EntryAliasesPanel({
 		});
 	};
 
+	const scheduleUndo = useUndoAction();
+
 	const confirmRemove = (alias: EntryAliasView) => {
 		const shared = alias.targets.length > 1;
-		const message = shared
-			? `להסיר את הערך מהשם המשותף «${alias.name}»? שאר ${alias.targets.length - 1} היעדים יישארו כפי שהם.`
-			: `הערך הוא היעד היחיד של «${alias.name}» - ההסרה תמחק את השם לגמרי. להמשיך?`;
-		if (window.confirm(message)) {
-			removeMutation.mutate({ name: alias.name, entryId });
-		}
+		scheduleUndo({
+			key: `alias-remove-${entryId}-${alias.name}`,
+			message: shared
+				? `הערך יוסר מהשם המשותף "${alias.name}"`
+				: `השם "${alias.name}" יימחק לגמרי`,
+			commit: () => removeMutation.mutate({ name: alias.name, entryId }),
+		});
 	};
 
 	return (
@@ -254,8 +247,8 @@ export function EntryAliasesPanel({
 					</h3>
 					<p className="mt-1 text-sm text-gray-600 leading-relaxed max-w-3xl">
 						שמות נוספים שמובילים לערך זה - או לדף פירושונים כשאותו שם משותף לכמה
-						ערכים. שינויים כאן נשמרים ומתפרסמים מיד עם «שמור כתובת» - הם אינם
-						חלק מטיוטת הערך.
+						ערכים. לחיצה על "שמור כתובת" שומרת את השינויים מיד. האתר הציבורי
+						יתעדכן לאחר רענון העמודים.
 					</p>
 				</div>
 				{!editor && (
@@ -272,11 +265,12 @@ export function EntryAliasesPanel({
 			{notice && (
 				<p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg p-3">
 					{notice}
+					{websiteUpdateQueued && " העדכון לאתר הציבורי התקבל."}
 				</p>
 			)}
-			{freshness && (
+			{websiteUpdateQueued === false && (
 				<p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-					{freshness}
+					השינוי נשמר. מסירת העדכון לאתר נכשלה. אפשר לנסות שוב מתור עדכוני האתר.
 				</p>
 			)}
 			{actionError && (
@@ -320,16 +314,13 @@ export function EntryAliasesPanel({
 					onSave={(name, targets, expectedTargets) =>
 						saveMutation.mutate({ name, targets, expectedTargets })
 					}
-					onDeleteName={(name) => {
-						const count = editor.targets.length;
-						if (
-							window.confirm(
-								`למחוק את השם «${name}» לגמרי? השם יוסר מ-${count} ערכים.`,
-							)
-						) {
-							deleteMutation.mutate(name);
-						}
-					}}
+					onDeleteName={(name) =>
+						scheduleUndo({
+							key: `alias-delete-${name}`,
+							message: `השם "${name}" יימחק מ-${editor.targets.length} ערכים`,
+							commit: () => deleteMutation.mutate(name),
+						})
+					}
 				/>
 			)}
 		</section>

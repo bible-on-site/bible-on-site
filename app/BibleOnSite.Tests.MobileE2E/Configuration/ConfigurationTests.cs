@@ -53,6 +53,7 @@ public sealed class ConfigurationTests
             // Idle checks are disabled (0): a churning reader never reaches
             // XCTest's idle threshold, so every proxied WDA command stalled.
             Assert.Equal(0, options["appium:waitForIdleTimeout"]);
+            Assert.Equal(false, options["appium:waitForQuiescence"]);
             Assert.False(options.ContainsKey("appium:animationCoolOffTimeout"));
             Assert.Equal(true, options["appium:skipLogCapture"]);
             Assert.Equal(false, options["appium:shouldTerminateApp"]);
@@ -69,7 +70,11 @@ public sealed class ConfigurationTests
             Assert.False(options.ContainsKey("appium:skipLogCapture"));
             Assert.False(options.ContainsKey("appium:shouldTerminateApp"));
             Assert.False(options.ContainsKey("appium:commandTimeouts"));
-            Assert.False(options.ContainsKey("appium:settings"));
+            // UiAutomator2 pays a ~500ms accessibility quiet window before
+            // every lookup by default; the suite's explicit polling replaces
+            // that implicit synchronization, so the idle wait is disabled.
+            var settings = Assert.IsType<Dictionary<string, object>>(options["appium:settings"]);
+            Assert.Equal(0, settings["waitForIdleTimeout"]);
         }
         Assert.False(options.ContainsKey($"appium:{otherPlatformKey}"));
     }
@@ -89,5 +94,84 @@ public sealed class ConfigurationTests
         Assert.Equal(true, options["appium:noReset"]);
         Assert.Equal(false, options["appium:fullReset"]);
         Assert.Equal(true, options["appium:forceAppLaunch"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IosCoverageSessionsDisableBackgroundAlertMonitoringBeforeTheFirstLaunch(bool coverageEnabled)
+    {
+        var configuration = new MobileTestConfiguration(MobilePlatform.IOS, "/test/app", "sim-device",
+            "/test/artifacts", new("http://localhost:4723"))
+        {
+            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app"
+        };
+        var options = new IosPlatformAdapter().CreateOptions(configuration, coverageEnabled).ToDictionary();
+        Assert.Equal(!coverageEnabled, options["appium:autoAcceptAlerts"]);
+    }
+
+    [Fact]
+    public void IosLaunchesPinReaderChromeAgainstSlowAppiumRoundTrips()
+    {
+        Assert.Equal("1", MobilePlatformAdapter.IosLaunchEnvironment(null)[
+            BibleOnSite.Helpers.ReaderChromeIdleState.AutomationPinEnvironmentVariable]);
+    }
+
+    [Fact]
+    public void IosFirstLaunchMergesScenarioVariablesIntoAnIndependentEnvironment()
+    {
+        var configuration = new MobileTestConfiguration(MobilePlatform.IOS, "/test/app", "sim-device",
+            "/test/artifacts", new("http://localhost:4723"))
+        {
+            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app"
+        };
+        var supplied = new Dictionary<string, string>
+        {
+            ["BIBLE_E2E_PERUSHIM"] = "1",
+            [ReaderStartupReadiness.LaunchIdEnvironmentVariable] = ReaderStartupReadiness.CreateLaunchId(),
+            ["BIBLE_E2E_COVERAGE_PORT"] = "5000"
+        };
+        var adapter = new IosPlatformAdapter();
+        var first = adapter.CreateOptions(configuration, supplied).ToDictionary();
+        var arguments = Assert.IsType<Dictionary<string, object>>(first["appium:processArguments"]);
+        var environment = Assert.IsType<Dictionary<string, string>>(arguments["env"]);
+        Assert.Equal("1", environment["BIBLE_E2E"]);
+        Assert.Equal(AppCoverage.Token, environment["BIBLE_E2E_COVERAGE_TOKEN"]);
+        Assert.Equal("5000", environment["BIBLE_E2E_COVERAGE_PORT"]);
+        Assert.Equal(supplied[ReaderStartupReadiness.LaunchIdEnvironmentVariable],
+            environment[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
+        Assert.Equal("1", environment["BIBLE_E2E_PERUSHIM"]);
+        supplied["BIBLE_E2E_PERUSHIM"] = "changed after capability creation";
+        Assert.Equal("1", environment["BIBLE_E2E_PERUSHIM"]);
+
+        var next = adapter.CreateOptions(configuration).ToDictionary();
+        var nextArguments = Assert.IsType<Dictionary<string, object>>(next["appium:processArguments"]);
+        var nextEnvironment = Assert.IsType<Dictionary<string, string>>(nextArguments["env"]);
+        Assert.False(nextEnvironment.ContainsKey("BIBLE_E2E_PERUSHIM"));
+        Assert.False(nextEnvironment.ContainsKey(ReaderStartupReadiness.LaunchIdEnvironmentVariable));
+        Assert.Equal(MobilePlatformAdapter.IosE2eEnvironment["BIBLE_E2E_COVERAGE_PORT"],
+            nextEnvironment["BIBLE_E2E_COVERAGE_PORT"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IosScenarioEnvironmentForcesOneLaunchEvenWhenTheExistingInstallIsReused(bool keepForReview)
+    {
+        var configuration = new MobileTestConfiguration(MobilePlatform.IOS, "/test/app", "sim-device",
+            "/test/artifacts", new("http://localhost:4723"))
+        {
+            PrebuiltWdaPath = "/test/WebDriverAgentRunner-Runner.app",
+            KeepAppForReview = keepForReview
+        };
+        var supplied = new Dictionary<string, string>
+        {
+            [ReaderStartupReadiness.LaunchIdEnvironmentVariable] = ReaderStartupReadiness.CreateLaunchId()
+        };
+        var adapter = new IosPlatformAdapter();
+        var options = adapter.CreateOptions(configuration, supplied).ToDictionary();
+        Assert.Equal(true, options["appium:forceAppLaunch"]);
+        Assert.Equal(keepForReview, options["appium:noReset"]);
+        Assert.Equal(false, adapter.CreateOptions(configuration).ToDictionary()["appium:forceAppLaunch"]);
     }
 }

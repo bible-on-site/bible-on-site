@@ -1,0 +1,92 @@
+# ============================================================================
+# ⚠️ DISCLAIMER: This CloudFormation template has NEVER been tested or deployed.
+# It is maintained as Infrastructure as Code DOCUMENTATION ONLY to reflect the
+# proposed cost-audit role. Do not assume it will work without thorough testing.
+# Applying it creates a real AWS resource and is a gated #2576 change requiring
+# Dorad's explicit approval.
+# ============================================================================
+
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Read-only IAM role for the scheduled AWS Cost Audit workflow (documentation only).
+
+# Role assumed by .github/workflows/cost-audit.yml through the existing GitHub
+# OIDC provider (github-oidc.yaml). Every permission is read-only and matches
+# one cli call in devops/cost-audit.mjs; the role can neither mutate
+# infrastructure nor read object/parameter contents.
+#
+# APPLY (gated on specific Dorad approval):
+#   aws cloudformation validate-template --template-body file://cost-audit-role.yaml --region il-central-1
+#   aws cloudformation deploy --template-file cost-audit-role.yaml \
+#     --stack-name bible-on-site-cost-audit-role --capabilities CAPABILITY_NAMED_IAM \
+#     --region il-central-1 --profile AdministratorAccess-250598594267
+#
+# VERIFY:
+#   aws iam get-role --role-name bible-on-site-cost-audit --profile AdministratorAccess-250598594267
+#   then dispatch the workflow: gh workflow run cost-audit.yml
+#
+# ROLLBACK (the scheduled run starts failing its credential step; nothing else changes):
+#   aws cloudformation delete-stack --stack-name bible-on-site-cost-audit-role \
+#     --region il-central-1 --profile AdministratorAccess-250598594267
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Default: bible-on-site
+  GitHubRepo:
+    Type: String
+    Default: bible-on-site
+
+Resources:
+  CostAuditRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: bible-on-site-cost-audit
+      Description: Read-only cost-safety audit for the scheduled GitHub workflow (issue #2576)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+              StringLike:
+                # Any ref of this repository: scheduled runs execute on
+                # master, and workflow_dispatch from a pull request branch is
+                # the pre-merge verification path.
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOrg}/${GitHubRepo}:*"
+      Policies:
+        - PolicyName: CostAuditReadOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: IdentityAndGuardrails
+                Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                  - logs:DescribeLogGroups
+                  - ecs:DescribeServices
+                  - ec2:DescribeInstances
+                  - ec2:DescribeVpcEndpoints
+                  - cloudfront:GetDistribution
+                Resource: "*"
+              - Sid: SpendAndBudgetReads
+                Effect: Allow
+                Action:
+                  - ce:GetCostAndUsage
+                  - ce:GetAnomalyMonitors
+                  - budgets:ViewBudget
+                Resource: "*"
+              - Sid: AssetsBucketObservability
+                Effect: Allow
+                Action:
+                  - s3:GetBucketMetricsConfiguration
+                  - s3:GetBucketLogging
+                Resource: !Sub "arn:aws:s3:::bible-on-site-assets"
+      Tags:
+        - Key: Project
+          Value: bible-on-site
+        - Key: Component
+          Value: cost-audit

@@ -6,13 +6,12 @@ import { ReadingTime } from "@/app/components/ReadingTime";
 import { loadRecitation } from "@/lib/recitation-loader";
 import { getAdjacentPereks, getPerekByPerekId } from "../../../data/perek-dto";
 import { getPerekIdsForSefer, getSeferByName } from "../../../data/sefer-dto";
-import { getArticleSummariesByPerekId } from "../../../lib/articles";
 import {
-	getPerekDedications,
-	getSeferDedications,
-	getSeferPerekDedicationLines,
-} from "../../../lib/dedications/loaders";
-import { seferIdByName } from "../../../lib/dedications/service";
+	getArticleSummariesByPerekId,
+	getFurtherReadingSummariesByPerekId,
+} from "../../../lib/articles";
+import { authorPortraitCacheKey } from "../../../lib/authors/portrait-snapshot";
+import { getPerekDedications } from "../../../lib/dedications/loaders";
 import { getPerushimByPerekId } from "../../../lib/perushim";
 import {
 	getPerekMetric,
@@ -27,7 +26,6 @@ import {
 } from "../../../lib/revalidate/tags";
 import { buildPerekGraph } from "../../../lib/seo/core-jsonld";
 import { pageMetadata } from "../../../lib/seo/opengraph";
-import { selectPerekImages } from "../../../lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../../../lib/seo/perek-images-data";
 import { fetchAllEntityRefs } from "../../../lib/tanahpedia/perek-entity-refs";
 import {
@@ -35,6 +33,7 @@ import {
 	dedicationLines,
 } from "../../components/dedications/DedicationLines";
 import { JsonLd } from "../../components/JsonLd";
+import { ArticlesSection } from "./components/ArticlesSection";
 import Breadcrumb from "./components/Breadcrumb";
 import { DailyArticlesSection } from "./components/DailyArticlesSection";
 import { PerekHeading } from "./components/PerekHeading";
@@ -65,10 +64,24 @@ export const dynamicParams = false;
  * - Single page: revalidatePath('/929/{perekId}')
  */
 const getCachedArticleSummaries = cachedPerKey(
-	"article-summaries",
+	authorPortraitCacheKey("article-summaries"),
 	(perekId: number) => String(perekId),
 	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
 	(perekId: number) => getArticleSummariesByPerekId(perekId),
+);
+
+/**
+ * The perek's לקריאה נוספת list (#3752): verified secondary coverage —
+ * articles primarily attached elsewhere that discuss a source in this
+ * perek. Shares the `perek:{id}:articles` tag: a covering-row change is an
+ * article change, and the dependency resolver expires the covered perek's
+ * tag on either side of it (old ∪ live covering rows).
+ */
+const getCachedFurtherReading = cachedPerKey(
+	authorPortraitCacheKey("further-reading-summaries"),
+	(perekId: number) => String(perekId),
+	(key) => [COLLECTION_TAGS.articles, perekArticlesTag(Number(key))],
+	(perekId: number) => getFurtherReadingSummariesByPerekId(perekId),
 );
 
 /** Cache perushim summaries per perek (same caching strategy as articles). */
@@ -151,6 +164,7 @@ export default async function Perek({
 	const sefer = getSeferByName(perekObj.sefer);
 	const perekIds = getPerekIdsForSefer(sefer);
 	const articles = await getCachedArticleSummaries(perekId);
+	const furtherArticles = await getCachedFurtherReading(perekId);
 	const perushim = await getCachedPerushim(perekId);
 	// The metric is optional decoration — a failed read renders the page
 	// badge-less rather than erroring, and stays uncached so the next render
@@ -163,25 +177,19 @@ export default async function Perek({
 		[],
 		() => getCachedPerekProgressUnits(perekId),
 	);
-	const entityRefsByPerek = await fetchAllEntityRefs(perekIds);
+	// Fetch through the same canonical sefer batches the reader uses. Only the
+	// current perek is serialized below; the broader result stays server-side and
+	// lets all perakim in a sefer share the existing warm batch cache entries.
+	const entityRefs = (await fetchAllEntityRefs(perekIds))[perekId] ?? [];
 	const imagesByPerek = await getPerekImagesByChapter();
-	const seferImages = selectPerekImages(imagesByPerek, perekIds);
+	// The flipbook reads chapter text from its lazily loaded sefer payload;
+	// do not serialize another copy into every route's client props.
+	const bookPerekObj = { ...perekObj, pesukim: [], recitation: undefined };
 	const { prev: prevPerek, next: nextPerek } = getAdjacentPereks(perekId);
 
 	// Dedications (#2731): the flat page renders the perek's whole
-	// applicable set — direct perek scopes plus sefer/helek ancestors —
-	// while the book keeps the sefer+helek set on its cover and only
-	// perek-scoped lines on each spread header. The spread map resolves
-	// the sefer's whole perek range in one cached loader call rather than
-	// a per-perek fan-out; `perek:{id}:dedications`/`sefer:{id}:dedications`
-	// tags still map the page to exactly the scopes it renders.
-	const seferId = seferIdByName(perekObj.sefer);
-	const seferDedicationLines = dedicationLines(
-		seferId === undefined ? [] : await getSeferDedications(seferId),
-	);
+	// applicable set — direct perek scopes plus sefer/helek ancestors.
 	const flatPageLines = dedicationLines(await getPerekDedications(perekId));
-	const perekDedications =
-		seferId === undefined ? {} : await getSeferPerekDedicationLines(seferId);
 
 	return (
 		<>
@@ -195,19 +203,18 @@ export default async function Perek({
 			/>
 			<Suspense>
 				<SeferComposite
-					perekObj={perekObj}
+					perekObj={bookPerekObj}
 					articles={articles}
+					furtherArticles={furtherArticles}
 					perushim={perushim}
 					perekIds={perekIds}
-					entityRefsByPerek={entityRefsByPerek}
-					imagesByPerek={seferImages}
+					entityRefsByPerek={{ [perekId]: entityRefs }}
+					imagesByPerek={{ [perekId]: imagesByPerek[perekId] ?? [] }}
 					perekPasukUnits={perekProgressUnits}
 					perekMetric={perekMetric}
-					seferDedications={seferDedicationLines}
-					perekDedications={perekDedications}
 				/>
 			</Suspense>
-			<div className={`${styles.perekContainer} seo-content`}>
+			<main className={`${styles.perekContainer} seo-content`}>
 				<ReadingProgress
 					units={perekProgressUnits}
 					scroller={`.${styles.perekContainer}`}
@@ -222,10 +229,7 @@ export default async function Perek({
 					className={styles.readingTime}
 				/>
 				<PerekIntro images={imagesByPerek[perekId] ?? []} />
-				<PerekText
-					perekObj={perekObj}
-					entityRefs={entityRefsByPerek[perekId] ?? []}
-				/>
+				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
 				<PerekNav prev={prevPerek} next={nextPerek} />
 
 				{/* Perushim section - commentaries carousel */}
@@ -243,7 +247,18 @@ export default async function Perek({
 					articles={articles}
 					scrollStorageKey={`articles-perek-${perekId}`}
 				/>
-			</div>
+
+				{/* לקריאה נוספת (#3752) - secondary coverage recommendations
+				    below the regular list; hidden when no other perek's article
+				    covers a source in this one. */}
+				{furtherArticles.length > 0 && (
+					<ArticlesSection
+						articles={furtherArticles}
+						title="לקריאה נוספת"
+						scrollStorageKey={`further-reading-perek-${perekId}`}
+					/>
+				)}
+			</main>
 
 			{/* QaWidget must be outside perekContainer (z-index:6 stacking context)
 			    so its fixed-position elements can layer above the navbar (z-index:10000). */}

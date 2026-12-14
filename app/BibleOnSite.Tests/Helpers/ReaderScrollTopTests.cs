@@ -13,6 +13,67 @@ namespace BibleOnSite.Tests.Helpers;
 /// </summary>
 public class ReaderScrollTopTests
 {
+    [Fact]
+    public void ExplicitTopLevelList_ScrollsWithoutAUnitBindingContext()
+    {
+        var list = Realize(new CollectionView { BindingContext = new object(), ItemsSource = new[] { "first", "last" } });
+        ScrollToRequestEventArgs? request = null;
+        list.ScrollToRequested += (_, args) => request = args;
+
+        ReaderScrollTop.ScrollListToStart(list).Should().BeTrue();
+
+        request.Should().NotBeNull();
+        request!.Index.Should().Be(0);
+        request.ScrollToPosition.Should().Be(ScrollToPosition.Start);
+    }
+
+    [Fact]
+    public void ExplicitTopLevelList_EmptyOrUnrealizedListDoesNotIssueAScroll()
+    {
+        var list = new CollectionView { ItemsSource = new[] { "first" } };
+        ReaderScrollTop.ScrollListToStart(list).Should().BeFalse();
+        Realize(list);
+        list.IsVisible = false;
+        ReaderScrollTop.ScrollListToStart(list).Should().BeFalse();
+        list.IsVisible = true;
+        list.ItemsSource = Array.Empty<string>();
+        ReaderScrollTop.ScrollListToStart(list).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ScrollToItem_ScrollsTheListToTheItem()
+    {
+        var item = new object();
+        var list = Realize(new CollectionView
+        {
+            ItemsSource = new List<object> { new(), item }
+        });
+        ScrollToRequestEventArgs? request = null;
+        list.ScrollToRequested += (_, e) => request = e;
+
+        ReaderScrollTop.ScrollToItem(list, item).Should().BeTrue();
+
+        request.Should().NotBeNull();
+        request!.Item.Should().Be(item);
+        request.ScrollToPosition.Should().Be(ScrollToPosition.MakeVisible,
+            "the spoken row only needs to come into view (#3728)");
+    }
+
+    [Fact]
+    public void ScrollToItem_NullOrUnrealizedSurface_IsAHarmlessNoOp()
+    {
+        ReaderScrollTop.ScrollToItem(null, new object()).Should().BeFalse();
+
+        var list = new CollectionView { ItemsSource = new[] { "first" } };
+        ReaderScrollTop.ScrollToItem(list, "first").Should().BeFalse();
+
+        Realize(list);
+        ReaderScrollTop.ScrollToItem(list, null).Should().BeFalse();
+
+        list.IsVisible = false;
+        ReaderScrollTop.ScrollToItem(list, "first").Should().BeFalse();
+    }
+
     private static readonly object CurrentUnit = new();
     private static readonly object NeighborUnit = new();
 
@@ -66,6 +127,21 @@ public class ReaderScrollTopTests
         request!.Index.Should().Be(0, "the first row lands at the top beneath the unit header");
         request.ScrollToPosition.Should().Be(ScrollToPosition.Start);
         request.IsAnimated.Should().BeTrue("reselecting the tab animates rather than jumping");
+    }
+
+    [Fact]
+    public void ScrollCurrentUnitToStart_DoesNotUseTheFirstVerseWhenTheListHasAHeader()
+    {
+        var root = new Grid();
+        root.AddLogicalChild(RealizedItem(CurrentUnit, tikkun: false, out var list, out _));
+        list.Header = new Label { Text = "Chapter heading" };
+        var requests = 0;
+        list.ScrollToRequested += (_, _) => requests++;
+
+        ReaderScrollTop.ScrollCurrentUnitToStart(root, CurrentUnit).Should().BeFalse(
+            "there is no native viewport in the managed test");
+
+        requests.Should().Be(0, "the header sits above item zero");
     }
 
     [Fact]

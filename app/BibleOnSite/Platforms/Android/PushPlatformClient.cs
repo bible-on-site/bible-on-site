@@ -9,7 +9,7 @@ namespace BibleOnSite.Services;
 
 /// <summary>
 /// Android push client (#1097) over Plugin.Firebase.CloudMessaging: topic
-/// subscription, the Android 13+ runtime permission, the daily-perek
+/// subscription, the Android 13+ runtime permission, the system-alerts
 /// notification channel and FCM token/FID capture. Notification taps reach it
 /// two ways — foreground receipts the plugin reposts as a local notification
 /// with its own extra, and system-tray deliveries whose launch intent carries
@@ -20,33 +20,37 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
 {
     /// <summary>Channel id — must match the manifest's
     /// com.google.firebase.messaging.default_notification_channel_id.</summary>
-    internal static string ChannelId => PushNotificationService.DailyPerekTopic;
+    internal static string ChannelId => PushNotificationService.SystemAlertsTopic;
 
     public bool IsSupported => true;
 
+    /// <summary>Keeps the plugin event wiring to one subscription across warm-up retries.</summary>
+    private readonly PushWarmUpGate _warmUp = new();
+
 #pragma warning disable S1172 // Interface contract keeps ct; plugin/permission calls take no token.
-    public async Task InitializeAsync(CancellationToken ct)
+    public Task InitializeAsync(CancellationToken ct)
     {
         FirebaseCloudMessagingImplementation.ChannelId = ChannelId;
-        FirebaseCloudMessagingImplementation.SmallIconRef = Resource.Mipmap.appicon;
+        FirebaseCloudMessagingImplementation.SmallIconRef = Resource.Drawable.notification_book;
+        return _warmUp.RunAsync(WireMessaging, WarmUpMessagingAsync);
+    }
+
+    private void WireMessaging()
+    {
         var messaging = CrossFirebaseCloudMessaging.Current;
         messaging.NotificationTapped += OnNotificationTapped;
         messaging.TokenChanged += OnTokenChanged;
         messaging.Error += OnError;
         CreateNotificationChannel();
-        try
-        {
-            // Play-services check + token warm-up; a valid install raises
-            // TokenChanged through OnNewToken/OnTokenRefreshAsync.
-            await messaging.CheckIfValidAsync();
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: a missing Play-services install degrades push, not the app
-        catch (Exception ex) //NOSONAR — a missing Play-services install degrades push, not the app.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"[Push] validity check failed: {ex.Message}");
-        }
     }
+
+    // Play-services check + token warm-up; a valid install raises TokenChanged
+    // through OnNewToken/OnTokenRefreshAsync. A failure propagates so
+    // PushNotificationService's cached init task faults and the next
+    // EnsureInitializedAsync retries — the gate keeps the retry from
+    // re-subscribing the plugin events.
+    private static Task WarmUpMessagingAsync() =>
+        CrossFirebaseCloudMessaging.Current.CheckIfValidAsync();
 
     private static void CreateNotificationChannel()
     {
@@ -59,9 +63,9 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
         {
             return;
         }
-        var channel = new NotificationChannel(ChannelId, "הפרק היומי", NotificationImportance.Default)
+        var channel = new NotificationChannel(ChannelId, "התראות מערכת", NotificationImportance.Default)
         {
-            Description = "התראה על פרק התנ\"ך היומי",
+            Description = "הודעות מערכת של תנ\"ך על הפרק",
         };
         manager?.CreateNotificationChannel(channel);
     }
@@ -70,7 +74,7 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
     {
         // Effective delivery is narrower than the runtime permission: the
         // app-level notifications toggle (any API level) and, on O+, the
-        // daily-perek channel's importance can each silence pushes on their
+        // system-alerts channel's importance can each silence pushes on their
         // own. AreNotificationsEnabled covers the runtime grant on 33+ as
         // well as settings blocks, but cannot distinguish never-asked from
         // denied — report NotDetermined and let RequestPermissionAsync
@@ -197,8 +201,18 @@ internal sealed class AndroidPushPlatformClient : IPushPlatformClient
         {
             // Ensures the service + event wiring exist before the plugin
             // dispatches the tap — the queued-notification path depends on a
-            // subscriber being attached.
+            // subscriber being attached. A failed warm-up must not swallow the
+            // tap: the intent is dispatched below either way.
             await PushNotificationService.Instance.EnsureInitializedAsync(CancellationToken.None);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: a failed init must not drop the notification tap
+        catch (Exception ex) //NOSONAR — a failed init must not drop the notification tap.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Push] init before tap failed: {ex.Message}");
+        }
+        try
+        {
             FirebaseCloudMessagingImplementation.OnNewIntent(intent);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: a malformed launch intent is log-only

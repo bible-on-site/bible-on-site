@@ -1,8 +1,14 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
-import { getPerekByPerekId } from "@/data/perek-dto";
-import { query } from "@/lib/api-client";
+import {
+	execute,
+	lockedTransaction,
+	query,
+	txExecute,
+	txQuery,
+} from "@/lib/api-client";
+import { dailyPerekPayload } from "./payload";
 
 /**
  * Web Push for the daily perek reminder (#1096).
@@ -21,6 +27,7 @@ export interface DailySendResult {
 	sent: number;
 	removed: number;
 	failed: number;
+	duplicates: number;
 }
 
 // The server POSTs to stored endpoints, so only known browser push services are
@@ -72,23 +79,64 @@ export function parseSubscription(body: unknown): WebPushSubscription | null {
 const endpointHash = (endpoint: string) =>
 	createHash("sha256").update(endpoint).digest("hex");
 
+/**
+ * Hard bound on stored subscriptions (#3500): the endpoint is anonymous,
+ * so a per-IP limit alone cannot stop a flood spread over many addresses.
+ * Well above the real subscriber count; upserts of an existing endpoint
+ * stay allowed past the cap — only brand-new endpoints are refused.
+ */
+const MAX_STORED_SUBSCRIPTIONS = 25_000;
+
+/** The subscription table hit its bound; only existing keys may update. */
+export class SubscriptionStoreFullError extends Error {}
+
 export async function saveSubscription(
 	subscription: WebPushSubscription,
 ): Promise<void> {
 	const { endpoint, keys } = subscription;
-	await query(
-		`INSERT INTO tanah_web_push_subscription (endpoint_hash, endpoint, p256dh, auth)
+	const hash = endpointHash(endpoint);
+	const params = [
+		hash,
+		endpoint,
+		keys.p256dh,
+		keys.auth,
+		keys.p256dh,
+		keys.auth,
+	];
+	const upsert = `INSERT INTO tanah_web_push_subscription (endpoint_hash, endpoint, p256dh, auth)
 		 VALUES (?, ?, ?, ?)
-		 ON DUPLICATE KEY UPDATE p256dh = ?, auth = ?`,
-		[
-			endpointHash(endpoint),
-			endpoint,
-			keys.p256dh,
-			keys.auth,
-			keys.p256dh,
-			keys.auth,
-		],
+		 ON DUPLICATE KEY UPDATE p256dh = ?, auth = ?`;
+	// Fast path: an existing endpoint's upsert needs no capacity check.
+	const existing = await query(
+		"SELECT endpoint_hash FROM tanah_web_push_subscription WHERE endpoint_hash = ?",
+		[hash],
 	);
+	if (existing.length > 0) {
+		await query(upsert, params);
+		return;
+	}
+	// New endpoint: the capacity check and the insert hold a table-wide
+	// named lock together, so concurrent registrations cannot read the
+	// same remaining capacity and overshoot the bound.
+	await lockedTransaction("tanah_web_push_subscription:save", async (conn) => {
+		// Another transaction may have claimed this endpoint while waiting
+		// for the lock — then it is an upsert and the cap does not apply.
+		const claimed = await txQuery(
+			conn,
+			"SELECT endpoint_hash FROM tanah_web_push_subscription WHERE endpoint_hash = ?",
+			[hash],
+		);
+		if (claimed.length === 0) {
+			const rows = await txQuery<{ total: number }>(
+				conn,
+				"SELECT COUNT(*) AS total FROM tanah_web_push_subscription",
+			);
+			if (Number(rows[0]?.total ?? 0) >= MAX_STORED_SUBSCRIPTIONS) {
+				throw new SubscriptionStoreFullError();
+			}
+		}
+		await txExecute(conn, upsert, params);
+	});
 }
 
 export async function deleteSubscription(endpoint: string): Promise<void> {
@@ -96,16 +144,6 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
 		"DELETE FROM tanah_web_push_subscription WHERE endpoint_hash = ?",
 		[endpointHash(endpoint)],
 	);
-}
-
-/** Notification payload the service worker (`public/sw.js`) renders. */
-export function dailyPerekPayload(perekId: number) {
-	return {
-		title: 'הפרק היומי - תנ"ך על הפרק',
-		body: `הפרק של היום: ${getPerekByPerekId(perekId).source}`,
-		url: `/929/${perekId}`,
-		tag: "daily-perek",
-	};
 }
 
 /**
@@ -118,7 +156,9 @@ export function dailyPerekPayload(perekId: number) {
  */
 export async function sendDailyPerek(
 	perekId: number,
+	reminderDate: string,
 	endpoint?: string,
+	studyDayEndsAt?: Date,
 ): Promise<DailySendResult> {
 	setVapidDetails(
 		process.env.VAPID_SUBJECT as string,
@@ -134,33 +174,79 @@ export async function sendDailyPerek(
 		: await query<{ endpoint: string; p256dh: string; auth: string }>(
 				"SELECT endpoint, p256dh, auth FROM tanah_web_push_subscription",
 			);
-	const result: DailySendResult = { sent: 0, removed: 0, failed: 0 };
+	const result: DailySendResult = {
+		sent: 0,
+		removed: 0,
+		failed: 0,
+		duplicates: 0,
+	};
 	for (let i = 0; i < rows.length; i += SEND_BATCH_SIZE) {
 		await Promise.all(
 			rows.slice(i, i + SEND_BATCH_SIZE).map(async (row) => {
+				let claimed = false;
 				try {
+					if (endpoint === undefined) {
+						// An atomic claim suppresses repeated or racing scheduled runs.
+						// A targeted operator check has its own delivery intent.
+						const claim = await execute(
+							"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date < ?)",
+							[reminderDate, endpointHash(row.endpoint), reminderDate],
+						);
+						if (claim.affectedRows === 0) {
+							result.duplicates++;
+							return;
+						}
+						claimed = true;
+					}
+					const ttl = studyDayEndsAt
+						? Math.min(
+								DAILY_TTL_SECONDS,
+								Math.floor((studyDayEndsAt.getTime() - Date.now()) / 1000),
+							)
+						: DAILY_TTL_SECONDS;
+					if (ttl <= 0) return;
 					await sendNotification(
 						{
 							endpoint: row.endpoint,
 							keys: { p256dh: row.p256dh, auth: row.auth },
 						},
 						payload,
-						{ TTL: DAILY_TTL_SECONDS, topic: "daily-perek", urgency: "normal" },
+						{ TTL: ttl, topic: "daily-perek", urgency: "normal" },
 					);
 					result.sent++;
 				} catch (error) {
+					const providerError = error instanceof WebPushError ? error : null;
 					if (
-						error instanceof WebPushError &&
-						(error.statusCode === 404 || error.statusCode === 410)
+						providerError?.statusCode === 404 ||
+						providerError?.statusCode === 410
 					) {
 						await deleteSubscription(row.endpoint);
 						result.removed++;
 						return;
 					}
+					// A 429 confirms rejection. Keep the claim if delivery is
+					// uncertain or the provider requested a retry delay.
+					if (
+						claimed &&
+						providerError?.statusCode === 429 &&
+						providerError.headers["retry-after"] === undefined
+					) {
+						try {
+							await execute(
+								"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = NULL WHERE endpoint_hash = ? AND last_daily_reminder_date = ?",
+								[endpointHash(row.endpoint), reminderDate],
+							);
+						} catch (releaseError) {
+							console.warn("Web push claim release failed", {
+								message:
+									releaseError instanceof Error ? releaseError.message : null,
+							});
+						}
+					}
 					// Provider errors contain the subscription endpoint and response
 					// details. Keep those private while retaining the failure status.
 					console.warn("Web push delivery failed", {
-						statusCode: error instanceof WebPushError ? error.statusCode : null,
+						statusCode: providerError?.statusCode ?? null,
 					});
 					result.failed++;
 				}

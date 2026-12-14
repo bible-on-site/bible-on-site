@@ -1,3 +1,10 @@
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import {
+	CATEGORY_LABELS,
+	ENTITY_TYPE_LABELS,
+	ENTITY_TYPES,
+} from "../../../../shared/tanahpedia/index";
+import { isMissingMysqlSchema } from "../mysql-errors";
 import { query } from "../api-client";
 import { getEntryMetric, metricOrFallback } from "../reading-metrics";
 import type {
@@ -10,45 +17,21 @@ import type {
 	EntryWithEntities,
 	PersonFamilyChildEdge,
 	PersonFamilyParentEdge,
+	PediaImageLink,
 	PersonFamilyRelatedPerson,
 	PersonFamilySpouseEdge,
 	PersonFamilySummary,
+	PersonPlaceFact,
+	PersonPlaceFacts,
+	PersonRole,
 	PlaceIdentification,
 	PlaceMapMarker,
 	SynonymTarget,
 	ThreeDModel,
 } from "./types";
 
-export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
-	PERSON: "אישים",
-	PLACE: "מקומות",
-	EVENT: "אירועים",
-	WAR: "מלחמות",
-	ANIMAL: "בעלי חיים",
-	OBJECT: "חפצים",
-	TEMPLE_TOOL: "כלי מקדש",
-	PLANT: "צמחים",
-	ASTRONOMICAL_OBJECT: "גרמי שמיים",
-	SAYING: "אמרות",
-	SEFER: "ספרים",
-	TANAH_SEFER: 'ספרי תנ"ך',
-	PROPHECY: "נבואות",
-	NATION: "עמים",
-};
-
-export const CATEGORY_LABELS: Record<CategoryKey, string> = {
-	...ENTITY_TYPE_LABELS,
-	PROPHET: "נביאים",
-	KING: "מלכים",
-	BEHEMA: "בהמות",
-	CHAYA: "חיות",
-	OF: "עופות",
-	SHERETZ: "שרצים",
-	TAHOR: "טהורים",
-	TAMEH: "טמאים",
-};
-
-export const ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS) as EntityType[];
+// The shared taxonomy (#3710); re-exported so existing consumers keep working.
+export { CATEGORY_LABELS, ENTITY_TYPE_LABELS, ENTITY_TYPES };
 
 export async function getEntries(limit = 50, offset = 0): Promise<EntryStub[]> {
 	return query<EntryStub>(
@@ -153,13 +136,42 @@ export async function getEntitiesWithEntries(
 	}));
 }
 
+const PERSON_ROLE_TABLES: Record<PersonRole, string> = {
+	PROPHET: "tanahpedia_person_role_prophet",
+	KING: "tanahpedia_person_role_king",
+	TANAH_COMMENTATOR: "tanahpedia_person_role_commentator",
+};
+
+/** Canonical role rows for one person entity. A not-yet-deployed additive
+ * role table degrades independently instead of hiding roles that do exist. */
+export async function getPersonRoles(entityId: string): Promise<PersonRole[]> {
+	const personRows = await query<{ personId: string }>(
+		"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+		[entityId],
+	);
+	if (personRows.length === 0) return [];
+	const personId = personRows[0].personId;
+	const roles = await Promise.all(
+		(Object.entries(PERSON_ROLE_TABLES) as [PersonRole, string][]).map(
+			async ([role, table]) => {
+				const rows = await query<{ one: number }>(
+					`SELECT 1 AS one FROM ${table} WHERE person_id = ? LIMIT 1`,
+					[personId],
+				).catch((error) => {
+					if (isMissingMysqlSchema(error)) return [];
+					throw error;
+				});
+				return rows.length > 0 ? role : null;
+			},
+		),
+	);
+	return roles.filter((role): role is PersonRole => role !== null);
+}
+
 export async function getEntitiesWithEntriesByRole(
-	role: "PROPHET" | "KING",
+	role: PersonRole,
 ): Promise<EntityWithEntries[]> {
-	const roleTable =
-		role === "PROPHET"
-			? "tanahpedia_person_role_prophet"
-			: "tanahpedia_person_role_king";
+	const roleTable = PERSON_ROLE_TABLES[role];
 	const rows = await query<{
 		entityId: string;
 		entityName: string;
@@ -175,7 +187,12 @@ export async function getEntitiesWithEntriesByRole(
 		 LEFT JOIN tanahpedia_entry_entity ee ON ee.entity_id = e.id
 		 LEFT JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
 		 ORDER BY e.name`,
-	);
+	).catch((error) => {
+		// A website build can ship before the role-table deploy lands —
+		// read as an empty listing until the schema exists.
+		if (isMissingMysqlSchema(error)) return [];
+		throw error;
+	});
 
 	const grouped = new Map<
 		string,
@@ -290,18 +307,42 @@ export async function get3DModels(entityId: string): Promise<ThreeDModel[]> {
 	);
 }
 
+export async function get3DModelById(id: string): Promise<ThreeDModel | null> {
+	const rows = await query<ThreeDModel>(
+		`SELECT id, entity_id AS entityId,
+		        blob_key AS blobKey, format, label, alt_group_id AS altGroupId
+		 FROM tanahpedia_3d_model
+		 WHERE id = ?`,
+		[id],
+	);
+	return rows[0] ?? null;
+}
+
 export async function getPlaceIdentifications(): Promise<
 	(PlaceIdentification & { placeName: string })[]
 > {
-	return query(
+	type Row = Omit<PlaceIdentification, "polygon"> & {
+		placeName: string;
+		polygon: unknown;
+	};
+	const rows = await queryPlaceRowsWithPolygonFallback<Row>(
 		`SELECT pi.id, pi.place_id AS placeId, pi.modern_name AS modernName,
-		        pi.latitude, pi.longitude, pi.alt_group_id AS altGroupId,
+		        pi.latitude, pi.longitude, pi.polygon, pi.alt_group_id AS altGroupId,
 		        e.name AS placeName
 		 FROM tanahpedia_place_identification pi
 		 JOIN tanahpedia_place p ON p.id = pi.place_id
-		 JOIN tanahpedia_entity e ON e.id = p.entity_id
-		 WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
+		 JOIN tanahpedia_entity e ON e.id = p.entity_id`,
+		`SELECT pi.id, pi.place_id AS placeId, pi.modern_name AS modernName,
+		        pi.latitude, pi.longitude, NULL AS polygon, pi.alt_group_id AS altGroupId,
+		        e.name AS placeName
+		 FROM tanahpedia_place_identification pi
+		 JOIN tanahpedia_place p ON p.id = pi.place_id
+		 JOIN tanahpedia_entity e ON e.id = p.entity_id`,
 	);
+	return rows.map((row) => ({
+		...row,
+		polygon: parseGeoJsonPolygonColumn(row.polygon),
+	}));
 }
 
 function sqlFirstEntryUniqueNameForEntity(alias: string): string {
@@ -327,42 +368,77 @@ function parseCoordinate(value: unknown): number {
 	return Number.NaN;
 }
 
+/** The polygon column is additive; serve pin-only data if a web deploy lands
+ * momentarily before Data CD applies the column. */
+async function queryPlaceRowsWithPolygonFallback<T>(
+	modernSql: string,
+	legacySql: string,
+	params: string[] = [],
+): Promise<T[]> {
+	try {
+		return await query<T>(modernSql, params);
+	} catch (error) {
+		if (!isMissingMysqlSchema(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; serving pin-only place data",
+		);
+		return query<T>(legacySql, params);
+	}
+}
+
+type PlaceMarkerRow = {
+	placeId: string;
+	placeName: string;
+	modernName: string | null;
+	latitude: unknown;
+	longitude: unknown;
+	polygon: unknown;
+	entryUniqueName: string | null;
+};
+
+function placeMarkersFromRows(rows: PlaceMarkerRow[]): PlaceMapMarker[] {
+	const out: PlaceMapMarker[] = [];
+	for (const r of rows) {
+		const lat = parseCoordinate(r.latitude);
+		const lng = parseCoordinate(r.longitude);
+		const polygon = parseGeoJsonPolygonColumn(r.polygon);
+		const hasPin = Number.isFinite(lat) && Number.isFinite(lng);
+		if (!hasPin && !polygon) continue;
+		out.push({
+			placeId: r.placeId,
+			placeName: r.placeName,
+			modernName: r.modernName,
+			polygon,
+			lat: hasPin ? lat : null,
+			lng: hasPin ? lng : null,
+			entryUniqueName: r.entryUniqueName,
+		});
+	}
+	return out;
+}
+
 /**
  * Places with coordinates for the public map (OpenStreetMap tiles — no API key).
  */
 export async function getPlaceMapMarkers(): Promise<PlaceMapMarker[]> {
 	const uq = sqlFirstEntryUniqueNameForEntity("e");
-	const rows = await query<{
-		placeId: string;
-		placeName: string;
-		modernName: string | null;
-		latitude: unknown;
-		longitude: unknown;
-		entryUniqueName: string | null;
-	}>(
+	const rows = await queryPlaceRowsWithPolygonFallback<PlaceMarkerRow>(
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
-		        pi.latitude AS latitude, pi.longitude AS longitude,
+		        pi.latitude AS latitude, pi.longitude AS longitude, pi.polygon AS polygon,
+		        ${uq} AS entryUniqueName
+		 FROM tanahpedia_place_identification pi
+		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
+		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
+		 WHERE ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL) OR pi.polygon IS NOT NULL)`,
+		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
+		        pi.latitude AS latitude, pi.longitude AS longitude, NULL AS polygon,
 		        ${uq} AS entryUniqueName
 		 FROM tanahpedia_place_identification pi
 		 INNER JOIN tanahpedia_place p ON p.id = pi.place_id
 		 INNER JOIN tanahpedia_entity e ON e.id = p.entity_id
 		 WHERE pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
 	);
-	const out: PlaceMapMarker[] = [];
-	for (const r of rows) {
-		const lat = parseCoordinate(r.latitude);
-		const lng = parseCoordinate(r.longitude);
-		if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-		out.push({
-			placeId: r.placeId,
-			placeName: r.placeName,
-			modernName: r.modernName,
-			lat,
-			lng,
-			entryUniqueName: r.entryUniqueName,
-		});
-	}
-	return out;
+	return placeMarkersFromRows(rows);
 }
 
 /**
@@ -371,16 +447,20 @@ export async function getPlaceMapMarkers(): Promise<PlaceMapMarker[]> {
 export async function getPlaceMapMarkersForEntry(
 	entryId: string,
 ): Promise<PlaceMapMarker[]> {
-	const rows = await query<{
-		placeId: string;
-		placeName: string;
-		modernName: string | null;
-		latitude: unknown;
-		longitude: unknown;
-		entryUniqueName: string | null;
-	}>(
+	const rows = await queryPlaceRowsWithPolygonFallback<PlaceMarkerRow>(
 		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
-		        pi.latitude AS latitude, pi.longitude AS longitude,
+		        pi.latitude AS latitude, pi.longitude AS longitude, pi.polygon AS polygon,
+		        ent.unique_name AS entryUniqueName
+		 FROM tanahpedia_entry_entity ee
+		 INNER JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
+		 INNER JOIN tanahpedia_entity e ON e.id = ee.entity_id
+		 INNER JOIN tanahpedia_place p ON p.entity_id = e.id
+		 INNER JOIN tanahpedia_place_identification pi ON pi.place_id = p.id
+		 WHERE ee.entry_id = ?
+		   AND e.entity_type = 'PLACE'
+		   AND ((pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL) OR pi.polygon IS NOT NULL)`,
+		`SELECT pi.id AS placeId, e.name AS placeName, pi.modern_name AS modernName,
+		        pi.latitude AS latitude, pi.longitude AS longitude, NULL AS polygon,
 		        ent.unique_name AS entryUniqueName
 		 FROM tanahpedia_entry_entity ee
 		 INNER JOIN tanahpedia_entry ent ON ent.id = ee.entry_id
@@ -392,21 +472,7 @@ export async function getPlaceMapMarkersForEntry(
 		   AND pi.latitude IS NOT NULL AND pi.longitude IS NOT NULL`,
 		[entryId],
 	);
-	const out: PlaceMapMarker[] = [];
-	for (const r of rows) {
-		const lat = parseCoordinate(r.latitude);
-		const lng = parseCoordinate(r.longitude);
-		if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-		out.push({
-			placeId: r.placeId,
-			placeName: r.placeName,
-			modernName: r.modernName,
-			lat,
-			lng,
-			entryUniqueName: r.entryUniqueName,
-		});
-	}
-	return out;
+	return placeMarkersFromRows(rows);
 }
 
 type RelatedRow = {
@@ -682,10 +748,95 @@ export async function getPersonFamilySummary(
 	};
 }
 
+/**
+ * מקום לידה / מקומות פעילות / מקום פטירה של איש — שורה קנונית אחת ללידה
+ * ולפטירה, מספר שורות לפעילות. כל עובדה היא מקום מקושר (place_id) או טקסט
+ * חופשי (place_text) שנשמר כלשונו. Returns null while the person-places
+ * migration is not deployed yet — missing tables/columns degrade to "no
+ * section", other query failures reject the render like the other loaders.
+ */
+export async function getPersonPlaceFacts(
+	entityId: string,
+): Promise<PersonPlaceFacts | null> {
+	try {
+		const personRows = await query<{ personId: string }>(
+			"SELECT id AS personId FROM tanahpedia_person WHERE entity_id = ? LIMIT 1",
+			[entityId],
+		);
+		if (personRows.length === 0) return null;
+		const personId = personRows[0].personId;
+		const uq = sqlFirstEntryUniqueNameForEntity("e");
+		const rows = await query<{
+			fact: "birth" | "death" | "activity";
+			placeName: string | null;
+			placeText: string | null;
+			entryUniqueName: string | null;
+		}>(
+			`SELECT f.fact, e.name AS placeName, f.place_text AS placeText,
+			        ${uq} AS entryUniqueName
+			 FROM (
+			   SELECT 'birth' AS fact, id, place_id, place_text
+			     FROM tanahpedia_person_birth_place
+			    WHERE person_id = ? AND alt_group_id IS NULL
+			   UNION ALL
+			   SELECT 'death', id, place_id, place_text
+			     FROM tanahpedia_person_death_place
+			    WHERE person_id = ? AND alt_group_id IS NULL
+			   UNION ALL
+			   SELECT 'activity', id, place_id, place_text
+			     FROM tanahpedia_person_activity_place
+			    WHERE person_id = ? AND alt_group_id IS NULL
+			 ) f
+			 LEFT JOIN tanahpedia_place p ON p.id = f.place_id
+			 LEFT JOIN tanahpedia_entity e ON e.id = p.entity_id
+			 ORDER BY f.fact, f.id`,
+			[personId, personId, personId],
+		);
+		const toFact = (row: (typeof rows)[number]): PersonPlaceFact | null => {
+			// Linked form wins; the text form keeps the editor's wording.
+			if (row.placeName)
+				return {
+					label: row.placeName,
+					entryUniqueName: row.entryUniqueName,
+				};
+			const text = row.placeText?.trim();
+			return text ? { label: text, entryUniqueName: null } : null;
+		};
+		const facts: PersonPlaceFacts = {
+			birth: null,
+			activity: [],
+			death: null,
+		};
+		for (const row of rows) {
+			const fact = toFact(row);
+			if (!fact) continue;
+			if (row.fact === "birth") {
+				if (!facts.birth) facts.birth = fact;
+			} else if (row.fact === "death") {
+				if (!facts.death) facts.death = fact;
+			} else {
+				facts.activity.push(fact);
+			}
+		}
+		if (!facts.birth && !facts.death && facts.activity.length === 0)
+			return null;
+		return facts;
+	} catch (error) {
+		if (isMissingMysqlSchema(error)) {
+			console.warn(
+				"tanahpedia person place facts are not deployed yet; hiding the places section",
+				error,
+			);
+			return null;
+		}
+		throw error;
+	}
+}
+
 export async function getCategoryCounts(): Promise<
 	Record<CategoryKey, number>
 > {
-	const [entityRows, roleRows, animalRows, placeRowCountRows] =
+	const [entityRows, roleRows, commentatorRows, animalRows, placeRowCountRows] =
 		await Promise.all([
 			query<{ entityType: EntityType; cnt: number }>(
 				`SELECT e.entity_type AS entityType, COUNT(DISTINCT ee.entry_id) AS cnt
@@ -693,6 +844,8 @@ export async function getCategoryCounts(): Promise<
 			 JOIN tanahpedia_entity e ON e.id = ee.entity_id
 			 GROUP BY e.entity_type`,
 			),
+			// Prophet/king predate the additive commentator table — keep their
+			// counts during rollout instead of dropping all three roles together.
 			query<{ role: string; cnt: number }>(
 				`SELECT 'PROPHET' AS role, COUNT(DISTINCT ee.entry_id) AS cnt
 			 FROM tanahpedia_person_role_prophet pr
@@ -704,6 +857,15 @@ export async function getCategoryCounts(): Promise<
 			 JOIN tanahpedia_person p ON p.id = pk.person_id
 			 JOIN tanahpedia_entry_entity ee ON ee.entity_id = p.entity_id`,
 			),
+			query<{ role: string; cnt: number }>(
+				`SELECT 'TANAH_COMMENTATOR' AS role, COUNT(DISTINCT ee.entry_id) AS cnt
+			 FROM tanahpedia_person_role_commentator pc
+			 JOIN tanahpedia_person p ON p.id = pc.person_id
+			 JOIN tanahpedia_entry_entity ee ON ee.entity_id = p.entity_id`,
+			).catch((error) => {
+				if (isMissingMysqlSchema(error)) return [];
+				throw error;
+			}),
 			query<{ cat: string; cnt: number }>(
 				`SELECT ak.kind AS cat, COUNT(DISTINCT ee.entry_id) AS cnt
 			 FROM tanahpedia_animal_kind ak
@@ -723,6 +885,7 @@ export async function getCategoryCounts(): Promise<
 	for (const et of ENTITY_TYPES) counts[et] = 0;
 	counts.PROPHET = 0;
 	counts.KING = 0;
+	counts.TANAH_COMMENTATOR = 0;
 	counts.BEHEMA = 0;
 	counts.CHAYA = 0;
 	counts.OF = 0;
@@ -730,7 +893,8 @@ export async function getCategoryCounts(): Promise<
 	counts.TAHOR = 0;
 	counts.TAMEH = 0;
 	for (const row of entityRows) counts[row.entityType] = Number(row.cnt);
-	for (const row of roleRows) counts[row.role as CategoryKey] = Number(row.cnt);
+	for (const row of [...roleRows, ...commentatorRows])
+		counts[row.role as CategoryKey] = Number(row.cnt);
 	for (const row of animalRows)
 		counts[row.cat as CategoryKey] = Number(row.cnt);
 	/* מקומות: אם אין ערך מקושר לישות PLACE אך קיימות שורות ב־tanahpedia_place (דמו / אכלוס חלקי), אל נציג 0 */
@@ -1228,4 +1392,126 @@ async function queryPerekEntityReferences(
 		// empty decoration set — the caller degrades only on a missing schema.
 		throw error;
 	}
+}
+
+// ─── Images (#3769) ─────────────────────────────────────────
+
+const PUBLIC_IMAGE_SELECT = `l.id AS id, l.OWNER AS ownerId, l.sort_order AS sortOrder,
+	   l.is_primary AS isPrimary, i.id AS imageId, i.url AS url, i.width AS width,
+	   i.height AS height, i.alt_text AS altText, i.caption AS caption,
+	   i.creator AS creator, i.credit_line AS creditLine,
+	   i.source_name AS sourceName, i.source_url AS sourceUrl,
+	   i.license_name AS licenseName, i.license_url AS licenseUrl,
+	   i.is_public_domain AS isPublicDomain, i.modifications AS modifications`;
+
+interface PediaImageLinkRow {
+	id: string;
+	ownerId: string;
+	sortOrder: number;
+	isPrimary: number;
+	imageId: string;
+	url: string;
+	width: number | null;
+	height: number | null;
+	altText: string;
+	caption: string | null;
+	creator: string | null;
+	creditLine: string | null;
+	sourceName: string | null;
+	sourceUrl: string | null;
+	licenseName: string | null;
+	licenseUrl: string | null;
+	isPublicDomain: number;
+	modifications: string | null;
+}
+
+function rowToImageLink(
+	row: PediaImageLinkRow,
+	ownerKind: "ENTRY" | "ENTITY",
+): PediaImageLink {
+	const isPublicDomain = Number(row.isPublicDomain) === 1;
+	return {
+		id: row.id,
+		ownerKind,
+		ownerId: row.ownerId,
+		sortOrder: row.sortOrder,
+		isPrimary: Number(row.isPrimary) === 1,
+		image: {
+			imageId: row.imageId,
+			url: row.url,
+			width: row.width,
+			height: row.height,
+			altText: row.altText,
+			caption: row.caption,
+			creator: row.creator,
+			creditLine: row.creditLine,
+			sourceName: row.sourceName,
+			sourceUrl: row.sourceUrl,
+			licenseName: isPublicDomain ? null : row.licenseName,
+			licenseUrl: isPublicDomain ? null : row.licenseUrl,
+			isPublicDomain,
+			modifications: row.modifications,
+		},
+	};
+}
+
+/** Public image links attached to an entry — `is_public` assets only, in the
+ * gallery's stored order. Reads as empty until the image tables deploy. */
+export async function getEntryImages(
+	entryId: string,
+): Promise<PediaImageLink[]> {
+	return query<PediaImageLinkRow>(
+		`SELECT ${PUBLIC_IMAGE_SELECT.replace("OWNER", "entry_id")}
+		 FROM tanahpedia_entry_image l
+		 JOIN tanahpedia_image i ON i.id = l.image_id
+		 WHERE l.entry_id = ? AND i.is_public = 1
+		 ORDER BY l.sort_order, l.id`,
+		[entryId],
+	)
+		.then((rows) => rows.map((row) => rowToImageLink(row, "ENTRY")))
+		.catch((error) => {
+			if (isMissingMysqlSchema(error)) return [];
+			throw error;
+		});
+}
+
+/** Public image links attached to an entity — see `getEntryImages`. */
+export async function getEntityImages(
+	entityId: string,
+): Promise<PediaImageLink[]> {
+	return query<PediaImageLinkRow>(
+		`SELECT ${PUBLIC_IMAGE_SELECT.replace("OWNER", "entity_id")}
+		 FROM tanahpedia_entity_image l
+		 JOIN tanahpedia_image i ON i.id = l.image_id
+		 WHERE l.entity_id = ? AND i.is_public = 1
+		 ORDER BY l.sort_order, l.id`,
+		[entityId],
+	)
+		.then((rows) => rows.map((row) => rowToImageLink(row, "ENTITY")))
+		.catch((error) => {
+			if (isMissingMysqlSchema(error)) return [];
+			throw error;
+		});
+}
+
+/** Public entity-scope images for every entity linked to an entry — the
+ * subject side of the entry gallery (entry-scope images are
+ * `getEntryImages`). Ordered per entity in stored order. */
+export async function getEntityImagesForEntry(
+	entryId: string,
+): Promise<PediaImageLink[]> {
+	return query<PediaImageLinkRow>(
+		`SELECT ${PUBLIC_IMAGE_SELECT.replace("OWNER", "entity_id")}
+		 FROM tanahpedia_entity_image l
+		 JOIN tanahpedia_image i ON i.id = l.image_id
+		 JOIN tanahpedia_entry_entity ee ON ee.entity_id = l.entity_id
+		 WHERE ee.entry_id = ? AND i.is_public = 1
+		 ORDER BY l.entity_id, l.sort_order, l.id`,
+		[entryId],
+	)
+		.then((rows) => rows.map((row) => rowToImageLink(row, "ENTITY")))
+		.catch((error) => {
+			if (isMissingMysqlSchema(error)) return [];
+			throw error;
+		});
 }

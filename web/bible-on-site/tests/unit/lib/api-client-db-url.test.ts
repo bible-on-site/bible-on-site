@@ -4,6 +4,8 @@
  * Uses jest.resetModules + require to get a fresh module instance with DB_URL set.
  */
 
+import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../../shared/mysql/loopback-auth.ts";
+
 const mockExecute = jest.fn().mockResolvedValue([[{ id: 42 }]]);
 const mockQuery = jest.fn().mockResolvedValue([[{ id: 42 }]]);
 
@@ -63,6 +65,40 @@ describe("api-client with DB_URL", () => {
 				password: "pass",
 				database: "db",
 			}),
+		);
+	});
+
+	it.each([
+		"mysql://user:pass@tanah-mysql.test.il-central-1.rds.amazonaws.com/tanah",
+		"mysql://user:pass@db.example.com/tanah?ssl-mode=REQUIRED",
+		"mysql://user:pass@db.example.com/tanah?ssl-mode=VERIFY_CA",
+		"mysql://user:pass@db.example.com/tanah?ssl-mode=VERIFY_IDENTITY",
+	])("verifies the MySQL certificate and endpoint for %s", async (url) => {
+		process.env.DB_URL = url;
+		const mysql = require("mysql2/promise");
+		const { query } = require("../../../src/lib/api-client");
+		await query("SELECT 1");
+
+		expect(mysql.createPool).toHaveBeenCalledWith(
+			expect.objectContaining({
+				ssl: {
+					ca: expect.stringContaining("-----BEGIN CERTIFICATE-----"),
+					rejectUnauthorized: true,
+					verifyIdentity: true,
+				},
+			}),
+		);
+	});
+
+	it("supports the local MySQL fixture without configuring RDS TLS", async () => {
+		process.env.DB_URL =
+			"mysql://user:pass@127.0.0.1:3306/tanah?ssl-mode=DISABLED";
+		const mysql = require("mysql2/promise");
+		const { query } = require("../../../src/lib/api-client");
+		await query("SELECT 1");
+
+		expect(mysql.createPool).toHaveBeenCalledWith(
+			expect.objectContaining({ host: "127.0.0.1", ssl: undefined }),
 		);
 	});
 
@@ -189,5 +225,20 @@ describe("api-client with DB_URL", () => {
 		expect(mysql.createPool).toHaveBeenCalledTimes(1);
 		// But execute should be called twice
 		expect(mockExecute).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("loopback MySQL authentication", () => {
+	it.each(["localhost", "127.0.0.1", "::1", "[::1]"])(
+		"opts into RSA key retrieval only for trusted loopback host %s",
+		(host) => {
+			expect(allowLoopbackMysqlPublicKeyRetrieval(host)).toEqual({
+				allowPublicKeyRetrieval: true,
+			});
+		},
+	);
+
+	it("does not weaken authentication for network database hosts", () => {
+		expect(allowLoopbackMysqlPublicKeyRetrieval("db.example.com")).toEqual({});
 	});
 });

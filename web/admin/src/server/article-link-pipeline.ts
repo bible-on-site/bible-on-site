@@ -2,11 +2,10 @@
  * The LLM/heuristic article-linking pipeline (#3103): generation produces
  * evidence-backed DRAFT proposals only — never a relationship write, never
  * coverage verification, never content edits, never SQL from the model.
- * A human reviews each proposal; approval stores the reviewed patch;
- * apply pushes it through the typed relationship write path (#3102)
- * (`updateArticleRelationships` for article-owned keys, the dedication
- * aggregate for dedicationAssignments) inside one proposal-marking
- * transaction.
+ * Persisted suggestions are grouped into ordinary contribution PRs in the
+ * proposal/checkpoint transaction. Review and merge use that PR's doradsoft
+ * gate, guarded API executor and durable recovery intent. Legacy rows retain
+ * their original model/reviewer audit; they no longer own an apply workflow.
  *
  * Server-only implementation module — the public server-fn wrappers that
  * client routes may import live in ./article-link-proposals.
@@ -18,13 +17,14 @@ import {
 	cataloguePerekLabel,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
+import { extractCitations } from "~/lib/article-linking/citations";
 import { buildHeuristicDrafts } from "~/lib/article-linking/heuristic";
 import { extractPlainText } from "~/lib/article-linking/html-text";
-import { planProposalApply } from "~/lib/article-linking/merge";
 import {
 	buildArticleLinkSystemPrompt,
 	buildArticleLinkUserMessage,
 	HEURISTIC_GENERATOR_ID,
+	HEURISTIC_PROMPT_VERSION,
 	LINK_PROMPT_VERSION,
 } from "~/lib/article-linking/prompt";
 import type {
@@ -37,27 +37,35 @@ import type {
 	ProposalTarget,
 } from "~/lib/article-linking/types";
 import {
-	normalizeTarget,
 	type RawModelOutput,
 	validateModelOutput,
 } from "~/lib/article-linking/validate";
 import { ARTICLE_RELATIONSHIP_REGISTRY } from "~/lib/article-relationships";
 import { canonicalJson } from "~/lib/canonical-json";
 import {
-	articleApiConfigured,
-	updateArticleRelationships,
-} from "./article-relationships-api";
-import { isCoveringSourceSchemaMissing } from "./covering-sources";
+	type ArticleLiteralGrounding,
+	assertLiteralArticleCoverage,
+	expandLiteralCitationCoordinates,
+} from "~/lib/tanahpedia/contribution-article-grounding";
 import {
-	execute,
-	query,
-	queryOne,
-	transaction,
-	txExecute,
-	txQueryOne,
-} from "./db";
-import { applyArticleDedicationLink } from "./dedication-targets.server";
+	type ArticleLinkChangeInput,
+	validateArticleLinkChange,
+} from "~/lib/tanahpedia/contribution-article-links";
+import { articleApiConfigured } from "./article-relationships-api";
+import {
+	type ArticleReviewSource,
+	articleReviewToken,
+} from "./article-review-token.server";
+import { isCoveringSourceSchemaMissing } from "./covering-sources";
+import { execute, query, queryOne, transaction, txExecute } from "./db";
 import { callOpenAiJson, llmConfigured } from "./llm-json";
+import { assertCurrentAgentArticleGrounding } from "./tanahpedia/contribution-article-grounding.server";
+import {
+	articleLinkContributionIds,
+	ensureArticleLinkPromotionSchema,
+	promoteLegacyArticleLinkProposals,
+} from "./tanahpedia/contribution-article-import.server";
+import { articleSourceHash } from "./tanahpedia/contribution-article-links.server";
 
 // ---------------------------------------------------------------------------
 // Lazy schema ensure — same DDL as data/mysql/tanah_article_link_proposal_upgrade.sql,
@@ -148,36 +156,30 @@ export async function linkSchemaDeployed(): Promise<boolean> {
 // Loaders
 // ---------------------------------------------------------------------------
 
-interface ArticleGenRow {
+interface ArticleGenRow extends ArticleReviewSource {
 	id: number;
-	perek_id: number;
-	author_id: number;
-	name: string;
-	abstract: string | null;
-	content: string | null;
 	coverage_verified: number;
-	content_hash: string | null;
 }
+
+const ARTICLE_REVIEW_FIELDS =
+	"id, perek_id AS perekId, author_id AS authorId, name, abstract, content";
 
 async function loadArticleRow(
 	articleId: number,
 ): Promise<ArticleGenRow | null> {
 	try {
 		return await queryOne<ArticleGenRow>(
-			`SELECT id, perek_id, author_id, name, abstract, content,
-			        coverage_verified, LOWER(HEX(content_hash)) AS content_hash
+			`SELECT ${ARTICLE_REVIEW_FIELDS}, coverage_verified
 			 FROM tanah_article WHERE id = ?`,
 			[articleId],
 		);
 	} catch (error) {
 		if (!isCoveringSourceSchemaMissing(error)) throw error;
-		const row = await queryOne<ArticleGenRow>(
-			`SELECT id, perek_id, author_id, name, abstract, content,
-			        0 AS coverage_verified, NULL AS content_hash
+		return await queryOne<ArticleGenRow>(
+			`SELECT ${ARTICLE_REVIEW_FIELDS}, 0 AS coverage_verified
 			 FROM tanah_article WHERE id = ?`,
 			[articleId],
 		);
-		return row;
 	}
 }
 
@@ -240,34 +242,18 @@ async function loadDedicationIds(articleId: number): Promise<number[]> {
 	return rows.map((r) => r.dedication_id);
 }
 
-async function loadSnapshot(articleId: number): Promise<ArticleLinkSnapshot> {
-	const [row, coveringSources, dedicationIds] = await Promise.all([
-		loadArticleRow(articleId),
-		loadCoveringSources(articleId),
-		loadDedicationIds(articleId),
+async function loadSnapshot(row: ArticleGenRow): Promise<ArticleLinkSnapshot> {
+	const [coveringSources, dedicationIds] = await Promise.all([
+		loadCoveringSources(row.id),
+		loadDedicationIds(row.id),
 	]);
-	if (!row) throw new Error(`מאמר ${articleId} לא נמצא`);
 	return {
-		perekId: row.perek_id,
-		authorId: row.author_id,
+		perekId: row.perekId,
+		authorId: row.authorId,
 		coverageVerified: row.coverage_verified === 1,
 		coveringSources,
 		dedicationIds,
 	};
-}
-
-/** The article's current generated content hash ("" when undeployed). */
-async function liveContentHash(articleId: number): Promise<string> {
-	try {
-		const row = await queryOne<{ h: string | null }>(
-			"SELECT LOWER(HEX(content_hash)) AS h FROM tanah_article WHERE id = ?",
-			[articleId],
-		);
-		return row?.h ?? "";
-	} catch (error) {
-		if (!isCoveringSourceSchemaMissing(error)) throw error;
-		return "";
-	}
 }
 
 /** The plain-text matching view the model and the extractor both see. */
@@ -312,7 +298,6 @@ interface ProposalRow {
 	applied_snapshot_json: string | null;
 	created_at: string | Date;
 	updated_at: string | Date;
-	live_hash?: string | null;
 }
 
 function parseJson<T>(value: unknown): T | null {
@@ -329,8 +314,10 @@ function parseJson<T>(value: unknown): T | null {
 const toIso = (v: string | Date | null): string | null =>
 	v === null ? null : v instanceof Date ? v.toISOString() : String(v);
 
-function rowToProposal(row: ProposalRow): LinkProposal {
-	const liveHash = row.live_hash ?? null;
+function rowToProposal(
+	row: ProposalRow,
+	liveHash: string | null,
+): LinkProposal {
 	return {
 		id: row.id,
 		runId: row.run_id,
@@ -369,9 +356,7 @@ function rowToProposal(row: ProposalRow): LinkProposal {
 	};
 }
 
-const PROPOSAL_SELECT = `SELECT p.*, LOWER(HEX(a.content_hash)) AS live_hash
-	 FROM tanah_article_link_proposal p
-	 JOIN tanah_article a ON a.id = p.article_id`;
+const PROPOSAL_SELECT = "SELECT p.* FROM tanah_article_link_proposal p";
 
 // ---------------------------------------------------------------------------
 // Generation
@@ -452,18 +437,25 @@ interface InsertableProposal {
 	snapshot: ArticleLinkSnapshot;
 }
 
+function promptVersionFor(generator: string): string {
+	return generator === HEURISTIC_GENERATOR_ID
+		? HEURISTIC_PROMPT_VERSION
+		: LINK_PROMPT_VERSION;
+}
+
 async function insertProposals(
 	conn: mysql.PoolConnection,
 	items: InsertableProposal[],
 ): Promise<number> {
 	let inserted = 0;
 	for (const item of items) {
+		const promptVersion = promptVersionFor(item.generator);
 		const result = await txExecute(
 			conn,
 			`INSERT IGNORE INTO tanah_article_link_proposal
 			 (id, run_id, article_id, relationship_key, action, target_json,
 			  target_label, evidence_json, rationale, confidence, conflict,
-			  status, dedupe_key, decision_key, generator, model,
+			  legacy_status, dedupe_key, decision_key, generator, model,
 			  prompt_version, base_content_hash, base_snapshot_json,
 			  prompt_tokens, completion_tokens)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -482,7 +474,7 @@ async function insertProposals(
 				item.draft.status,
 				dedupeKey(
 					item.generator,
-					LINK_PROMPT_VERSION,
+					promptVersion,
 					item.articleId,
 					item.baseContentHash,
 					item.draft,
@@ -490,7 +482,7 @@ async function insertProposals(
 				decisionKey(item.articleId, item.draft),
 				item.generator.slice(0, 120),
 				item.model?.slice(0, 120) ?? null,
-				LINK_PROMPT_VERSION,
+				promptVersion,
 				item.baseContentHash,
 				JSON.stringify(item.snapshot),
 				item.promptTokens,
@@ -520,7 +512,7 @@ async function upsertCheckpoint(
 		[
 			articleId,
 			generator.slice(0, 120),
-			LINK_PROMPT_VERSION,
+			promptVersionFor(generator),
 			contentHash,
 			runId,
 			proposalCount,
@@ -536,7 +528,12 @@ async function checkpointExists(
 	const row = await queryOne<{ article_id: number }>(
 		`SELECT article_id FROM tanah_article_link_checkpoint
 		 WHERE article_id = ? AND generator = ? AND prompt_version = ? AND content_hash = ?`,
-		[articleId, generator.slice(0, 120), LINK_PROMPT_VERSION, contentHash],
+		[
+			articleId,
+			generator.slice(0, 120),
+			promptVersionFor(generator),
+			contentHash,
+		],
 	);
 	return row !== null;
 }
@@ -561,8 +558,13 @@ export function validateGenerateInput(
  */
 export async function runLinkGeneration(
 	data: GenerateLinkProposalsInput,
-): Promise<{ runId: string; outcomes: ArticleGenerationOutcome[] }> {
+): Promise<{
+	runId: string;
+	outcomes: ArticleGenerationOutcome[];
+	prIds: string[];
+}> {
 	await ensureLinkSchema();
+	if (!data.dryRun) await ensureArticleLinkPromotionSchema();
 	const runId = randomUUID();
 	const engine = data.engine ?? "heuristic";
 	const wantsLlm = engine === "llm" || engine === "both";
@@ -581,10 +583,38 @@ export async function runLinkGeneration(
 				});
 				continue;
 			}
-			const contentHash = row.content_hash ?? "";
+			const contentHash = articleReviewToken(row);
 			const plainText = articlePlainText(row);
-			const snapshot = await loadSnapshot(articleId);
+			const snapshot = await loadSnapshot(row);
+			const literalCitations = extractCitations(plainText, catalogue).resolved;
+			const grounding: ArticleLiteralGrounding = {
+				articleId: String(articleId),
+				sourceHash: articleSourceHash(row),
+				coordinates: expandLiteralCitationCoordinates(literalCitations),
+				chapters: [
+					...new Set(literalCitations.map((citation) => citation.perekId)),
+				]
+					.sort((a, b) => a - b)
+					.map((id) => {
+						const perek = catalogue.perakim.find((perek) => perek.id === id);
+						if (!perek) throw new Error("Missing literal citation chapter");
+						return {
+							id,
+							fingerprint: createHash("sha256")
+								.update(
+									canonicalJson({
+										seferName: perek.seferName,
+										additionalLetter: perek.additionalLetter,
+										perekInContext: perek.perekInContext,
+										pasukCount: perek.pasukCount,
+									}),
+								)
+								.digest("hex"),
+						};
+					}),
+			};
 			const drafts: InsertableProposal[] = [];
+			const successfulGenerators = new Set<string>();
 
 			const wantHeuristic = engine === "heuristic" || engine === "both";
 			const llmGenerator = `openai:${process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"}`;
@@ -637,14 +667,15 @@ export async function runLinkGeneration(
 						snapshot,
 					});
 				}
+				successfulGenerators.add(HEURISTIC_GENERATOR_ID);
 			}
 
 			if (runLlm) {
 				const generator = llmGenerator;
-				const perekModel = catalogue.perakim.find((p) => p.id === row.perek_id);
+				const perekModel = catalogue.perakim.find((p) => p.id === row.perekId);
 				const perekLabel = perekModel
 					? cataloguePerekLabel(perekModel)
-					: `פרק ${row.perek_id}`;
+					: `פרק ${row.perekId}`;
 				const llmResult = await llmCaller({
 					system: buildArticleLinkSystemPrompt(),
 					user: buildArticleLinkUserMessage({
@@ -653,11 +684,11 @@ export async function runLinkGeneration(
 						articleAbstract: row.abstract,
 						plainText,
 						current: {
-							perekId: row.perek_id,
+							perekId: row.perekId,
 							perekLabel,
-							authorId: row.author_id,
+							authorId: row.authorId,
 							authorName:
-								catalogue.authors.find((a) => a.id === row.author_id)?.name ??
+								catalogue.authors.find((a) => a.id === row.authorId)?.name ??
 								null,
 							coverageVerified: row.coverage_verified === 1,
 							coveringSources: snapshot.coveringSources.map((c) => {
@@ -686,11 +717,37 @@ export async function runLinkGeneration(
 				} catch {
 					throw new Error("המודל החזיר JSON לא תקין");
 				}
+				if (
+					!parsed ||
+					typeof parsed !== "object" ||
+					Array.isArray(parsed) ||
+					(!Object.hasOwn(parsed, "proposals") &&
+						!Object.hasOwn(parsed, "abstentions")) ||
+					(Object.hasOwn(parsed, "proposals") &&
+						!Array.isArray(parsed.proposals)) ||
+					(Object.hasOwn(parsed, "abstentions") &&
+						!Array.isArray(parsed.abstentions))
+				) {
+					throw new Error(
+						"LLM response must be an object containing proposals and/or abstentions arrays; correct the response and retry generation",
+					);
+				}
 				const validated = validateModelOutput(parsed, {
 					catalogue,
 					plainText,
 					snapshot,
 				});
+				const submittedItems =
+					(parsed.proposals?.length ?? 0) + (parsed.abstentions?.length ?? 0);
+				if (
+					submittedItems > 0 &&
+					validated.drafts.length === 0 &&
+					validated.abstentions.length === 0
+				) {
+					throw new Error(
+						"LLM returned only malformed proposals or abstentions; correct the response and retry generation",
+					);
+				}
 				for (const draft of validated.drafts) {
 					drafts.push({
 						id: randomUUID(),
@@ -705,8 +762,51 @@ export async function runLinkGeneration(
 						snapshot,
 					});
 				}
+				successfulGenerators.add(generator);
 			}
 
+			const coverageChanges: ArticleLinkChangeInput[] = [];
+			for (const item of drafts) {
+				const draft = item.draft;
+				if (
+					draft.relationshipKey !== "coveringSources" ||
+					!["add", "replace"].includes(draft.action)
+				)
+					continue;
+				const coordinates =
+					"pasukCoordinates" in draft.target
+						? draft.target.pasukCoordinates
+						: undefined;
+				if (!coordinates?.length) {
+					if (
+						draft.action === "add" &&
+						item.generator !== HEURISTIC_GENERATOR_ID
+					)
+						throw new Error(
+							"Literal citations could not be resolved; no proposals were created",
+						);
+					continue;
+				}
+				const change = validateArticleLinkChange({
+					kind: "article_links",
+					targetId: String(articleId),
+					after: {
+						commands: [
+							{
+								relationshipKey: "coveringSources",
+								action: draft.action,
+								target: { pasukCoordinates: coordinates },
+							},
+						],
+					},
+				});
+				assertLiteralArticleCoverage(
+					change,
+					{ ...snapshot, sourceHash: grounding.sourceHash },
+					[grounding],
+				);
+				coverageChanges.push(change);
+			}
 			if (data.dryRun) {
 				outcomes.push({
 					articleId,
@@ -717,31 +817,23 @@ export async function runLinkGeneration(
 			}
 
 			const inserted = await transaction(async (conn) => {
+				await assertCurrentAgentArticleGrounding(conn, coverageChanges, {
+					people: [],
+					places: [],
+					entities: [],
+					targets: [],
+					articleGroundings: [grounding],
+				});
 				const count = await insertProposals(conn, drafts);
-				const heuristicCount = drafts.filter(
-					(d) => d.generator === HEURISTIC_GENERATOR_ID,
-				).length;
-				const llmDrafts = drafts.filter(
-					(d) => d.generator !== HEURISTIC_GENERATOR_ID,
-				);
-				if (wantHeuristic) {
+				await promoteLegacyArticleLinkProposals(conn, articleId);
+				for (const generator of successfulGenerators) {
 					await upsertCheckpoint(
 						conn,
 						articleId,
-						HEURISTIC_GENERATOR_ID,
+						generator,
 						contentHash,
 						runId,
-						heuristicCount,
-					);
-				}
-				if (llmDrafts.length > 0) {
-					await upsertCheckpoint(
-						conn,
-						articleId,
-						llmDrafts[0].generator,
-						contentHash,
-						runId,
-						llmDrafts.length,
+						drafts.filter((draft) => draft.generator === generator).length,
 					);
 				}
 				return count;
@@ -764,7 +856,11 @@ export async function runLinkGeneration(
 			});
 		}
 	}
-	return { runId, outcomes };
+	return {
+		runId,
+		outcomes,
+		prIds: data.dryRun ? [] : await articleLinkContributionIds(data.articleIds),
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -803,7 +899,23 @@ export async function listProposals(
 			 ORDER BY p.created_at DESC, p.id LIMIT ?`,
 		[...params, limit],
 	);
-	return rows.map(rowToProposal);
+	// Read each article once even if it backs several proposal rows.
+	const articleIds = [
+		...new Set(
+			rows.filter((r) => r.base_content_hash).map((r) => r.article_id),
+		),
+	];
+	const articles = articleIds.length
+		? await query<ArticleReviewSource & { id: number }>(
+				`SELECT ${ARTICLE_REVIEW_FIELDS} FROM tanah_article
+				 WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id INT PATH '$')) ids)`,
+				[JSON.stringify(articleIds)],
+			)
+		: [];
+	const hashes = new Map(articles.map((a) => [a.id, articleReviewToken(a)]));
+	return rows.map((row) =>
+		rowToProposal(row, hashes.get(row.article_id) ?? null),
+	);
 }
 
 export interface LinkProposalDetail {
@@ -817,19 +929,19 @@ export async function getProposalDetail(
 	id: string,
 ): Promise<LinkProposalDetail | null> {
 	await ensureLinkSchema();
-	const row = await queryOne<ProposalRow>(`${PROPOSAL_SELECT} WHERE p.id = ?`, [
+	const rows = await query<ProposalRow>(`${PROPOSAL_SELECT} WHERE p.id = ?`, [
 		id,
 	]);
+	const row = rows[0];
 	if (!row) return null;
-	const article = await queryOne<{ name: string }>(
-		"SELECT name FROM tanah_article WHERE id = ?",
-		[row.article_id],
-	);
+	const article = await loadArticleRow(row.article_id);
+	if (!article) throw new Error(`מאמר ${row.article_id} לא נמצא`);
+	const liveContentHash = articleReviewToken(article);
 	return {
-		proposal: rowToProposal(row),
-		articleName: article?.name ?? `#${row.article_id}`,
-		liveSnapshot: await loadSnapshot(row.article_id),
-		liveContentHash: await liveContentHash(row.article_id),
+		proposal: rowToProposal(row, liveContentHash),
+		articleName: article.name,
+		liveSnapshot: await loadSnapshot(article),
+		liveContentHash,
 	};
 }
 
@@ -894,98 +1006,20 @@ export interface ReviewInput {
 	reviewNotes?: string;
 }
 
+/** Legacy review/apply URLs remain resolvable, but all decisions now belong to
+ * the ordinary PR. A caller-supplied old reviewer string cannot grant authority. */
 export async function reviewProposal(
 	data: ReviewInput,
-	reviewer: string,
+	_reviewer: string,
 ): Promise<{ id: string; status: LinkProposalStatus }> {
+	const { legacyArticleLinkContribution } = await import(
+		"./tanahpedia/contribution-article-import.server"
+	);
 	await ensureLinkSchema();
-	return await transaction(async (conn) => {
-		const row = await txQueryOne<ProposalRow>(
-			conn,
-			"SELECT * FROM tanah_article_link_proposal WHERE id = ? FOR UPDATE",
-			[data.id],
-		);
-		if (!row) throw new Error("ההצעה לא נמצאה");
-		if (row.status === "applied") {
-			throw new Error("לא ניתן לשנות הצעה שכבר יושמה");
-		}
-		if (row.status === "rejected" && data.decision === "reject") {
-			return { id: data.id, status: "rejected" as const };
-		}
-		const liveHash = await liveContentHash(row.article_id);
-		const stale =
-			row.base_content_hash !== "" &&
-			liveHash !== "" &&
-			liveHash !== row.base_content_hash;
-
-		if (data.decision === "reject") {
-			await txExecute(
-				conn,
-				`UPDATE tanah_article_link_proposal
-						 SET status = 'rejected', reviewer = ?, reviewed_at = UTC_TIMESTAMP(6),
-						     review_notes = ?
-						 WHERE id = ?`,
-				[reviewer, data.reviewNotes?.slice(0, 1000) ?? null, data.id],
-			);
-			return { id: data.id, status: "rejected" as const };
-		}
-
-		// approve — a stale article must be regenerated, not approved blind.
-		if (stale) {
-			throw new Error("תוכן המאמר השתנה מאז ההפקה — יש להפיק מחדש לפני אישור");
-		}
-		if (data.reviewPatch !== undefined) {
-			const catalogue = await loadTargetCatalogue();
-			const snapshot = await loadSnapshot(row.article_id);
-			const normalized = normalizeTarget(
-				row.relationship_key,
-				data.reviewPatch as unknown as Record<string, unknown>,
-				catalogue,
-				snapshot,
-			);
-			if (normalized.heldReason || !normalized.target) {
-				/* istanbul ignore next -- normalizeTarget failures always carry heldReason */
-				const reason = normalized.heldReason ?? "יעד לא נפתר";
-				throw new Error(`התיקון אינו חוקי: ${reason}`);
-			}
-			/* istanbul ignore next -- successful normalizations always carry a label */
-			const targetLabel = normalized.label ?? row.target_label;
-			await txExecute(
-				conn,
-				`UPDATE tanah_article_link_proposal
-						 SET status = 'approved', reviewer = ?, reviewed_at = UTC_TIMESTAMP(6),
-						     review_patch_json = ?, review_notes = ?, target_label = ?
-						 WHERE id = ?`,
-				[
-					reviewer,
-					JSON.stringify(normalized.target),
-					data.reviewNotes?.slice(0, 1000) ?? null,
-					targetLabel.slice(0, 500),
-					data.id,
-				],
-			);
-		} else {
-			if (row.status === "held") {
-				throw new Error("הצעה מוקפאת דורשת תיקון ידני לפני אישור");
-			}
-			await txExecute(
-				conn,
-				`UPDATE tanah_article_link_proposal
-						 SET status = 'approved', reviewer = ?, reviewed_at = UTC_TIMESTAMP(6),
-						     review_notes = ?
-						 WHERE id = ?`,
-				[reviewer, data.reviewNotes?.slice(0, 1000) ?? null, data.id],
-			);
-		}
-		return { id: data.id, status: "approved" as const };
-	});
+	const pr = await legacyArticleLinkContribution(data.id);
+	if (!pr) throw new Error("ההצעה לא נמצאה");
+	throw new Error(`יש לסקור את PR #${pr.number}: /?tab=prs&id=${pr.id}`);
 }
-
-// ---------------------------------------------------------------------------
-// Apply — approved patches only, through the shared write path. The
-// proposal row lock serializes concurrent applies; the mutation's own
-// freshness guards reject a write that raced an unseen edit.
-// ---------------------------------------------------------------------------
 
 export interface ApplyOutcome {
 	id: string;
@@ -993,237 +1027,26 @@ export interface ApplyOutcome {
 	detail?: string;
 }
 
-/** Is the live state already what the proposal wanted — idempotent retry. */
-function alreadySatisfied(
-	relationshipKey: string,
-	action: string,
-	target: ProposalTarget,
-	snapshot: ArticleLinkSnapshot,
-): boolean {
-	const coords = (target as { pasukCoordinates?: PasukCoordinate[] })
-		.pasukCoordinates;
-	switch (relationshipKey) {
-		case "primaryPerek":
-			return (
-				action === "replace" &&
-				snapshot.perekId === (target as { perekId?: number }).perekId
-			);
-		case "author":
-			return (
-				action === "replace" &&
-				snapshot.authorId === (target as { authorId?: number }).authorId
-			);
-		case "coveringSources": {
-			const live = new Set(
-				snapshot.coveringSources.map((c) => `${c.perekId}:${c.pasuk}`),
-			);
-			const wanted = new Set(
-				(coords ?? []).map((c) => `${c.perekId}:${c.pasuk}`),
-			);
-			if (action === "add") return [...wanted].every((k) => live.has(k));
-			/* istanbul ignore next -- replace/clear always plan a mutation, so
-			   only add/remove intents can reach this cannot-apply check */
-			if (action !== "remove") return false;
-			return [...wanted].every((k) => !live.has(k));
-		}
-		case "dedicationAssignments": {
-			const dedicationId = (target as { dedicationId?: number }).dedicationId;
-			if (!Number.isInteger(dedicationId)) return false;
-			const has = snapshot.dedicationIds.includes(dedicationId as number);
-			return action === "add" ? has : action === "remove" ? !has : false;
-		}
-		default:
-			return false;
-	}
-}
-
-async function applyOne(id: string, reviewer: string): Promise<ApplyOutcome> {
-	return await transaction(async (conn) => {
-		const row = await txQueryOne<ProposalRow>(
-			conn,
-			"SELECT * FROM tanah_article_link_proposal WHERE id = ? FOR UPDATE",
-			[id],
-		);
-		if (!row) return { id, outcome: "error" as const, detail: "not found" };
-		if (row.status === "applied") {
-			return { id, outcome: "already-applied" as const };
-		}
-		if (row.status !== "approved") {
-			return {
-				id,
-				outcome: "error" as const,
-				detail: `status "${row.status}" is not applicable — approve first`,
-			};
-		}
-
-		const articleId = row.article_id;
-		const [liveHash, snapshot] = await Promise.all([
-			liveContentHash(articleId),
-			loadSnapshot(articleId),
-		]);
-		const stale =
-			row.base_content_hash !== "" &&
-			liveHash !== "" &&
-			liveHash !== row.base_content_hash;
-		if (stale) {
-			await txExecute(
-				conn,
-				`UPDATE tanah_article_link_proposal SET status = 'stale' WHERE id = ?`,
-				[id],
-			);
-			return {
-				id,
-				outcome: "stale" as const,
-				detail: "article content changed since generation — regenerate",
-			};
-		}
-
-		const proposal: Pick<
-			LinkProposal,
-			"relationshipKey" | "action" | "target" | "reviewPatch" | "id"
-		> = {
-			id: row.id,
-			relationshipKey: row.relationship_key,
-			action: row.action as LinkProposal["action"],
-			target:
-				parseJson<ProposalTarget>(row.target_json) ?? ({} as ProposalTarget),
-			reviewPatch: parseJson(row.review_patch_json),
-		};
-		const effectiveTarget = proposal.reviewPatch ?? proposal.target;
-		const plan = planProposalApply(proposal, snapshot, liveHash, reviewer);
-
-		if (plan.kind === "cannot-apply") {
-			if (
-				alreadySatisfied(
-					row.relationship_key,
-					row.action,
-					effectiveTarget,
-					snapshot,
-				)
-			) {
-				// A prior apply committed the write but crashed before marking —
-				// the retry recognizes the state and completes the record.
-				await txExecute(
-					conn,
-					`UPDATE tanah_article_link_proposal
-					 SET status = 'applied', applied_at = UTC_TIMESTAMP(6),
-					     applied_snapshot_json = ?
-					 WHERE id = ?`,
-					[JSON.stringify(snapshot), id],
-				);
-				return {
-					id,
-					outcome: "already-applied" as const,
-					detail: "live state already matched the proposal",
-				};
-			}
-			await txExecute(
-				conn,
-				`UPDATE tanah_article_link_proposal SET conflict = ? WHERE id = ?`,
-				[plan.reason.slice(0, 500), id],
-			);
-			return { id, outcome: "conflict" as const, detail: plan.reason };
-		}
-
-		let appliedSnapshot: ArticleLinkSnapshot;
-		if (plan.kind === "article-mutation") {
-			try {
-				const result = await updateArticleRelationships(articleId, plan.input);
-				appliedSnapshot = {
-					perekId: result.relationships.perekId,
-					authorId: result.relationships.authorId,
-					coverageVerified: result.relationships.coverageVerified,
-					coveringSources: result.relationships.coveringSources,
-					dedicationIds: snapshot.dedicationIds,
-				};
-			} catch (error) {
-				await txExecute(
-					conn,
-					`UPDATE tanah_article_link_proposal SET conflict = ? WHERE id = ?`,
-					[
-						`apply rejected by the write contract: ${error instanceof Error ? error.message : String(error)}`.slice(
-							0,
-							500,
-						),
-						id,
-					],
-				);
-				return {
-					id,
-					outcome: "conflict" as const,
-					detail: error instanceof Error ? error.message : String(error),
-				};
-			}
-		} else {
-			// dedication aggregate path — the dedication owns its target set.
-			const result = await applyArticleDedicationLink({
-				dedicationId: plan.dedicationId,
-				articleId,
-				op: plan.op,
-				expiresAt: plan.expiresAt,
-			});
-			if (!result.changed) {
-				/* istanbul ignore next -- the dedication plan's own preconditions
-				   exclude exactly the states alreadySatisfied accepts, so a
-				   refused write can never be already-satisfied */
-				if (
-					alreadySatisfied(
-						row.relationship_key,
-						row.action,
-						effectiveTarget,
-						snapshot,
-					)
-				) {
-					await txExecute(
-						conn,
-						`UPDATE tanah_article_link_proposal
-						 SET status = 'applied', applied_at = UTC_TIMESTAMP(6),
-						     applied_snapshot_json = ?
-						 WHERE id = ?`,
-						[JSON.stringify(snapshot), id],
-					);
-					return { id, outcome: "already-applied" as const };
-				}
-				await txExecute(
-					conn,
-					`UPDATE tanah_article_link_proposal SET conflict = ? WHERE id = ?`,
-					[(result.reason ?? "dedication write refused").slice(0, 500), id],
-				);
-				return {
-					id,
-					outcome: "conflict" as const,
-					detail: result.reason,
-				};
-			}
-			const refreshed = await loadSnapshot(articleId);
-			appliedSnapshot = refreshed;
-		}
-
-		await txExecute(
-			conn,
-			`UPDATE tanah_article_link_proposal
-			 SET status = 'applied', applied_at = UTC_TIMESTAMP(6),
-			     applied_snapshot_json = ?, conflict = NULL
-			 WHERE id = ?`,
-			[JSON.stringify(appliedSnapshot), id],
-		);
-		return { id, outcome: "applied" as const };
-	});
-}
-
 export async function applyProposals(
 	ids: string[],
-	reviewer: string,
+	_reviewer: string,
 ): Promise<{ outcomes: ApplyOutcome[] }> {
 	await ensureLinkSchema();
-	if (!articleApiConfigured()) {
-		throw new Error(
-			"ARTICLE_API_KEY אינו מוגדר - החלת הצעות דורשת את נתיב הכתיבה המאומת של ה-API",
-		);
-	}
+	const { legacyArticleLinkContribution } = await import(
+		"./tanahpedia/contribution-article-import.server"
+	);
 	const outcomes: ApplyOutcome[] = [];
 	for (const id of ids) {
-		outcomes.push(await applyOne(id, reviewer));
+		const pr = await legacyArticleLinkContribution(id);
+		outcomes.push(
+			pr
+				? {
+						id,
+						outcome: pr.state === "merged" ? "already-applied" : "conflict",
+						detail: `יש לסקור ולמזג את PR #${pr.number}: /?tab=prs&id=${pr.id}`,
+					}
+				: { id, outcome: "error", detail: "ההצעה לא נמצאה" },
+		);
 	}
 	return { outcomes };
 }
@@ -1245,7 +1068,12 @@ export async function pipelineStatus(): Promise<LinkPipelineStatus> {
 		articleApiConfigured: articleApiConfigured(),
 		contractVersion: ARTICLE_RELATIONSHIP_REGISTRY.contractVersion,
 		supportedKeys: ARTICLE_RELATIONSHIP_REGISTRY.relationships
-			.filter((r) => r.status === "supported" && r.operations.length > 1)
+			.filter(
+				(r) =>
+					r.key !== "author" &&
+					r.status === "supported" &&
+					r.operations.length > 1,
+			)
 			.map((r) => r.key),
 		pendingKeys: ARTICLE_RELATIONSHIP_REGISTRY.relationships
 			.filter((r) => r.status === "pending-schema")

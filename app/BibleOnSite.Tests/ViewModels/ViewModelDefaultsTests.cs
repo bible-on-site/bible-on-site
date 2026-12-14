@@ -35,7 +35,11 @@ public class ViewModelDefaultsTests
             sound.EffectsVolume.Should().Be(1);
             var support = new SupportPreferencesViewModel();
             support.ExportLogsCommand.Should().NotBeNull();
+            var bookmarks = new BookmarksPreferencesViewModel();
+            bookmarks.IsEmpty.Should().BeTrue();
             vm.Source.Should().BeEmpty();
+            vm.BookmarkActionDescription.Should().Be("שמירת סימנייה: הפרק",
+                "without a loaded perek the bookmark action falls back to the generic noun");
             vm.SeferTanahUsName.Should().BeEmpty();
             vm.Additional.Should().BeNull();
             vm.AdditionalHeb.Should().BeEmpty();
@@ -170,5 +174,27 @@ public class ViewModelDefaultsTests
         entry.Occurrences.Should().BeEmpty();
         entry.Entities.Should().BeEmpty();
         entry.SynonymTargets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void EntryViewModel_HasImages_TracksTheImagesCollection()
+    {
+        var entry = new TanahpediaEntryViewModel();
+        entry.HasImages.Should().BeFalse();
+
+        entry.Images.Add(new TanahpediaImageLink());
+        entry.HasImages.Should().BeTrue();
+    }
+
+    [Fact]
+    public void EntryViewModel_ToggleImageAttributionCommand_FlipsTheExpansionFlag()
+    {
+        var entry = new TanahpediaEntryViewModel();
+        var link = new TanahpediaImageLink();
+
+        entry.ToggleImageAttributionCommand.Execute(link);
+        link.IsAttributionExpanded.Should().BeTrue();
+        entry.ToggleImageAttributionCommand.Execute(link);
+        link.IsAttributionExpanded.Should().BeFalse();
     }
 }

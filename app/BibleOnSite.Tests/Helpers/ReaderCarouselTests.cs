@@ -176,6 +176,8 @@ public class ReaderCarouselTests
         rig.Scrolls.Should().ContainSingle("a rotation invalidates the item sizing and re-snaps once");
         rig.Scrolls[0].Index.Should().Be(2, "the resnap lands on the logical position, not index 0");
         rig.Scrolls[0].IsAnimated.Should().BeFalse();
+        rig.Scrolls[0].ScrollToPosition.Should().Be(ScrollToPosition.Center,
+            "a resize must fully re-center the current item; MakeVisible can leave it stranded mid-item (#3923)");
     }
 
     [Fact]

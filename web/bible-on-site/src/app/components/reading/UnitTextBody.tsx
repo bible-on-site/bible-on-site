@@ -1,4 +1,8 @@
 import { Ptuah } from "@/app/929/[number]/components/Ptuha";
+import {
+	RecitationLink,
+	RecitationWordControl,
+} from "@/app/929/[number]/components/RecitationPlayer";
 import { Stuma } from "@/app/929/[number]/components/Stuma";
 import { TanahpediaLink } from "@/app/929/[number]/components/TanahpediaLink";
 import { renderPasukSegmentsWithEntityRefs } from "@/app/929/[number]/components/pasuk-renderer";
@@ -9,6 +13,7 @@ import { type PerekSlice, rangesPerekSlices } from "@/lib/reading/ranges";
 import { buildEntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import { toLetters } from "gematry";
+import { AliyahMarkerButton } from "./AliyahMarkerButton";
 import styles from "./reading-unit-text.module.css";
 
 /** The slice of canonical perek data the renderer needs. */
@@ -44,7 +49,18 @@ function mergeBoundaryMarkers(
 		group.push(mark);
 	}
 	return [...groups.values()].map((group) => {
-		if (group.length === 1) return group[0];
+		const detailFor = (mark: UnitBoundaryMarker) =>
+			mark.detail ?? [mark.tag, mark.label].filter(Boolean).join(" ");
+		if (group.length === 1) {
+			const [mark] = group;
+			return {
+				...mark,
+				// Even a single layer carries structured visibility metadata for
+				// the saved-minhag detail filter; its sparse `detail` contract is
+				// unchanged so fallback tag+ordinal markers stay inline-only.
+				detailLayers: [{ ...mark, detail: detailFor(mark) }],
+			};
+		}
 		// Agreeing variant/custom layers keep the merged detail but add
 		// no tag of their own — only the shared schemes/contexts show.
 		const nonVariant = group.filter((mark) => mark.category !== "variant");
@@ -63,12 +79,22 @@ function mergeBoundaryMarkers(
 			role: group[0].role,
 			tag: [...tags].join("+"),
 			category,
-			detail: group
-				.map(
-					(mark) =>
-						mark.detail ?? [mark.tag, mark.label].filter(Boolean).join(" "),
-				)
-				.join("\n"),
+			includesBaseLayer: group.some((mark) => mark.includesBaseLayer),
+			variantIds: [
+				...new Set(group.flatMap((mark) => mark.variantIds ?? [])),
+			],
+			fallbackCustomIds: [
+				...new Set(group.flatMap((mark) => mark.fallbackCustomIds ?? [])),
+			],
+			detail: group.map(detailFor).join("\n"),
+			// The display string flattens coincident layers, but visibility is
+			// per layer under a saved minhag. Keep the structured constituents
+			// so the client marker can drop hidden divisions from both tooltip
+			// and accessible name without splitting the shared pill (#3883).
+			detailLayers: group.map((mark) => ({
+				...mark,
+				detail: detailFor(mark),
+			})),
 		};
 	});
 }
@@ -97,6 +123,20 @@ export interface UnitBoundaryMarker {
 	category?: string;
 	/** Richer hover/focus/touch detail; also the accessible name. */
 	detail?: string;
+	/** True when one of the merged layers is the catalogue's common
+	 * division rather than a named alternative. */
+	includesBaseLayer?: boolean;
+	/** Published custom ids whose alternative layers this (possibly
+	 * merged) marker represents. Empty/absent for the common division. */
+	variantIds?: readonly string[];
+	/** Customs without a named alternative for which the common division is
+	 * the documented fallback. An explicitly empty array means every custom
+	 * publishes a substitute for this layer. */
+	fallbackCustomIds?: readonly string[];
+	/** Constituent unmerged layers behind a coincident marker, each with
+	 * its own detail and visibility metadata. Derived at render time; the
+	 * serialized boundary catalogue stays unmerged. */
+	detailLayers?: readonly UnitBoundaryMarker[];
 }
 
 /**
@@ -118,6 +158,7 @@ export function UnitTextBody({
 	boundaryMarkers,
 	emphasisMarkerKey,
 	modestPerekLabels,
+	recitationWords,
 }: {
 	ranges: ScriptureRange[];
 	entityRefsByPerek: Record<number, PerekEntityReference[]>;
@@ -147,6 +188,10 @@ export function UnitTextBody({
 	 * Haftarah text, which shares the page with an annotated Torah
 	 * reading (issue #2519). */
 	modestPerekLabels?: boolean;
+	/** Wrap each spoken word in the shared recitation control (issue
+	 * #3259): inside a `RangeRecitationPlayer` the words play and
+	 * highlight, outside one they render plain text unchanged. */
+	recitationWords?: boolean;
 }) {
 	const slices = rangesPerekSlices(ranges, pasukCount);
 	const multiPerek = new Set(slices.map((slice) => slice.perekId)).size > 1;
@@ -161,11 +206,18 @@ export function UnitTextBody({
 	}
 	// Only a coordinate's first slice emits its anchor id — an
 	// intentionally repeated pasuk renders text again, not a second id.
+	// Each rendered copy also gets a 0-based occurrence ordinal: identical
+	// copies share recording timestamps, so the recitation controls use
+	// the ordinal to tap and highlight the right instance.
 	const firstSliceByCoord = new Map<string, number>();
+	const occurrenceByPasuk = new Map<string, number>();
+	const coordCounts = new Map<string, number>();
 	slices.forEach((slice, index) => {
 		for (let pasuk = slice.startPasuk; pasuk <= slice.endPasuk; pasuk++) {
 			const coord = `${slice.perekId}-${pasuk}`;
 			if (!firstSliceByCoord.has(coord)) firstSliceByCoord.set(coord, index);
+			occurrenceByPasuk.set(`${index}-${pasuk}`, coordCounts.get(coord) ?? 0);
+			coordCounts.set(coord, (coordCounts.get(coord) ?? 0) + 1);
 		}
 	});
 	return (
@@ -176,6 +228,7 @@ export function UnitTextBody({
 					slice={slice}
 					sliceIndex={sliceIndex}
 					firstSliceByCoord={firstSliceByCoord}
+					occurrenceByPasuk={occurrenceByPasuk}
 					anchorScope={anchorScope}
 					entityRefs={entityRefsByPerek[slice.perekId] ?? []}
 					resolvePerek={resolvePerek}
@@ -186,6 +239,7 @@ export function UnitTextBody({
 					firstPosition={
 						unitPositionMarkers ? firstPositions[sliceIndex] : undefined
 					}
+					recitationWords={recitationWords}
 				/>
 			))}
 		</>
@@ -196,6 +250,7 @@ function UnitPerekSlice({
 	slice,
 	sliceIndex,
 	firstSliceByCoord,
+	occurrenceByPasuk,
 	anchorScope,
 	entityRefs,
 	resolvePerek,
@@ -204,10 +259,14 @@ function UnitPerekSlice({
 	boundaryMarkers,
 	emphasisMarkerKey,
 	firstPosition,
+	recitationWords,
 }: {
 	slice: PerekSlice;
 	sliceIndex: number;
 	firstSliceByCoord: Map<string, number>;
+	/** `"sliceIndex-pasuk"` → that rendered copy's ordinal among this
+	 * coordinate's copies (0-based, in declared reading order). */
+	occurrenceByPasuk: Map<string, number>;
 	anchorScope?: string;
 	entityRefs: PerekEntityReference[];
 	resolvePerek: UnitTextPerekResolver;
@@ -216,6 +275,7 @@ function UnitPerekSlice({
 	boundaryMarkers?: ReadonlyMap<string, readonly UnitBoundaryMarker[]>;
 	emphasisMarkerKey?: string;
 	firstPosition?: number;
+	recitationWords?: boolean;
 }) {
 	const perek = resolvePerek(slice.perekId);
 	if (!perek) return null;
@@ -290,45 +350,23 @@ function UnitPerekSlice({
 										 * ordinals distinguishable and the button's
 										 * focus/hover — and its touch tap — reveals the
 										 * full division detail. */
-										<button
+										<AliyahMarkerButton
 											key={mark.key}
-											type="button"
-											className={styles.aliyahBreakLabel}
-											data-aliyah-marker=""
-											data-aliyah-key={mark.key}
-											data-aliyah-role={mark.role}
-											data-aliyah-category={mark.category}
-											data-aliyah-selected={
+											markerKey={mark.key}
+											label={mark.label}
+											role={mark.role}
+											tag={mark.tag}
+											category={mark.category}
+											includesBaseLayer={mark.includesBaseLayer}
+											variantIds={mark.variantIds}
+											fallbackCustomIds={mark.fallbackCustomIds}
+											detailLayers={mark.detailLayers}
+											selected={
 												emphasisMarkerKey != null &&
-												mark.key.split(" ").includes(emphasisMarkerKey)
-													? ""
-													: undefined
+												` ${mark.key} `.includes(` ${emphasisMarkerKey} `)
 											}
-											aria-label={
-												mark.detail ??
-												[mark.tag, mark.label].filter(Boolean).join(" ")
-											}
-										>
-											{mark.tag && (
-												<span
-													className={styles.aliyahMarkerTag}
-													aria-hidden="true"
-												>
-													{mark.tag}
-												</span>
-											)}{" "}
-											<span className={styles.aliyahMarkerOrdinal}>
-												{mark.label}
-											</span>
-											{mark.detail && (
-												<span
-													className={styles.aliyahMarkerDetail}
-													aria-hidden="true"
-												>
-													{mark.detail}
-												</span>
-											)}
-										</button>
+											detail={mark.detail}
+										/>
 									))}
 								</span>
 							)}
@@ -344,15 +382,54 @@ function UnitPerekSlice({
 								Ptuah,
 								Stuma,
 								perekStyles.qri,
-								(entryUniqueName, children, key) => (
-									<TanahpediaLink
-										key={key}
-										entryUniqueName={entryUniqueName}
-										className={perekStyles.tanahpediaLink}
-									>
-										{children}
-									</TanahpediaLink>
-								),
+								(entryUniqueName, children, key) =>
+									recitationWords ? (
+										// Keep entity links out of listening mode so
+										// interactive elements never nest — the same
+										// RecitationLink swap the /929 reader uses. The
+										// perek scopes listening mode: a perek without a
+										// recording keeps its links even when sibling
+										// perakim in the section play.
+										<RecitationLink
+											key={key}
+											perek={slice.perekId}
+											link={
+												<TanahpediaLink
+													key={key}
+													entryUniqueName={entryUniqueName}
+													className={perekStyles.tanahpediaLink}
+												>
+													{children}
+												</TanahpediaLink>
+											}
+										>
+											{children}
+										</RecitationLink>
+									) : (
+										<TanahpediaLink
+											key={key}
+											entryUniqueName={entryUniqueName}
+											className={perekStyles.tanahpediaLink}
+										>
+											{children}
+										</TanahpediaLink>
+									),
+								recitationWords
+									? (wrappedPasuk, segment, text) => (
+											<RecitationWordControl
+												perek={slice.perekId}
+												pasuk={wrappedPasuk}
+												segment={segment}
+												occurrence={occurrenceByPasuk.get(
+													`${sliceIndex}-${wrappedPasuk}`,
+												)}
+												plainWhenInactive
+											>
+												{text}
+											</RecitationWordControl>
+										)
+									: undefined,
+								slice.perekId,
 							)}{" "}
 						</span>
 					);

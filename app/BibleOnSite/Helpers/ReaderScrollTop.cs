@@ -1,15 +1,43 @@
 namespace BibleOnSite.Helpers;
 
 /// <summary>
-/// The reader's text-tab reselect: when scripture is already showing, tapping
-/// א ב ג animates the currently visible reading unit's vertical content back
-/// to its start — the first row beneath the unit header (#2624). The host
-/// carousel is virtualized, so the realized scroll surface is resolved by the
-/// current unit's identity rather than by carousel position or first match.
+/// Returns the currently visible reading unit to its start, including any
+/// header that scrolls with the text. The host carousel is virtualized, so
+/// the realized scroll surface is resolved by the current unit's identity.
 /// Shared by the על הפרק, פרשה על הפרק and מסורה readers (#2573).
 /// </summary>
 public static class ReaderScrollTop
 {
+    /// <summary>
+    /// Recitation follow scroll (#3728): brings the row carrying the spoken
+    /// verse into view with the least motion needed —
+    /// <see cref="ScrollToPosition.MakeVisible"/> is a no-op while the row is
+    /// already on screen. Returns false when the surface is not realized yet
+    /// (mid-swipe recycling, still loading) so the call stays a no-op instead
+    /// of scrolling a stale list.
+    /// </summary>
+    public static bool ScrollToItem(CollectionView? list, object? item)
+    {
+        if (list is null || item is null || !list.IsVisible || list.Handler is null || list.Height <= 0)
+        {
+            return false;
+        }
+        list.ScrollTo(item, position: ScrollToPosition.MakeVisible, animate: AnimateScroll());
+        return true;
+    }
+
+    /// <summary>Scrolls an explicitly owned top-level list, independent of its binding context.</summary>
+    public static bool ScrollListToStart(CollectionView list)
+    {
+        if (!list.IsVisible || list.Handler is null || list.Height <= 0 ||
+            list.ItemsSource?.Cast<object>().Any() != true)
+        {
+            return false;
+        }
+        list.ScrollTo(0, position: ScrollToPosition.Start, animate: AnimateScroll());
+        return true;
+    }
+
     /// <summary>
     /// Scrolls the vertical reading surface realized for
     /// <paramref name="currentUnit"/> inside <paramref name="root"/> back to its
@@ -38,6 +66,10 @@ public static class ReaderScrollTop
             }
             if (element is CollectionView list)
             {
+                if (list.Header is not null)
+                {
+                    return ScrollCollectionToHeader(list);
+                }
                 list.ScrollTo(0, position: ScrollToPosition.Start, animate: animate);
                 return true;
             }
@@ -50,6 +82,69 @@ public static class ReaderScrollTop
         }
         return false;
     }
+
+    private static bool ScrollCollectionToHeader(CollectionView list)
+    {
+        // MAUI's item index zero is the first verse. The platform's scroll
+        // origin includes the header, reading time and dedications above it.
+#if ANDROID
+        if (list.Handler?.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recycler &&
+            recycler.GetLayoutManager() is AndroidX.RecyclerView.Widget.LinearLayoutManager layout)
+        {
+            if (recycler.CanScrollVertically(-1))
+            {
+                recycler.StopScroll();
+                layout.ScrollToPositionWithOffset(0, 0);
+            }
+            return true;
+        }
+#elif IOS || MACCATALYST
+        if (SearchMatchLanding.GetNativeReaderCollection(list) is { } collection)
+        {
+#if IOS
+            if (OperatingSystem.IsIOSVersionAtLeast(17, 4))
+            {
+                collection.StopScrollingAndZooming();
+            }
+
+            // An animated offset can be interrupted while the self-sizing
+            // collection realizes its header. Land at the native origin now,
+            // then honor any offset or inset correction made by that layout.
+            collection.LayoutIfNeeded();
+            SetAppleCollectionToTop(collection);
+            collection.LayoutIfNeeded();
+            if (Math.Abs(collection.ContentOffset.Y + collection.AdjustedContentInset.Top) > 0.5)
+            {
+                SetAppleCollectionToTop(collection);
+            }
+#else
+            var top = -collection.AdjustedContentInset.Top;
+            if (Math.Abs(collection.ContentOffset.Y - top) > 0.5)
+            {
+                collection.SetContentOffset(new CoreGraphics.CGPoint(collection.ContentOffset.X, top), AnimateScroll());
+            }
+#endif
+            return true;
+        }
+#elif WINDOWS
+        if (list.Handler?.PlatformView is Microsoft.UI.Xaml.DependencyObject nativeList &&
+            ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(nativeList) is { } scrollViewer)
+        {
+            return scrollViewer.VerticalOffset <= 0.5 ||
+                scrollViewer.ChangeView(null, 0, null, disableAnimation: !AnimateScroll());
+        }
+#else
+        _ = list;
+#endif
+        return false;
+    }
+
+#if IOS
+    private static void SetAppleCollectionToTop(UIKit.UICollectionView collection) =>
+        collection.SetContentOffset(
+            new CoreGraphics.CGPoint(collection.ContentOffset.X, -collection.AdjustedContentInset.Top),
+            animated: false);
+#endif
 
     /// <summary>
     /// Re-issues the jump until the view reports its start, in a bounded

@@ -159,13 +159,12 @@ capture("export-chooser", verify=False)
 adb("shell", "input", "keyevent", "4")
 nodes, _ = wait_for("GoToPerushimSettingsButton")
 tap(find(nodes, "GoToPerushimSettingsButton"))
-nodes, _ = wait_for("DownloadPerushimButton")
+nodes, _ = wait_for("PreferencesNavigationButton")
 capture("download-settings", verify=False)
 check.assertIsNotNone(find(nodes, "PreferencesNavigationButton"), "Preferences must retain the shared app top bar")
 check.assertIsNone(find(nodes, "TopBarBackButton"), "Android default must hide the optional in-app Back button")
 check.assertTrue(any(n.get("text") == "העדפות - חבילות הרחבה" for n in nodes),
                  "Download shortcut must open the regular preferences at extension packs")
-tap(find(nodes, "DownloadPerushimButton"))
 wait_for("RemovePerushimButton")
 capture("download-complete", verify=False)
 if args.back_source == "emulator":
@@ -184,6 +183,7 @@ check.assertTrue(any(n.get("class") == "android.widget.CheckBox" for n in nodes)
                  "Downloaded commentary choices must be usable after returning")
 report["download-flow"] = {"entry": "perushim-dialog", "preferencesSection": "packs",
                            "sharedTopBar": True, "inAppBackVisible": False,
+                           "downloadStartedFromSheet": True,
                            "downloadInstalled": True, "oneSystemBackReturnedToReader": True, "backSource": args.back_source}
 
 nodes, expanded = capture("returned", verify=False)

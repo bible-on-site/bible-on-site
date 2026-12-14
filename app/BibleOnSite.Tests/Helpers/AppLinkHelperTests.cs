@@ -306,15 +306,17 @@ public class AppLinkHelperTests
         }
     }
 
-    [Fact]
-    public async Task FollowHtmlLinkAsync_PediaLink_PushesEntryRouteOnly()
+    [Theory]
+    [InlineData("/pedia/דתן")]
+    [InlineData("https://xn--febl3a.co.il/pedia/%D7%93%D7%AA%D7%9F")]
+    public async Task FollowHtmlLinkAsync_PediaLink_PushesEntryRouteOnly(string href)
     {
         var launcher = new Mock<ILauncher>();
         var navigator = new Mock<IAppNavigator>();
         navigator.Setup(n => n.GoToAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
         AppLinkHelper.PendingTarget = null;
 
-        await AppLinkHelper.FollowHtmlLinkAsync("/pedia/דתן", launcher.Object, navigator.Object);
+        await AppLinkHelper.FollowHtmlLinkAsync(href, launcher.Object, navigator.Object);
 
         navigator.Verify(n => n.GoToAsync(
             $"tanahpediaEntry?uniqueName={Uri.EscapeDataString("דתן")}"), Times.Once);

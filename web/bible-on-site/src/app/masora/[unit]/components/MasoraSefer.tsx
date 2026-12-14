@@ -2,12 +2,16 @@
 
 import { toLetters } from "gematry";
 import type { PageSemantics } from "html-flip-book-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import seferStyles from "@/app/929/[number]/components/sefer.module.css";
 import {
 	releaseSeferDocumentTitle,
 	setSeferDocumentTitle,
 } from "@/app/929/[number]/components/sefer-document-title";
+import {
+	RangeRecitationControls,
+	RangeRecitationPlayer,
+} from "@/app/components/reading/RangeRecitationPlayer";
 import { UnitBlankPageContent } from "@/app/components/reading/UnitBlankPageContent";
 import { UnitSeferBook } from "@/app/components/reading/UnitSeferBook";
 import { UnitTextBody } from "@/app/components/reading/UnitTextBody";
@@ -27,7 +31,13 @@ import { useUnitBookContentNavigation } from "@/app/components/reading/useUnitBo
 import type { Perek } from "@/data/db/tanah-view-types";
 import type { ArticleSummary } from "@/lib/articles";
 import type { RangePerushSummary } from "@/lib/perushim";
+import { rangesPerekIds } from "@/lib/reading/ranges";
+import {
+	rangesOverlapTaamimPassage,
+	setTaamimContext,
+} from "@/lib/taamim";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
+import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import unitPageStyles from "../page.module.css";
 import {
@@ -163,13 +173,26 @@ const MasoraSefer = (props: {
 		[flatPageTitle],
 	);
 
+	const publishTaamimContext = useCallback(
+		(pageIndex: number) => {
+			const unitIndex = Math.floor((pageIndex - MASORA_CONTENT_OFFSET) / 2);
+			setTaamimContext({
+				applicable: rangesOverlapTaamimPassage(
+					units[unitIndex]?.ranges ?? [],
+				),
+				source: "sefer",
+			});
+		},
+		[units],
+	);
 	const handlePageFlipped = (pageIndex: number) => {
 		contentNavigation.onPageFlipped();
+		publishTaamimContext(pageIndex);
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	};
 
 	const hebrewDateStr = useMemo(
-		() => constructTsetAwareHDate(new Date()).toTraditionalHebrewString(),
+		() => constructTsetAwareHDate(getCurrentDate()).toTraditionalHebrewString(),
 		[],
 	);
 
@@ -180,6 +203,14 @@ const MasoraSefer = (props: {
 			? masoraBookPageRoute(units[0]?.unitId ?? 0, initialBookPage)
 			: `${MASORA_ROOT}/${currentUnitId}?book`,
 	);
+	useEffect(() => {
+		if (!isVisible) {
+			setTaamimContext(null);
+			return;
+		}
+		if (requestedPage != null) publishTaamimContext(requestedPage);
+		return () => setTaamimContext(null);
+	}, [isVisible, requestedPage, publishTaamimContext]);
 
 	// Keep scripture independent of async summaries and commentary selection.
 	// Those updates must not rebuild or reconcile every word in the book.
@@ -197,57 +228,85 @@ const MasoraSefer = (props: {
 					};
 				};
 				const bookKey = unitBookKey(unit.unitId, "torah");
+				// Every perek the unit's ranges touch, for range playback
+				// manifest loading and validation (issue #3259).
+				const recitationPerakim = rangesPerekIds(unit.ranges).flatMap(
+					(perekId) => {
+						const perek = perekById.get(perekId);
+						return perek
+							? [
+									{
+										perekId,
+										pesukim: perek.pesukim,
+										hasRecording: Boolean(perek.recitation),
+									},
+								]
+							: [];
+					},
+				);
 				return (
 					<React.Fragment key={`masora-${unit.unitId}`}>
 						<section
 							className={`${seferStyles.pageContentPage} flipbook-page-bounded`}
 							data-sefer-unit-text={bookKey}
 						>
-							<div className={seferStyles.pageHeaderRight}>
-								<div className={seferStyles.pageHeaderRow}>
-									<span className={seferStyles.pageHeaderSefer}>
-										{seferName}
-									</span>
-									<span className={seferStyles.pageHeaderPerek}>
-										{toLetters(unit.order)}
-									</span>
-								</div>
-							</div>
-							<div className={seferStyles.pageHeaderLeft}>
-								<span>{unit.heading}</span>
-								{unit.closingBreak && (
-									<span className={unitPageStyles.closingBreak}>
-										{unit.closingBreak === "ptuha"
-											? "פרשה פתוחה"
-											: "פרשה סתומה"}
-									</span>
-								)}
-							</div>
-							{/* Pasuk-numeral clicks navigate the facing open perush;
-						the delegated handler no-ops everywhere else. */}
-							{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: delegated pasuk-number navigation — the real targets carry data-pasuk-num and are pointer-only text numerals */}
-							<div
-								className={seferStyles.perekTextScrollWrapper}
-								onClick={(event) =>
-									handleUnitTextPasukClick(bookKey, event.target)
-								}
+							<RangeRecitationPlayer
+								ranges={unit.ranges}
+								perakim={recitationPerakim}
 							>
-								<article className={seferStyles.perekText}>
-									<UnitTextBody
-										ranges={unit.ranges}
-										entityRefsByPerek={entityRefsByPerek}
-										pasukCount={pasukCount}
-										resolvePerek={resolvePerek}
-										/* Book-side anchors carry a unit-unique scope so they
-										 * never duplicate the flat page's canonical
-										 * pasuk-{perek}-{pasuk} ids — a mounted book
-										 * must not shadow the flat anchors' getElementById
-										 * resolution (boundary pesukim appear in two
-										 * adjacent units, so the unit id scopes them). */
-										anchorScope={`book-${unit.unitId}`}
+								<div className={seferStyles.pageHeaderRight}>
+									<div className={seferStyles.pageHeaderRow}>
+										<span className={seferStyles.pageHeaderSefer}>
+											{seferName}
+										</span>
+										<span className={seferStyles.pageHeaderPerek}>
+											{toLetters(unit.order)}
+										</span>
+									</div>
+								</div>
+								<div className={seferStyles.pageHeaderLeft}>
+									<span>{unit.heading}</span>
+									<RangeRecitationControls
+										playLabel={`השמעת ${unit.heading}`}
 									/>
-								</article>
-							</div>
+									{unit.closingBreak && (
+										<span className={unitPageStyles.closingBreak}>
+											{unit.closingBreak === "ptuha"
+												? "פרשה פתוחה"
+												: "פרשה סתומה"}
+										</span>
+									)}
+								</div>
+								{/* Pasuk-numeral clicks navigate the facing open perush;
+						the delegated handler no-ops everywhere else. */}
+								{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: delegated pasuk-number navigation — the real targets carry data-pasuk-num and are pointer-only text numerals */}
+								<div
+									className={seferStyles.perekTextScrollWrapper}
+									onClick={(event) =>
+										handleUnitTextPasukClick(bookKey, event.target)
+									}
+								>
+									<article
+										className={seferStyles.perekText}
+										data-tanahpedia-pesukim-scope=""
+									>
+										<UnitTextBody
+											ranges={unit.ranges}
+											entityRefsByPerek={entityRefsByPerek}
+											pasukCount={pasukCount}
+											resolvePerek={resolvePerek}
+											/* Book-side anchors carry a unit-unique scope so they
+											 * never duplicate the flat page's canonical
+											 * pasuk-{perek}-{pasuk} ids — a mounted book
+											 * must not shadow the flat anchors' getElementById
+											 * resolution (boundary pesukim appear in two
+											 * adjacent units, so the unit id scopes them). */
+											anchorScope={`book-${unit.unitId}`}
+											recitationWords
+										/>
+									</article>
+								</div>
+							</RangeRecitationPlayer>
 						</section>
 					</React.Fragment>
 				);

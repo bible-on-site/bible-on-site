@@ -1,161 +1,267 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	PUSH_MESSAGES,
+	PUSH_SECTION_ID,
+	PUSH_STATUS_EVENT,
+	type PushState,
+	type PushStatus,
+	type PushSync,
+	readPushState,
+	requestAndSubscribePush,
+	subscribePush,
+	unsubscribePush,
+} from "@/lib/push-notifications";
+import cardStyles from "./DailyBulletinSection.module.css";
 import styles from "./PushNotificationsToggle.module.css";
 
-const SUBSCRIPTION_API = "/api/push/subscription";
-const SERVICE_WORKER_URL = "/sw.js";
+export type BulletinBrowserTheme = "chrome" | "edge" | "firefox" | "fallback";
 
-type Status =
-	| "loading"
-	| "hidden"
-	| "unsupported"
-	| "denied"
-	| "off"
-	| "on"
-	| "error";
-
-const MESSAGES: Partial<Record<Status, string>> = {
-	unsupported: "הדפדפן הזה אינו תומך בהתראות.",
-	denied:
-		"ההתראות חסומות בדפדפן. כדי לקבל אותן יש לאפשר התראות לאתר בהגדרות הדפדפן.",
-	on: "ההתראה היומית פעילה. אפשר לבטל אותה כאן בכל עת.",
-	error: "לא הצלחנו לעדכן את ההתראות. נסו שוב.",
-};
-
-/** `applicationServerKey` as bytes: Safari rejects the base64url string form. */
-export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
-	const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-	const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
-	return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+interface NavigatorBrand {
+	brand?: unknown;
 }
 
-function isPushSupported(): boolean {
-	return (
-		"serviceWorker" in navigator &&
-		"PushManager" in window &&
-		"Notification" in window
-	);
+interface BrowserDetectionNavigator {
+	userAgent?: string;
+	userAgentData?: {
+		brands?: readonly NavigatorBrand[];
+	};
 }
 
-async function currentSubscription(): Promise<PushSubscription | null> {
-	const registration =
-		await navigator.serviceWorker.getRegistration(SERVICE_WORKER_URL);
-	return (await registration?.pushManager.getSubscription()) ?? null;
+const EDGE_UA_TOKEN = /(?:^|\s)(?:Edg(?:A|iOS)?|Edge)\//i;
+const CHROME_UA_TOKEN = /(?:^|\s)(?:Chrome|CriOS)\//i;
+const FIREFOX_UA_TOKEN = /(?:^|\s)(?:Firefox|FxiOS)\//i;
+// Android WebView embeds the Chrome engine but is not the Chrome browser:
+// modern WebViews carry `wv` in the platform token, while the original
+// Chromium WebViews exposed `Version/x.y` before the Chrome token.
+const ANDROID_WEBVIEW_UA_TOKEN =
+	/;\s*wv\)|\bAndroid\b.*\bVersion\/[\d.]+\s+Chrome\//i;
+
+function hasBrand(brands: readonly string[], token: string): boolean {
+	return brands.some((brand) => brand.toLowerCase().includes(token));
 }
 
 /**
- * Opt-in/out control for the daily perek browser notification (#1096). The
- * service worker is only registered when the reader opts in, so visitors who
- * never enable notifications get no worker at all. Renders nothing when the
- * deployment has push turned off.
+ * Identifies the browser family for the bulletin card's decorative palette.
+ * Client hints are authoritative when present: a generic Chromium build can
+ * carry a Chrome-compatible user-agent token, so an unidentified Chromium
+ * must stay on the fallback palette rather than masquerade as Chrome.
  */
-export function PushNotificationsToggle() {
-	const [status, setStatus] = useState<Status>("loading");
-	const [publicKey, setPublicKey] = useState<string | null>(null);
+export function detectBulletinBrowserTheme(
+	browserNavigator: BrowserDetectionNavigator,
+): BulletinBrowserTheme {
+	const brands = Array.isArray(browserNavigator.userAgentData?.brands)
+		? browserNavigator.userAgentData.brands
+				.map((entry) => (typeof entry.brand === "string" ? entry.brand : ""))
+				.filter(Boolean)
+		: [];
+	if (brands.length > 0) {
+		// Edge's user-agent also carries the Chrome token; keep this order in
+		// the UA fallback below for the same reason.
+		if (hasBrand(brands, "microsoft edge")) return "edge";
+		if (hasBrand(brands, "google chrome")) return "chrome";
+		if (hasBrand(brands, "firefox")) return "firefox";
+		return "fallback";
+	}
+
+	const userAgent = browserNavigator.userAgent ?? "";
+	if (ANDROID_WEBVIEW_UA_TOKEN.test(userAgent)) return "fallback";
+	if (EDGE_UA_TOKEN.test(userAgent)) return "edge";
+	if (CHROME_UA_TOKEN.test(userAgent)) return "chrome";
+	if (FIREFOX_UA_TOKEN.test(userAgent)) return "firefox";
+	return "fallback";
+}
+
+const BROWSER_THEME_CLASSES: Record<BulletinBrowserTheme, string> = {
+	chrome: cardStyles.cardPushChrome,
+	edge: cardStyles.cardPushEdge,
+	firefox: cardStyles.cardPushFirefox,
+	fallback: "",
+};
+
+/**
+ * Shared subscription state and operations for the daily perek browser
+ * reminder (#3732). The dedicated bulletin card and the reader settings
+ * dropdown both drive the same browser subscription through this hook, and
+ * a same-tab event keeps every mounted surface in sync (a reload re-reads
+ * the real state anyway).
+ */
+export function usePushSubscription({ auto = true }: { auto?: boolean } = {}) {
+	const [state, setState] = useState<PushState>({
+		status: "loading",
+		publicKey: null,
+	});
+	// Whether the last subscribe/unsubscribe attempt failed. `status` keeps
+	// the ground truth on failure — a failed opt-out still reads "on" because
+	// the subscription is still live — so every surface can retry the action
+	// that actually failed (#3732).
+	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState(false);
 
-	useEffect(() => {
-		let active = true;
-		(async () => {
-			const response = await fetch(SUBSCRIPTION_API);
-			if (!response.ok) return "hidden";
-			const { publicKey: key } = (await response.json()) as {
-				publicKey: string | null;
-			};
-			if (!key) return "hidden";
-			// iPhone/iPad ordinary tabs land here too: Apple limits iOS Web Push
-			// to Home Screen apps, and the product decision is to report
-			// "unsupported" rather than funnel readers into installing (#2936).
-			if (!isPushSupported()) return "unsupported";
-			setPublicKey(key);
-			if (Notification.permission === "denied") return "denied";
-			return (await currentSubscription()) ? "on" : "off";
-		})()
-			.catch((error: unknown) => {
-				console.warn("Push notification status check failed", error);
-				return "hidden" as const;
-			})
-			.then((next) => {
-				if (active) setStatus(next);
-			});
-		return () => {
-			active = false;
-		};
+	const refresh = useCallback(async () => {
+		try {
+			setState(await readPushState());
+			setFailed(false);
+		} catch (error) {
+			console.warn("Push notification status check failed", error);
+			setState({ status: "hidden", publicKey: null });
+		}
 	}, []);
 
-	async function enable(key: string): Promise<Status> {
-		const permission = await Notification.requestPermission();
-		if (permission !== "granted")
-			return permission === "denied" ? "denied" : "off";
-		const registration = await navigator.serviceWorker.register(
-			SERVICE_WORKER_URL,
-			{ scope: "/", updateViaCache: "none" },
-		);
-		await navigator.serviceWorker.ready;
-		const subscription = await registration.pushManager.subscribe({
-			userVisibleOnly: true,
-			applicationServerKey: base64UrlToBytes(key),
-		});
-		const response = await fetch(SUBSCRIPTION_API, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(subscription.toJSON()),
-		});
-		if (!response.ok) {
-			await subscription.unsubscribe();
-			return "error";
-		}
-		return "on";
-	}
+	useEffect(() => {
+		if (auto) void refresh();
+		const synced = (event: Event) => {
+			const detail = (event as CustomEvent<PushSync>).detail;
+			setState((current) => ({ ...current, status: detail.status }));
+			setFailed(detail.failed);
+		};
+		window.addEventListener(PUSH_STATUS_EVENT, synced);
+		return () => window.removeEventListener(PUSH_STATUS_EVENT, synced);
+	}, [auto, refresh]);
 
-	async function disable(): Promise<Status> {
-		const subscription = await currentSubscription();
-		if (subscription) {
-			const response = await fetch(SUBSCRIPTION_API, {
-				method: "DELETE",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ endpoint: subscription.endpoint }),
-			});
-			if (!response.ok) return "error";
-			await subscription.unsubscribe();
-		}
-		return "off";
-	}
+	const run = useCallback(
+		async (action: () => Promise<PushStatus>) => {
+			setBusy(true);
+			let next: PushStatus = "error";
+			// On failure the status does not change — the broadcast carries the
+			// unchanged truth plus the failure so every surface agrees.
+			let sync: PushSync = { status: state.status, failed: true };
+			try {
+				next = await action();
+				if (next === "error") {
+					setFailed(true);
+				} else {
+					setFailed(false);
+					setState((current) => ({ ...current, status: next }));
+					sync = { status: next, failed: false };
+				}
+			} catch (error) {
+				console.warn("Push notification toggle failed", error);
+				setFailed(true);
+			} finally {
+				setBusy(false);
+				window.dispatchEvent(
+					new CustomEvent<PushSync>(PUSH_STATUS_EVENT, { detail: sync }),
+				);
+			}
+			return next;
+		},
+		[state.status],
+	);
 
-	async function toggle(checked: boolean) {
-		setBusy(true);
-		try {
-			// Interactive states are only reachable after the key loaded.
-			setStatus(checked ? await enable(publicKey as string) : await disable());
-		} catch (error) {
-			console.warn("Push notification toggle failed", error);
-			setStatus("error");
-		} finally {
-			setBusy(false);
-		}
-	}
+	// The controls only render for interactive states, which are only
+	// reachable after the VAPID key loaded.
+	/** Section-only path: requestPermission must stay behind this click. */
+	const requestEnable = useCallback(
+		() =>
+			run(async () => {
+				/* istanbul ignore next: controls render only after the key loads */
+				if (!state.publicKey) throw new Error("push public key not loaded");
+				return requestAndSubscribePush(state.publicKey);
+			}),
+		[run, state.publicKey],
+	);
+	/** Already-granted path: subscribes without any permission prompt. */
+	const subscribe = useCallback(
+		() =>
+			run(async () => {
+				/* istanbul ignore next: controls render only after the key loads */
+				if (!state.publicKey) throw new Error("push public key not loaded");
+				return subscribePush(state.publicKey);
+			}),
+		[run, state.publicKey],
+	);
+	const disable = useCallback(() => run(unsubscribePush), [run]);
 
-	if (status === "loading" || status === "hidden") return null;
-	const interactive = status === "on" || status === "off" || status === "error";
+	return { ...state, busy, failed, refresh, requestEnable, subscribe, disable };
+}
+
+/**
+ * The dedicated browser-reminder card, mounted inside the bulletin section
+ * alongside the Telegram, WhatsApp and email cards (#3732). The service
+ * worker is only registered when the reader opts in, so visitors who never
+ * enable notifications get no worker at all. Renders nothing while loading
+ * or when the deployment has push turned off.
+ *
+ * Enable/disable controls: `requestEnable` is the only call path that can
+ * reach `Notification.requestPermission()`, and it runs exclusively from a
+ * direct click on this card's enable button.
+ */
+export function PushNotificationsToggle() {
+	const push = usePushSubscription();
+	const cardRef = useRef<HTMLElement>(null);
+	const [browserTheme, setBrowserTheme] =
+		useState<BulletinBrowserTheme>("fallback");
+
+	// The generated homepage and the first client render stay browser-neutral.
+	// Only after hydration do we recolor this already client-owned card; the
+	// visual change is limited to its background, so geometry cannot shift.
+	useEffect(() => {
+		setBrowserTheme(detectBulletinBrowserTheme(navigator));
+	}, []);
+
+	// The reader dropdown navigates here (PUSH_SECTION_HREF) when a permission
+	// prompt is required; once the state load resolves and the card exists it
+	// takes focus — focusing is a read-only operation, never a prompt (#3732).
+	useEffect(() => {
+		if (
+			push.status !== "loading" &&
+			push.status !== "hidden" &&
+			window.location.hash === `#${PUSH_SECTION_ID}`
+		)
+			cardRef.current?.focus();
+	}, [push.status]);
+
+	if (push.status === "loading" || push.status === "hidden") return null;
+	const interactive = push.status === "on" || push.status === "off";
 
 	return (
-		<section className={styles.push} aria-labelledby="push-notifications-title">
-			<h3 id="push-notifications-title">התראה יומית בדפדפן</h3>
-			{interactive && (
-				<label className={styles.toggle}>
-					<input
-						type="checkbox"
-						checked={status === "on"}
-						disabled={busy}
-						onChange={(event) => toggle(event.target.checked)}
-					/>
-					<span>קבלו בכל יום לימוד התראה עם הפרק היומי</span>
-				</label>
-			)}
-			<p className={styles.status} role="status">
-				{MESSAGES[status] ?? ""}
+		<article
+			id={PUSH_SECTION_ID}
+			ref={cardRef}
+			// Programmatic focus target for the dropdown's navigation path.
+			tabIndex={-1}
+			className={`${cardStyles.card} ${cardStyles.cardPush} ${BROWSER_THEME_CLASSES[browserTheme]}`}
+			aria-labelledby="push-notifications-title"
+		>
+			<Image
+				className={cardStyles.cardIcon}
+				src="/icons/bell.svg"
+				alt=""
+				width={40}
+				height={40}
+			/>
+			<h3 id="push-notifications-title" className={cardStyles.cardTitle}>
+				דפדפן
+			</h3>
+			<p className={cardStyles.cardText}>
+				התראה יומית בדפדפן - הפרק היומי ישירות אליכם.
 			</p>
-		</section>
+			<div className={styles.actionSlot}>
+				{/* Feedback stays in a persistent live region so updates are announced.
+				    It only takes vertical space when it has text, and it sits above
+				    the bottom-aligned action rather than pushing that action upward
+				    from the card edge (#3897). */}
+				<p className={styles.status} role="status">
+					{push.failed ? PUSH_MESSAGES.error : (PUSH_MESSAGES[push.status] ?? "")}
+				</p>
+				{interactive && (
+					// One toggle at the same slot as the other cards' actions
+					// (review on #3732): its label carries the state. A failed
+					// opt-out keeps status "on" — the subscription is still live —
+					// so the same control simply retries.
+					<button
+						type="button"
+						className={`${cardStyles.cardAction} ${styles.action}`}
+						disabled={push.busy}
+						onClick={push.status === "on" ? push.disable : push.requestEnable}
+					>
+						{push.status === "on" ? "ביטול התראות" : "הפעלת התראות"}
+					</button>
+				)}
+			</div>
+		</article>
 	);
 }

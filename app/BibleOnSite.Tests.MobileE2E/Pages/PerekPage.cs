@@ -1,18 +1,167 @@
 using System.Drawing;
+using System.Text;
+using System.Text.RegularExpressions;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
+using OpenQA.Selenium.Interactions;
 using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E.Pages;
 
-public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platform)
+public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platform, TimeProvider? clock = null)
 {
-    // The first native snapshot on a cold simulator can finish after the
-    // loading page has been replaced, while returning that earlier empty tree.
-    // Allow another snapshot before applying the normal interaction deadlines.
-    public void WaitForStartup() => WaitFor("PerekSource",
-        element => !string.IsNullOrWhiteSpace(element.Text));
+    private DateTime UtcNow => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+
+    public void WaitForStartup() => WaitForStartup(TimeSpan.FromSeconds(45));
+
+    public void WaitForHome(TimeSpan timeout) => WaitFor("HomeDailyPerek", element => element.Enabled, timeout);
+
+    public void WaitForStartup(TimeSpan remaining)
+    {
+        var deadline = UtcNow.Add(remaining);
+        Tap("HomeDailyPerek", _ => true, remaining);
+        WaitForReaderStartup(deadline);
+    }
+
+    internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
+    {
+        var locator = platform.AutomationId("HomeDailyPerek");
+        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - UtcNow);
+        var remaining = RemainingIosStartupTime(deadline);
+        try
+        {
+            // Probe the live channel on the snapshot that already established
+            // visibility. Re-query only if that observation becomes invalid.
+            return WaitForVisibleMatch(locator, platform.CanTap,
+                probeWindow < remaining ? probeWindow : remaining, home).Frame;
+        }
+        catch (WebDriverException exception) when (!DeviceSessionDeath.Matches(exception)
+            && !DeviceTransportLoss.Matches(exception))
+        {
+            return null;
+        }
+    }
+
+    internal void OpenIosStartupReader(Rectangle homeFrame, DateTime deadline)
+    {
+        _ = RemainingIosStartupTime(deadline);
+        driver.PerformActions([IosPlatformAdapter.CreateTapSequence(homeFrame.Location, homeFrame.Size)]);
+        WaitForReaderStartup(deadline);
+    }
+
+    private void WaitForReaderStartup(DateTime deadline) =>
+        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - UtcNow);
+
+    private TimeSpan RemainingIosStartupTime(DateTime deadline)
+    {
+        var remaining = deadline - UtcNow;
+        return remaining > TimeSpan.Zero ? remaining
+            : throw new WebDriverTimeoutException("The iOS startup deadline elapsed before opening the reader.");
+    }
+
+    public void ReturnHome() => TapReaderControl("TopBarHomeButton");
+
+    public void OpenReaderSearch()
+    {
+        TapReaderControl("PerekSource", "PerekSearchInput");
+    }
+
+    public void OpenReaderPreferences()
+    {
+        TapReaderControl("ReaderMenuButton");
+        Tap("ReaderPreferences");
+    }
+
+    public void ScrollReaderToStart()
+    {
+        const string scrollToStart = "ReaderScrollToStart";
+        TapReaderControl("ReaderMenuButton", scrollToStart);
+        Tap(scrollToStart);
+    }
+
+    public void OpenPerekPicker()
+    {
+        const string picker = "PerekPickerPopup";
+        TapReaderControl("TextButton", picker);
+        WaitFor(picker);
+    }
+
+    public void SelectPerek(string group, string sefer, string perek)
+    {
+        OpenPerekPicker();
+        Tap("PickerGroupItem", element => element.Text == group);
+        Tap("PickerSeferItem", element => element.Text == sefer);
+        Tap("PickerPerekItem", element => element.Text == perek);
+        Tap("PerekPickerConfirm");
+        WaitForHidden("PerekPickerPopup");
+        WaitFor("PerekSource", element => element.Text == $"{sefer} {perek}");
+    }
+
+    public void SwipeToAdjacentPerek(bool next)
+    {
+        var window = DriverTelemetry.WindowSize(driver);
+        var left = window.Width / 5;
+        var right = window.Width * 4 / 5;
+        var middle = window.Height / 2;
+        Drag(next ? left : right, middle, next ? right : left, middle);
+    }
+
+    public void TapReaderControl(string automationId) => TapReaderControl(automationId, null);
+
+    private void TapReaderControl(string automationId, string? openedAutomationId)
+    {
+        var controlLocator = platform.AutomationId(automationId);
+        var openedLocator = openedAutomationId is null ? null : platform.AutomationId(openedAutomationId);
+        var quickTap = TimeSpan.FromSeconds(2);
+        var deadline = UtcNow.Add(quickTap);
+        try
+        {
+            TapControl(quickTap);
+            if (openedLocator is not null)
+            {
+                WaitFor(openedLocator, _ => true, deadline - UtcNow);
+            }
+        }
+        catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+        {
+            // A successful tap may take another native frame to replace the toolbar.
+            if (openedLocator is not null && FindVisible(openedLocator).Any()) { return; }
+            RevealReaderControls();
+            TapControl(TimeSpan.FromSeconds(5), openedLocator);
+        }
+
+        void TapControl(TimeSpan timeout, By? recoveryDestination = null)
+        {
+            if (openedLocator is not null && driver is IosSnapshotDriver)
+            {
+                // Keep the iOS tap to a single fresh control snapshot. A second
+                // destination query can spend the entire tap window as chrome hides.
+                var frame = WaitForVisibleMatch(controlLocator, element => element.Enabled, timeout).Frame;
+                driver.PerformActions([IosPlatformAdapter.CreateTapSequence(frame.Location, frame.Size)]);
+                return;
+            }
+
+            Tap(controlLocator, _ => true, timeout, recoveryDestination);
+        }
+    }
+
+    public void RevealReaderControls()
+    {
+        var window = DriverTelemetry.WindowSize(driver);
+        Drag(window.Width / 2, window.Height / 2, window.Width / 2, window.Height * 44 / 100);
+    }
+
+    internal void Drag(int startX, int startY, int endX, int endY)
+    {
+        var finger = new PointerInputDevice(PointerKind.Touch, "reader-drag");
+        var gesture = new ActionSequence(finger, 0);
+        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
+        gesture.AddAction(finger.CreatePointerDown(MouseButton.Left));
+        gesture.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(600)));
+        gesture.AddAction(finger.CreatePointerUp(MouseButton.Left));
+        driver.PerformActions([gesture]);
+    }
 
     public AppiumElement WaitFor(string automationId) => WaitFor(automationId, _ => true);
 
@@ -27,17 +176,60 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     public AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition) =>
         WaitFor(locator, condition, TimeSpan.FromSeconds(45));
 
-    private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout)
+    private AppiumElement WaitFor(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
+        WaitForVisibleMatch(locator, condition, timeout).Element;
+
+    private VisibleMatch WaitForVisibleMatch(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout,
+        VisibleMatch? initial = null, By? openedLocator = null, bool requireStableFrame = false)
     {
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
+        if (timeout < TimeSpan.Zero)
+        {
+            throw new WebDriverTimeoutException($"The deadline to find a visible element matching {locator} " +
+                $"elapsed {timeout.Negate().TotalSeconds:0.###} seconds before the wait began.");
+        }
+        var deadline = UtcNow.Add(timeout);
+        while (UtcNow < deadline)
         {
             try
             {
-                var element = FindVisible(locator, condition).FirstOrDefault();
+                if (FindOpenedDestination() is { } alreadyOpen)
+                {
+                    return alreadyOpen;
+                }
+                if (openedLocator is not null && UtcNow >= deadline)
+                {
+                    break;
+                }
+
+                VisibleMatch? element;
+                if (initial is { } observation)
+                {
+                    initial = null;
+                    element = condition(observation.ConditionElement) ? observation : null;
+                }
+                else
+                {
+                    element = FindVisible(locator, condition).FirstOrDefault();
+                }
+                if (element != null && requireStableFrame)
+                {
+                    element = ObserveStableFrame(locator, condition, deadline, element);
+                }
                 if (element != null)
                 {
-                    return element.Element;
+                    if (openedLocator is null)
+                    {
+                        return element;
+                    }
+                    // A slow control lookup may have started before the destination appeared.
+                    if (UtcNow < deadline && FindOpenedDestination() is { } openedDuringLookup)
+                    {
+                        return openedDuringLookup;
+                    }
+                    if (UtcNow < deadline)
+                    {
+                        return element;
+                    }
                 }
             }
             catch (StaleElementReferenceException)
@@ -52,10 +244,28 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             Thread.Sleep(200);
         }
         throw new WebDriverTimeoutException($"No visible element matching {locator} met the condition within {timeout.TotalSeconds} seconds.");
+
+        VisibleMatch? FindOpenedDestination() =>
+            openedLocator is not null && FindVisible(openedLocator).FirstOrDefault() is { } destination
+                ? destination with { DestinationAlreadyOpen = true }
+                : null;
     }
 
-    public string Source => WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text)).Text;
-    public string FirstPasuk => WaitFor("PasukText", element => !string.IsNullOrWhiteSpace(element.Text)).Text;
+    public string Source => WaitForText("PerekSource");
+    public string FirstPasuk => WaitForText("PasukText");
+
+    private string WaitForText(string automationId)
+    {
+        string text = string.Empty;
+        // Capture the accepted observation. Reading the returned live element
+        // again can race collection recycling after a scroll on iOS.
+        WaitFor(automationId, element =>
+        {
+            text = element.Text;
+            return !string.IsNullOrWhiteSpace(text);
+        });
+        return text;
+    }
 
     /// <summary>
     /// Waits until no element matching the automation id is displayed with its
@@ -63,10 +273,13 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     /// accessibility tree entirely on iOS, but a closing animation or a stale
     /// snapshot can keep a copy around briefly.
     /// </summary>
-    public void WaitForHidden(string automationId)
+    public void WaitForHidden(string automationId) =>
+        WaitForHidden(automationId, TimeSpan.FromSeconds(30));
+
+    /// <inheritdoc cref="WaitForHidden(string)"/>
+    public void WaitForHidden(string automationId, TimeSpan timeout)
     {
         var locator = platform.AutomationId(automationId);
-        var timeout = TimeSpan.FromSeconds(30);
         var deadline = DateTime.UtcNow.Add(timeout);
         while (DateTime.UtcNow < deadline)
         {
@@ -96,37 +309,351 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     /// rotation or a carousel re-snap moves the frame over several layout
     /// passes; measuring during the transition races the assertion.
     /// </summary>
-    public (Point Location, Size Size) WaitForStableFrame(string automationId)
+    public (Point Location, Size Size) WaitForStableFrame(string automationId) =>
+        WaitForStableFrame(automationId, _ => true);
+
+    /// <inheritdoc cref="WaitForStableFrame(string)"/>
+    /// <param name="condition">The accepted candidate's own poll supplies the
+    /// frame — on iOS it is the lookup's snapshot, so no live rect request
+    /// follows the wait and a recycled view cannot stale the read.</param>
+    public (Point Location, Size Size) WaitForStableFrame(string automationId, Func<AppiumElement, bool> condition)
     {
         var locator = platform.AutomationId(automationId);
         var timeout = TimeSpan.FromSeconds(45);
+        var match = ObserveStableFrame(locator, condition, UtcNow.Add(timeout));
+        if (match is null)
+        {
+            throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
+        }
+        return (match.Frame.Location, match.Frame.Size);
+    }
+
+    private VisibleMatch? ObserveStableFrame(By locator, Func<AppiumElement, bool>? condition, DateTime deadline,
+        VisibleMatch? initial = null)
+    {
+        var frame = initial?.Frame;
+        var delay = TimeSpan.FromMilliseconds(250);
+        var nextPoll = initial is null ? UtcNow : UtcNow + delay;
+        while (UtcNow < deadline)
+        {
+            var remainingUntilPoll = nextPoll - UtcNow;
+            if (remainingUntilPoll > TimeSpan.Zero)
+            {
+                if (nextPoll >= deadline) { break; }
+                Thread.Sleep(remainingUntilPoll);
+            }
+            try
+            {
+                var match = FindVisible(locator, condition).FirstOrDefault();
+                if (match != null && match.Frame == frame)
+                {
+                    return match;
+                }
+                if (match is null && initial != null) { return null; }
+                frame = match?.Frame;
+            }
+            catch (StaleElementReferenceException)
+            {
+                // The carousel can replace its native views between lookup and inspection.
+                frame = null;
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // A straggler lookup retries within the budget.
+                frame = null;
+            }
+            nextPoll = UtcNow + delay;
+        }
+        return null;
+    }
+
+    public void Tap(string automationId) => Tap(automationId, _ => true);
+
+    public void Tap(string automationId, Func<AppiumElement, bool> condition) =>
+        Tap(automationId, condition, TimeSpan.FromSeconds(45));
+
+    // Home's native scroll view can still be moving after a drag; a tap during
+    // that motion only stops the scroll, so Home tile taps wait for a settled frame.
+    public void Tap(string automationId, Func<AppiumElement, bool> condition, TimeSpan timeout) =>
+        Tap(platform.AutomationId(automationId), element => condition(element) && platform.CanTap(element), timeout,
+            requireStableFrame: automationId.StartsWith("Home", StringComparison.Ordinal));
+
+    public void DismissPerushimSheet() => DismissPerushimSheet(TimeSpan.FromSeconds(5));
+
+    internal void DismissPerushimSheet(TimeSpan hiddenTimeout)
+    {
+        By[] markers =
+        [
+            platform.AutomationId("PerushimContentViewport"),
+            platform.AutomationId("PerushCheckBox"),
+            platform.AutomationId("PerushimEmptyState")
+        ];
+        var deadline = DateTime.UtcNow.AddSeconds(45);
+        // Let a closing sheet finish its animation before choosing a
+        // dismissal action, since another tap could leave the reader.
+        // Transient lookup failures can use the rest of the observation window.
+        var initialTimeout = RemainingTime(hiddenTimeout);
+        var settleTime = TimeSpan.FromMilliseconds(Math.Min(350, initialTimeout.TotalMilliseconds));
+        if (WaitForDetached(markers, initialTimeout, settleTime))
+        {
+            return;
+        }
+        // On iOS the sheet covers the dock. The reader's Back button
+        // dismisses the active sheet before navigating away.
+        var dismissButton = platform is IosPlatformAdapter ? "TopBarBackButton" : "PerushimChevronButton";
+        for (var taps = 0; taps < 3 && DateTime.UtcNow < deadline; taps++)
+        {
+            Tap(dismissButton, _ => true, RemainingTime(TimeSpan.FromSeconds(10)));
+            var timeout = RemainingTime(hiddenTimeout);
+            if (WaitForDetached(markers, timeout, timeout))
+            {
+                return;
+            }
+        }
+        throw new WebDriverTimeoutException("The perushim sheet remained attached after dismissal.");
+
+        TimeSpan RemainingTime(TimeSpan maximum)
+        {
+            var remaining = deadline - DateTime.UtcNow;
+            return remaining < maximum ? remaining : maximum;
+        }
+    }
+
+    private bool WaitForDetached(IReadOnlyList<By> locators, TimeSpan timeout, TimeSpan settleTime)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            return false;
+        }
+        var start = DateTime.UtcNow;
+        var deadline = start.Add(timeout);
+        var settledAt = start.Add(settleTime);
+        Exception? observationError = null;
+        while (true)
+        {
+            try
+            {
+                if (!locators.Any(IsPresent))
+                {
+                    return true;
+                }
+                if (DateTime.UtcNow >= settledAt)
+                {
+                    return false;
+                }
+                observationError = null;
+            }
+            catch (StaleElementReferenceException exception)
+            {
+                observationError = exception;
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                observationError = exception;
+            }
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                break;
+            }
+            Thread.Sleep(TimeSpan.FromMilliseconds(Math.Min(200, remaining.TotalMilliseconds)));
+        }
+        if (observationError != null)
+        {
+            // An inconclusive poll cannot authorize another toggle.
+            throw new InvalidOperationException("Could not verify that the perushim sheet was dismissed.", observationError);
+        }
+        return false;
+    }
+
+    public void Tap(By locator) => Tap(locator, platform.CanTap, TimeSpan.FromSeconds(45));
+
+    private void Tap(By locator, Func<AppiumElement, bool> condition, TimeSpan timeout, By? openedLocator = null,
+        bool requireStableFrame = false)
+    {
+        // platform.Tap reads the live frame for the gesture, so a view
+        // recycled between the accepting poll and that read resolves again
+        // — inside this one budget, never a fresh wait per attempt (#3421).
+        var deadline = UtcNow.Add(timeout);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var remaining = deadline - UtcNow;
+            try
+            {
+                var match = WaitForVisibleMatch(locator, condition,
+                    remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, openedLocator: openedLocator,
+                    requireStableFrame: requireStableFrame);
+                if (!match.DestinationAlreadyOpen)
+                {
+                    platform.Tap(driver, match.Element);
+                }
+                return;
+            }
+            catch (StaleElementReferenceException) when (attempt < 2 && remaining > TimeSpan.Zero)
+            {
+                // The collection is mid-recycle; the next lookup sees a fresh tree.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Captures a live property inside the wait's own poll — the same pattern
+    /// WaitForText uses for text. Reading the returned element after the wait
+    /// races view recycling on iOS; the poll already retries staleness, and on
+    /// iOS its snapshot answers text/enabled/displayed/rect without another
+    /// device round-trip.
+    /// </summary>
+    public T WaitForObservation<T>(string automationId, Func<AppiumElement, T> observe) =>
+        WaitForObservation(automationId, observe, TimeSpan.FromSeconds(45));
+
+    /// <inheritdoc cref="WaitForObservation{T}(string, Func{AppiumElement, T})"/>
+    public T WaitForObservation<T>(string automationId, Func<AppiumElement, T> observe, TimeSpan timeout)
+    {
+        T observed = default!;
+        WaitFor(automationId, element =>
+        {
+            observed = observe(element);
+            return true;
+        }, timeout);
+        return observed;
+    }
+
+    /// <summary>
+    /// Waits until an element matching the automation id exists in the
+    /// accessibility tree, wherever it sits relative to the viewport. An
+    /// element taller than the viewport can never satisfy a center-in-viewport
+    /// wait even when its top edge is on screen, and displayed-only lookups
+    /// report it not visible for the same reason (#3735).
+    /// </summary>
+    public void WaitForPresent(string automationId) =>
+        WaitForPresent(automationId, TimeSpan.FromSeconds(45));
+
+    /// <inheritdoc cref="WaitForPresent(string)"/>
+    public void WaitForPresent(string automationId, TimeSpan timeout)
+    {
+        var locator = platform.AutomationId(automationId);
         var deadline = DateTime.UtcNow.Add(timeout);
-        var frame = Rectangle.Empty;
         while (DateTime.UtcNow < deadline)
         {
             try
             {
-                var element = WaitFor(locator);
-                var actual = MobilePlatformAdapter.ReadFrame(element);
-                var current = new Rectangle(actual.Location, actual.Size);
-                if (current == frame)
+                if (IsPresent(locator))
                 {
-                    return (current.Location, current.Size);
+                    return;
                 }
-                frame = current;
+            }
+            catch (StaleElementReferenceException)
+            {
+                // A snapshot can reference a node the page just recycled.
             }
             catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
             {
-                // A straggler lookup or frame read retries within the budget.
+                // An observation timeout can retry within this deadline.
             }
-            Thread.Sleep(250);
+            Thread.Sleep(200);
         }
-        throw new WebDriverTimeoutException($"The frame of {locator} did not stabilize within {timeout.TotalSeconds} seconds.");
+        throw new WebDriverTimeoutException($"No element matching {locator} appeared in the accessibility tree within {timeout.TotalSeconds} seconds.");
     }
 
-    public void Tap(string automationId) => Tap(platform.AutomationId(automationId));
+    private bool IsPresent(By locator) => driver is IosSnapshotDriver snapshots
+        ? snapshots.FindSnapshots(locator).Count != 0
+        : driver.FindElements(locator).Count != 0;
 
-    public void Tap(By locator) => platform.Tap(driver, WaitFor(locator, platform.CanTap));
+    /// <summary>
+    /// Scrolls the page's own scroll surface until the element's center is
+    /// inside the viewport. Deep settings sections (e.g. הסתר שם השם under
+    /// תצוגה preferences) never render on a short viewport, so a plain WaitFor
+    /// cannot reach them.
+    /// </summary>
+    public AppiumElement ScrollToVisible(string automationId)
+        => ScrollToVisible(automationId, down =>
+        {
+            if (down)
+            {
+                platform.ScrollPageDown(driver);
+            }
+            else
+            {
+                platform.ScrollPageUp(driver);
+            }
+        });
+
+    private AppiumElement ScrollToVisible(string automationId, Action<bool> scroll, Func<AppiumElement, bool>? condition = null)
+    {
+        var locator = platform.AutomationId(automationId);
+        var deadline = UtcNow.AddSeconds(45);
+        var seekDirection = new ScrollSeekDirection();
+        var scrollingDown = true;
+        var nativeSeek = condition == null;
+        for (var attempt = 0; attempt < 12 && UtcNow < deadline; attempt++)
+        {
+            try
+            {
+                var visible = FindVisible(locator, condition, seekOffscreen: condition == null, out var targetDirection)
+                    .FirstOrDefault();
+                if (visible != null)
+                {
+                    return visible.Element;
+                }
+                if (nativeSeek)
+                {
+                    nativeSeek = false;
+                    if (platform.TryScrollToVisible(driver, automationId))
+                    {
+                        continue;
+                    }
+                }
+                scrollingDown = targetDirection is bool down
+                    ? seekDirection.Aim(down)
+                    : seekDirection.Next(ScrollSurfaceSignature(driver.PageSource));
+                scroll(scrollingDown);
+            }
+            catch (StaleElementReferenceException)
+            {
+                // A snapshot can reference a node the page just recycled.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // An observation timeout can retry within this deadline.
+            }
+        }
+        var found = FindVisible(locator, condition).FirstOrDefault();
+        if (found != null)
+        {
+            return found.Element;
+        }
+        throw new WebDriverTimeoutException($"Scrolling the page never revealed a visible element matching {locator} within 45 seconds.");
+    }
+
+    // A single scroll step can carry the target across the viewport — the
+    // injected drag releases with fling inertia — and a fully offscreen node
+    // is absent from the source tree, so a downward-only seek never recovers
+    // an overshot element (#3746's merge-queue ejection). A scroll that
+    // leaves the page untouched reached its edge, so the sweep reverses
+    // there. The comparison cannot use the raw source: an edge bounce or a
+    // mid-gesture read shifts geometry, so the signature is the ordered
+    // resource-id/text sequence — identical while parked at an edge however
+    // the bounds jitter, different as soon as a scroll moved real content
+    // (run 46019602214 parked downward forever on unequal raw sources).
+    // Android's overscroll stretch can also alternate which edge row is
+    // attached to the tree, so consecutive signatures still differ while the
+    // scroll position cycles at the edge (run 46579946122). Treat any repeat
+    // of a signature seen since the last turn as no net progress and reverse.
+    // Real scrolling through these finite settings surfaces does not return
+    // to an earlier visible-node sequence. Android identifies nodes by
+    // resource-id/text, iOS by type/name/label.
+    internal static string ScrollSurfaceSignature(string surface)
+    {
+        var signature = new StringBuilder(surface.Length / 8);
+        foreach (Match match in SurfaceNodePattern.Matches(surface))
+        {
+            signature.Append(match.Groups[1].Value).Append('|');
+        }
+        return signature.ToString();
+    }
+
+    private static readonly Regex SurfaceNodePattern =
+        new("(?:resource-id|text|type|name|label)=\"([^\"]*)\"", RegexOptions.Compiled);
 
     /// <summary>
     /// A long commentary hit can land several screens below its heading. Scroll
@@ -189,38 +716,31 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         throw new WebDriverTimeoutException($"The selected heading {automationId} was not found within the reader's 45-second return budget; last frame: {lastHeading}.");
     }
 
-    public void OpenCircularMenu()
-    {
-        Tap("CircularMenuButton");
-        WaitFor("TodayButton", element => element.Enabled);
-    }
-
     public void AssertBottomNavigationLayout()
     {
-        var menu = WaitFor("CircularMenuButton");
-        var text = WaitFor("TextButton");
-        var fullScreen = WaitFor("FullScreenButton");
         var window = DriverTelemetry.WindowSize(driver);
-        // Every property access queries the device. Read each dimension once
-        // so layout assertions do not repeatedly snapshot the UI.
-        var buttons = new[] { menu, text, fullScreen }
-            .Select(button =>
-            {
-                var frame = MobilePlatformAdapter.ReadFrame(button);
-                return (Element: button, frame.Location, frame.Size);
-            })
-            .ToArray();
-        foreach (var (button, location, size) in buttons)
+        var commentary = WaitForStableFrame("PerushimChevronButton", element => element.Enabled);
+        var articles = WaitForStableFrame("ArticlesButton", element => element.Enabled);
+        var reading = WaitForStableFrame("ReadingTabButton", element => element.Enabled);
+        var picker = WaitForStableFrame("TextButton", element => element.Enabled);
+        foreach (var (location, size) in new[] { commentary, articles, reading, picker })
         {
-            Assert.True(button.Enabled);
             Assert.True(size.Width >= platform.Layout.MinimumButtonExtent);
             Assert.True(size.Height >= platform.Layout.MinimumButtonExtent);
             Assert.True(HasVisibleCenter(location, size, window), "The control's tap target must be inside the viewport.");
             Assert.InRange(location.X, 0, window.Width - size.Width);
             Assert.InRange(location.Y, 0, window.Height - size.Height);
         }
-        var menuCenter = (buttons[0].Location.X + buttons[0].Size.Width / 2.0) / window.Width;
-        Assert.InRange(menuCenter, 0.5 - platform.Layout.MenuCenterTolerance, 0.5 + platform.Layout.MenuCenterTolerance);
+        Assert.InRange(commentary.Size.Width - commentary.Size.Height, -2, 2);
+        Assert.InRange(picker.Size.Width - picker.Size.Height, -2, 2);
+        Assert.InRange(commentary.Size.Width - picker.Size.Width, -2, 2);
+        Assert.True(commentary.Location.X + commentary.Size.Width <= articles.Location.X
+            && articles.Location.X + articles.Size.Width <= reading.Location.X
+            && reading.Location.X + reading.Size.Width <= picker.Location.X,
+            "The dock actions have separate tap targets in RTL order.");
+        // The central surface is 1.75 squares wide, including its inner border and padding.
+        var tabSpan = reading.Location.X + reading.Size.Width - articles.Location.X;
+        Assert.InRange(tabSpan / (double)picker.Size.Width, 1.6, 1.72);
     }
 
     // Every element read is a WDA round-trip on iOS; hundreds of displayed/
@@ -233,17 +753,34 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         RenderedElements(string automationId) =>
         RenderedElements(automationId, element => element.Text);
 
+    public (AppiumElement Element, (Point Location, Size Size) Frame)? FirstVisibleElement(
+        string automationId, Func<AppiumElement, bool> condition)
+    {
+        var match = FindVisible(platform.AutomationId(automationId), condition).FirstOrDefault();
+        return match is null ? null : (match.Element, (match.Frame.Location, match.Frame.Size));
+    }
+
     /// <summary>
     /// Same single-scan read as <see cref="RenderedElements(string)"/>, but
     /// callers choose how the Android fallback extracts text (the snapshot
     /// path on iOS always carries the announced label).
     /// </summary>
     public IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
-        RenderedElements(string automationId, Func<AppiumElement, string> text)
+        RenderedElements(string automationId, Func<AppiumElement, string> text) =>
+        RenderedElements(platform.AutomationId(automationId), text);
+
+    /// <inheritdoc cref="RenderedElements(string)"/>
+    public IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
+        RenderedElements(By locator) =>
+        RenderedElements(locator, element => element.Text);
+
+    /// <inheritdoc cref="RenderedElements(string, Func{AppiumElement, string})"/>
+    public IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
+        RenderedElements(By locator, Func<AppiumElement, string> text)
     {
         if (driver is IosSnapshotDriver snapshots)
         {
-            return snapshots.FindSnapshots(platform.AutomationId(automationId))
+            return snapshots.FindSnapshots(locator)
                 .Where(match => match.Snapshot.Displayed)
                 .Select(match => (match.Element, match.Snapshot.Text.Trim(),
                     (new System.Drawing.Point(Convert.ToInt32(match.Snapshot.X),
@@ -252,7 +789,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                         Convert.ToInt32(match.Snapshot.Height)))))
                 .ToArray();
         }
-        return driver!.FindElements(platform.AutomationId(automationId))
+        return driver!.FindElements(locator)
             .Where(element => element.Displayed)
             .Select(element => (element, text(element).Trim(),
                 MobilePlatformAdapter.ReadFrame(element)))
@@ -305,10 +842,16 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         throw new WebDriverTimeoutException($"No visible element matching {locator} announced an accepted text within {timeout.TotalSeconds} seconds.");
     }
 
-    private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement);
+    private sealed record VisibleMatch(AppiumElement Element, AppiumElement ConditionElement, Rectangle Frame,
+        bool DestinationAlreadyOpen = false);
 
-    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null)
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null) =>
+        FindVisible(locator, condition, seekOffscreen: false, out _);
+
+    private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition,
+        bool seekOffscreen, out bool? targetDirection)
     {
+        targetDirection = null;
         if (driver is IosSnapshotDriver snapshots)
         {
             var matches = snapshots.FindSnapshots(locator);
@@ -320,11 +863,20 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             // The viewport is fresh for this poll, read only when a candidate
             // can satisfy the condition, and shared by candidates in the poll.
             Size? window = null;
+            // WDA retains offscreen nodes. Their identifiers can stay constant
+            // while their frames move, so an unchanged page signature can
+            // reverse an in-progress sweep before it reaches the target.
+            if (seekOffscreen && matches.Count == 1)
+            {
+                targetDirection = OffscreenTargetDirection(matches[0].Snapshot, Window());
+            }
             return matches.Where(match => match.Snapshot.Displayed
                     && match.Snapshot.Width > 0 && match.Snapshot.Height > 0
                     && (condition == null || condition(match.ConditionElement)))
                 .Where(match => match.Snapshot.IsVisibleIn(Window()))
-                .Select(match => new VisibleMatch(match.Element, match.ConditionElement));
+                .Select(match => new VisibleMatch(match.Element, match.ConditionElement,
+                    new Rectangle(Convert.ToInt32(match.Snapshot.X), Convert.ToInt32(match.Snapshot.Y),
+                        Convert.ToInt32(match.Snapshot.Width), Convert.ToInt32(match.Snapshot.Height))));
 
             Size Window()
             {
@@ -335,17 +887,50 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         // Android also reads the viewport once per lookup, lazily, so an empty
         // result does not request it and every new poll observes rotations.
         Size? viewport = null;
-        return driver.FindElements(locator)
-            .Where(element => element.Displayed && HasVisibleCenter(
-                element.Location, element.Size, Viewport()))
-            .Where(element => condition == null || condition(element))
-            .Select(element => new VisibleMatch(element, element));
+        return Enumerate();
+
+        IEnumerable<VisibleMatch> Enumerate()
+        {
+            foreach (var element in driver.FindElements(locator))
+            {
+                if (!element.Displayed)
+                {
+                    continue;
+                }
+                // The accepting poll's frame observation is kept on the match
+                // so callers never re-read a live rect after the wait.
+                var frame = new Rectangle(element.Location, element.Size);
+                if (!HasVisibleCenter(frame.Location, frame.Size, Viewport())
+                    || (condition != null && !condition(element)))
+                {
+                    continue;
+                }
+                yield return new VisibleMatch(element, element, frame);
+            }
+        }
 
         Size Viewport()
         {
             viewport ??= DriverTelemetry.WindowSize(driver);
             return viewport.Value;
         }
+    }
+
+    private static bool? OffscreenTargetDirection(NativeElementSnapshot target, Size window)
+    {
+        var centerX = target.X + target.Width / 2;
+        if (target.Width <= 0 || target.Height <= 0 || window.Height <= 0 ||
+            centerX < 0 || centerX >= window.Width)
+        {
+            return null;
+        }
+        // Target coordinates are finite on decode. A clipped target can be
+        // hidden by an overlay, so only a wholly offscreen frame sets direction.
+        if (target.Y + target.Height <= 0)
+        {
+            return false;
+        }
+        return target.Y >= window.Height ? true : null;
     }
 
     private static bool HasVisibleCenter(Point location, Size size, Size window)

@@ -4,41 +4,44 @@ on:
   workflow_run:
     workflows: [Continuous Integration]
     types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       run_id:
-        description: Completed CI run ID
+        description: Completed CI run ID (leave empty to sweep every stale lease)
         type: string
-        required: true
+        required: false
       run_attempt:
         description: Exact completed CI attempt number
         type: string
-        required: true
+        required: false
 
 permissions: {}
-
-concurrency:
-  group: ${{ github.repository }}-rds-cleanup-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
-  cancel-in-progress: false
-  queue: max
 
 jobs:
   cleanup:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    # Only eligible cleanup jobs enter this queue. Each one sweeps every stale lease.
+    concurrency:
+      group: ${{ github.repository }}-rds-cleanup
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: read
-      contents: read
+      contents: write
       id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
       RDS_BUILD_TARGET_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
       RDS_BUILD_TARGET_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
     steps:
-      # Never execute code or download artifacts from the triggering PR.
+      # Use the trusted cleanup code on the default branch.
       - name: Checkout trusted default branch
         uses: actions/checkout@v7
         with:
@@ -48,6 +51,7 @@ jobs:
         with:
           node-version-file: devops/package.json
       - name: Require a completed repository CI attempt
+        if: github.event_name == 'workflow_dispatch' && inputs.run_id != ''
         run: node devops/github/ci/rds-build-access.mjs check-run
       - name: Configure existing RDS build role
         uses: aws-actions/configure-aws-credentials@v6
@@ -55,6 +59,23 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
       - name: Remove only access owned by the completed attempt
+        if: github.event_name == 'workflow_dispatch' && inputs.run_id != ''
         env:
           RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
         run: node devops/github/ci/rds-build-access.mjs cleanup-run
+      # The sweep always runs — including when a targeted dispatch fails —
+      # so a run that superseded a pending sweep still covers every lease.
+      - name: Remove access owned by every completed CI attempt
+        if: always()
+        env:
+          RDS_BUILD_ACCESS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: node devops/github/ci/rds-build-access.mjs cleanup-all
+      # Reject a partial dispatch only after the sweep so its failure cannot
+      # leave the pending sweep it superseded uncovered.
+      - name: Reject an incomplete dispatch target
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (inputs.run_id == '') != (inputs.run_attempt == '')
+        run: |
+          echo "::error::run_id and run_attempt must be supplied together"
+          exit 1

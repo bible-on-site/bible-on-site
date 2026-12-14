@@ -66,6 +66,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Codecov's CLI collapses gh-readonly-queue/<base>/... to the base branch.
+  # Isolate every queue upload, including early test_results without coverage,
+  # so it cannot replace master's badge/baseline with a synthetic commit.
+  # Other events keep the action's native PR/fork/push SHA and branch handling;
+  # an admin merge is covered by its own master push, independently of the queue.
+  CODECOV_BRANCH_OVERRIDE: ${{ github.event_name == 'merge_group' && github.ref_name || '' }}
   API_CARGO_FILE: web/api/Cargo.toml
   API_COVERAGE_ARTIFACT_NAME_MASTER: api-coverage.master
   API_COVERAGE_ARTIFACT_NAME_WF: api-coverage.${{ github.run_id }}
@@ -130,7 +136,9 @@ env:
   APP_UNIT_JUNIT_REPORT_ARTIFACT_NAME: app-unit-junit-report-${{ github.run_id }}
   APP_INTEGRATION_JUNIT_REPORT_ARTIFACT_NAME: app-integration-junit-report-${{ github.run_id }}
   ADMIN_DIRECTORY: web/admin
-  ADMIN_DOCKER_ARTIFACT_NAME: bible-on-site-admin-docker-${{ github.run_id }}
+  # Admin ships a single ARM64 release archive; the arm64-suffixed artifact
+  # name is kept so historical paired amd64+arm64 releases stay
+  # distinguishable and recoverable (#3794).
   ADMIN_DOCKER_ARM64_ARTIFACT_NAME: bible-on-site-admin-docker-${{ github.run_id }}-arm64
   ADMIN_DOCKER_IMAGE_NAME: bible-on-site-admin
   ADMIN_NODE_CACHE_PATH: web/admin/bun.lock
@@ -162,7 +170,7 @@ env:
   # its .gz exceeds GitHub's 100 MB push limit).
   PERUSHIM_SEARCH_SQLITE_FILENAME: sefaria-dump-5784-sivan-4.hebrew_search.sqlite
   PERUSHIM_NOTES_ANDROID_ASSET_RELDIR: Platforms/Android/AssetPacks/perushim_notes
-  PERUSHIM_NOTES_IOS_ASSETPACK_RELDIR: Platforms/iOS/AssetPacks/perushim-notes
+  PERUSHIM_NOTES_IOS_ASSETPACK_RELDIR: Platforms/iOS/AssetPacks/perushim-notes-slim
   PERUSHIM_PIPELINE_DIRECTORY: data/sefaria/pipelines/perushim-view
   SEFARIA_MONGO_IMAGE_ARTIFACT_NAME: sefaria-mongo-image
   SEFARIA_MONGO_IMAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/sefaria-mongo
@@ -173,6 +181,10 @@ jobs:
     name: Workflow timeout policy
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Docs-only and Renovate-config-only changes cannot alter workflows;
+    # skip the policy checks (#3621, #3795).
+    needs: determine_changes
+    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
     permissions:
       contents: read
     steps:
@@ -187,10 +199,37 @@ jobs:
           bun run test:workflow-timeouts
           bun run verify:workflow-timeouts
 
+  root_evidence_guard:
+    timeout-minutes: 5
+    name: Root evidence guard
+    runs-on: ubuntu-latest
+    # Docs-only changes cannot add repository-root files, and a
+    # Renovate-config-only change is itself an allowed root file; skip the
+    # scan in both cases (#3621, #3795).
+    needs: determine_changes
+    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-js
+        with:
+          module: devops
+          directory: devops
+      # Unconditional index scan, independent of determine_changes (#3319):
+      # a PR that only adds root evidence must fail here.
+      - name: Reject tracked repository-root evidence
+        working-directory: devops
+        run: |
+          bun run test:root-evidence-guard
+          bun run verify:root-evidence-guard
+
   setup_env:
     timeout-minutes: 60
     name: Setup Environment Variables
     runs-on: ubuntu-latest
+    # Always runs: module recovery after a missing baseline still needs the
+    # resolved directories and is_master_branch even on docs-only runs (#3621).
     outputs:
       api_directory: ${{ env.API_DIRECTORY }} # a workaround for places where only needs.<job_id>.<output> is allowed
       app_directory: ${{ env.APP_DIRECTORY }} # a workaround for places where only needs.<job_id>.<output> is allowed
@@ -224,7 +263,11 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-latest
+    # Always runs (#3621): a missing baseline must still trigger the module
+    # recovery run — including on docs-only changes, where nothing else can
+    # republish it — and tells the aggregator whether any job actually ran.
     outputs:
+      baseline_recovery_required: ${{ steps.check_master_coverage_artifacts.outputs.baseline_recovery_required }}
       is_api_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_api_master_coverage_available }}
       is_app_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_master_coverage_available }}
       is_bulletin_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_bulletin_master_coverage_available }}
@@ -291,6 +334,14 @@ jobs:
           echo "is_app_e2e_android_coverage_available=$IS_APP_E2E_ANDROID_COVERAGE_AVAILABLE" >> $GITHUB_OUTPUT
           echo "is_app_e2e_ios_coverage_available=$IS_APP_E2E_IOS_COVERAGE_AVAILABLE" >> $GITHUB_OUTPUT
 
+          # Any trigger-bearing baseline gap (module coverage or perushim data)
+          # re-enables validation on docs-only runs so the gap self-heals (#3621).
+          if echo "$IS_API_MASTER_COVERAGE_AVAILABLE$IS_APP_MASTER_COVERAGE_AVAILABLE$IS_BULLETIN_MASTER_COVERAGE_AVAILABLE$IS_ADMIN_MASTER_COVERAGE_AVAILABLE$IS_WEBSITE_MASTER_COVERAGE_AVAILABLE$IS_DATA_MASTER_COVERAGE_AVAILABLE$IS_PERUSHIM_DATA_SQL_AVAILABLE$IS_PERUSHIM_NOTES_SQLITE_AVAILABLE" | grep -q false; then
+            echo "baseline_recovery_required=true" >> $GITHUB_OUTPUT
+          else
+            echo "baseline_recovery_required=false" >> $GITHUB_OUTPUT
+          fi
+
   determine_docker_image_availability:
     timeout-minutes: 60
     name: Docker / Image availability detection
@@ -298,6 +349,8 @@ jobs:
       contents: read
       packages: read
     runs-on: ubuntu-latest
+    # Always runs (#3621): a data/perushim recovery run triggered by a missing
+    # baseline needs the image lookup even on docs-only changes.
     outputs:
       is_sefaria_mongo_available: ${{ steps.check_sefaria_mongo.outputs.is_sefaria_mongo_available }}
       sefaria_mongo_image: ${{ steps.check_sefaria_mongo.outputs.sefaria_mongo_image }}
@@ -347,8 +400,16 @@ jobs:
       data_ci_changed: ${{ steps.determine.outputs.data_ci_changed }}
       data_schema_only_changed: ${{ steps.determine.outputs.data_schema_only_changed }}
       data_deploy_changed: ${{ steps.determine.outputs.data_deploy_changed }}
+      data_deploy_ci_changed: ${{ steps.determine.outputs.data_deploy_ci_changed }}
       perushim_pipeline_module_changed: ${{ steps.determine.outputs.perushim_pipeline_module_changed }}
       perushim_pipeline_ci_changed: ${{ steps.determine.outputs.perushim_pipeline_ci_changed }}
+      # Every touched path is inert documentation and no module check fired:
+      # downstream jobs skip while required checks still resolve (#3621).
+      docs_only: ${{ steps.determine.outputs.docs_only }}
+      # Every touched path is Renovate configuration and no module check
+      # fired: module builds, backups and unrelated suites skip while the
+      # dedicated validation and required statuses still run (#3795).
+      renovate_config_only: ${{ steps.determine.outputs.renovate_config_only }}
       release_recovery_requested: ${{ steps.recovery.outputs.recovery_requested }}
       release_recovery_modules: ${{ steps.recovery.outputs.recovery_modules }}
       normal_master_ci: ${{ steps.recovery.outputs.normal_master_ci }}
@@ -378,7 +439,7 @@ jobs:
         id: pending-api
         # Ordinary API changes keep their existing release/version-bump path.
         # Recovery only selects real API code left unpublished by an older run.
-        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.determine.outputs.api_module_changed != 'true' }}
+        if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.determine.outputs.api_module_changed != 'true' && steps.determine.outputs.docs_only != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/pending-api-release.mjs
@@ -455,6 +516,8 @@ jobs:
       - name: Verify calendar-PDF artifacts
         run: bun run check:calendar-pdf
 
+  # Production ships website/admin on ARM64 only, so the native validation
+  # covers that single production arch (#3794); the API keeps both legs.
   validate_website_architectures:
     name: Validate Website Architectures
     needs: determine_changes
@@ -464,6 +527,7 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: website
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
 
   validate_api_architectures:
     name: Validate API Architectures
@@ -474,6 +538,7 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: api
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
 
   validate_admin_architectures:
     name: Validate Admin Architectures
@@ -484,40 +549,55 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: admin
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
 
+  # Production runs ARM64 only (#3794): the single native ARM64 leg is the
+  # release contract. Historical paired amd64+arm64 releases stay readable by
+  # the recovery/provenance tools for rollback.
   package_website:
     name: Package Website
     needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && ((github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.website_module_changed == 'true') || (github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true'))) }}
+    if: >-
+      always() && !cancelled() && !failure() && github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'push' && needs.determine_changes.outputs.website_module_changed == 'true') ||
+      (github.event_name == 'workflow_dispatch' &&
+      (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true')))
     permissions:
-      contents: write
+      contents: write # The RDS lease registry records ownership in a Git ref.
       actions: read
-      id-token: write # Required for AWS OIDC authentication to access RDS during SSG build
-    secrets: inherit
+      id-token: write
+    secrets:
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
     uses: ./.github/workflows/shared-dockerize.yml
     with:
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
+      image_arch: arm64
+      production_website_data: true
       # Prefer the perushim SQL generated in this run; fall back to the master
       # baseline. Empty means no artifact is available and the SSG build keeps
       # querying prod RDS directly.
       perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
 
-  package_website_arm64:
-    name: Package Website ARM64
+  package_website_preview:
+    name: Package Website Preview
     needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && ((github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.website_module_changed == 'true') || (github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true'))) }}
+    if: >-
+      always() && !cancelled() && !failure() &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master')) &&
+      (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true')
     permissions:
-      contents: write
+      contents: read
       actions: read
-      id-token: write # Required for AWS OIDC authentication to access RDS during SSG build
-    secrets: inherit
+    secrets:
+      MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
     uses: ./.github/workflows/shared-dockerize.yml
     with:
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       image_arch: arm64
-      # Prefer the perushim SQL generated in this run; fall back to the master
-      # baseline. Empty means no artifact is available and the SSG build keeps
-      # querying prod RDS directly.
       perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
 
   # Master pushes package the release; other events (PR, merge queue) build the
@@ -528,23 +608,7 @@ jobs:
     needs: [setup_env, determine_changes]
     if: ${{ (github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.api_module_changed == 'true') || (github.event_name != 'push' && (needs.determine_changes.outputs.api_module_changed == 'true' || needs.determine_changes.outputs.api_ci_changed == 'true')) }}
     permissions:
-      contents: write
-      actions: read
-      id-token: write # Required by shared-dockerize.yml
-    secrets: inherit
-    uses: ./.github/workflows/shared-dockerize.yml
-    with:
-      module_directory: ${{ needs.setup_env.outputs.api_directory }}
-
-  package_api_arm64:
-    name: Package API ARM64
-    needs: [setup_env, determine_changes]
-    if: ${{ (github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.api_module_changed == 'true') || (github.event_name != 'push' && (needs.determine_changes.outputs.api_module_changed == 'true' || needs.determine_changes.outputs.api_ci_changed == 'true')) }}
-    permissions:
-      contents: write
-      actions: read
-      id-token: write # Required by shared-dockerize.yml
-    secrets: inherit
+      contents: read
     uses: ./.github/workflows/shared-dockerize.yml
     with:
       module_directory: ${{ needs.setup_env.outputs.api_directory }}
@@ -665,6 +729,9 @@ jobs:
           docker rm "${CONTAINER_ID}"
           chmod +x ./bootstrap
           mkdir -p fonts
+          # Al Heperek ships from the canonical shared branding dir (#3708);
+          # Taamey Frank stays vendored under bulletin/fonts.
+          cp web/shared/branding/fonts/*.ttf fonts/
           cp ${{ env.BULLETIN_DIRECTORY }}/fonts/*.ttf fonts/
           zip -r "${{ env.BULLETIN_DIRECTORY }}/.release/bulletin-lambda-v${{ steps.get_version.outputs.MODULE_VERSION }}.zip" ./bootstrap fonts/
           rm -rf ./bootstrap fonts/
@@ -680,97 +747,13 @@ jobs:
           # artifact expiring (matches the website/api release artifacts at 90).
           retention-days: 90
 
-  # Same release/pre-merge split as package_api (#2292).
+  # Same release/pre-merge split as package_api (#2292). Production runs ARM64
+  # only, so the single native ARM64 leg is the release contract (#3794);
+  # historical paired amd64+arm64 releases stay readable by the
+  # recovery/provenance tools for rollback.
   package_admin:
     timeout-minutes: 60
     name: Package Admin
-    needs: [setup_env, determine_changes]
-    if: ${{ (github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.admin_module_changed == 'true') || (github.event_name != 'push' && (needs.determine_changes.outputs.admin_module_changed == 'true' || needs.determine_changes.outputs.admin_ci_changed == 'true')) }}
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-latest
-    outputs:
-      module_version: ${{ steps.get_version.outputs.MODULE_VERSION }}
-      docker_artifact_name: ${{ env.ADMIN_DOCKER_ARTIFACT_NAME }}
-    env:
-      SHARED_ROOT_DIR: web
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Get Module Version
-        id: get_version
-        working-directory: ${{ env.ADMIN_DIRECTORY }}
-        run: |
-          MODULE_VERSION=$(node -e "console.log(require('./package.json').version)")
-          echo "MODULE_VERSION=${MODULE_VERSION}" >> $GITHUB_OUTPUT
-
-      - name: Prepare Dockerizing
-        id: prepare
-        run: |
-          mkdir -p ${{ env.ADMIN_DIRECTORY }}/.release
-          DOCKER_IMAGE_TAR_NAME="${{ env.ADMIN_DOCKER_IMAGE_NAME }}-v${{ steps.get_version.outputs.MODULE_VERSION }}.tar"
-          DOCKER_IMAGE_TAR_GZ_PATH="${{ env.ADMIN_DIRECTORY }}/.release/${DOCKER_IMAGE_TAR_NAME}.gz"
-          echo "DOCKER_IMAGE_TAR_NAME=${DOCKER_IMAGE_TAR_NAME}" >> $GITHUB_OUTPUT
-          echo "DOCKER_IMAGE_TAR_GZ_PATH=${DOCKER_IMAGE_TAR_GZ_PATH}" >> $GITHUB_OUTPUT
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-        with:
-          driver-opts: |
-            network=host
-            image=moby/buildkit:v0.22.0
-
-      - name: Dockerize Admin
-        run: |
-          docker buildx build --load \
-            --platform linux/amd64 \
-            --cache-from type=gha,scope=admin \
-            --cache-to type=gha,mode=max,scope=admin \
-            --progress=plain \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=${{ steps.get_version.outputs.MODULE_VERSION }}" \
-            -f ${{ env.ADMIN_DIRECTORY }}/Dockerfile \
-            -t ${{ env.ADMIN_DOCKER_IMAGE_NAME }}:v${{ steps.get_version.outputs.MODULE_VERSION }} \
-            ${{ env.SHARED_ROOT_DIR }}
-
-      - name: Pull the isolated admin fixture image
-        run: docker pull mysql:8.4
-
-      - name: Setup devops Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: devops/package.json
-
-      - name: Verify the packaged admin against its own disposable database
-        run: >-
-          node devops/github/ci/verify-native-image.mjs --service admin
-          --image "${{ env.ADMIN_DOCKER_IMAGE_NAME }}:v${{ steps.get_version.outputs.MODULE_VERSION }}"
-          --arch amd64
-
-      - name: Export Docker Image
-        run: |
-          docker save ${{ env.ADMIN_DOCKER_IMAGE_NAME }}:v${{ steps.get_version.outputs.MODULE_VERSION }} \
-            -o ${{ env.ADMIN_DIRECTORY }}/.release/${{ steps.prepare.outputs.DOCKER_IMAGE_TAR_NAME }}
-
-      - name: GZip Docker Image
-        working-directory: ${{ env.ADMIN_DIRECTORY }}/.release
-        run: gzip -c -f ${{ steps.prepare.outputs.DOCKER_IMAGE_TAR_NAME }} > ${{ steps.prepare.outputs.DOCKER_IMAGE_TAR_NAME }}.gz
-
-      - name: Store Docker Image
-        if: ${{ github.event_name == 'push' || needs.determine_changes.outputs.admin_release_recovery == 'true' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.ADMIN_DOCKER_ARTIFACT_NAME }}
-          path: ${{ steps.prepare.outputs.DOCKER_IMAGE_TAR_GZ_PATH }}
-          retention-days: 1
-
-  # Same release/pre-merge split and source binding as package_admin, on the
-  # native ARM64 runner with its own cache scope — the paired release contract.
-  package_admin_arm64:
-    timeout-minutes: 60
-    name: Package Admin ARM64
     needs: [setup_env, determine_changes]
     if: ${{ (github.event_name == 'push' && needs.setup_env.outputs.is_master_branch == 'true' && needs.determine_changes.outputs.admin_module_changed == 'true') || (github.event_name != 'push' && (needs.determine_changes.outputs.admin_module_changed == 'true' || needs.determine_changes.outputs.admin_ci_changed == 'true')) }}
     permissions:
@@ -810,6 +793,9 @@ jobs:
             image=moby/buildkit:v0.22.0
 
       - name: Dockerize Admin
+        env:
+          # Browser-facing asset CDN opt-in (#2576); unset/empty keeps S3 URLs.
+          BROWSER_ASSETS_BASE_URL: ${{ vars.BROWSER_ASSETS_BASE_URL }}
         run: |
           docker buildx build --load \
             --platform linux/arm64 \
@@ -818,12 +804,13 @@ jobs:
             --progress=plain \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=${{ steps.get_version.outputs.MODULE_VERSION }}" \
+            --build-arg ASSETS_BASE_URL="$BROWSER_ASSETS_BASE_URL" \
             -f ${{ env.ADMIN_DIRECTORY }}/Dockerfile \
             -t ${{ env.ADMIN_DOCKER_IMAGE_NAME }}:v${{ steps.get_version.outputs.MODULE_VERSION }} \
             ${{ env.SHARED_ROOT_DIR }}
 
       - name: Pull the isolated admin fixture image
-        run: docker pull mysql:8.4
+        run: docker pull mysql:9.7.4
 
       - name: Setup devops Node.js
         uses: actions/setup-node@v7
@@ -856,8 +843,31 @@ jobs:
   build_sefaria_mongo_docker:
     timeout-minutes: 60
     name: Build Sefaria MongoDB Docker Image
-    needs: [setup_env, determine_changes, determine_docker_image_availability]
-    if: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available != 'true' && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.data_ci_changed == 'true') }}
+    needs:
+      [
+        setup_env,
+        determine_changes,
+        determine_baseline_availability,
+        determine_docker_image_availability,
+      ]
+    # The image consumers are data_ci and perushim_data: mirror their triggers
+    # exactly, including baseline-recovery runs on docs-only changes, so a
+    # triggered consumer never pulls an image nobody built (#3621).
+    if: >-
+      ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available != 'true' && (
+        needs.determine_changes.outputs.data_module_changed == 'true' ||
+        needs.determine_changes.outputs.data_ci_changed == 'true' ||
+        needs.determine_baseline_availability.outputs.is_data_master_coverage_available == 'false' ||
+        (
+          ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.determine_baseline_availability.outputs.baseline_recovery_required == 'true') &&
+          (
+            needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true' ||
+            (github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true') ||
+            needs.determine_baseline_availability.outputs.is_perushim_data_sql_available != 'true' ||
+            needs.determine_baseline_availability.outputs.is_perushim_notes_sqlite_available != 'true'
+          )
+        )
+      ) }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -1030,7 +1040,7 @@ jobs:
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -1130,7 +1140,9 @@ jobs:
           key: ${{ steps.bun-cache.outputs.playwright-cache-primary-key }}
 
       - name: Test performance reporting
-        run: bun run test:perf-reporting
+        run: |
+          bun run test:perf-reporting
+          node --test "$GITHUB_WORKSPACE/devops/github/ci/bencher-report.test.mjs"
 
       - name: Perf Test
         id: bun-perf-test
@@ -1138,7 +1150,7 @@ jobs:
 
       - name: Store Website Performance Diagnostics
         id: perf-diagnostics
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.bun-perf-test.outcome == 'success' || steps.bun-perf-test.outcome == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: website-perf-diagnostics-${{ github.run_id }}
@@ -1147,7 +1159,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish performance diagnostics summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.perf-diagnostics.outcome == 'success' }}
         shell: bash
         env:
           DIAGNOSTICS_URL: ${{ steps.perf-diagnostics.outputs.artifact-url }}
@@ -1162,6 +1174,7 @@ jobs:
 
       - name: Track Performance with Bencher
         env:
+          GH_TOKEN: ${{ github.token }}
           BENCHER_PROJECT: bible-on-site-website
           BENCHER_BRANCH: ${{ github.head_ref || github.ref_name }} # PR source branch, or branch name on push
         run: |
@@ -1178,7 +1191,7 @@ jobs:
           # --threshold-max-sample-size _ to leave it unset (#2718).
           # Frame blocking can also be zero. Its normalized measure uses
           # the browser test's existing CPU-scaled budget: 1 means the limit.
-          bencher run \
+          node "$GITHUB_WORKSPACE/devops/github/ci/bencher-report.mjs" bencher run \
             --project "$BENCHER_PROJECT" \
             --token "${{ secrets.BENCHER_API_TOKEN }}" \
             --branch "$BENCHER_BRANCH" \
@@ -1288,7 +1301,12 @@ jobs:
         # exact same image on every run (packaging jobs are master-only).
         # Mount read-only and copy inside so the install writes nothing to the
         # checkout.
-        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
+        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
+
+      # The launcher tests exercise short subprocess deadlines. Run their
+      # preflight at normal priority before starting the parallel CI work.
+      - name: Website unit test preflight
+        run: bun run precoverage:unit
 
       # The browser install only needs node_modules; it runs in the background
       # across lint/unit/MySQL/Rust and is gated before E2E. On a binary-cache
@@ -1345,29 +1363,29 @@ jobs:
         id: bun-lint
         run: bun run lint
 
+      # Unit coverage is independent of the browser/database track. Run it in
+      # parallel with MySQL setup and the Playwright suite; the explicit wait
+      # after E2E remains the failure gate and keeps the JUnit artifact upload.
+      # It is not the critical path, so yield CPU priority to the dev-server
+      # compile and browser suite while still using otherwise-idle cores.
       - name: Unit Test
         id: bun-unit-test
-        run: bun run coverage:unit
+        background: true
+        run: nice -n 10 node --run coverage:unit
 
       - name: Local flip-book workflow guards
         run: >-
           node --test scripts/copy-local-flip-book.test.mjs
+          tests/scripts/copy-local-flip-book-inputs.test.mjs
+          tests/scripts/copy-local-flip-book-registry.test.mjs
           scripts/copy-local-flip-book-windows.test.mjs
-
-      - name: Store Website Unit JUnit Report
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.WEBSITE_UNIT_JUNIT_REPORT_ARTIFACT_NAME }}
-          path: ${{ env.WEBSITE_DIRECTORY }}/.jest-report/unit-results.xml
-          retention-days: 1
-          overwrite: true
 
       # ============ MySQL Setup for Articles ============
       - name: Install and start MySQL
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -1408,6 +1426,25 @@ jobs:
       - name: Wait for data crate build
         wait: crates
 
+      # Populate ahead of the Playwright run so the minutes-long database
+      # fixture load never sits inside the webServer readiness window. Runs
+      # in the background overlapped with the baseline/selection steps; the
+      # e2e launcher's populate-marker reuse then skips re-populating inside
+      # the window. The marker is recorded only after verification, so a
+      # populate-input change or a failed verify still re-populates at test
+      # time. Unconditional like the inline population it replaces: when the
+      # perushim fixture is unavailable the populator simply loads less data,
+      # and the marker hashes only the inputs that were present.
+      - name: Populate E2E test database
+        id: populate-e2e-db
+        background: true
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        env:
+          DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
+        run: |
+          cargo make mysql-populate
+          node ../web/bible-on-site/launch-e2e-server.mts --record-populate-marker
+
       # Saved after the wait: the cache key's payload is what the background
       # install produced. The upload itself backgrounds too — nothing writes
       # ~/.cache/ms-playwright afterwards.
@@ -1430,7 +1467,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.WEBSITE_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -1452,6 +1490,12 @@ jobs:
             --tested-sha "${{ github.sha }}" \
             --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/selection-manifest.json" \
             --compare "${BASELINE_ARGS[@]}"
+
+      # Gate before any Playwright launch: enforce mode's `--list` enumeration
+      # already spawns the webServer, so the marker must exist by then or the
+      # enumeration would race an in-progress population.
+      - name: Wait for E2E database population
+        wait: populate-e2e-db
 
       # coverage:e2e starts next dev; the production build and standalone-server
       # checks run in Website Performance, which remains a Cross Module CI gate.
@@ -1493,6 +1537,21 @@ jobs:
           else
             bun run coverage:e2e
           fi
+
+      # The unit track started before MySQL setup and normally finishes long
+      # before the browser suite. Gate here rather than before E2E so its
+      # serialized coverage writer does not add nine minutes to the critical path.
+      - name: Wait for unit tests
+        wait: bun-unit-test
+
+      - name: Store Website Unit JUnit Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.WEBSITE_UNIT_JUNIT_REPORT_ARTIFACT_NAME }}
+          path: ${{ env.WEBSITE_DIRECTORY }}/.jest-report/unit-results.xml
+          retention-days: 1
+          overwrite: true
 
       # Evidence is collected even after a failed run — passed tests keep
       # their coverage — but the tree marks incomplete so a partial run can
@@ -1551,7 +1610,7 @@ jobs:
       # successful default-branch run; PR and merge-queue evidence stays
       # provisional inside the run's diagnostics artifact.
       - name: Publish e2e-impact coverage baseline
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.bun-e2e-test.outcome == 'success' && steps.impact-collect.outcome == 'success' && steps.impact-collect.outputs.complete == 'true'
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.bun-e2e-test.outcome == 'success' && steps.bun-unit-test.outcome == 'success' && steps.impact-collect.outcome == 'success' && steps.impact-collect.outputs.complete == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.WEBSITE_E2E_IMPACT_ARTIFACT_NAME_MASTER }}
@@ -1704,7 +1763,7 @@ jobs:
         # exact same image on every run (packaging jobs are master-only).
         # Mount read-only and copy inside so the install writes nothing to the
         # checkout.
-        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
+        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
 
       # The browser install only needs node_modules; it runs in the background
       # across lint/typecheck/unit/build and is gated before E2E. On a
@@ -1786,7 +1845,7 @@ jobs:
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -1835,7 +1894,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.ADMIN_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -1965,24 +2025,26 @@ jobs:
           retention-days: 90
           overwrite: true
 
-      # The published admin report merges both test layers: unit's V8 report
-      # is the canonical universe (every eligible source file enumerated);
-      # the istanbul-instrumented E2E layer only confirms hits on shared
-      # coordinates (--hits-only, #2270) and can never extend or dilute the
-      # denominator. Both inputs are required — a missing layer fails the
+      # The published admin report merges all three test layers. Unit and MySQL
+      # use the same V8 provider and enumerate every eligible source file;
+      # together they establish canonical source coordinates. The separately
+      # instrumented E2E layer only confirms hits on shared coordinates
+      # (--hits-only, #2270) and can never extend or dilute the
+      # denominator. All inputs are required — a missing layer fails the
       # job instead of publishing a partial report as complete (#2707).
-      - name: Merge test coverage (unit + E2E into one admin report)
+      - name: Merge test coverage (unit + MySQL + E2E into one admin report)
         run: bun run coverage:merge
 
       - name: Store Admin Coverage Report (wf)
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ADMIN_COVERAGE_ARTIFACT_NAME_WF }}
-          # Unit + e2e files too: kept as per-layer diagnostics; the merged
+          # Unit + MySQL + E2E files too: kept as per-layer diagnostics; the merged
           # file is the single report Codecov's `admin` flag and the
           # cross-module merge consume.
           path: |
             ${{ env.ADMIN_UNIT_COVERAGE_REPORT }}
+            ${{ env.ADMIN_DIRECTORY }}/.coverage/mysql/lcov.info
             ${{ env.ADMIN_E2E_COVERAGE_REPORT }}
             ${{ env.ADMIN_MERGED_COVERAGE_REPORT }}
           retention-days: 90
@@ -2088,10 +2150,12 @@ jobs:
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
+          my-cnf: |
+            require_secure_transport=ON
 
       # Mock connections cannot prove session-scoped MySQL advisory locks.
       # Run the ignored regression explicitly and add its production-code hits
@@ -2132,7 +2196,8 @@ jobs:
         run: |
           node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
             --name "${{ env.API_E2E_IMPACT_ARTIFACT_NAME_MASTER }}" \
-            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline"
+            --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/baseline" \
+            --allow-unavailable-archive
 
       # Shadow mode computes the deterministic subset for evidence while the
       # suite still runs everything. A missing, stale or incompatible baseline,
@@ -2306,6 +2371,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ steps.list_api_junit_files.outputs.junit_files }}
           flags: api
@@ -2339,6 +2405,7 @@ jobs:
         determine_changes,
         determine_baseline_availability,
         determine_docker_image_availability,
+        perushim_data,
       ]
     if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
     defaults:
@@ -2346,15 +2413,22 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
     permissions:
       contents: read
+      actions: read
 
     env:
       RUSTC_WRAPPER: sccache
+      RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
     steps:
       - name: Checkout
         id: checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+
+      - name: Setup Node.js for AAB audit
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -2380,8 +2454,9 @@ jobs:
       - name: Setup Java for Android release validation
         uses: actions/setup-java@v6
         with:
-          distribution: "microsoft"
-          java-version: "17"
+          # The pinned Android SDK rejects Microsoft's five-part JDK versions.
+          distribution: "temurin"
+          java-version: "25"
           verify-signature: true
 
       - name: Setup Python for recitation extension packaging
@@ -2405,44 +2480,78 @@ jobs:
           restore-keys: recitation-audio-v2-opus-
 
       - name: Prepare release recitation book packs
-        run: python3 devops/prepare_recitation_assets.py --platform Android
+        run: python3 devops/prepare_recitation_assets.py --platform Android --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 
       - name: Save verified recitation audio cache
-        if: ${{ steps.recitation_audio.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.recitation_audio.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/recitation-assets/*.ogg
           key: ${{ steps.recitation_audio.outputs.cache-primary-key }}
 
+      - name: Download paired Perushim assets
+        if: needs.perushim_data.result != 'skipped'
+        uses: actions/download-artifact@v8
+        with:
+          name: perushim-sqlite-v2-indexed.${{ github.run_id }}
+          path: ${{ runner.temp }}/app-ci-perushim
+
+      - name: Download paired Perushim assets (master baseline)
+        if: needs.perushim_data.result == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          artifact_id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=perushim-sqlite-v2-indexed.master" --jq '[.artifacts[] | select(.expired == false)] | first | .id')
+          test -n "$artifact_id" && test "$artifact_id" != "null"
+          mkdir -p "$RUNNER_TEMP/app-ci-perushim"
+          gh api "repos/${{ github.repository }}/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/app-ci-perushim.zip"
+          unzip -o "$RUNNER_TEMP/app-ci-perushim.zip" -d "$RUNNER_TEMP/app-ci-perushim"
+
+      - name: Prepare matching Perushim catalog, notes and search index
+        run: python3 devops/prepare_perushim_assets.py --source "$RUNNER_TEMP/app-ci-perushim" --app-directory BibleOnSite --platform Android
+
       - name: Verify Android release package
         run: |
-          # Workload set 10.0.402.1 pins Android SDK 36.1.118 — the first servicing
-          # release honoring AndroidR8ObfuscationMode and emitting r8.json (#2708).
-          dotnet workload install maui-android --version 10.0.402.1
-          dotnet restore BibleOnSite/BibleOnSite.csproj -p:TargetFramework=net10.0-android -p:RuntimeIdentifiers=android-arm64 -r android-arm64
-          # Compile with the checked-in notes fixture; store packages use the paired release artifact.
-          NOTES_GZ="BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gz"
-          if [ -f "$NOTES_GZ" ] && [ ! -f "${NOTES_GZ%.gz}" ]; then
-            gzip -dc "$NOTES_GZ" > "${NOTES_GZ%.gz}"
-          fi
+          # Workload set 11.0.100.1 pins Android SDK 37.2.x — honors
+          # AndroidR8ObfuscationMode and emits r8.json (#2708). Foreign-band
+          # sdk-manifests claiming the same packs abort the install.
+          workload_set=11.0.100.1
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$workload_set")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
+          dotnet workload update
+          dotnet workload install maui-android --version "$workload_set"
+          # PublishReadyToRun participates in package resolution: restoring
+          # without it skips the R2R packs and the Release build fails
+          # NETSDK1094 under CoreCLR.
+          dotnet restore BibleOnSite/BibleOnSite.csproj -p:TargetFramework=net11.0-android -p:RuntimeIdentifiers=android-arm64 -r android-arm64 -p:PublishReadyToRun=true
           # Exercise D8 and release linking before merging, without store signing keys.
-          dotnet build BibleOnSite/BibleOnSite.csproj --no-restore -c Release -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:AndroidPackageFormats=aab
+          dotnet build BibleOnSite/BibleOnSite.csproj --no-restore -c Release -f net11.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:AndroidPackageFormats=aab
           # #2708: the bundle must carry r8.json (enabled stages plus the
           # no*Percentage stats Play scores) and proguard.map; the verifier
           # enforces each Play score ≥25% over the 10 MB DEX threshold.
           python3 devops/verify_android_dex_metadata.py --package "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)"
 
-      # #2970: the release packaging job is master-only. Exercise the real
-      # symbols path here — produce the archive from this build's
-      # app_shared_libraries and validate it against the AAB just built, so a
-      # symbols regression fails on the pull request, not after merge.
+      - name: Audit real Android bundle sizes and asset-pack layout
+        run: node ../devops/github/ci/audit-android-aab-size.mjs --package "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)" --json-out .artifacts/aab-size-report.json
+
+      - name: Upload Android bundle size report
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-aab-size-report.${{ github.run_id }}
+          path: app/.artifacts/aab-size-report.json
+          if-no-files-found: error
+
+      # #2970: validate the archive against this Release AAB before merge.
+      # App CI uses the bundle and local sidecars. Release packaging fetches
+      # additional public and supplier symbols.
       - name: Verify native symbols archive
         run: |
           dotnet run --project devops -- PackageAndroidSymbols --configuration Release \
             --aab-path "$(realpath "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)")" \
-            --android-symbols-path "$RUNNER_TEMP/native-symbols.zip"
+            --android-symbols-path "$RUNNER_TEMP/native-symbols.zip" \
+            --skip-external-android-symbols
 
       - name: Verify native canonical recitation word identities
         run: python3 ../data/recitation/audit_native.py
@@ -2466,9 +2575,6 @@ jobs:
           done
           dotnet build-server shutdown
           rm -rf -- "$product/bin" "$product/obj"
-          audio_cache=$(realpath -e "$workspace/.cache/recitation-assets")
-          test "$audio_cache" = "$workspace/.cache/recitation-assets"
-          rm -f -- "$audio_cache"/*.zip
           df -h "$workspace"
 
       - name: Test recitation extension packaging
@@ -2479,6 +2585,9 @@ jobs:
 
       - name: Test Android DEX metadata verification
         run: python3 -m unittest discover -s devops -p test_verify_android_dex_metadata.py
+
+      - name: Test Android AAB size and layout audit
+        run: node --test ../devops/github/ci/audit-android-aab-size.test.mjs
 
       - name: Setup Python for signing validation tests
         uses: actions/setup-python@v7
@@ -2538,11 +2647,13 @@ jobs:
         uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Publish App Unit Report To Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles(format('{0}/unit/test-results.xml', env.APP_COVERAGE_DIRECTORY)) != '' }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ${{ env.APP_DIRECTORY }}/BibleOnSite.Tests/TestResults/test-results.xml
+          files: ${{ env.APP_COVERAGE_DIRECTORY }}/unit/test-results.xml
+          disable_search: true
           flags: app
           report_type: test_results
 
@@ -2550,7 +2661,7 @@ jobs:
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
@@ -2570,11 +2681,13 @@ jobs:
           overwrite: true
 
       - name: Publish App Integration Report To Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles(format('{0}/integration/test-results.xml', env.APP_COVERAGE_DIRECTORY)) != '' }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ${{ env.APP_DIRECTORY }}/BibleOnSite.Tests/TestResults/test-results.xml
+          files: ${{ env.APP_COVERAGE_DIRECTORY }}/integration/test-results.xml
+          disable_search: true
           flags: app
           report_type: test_results
 
@@ -2698,6 +2811,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.14.0"
+
+      # The generated bulletin text contract lives here, not in
+      # recitation_ci: bulletin-only extractor edits and native SQLite
+      # corpus renames must run it too (#3709).
+      - name: Verify corpus text extraction contract
+        run: node --test scripts/extract-tanach-text.test.mjs
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -2745,6 +2869,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.BULLETIN_DIRECTORY }}/.junit-report/unit/results.xml
           flags: bulletin
@@ -2772,7 +2897,7 @@ jobs:
     name: Recitation alignment and RustFS
     runs-on: ubuntu-latest
     needs: [setup_env, determine_changes]
-    if: ${{ always() && !cancelled() && needs.setup_env.result == 'success' && needs.determine_changes.result == 'success' && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.data_ci_changed == 'true') }}
+    if: ${{ always() && !cancelled() && needs.setup_env.result == 'success' && needs.determine_changes.result == 'success' && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true' || needs.determine_changes.outputs.data_ci_changed == 'true') }}
     permissions:
       contents: read
     steps:
@@ -2782,7 +2907,9 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.13.0"
+          node-version: "26.14.0"
+      - name: Install CI policy and storage test dependencies
+        run: bun install --cwd devops --frozen-lockfile
       - name: Test alignment invariants without downloading GPU models
         run: |
           python -m venv data/recitation/.venv
@@ -2799,11 +2926,9 @@ jobs:
       - name: Verify canonical text preprocessing
         run: node --test data/sefaria/pipelines/tanah-view/tests/preprocessor.test.mjs
       - name: Verify module release and shared decoder check routing
-        run: node --test devops/github/ci/determine-changes.test.ts devops/github/ci/auto-create-pr.test.mjs devops/github/ci/nuget-cache-key.test.mjs devops/github/ci/web-push-daily.test.mjs devops/github/ci/ubuntu-apt-mirrors.test.mjs
+        run: node --test devops/github/ci/determine-changes.test.ts devops/github/ci/nuget-cache-key.test.mjs devops/github/ci/web-push-daily.test.mjs devops/github/ci/app-push-daily.test.mjs devops/github/ci/ubuntu-apt-mirrors.test.mjs
       - name: Verify daily bulletin mail infrastructure and assets
         run: bun test devops/daily-bulletin-infra.test.mjs
-      - name: Install storage test dependencies
-        run: bun install --cwd devops --frozen-lockfile
       - name: Verify repeatable deployment recovery
         working-directory: devops
         run: |
@@ -2935,8 +3060,18 @@ jobs:
             docker load --input /tmp/sefaria-mongo-image.tar
             rm -f /tmp/sefaria-mongo-image.tar
           else
-            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull "$SEFARIA_MONGO_IMAGE"
+            for attempt in 1 2 3 4 5; do
+              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
+                exit 1
+              fi
+              retry_delay=$((attempt * 5))
+              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
+              sleep "$retry_delay"
+            done
           fi
           df -h /
 
@@ -2952,14 +3087,22 @@ jobs:
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
-          mysql-version: "8.4"
+          mysql-version: "9.7.4"
           root-password: test_123
           distribution: "mysql"
           auto-start: true
 
+      - name: Setup Node.js for production SQL preparation
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+
       - name: Validate Production SQL Parser Compatibility
         working-directory: ${{ github.workspace }}
         run: python devops/deploy/data-deploy/validate_lambda_parser.py --parse-only
+
+      - name: Install commentary import regression dependencies
+        run: python -m pip install --disable-pip-version-check -r sefaria/pipelines/perushim-view/tests/requirements-mysql.txt
 
       - name: Unit Test
         id: unit-test
@@ -2981,6 +3124,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.DATA_DIRECTORY }}/.junit-report/unit/results.xml
           flags: data
@@ -3033,6 +3177,7 @@ jobs:
           MONGO_HOST: localhost
           MONGO_PORT: 27017
           DUMP_NAME: sefaria
+          MYSQL_IMPORT_TEST_DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_perushim_import_test
         run: cargo make coverage-integration
 
       - name: Store Data Integration JUnit Report
@@ -3049,6 +3194,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.DATA_DIRECTORY }}/.junit-report/integration/results.xml
           flags: data-integration
@@ -3102,6 +3248,9 @@ jobs:
       ]
     if: >-
       ${{ always() && !cancelled() && !failure() && (
+        (needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') ||
+        needs.determine_baseline_availability.outputs.baseline_recovery_required == 'true'
+      ) && (
         needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true' ||
         (github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true') ||
         needs.determine_baseline_availability.outputs.is_perushim_data_sql_available != 'true' ||
@@ -3154,8 +3303,18 @@ jobs:
             docker load --input /tmp/sefaria-mongo-image.tar
             rm -f /tmp/sefaria-mongo-image.tar
           else
-            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            docker pull "$SEFARIA_MONGO_IMAGE"
+            for attempt in 1 2 3 4 5; do
+              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
+                exit 1
+              fi
+              retry_delay=$((attempt * 5))
+              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
+              sleep "$retry_delay"
+            done
           fi
           df -h /
 
@@ -3310,6 +3469,7 @@ jobs:
         if: ${{ needs.website_e2e.result != 'skipped' }}
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           working-directory: ${{ env.TMP_WEBSITE_JUNIT_REPORTS_DIRECTORY }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ steps.list_files.outputs.junit_files }}
@@ -3318,7 +3478,25 @@ jobs:
 
   database_backups:
     name: Database backup recovery
+    needs: determine_changes
+    # Backup/restore validation is CI work docs-only and Renovate-config-only
+    # changes skip (#3621, #3795).
+    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
     uses: ./.github/workflows/ci-db-backup.yml
+
+  data_deploy_ci:
+    name: Data deployment validation
+    needs: determine_changes
+    if: ${{ needs.determine_changes.outputs.data_deploy_ci_changed == 'true' }}
+    uses: ./.github/workflows/ci-data-deploy.yml
+
+  transcription_ci:
+    name: Local transcription
+    needs: determine_changes
+    # Transcription contract tests are CI work docs-only and
+    # Renovate-config-only changes skip (#3621, #3795).
+    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    uses: ./.github/workflows/ci-transcription.yml
 
   cross_module_ci:
     timeout-minutes: 10
@@ -3327,6 +3505,7 @@ jobs:
     needs:
       [
         workflow_timeouts,
+        root_evidence_guard,
         setup_env,
         determine_changes,
         website_performance,
@@ -3338,18 +3517,18 @@ jobs:
         package_ios_pr,
         package_windows_pr,
         package_api,
-        package_api_arm64,
         package_website,
-        package_website_arm64,
+        package_website_preview,
         package_bulletin,
         package_admin,
-        package_admin_arm64,
         app_mobile_e2e,
         bulletin_ci,
         data_ci,
         recitation_ci,
         deploy_verifier,
         database_backups,
+        data_deploy_ci,
+        transcription_ci,
         perushim_data,
         determine_baseline_availability,
         determine_docker_image_availability,
@@ -3367,21 +3546,52 @@ jobs:
     steps:
       - name: Check Prerequisites
         id: check_prerequisites
+        env:
+          RELEASE_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website.result }}
+          RELEASE_WEBSITE_PACKAGE_VERSION: ${{ needs.package_website.outputs.module_version }}
+          PREVIEW_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website_preview.result }}
+          PREVIEW_WEBSITE_PACKAGE_VERSION: ${{ needs.package_website_preview.outputs.module_version }}
+        # Always runs: the detection tier runs on docs-only changes too, so its
+        # results must always be evaluated — a failed detector may never ride a
+        # skipped gate to green. Suites that intentionally skip on docs-only
+        # runs are gated inside the script by their exact triggers (#3621).
         run: |
-          if [ "${{ needs.workflow_timeouts.result }}" != "success" ]; then
-            echo "Workflow timeout policy did not pass."
-            exit 1
-          fi
+          # These suites stay skipped on docs-only and Renovate-config-only
+          # runs; baseline recovery re-enables this gate without re-enabling
+          # them (#3795).
+          if [ "${{ needs.determine_changes.outputs.docs_only }}" != "true" ] && [ "${{ needs.determine_changes.outputs.renovate_config_only }}" != "true" ]; then
+            if [ "${{ needs.workflow_timeouts.result }}" != "success" ]; then
+              echo "Workflow timeout policy did not pass."
+              exit 1
+            fi
 
-          if [ "${{ needs.database_backups.result }}" != "success" ]; then
-            echo "Database backup and restore validation did not pass."
-            exit 1
+            if [ "${{ needs.root_evidence_guard.result }}" != "success" ]; then
+              echo "Root evidence guard did not pass."
+              exit 1
+            fi
+
+            if [ "${{ needs.database_backups.result }}" != "success" ]; then
+              echo "Database backup and restore validation did not pass."
+              exit 1
+            fi
+
+            if [ "${{ needs.transcription_ci.result }}" != "success" ]; then
+              echo "Local transcription validation did not pass."
+              exit 1
+            fi
           fi
 
           if [ "${{ needs.determine_changes.result }}" != "success" ]; then
             echo "Could not determine module changes."
             echo "Overall status: failure"
             exit 1
+          fi
+
+          if [ "${{ needs.determine_changes.outputs.data_deploy_ci_changed }}" = "true" ]; then
+            if [ "${{ needs.data_deploy_ci.result }}" != "success" ]; then
+              echo "Data deployment validation and MySQL rehearsals did not pass."
+              exit 1
+            fi
           fi
 
           # Module jobs skip silently when these prerequisite lookups fail.
@@ -3397,7 +3607,7 @@ jobs:
             exit 1
           fi
 
-          if [ "${{ needs.determine_changes.outputs.data_module_changed }}" = "true" ] || [ "${{ needs.determine_changes.outputs.website_module_changed }}" = "true" ] || [ "${{ needs.determine_changes.outputs.data_ci_changed }}" = "true" ]; then
+          if [ "${{ needs.determine_changes.outputs.data_module_changed }}" = "true" ] || [ "${{ needs.determine_changes.outputs.website_module_changed }}" = "true" ] || [ "${{ needs.determine_changes.outputs.website_ci_changed }}" = "true" ] || [ "${{ needs.determine_changes.outputs.data_ci_changed }}" = "true" ]; then
             if [ "${{ needs.recitation_ci.result }}" != "success" ]; then
               echo "Recitation alignment and RustFS validation did not pass."
               exit 1
@@ -3454,16 +3664,30 @@ jobs:
             fi
           fi
 
-          # Match both native website package jobs. Fork PRs retain credential-free
-          # native dependency checks; full SSG requires the trusted repository secrets.
-          if { [ "${{ github.event_name }}" = push ] && [ "${{ needs.setup_env.outputs.is_master_branch }}" = true ] && [ "$WEBSITE_MODULE_CHANGED" = true ]; } ||
-             { [ "${{ github.event_name }}" != push ] && { [ "${{ github.event_name }}" != pull_request ] || [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; } && { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; }; then
-            if [ "${{ needs.package_website.result }}" != success ] || [ "${{ needs.package_website_arm64.result }}" != success ]; then
-              echo "Both native website release images must pass or the build did not run"
+          # Match the native website package jobs. Require the result from the
+          # selected data path, so a preview cannot stand in for a release build.
+          WEBSITE_PACKAGE_REQUIRED=false
+          if [ "$GITHUB_REF" = refs/heads/master ] &&
+             { { [ "${{ github.event_name }}" = push ] && [ "$WEBSITE_MODULE_CHANGED" = true ]; } ||
+               { [ "${{ github.event_name }}" = workflow_dispatch ] && { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; }; }; then
+            WEBSITE_PACKAGE_REQUIRED=true
+            WEBSITE_PACKAGE_RESULT="$RELEASE_WEBSITE_PACKAGE_RESULT"
+            WEBSITE_PACKAGE_VERSION="$RELEASE_WEBSITE_PACKAGE_VERSION"
+          elif { { [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; } ||
+                 [ "${{ github.event_name }}" = merge_group ] ||
+                 { [ "${{ github.event_name }}" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/master ]; }; } &&
+               { [ "$WEBSITE_MODULE_CHANGED" = true ] || [ "$WEBSITE_CI_CHANGED" = true ]; }; then
+            WEBSITE_PACKAGE_REQUIRED=true
+            WEBSITE_PACKAGE_RESULT="$PREVIEW_WEBSITE_PACKAGE_RESULT"
+            WEBSITE_PACKAGE_VERSION="$PREVIEW_WEBSITE_PACKAGE_VERSION"
+          fi
+          if [ "$WEBSITE_PACKAGE_REQUIRED" = true ]; then
+            if [ "$WEBSITE_PACKAGE_RESULT" != success ]; then
+              echo "The native website release image must pass or the build did not run"
               exit 1
             fi
-            if [ -z "${{ needs.package_website.outputs.module_version }}" ] || [ "${{ needs.package_website.outputs.module_version }}" != "${{ needs.package_website_arm64.outputs.module_version }}" ]; then
-              echo "Both website images must have the same nonempty release version"
+            if [ -z "$WEBSITE_PACKAGE_VERSION" ]; then
+              echo "The website image must have a nonempty release version"
               exit 1
             fi
           fi
@@ -3489,12 +3713,12 @@ jobs:
           fi
           if { [ "${{ github.event_name }}" = "push" ] && [ "${{ needs.setup_env.outputs.is_master_branch }}" = "true" ] && [ "$API_MODULE_CHANGED" = "true" ]; } ||
             { [ "${{ github.event_name }}" != "push" ] && { [ "$API_MODULE_CHANGED" = "true" ] || [ "$API_CI_CHANGED" = "true" ]; }; }; then
-            if [ "${{ needs.package_api.result }}" != "success" ] || [ "${{ needs.package_api_arm64.result }}" != "success" ]; then
-              echo "An API release Docker build failed or did not run"
+            if [ "${{ needs.package_api.result }}" != "success" ]; then
+              echo "The ARM64 API release Docker build failed or did not run"
               exit 1
             fi
-            if [ -z "${{ needs.package_api.outputs.module_version }}" ] || [ "${{ needs.package_api.outputs.module_version }}" != "${{ needs.package_api_arm64.outputs.module_version }}" ]; then
-              echo "API architecture builds require the same nonempty release version"
+            if [ -z "${{ needs.package_api.outputs.module_version }}" ]; then
+              echo "The ARM64 API release build did not report a version"
               exit 1
             fi
           fi
@@ -3562,16 +3786,16 @@ jobs:
               exit 1
             fi
           fi
-          # Match both native admin package jobs. A triggered build that failed,
+          # Match the native admin package job. A triggered build that failed,
           # was skipped or was cancelled still blocks the merge or release.
           if { [ "${{ github.event_name }}" = "push" ] && [ "${{ needs.setup_env.outputs.is_master_branch }}" = "true" ] && [ "$ADMIN_MODULE_CHANGED" = "true" ]; } ||
             { [ "${{ github.event_name }}" != "push" ] && { [ "$ADMIN_MODULE_CHANGED" = "true" ] || [ "$ADMIN_CI_CHANGED" = "true" ]; }; }; then
-            if [ "${{ needs.package_admin.result }}" != "success" ] || [ "${{ needs.package_admin_arm64.result }}" != "success" ]; then
-              echo "Both native admin release images must pass or the build did not run"
+            if [ "${{ needs.package_admin.result }}" != "success" ]; then
+              echo "The native admin release image must pass or the build did not run"
               exit 1
             fi
-            if [ -z "${{ needs.package_admin.outputs.module_version }}" ] || [ "${{ needs.package_admin.outputs.module_version }}" != "${{ needs.package_admin_arm64.outputs.module_version }}" ]; then
-              echo "Both admin images must have the same nonempty release version"
+            if [ -z "${{ needs.package_admin.outputs.module_version }}" ]; then
+              echo "The admin image must have a nonempty release version"
               exit 1
             fi
           fi
@@ -3630,6 +3854,7 @@ jobs:
       - name: Publish Website Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.WEBSITE_MERGED_COVERAGE_REPORT }}
           disable_search: true
@@ -3659,6 +3884,7 @@ jobs:
       - name: Publish API Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.API_COVERAGE_REPORT }}
           disable_search: true
@@ -3708,6 +3934,7 @@ jobs:
       - name: Publish Bulletin Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.BULLETIN_COVERAGE_REPORT }}
           disable_search: true
@@ -3734,13 +3961,14 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.ADMIN_COVERAGE_DIRECTORY }}"
 
-      # The `admin` flag carries one merged report: unit's canonical V8
-      # universe plus the hits the E2E layer confirmed on shared coordinates
+      # The `admin` flag carries one merged report: unit + MySQL canonical V8
+      # coverage plus hits the E2E layer confirmed on shared coordinates
       # (merged in the Admin CI job). Per-layer files stay in the coverage
       # artifact as diagnostics only.
       - name: Publish Admin Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.ADMIN_MERGED_COVERAGE_REPORT }}
           disable_search: true
@@ -3770,6 +3998,7 @@ jobs:
       - name: Publish Data Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.DATA_COVERAGE_REPORT }}
           disable_search: true
@@ -3778,6 +4007,9 @@ jobs:
 
       - name: Setup devops bun, Node.js and dependencies
         id: devops-bun-cache
+        # Devops test tooling is validation work docs-only runs skip (#3621);
+        # Renovate-config-only runs still need it for config validation (#3795).
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}
         uses: ./.github/actions/setup-js
         with:
           module: devops
@@ -3786,27 +4018,41 @@ jobs:
       # bun install --frozen-lockfile is done here, so ~/.bun/install/cache is frozen — the tar+upload can run in
       # the background; the implicit wait-all before job cleanup completes it.
       - name: Save bun store cache
-        if: ${{ github.ref == 'refs/heads/master' && steps.devops-bun-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && needs.determine_changes.outputs.docs_only != 'true' && steps.devops-bun-cache.outputs.cache-hit != 'true' }}
         background: true
         uses: ./.github/actions/save-bun-store
         with:
           key: ${{ steps.devops-bun-cache.outputs.cache-primary-key }}
 
       - name: Restore database backup coverage
+        # Skipped on docs-only/Renovate-only runs: the producer job did not
+        # upload the artifact (#3795).
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
         uses: actions/download-artifact@v8
         with:
           name: database-backup-coverage-${{ github.run_id }}
           path: .coverage/db-backup
 
+      - name: Restore transcription coverage
+        # Skipped on docs-only/Renovate-only runs: the producer job did not
+        # upload the artifact (#3795).
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: transcription-coverage-${{ github.run_id }}
+          path: .coverage/transcription
+
       - name: Measure release and image-publisher regression coverage
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
         run: bun run coverage:release
 
       - name: Test release, deployment, and CI reporting guards
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
         run: |
           bun run test:version
-          node --test github/release/api-image-assets.test.mjs github/ci/api-image-gates.test.mjs github/ci/admin-image-gates.test.mjs github/ci/free-large-packages.test.mjs
+          node --test github/release/api-image-assets.test.mjs github/ci/api-image-gates.test.mjs github/ci/admin-image-gates.test.mjs github/ci/free-large-packages.test.mjs github/ci/browser-assets-gate.test.mjs github/ci/website-docker-builder.test.mjs
           bun run test:review-audit
           node --test edge-compat-check.test.mjs latency-baseline.test.mjs
           bun run test:coverage-gaps
@@ -3819,7 +4065,23 @@ jobs:
           # reason as scan-catch: the pre-commit hook is local-only.
           bun run test:cargo-make-zip-guard
           bun run verify:cargo-make-zip
+          # Renovate config structure — the renovate_config_only path runs the
+          # same pair when it is the only changed input (#3795).
+          bun run test:renovate-config
+          bun run verify:renovate-config
           node --test github/ci/codecov-report-state.test.mjs github/ci/bencher-comparison.test.mjs github/ci/bencher-thresholds.test.mjs github/ci/e2e-impact/e2e-impact.test.ts github/ci/e2e-impact/playwright-impact.test.ts github/ci/e2e-impact/shard-plan.test.ts github/ci/e2e-impact/timings.test.ts github/ci/e2e-impact/verify.test.ts e2e-coverage-trees/e2e-coverage-trees.test.ts
+
+      # A Renovate-config-only diff skips every module suite but still needs
+      # an honest check: the structural config validator plus the Renovate
+      # assertions inside the cargo-make ZIP gate (#3795).
+      - name: Validate Renovate configuration
+        if: ${{ needs.determine_changes.outputs.renovate_config_only == 'true' }}
+        working-directory: ${{ env.DEVOPS_DIRECTORY }}
+        run: |
+          bun run test:renovate-config
+          bun run verify:renovate-config
+          bun run test:cargo-make-zip-guard
+          bun run verify:cargo-make-zip
 
       # Real app-process coverage from the instrumented mobile E2E legs
       # (#1232). A successful mobile run must contribute both platform reports;
@@ -3840,7 +4102,9 @@ jobs:
           path: ${{ env.APP_E2E_COVERAGE_DIRECTORY }}/ios
 
       - name: Restore App E2E coverage (master baseline, Android)
-        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'true'
+        # On docs-only/Renovate-only runs the layers only matter when an app
+        # baseline gap actually ran the suite's recovery (#3621, #3795).
+        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -3853,7 +4117,7 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.APP_E2E_COVERAGE_DIRECTORY }}/android"
 
       - name: Restore App E2E coverage (master baseline, iOS)
-        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'true'
+        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -3923,6 +4187,7 @@ jobs:
       - name: Publish App Coverage To Codecov
         uses: codecov/codecov-action@v7
         with:
+          override_branch: ${{ env.CODECOV_BRANCH_OVERRIDE }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.APP_COVERAGE_REPORT }}
           disable_search: true
@@ -3930,14 +4195,22 @@ jobs:
           fail_ci_if_error: false
 
       - name: Merge Test Coverage (Website + API)
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
         run: bun run coverage:merge
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
 
       - name: Publish Cross Module Coverage To Codacy
-        uses: codacy/codacy-coverage-reporter-action@master
-        with:
-          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-          coverage-reports: ${{ env.CROSS_MODULE_COVERAGE_REPORT }}
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+        env:
+          CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
+        run: |
+          REPORTER_DIRECTORY=$(mktemp -d "$RUNNER_TEMP/codacy-coverage.XXXXXX")
+          curl --fail --silent --show-error --location \
+            https://coverage.codacy.com/get.sh --output "$REPORTER_DIRECTORY/get.sh"
+          CODACY_REPORTER_TMP_FOLDER="$REPORTER_DIRECTORY/cli" \
+            CODACY_REPORTER_SKIP_CHECKSUM=false \
+            bash "$REPORTER_DIRECTORY/get.sh" download
+          node devops/github/ci/codacy-coverage.mjs "$REPORTER_DIRECTORY/cli" "$CROSS_MODULE_COVERAGE_REPORT"
 
       - name: Verify Coverage 3rd Party Reporting
         run: |
@@ -4013,10 +4286,10 @@ jobs:
 
   release_website:
     name: Release Website
-    needs: [setup_env, determine_changes, cross_module_ci, package_website, package_website_arm64, package_api, package_api_arm64, package_app, package_bulletin, package_admin, package_admin_arm64]
+    needs: [setup_env, determine_changes, cross_module_ci, package_website, package_api, package_app, package_bulletin, package_admin]
     # Note: Using always() + output check as a workaround for reusable workflow result evaluation issues (see #1065)
     # Also verify cross_module_ci and package_website passed to ensure quality gate
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_website.result == 'success' && needs.package_website_arm64.result == 'success' && needs.package_website.outputs.module_version == needs.package_website_arm64.outputs.module_version && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_api_arm64.result == 'success' || needs.package_api_arm64.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && (needs.package_admin_arm64.result == 'success' || needs.package_admin_arm64.result == 'skipped') && needs.package_website.outputs.module_version != '' && needs.determine_changes.outputs.website_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
+    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_website.result == 'success' && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && needs.package_website.outputs.module_version != '' && needs.determine_changes.outputs.website_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
     permissions:
       contents: write
       actions: read
@@ -4026,17 +4299,19 @@ jobs:
       module_name: website
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       # Keep in sync with website extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding"]'
       module_version: ${{ needs.package_website.outputs.module_version }}
-      artifacts_json: '[{"name": "${{ needs.package_website.outputs.docker_artifact_name }}", "path": "web/bible-on-site/.release/amd64", "glob": "*.tar.gz", "label": "Linux amd64", "cd_key": "released_artifact_name"}, {"name": "${{ needs.package_website_arm64.outputs.docker_artifact_name }}", "path": "web/bible-on-site/.release/arm64", "glob": "*.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
+      # ARM64-only delivery (#3794): a single native archive bound to
+      # released_arm64_artifact_name; no canonical amd64 asset is published.
+      artifacts_json: '[{"name": "${{ needs.package_website.outputs.docker_artifact_name }}", "path": "web/bible-on-site/.release/arm64", "glob": "*.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
       cd_event_type: deploy-aws
 
   release_api:
     name: Release API
-    needs: [setup_env, determine_changes, cross_module_ci, package_api, package_api_arm64, package_website, package_website_arm64, package_app, package_bulletin, package_admin, package_admin_arm64]
+    needs: [setup_env, determine_changes, cross_module_ci, package_api, package_website, package_app, package_bulletin, package_admin]
     # Note: Using always() + output check as a workaround for reusable workflow result evaluation issues (see #1065)
     # Also verify cross_module_ci and package_api passed to ensure quality gate
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_api.result == 'success' && needs.package_api_arm64.result == 'success' && needs.package_api.outputs.module_version == needs.package_api_arm64.outputs.module_version && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_website_arm64.result == 'success' || needs.package_website_arm64.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && (needs.package_admin_arm64.result == 'success' || needs.package_admin_arm64.result == 'skipped') && needs.package_api.outputs.module_version != '' && needs.determine_changes.outputs.api_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
+    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_api.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && needs.package_api.outputs.module_version != '' && needs.determine_changes.outputs.api_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
     permissions:
       contents: write
       actions: read
@@ -4045,16 +4320,18 @@ jobs:
     with:
       module_name: api
       module_directory: ${{ needs.setup_env.outputs.api_directory }}
+      # Keep in sync with api extraModulePaths in devops/github/ci/determine-changes.ts
+      extra_module_paths: '["web/shared/article-relationships"]'
       module_version: ${{ needs.package_api.outputs.module_version }}
-      artifacts_json: '[{"name": "${{ needs.package_api.outputs.docker_artifact_name }}", "path": "web/api/.release/amd64", "glob": "*.tar.gz", "label": "Linux amd64", "cd_key": "released_artifact_name"}, {"name": "${{ needs.package_api_arm64.outputs.docker_artifact_name }}", "path": "web/api/.release/arm64", "glob": "*.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
+      artifacts_json: '[{"name": "${{ needs.package_api.outputs.docker_artifact_name }}", "path": "web/api/.release", "glob": "*-arm64.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
       cd_event_type: deploy-aws
 
   release_app:
     name: Release App
-    needs: [setup_env, determine_changes, cross_module_ci, package_app, package_website, package_website_arm64, package_api, package_api_arm64, package_bulletin, package_admin, package_admin_arm64]
+    needs: [setup_env, determine_changes, cross_module_ci, package_app, package_website, package_api, package_bulletin, package_admin]
     # Note: Using always() + output check as a workaround for reusable workflow result evaluation issues (see #1065)
     # Also verify cross_module_ci and package_app passed to ensure quality gate
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_app.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_website_arm64.result == 'success' || needs.package_website_arm64.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_api_arm64.result == 'success' || needs.package_api_arm64.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && (needs.package_admin_arm64.result == 'success' || needs.package_admin_arm64.result == 'skipped') && needs.package_app.outputs.module_version != '' && needs.determine_changes.outputs.app_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
+    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_app.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && needs.package_app.outputs.module_version != '' && needs.determine_changes.outputs.app_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
     permissions:
       contents: write
       actions: read
@@ -4064,7 +4341,7 @@ jobs:
       module_name: app
       module_directory: app
       # Keep in sync with app extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding"]'
       module_version: ${{ needs.package_app.outputs.module_version }}
       artifacts_json: |
         [
@@ -4082,10 +4359,10 @@ jobs:
 
   release_bulletin:
     name: Release Bulletin
-    needs: [setup_env, determine_changes, cross_module_ci, package_bulletin, package_website, package_website_arm64, package_api, package_api_arm64, package_app, package_admin, package_admin_arm64]
+    needs: [setup_env, determine_changes, cross_module_ci, package_bulletin, package_website, package_api, package_app, package_admin]
     # Note: Using always() + output check as a workaround for reusable workflow result evaluation issues (see #1065)
     # Also verify cross_module_ci and package_bulletin passed to ensure quality gate
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_bulletin.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_website_arm64.result == 'success' || needs.package_website_arm64.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_api_arm64.result == 'success' || needs.package_api_arm64.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && (needs.package_admin_arm64.result == 'success' || needs.package_admin_arm64.result == 'skipped') && needs.package_bulletin.outputs.module_version != '' && needs.determine_changes.outputs.bulletin_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.determine_changes.outputs.release_recovery_requested == 'true' && needs.determine_changes.outputs.bulletin_release_recovery == 'true')) }}
+    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_bulletin.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_admin.result == 'success' || needs.package_admin.result == 'skipped') && needs.package_bulletin.outputs.module_version != '' && needs.determine_changes.outputs.bulletin_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.determine_changes.outputs.release_recovery_requested == 'true' && needs.determine_changes.outputs.bulletin_release_recovery == 'true')) }}
     permissions:
       contents: write
       actions: read
@@ -4094,6 +4371,10 @@ jobs:
     with:
       module_name: bulletin
       module_directory: web/bulletin
+      # Keep in sync with bulletin extraModulePaths + the floating corpus
+      # pattern in devops/github/ci/determine-changes.ts. The wildcard is a
+      # git pathspec: release notes follow the corpus across dump renames.
+      extra_module_paths: '["web/shared/branding", "web/bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json"]'
       module_version: ${{ needs.package_bulletin.outputs.module_version }}
       artifacts_json: '[{"name": "${{ needs.package_bulletin.outputs.lambda_zip_artifact_name }}", "path": "web/bulletin/.release", "glob": "*.zip"}]'
       cd_event_type: deploy-bulletin
@@ -4102,8 +4383,8 @@ jobs:
 
   release_admin:
     name: Release Admin
-    needs: [setup_env, determine_changes, cross_module_ci, package_admin, package_admin_arm64, package_website, package_website_arm64, package_api, package_api_arm64, package_app, package_bulletin]
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_admin.result == 'success' && needs.package_admin_arm64.result == 'success' && needs.package_admin.outputs.module_version == needs.package_admin_arm64.outputs.module_version && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_website_arm64.result == 'success' || needs.package_website_arm64.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_api_arm64.result == 'success' || needs.package_api_arm64.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && needs.package_admin.outputs.module_version != '' && needs.determine_changes.outputs.admin_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.determine_changes.outputs.release_recovery_requested == 'true' && needs.determine_changes.outputs.admin_release_recovery == 'true')) }}
+    needs: [setup_env, determine_changes, cross_module_ci, package_admin, package_website, package_api, package_app, package_bulletin]
+    if: ${{ always() && needs.cross_module_ci.result == 'success' && needs.package_admin.result == 'success' && (needs.package_website.result == 'success' || needs.package_website.result == 'skipped') && (needs.package_api.result == 'success' || needs.package_api.result == 'skipped') && (needs.package_app.result == 'success' || needs.package_app.result == 'skipped') && (needs.package_bulletin.result == 'success' || needs.package_bulletin.result == 'skipped') && needs.package_admin.outputs.module_version != '' && needs.determine_changes.outputs.admin_module_changed == 'true' && needs.setup_env.outputs.is_master_branch == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.determine_changes.outputs.release_recovery_requested == 'true' && needs.determine_changes.outputs.admin_release_recovery == 'true')) }}
     permissions:
       contents: write
       actions: read
@@ -4112,8 +4393,13 @@ jobs:
     with:
       module_name: admin
       module_directory: web/admin
+      # Keep in sync with admin extraModulePaths and the floating corpus
+      # pattern in devops/github/ci/determine-changes.ts.
+      extra_module_paths: '["web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/article-relationships", "web/shared/branding", "web/bible-on-site/src/data/db/sefaria-dump-*.tanah_view.json"]'
       module_version: ${{ needs.package_admin.outputs.module_version }}
-      artifacts_json: '[{"name": "${{ needs.package_admin.outputs.docker_artifact_name }}", "path": "web/admin/.release/amd64", "glob": "*.tar.gz", "label": "Linux amd64", "cd_key": "released_artifact_name"}, {"name": "${{ needs.package_admin_arm64.outputs.docker_artifact_name }}", "path": "web/admin/.release/arm64", "glob": "*.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
+      # ARM64-only delivery (#3794): a single native archive bound to
+      # released_arm64_artifact_name; no canonical amd64 asset is published.
+      artifacts_json: '[{"name": "${{ needs.package_admin.outputs.docker_artifact_name }}", "path": "web/admin/.release/arm64", "glob": "*.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
       cd_event_type: deploy-aws
       release_recovery_modules_json: ${{ needs.determine_changes.outputs.release_recovery_modules }}
       normal_master_ci_json: ${{ needs.determine_changes.outputs.normal_master_ci }}
@@ -4136,7 +4422,8 @@ jobs:
     # already forces data_ci success whenever data checks were needed.
     # Schema-only changes require a separately approved, selective migration.
     # Skip this entire job: success would supersede older queued data deployments.
-    if: ${{ always() && needs.cross_module_ci.result == 'success' && (needs.data_ci.result == 'success' || needs.data_ci.result == 'skipped') && (needs.perushim_data.result == 'success' || needs.perushim_data.result == 'skipped') && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.data_deploy_changed == 'true' || needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true') && needs.determine_changes.outputs.data_schema_only_changed == 'false' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
+    # Cancellation must also stop the always() job before it can dispatch Data CD.
+    if: ${{ always() && !cancelled() && needs.cross_module_ci.result == 'success' && (needs.data_ci.result == 'success' || needs.data_ci.result == 'skipped') && (needs.perushim_data.result == 'success' || needs.perushim_data.result == 'skipped') && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.data_deploy_changed == 'true' || needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true') && needs.determine_changes.outputs.data_schema_only_changed == 'false' && needs.setup_env.outputs.is_master_branch == 'true' && github.event_name == 'push' }}
     permissions:
       contents: read
       actions: read
@@ -4192,6 +4479,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
+          filter: blob:none
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
       - name: Configure Git
@@ -4216,5 +4504,8 @@ jobs:
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          # Read-only queue visibility: the publisher waits for an empty merge
+          # queue so its direct master push cannot invalidate in-flight validation.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run bump:module-versions -- --mode all --publish
 

@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Carousel } from "../../../src/app/929/[number]/components/Carousel";
 
 const CARD_WIDTH = 100;
@@ -142,6 +142,30 @@ describe("Carousel", () => {
 		expect(screen.queryByTestId("carousel-position")).toBeNull();
 	});
 
+	it("keeps the measured card geometry across scroll events", () => {
+		const scroller = renderCarousel(5);
+		layout(scroller, 5);
+		fireEvent.scroll(scroller); // picks up the mocked layout
+
+		let reads = 0;
+		const spy = (el: HTMLElement | Element) => {
+			const measured = el.getBoundingClientRect;
+			el.getBoundingClientRect = () => {
+				reads++;
+				return measured.call(el);
+			};
+		};
+		spy(scroller);
+		for (const card of Array.from(scroller.children)) spy(card);
+
+		scroller.scrollLeft = -CARD_WIDTH;
+		fireEvent.scroll(scroller);
+		expect(reads).toBe(0);
+		expect(screen.getByTestId("carousel-position")).toHaveTextContent(
+			"2-3 / 5",
+		);
+	});
+
 	it("re-measures through ResizeObserver when available", () => {
 		const observe = jest.fn();
 		const disconnect = jest.fn();
@@ -185,8 +209,25 @@ describe("Carousel", () => {
 
 	describe("scrollStorageKey position memory", () => {
 		const KEY = "carousel-scroll-test";
+		const POSITION_WRITE_DEBOUNCE_MS = 150;
 
-		beforeEach(() => sessionStorage.clear());
+		beforeEach(() => {
+			jest.useFakeTimers();
+			sessionStorage.clear();
+		});
+
+		afterEach(() => {
+			try {
+				cleanup();
+				expect(jest.getTimerCount()).toBe(0);
+			} finally {
+				jest.useRealTimers();
+			}
+		});
+
+		function advancePositionWrite(ms = POSITION_WRITE_DEBOUNCE_MS) {
+			act(() => jest.advanceTimersByTime(ms));
+		}
 
 		function renderStored(count: number, key: string | null = KEY) {
 			return render(
@@ -304,6 +345,7 @@ describe("Carousel", () => {
 			const scroller = renderStored(5);
 			scroller.scrollLeft = -2 * CARD_WIDTH;
 			fireEvent.scroll(scroller);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
 
 			// A second mount (e.g. returning from a perush) picks it back up.
@@ -347,6 +389,7 @@ describe("Carousel", () => {
 			) as HTMLElement;
 			scroller.scrollLeft = -2 * CARD_WIDTH;
 			fireEvent.scroll(scroller);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
 
 			// Loading placeholder: the scroller shrinks and the browser clamps
@@ -365,6 +408,7 @@ describe("Carousel", () => {
 			);
 			scroller.scrollLeft = 0; // the browser's clamp on shrink
 			fireEvent.scroll(scroller);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
 
 			// The cards return in the same instance (e.g. a failed load).
@@ -426,6 +470,7 @@ describe("Carousel", () => {
 			) as HTMLElement;
 			scroller.scrollLeft = -2 * CARD_WIDTH;
 			fireEvent.scroll(scroller);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
 
 			// Widening until every card fits clamps scrollLeft to the start —
@@ -433,6 +478,7 @@ describe("Carousel", () => {
 			dims.viewport = 5 * CARD_WIDTH;
 			scroller.scrollLeft = 0;
 			fireEvent.scroll(scroller);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
 
 			// Narrowing back replays the remembered card instead of the clamp.
@@ -447,6 +493,7 @@ describe("Carousel", () => {
 			const undo = installTrackLayout();
 			const scroller = renderStored(5);
 			expect(scroller.scrollLeft).toBe(0);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 0, itemGap: 0 });
 			undo();
 		});
@@ -478,7 +525,52 @@ describe("Carousel", () => {
 			});
 			fireEvent.scroll(scroller);
 			expect(scroller.scrollLeft).toBe(0);
+			advancePositionWrite();
 			expect(storedPosition()).toEqual({ itemIndex: 0, itemGap: 0 });
+			undo();
+		});
+
+		it("debounces position writes until the scroll settles", () => {
+			const undo = installTrackLayout();
+			const scroller = renderStored(5);
+			scroller.scrollLeft = -CARD_WIDTH;
+			fireEvent.scroll(scroller);
+			scroller.scrollLeft = -2 * CARD_WIDTH;
+			fireEvent.scroll(scroller);
+			expect(storedPosition()).toBeNull();
+			advancePositionWrite(POSITION_WRITE_DEBOUNCE_MS - 1);
+			expect(storedPosition()).toBeNull();
+			advancePositionWrite(1);
+			expect(storedPosition()).toEqual({ itemIndex: 2, itemGap: 0 });
+			undo();
+		});
+
+		it("writes the pending position when it unmounts", () => {
+			const undo = installTrackLayout();
+			const rendered = render(
+				<div dir="rtl">
+					<Carousel
+						className="track"
+						prevLabel="פרשן קודם"
+						nextLabel="פרשן הבא"
+						scrollStorageKey={KEY}
+					>
+						{Array.from({ length: 5 }, (_, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: static test cards
+							<a key={i} href={`#${i}`}>
+								{i}
+							</a>
+						))}
+					</Carousel>
+				</div>,
+			);
+			// biome-ignore lint/style/noNonNullAssertion: .track is the rendered scroller
+			const scroller = rendered.container.querySelector(".track")!;
+			scroller.scrollLeft = -CARD_WIDTH;
+			fireEvent.scroll(scroller);
+			rendered.unmount();
+			expect(storedPosition()).toEqual({ itemIndex: 1, itemGap: 0 });
+			expect(jest.getTimerCount()).toBe(0);
 			undo();
 		});
 

@@ -157,6 +157,7 @@ import type {
 } from "@/app/masora/[unit]/components/masora-book-utils";
 import type { Perek } from "@/data/db/tanah-view-types";
 import type { ScriptureRange } from "@/lib/reading/contract";
+import { constructTsetAwareHDate } from "@/util/hebdates-util";
 
 const range = (
 	startPerek: number,
@@ -228,6 +229,17 @@ const baseProps = () => ({
 });
 
 describe("MasoraSefer", () => {
+	it("dates the blank commentary pages from the mock-date cookie when it is set", () => {
+		// 21 Sivan 5784 — a different Hebrew date than the real clock's.
+		document.cookie = "mock-date=2024-06-27T12:00:00+03:00";
+		render(<MasoraSefer {...baseProps()} />);
+		document.cookie =
+			"mock-date=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+		const expected = constructTsetAwareHDate(
+			new Date("2024-06-27T12:00:00+03:00"),
+		).toTraditionalHebrewString();
+		expect(mockBlankPages.get("1:torah")?.hebrewDateStr).toBe(expected);
+	});
 	it("does not rerender scripture when background summaries arrive", async () => {
 		let finish!: (value: unknown) => void;
 		mockSummariesBatch.mockReturnValueOnce(
@@ -433,6 +445,33 @@ describe("MasoraSefer", () => {
 			source: "בראשית א",
 		});
 		expect(resolvePerek(999)).toBeUndefined();
+	});
+
+	it("flags only recorded perakim playable and skips ones missing from the corpus", () => {
+		const props = baseProps();
+		const recorded: Perek = {
+			...perek(3),
+			recitation: {
+				version: 1,
+				audioUrl: "https://example.com/1.mp3",
+				audioSha256: "a".repeat(64),
+				textSha256: "b".repeat(64),
+				durationMs: 1000,
+				alignmentStatus: "ready",
+			},
+		};
+		props.perekById = new Map<number, Perek>([[1, recorded]]);
+		// Unit 2's only ranged perek is absent from the corpus map — its
+		// reading resolves to no playable perakim at all.
+		const missing: MasoraBookUnit = {
+			...units[1],
+			ranges: [range(99, 1, 99, 1)],
+		};
+		render(<MasoraSefer {...props} units={[units[0], missing]} />);
+		const toggles = screen.getAllByRole("button", { name: "מצב הקראה" });
+		expect(toggles[0]).toBeEnabled();
+		expect(toggles[1]).toBeDisabled();
+		expect(toggles[1]).toHaveAttribute("title", "אין הקלטה לקריאה זו");
 	});
 
 	it("wires TOC navigation, entry hrefs, and the contents filter", () => {

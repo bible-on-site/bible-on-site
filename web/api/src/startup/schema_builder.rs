@@ -5,7 +5,7 @@ use async_graphql::{
 };
 use async_graphql_actix_web::{GraphQLRequest, GraphQLResponse};
 
-use crate::common::auth::ApiAuth;
+use crate::common::auth::{ApiAuth, extract_bearer};
 use crate::providers::Database;
 use crate::resolvers::article_relationships_resolver;
 use crate::resolvers::articles_resolver;
@@ -18,6 +18,7 @@ use crate::resolvers::tanahpedia_aliases_resolver;
 use crate::resolvers::tanahpedia_entity_resolver;
 use crate::resolvers::tanahpedia_entries_resolver;
 use crate::resolvers::tanahpedia_family_resolver;
+use crate::resolvers::tanahpedia_images_resolver;
 use crate::resolvers::tanahpedia_revisions_resolver;
 use crate::services::article_search::ArticleSearchIndex;
 
@@ -34,6 +35,7 @@ pub struct QueryRoot(
     tanahpedia_entries_resolver::TanahpediaEntriesQuery,
     tanahpedia_entity_resolver::TanahpediaEntityQuery,
     tanahpedia_family_resolver::TanahpediaFamilyQuery,
+    tanahpedia_images_resolver::TanahpediaImagesQuery,
     tanahpedia_revisions_resolver::TanahpediaRevisionsQuery,
 );
 
@@ -44,6 +46,7 @@ pub struct MutationRoot(
     moed_resolver::MoedMutation,
     tanahpedia_aliases_resolver::TanahpediaAliasesMutation,
     tanahpedia_family_resolver::TanahpediaFamilyMutation,
+    tanahpedia_images_resolver::TanahpediaImagesMutation,
     tanahpedia_revisions_resolver::TanahpediaRevisionsMutation,
 );
 
@@ -63,16 +66,6 @@ pub fn build_schema(
     .data(database.to_owned())
     .data(index.to_owned())
     .finish()
-}
-
-/// Extracts a `Authorization: Bearer <token>` header value, if present.
-fn extract_bearer(req: &HttpRequest) -> Option<String> {
-    req.headers()
-        .get(actix_web::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(|token| token.trim().to_string())
-        .filter(|token| !token.is_empty())
 }
 
 pub async fn graphql_request(
@@ -196,10 +189,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "c".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         }
     }
 
@@ -553,10 +549,13 @@ mod tests {
             words_per_minute: 220,
             calc_version: 1,
             source_hash: "d".repeat(64),
-            computed_at: chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            computed_at: chrono::DateTime::from_naive_utc_and_offset(
+                chrono::NaiveDate::from_ymd_opt(2026, 7, 19)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap(),
+                chrono::Utc,
+            ),
         };
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)

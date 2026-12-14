@@ -1,7 +1,19 @@
 import "@tanstack/react-start/server-only";
+import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import {
+	type EntityExternalReference,
+	EXTERNAL_REFERENCE_SUBJECT_KIND,
+	isExternalReferenceSource,
+} from "~/lib/tanahpedia/external-references";
 import type { EntityType } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
 import { query } from "../db";
+import {
+	isMissingMysqlSchema,
+	isMissingMysqlSchemaOrColumn,
+	placeholders,
+	toNum,
+} from "./sql-helpers";
 
 export type PersonSex = "MALE" | "FEMALE" | "UNKNOWN";
 
@@ -10,6 +22,15 @@ export interface PlaceIdentificationRow {
 	modern_name: string | null;
 	latitude: number | null;
 	longitude: number | null;
+	polygon: ReturnType<typeof parseGeoJsonPolygonColumn>;
+}
+
+/** A person place fact is either a linked place entity or free text. */
+export interface PersonPlaceFactRow {
+	id: string;
+	placeId: string | null;
+	placeText: string | null;
+	placeName: string | null;
 }
 
 export interface LinkedEntityStructural {
@@ -24,6 +45,9 @@ export interface LinkedEntityStructural {
 		mainNameRowId: string | null;
 		sex: PersonSex | null;
 		sexRowId: string | null;
+		birthPlace: PersonPlaceFactRow | null;
+		deathPlace: PersonPlaceFactRow | null;
+		activityPlaces: PersonPlaceFactRow[];
 	};
 	place?: {
 		placeId: string;
@@ -33,6 +57,8 @@ export interface LinkedEntityStructural {
 		sayingId: string;
 		sayingDate: number | null;
 	};
+	/** Verified external identifiers (JSON-LD sameAs) bound to the entity UUID. */
+	externalReferences: EntityExternalReference[];
 }
 
 export interface EntryStructuralContext {
@@ -42,17 +68,6 @@ export interface EntryStructuralContext {
 
 const MAIN_NAME_TYPE = "MAIN";
 
-function placeholders(count: number): string {
-	return Array.from({ length: count }, () => "?").join(", ");
-}
-
-function toNum(v: unknown): number | null {
-	if (v === null || v === undefined) return null;
-	if (typeof v === "number" && !Number.isNaN(v)) return v;
-	const n = Number.parseFloat(String(v));
-	return Number.isFinite(n) ? n : null;
-}
-
 function isDbEntityType(t: string): t is EntityType {
 	return (ADMIN_CREATABLE_ENTITY_TYPES as readonly string[]).includes(t);
 }
@@ -60,6 +75,44 @@ function isDbEntityType(t: string): t is EntityType {
 /** Runs `fn` only when there are ids to look up, so empty IN lists never hit SQL. */
 async function whenAny<T>(ids: string[], fn: () => Promise<T[]>): Promise<T[]> {
 	return ids.length === 0 ? [] : fn();
+}
+
+interface PlaceIdentificationQueryRow {
+	place_id: string;
+	id: string;
+	modern_name: string | null;
+	latitude: unknown;
+	longitude: unknown;
+	polygon: unknown;
+}
+
+/** The additive polygon column can lag an admin deployment by one Data CD run;
+ * keep the structural editor readable with pin-only data in that window. */
+async function placeIdentificationsByPlace(
+	placeIds: string[],
+): Promise<PlaceIdentificationQueryRow[]> {
+	const inList = placeholders(placeIds.length);
+	try {
+		return await query<PlaceIdentificationQueryRow>(
+			`SELECT place_id, id, modern_name, latitude, longitude, polygon
+				 FROM tanahpedia_place_identification
+				 WHERE place_id IN (${inList})
+				 ORDER BY place_id, id`,
+			placeIds,
+		);
+	} catch (error) {
+		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
+		console.warn(
+			"tanahpedia place polygon column is not deployed yet; loading pin-only structural data",
+		);
+		return query<PlaceIdentificationQueryRow>(
+			`SELECT place_id, id, modern_name, latitude, longitude, NULL AS polygon
+				 FROM tanahpedia_place_identification
+				 WHERE place_id IN (${inList})
+				 ORDER BY place_id, id`,
+			placeIds,
+		);
+	}
 }
 
 /** First row per key; callers ORDER BY so the winner matches the old LIMIT 1 queries. */
@@ -79,6 +132,104 @@ function groupByKey<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
 		const bucket = map.get(key);
 		if (bucket) bucket.push(row);
 		else map.set(key, [row]);
+	}
+	return map;
+}
+
+/**
+ * Existing sameAs mappings for the linked entity ids, grouped by entity —
+ * one batched lookup. A not-yet-deployed table reads as "no mappings",
+ * matching the public website reader's tolerance.
+ */
+async function externalReferencesByEntity(
+	entityIds: string[],
+): Promise<Map<string, EntityExternalReference[]>> {
+	const map = new Map<string, EntityExternalReference[]>();
+	if (entityIds.length === 0) return map;
+	try {
+		const rows = await query<{
+			subject_id: string;
+			source: string;
+			url: string;
+		}>(
+			`SELECT subject_id, source, url FROM external_reference
+			 WHERE subject_kind = ? AND subject_id IN (${placeholders(entityIds.length)})
+			 ORDER BY subject_id, source`,
+			[EXTERNAL_REFERENCE_SUBJECT_KIND, ...entityIds],
+		);
+		for (const row of rows) {
+			if (!isExternalReferenceSource(row.source)) continue;
+			const bucket = map.get(row.subject_id) ?? [];
+			bucket.push({ source: row.source, url: row.url });
+			map.set(row.subject_id, bucket);
+		}
+	} catch (error) {
+		if (isMissingMysqlSchema(error)) return map;
+		throw error;
+	}
+	return map;
+}
+
+type PersonPlaceFactKind = "birth" | "death" | "activity";
+
+/**
+ * Canonical (alt_group_id IS NULL) birth/death/activity place facts for the
+ * person ids — one UNION across the three sibling tables, each fact either
+ * a linked place or a free-text alternative. Reads as "no facts" until the
+ * person-places migration lands, matching externalReferencesByEntity.
+ */
+async function personPlaceFactsByPerson(
+	personIds: string[],
+): Promise<Map<string, Map<PersonPlaceFactKind, PersonPlaceFactRow[]>>> {
+	const map = new Map<string, Map<PersonPlaceFactKind, PersonPlaceFactRow[]>>();
+	if (personIds.length === 0) return map;
+	try {
+		const rows = await query<{
+			person_id: string;
+			fact: PersonPlaceFactKind;
+			id: string;
+			place_id: string | null;
+			place_text: string | null;
+			place_name: string | null;
+		}>(
+			`SELECT f.person_id, f.fact, f.id, f.place_id, f.place_text,
+				 e.name AS place_name
+			 FROM (
+				 SELECT person_id, 'birth' AS fact, id, place_id, place_text
+				 FROM tanahpedia_person_birth_place
+				 WHERE alt_group_id IS NULL AND person_id IN (${placeholders(personIds.length)})
+				 UNION ALL
+				 SELECT person_id, 'death' AS fact, id, place_id, place_text
+				 FROM tanahpedia_person_death_place
+				 WHERE alt_group_id IS NULL AND person_id IN (${placeholders(personIds.length)})
+				 UNION ALL
+				 SELECT person_id, 'activity' AS fact, id, place_id, place_text
+				 FROM tanahpedia_person_activity_place
+				 WHERE alt_group_id IS NULL AND person_id IN (${placeholders(personIds.length)})
+			 ) f
+			 LEFT JOIN tanahpedia_place p ON p.id = f.place_id
+			 LEFT JOIN tanahpedia_entity e ON e.id = p.entity_id
+			 ORDER BY f.person_id, f.id`,
+			[...personIds, ...personIds, ...personIds],
+		);
+		for (const row of rows) {
+			let byKind = map.get(row.person_id);
+			if (!byKind) {
+				byKind = new Map();
+				map.set(row.person_id, byKind);
+			}
+			const bucket = byKind.get(row.fact) ?? [];
+			bucket.push({
+				id: row.id,
+				placeId: row.place_id,
+				placeText: row.place_text,
+				placeName: row.place_name,
+			});
+			byKind.set(row.fact, bucket);
+		}
+	} catch (error) {
+		if (isMissingMysqlSchemaOrColumn(error)) return map;
+		throw error;
 	}
 	return map;
 }
@@ -111,7 +262,15 @@ export async function loadEntryStructuralContext(
 		.filter((r) => r.entityType === "SAYING" || r.entityType === "PROPHECY")
 		.map((r) => r.entityId);
 
-	const [persons, places, sayings] = await Promise.all([
+	// External identifiers bind to the entity UUID — never the entry, subtype
+	// row or name — so they load for every creatable linked entity in one
+	// batch alongside the subtype lookups.
+	const creatableEntityIds = links
+		.filter((r) => isDbEntityType(r.entityType))
+		.map((r) => r.entityId);
+
+	const [externalRefs, persons, places, sayings] = await Promise.all([
+		externalReferencesByEntity(creatableEntityIds),
 		whenAny(personEntityIds, () =>
 			query<{ entity_id: string; id: string }>(
 				`SELECT entity_id, id FROM tanahpedia_person
@@ -138,7 +297,7 @@ export async function loadEntryStructuralContext(
 	const personIds = persons.map((p) => p.id);
 	const placeIds = places.map((p) => p.id);
 
-	const [mainNames, sexRows, identifications] = await Promise.all([
+	const [mainNames, sexRows, identifications, placeFacts] = await Promise.all([
 		whenAny(personIds, () =>
 			query<{ person_id: string; id: string; name: string }>(
 				`SELECT pn.person_id, pn.id, pn.name
@@ -157,21 +316,8 @@ export async function loadEntryStructuralContext(
 				personIds,
 			),
 		),
-		whenAny(placeIds, () =>
-			query<{
-				place_id: string;
-				id: string;
-				modern_name: string | null;
-				latitude: unknown;
-				longitude: unknown;
-			}>(
-				`SELECT place_id, id, modern_name, latitude, longitude
-					 FROM tanahpedia_place_identification
-					 WHERE place_id IN (${placeholders(placeIds.length)})
-					 ORDER BY place_id, id`,
-				placeIds,
-			),
-		),
+		whenAny(placeIds, () => placeIdentificationsByPlace(placeIds)),
+		personPlaceFactsByPerson(personIds),
 	]);
 
 	const personByEntity = firstPerKey(persons, (p) => p.entity_id);
@@ -191,6 +337,7 @@ export async function loadEntryStructuralContext(
 			entityId: row.entityId,
 			entityType: row.entityType,
 			displayName: row.displayName,
+			externalReferences: externalRefs.get(row.entityId) ?? [],
 		};
 
 		if (row.entityType === "PERSON") {
@@ -198,12 +345,16 @@ export async function loadEntryStructuralContext(
 			if (person) {
 				const mainName = mainNameByPerson.get(person.id);
 				const sexRow = sexByPerson.get(person.id);
+				const facts = placeFacts.get(person.id);
 				base.person = {
 					personId: person.id,
 					mainName: mainName?.name ?? null,
 					mainNameRowId: mainName?.id ?? null,
 					sex: sexRow?.sex ?? null,
 					sexRowId: sexRow?.id ?? null,
+					birthPlace: facts?.get("birth")?.[0] ?? null,
+					deathPlace: facts?.get("death")?.[0] ?? null,
+					activityPlaces: facts?.get("activity") ?? [],
 				};
 			}
 		}
@@ -218,6 +369,7 @@ export async function loadEntryStructuralContext(
 						modern_name: i.modern_name,
 						latitude: toNum(i.latitude),
 						longitude: toNum(i.longitude),
+						polygon: parseGeoJsonPolygonColumn(i.polygon),
 					})),
 				};
 			}

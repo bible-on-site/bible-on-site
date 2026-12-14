@@ -27,10 +27,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     // Article from a cold-start app link, opened after the initial load.
     private int? _pendingArticleId;
-    private DateTime _lastLongPressTime = DateTime.MinValue;
     private int _pressedPasukNum = -1;
     private CancellationTokenSource? _longPressTokenSource;
-    private const int LongPressDurationMs = 600;
+    private readonly ReaderGestureTiming _gestureTiming = new();
 
     // Articles view state is owned by the shared reader chrome (#2573).
     private ReaderChrome _chrome = null!;
@@ -47,15 +46,11 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     // are owned by the shared carousel coordinator (#2573).
     private ReaderCarousel _carousel = null!;
 
-    // Scroll state tracking - used to prevent long-press during scroll
-    private DateTime _lastScrollTime = DateTime.MinValue;
-    private const int ScrollCooldownMs = 500; // Don't allow long-press within 500ms of scroll
-
     /// <summary>
     /// Returns true if the user is currently scrolling or just finished scrolling.
     /// Used by LongPressBehavior to prevent false triggers during scroll.
     /// </summary>
-    public bool IsScrolling => (DateTime.Now - _lastScrollTime).TotalMilliseconds < ScrollCooldownMs;
+    public bool IsScrolling => _gestureTiming.IsScrolling;
 
     public PerekPage()
     {
@@ -72,6 +67,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         SetupCarouselNavigation();
         SubscribeAppLinks();
         SetupPlatformChrome();
+        ConfigureHomeUxPreview();
         DebugLog.Write("[Startup] PerekPage constructed");
     }
 
@@ -87,6 +83,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         SetupCarouselNavigation();
         SubscribeAppLinks();
         SetupPlatformChrome();
+        ConfigureHomeUxPreview();
     }
 
     /// <summary>
@@ -139,6 +136,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 ExitFullscreenButton = ExitFullScreenButton,
                 ArticlesView = ArticlesCollection,
                 ReaderContent = PerekCarousel,
+                // The ⋮ menu follows the articles/text swap — articles show
+                // only הסתר שם השם (#3401).
+                MenuPanel = ReaderMenuOverlay,
+                // The perek hairline rides the reading content — the swap
+                // hides it while the articles view is up (#3364).
+                ReadingProgressIndicator = ReadingProgressBar,
                 Toolbar = ReaderToolbar,
                 Host = MainGrid,
                 ContentArea = ContentArea,
@@ -147,6 +150,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 ReloadArticlesAsync = () => { LoadArticles(); return Task.CompletedTask; },
                 CurrentUnit = () => _viewModel.Perek,
+                OpenNavigationAsync = () => { PerekPickerPopup.Show(_viewModel.PerekId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousPerek,
                 CanGoNext = () => _viewModel.CanGoToNextPerek,
@@ -154,6 +158,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 CurrentUnitId = () => _viewModel.PerekId,
                 NavigateToUnitAsync = perekId => _viewModel.NavigateToPerekAsync(perekId),
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
+                ArticlesVisibilityChanged = _ => SetAnalyticsScreenForPerek(),
             });
     }
 
@@ -167,6 +172,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         if (isFullScreen)
         {
             ChapterSearch.Close();
+        }
+        else if (Config.HomeUxPreview.Enabled)
+        {
+            RevealHomeUxControls();
         }
         Shell.SetNavBarIsVisible(this, false);
         _platformChrome.RefreshNativeBack();
@@ -229,9 +238,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselPerakim.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen
+                    || PerushimPanel.IsOpen || ReaderMenuOverlay.IsVisible,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Perek),
+                ReadingDragChanged = OnHomeUxReadingDragChanged,
 #endif
             });
     }
@@ -294,6 +306,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     protected override void OnDisappearing()
     {
+#if MACCATALYST
+        ClearMacSearchVerseAnchor();
+#endif
         FinishSearchIntroduction();
         _platformChrome.Disappearing();
         _carousel.Disappearing();
@@ -305,6 +320,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         PreferencesService.Instance.PreferencesChanged -= OnRecitationPreferencesChanged;
         RecitationService.Instance.Changed -= OnRecitationPackageChanged;
         RecitationService.Instance.PlaybackStopRequested -= OnPlaybackStopRequested;
+        StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
         base.OnDisappearing();
     }
 
@@ -314,8 +330,21 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
+#if MACCATALYST
+        if (sender is CollectionView { BindingContext: Perek current } list
+            && current.PerekId == _viewModel.PerekId
+            && SearchMatchLanding.GetNativeReaderCollection(list) is { } nativeList
+            && (nativeList.Dragging || nativeList.Decelerating))
+        {
+            ClearMacSearchVerseAnchor();
+        }
+#endif
+        if (sender is CollectionView readingList)
+        {
+            UpdateHomeUxScroll(readingList, e.VerticalDelta);
+        }
         _doubleTap.Reset();
-        _lastScrollTime = DateTime.Now;
+        _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
         _pressedPasukNum = -1;
 #if !ANDROID
@@ -350,6 +379,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
+        StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
         SubscribeRecitation();
         await InitializeRecitationAsync();
         DebugLog.Write("[Startup] PerekPage recitation initialized");
@@ -381,6 +411,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 _isLoading = false;
                 _carousel.ConsumePendingResnap();
+#if MACCATALYST
+                await RestoreMacSearchVerseAfterResizeAsync();
+#endif
             }
         }
         else if (_viewModel.PerekId > 0 && !_isLoading)
@@ -405,11 +438,24 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         // Cold-start main-thread work is done — release the deferred e2e
         // search-index warmup so it cannot starve the accessibility snapshot.
         Services.SearchIndexService.NotifyStartupSettled();
+#if E2E_COVERAGE
+        // Keep the pre-weave assembly free of recorder references: AltCover
+        // treats their strong-name token as an already-instrumented marker.
+        AppContext.SetSwitch("BibleOnSite.E2eCoverage.StartupReady", true);
+#endif
         _platformChrome.ScheduleHistoryRefresh();
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+        // Android is still walking its child array during Loaded. Reparenting
+        // the chapter header here synchronously corrupts that attachment pass.
+        if (sender is CollectionView list && Config.HomeUxPreview.Enabled)
+        {
+            Dispatcher.Dispatch(() => ConfigureHomeUxReadingSurface(list));
+        }
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>
     /// Runs the full first-load sequence for this reader: resolve the perek to
@@ -442,10 +488,14 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             // CarouselView resets Position to 0 when ItemsSource changes.
             // Force it to the correct position without animation.
             var targetPos = _viewModel.PerekId - 1;
+            DebugLog.Write("[PerekLoad] stage=initial-scroll-start");
             PerekCarousel.ScrollTo(targetPos, animate: false);
+            DebugLog.Write("[PerekLoad] stage=initial-scroll-complete");
 
             // Yield so the CarouselView processes the scroll + layout pass.
+            DebugLog.Write("[PerekLoad] stage=initial-layout-yield");
             await Task.Delay(50);
+            DebugLog.Write("[PerekLoad] stage=initial-layout-resumed");
 
             // A navigation during layout owns the reader now. Check before
             // writing the carousel position as well as the search landing.
@@ -455,7 +505,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             }
 
             // Sync the ViewModel position (two-way binding may lag)
+            DebugLog.Write("[PerekLoad] stage=initial-position-start");
             _viewModel.CarouselPosition = targetPos;
+            DebugLog.Write("[PerekLoad] stage=initial-position-complete");
         }
         finally
         {
@@ -463,9 +515,21 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         }
 
         // Hide loading overlay — carousel is ready
+        DebugLog.Write("[PerekLoad] stage=initial-overlay-hide-start");
         CarouselLoadingOverlay.Hide();
+        DebugLog.Write("[PerekLoad] stage=initial-overlay-hide-complete");
+        // Windows: a carousel realized mid Shell push can keep its items panel
+        // anchored at a stale offset — re-anchor natively once settled.
+        DebugLog.Write("[PerekLoad] stage=initial-resnap-start");
+        _carousel.ResnapAfterLoad(_searchReaderResult != null);
+        DebugLog.Write("[PerekLoad] stage=initial-resnap-complete");
 
+        DebugLog.Write("[PerekLoad] stage=initial-search-landing-start");
         await ApplySearchReaderLocationAsync();
+        DebugLog.Write("[PerekLoad] stage=initial-search-landing-complete");
+        // The initial visit's screen_view: NavigatedTo fired before the perek
+        // resolved, so the resolved-identity emit lives here (#3378).
+        SetAnalyticsScreenForPerek();
         _ = _viewModel.PreloadAdjacentPasukimAsync(_viewModel.PerekId);
         StartSearchIntroduction();
 
@@ -479,6 +543,21 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             await ShellAppNavigator.Instance.GoToAsync($"articleDetail?articleId={pendingArticleId}");
         }
     }
+
+    /// <summary>
+    /// A starter snapshot can arrive after the reader already opened. Refresh
+    /// the badge and, when the articles tab is visible, rebuild its list on
+    /// the UI thread instead of leaving the cold-start empty state (#3886).
+    /// </summary>
+    private void OnStarterDataChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            UpdateArticlesCount();
+            if (_chrome.IsShowingArticles)
+            {
+                LoadArticles();
+            }
+        });
 
     /// <summary>
     /// Updates the articles count badge for the current perek from the
@@ -532,6 +611,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             _isLoading = false;
             _carousel.ConsumePendingResnap();
+#if MACCATALYST
+            await RestoreMacSearchVerseAfterResizeAsync();
+#endif
         }
     }
 
@@ -552,9 +634,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void OnAppLinkRequested(object? sender, AppLinkHelper.AppLinkTarget target)
     {
-        // Only the original reader handles app links; search readers are pushed
-        // above it and must not compete to navigate a page that has been popped.
-        if (Shell.Current?.Navigation.NavigationStack.OfType<PerekPage>().FirstOrDefault() is { } rootReader && rootReader != this)
+        // Preview navigation returns to the deepest reader route; ordinary
+        // navigation returns to the original root reader. The target must be
+        // applied by the same reader that navigation leaves visible.
+        var readers = Shell.Current?.Navigation.NavigationStack.OfType<PerekPage>();
+        var linkReader = Config.HomeUxPreview.Enabled ? readers?.LastOrDefault() : readers?.FirstOrDefault();
+        if (linkReader is not null && linkReader != this)
         {
             return;
         }
@@ -589,7 +674,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                     // A link is dependent navigation, not a repeated tap:
                     // queue behind any in-flight transition so the
                     // return-to-reader request cannot be deduplicated away.
-                    await ShellAppNavigator.Instance.GoToQueuedAsync(AppRoutes.FlyoutPage(AppRoutes.Perek));
+                    var readerRoute = Config.HomeUxPreview.Enabled
+                        ? AppRoutes.FlyoutPage(AppRoutes.Perek, shell.CurrentState.Location.OriginalString)
+                        : AppRoutes.FlyoutPage(AppRoutes.Perek);
+                    await ShellAppNavigator.Instance.GoToQueuedAsync(readerRoute);
                 }
                 if (generation != _appLinkGeneration)
                 {
@@ -657,6 +745,13 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return pendingTarget.PerekId;
         }
 
+        // The deterministic E2E start chapter is a preference fallback, not
+        // an override of explicit navigation into another reader instance.
+        if (int.TryParse(Environment.GetEnvironmentVariable("BIBLE_E2E_PEREK"), out var e2ePerek)
+            && e2ePerek is > 0 and <= 929)
+        {
+            return e2ePerek;
+        }
         var prefs = PreferencesService.Instance;
         if (prefs.PerekToLoad == PerekToLoad.Todays)
         {
@@ -674,25 +769,44 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     protected override void OnNavigatedTo(NavigatedToEventArgs args)
     {
         base.OnNavigatedTo(args);
+        CarouselLoadingOverlay.ReaderNavigatedTo();
+        _carousel.ReaderNavigatedTo();
         SetAnalyticsScreenForPerek();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        CarouselLoadingOverlay.ReaderNavigatedFrom();
+        _carousel.ReaderNavigatedFrom();
+        base.OnNavigatedFrom(args);
     }
 
 
 
     /// <summary>
-    /// The reader reports its own logical screen (AlHaperek/{perekId}) from
-    /// page lifecycle and carousel swipes — transitions a Shell-level
-    /// screen_view would double-count — so the Shell report is suppressed.
+    /// The reader reports its own logical screen from page lifecycle and
+    /// carousel swipes — transitions a Shell-level screen_view would
+    /// double-count — so the Shell report is suppressed.
     /// </summary>
-    public string? AnalyticsScreenName => null;
+    public AnalyticsScreen? AnalyticsScreen => null;
 
     /// <summary>
-    /// Logs current perek screen to analytics (legacy-style: AlHaperek/{perekId}).
+    /// Emits the visible surface's screen_view once the perek resolves
+    /// (#3378): the reader itself (AlHaperek/{id} + canonical source) or,
+    /// while the articles view is up, its perek-scoped list. A pre-load
+    /// NavigatedTo with id 0 never emits — the post-load call owns the
+    /// initial visit.
     /// </summary>
     private void SetAnalyticsScreenForPerek()
     {
-        var analytics = Microsoft.Maui.Controls.Application.Current?.Handler?.MauiContext?.Services.GetService<IAnalyticsService>();
-        analytics?.SetScreen($"AlHaperek/{_viewModel.PerekId}", "PerekPage");
+        if (_viewModel.PerekId <= 0)
+        {
+            return;
+        }
+        AnalyticsScreens.Report(_chrome.IsShowingArticles
+            ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Perek,
+                _viewModel.PerekId, _viewModel.Source)
+            : AnalyticsScreens.ForPerek(_viewModel.PerekId, _viewModel.Source));
     }
 
     /// <summary>
@@ -717,7 +831,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         LongPressBehavior.CancelAllPending();
 
         // Skip tap if long press just happened (prevents tap-on-release from toggling selection off)
-        if ((DateTime.Now - _lastLongPressTime).TotalMilliseconds < 300)
+        if (_gestureTiming.IsLongPressDebounced)
         {
             return;
         }
@@ -745,7 +859,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return;
         }
         // Skip tap if long press just happened
-        if ((DateTime.Now - _lastLongPressTime).TotalMilliseconds < 300)
+        if (_gestureTiming.IsLongPressDebounced)
         {
             return;
         }
@@ -777,7 +891,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 #if WINDOWS
         if (e.Parameter is int pasukNum)
         {
-            // Don't set _lastLongPressTime - right-click doesn't need debounce
+            // Don't note a long press - right-click doesn't need debounce
             // Entering selection must not kill in-flight playback or its moving
             // word marker (#2473).
             ResetRecitationContext(stopPlayback: false);
@@ -787,7 +901,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukNums.Count > 0)
             {
-                TriggerHapticFeedback();
+                SelectionHaptics.Trigger();
             }
         }
 #endif
@@ -839,13 +953,13 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         try
         {
-            await Task.Delay(LongPressDurationMs, token);
+            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
 
             // If we get here, the press was held long enough
             // Double-check we're not scrolling and pasuk is still pressed
             if (!token.IsCancellationRequested && _pressedPasukNum == pasukNum && !IsScrolling)
             {
-                _lastLongPressTime = DateTime.Now;
+                _gestureTiming.NoteLongPress();
 
                 ResetRecitationContext(stopPlayback: false);
                 var wasEmpty = _viewModel.SelectedPasukNums.Count == 0;
@@ -858,7 +972,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                     // Vibrate when entering selection mode
                     if (wasEmpty && _viewModel.SelectedPasukNums.Count > 0)
                     {
-                        TriggerHapticFeedback();
+                        SelectionHaptics.Trigger();
                     }
                 });
             }
@@ -875,7 +989,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void OnPasukLongPressed(object? sender, EventArgs e)
     {
 #if ANDROID || IOS || MACCATALYST
-        _lastLongPressTime = DateTime.Now;
+        _gestureTiming.NoteLongPress();
 
         // The sender is the LongPressBehavior - get the Pasuk from the associated view's BindingContext
         if (sender is LongPressBehavior behavior &&
@@ -888,7 +1002,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukNums.Count > 0)
             {
-                TriggerHapticFeedback();
+                SelectionHaptics.Trigger();
             }
         }
 #endif
@@ -926,21 +1040,26 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         SelectionBar.SetRecitationVisible(RecitationAvailable);
         var perek = _viewModel.Perek;
         var track = perek == null ? null : RecitationService.Instance.GetTrack(perek.PerekId);
+        var downloading = _recitationDownload.IsPending;
         // An active playback can always be paused — even for a perek whose word
-        // timings are still pending (chapter playback needs no alignment).
-        var recitationEnabled = !_recitationBusy && perek != null && RecitationService.Instance.HasAudio(perek.PerekId) &&
-            track != null && (_recitationCursor.PlayingKey != null ||
+        // timings are still pending (chapter playback needs no alignment). A
+        // published recording without installed audio stays tappable (#3704):
+        // the tap downloads the sefer's pack in place and then plays.
+        var recitationEnabled = !downloading && !_recitationBusy && perek != null && track != null &&
+            (_recitationCursor.PlayingKey != null ||
                 (track.Matches(perek.Pasukim) && (_chapterRecitationSelection || track.AlignmentStatus == "ready")));
+        var hasAudio = perek != null && RecitationService.Instance.HasAudio(perek.PerekId);
         // The glyph must match what the button does: only bar-issued playback
         // pauses, so a word preview still playing shows Play (it starts the
         // chapter at the bookmark), like the website's preview state.
-        var recitationVisual =
+        var recitationVisual = downloading ? ReaderSelectionBar.RecitationVisual.Downloading :
             RecitationPlayer?.CurrentState == CommunityToolkit.Maui.Core.MediaElementState.Playing && _recitationCursor.BarIssued
                 ? ReaderSelectionBar.RecitationVisual.Pause
-                : RecitationPlayer?.CurrentState is CommunityToolkit.Maui.Core.MediaElementState.Playing or CommunityToolkit.Maui.Core.MediaElementState.Paused
+                : RecitationPlayer?.CurrentState is CommunityToolkit.Maui.Core.MediaElementState.Playing or CommunityToolkit.Maui.Core.MediaElementState.Paused or CommunityToolkit.Maui.Core.MediaElementState.Buffering
                     ? ReaderSelectionBar.RecitationVisual.Resume : ReaderSelectionBar.RecitationVisual.Play;
-        var hint = _recitationBusy ? "טוען את הקלטת הפרק..." : track == null ? "אין הקלטה לפרק זה" :
-            !RecitationService.Instance.HasAudio(track.PerekId) ? "הורידו את הקלטות הספר בהעדפות" :
+        var hint = _recitationBusy ? "טוען את הקלטת הפרק..." :
+            downloading ? "מוריד את הקלטות הספר..." : track == null ? "אין הקלטה לפרק זה" :
+            !hasAudio ? (recitationEnabled ? "הורדת הקלטות הספר והשמעה" : "ההקלטה אינה תואמת לטקסט המותקן") :
             !_chapterRecitationSelection && track.AlignmentStatus != "ready" && _recitationCursor.PlayingKey == null ? "הקראת מילים ופסוקים אינה זמינה" :
             recitationEnabled ? "הקראה" : "ההקלטה אינה תואמת לטקסט המותקן";
         SelectionBar.SetRecitationState(recitationEnabled, recitationVisual, hint);
@@ -948,6 +1067,17 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         var searching = ChapterSearch.IsSearchOpen;
         Shell.SetNavBarIsVisible(this, false);
         ReaderToolbar.IsVisible = !ExitFullScreenButton.IsVisible;
+        if (Config.HomeUxPreview.Enabled)
+        {
+            if (selectionBarMode || searching || _focusedPasuk is not null)
+            {
+                RevealHomeUxControls();
+            }
+            else
+            {
+                RefreshIdleHomeUxControls();
+            }
+        }
         (Shell.Current as AppShell)?.SetPageNavHidden(this, selectionBarMode || searching);
         Shell.SetBackButtonBehavior(this, new BackButtonBehavior { IsVisible = !searching });
         // Selection mode paints the shared accent over the whole band; otherwise
@@ -962,7 +1092,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             this.SetAppThemeColor(Shell.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
             // SharedTopBar, not VisualElement — the iOS-specific using alias
-            // shadows VisualElement on net10.0-ios.
+            // shadows VisualElement on net11.0-ios.
             ReaderToolbar.SetAppThemeColor(SharedTopBar.BackgroundColorProperty, SharedTopBar.BandLight, SharedTopBar.BandDark);
         }
         NormalNavigationBar.BarVisible = !selectionBarMode && !searching;
@@ -993,7 +1123,14 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void ClearAllSelections()
     {
         // Closing the focused pasuk keeps playback going (the bar is still
-        // visible); leaving selection or chapter mode stops it.
+        // visible); leaving selection or chapter mode stops it. A download→play
+        // the focused view itself started is dropped with it so no pasuk
+        // suddenly starts on the perek screen after Back (#3704); a bar-owned
+        // request stays — its spinner is still showing there.
+        if (_focusedPasuk is { } dismissing)
+        {
+            _recitationDownload.CancelOwner($"pasuk:{_viewModel.PerekId}:{dismissing.PasukNum}");
+        }
         ResetRecitationContext(stopPlayback: _focusedPasuk == null);
         _viewModel.ClearSelected();
         UpdateSelectionBar();
@@ -1006,68 +1143,48 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private async void OnSelectionShareClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
-        if (!string.IsNullOrEmpty(text))
+        if (_viewModel.Perek is not { Pasukim: { } pasukim } perek)
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Source });
+            return;
         }
+        var selected = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)).ToList();
+        var url = ScriptureShareLinkBuilder.ForPerekSelection(perek.PerekId,
+            selected.Select(pasuk => pasuk.PasukNum).ToArray(), pasukim.Count);
+        await SharePesukimAsync(selected, url);
+    }
+
+    private Task ShareChapterAsync() =>
+        _viewModel.Perek is { Pasukim: { Count: > 0 } pasukim } perek
+            ? SharePesukimAsync(pasukim, ScriptureShareLinkBuilder.ForPerek(perek.PerekId))
+            : Task.CompletedTask;
+
+    private Task SharePesukimAsync(IEnumerable<Pasuk> pasukim, string url)
+    {
+        var source = _viewModel.Source;
+        var text = ScriptureShareLinkBuilder.FormatPerekText(source, pasukim);
+        return string.IsNullOrEmpty(text) ? Task.CompletedTask : Share.RequestAsync(new ShareTextRequest
+        {
+            Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+            Title = source,
+        });
     }
 
     private async void OnSelectionCopyClicked(object? sender, EventArgs e)
     {
-        var text = GetSelectedPesukimText();
+        var selected = _viewModel.Perek?.Pasukim?
+            .Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum)) ?? [];
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, selected);
         if (string.IsNullOrEmpty(text))
         {
             return;
         }
 
         await Clipboard.SetTextAsync(text);
-        TriggerHapticFeedback();
+        SelectionHaptics.Trigger();
         await SelectionBar.FlashCopiedAsync();
     }
 
-    private string GetSelectedPesukimText()
-    {
-        if (_viewModel.Perek == null)
-        {
-            return string.Empty;
-        }
-
-        var selected = _viewModel.Perek.Pasukim?
-            .Where(p => _viewModel.IsPasukSelected(p.PasukNum))
-            .OrderBy(p => p.PasukNum)
-            .ToList();
-        if (selected == null || selected.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var lines = selected.Select(p => $"{p.PasukNumHeb}. {p.Text}");
-        return $"{_viewModel.Source}\n\n{string.Join("\n", lines)}";
-    }
-
     #endregion
-
-    /// <summary>
-    /// Triggers haptic feedback (vibration) for selection mode entry.
-    /// </summary>
-    private static void TriggerHapticFeedback()
-    {
-        try
-        {
-#if ANDROID
-            Vibration.Vibrate(TimeSpan.FromMilliseconds(50));
-#elif IOS
-            HapticFeedback.Perform(HapticFeedbackType.LongPress);
-#endif
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: haptic feedback is best-effort
-        catch (Exception ex) //NOSONAR — haptic feedback is best-effort.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"Haptic feedback failed: {ex.Message}");
-        }
-    }
 
     #region Circular Menu Methods
 
@@ -1107,7 +1224,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         if (_viewModel.Perek is { } perek)
         {
-            await PlayRecitationAsync($"chapter:{perek.PerekId}");
+            await PlayRecitationAsync($"chapter:{perek.PerekId}", downloadIfMissing: true);
         }
     }
 
@@ -1161,8 +1278,22 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     }
 
     /// <summary>Feeds the Debug-only תיקון scroll-offset E2E probe (#2624).</summary>
-    private void OnTikkunScrolled(object? sender, ScrolledEventArgs e) =>
+    private void OnTikkunScrolled(object? sender, ScrolledEventArgs e)
+    {
         ReaderScrollTop.NoteScrollOffset(sender, e);
+        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
+            || !ReferenceEquals(owner, _viewModel.Perek))
+        {
+            return;
+        }
+
+#if ANDROID
+        UpdateHomeUxScroll(flow, 0);
+#else
+        UpdateHomeUxScroll(flow, e.ScrollY - _homeUxTikkunOffset);
+        _homeUxTikkunOffset = e.ScrollY;
+#endif
+    }
 
     /// <summary>Publishes the initial "tsy:0" so the probe is visible at rest (#2624).</summary>
     private void OnTikkunLoaded(object? sender, EventArgs e)
@@ -1200,14 +1331,16 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         try
         {
-            ArticlesCollection.ItemsSource = StarterService.Instance.GetDailyArticles(_viewModel.PerekId, _dailyDateNum);
+            ArticlesCollection.ItemsSource = ArticleListGroup.Build(
+                StarterService.Instance.GetDailyArticles(_viewModel.PerekId, _dailyDateNum),
+                StarterService.Instance.GetFurtherReadingArticles(_viewModel.PerekId));
         }
         #pragma warning disable S2221 // Deliberate failure boundary: articles list degrades to empty
         catch (Exception ex) //NOSONAR — articles list degrades to empty.
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"Error loading articles: {ex.Message}");
-            ArticlesCollection.ItemsSource = new List<Article>();
+            ArticlesCollection.ItemsSource = new List<ArticleListGroup>();
         }
     }
 

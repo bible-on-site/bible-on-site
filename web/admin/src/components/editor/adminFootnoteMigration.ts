@@ -243,6 +243,11 @@ function parseFragment(html: string): Element {
 	const doc = document.implementation.createHTMLDocument("");
 	const root = doc.createElement("div");
 	const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
+	if (!fragment) {
+		// DOMPurify returns null only when the XML parser rejects the input;
+		// this editor sanitizes HTML and must not silently drop authored content.
+		throw new Error("Sanitized footnote HTML could not be parsed");
+	}
 	root.appendChild(fragment);
 	return root;
 }

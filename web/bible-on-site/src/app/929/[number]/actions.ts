@@ -1,13 +1,22 @@
 "use server";
 
+import { getPerekByPerekId } from "@/data/perek-dto";
+import { getPerekIdsForSefer, getSeferByName } from "@/data/sefer-dto";
 import type { Article, ArticleSummary } from "@/lib/articles";
 import {
 	getArticleById,
 	getArticleHebrewDateOverride,
 	getArticleSummariesByPerekId,
 	getArticleSummariesByPerekIds,
+	getFurtherReadingSummariesByPerekIds,
 } from "@/lib/articles";
+import { authorPortraitCacheKey } from "@/lib/authors/portrait-snapshot";
 import type { BookshelfDedicationLines } from "@/lib/dedications/loaders";
+import {
+	getSeferDedications,
+	getSeferPerekDedicationLines,
+} from "@/lib/dedications/loaders";
+import { seferIdByName } from "@/lib/dedications/service";
 import { formatDedication } from "@/lib/dedications/types";
 import { ExportError } from "@/lib/download/export-error";
 import type {
@@ -36,7 +45,11 @@ import {
 	COLLECTION_TAGS,
 	cachedPerKey,
 } from "@/lib/revalidate/tags";
+import { selectPerekImages } from "@/lib/seo/perek-illustrations";
+import { getPerekImagesByChapter } from "@/lib/seo/perek-images-data";
 import { decorateArticleContent } from "@/lib/tanahpedia/article-mention-refs";
+import { fetchAllEntityRefs } from "@/lib/tanahpedia/perek-entity-refs";
+import type { SeferPresentationData } from "./components/sefer-presentation-data";
 
 /**
  * The article assigned to one recurring Hebrew month/day (server action,
@@ -46,7 +59,7 @@ import { decorateArticleContent } from "@/lib/tanahpedia/article-mention-refs";
  * changes expire it; `false` revalidate keeps it out of ISR clocks.
  */
 const getCachedDateOverride = cachedPerKey(
-	"article-date-override",
+	authorPortraitCacheKey("article-date-override"),
 	(month: number, day: number) => `${month}:${day}`,
 	() => [COLLECTION_TAGS.articles, articleDateOverridesTag],
 	(month: number, day: number) => getArticleHebrewDateOverride(month, day),
@@ -91,6 +104,40 @@ const MAX_DAY_FOR_HEBREW_MONTH: Record<number, number> = {
 	13: 30,
 	14: 29,
 };
+
+/**
+ * Book-only presentation data. Keeping this behind a server action avoids
+ * serializing a whole sefer's references, illustrations and dedications into
+ * every prerendered chapter/article payload before the reader is opened.
+ */
+export async function getSeferPresentationData(
+	perekId: number,
+): Promise<SeferPresentationData> {
+	if (!Number.isInteger(perekId) || perekId < 1 || perekId > 929) {
+		throw new Error(`Invalid perek id ${perekId}`);
+	}
+	const perekObj = getPerekByPerekId(perekId);
+	const sefer = getSeferByName(perekObj.sefer);
+	const perekIds = getPerekIdsForSefer(sefer);
+	const seferId = seferIdByName(perekObj.sefer);
+	const [entityRefsByPerek, allImages, seferDedicationRows, perekDedications] =
+		await Promise.all([
+			fetchAllEntityRefs(perekIds),
+			getPerekImagesByChapter(),
+			seferId === undefined
+				? Promise.resolve([])
+				: getSeferDedications(seferId),
+			seferId === undefined
+				? Promise.resolve({})
+				: getSeferPerekDedicationLines(seferId),
+		]);
+	return {
+		entityRefsByPerek,
+		imagesByPerek: selectPerekImages(allImages, perekIds),
+		seferDedications: seferDedicationRows.map(formatDedication),
+		perekDedications,
+	};
+}
 
 /**
  * Fetch a single article by ID for in-book display (e.g. flipbook blank page).
@@ -179,6 +226,9 @@ export async function getPerushimSummariesForPerek(
 /** Summaries for a single perek (articles + perushim metadata). */
 export interface PerekSummaries {
 	articles: ArticleSummary[];
+	/** לקריאה נוספת (#3752): verified secondary-coverage recommendations for
+	 * this perek — articles primarily attached to other perakim. */
+	furtherReading: ArticleSummary[];
 	perushim: PerushSummary[];
 	/** Stored per-pasuk units for the flipbook page's progress bar (#2607). */
 	pasukUnits: ReadingProgressUnit[];
@@ -198,24 +248,31 @@ export async function getPerekSummariesBatch(
 	// One grouped query per service for the whole sefer — per-perek
 	// fan-out over a 5-connection pool turned a large sefer's book open
 	// (Tehillim: 150 perakim) into hundreds of serialized round-trips.
-	const [pasukUnits, perekMetrics, articlesByPerek, perushimByPerek] =
-		await Promise.all([
-			metricOrFallback(
-				"perek progress units",
-				new Map<number, ReadingProgressUnit[]>(),
-				() => getPerekProgressUnitsBatch(perekIds),
-			),
-			metricOrFallback("perek metrics", new Map<number, ReadingMetric>(), () =>
-				getPerekMetrics(perekIds),
-			),
-			getArticleSummariesByPerekIds(perekIds),
-			getPerushimByPerekIds(perekIds),
-		]);
+	const [
+		pasukUnits,
+		perekMetrics,
+		articlesByPerek,
+		furtherReadingByPerek,
+		perushimByPerek,
+	] = await Promise.all([
+		metricOrFallback(
+			"perek progress units",
+			new Map<number, ReadingProgressUnit[]>(),
+			() => getPerekProgressUnitsBatch(perekIds),
+		),
+		metricOrFallback("perek metrics", new Map<number, ReadingMetric>(), () =>
+			getPerekMetrics(perekIds),
+		),
+		getArticleSummariesByPerekIds(perekIds),
+		getFurtherReadingSummariesByPerekIds(perekIds),
+		getPerushimByPerekIds(perekIds),
+	]);
 	return Object.fromEntries(
 		perekIds.map((id) => [
 			String(id),
 			{
 				articles: articlesByPerek.get(id) ?? [],
+				furtherReading: furtherReadingByPerek.get(id) ?? [],
 				perushim: perushimByPerek.get(id) ?? [],
 				pasukUnits: pasukUnits.get(id) ?? [],
 				perekMetric: perekMetrics.get(id) ?? null,

@@ -10,7 +10,8 @@ import {
 } from "./website-soci.mts";
 
 // Reuse the source/config/layer validation and immutable publication used by API.
-// Website build caches are the only additional mutable tags.
+// CI no longer publishes deps-cache tags; the mutable exclusions cover the
+// historical tags left in the deployed repository.
 export const WEBSITE_MUTABLE_TAGS = [
 	"latest",
 	"deps-cache",

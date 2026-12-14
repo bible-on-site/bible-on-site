@@ -14,14 +14,19 @@ import { Route as ArchiveRouteImport } from './routes/archive'
 import { Route as ArchiveSettingsRouteImport } from './routes/archive-settings'
 import { Route as ArticlesRouteImport } from './routes/articles'
 import { Route as BulletinsRouteImport } from './routes/bulletins'
+import { Route as ContributionAgentsRouteImport } from './routes/contribution-agents'
 import { Route as DedicationsRouteImport } from './routes/dedications'
+import { Route as IssuesRouteImport } from './routes/issues'
 import { Route as LinkProposalsRouteImport } from './routes/link-proposals'
 import { Route as MoadimRouteImport } from './routes/moadim'
+import { Route as PullRequestsRouteImport } from './routes/pull-requests'
 import { Route as RabbisRouteImport } from './routes/rabbis'
 import { Route as TanahpediaRouteImport } from './routes/tanahpedia'
 import { Route as ArchiveIndexRouteImport } from './routes/archive.index'
 import { Route as ArchiveSplatRouteImport } from './routes/archive.$'
 import { Route as ArticlesIdRouteImport } from './routes/articles.$id'
+import { Route as IssueNumberRouteImport } from './routes/issue.$number'
+import { Route as PrNumberRouteImport } from './routes/pr.$number'
 import { Route as RabbisIdRouteImport } from './routes/rabbis.$id'
 import { Route as TanahpediaPersonsRouteImport } from './routes/tanahpedia.persons'
 import { Route as TanahpediaPlacesRouteImport } from './routes/tanahpedia.places'
@@ -53,9 +58,19 @@ const BulletinsRoute = BulletinsRouteImport.update({
   path: '/bulletins',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ContributionAgentsRoute = ContributionAgentsRouteImport.update({
+  id: '/contribution-agents',
+  path: '/contribution-agents',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DedicationsRoute = DedicationsRouteImport.update({
   id: '/dedications',
   path: '/dedications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IssuesRoute = IssuesRouteImport.update({
+  id: '/issues',
+  path: '/issues',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LinkProposalsRoute = LinkProposalsRouteImport.update({
@@ -66,6 +81,11 @@ const LinkProposalsRoute = LinkProposalsRouteImport.update({
 const MoadimRoute = MoadimRouteImport.update({
   id: '/moadim',
   path: '/moadim',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PullRequestsRoute = PullRequestsRouteImport.update({
+  id: '/pull-requests',
+  path: '/pull-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RabbisRoute = RabbisRouteImport.update({
@@ -92,6 +112,16 @@ const ArticlesIdRoute = ArticlesIdRouteImport.update({
   id: '/$id',
   path: '/$id',
   getParentRoute: () => ArticlesRoute,
+} as any)
+const IssueNumberRoute = IssueNumberRouteImport.update({
+  id: '/issue/$number',
+  path: '/issue/$number',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrNumberRoute = PrNumberRouteImport.update({
+  id: '/pr/$number',
+  path: '/pr/$number',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const RabbisIdRoute = RabbisIdRouteImport.update({
   id: '/$id',
@@ -125,13 +155,18 @@ export interface FileRoutesByFullPath {
   '/archive-settings': typeof ArchiveSettingsRoute
   '/articles': typeof ArticlesRouteWithChildren
   '/bulletins': typeof BulletinsRoute
+  '/contribution-agents': typeof ContributionAgentsRoute
   '/dedications': typeof DedicationsRoute
+  '/issues': typeof IssuesRoute
   '/link-proposals': typeof LinkProposalsRoute
   '/moadim': typeof MoadimRoute
+  '/pull-requests': typeof PullRequestsRoute
   '/rabbis': typeof RabbisRouteWithChildren
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -144,13 +179,18 @@ export interface FileRoutesByTo {
   '/archive-settings': typeof ArchiveSettingsRoute
   '/articles': typeof ArticlesRouteWithChildren
   '/bulletins': typeof BulletinsRoute
+  '/contribution-agents': typeof ContributionAgentsRoute
   '/dedications': typeof DedicationsRoute
+  '/issues': typeof IssuesRoute
   '/link-proposals': typeof LinkProposalsRoute
   '/moadim': typeof MoadimRoute
+  '/pull-requests': typeof PullRequestsRoute
   '/rabbis': typeof RabbisRouteWithChildren
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -165,13 +205,18 @@ export interface FileRoutesById {
   '/archive-settings': typeof ArchiveSettingsRoute
   '/articles': typeof ArticlesRouteWithChildren
   '/bulletins': typeof BulletinsRoute
+  '/contribution-agents': typeof ContributionAgentsRoute
   '/dedications': typeof DedicationsRoute
+  '/issues': typeof IssuesRoute
   '/link-proposals': typeof LinkProposalsRoute
   '/moadim': typeof MoadimRoute
+  '/pull-requests': typeof PullRequestsRoute
   '/rabbis': typeof RabbisRouteWithChildren
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -187,13 +232,18 @@ export interface FileRouteTypes {
     | '/archive-settings'
     | '/articles'
     | '/bulletins'
+    | '/contribution-agents'
     | '/dedications'
+    | '/issues'
     | '/link-proposals'
     | '/moadim'
+    | '/pull-requests'
     | '/rabbis'
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -206,13 +256,18 @@ export interface FileRouteTypes {
     | '/archive-settings'
     | '/articles'
     | '/bulletins'
+    | '/contribution-agents'
     | '/dedications'
+    | '/issues'
     | '/link-proposals'
     | '/moadim'
+    | '/pull-requests'
     | '/rabbis'
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -226,13 +281,18 @@ export interface FileRouteTypes {
     | '/archive-settings'
     | '/articles'
     | '/bulletins'
+    | '/contribution-agents'
     | '/dedications'
+    | '/issues'
     | '/link-proposals'
     | '/moadim'
+    | '/pull-requests'
     | '/rabbis'
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -247,11 +307,16 @@ export interface RootRouteChildren {
   ArchiveSettingsRoute: typeof ArchiveSettingsRoute
   ArticlesRoute: typeof ArticlesRouteWithChildren
   BulletinsRoute: typeof BulletinsRoute
+  ContributionAgentsRoute: typeof ContributionAgentsRoute
   DedicationsRoute: typeof DedicationsRoute
+  IssuesRoute: typeof IssuesRoute
   LinkProposalsRoute: typeof LinkProposalsRoute
   MoadimRoute: typeof MoadimRoute
+  PullRequestsRoute: typeof PullRequestsRoute
   RabbisRoute: typeof RabbisRouteWithChildren
   TanahpediaRoute: typeof TanahpediaRouteWithChildren
+  IssueNumberRoute: typeof IssueNumberRoute
+  PrNumberRoute: typeof PrNumberRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -291,11 +356,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BulletinsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/contribution-agents': {
+      id: '/contribution-agents'
+      path: '/contribution-agents'
+      fullPath: '/contribution-agents'
+      preLoaderRoute: typeof ContributionAgentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dedications': {
       id: '/dedications'
       path: '/dedications'
       fullPath: '/dedications'
       preLoaderRoute: typeof DedicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/issues': {
+      id: '/issues'
+      path: '/issues'
+      fullPath: '/issues'
+      preLoaderRoute: typeof IssuesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/link-proposals': {
@@ -310,6 +389,13 @@ declare module '@tanstack/react-router' {
       path: '/moadim'
       fullPath: '/moadim'
       preLoaderRoute: typeof MoadimRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pull-requests': {
+      id: '/pull-requests'
+      path: '/pull-requests'
+      fullPath: '/pull-requests'
+      preLoaderRoute: typeof PullRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/rabbis': {
@@ -346,6 +432,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/articles/$id'
       preLoaderRoute: typeof ArticlesIdRouteImport
       parentRoute: typeof ArticlesRoute
+    }
+    '/issue/$number': {
+      id: '/issue/$number'
+      path: '/issue/$number'
+      fullPath: '/issue/$number'
+      preLoaderRoute: typeof IssueNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pr/$number': {
+      id: '/pr/$number'
+      path: '/pr/$number'
+      fullPath: '/pr/$number'
+      preLoaderRoute: typeof PrNumberRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/rabbis/$id': {
       id: '/rabbis/$id'
@@ -445,11 +545,16 @@ const rootRouteChildren: RootRouteChildren = {
   ArchiveSettingsRoute: ArchiveSettingsRoute,
   ArticlesRoute: ArticlesRouteWithChildren,
   BulletinsRoute: BulletinsRoute,
+  ContributionAgentsRoute: ContributionAgentsRoute,
   DedicationsRoute: DedicationsRoute,
+  IssuesRoute: IssuesRoute,
   LinkProposalsRoute: LinkProposalsRoute,
   MoadimRoute: MoadimRoute,
+  PullRequestsRoute: PullRequestsRoute,
   RabbisRoute: RabbisRouteWithChildren,
   TanahpediaRoute: TanahpediaRouteWithChildren,
+  IssueNumberRoute: IssueNumberRoute,
+  PrNumberRoute: PrNumberRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

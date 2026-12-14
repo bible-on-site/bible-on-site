@@ -98,22 +98,102 @@
                                     IsVisible="{Binding HasEntities}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="models:TanahpediaLinkedEntity">
-                                    <Border Padding="10,4"
-                                            Margin="0,0,8,8"
-                                            StrokeShape="RoundRectangle 14"
-                                            Stroke="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                                            StrokeThickness="1">
-                                        <Border.GestureRecognizers>
-                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntityCategoryCommand}"
-                                                                  CommandParameter="{Binding .}"/>
-                                        </Border.GestureRecognizers>
-                                        <Label Text="{Binding EntityType, Converter={StaticResource TanahpediaCategoryLabelConverter}}"
-                                               FontSize="13"
-                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
-                                    </Border>
+                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntityCategoryCommand}"
+                                                           CommandParameter="{Binding .}"
+                                                           SemanticProperties.Description="{Binding EntityType, Converter={StaticResource TanahpediaCategoryLabelConverter}}">
+                                        <Border Padding="10,4"
+                                                Margin="0,0,8,8"
+                                                StrokeShape="RoundRectangle 14"
+                                                Stroke="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                StrokeThickness="1">
+                                            <Label Text="{Binding EntityType, Converter={StaticResource TanahpediaCategoryLabelConverter}}"
+                                                   FontSize="13"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                        </Border>
+                                    </controls:TappableView>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
                         </FlexLayout>
+
+                        <!-- Entry image gallery (#3769) - entry links first,
+                             then entity links; each figure carries the
+                             "caption · credit" line and full attribution -->
+                        <VerticalStackLayout Spacing="12"
+                                             IsVisible="{Binding HasImages}">
+                            <Label Text="תמונות"
+                                   FontSize="18"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
+                            <VerticalStackLayout Spacing="16"
+                                                 BindableLayout.ItemsSource="{Binding Images}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="models:TanahpediaImageLink">
+                                        <VerticalStackLayout Spacing="4">
+                                            <Image Source="{Binding Image.Url}"
+                                                   Aspect="AspectFit"
+                                                   MaximumHeightRequest="320"
+                                                   SemanticProperties.Description="{Binding Image.AltText}"/>
+                                            <Label Text="{Binding CaptionText}"
+                                                   FontSize="13"
+                                                   IsVisible="{Binding CaptionText, Converter={StaticResource StringNotEmptyConverter}}"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                                            <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.ToggleImageAttributionCommand}"
+                                                                   CommandParameter="{Binding .}"
+                                                                   IsVisible="{Binding AttributionText, Converter={StaticResource StringNotEmptyConverter}}"
+                                                                   SemanticProperties.Description="פרטי ייחוס">
+                                                <Border Padding="10,4"
+                                                        StrokeShape="RoundRectangle 12"
+                                                        Stroke="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                        StrokeThickness="1"
+                                                        HorizontalOptions="Start">
+                                                    <Label Text="פרטי ייחוס"
+                                                           FontSize="11"
+                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                                </Border>
+                                            </controls:TappableView>
+                                            <VerticalStackLayout Spacing="3"
+                                                                 Padding="8,0,0,0"
+                                                                 IsVisible="{Binding IsAttributionExpanded}">
+                                                <Label Text="{Binding Image.Creator, StringFormat='יוצר/צלם: {0}'}"
+                                                       FontSize="11"
+                                                       IsVisible="{Binding Image.Creator, Converter={StaticResource StringNotEmptyConverter}}"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                                                <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenImageLinkCommand}"
+                                                                       CommandParameter="{Binding Image.SourceUrl}"
+                                                                       IsVisible="{Binding Image.HasSourceLink}"
+                                                                       SemanticProperties.Description="מקור התמונה">
+                                                    <Label Text="{Binding Image.SourceName, StringFormat='מקור: {0}'}"
+                                                           FontSize="11"
+                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                           TextDecorations="Underline"/>
+                                                </controls:TappableView>
+                                                <Label Text="{Binding Image.SourceName, StringFormat='מקור: {0}'}"
+                                                       FontSize="11"
+                                                       IsVisible="{Binding Image.HasPlainSource}"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                                                <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenImageLinkCommand}"
+                                                                       CommandParameter="{Binding Image.LicenseUrl}"
+                                                                       IsVisible="{Binding Image.HasLicenseLink}"
+                                                                       SemanticProperties.Description="רישיון התמונה">
+                                                    <Label Text="{Binding Image.LicenseDisplay, StringFormat='רישיון: {0}'}"
+                                                           FontSize="11"
+                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                           TextDecorations="Underline"/>
+                                                </controls:TappableView>
+                                                <Label Text="{Binding Image.LicenseDisplay, StringFormat='רישיון: {0}'}"
+                                                       FontSize="11"
+                                                       IsVisible="{Binding Image.HasPlainLicense}"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                                                <Label Text="{Binding Image.Modifications, StringFormat='שינויים: {0}'}"
+                                                       FontSize="11"
+                                                       IsVisible="{Binding Image.Modifications, Converter={StaticResource StringNotEmptyConverter}}"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
 
                         <!-- Map of the entry's linked PLACE entities -->
                         <VerticalStackLayout Spacing="6"
@@ -161,19 +241,18 @@
                                                  BindableLayout.ItemsSource="{Binding Occurrences}">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="viewmodels:TanahpediaOccurrenceItem">
+                                        <controls:TappableView Activated="OnOccurrenceTapped"
+                                                               SemanticProperties.Description="{Binding Citation}">
                                         <Grid ColumnDefinitions="Auto,*"
                                               ColumnSpacing="12"
                                               Padding="0,4">
-                                            <Grid.GestureRecognizers>
-                                                <TapGestureRecognizer Tapped="OnOccurrenceTapped"/>
-                                            </Grid.GestureRecognizers>
                                             <Label Text="{Binding Citation}"
                                                    FontSize="14"
                                                    FontAttributes="Bold"
                                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                                    TextDecorations="Underline"/>
                                             <!-- Verse citation — scripture glyphs get the shared
-                                                 Taamey D face via PasukTextLabel (#2623). -->
+                                                 Al Heperek face via PasukTextLabel (#3685). -->
                                             <controls:PasukTextLabel Grid.Column="1"
                                                    FormattedText="{Binding VerseFormatted}"
                                                    FontSize="13"
@@ -181,6 +260,7 @@
                                                    LineBreakMode="TailTruncation"
                                                    TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
                                         </Grid>
+                                        </controls:TappableView>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
@@ -205,15 +285,14 @@
                             <DataTemplate x:DataType="models:TanahpediaSynonymTarget">
                                 <HorizontalStackLayout Spacing="4"
                                                        Margin="0,2">
-                                    <Label Text="{Binding Title}"
-                                           FontSize="16"
-                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                                           TextDecorations="Underline">
-                                        <Label.GestureRecognizers>
-                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
-                                                                  CommandParameter="{Binding UniqueName}"/>
-                                        </Label.GestureRecognizers>
-                                    </Label>
+                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
+                                                           CommandParameter="{Binding UniqueName}"
+                                                           SemanticProperties.Description="{Binding Title}">
+                                        <Label Text="{Binding Title}"
+                                               FontSize="16"
+                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                               TextDecorations="Underline"/>
+                                    </controls:TappableView>
                                     <Label Text="{Binding Label, StringFormat=' - {0}'}"
                                            FontSize="14"
                                            IsVisible="{Binding Label, Converter={StaticResource StringNotEmptyConverter}}"
@@ -236,10 +315,8 @@
                        FontAttributes="Bold"
                        HorizontalTextAlignment="Center"
                        TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
-                <Button Text="חזרה לתנכפדיה"
+                <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Text="חזרה לתנכפדיה"
                         Clicked="OnBackToPediaClicked"
-                        BackgroundColor="{StaticResource Primary}"
-                        TextColor="White"
                         HorizontalOptions="Center"/>
             </VerticalStackLayout>
 
@@ -247,11 +324,11 @@
             <VerticalStackLayout VerticalOptions="Center"
                                  HorizontalOptions="Center"
                                  IsVisible="{Binding IsLoading}">
-                <Image Source="loading_book_anim.gif"
-                       IsAnimationPlaying="True"
-                       HeightRequest="60"
-                       WidthRequest="60"
-                       Aspect="AspectFit"/>
+                <controls:LoadingBookImage
+                                          IsAnimationPlaying="True"
+                                          HeightRequest="60"
+                                          WidthRequest="60"
+                                          Aspect="AspectFit"/>
                 <Label Text="טוען ערך..."
                        FontSize="16"
                        HorizontalTextAlignment="Center"/>
@@ -272,10 +349,8 @@
                        FontSize="14"
                        HorizontalTextAlignment="Center"
                        TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
-                <Button Text="נסו שוב"
+                <Button Style="{x:Static controls:AppButtonStyles.Primary}" Text="נסו שוב"
                         Command="{Binding LoadCommand}"
-                        BackgroundColor="{StaticResource Primary}"
-                        TextColor="White"
                         HorizontalOptions="Center"/>
             </VerticalStackLayout>
         </Grid>

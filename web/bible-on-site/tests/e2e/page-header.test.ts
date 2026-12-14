@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import { expect, test } from "../util/playwright/test-fixture";
 
 /**
@@ -216,6 +216,21 @@ const boxOrFail = async (locator: Locator, what: string) => {
 	return box;
 };
 
+const logoImageMidpoint = async (page: Page) => {
+	const logo = page
+		.locator("nav.top-nav")
+		.getByRole("link", { name: 'תנ"ך על הפרק' })
+		.locator("img");
+	await expect(logo).toBeVisible();
+	const box = await boxOrFail(logo, "logo image");
+	return box.x + box.width / 2;
+};
+
+const expectLogoCentered = async (page: Page, viewportWidth: number) => {
+	const midpoint = await logoImageMidpoint(page);
+	expect(Math.abs(midpoint - viewportWidth / 2)).toBeLessThanOrEqual(0.5);
+};
+
 async function expectReadableHeader(
 	page: Page,
 	family: HeaderFamily,
@@ -245,12 +260,16 @@ async function expectReadableHeader(
 	// landmark and only opens on demand).
 	await expect(nav).toHaveCount(1);
 
-	// The bar fills the viewport's top edge.
+	// The bar fills the layout viewport's top edge. With a classic document
+	// scrollbar that width is narrower than the browser viewport; the logo
+	// assertion below is the one anchored to the browser viewport midpoint.
 	const navBox = await boxOrFail(nav, "top nav");
 	expect(navBox.y).toBe(0);
 	expect(navBox.x).toBe(0);
 	expect(navBox.height).toBe(NAV_HEIGHT);
-	expect(navBox.width).toBe(viewportWidth);
+	expect(navBox.width).toBe(
+		await page.evaluate(() => document.documentElement.clientWidth),
+	);
 
 	// Logo: real loaded bitmap inside a home link with a usable hit area —
 	// the readable-white check below covers what toBeVisible() cannot.
@@ -266,6 +285,7 @@ async function expectReadableHeader(
 		(el) => (el as HTMLImageElement).naturalWidth,
 	);
 	expect(naturalWidth).toBeGreaterThan(0);
+	await expectLogoCentered(page, viewportWidth);
 
 	if (family.policy === "solid") {
 		// Measured treatment — white foreground on the brand bar (~7.4:1).
@@ -417,6 +437,73 @@ test.describe("page header contract", () => {
 		await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 	});
 
+	test("logo stays viewport-centered across scrollbar modes and client navigation", async ({
+		baseURL,
+	}, testInfo) => {
+		test.skip(
+			testInfo.project.name !== "Desktop",
+			"classic document scrollbar geometry is desktop-only",
+		);
+		const viewport = { width: 1696, height: 900 };
+		// Playwright hides scrollbars in its ordinary headless browser. Keep that
+		// default for the suite, then opt this geometry probe into real classic
+		// scrollbars so the document/layout viewport split is actually exercised.
+		const browser = await chromium.launch({
+			ignoreDefaultArgs: ["--hide-scrollbars"],
+		});
+		try {
+			const context = await browser.newContext({
+				baseURL,
+				viewport,
+				timezoneId: "Asia/Jerusalem",
+			});
+			const page = await context.newPage();
+			const nav = page.locator("nav.top-nav");
+
+			await page.goto("/929/328");
+			await expect(
+				page.getByRole("button", { name: "התאמות נגישות" }),
+			).toBeEnabled();
+			const readerMidpoint = await logoImageMidpoint(page);
+			expect(Math.abs(readerMidpoint - viewport.width / 2)).toBeLessThanOrEqual(
+				0.5,
+			);
+			await page.evaluate(() => {
+				(
+					window as unknown as { headerNavigationMarker?: boolean }
+				).headerNavigationMarker = true;
+			});
+
+			await nav.getByRole("link", { name: 'תנ"ך על הפרק' }).click();
+			await page.waitForURL("**/");
+			expect(
+				await page.evaluate(
+					() =>
+						(window as unknown as { headerNavigationMarker?: boolean })
+							.headerNavigationMarker,
+				),
+			).toBe(true);
+
+			const geometry = await page.evaluate(() => ({
+				innerWidth: window.innerWidth,
+				clientWidth: document.documentElement.clientWidth,
+				scrollHeight: document.documentElement.scrollHeight,
+			}));
+			expect(geometry.innerWidth).toBe(viewport.width);
+			expect(geometry.scrollHeight).toBeGreaterThan(geometry.innerWidth);
+			expect(geometry.clientWidth).toBeLessThan(geometry.innerWidth);
+
+			const homeMidpoint = await logoImageMidpoint(page);
+			expect(Math.abs(homeMidpoint - viewport.width / 2)).toBeLessThanOrEqual(
+				0.5,
+			);
+			expect(Math.abs(homeMidpoint - readerMidpoint)).toBeLessThanOrEqual(1);
+			await expectReadableHeader(page, family("homepage hero"), viewport.width);
+		} finally {
+			await browser.close();
+		}
+	});
+
 	test("narrow viewport keeps the declared treatment and hit areas", async ({
 		page,
 	}) => {
@@ -426,6 +513,135 @@ test.describe("page header contract", () => {
 			await page.goto(family(name).url);
 			await expectReadableHeader(page, family(name), narrow.width);
 		}
+	});
+
+	// #4000 — the centered logo must never reach the side controls, down to
+	// fold-class widths: the narrow control band ends 104px from the physical
+	// left, so the width floor has to yield before the boxes intersect.
+	test("logo stays centered and clear of the header controls down to 280px", async ({
+		page,
+	}) => {
+		type Box = { x: number; y: number; width: number; height: number };
+		const intersects = (a: Box, b: Box) =>
+			a.x < b.x + b.width &&
+			b.x < a.x + a.width &&
+			a.y < b.y + b.height &&
+			b.y < a.y + a.height;
+		for (const width of [390, 320, 280]) {
+			await page.setViewportSize({ width, height: 844 });
+			// The two left-edge control layouts: search + docked trigger on the
+			// homepage, preferences gear + re-docked trigger on the reader.
+			for (const name of ["homepage hero", "perek reader"]) {
+				await page.goto(family(name).url);
+				const logo = page.locator("nav.top-nav a.top-nav-logo img");
+				await expect(logo).toBeVisible();
+				const controls = [
+					page.locator("nav.top-nav .top-nav-search"),
+					page.locator("nav.top-nav .top-nav-accessibility"),
+					page.getByRole("button", { name: "תפריט ראשי" }).first(),
+					page.getByRole("button", { name: "הגדרות קריאה" }).first(),
+				];
+				const logoBox = await boxOrFail(logo, "logo image");
+				expect(
+					Math.abs(logoBox.x + logoBox.width / 2 - width / 2),
+				).toBeLessThanOrEqual(0.5);
+				for (const control of controls) {
+					if (!(await control.isVisible())) {
+						continue;
+					}
+					const controlBox = await boxOrFail(control, "header control");
+					expect(
+						intersects(logoBox, controlBox),
+						`logo intersects a header control at ${width}px on ${name}`,
+					).toBe(false);
+				}
+			}
+		}
+	});
+
+	test("shared bar persists and stays operable after scrolling on representative routes", async ({
+		page,
+	}, testInfo) => {
+		for (const name of ["homepage hero", "pedia entry", "perek reader"]) {
+			const f = family(name);
+			await page.goto(f.url);
+			await expectReadableHeader(page, f, page.viewportSize()?.width ?? 1280);
+			// The perek reader never scrolls the document — its own pane is the
+			// scroller (overflow hidden on the root), so the realistic scroll
+			// gesture and the measurement both target that pane.
+			const readerPane = page.locator('[class*="perekContainer"]');
+			if (name === "perek reader") {
+				await readerPane.hover();
+				await page.mouse.wheel(0, 1400);
+				await expect
+					.poll(() => readerPane.evaluate((el) => el.scrollTop))
+					.toBeGreaterThan(0);
+			} else {
+				await page.mouse.wheel(0, 1400);
+				await expect
+					.poll(() => page.evaluate(() => window.scrollY))
+					.toBeGreaterThan(0);
+			}
+			const nav = page.locator("nav.top-nav");
+			const navBox = await boxOrFail(nav, "scrolled top nav");
+			expect(navBox.y).toBe(0);
+			// Once the homepage hero is behind the bar, ordinary content gets the
+			// readable brand fill instead of transparency.
+			if (f.policy === "overlay") {
+				await expect(nav).toHaveCSS("background-color", NAV_BG);
+			}
+			// The hamburger shares the bar's fixed band (#3872) — it must not
+			// scroll offscreen with the content.
+			const hamburger = page.getByRole("button", { name: "תפריט ראשי" });
+			const hamBox = await boxOrFail(hamburger, "scrolled hamburger");
+			expect(hamBox.y).toBeGreaterThanOrEqual(0);
+			expect(hamBox.y).toBeLessThan(NAV_HEIGHT);
+			await hamburger.click();
+			await expect(hamburger).toHaveAttribute("aria-expanded", "true");
+			await page.keyboard.press("Escape");
+			await expect(hamburger).toHaveAttribute("aria-expanded", "false");
+			await testInfo.attach(`sticky-header-${name}`, {
+				body: await page.screenshot({ fullPage: false }),
+				contentType: "image/png",
+			});
+		}
+	});
+
+	test("scriptless overlay pages keep the readable brand fill", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({ javaScriptEnabled: false });
+		try {
+			const page = await context.newPage();
+			await page.goto("/");
+			// The fallback selector only applies when the homepage contributes its
+			// overlay marker as a direct body child. Assert that shape explicitly so
+			// the brand fill cannot pass on the default solid-header rule alone.
+			await expect(
+				page.locator('body > [data-page-header="overlay"]'),
+			).toHaveCount(1);
+			await expect(page.locator("nav.top-nav")).toHaveCSS(
+				"background-color",
+				NAV_BG,
+			);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test("mobile-width bar persists after scrolling", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto("/pedia");
+		await page.mouse.wheel(0, 900);
+		await expect
+			.poll(() => page.evaluate(() => window.scrollY))
+			.toBeGreaterThan(0);
+		const navBox = await boxOrFail(page.locator("nav.top-nav"), "mobile nav");
+		expect(navBox.y).toBe(0);
+		await page.getByRole("button", { name: "תפריט ראשי" }).click();
+		await expect(
+			page.getByRole("button", { name: "תפריט ראשי" }),
+		).toHaveAttribute("aria-expanded", "true");
 	});
 
 	test("dark color scheme keeps the solid bar readable", async ({ page }) => {

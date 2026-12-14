@@ -29,6 +29,31 @@ VALUES
         'ישראל',
         'ישראל',
         '<p>שם הדגמה לבדיקת קישורי אזכורים</p>'
+    ),
+    -- Moed preview fixture (#3381): the unique_name equals fixture moed
+    -- 90's stored name ("מועד בדיקה"), so its detail page resolves an
+    -- exact canonical entry and renders the 20-word introduction + the
+    -- תנכפדיה link. The body exceeds twenty words to exercise the
+    -- truncation ellipsis end-to-end; moed 92 has no matching entry and
+    -- covers the absent state.
+    (
+        'e2e00000-0000-4000-8000-0000000000e3',
+        'מועד בדיקה',
+        'מועד בדיקה',
+        '<p>מועד לבדיקות מערכת אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר אחת עשרה שתים עשרה שלוש עשרה ארבע עשרה חמש עשרה שש עשרה שבע עשרה שמונה עשרה תשע עשרה עשרים</p>'
+    ),
+    -- Repeated-entry fixtures for the reader link-density preferences (#3877).
+    (
+        'e2e00000-0000-4000-8000-0000000000e4',
+        'אור',
+        'אור',
+        '<p>שם הדגמה לבדיקת העדפת קישורי תנכפדיה</p>'
+    ),
+    (
+        'e2e00000-0000-4000-8000-0000000000e5',
+        'ארץ',
+        'ארץ',
+        '<p>שם הדגמה לבדיקת העדפת קישורי תנכפדיה</p>'
     );
 
 -- Pasuk decoration on perek 1 pasuk 1 (בראשית א א): segment 2 is אֱלֹהִ֑ים.
@@ -55,12 +80,56 @@ VALUES (
     2,
     2,
     'אלהים',
-    MD5('e2e-pasuk-elohim'),
+    LEFT(SHA2('e2e-pasuk-elohim', 256), 32),
     'אלהים',
     'PERSON',
     'auto',
     'e2e-fixture',
     SHA2('e2e-pasuk-elohim', 256)
+), (
+    -- A second אלהים mention in pasuk 2 exercises "first occurrence only".
+    'e2e00000-0000-4000-8000-0000000000d4',
+    'pasuk',
+    1,
+    2,
+    9,
+    9,
+    'אלהים',
+    LEFT(SHA2('e2e-pasuk-elohim-repeat', 256), 32),
+    'אלהים',
+    'PERSON',
+    'auto',
+    'e2e-fixture',
+    SHA2('e2e-pasuk-elohim-repeat', 256)
+), (
+    -- אור appears twice in pasuk 3 (segments 3 and 5).
+    'e2e00000-0000-4000-8000-0000000000d5',
+    'pasuk',
+    1,
+    3,
+    3,
+    3,
+    'אור',
+    LEFT(SHA2('e2e-pasuk-or-first', 256), 32),
+    'אור',
+    'OBJECT',
+    'auto',
+    'e2e-fixture',
+    SHA2('e2e-pasuk-or-first', 256)
+), (
+    'e2e00000-0000-4000-8000-0000000000d6',
+    'pasuk',
+    1,
+    3,
+    5,
+    5,
+    'אור',
+    LEFT(SHA2('e2e-pasuk-or-repeat', 256), 32),
+    'אור',
+    'OBJECT',
+    'auto',
+    'e2e-fixture',
+    SHA2('e2e-pasuk-or-repeat', 256)
 );
 
 -- Article decorations on article 1: ישראל resolves to its entry; יצחק has no
@@ -90,7 +159,7 @@ SELECT 'e2e00000-0000-4000-8000-0000000000d2',
     LOCATE('ישראל', a.content) - 1,
     LOCATE('ישראל', a.content) - 1 + CHAR_LENGTH('ישראל'),
     SUBSTRING(a.content, LOCATE('ישראל', a.content), CHAR_LENGTH('ישראל')),
-    MD5('e2e-article-yisrael'),
+    LEFT(SHA2('e2e-article-yisrael', 256), 32),
     'ישראל',
     'NATION',
     'auto',
@@ -121,7 +190,7 @@ SELECT 'e2e00000-0000-4000-8000-0000000000d3',
     LOCATE('יצחק', a.content) - 1,
     LOCATE('יצחק', a.content) - 1 + CHAR_LENGTH('יצחק'),
     SUBSTRING(a.content, LOCATE('יצחק', a.content), CHAR_LENGTH('יצחק')),
-    MD5('e2e-article-yitzchak'),
+    LEFT(SHA2('e2e-article-yitzchak', 256), 32),
     'יצחק',
     'PERSON',
     'auto',

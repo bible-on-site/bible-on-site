@@ -1,3 +1,4 @@
+import type { EmailRolloutSummary } from "./bulletin-rollout";
 import { validateBulletinDate } from "./daily-bulletin";
 
 export type EmailAudience = "test" | "real";
@@ -17,6 +18,42 @@ export interface EmailJobSummary {
 	status: EmailJobStatus;
 	counts: Record<string, number>;
 	createdAt: string;
+	/**
+	 * Whether SES engagement collection was enabled at enqueue; `null` while
+	 * the engagement schema is not deployed — never conflate with a measured 0.
+	 */
+	tracked: boolean | null;
+	/** Recipients with at least one tracked open; `null` without the schema. */
+	opened: number | null;
+	/** Recipients with at least one tracked content click; `null` likewise. */
+	clicked: number | null;
+}
+
+export interface EmailEditionStats {
+	jobId: string;
+	date: string;
+	/** False for editions sent before tracking was enabled — not a measured 0. */
+	tracked: boolean;
+	delivered: number;
+	opened: number;
+	clicked: number;
+}
+
+export interface InactiveSubscriber {
+	id: number;
+	email: string;
+	firstTrackedDelivery: string;
+	trackedLastYear: number;
+}
+
+export interface EmailEngagementPanel {
+	editions: EmailEditionStats[];
+	inactive: InactiveSubscriber[];
+	/**
+	 * Admin opt-outs whose SES mirror has not completed; local consent is
+	 * already removed and each row offers an explicit mirror retry.
+	 */
+	reviewEnabled: boolean;
 }
 
 export interface EmailReadiness {
@@ -45,6 +82,109 @@ export interface BulletinEmailState {
 	realRecipients: number;
 	unverifiedRecipients: number;
 	job: EmailJobSummary | null;
+	/** Original-cohort rollout operator view; null while the schema is absent. */
+	rollout: EmailRolloutSummary | null;
+	/** The limited-cohort 'real' job for this date, when it differs from `job`. */
+	rolloutJob: EmailJobSummary | null;
+}
+
+export type BulletinRecipientDeliveryFilter =
+	| "all"
+	| "not-sent"
+	| "pending"
+	| "delivered"
+	| "failed"
+	| "uncertain"
+	| "suppressed";
+export type BulletinRecipientEngagementFilter =
+	| "all"
+	| "opened"
+	| "clicked"
+	| "no-activity"
+	| "untracked";
+
+export interface BulletinRecipientRow {
+	subscriberId: number;
+	email: string;
+	audience: EmailAudience;
+	consentStatus: string;
+	rolloutStatus: "pending" | "admitted" | "excluded" | null;
+	rolloutPosition: number | null;
+	rolloutAdmissionDate: string | null;
+	delivery: {
+		/** Address captured when this edition was enrolled; current list edits never rewrite it. */
+		email: string;
+		status: string;
+		tracked: boolean | null;
+		startedAt: string | null;
+		deliveredAt: string | null;
+		openedAt: string | null;
+		clickedAt: string | null;
+		lastError: string | null;
+	} | null;
+}
+
+export interface BulletinRecipientPage {
+	rows: BulletinRecipientRow[];
+	total: number;
+	page: number;
+	pageSize: number;
+}
+
+export function validateBulletinRecipientsRequest(value: unknown): {
+	date: string;
+	audience: EmailAudience;
+	q: string;
+	delivery: BulletinRecipientDeliveryFilter;
+	engagement: BulletinRecipientEngagementFilter;
+	page: number;
+	pageSize: number;
+} {
+	const input =
+		value && typeof value === "object" && !Array.isArray(value)
+			? (value as Record<string, unknown>)
+			: {};
+	const audience = input.audience === "test" ? "test" : "real";
+	const delivery = [
+		"all",
+		"not-sent",
+		"pending",
+		"delivered",
+		"failed",
+		"uncertain",
+		"suppressed",
+	].includes(String(input.delivery))
+		? (input.delivery as BulletinRecipientDeliveryFilter)
+		: "all";
+	const engagement = [
+		"all",
+		"opened",
+		"clicked",
+		"no-activity",
+		"untracked",
+	].includes(String(input.engagement))
+		? (input.engagement as BulletinRecipientEngagementFilter)
+		: "all";
+	const page =
+		typeof input.page === "number" &&
+		Number.isSafeInteger(input.page) &&
+		input.page >= 0
+			? Math.min(input.page, 10000)
+			: 0;
+	const pageSize =
+		typeof input.pageSize === "number" &&
+		Number.isSafeInteger(input.pageSize)
+			? Math.min(Math.max(input.pageSize, 1), 100)
+			: 25;
+	return {
+		date: validateBulletinDate(input.date),
+		audience,
+		q: typeof input.q === "string" ? input.q.trim().slice(0, 254) : "",
+		delivery,
+		engagement,
+		page,
+		pageSize,
+	};
 }
 
 export function validateAudienceChange(
@@ -116,4 +256,43 @@ export function validateSubscriberChange(value: unknown): SubscriberChange {
 	)
 		throw new Error("יש לציין את מקור ההסכמה המפורשת");
 	return { email, audience: record.audience, action: record.action, source };
+}
+
+/**
+ * Whether a tracked click destination is subscription management rather than
+ * bulletin content. The SES preference page is hosted on AWS endpoints, and
+ * any explicit unsubscribe path stays out of engagement either way.
+ */
+export function isSubscriptionManagementLink(link: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(link);
+	} catch {
+		return true;
+	}
+	if (url.protocol !== "https:" && url.protocol !== "http:") return true;
+	const host = url.hostname.toLowerCase();
+	if (
+		host === "amazonses.com" ||
+		host.endsWith(".amazonses.com") ||
+		host === "amazonaws.com" ||
+		host.endsWith(".amazonaws.com")
+	)
+		return true;
+	return /unsubscribe|subscription/i.test(url.pathname);
+}
+
+export function validateInactivityUnsubscribe(value: unknown): {
+	subscriberId: number;
+} {
+	if (
+		!value ||
+		typeof value !== "object" ||
+		!("subscriberId" in value) ||
+		typeof value.subscriberId !== "number" ||
+		!Number.isSafeInteger(value.subscriberId) ||
+		value.subscriberId <= 0
+	)
+		throw new Error("בקשת ההסרה אינה תקינה");
+	return { subscriberId: value.subscriberId };
 }

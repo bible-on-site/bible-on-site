@@ -1,12 +1,14 @@
 # Scheduled daily bulletin
 
-EventBridge Scheduler enqueues the internal trigger at 10:00 in `Asia/Jerusalem`, Sunday-Thursday. AWS handles daylight-saving changes. The calendar preserves the legacy Israeli rules: skip work-prohibited holidays; prepare a weekday holiday on the preceding study day, including both days of Rosh Hashana when applicable. Friday/Saturday never create another bulletin.
+EventBridge Scheduler enqueues the internal trigger at 10:00 in `Asia/Jerusalem`, Sunday-Thursday. AWS handles daylight-saving changes. The calendar preserves the legacy Israeli rules: skip work-prohibited holidays; prepare every holiday that has no run of its own on the preceding study day, including both days of Rosh Hashana and any yom tov falling on Friday, Shabbat or Sunday. A non-holiday Friday/Saturday never creates another bulletin.
 
 The existing admin SQS worker fans out one generation receipt per target date. Each receipt calls the existing immutable preparation path, which chooses the chapter from the database's persisted 929 mapping and an eligible distributable article, then saves both PDF and email HTML. No content is populated from source files. Generation, channel jobs and native SES events use the same queue; no public scheduler endpoint or second consumer is introduced.
 
 ## Audience and duplicate protection
 
 The scheduled rollout requires persisted email `test`, Telegram `real` and WhatsApp `real`. It never changes audience settings. A mismatch stops before preparation; operators retain the authenticated revision-checked admin controls. Email consent, unsubscribe and suppression checks remain in the original SES delivery path.
+
+While the original-cohort rollout delivers (`running`, `paused` or `completed`) and admitted members exist, the same run additionally enqueues one durable `real` email job licensed by the rollout state — never by flipping the global audience. That job shares the date-scoped production key and the singular email delivery ledger, so redeliveries and reruns stay idempotent, and it reaches only confirmed subscribers. A `disabled` or empty rollout adds nothing and the run keeps the ordinary test job only. See the [rollout runbook](daily-bulletin-rollout.md).
 
 Each date/channel receives a deterministic UUID. SQS redelivery and overlapping tasks reuse that key, while the real Telegram/WhatsApp paths retain their date-scoped `production` keys and historic delivery ledger. Failed or uncertain provider uploads are never reset or repeated automatically. A partial enqueue failure leaves the generation receipt for normal queue redrive, while independently successful channel jobs remain valid. An old/future timestamp or target date outside the validated calendar is rejected. Messages that exhaust the existing receive limit reach the existing worker DLQ for operator inspection.
 

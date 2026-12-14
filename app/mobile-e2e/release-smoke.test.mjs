@@ -7,6 +7,7 @@ import {
   analyticsStatus,
   appComponentFocused,
   crashSignatures,
+  homeDailyTarget,
   launchPlan,
   launcherComponent,
   readerReady,
@@ -124,12 +125,32 @@ describe("readerReady", () => {
   const node = (id, text) =>
     `<node index="0" text="${text}" resource-id="com.tanah.daily929:id/${id}" class="android.widget.TextView" package="com.tanah.daily929" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,100]" />`;
   test("requires the PerekSource label with real text", () => {
-    assert.equal(readerReady(`<hierarchy>${node("PerekSource", "בראשית א")}</hierarchy>`), true);
+    const reader = `<hierarchy>${node("PerekSource", "בראשית א")}</hierarchy>`;
+    assert.equal(readerReady(reader), true);
+    assert.equal(readerReady(reader, "בראשית א"), true);
+    assert.equal(readerReady(reader, "בראשית ב"), false);
   });
   test("rejects an empty source label and a missing reader", () => {
     assert.equal(readerReady(`<hierarchy>${node("PerekSource", "   ")}</hierarchy>`), false);
     assert.equal(readerReady(`<hierarchy>${node("OtherView", "בראשית א")}</hierarchy>`), false);
     assert.equal(readerReady("UI hierchary dumped to: /dev/tty"), false);
+  });
+});
+
+describe("homeDailyTarget", () => {
+  const source = '<node text="בראשית א" resource-id="com.tanah.daily929:id/HomeDailySource" />';
+  const card = (enabled, bounds) =>
+    `<node resource-id="com.tanah.daily929:id/HomeDailyPerek" enabled="${enabled}" bounds="${bounds}">${source}</node>`;
+
+  test("locates the populated and enabled daily chapter card for native input", () => {
+    assert.deepEqual(homeDailyTarget(card(true, "[57,874][1022,1517]")),
+      { source: "בראשית א", x: 539, y: 1195 });
+  });
+
+  test("rejects an unopened reader, a disabled card, and a zero-width card", () => {
+    assert.equal(homeDailyTarget(source), null);
+    assert.equal(homeDailyTarget(card(false, "[57,874][1022,1517]")), null);
+    assert.equal(homeDailyTarget(card(true, "[57,874][57,1517]")), null);
   });
 });
 

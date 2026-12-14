@@ -4,12 +4,13 @@ use std::path::Path;
 use anyhow::{Result, ensure};
 
 use super::{
-    CANTILLATION_FONT, PdfRequest, TypstFiles, compile_pdf, daily_html_to_typst, pasuk_markup,
-    push_article_text, split_article_header, strip_taamim, to_hebrew_letter, typst_escape,
-    typst_string,
+    PdfRequest, TypstFiles, compile_pdf, daily_html_to_typst, pasuk_markup, split_article_header,
+    to_hebrew_letter, typst_escape, typst_string,
 };
 
-const LOGO: &[u8] = include_bytes!("../../assets/email/logo-header-bfaa157e34c2.jpg");
+// The canonical shared wordmark the website, native app and email header all
+// derive from (#3708).
+const LOGO: &[u8] = include_bytes!("../../../shared/branding/derived/logo_header.jpg");
 const ICONS: [(&str, &[u8]); 5] = [
     (
         "email",
@@ -35,7 +36,7 @@ const ICONS: [(&str, &[u8]); 5] = [
 
 fn section(markup: &mut String, title: &str) {
     markup.push_str(&format!(
-        "#block(width: 100%, fill: rgb(\"F5F1E6\"), inset: (x: 9pt, y: 5pt), radius: 3pt, above: 0.8em, below: 0.55em, sticky: true)[#text(font: \"Frank Ruhl Libre\", size: 14pt, weight: \"bold\", fill: rgb(\"28758A\"))[{}]]\n",
+        "#block(width: 100%, fill: rgb(\"F5F1E6\"), inset: (x: 9pt, y: 5pt), radius: 3pt, above: 0.8em, below: 0.55em, sticky: true)[#text(font: \"Al Heperek Font UI\", size: 14pt, weight: \"bold\", fill: rgb(\"28758A\"))[{}]]\n",
         typst_escape(title)
     ));
 }
@@ -61,22 +62,22 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
     let mut out = String::from(
         r##"#set document(title: "תנ\"ך על הפרק", author: "תנ\"ך על הפרק")
 #set page(paper: "a4", fill: rgb("F5F9FA"), margin: (top: 14mm, bottom: 18mm, left: 13mm, right: 13mm))
-#set text(font: ("Taamey D", "Frank Ruhl Libre"), size: 13pt, fill: rgb("233D48"), dir: rtl, lang: "he")
-#set par(justify: true, leading: 0.4em, spacing: 0.35em)
-#set page(footer: context align(center, text(font: "Frank Ruhl Libre", size: 9.5pt, fill: rgb("637780"))[תנ\"ך על הפרק #h(6pt) · #h(6pt) #counter(page).display()]))
+#set text(font: "Al Heperek Font UI", size: 13pt, fill: rgb("233D48"), dir: rtl, lang: "he")
+#set par(justify: true, leading: 0.65em, spacing: 0.45em)
+#set page(footer: context align(center, text(font: "Al Heperek Font UI", size: 9.5pt, fill: rgb("637780"))[תנ\"ך על הפרק #h(6pt) · #h(6pt) #counter(page).display()]))
 #block(width: 100%, fill: white, inset: 12pt, radius: 6pt, breakable: true)[
 #align(center, image("daily-logo.jpg", width: 40mm))
 #v(3pt)
 "##,
     );
     out.push_str(&format!(
-        "#align(center, text(font: \"Frank Ruhl Libre\", size: 22pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}])\n#align(center, text(size: 11.5pt, fill: rgb(\"637780\"))[{}])\n",
+        "#align(center, text(font: \"Al Heperek Font UI\", size: 22pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}])\n#align(center, text(size: 11.5pt, fill: rgb(\"637780\"))[{}])\n",
         typst_escape(&source), typst_escape(date),
     ));
     if !perek.header.trim().is_empty() {
         out.push_str(&format!(
             "#v(3pt)\n#align(center, text(size: 12pt, fill: rgb(\"28758A\"))[{}])\n",
-            typst_escape(&strip_taamim(&perek.header)),
+            typst_escape(&perek.header),
         ));
     }
     out.push_str(
@@ -108,13 +109,14 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
         for (title, author, html) in &perek.articles {
             let (heading, body) = split_article_header(html);
             let heading = heading.unwrap_or_else(|| title.trim().to_string());
-            // A heading may quote scripture too — cantillated runs need the
-            // bundled cantillation face, like the body (#2961).
-            let mut heading_markup = String::new();
-            push_article_text(&mut heading_markup, &heading, Some(CANTILLATION_FONT));
+            // A heading may quote scripture — Al Heperek shapes the complete
+            // marked runs like the body (#3685).
             out.push_str(&format!(
-                "#block(sticky: true, above: 0.4em, below: 0.45em)[#text(font: \"Frank Ruhl Libre\", size: 15.5pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}]",
-                heading_markup,
+                // Title sits above the inline heading scale; the sticky block
+                // keeps the title and byline together across page breaks and
+                // the gap below clears the header from the article body.
+                "#block(sticky: true, above: 0.4em, below: 1.1em)[#text(font: \"Al Heperek Font UI\", size: 18pt, weight: \"bold\", fill: rgb(\"173E52\"))[{}]",
+                typst_escape(&heading),
             ));
             if !author.trim().is_empty() {
                 out.push_str(&format!(
@@ -125,7 +127,7 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
             out.push_str("]\n");
             let body = daily_html_to_typst(&body, &mut files);
             if !body.trim().is_empty() {
-                out.push_str("#{ set text(font: \"Frank Ruhl Libre\", size: 12.5pt)\nshow heading: it => block(width: 100%, above: 0.85em, below: 0.35em, sticky: true)[#text(size: (18pt, 16.5pt, 15.5pt, 14.5pt, 14pt, 13.5pt).at(it.level - 1), weight: \"bold\", fill: rgb(\"173E52\"))[#it.body]]\n[\n");
+                out.push_str("#{ set text(font: \"Al Heperek Font UI\", size: 12.5pt)\nshow heading: it => block(width: 100%, above: 0.85em, below: 0.35em, sticky: true)[#text(size: (16.5pt, 15pt, 14pt, 13.5pt, 13pt, 12.5pt).at(it.level - 1), weight: \"bold\", fill: rgb(\"173E52\"))[#it.body]]\n[\n");
                 out.push_str(body.trim());
                 out.push_str("\n] }\n\n");
             }
@@ -214,7 +216,10 @@ mod tests {
         );
         assert!(source.contains("בְּרֵאשִׁ֖ית") && source.contains("וְעַל־פְּנֵ֥י"));
         assert!(!source.contains("sup("));
+        // Pesukim shape on the page's Al Heperek face — no per-verse font
+        // switch remains (#3685).
         assert!(source.contains("]~בְּרֵאשִׁ֖ית"));
+        assert!(!source.contains("font: \"Taamey"));
     }
 
     #[test]
@@ -233,17 +238,46 @@ mod tests {
     }
 
     #[test]
-    fn article_heading_and_body_wrap_cantillated_runs() {
-        // #2961: article titles (leading h1s) print in Frank Ruhl Libre too —
-        // a cantillated quote in the heading needs the same wrapped face.
+    fn article_heading_and_body_keep_cantillated_runs_on_al_heperek() {
+        // #3685: article titles and bodies print in Al Heperek — cantillated
+        // quotes shape on the same face, no font wrapping.
         let mut req = request();
         // Real pasuk fragment (מלכים א כ לה) — canonical maqaf, not invented text.
         req.perakim[0].articles[0].2 = "<h1>אֶל־רֵעֵ֛הוּ בִּדְבַ֥ר יְהוָ֖ה</h1><p>וַיֹּאמֶ֞ר אֵלָ֑יו</p>".into();
         let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
-        assert!(source.contains(
-            "fill: rgb(\"173E52\"))[#text(font: \"Taamey Frank CLM\")[אֶל־רֵעֵ֛הוּ בִּדְבַ֥ר יְהוָ֖ה]]"
-        ));
-        assert!(source.contains("#text(font: \"Taamey Frank CLM\")[וַיֹּאמֶ֞ר אֵלָ֑יו]"));
+        assert!(source.contains("fill: rgb(\"173E52\"))[אֶל־רֵעֵ֛הוּ בִּדְבַ֥ר יְהוָ֖ה]"));
+        assert!(source.contains("וַיֹּאמֶ֞ר אֵלָ֑יו"));
+        assert!(!source.contains("Taamey Frank CLM"));
+        assert!(!source.contains("Taamey D"));
+    }
+
+    #[test]
+    fn article_title_outranks_inline_headings_and_keeps_header_gap() {
+        // #3926: the extracted H1 title renders larger than every inline
+        // heading, sits on its own line above the byline, and a clear gap
+        // separates the sticky header block from the article body — also
+        // when the article has no byline.
+        let mut req = request();
+        req.perakim[0].articles[0].2 =
+            "<h1>כותרת ראשית</h1><h2>כותרת משנה</h2><p>גוף המאמר</p>".into();
+        req.perakim[0].articles[0].1 = " ".into();
+        let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
+        assert!(source.contains("leading: 0.65em"));
+        // Title above the whole inline scale; the largest inline heading is
+        // the h1 at 16.5pt and a common h2 drops to 15pt.
+        assert!(source.contains("size: 18pt"));
+        assert!(source.contains("(16.5pt, 15pt, 14pt, 13.5pt, 13pt, 12.5pt)"));
+        // The sticky header keeps its gap even without a byline line.
+        assert!(source.contains("below: 1.1em"));
+        assert!(!source.contains("#linebreak()"));
+
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        assert!(build(&req, &fonts, "כא חשוון תשפז", &[]).is_ok());
+
+        req.perakim[0].articles[0].1 = "שם המחבר".into();
+        let (source, _) = markup(&req, "כא חשוון תשפז", &[]);
+        assert!(source.contains("#linebreak()#text(size: 11.5pt"));
+        assert!(build(&req, &fonts, "כא חשוון תשפז", &[]).is_ok());
     }
 
     #[test]
@@ -279,11 +313,7 @@ mod tests {
             .collect();
         // Compiling style markup is insufficient: the exported PDF must embed
         // real bold and italic faces, rather than silently selecting regular.
-        assert!(
-            faces
-                .iter()
-                .any(|name| name.contains("FrankRuhlLibre-Bold"))
-        );
+        assert!(faces.iter().any(|name| name.contains("AlHeperekUI-Bold")));
         assert!(
             faces
                 .iter()

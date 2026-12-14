@@ -25,6 +25,395 @@ namespace BibleOnSite.Tests.Helpers;
 [Collection("Application state")]
 public class ReaderChromeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreviewNavigationUsesThePickerWithoutChangingTheReadingMode(bool articles)
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            var opens = 0;
+            var chrome = rig.CreateChrome(openNavigation: () => { opens++; return Task.CompletedTask; });
+            if (articles) { rig.BottomBar.RaiseArticles(); }
+
+            rig.BottomBar.RaiseTextMode();
+
+            opens.Should().Be(1);
+            chrome.IsShowingArticles.Should().Be(articles);
+            rig.BottomBar.IsArticlesActive.Should().Be(articles);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void PreviewTabsSelectEachModeAndReselectingIsANoOp()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.BottomBar.RaiseReading();
+            changes.Should().BeEmpty();
+
+            rig.BottomBar.RaiseArticles();
+            chrome.IsShowingArticles.Should().BeTrue();
+
+            rig.BottomBar.RaiseArticles();
+            chrome.IsShowingArticles.Should().BeTrue();
+            changes.Should().Equal(true);
+
+            rig.BottomBar.RaiseReading();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.BottomBar.IsArticlesActive.Should().BeFalse();
+            rig.Selections.Last().Should().BeNull();
+            rig.BottomBar.RaiseArticles();
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.ReloadCount.Should().Be(2);
+            changes.Should().Equal(true, false, true);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReadingTabDiscardsAnOlderArticlesRequestDuringALaterReload()
+    {
+        var oldLoad = new TaskCompletionSource();
+        var newLoad = new TaskCompletionSource();
+        var reloads = new Queue<Task>([oldLoad.Task, newLoad.Task]);
+        var changes = new List<bool>();
+        var rig = new Rig();
+        var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add, reloadArticles: reloads.Dequeue);
+
+        rig.BottomBar.RaiseArticles();
+        rig.BottomBar.RaiseReading();
+        rig.BottomBar.RaiseArticles();
+        oldLoad.SetResult();
+
+        chrome.IsShowingArticles.Should().BeFalse();
+        rig.Content.IsVisible.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeFalse();
+        changes.Should().BeEmpty();
+
+        newLoad.SetResult();
+
+        chrome.IsShowingArticles.Should().BeTrue();
+        rig.Articles.IsVisible.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeTrue();
+        changes.Should().Equal(true);
+    }
+
+    [Fact]
+    public void PreviewHidesTheLegacyFanWhenTheReadingDockIsCreated()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Fan.IsVisible = true;
+            _ = rig.CreateChrome();
+
+            rig.Fan.IsVisible.Should().BeFalse();
+            rig.BottomBar.IsVisible.Should().BeTrue();
+        }
+        finally
+        {
+            BibleOnSite.Config.HomeUxPreview.TestEnabled = null;
+        }
+    }
+
+    [Fact]
+    public void TextReselect_UsesTheExplicitNonCarouselScrollAction()
+    {
+        using var seams = new Seams();
+        var rig = new Rig();
+        var calls = 0;
+        _ = rig.CreateChrome(scrollReadingToStart: () => { calls++; return true; });
+        ReaderChrome.ScrollToStart = (_, _) => throw new InvalidOperationException("must not search carousel descendants");
+
+        rig.BottomBar.RaiseTextMode();
+
+        calls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JumpToReadingStart_RevealsTheCurrentReadingBeforeScrolling(bool articles)
+    {
+        using var seams = new Seams();
+        var rig = new Rig();
+        var chrome = rig.CreateChrome(includeProgressIndicator: !articles);
+        if (articles) { rig.BottomBar.RaiseArticles(); }
+        chrome.IsShowingArticles.Should().Be(articles);
+        var scrolls = 0;
+        ReaderChrome.ScrollToStart = (root, unit) =>
+        {
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            root.Should().BeSameAs(rig.Content);
+            unit.Should().BeSameAs(rig.Unit);
+            scrolls++;
+            return true;
+        };
+
+        chrome.JumpToReadingStart();
+
+        scrolls.Should().Be(1);
+    }
+
+    [Fact]
+    public void PreviewSlidesArticlesFromTheLeftAndReadingFromTheRight()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            var width = rig.ContentArea.Width;
+
+            rig.BottomBar.RaiseArticles();
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            chrome.IsReaderModeTransitioning.Should().BeTrue();
+            rig.ContentArea.IsClippedToBounds.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Articles.TranslationX.Should().Be(-width);
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Progress.IsVisible.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeTrue();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeTrue();
+            rig.Toolbar.InputTransparent.Should().BeFalse();
+            changes.Should().BeEmpty();
+
+            rig.Context.Tick(70);
+
+            rig.Content.TranslationX.Should().BeGreaterThan(0).And.BeLessThan(width);
+            rig.Articles.TranslationX.Should().BeGreaterThan(-width).And.BeLessThan(0);
+            (rig.Content.TranslationX - rig.Articles.TranslationX).Should().BeApproximately(width, 0.001);
+            rig.Toolbar.TranslationX.Should().Be(0);
+
+            rig.Context.TickAll();
+
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            changes.Should().Equal(true);
+
+            rig.BottomBar.RaiseReading();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(width);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Context.TickAll();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Progress.IsVisible.Should().BeTrue();
+            changes.Should().Equal(true, false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReversingThePreviewSlideKeepsItsLivePositionAndSuppressesStaleCompletion()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.BottomBar.RaiseArticles();
+            rig.Context.Tick(70);
+            var readingOffset = rig.Content.TranslationX;
+            var articlesOffset = rig.Articles.TranslationX;
+
+            rig.BottomBar.RaiseReading();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(readingOffset);
+            rig.Articles.TranslationX.Should().Be(articlesOffset);
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            changes.Should().BeEmpty();
+
+            rig.Context.TickAll();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            changes.Should().Equal(false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ReversingBeforeTheFirstPreviewFrameReturnsToReadingImmediately()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+
+            rig.BottomBar.RaiseArticles();
+            rig.BottomBar.RaiseReading();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            rig.Context.TickAll();
+            changes.Should().Equal(false);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void ResizeDuringThePreviewSlideSettlesTheActiveTarget()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+            rig.ContentArea.Arrange(new Rect(0, 0, 400, 680));
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            changes.Should().BeEmpty();
+
+            rig.BottomBar.RaiseArticles();
+            rig.Context.Tick(70);
+            var position = rig.Articles.TranslationX;
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 400, 640));
+
+            chrome.IsReaderModeTransitioning.Should().BeTrue("a height-only resize leaves the horizontal distance intact");
+            rig.Articles.TranslationX.Should().Be(position);
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 320, 700));
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.Context.TickAll();
+            changes.Should().Equal(true);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void UnloadingDuringThePreviewSlideRestoresTheActivePaneWithoutNotifying(
+        bool articles, bool disconnectHandlerFirst)
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            // The Moadim reader animates a wrapper around its list and has no
+            // reading progress bar. Exercise that surface when returning to text.
+            var previewSurface = articles ? null : new Grid();
+            previewSurface?.Children.Add(rig.Content);
+            var reading = previewSurface ?? rig.Content;
+            rig.ContentArea.Children.Add(reading);
+            rig.ContentArea.Children.Add(rig.Articles);
+            rig.Context.Attach(rig.ContentArea);
+            var page = new ContentPage { Content = rig.ContentArea };
+            _ = new Window(page);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(includeProgressIndicator: articles,
+                articlesVisibilityChanged: changes.Add, previewReadingSurface: previewSurface);
+
+            rig.ContentArea.IsLoaded.Should().BeTrue();
+            rig.BottomBar.RaiseArticles();
+            if (!articles)
+            {
+                rig.Context.TickAll();
+                changes.Clear();
+                rig.BottomBar.RaiseReading();
+            }
+            rig.Context.Tick(70);
+            chrome.IsReaderModeTransitioning.Should().BeTrue();
+            rig.ContentArea.InputTransparent.Should().BeTrue();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeTrue();
+
+            if (disconnectHandlerFirst) { rig.ContentArea.Handler = null; }
+            page.Content = null;
+
+            rig.ContentArea.IsLoaded.Should().BeFalse();
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            reading.IsVisible.Should().Be(!articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            reading.TranslationX.Should().Be(0);
+            rig.Content.TranslationX.Should().Be(0);
+            rig.Articles.TranslationX.Should().Be(0);
+            rig.ContentArea.InputTransparent.Should().BeFalse();
+            AutomationProperties.GetExcludedWithChildren(rig.ContentArea).Should().BeNull();
+            rig.Context.TickAll();
+
+            page.Content = rig.ContentArea;
+            rig.ContentArea.IsLoaded.Should().BeTrue();
+            page.Content = null;
+            rig.ContentArea.IsLoaded.Should().BeFalse();
+            reading.IsVisible.Should().Be(!articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            changes.Should().BeEmpty();
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
+    [Fact]
+    public void PreviewSwitchBeforeViewportMeasurementSettlesImmediately()
+    {
+        BibleOnSite.Config.HomeUxPreview.TestEnabled = true;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 0, 700));
+            rig.Context.Attach(rig.ContentArea);
+            var changes = new List<bool>();
+            var chrome = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+
+            rig.BottomBar.RaiseArticles();
+
+            chrome.IsReaderModeTransitioning.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Articles.TranslationX.Should().Be(0);
+            changes.Should().Equal(true);
+        }
+        finally { BibleOnSite.Config.HomeUxPreview.TestEnabled = null; }
+    }
+
     /// <summary>
     /// Attaches a mocked MAUI context to a view tree so <c>FadeToAsync</c>
     /// resolves an animation manager; <see cref="TickAll"/> lands every queued
@@ -67,11 +456,13 @@ public class ReaderChromeTests
         }
 
         /// <summary>Completes every pending animation at its final value.</summary>
-        public void TickAll()
+        public void TickAll() => Tick(10_000);
+
+        public void Tick(double milliseconds)
         {
             foreach (var animation in _pending.ToArray())
             {
-                animation.Tick(10_000);
+                animation.Tick(milliseconds);
             }
             _pending.RemoveAll(a => a.HasFinished);
         }
@@ -101,6 +492,7 @@ public class ReaderChromeTests
     {
         private EventHandler? _perushimToggleRequested;
         private EventHandler? _textModeRequested;
+        private EventHandler? _readingRequested;
         private EventHandler? _articlesRequested;
         private EventHandler? _fullScreenRequested;
 
@@ -117,6 +509,12 @@ public class ReaderChromeTests
         {
             add => _textModeRequested += value;
             remove => _textModeRequested -= value;
+        }
+
+        event EventHandler? IReaderBottomBarSurface.ReadingRequested
+        {
+            add => _readingRequested += value;
+            remove => _readingRequested -= value;
         }
 
         event EventHandler? IReaderBottomBarSurface.ArticlesRequested
@@ -141,6 +539,7 @@ public class ReaderChromeTests
 
         public void RaisePerushimToggle() => _perushimToggleRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseTextMode() => _textModeRequested?.Invoke(this, EventArgs.Empty);
+        public void RaiseReading() => _readingRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseArticles() => _articlesRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseFullScreen() => _fullScreenRequested?.Invoke(this, EventArgs.Empty);
     }
@@ -156,6 +555,7 @@ public class ReaderChromeTests
         }
 
         public List<(double Host, double Max)> Toggles { get; } = new();
+        public List<(double Host, double Max)> Sizes { get; } = new();
         public int CloseImmediateCount { get; private set; }
         public bool IsOpen { get; private set; }
 
@@ -165,6 +565,9 @@ public class ReaderChromeTests
             RaiseOpenChanged(!IsOpen);
             return Task.CompletedTask;
         }
+
+        public void Resize(double hostHeight, double maxExpandedHeight) =>
+            Sizes.Add((hostHeight, maxExpandedHeight));
 
         public void CloseImmediate()
         {
@@ -183,10 +586,11 @@ public class ReaderChromeTests
         }
     }
 
-    private sealed class FakeArticlesView : IReaderArticlesSurface
+    private sealed class FakeArticlesView : Grid, IReaderArticlesSurface
     {
         private EventHandler<Article>? _articleSelected;
-        private bool _isVisible;
+
+        public FakeArticlesView() => IsVisible = false;
 
         event EventHandler<Article>? IReaderArticlesSurface.ArticleSelected
         {
@@ -194,9 +598,15 @@ public class ReaderChromeTests
             remove => _articleSelected -= value;
         }
 
-        public bool IsVisible { get => _isVisible; set => _isVisible = value; }
-
         public void RaiseSelected(Article article) => _articleSelected?.Invoke(this, article);
+    }
+
+    private sealed class FakeMenuPanel : IReaderMenuSurface
+    {
+        // A backing field keeps Codacy's cross-file view honest — the
+        // coordinator assigns through the interface, which S3459 misses.
+        private bool _isArticlesMode;
+        public bool IsArticlesMode { get => _isArticlesMode; set => _isArticlesMode = value; }
     }
 
     /// <summary>
@@ -208,11 +618,14 @@ public class ReaderChromeTests
         public readonly FakeBottomBar BottomBar = new();
         public readonly FakePerushimSheet Sheet = new();
         public readonly FakeArticlesView Articles = new();
+        public readonly FakeMenuPanel Menu = new();
+        public bool IncludeMenuPanel { get; init; } = true;
         public readonly ReaderFanMenu Fan = new();
         public readonly ReaderFanMenuSatellite Prev = new();
         public readonly ReaderFanMenuSatellite Next = new();
         public readonly ReaderExitFullscreenButton ExitButton = new();
         public readonly Grid Content = new();
+        public readonly ProgressBar Progress = new();
         public readonly Grid Toolbar = new();
         public readonly Grid Host = new();
         public readonly Grid ContentArea = new();
@@ -240,7 +653,10 @@ public class ReaderChromeTests
             Toolbar.Arrange(new Rect(0, 0, 400, 56));
         }
 
-        public ReaderChrome CreateChrome(bool withFullscreenHandler = true)
+        public ReaderChrome CreateChrome(bool withFullscreenHandler = true, Func<bool>? scrollReadingToStart = null,
+            bool includeProgressIndicator = true, Func<Task>? openNavigation = null,
+            Action<bool>? articlesVisibilityChanged = null, Func<Task>? reloadArticles = null,
+            VisualElement? previewReadingSurface = null)
         {
             return new ReaderChrome(
                 new ReaderChromeSurfaces
@@ -253,14 +669,19 @@ public class ReaderChromeTests
                     ExitFullscreenButton = ExitButton,
                     ArticlesView = Articles,
                     ReaderContent = Content,
+                    PreviewReadingSurface = previewReadingSurface,
+                    MenuPanel = IncludeMenuPanel ? Menu : null,
+                    ReadingProgressIndicator = includeProgressIndicator ? Progress : null,
                     Toolbar = Toolbar,
                     Host = Host,
                     ContentArea = ContentArea,
                 },
                 new ReaderChromeActions
                 {
-                    ReloadArticlesAsync = () => { ReloadCount++; return Task.CompletedTask; },
+                    ReloadArticlesAsync = () => { ReloadCount++; return reloadArticles?.Invoke() ?? Task.CompletedTask; },
                     CurrentUnit = () => Unit,
+                    ScrollReadingToStart = scrollReadingToStart,
+                    OpenNavigationAsync = openNavigation,
                     SelectArticle = id => Selections.Add(id),
                     CanGoPrevious = () => CanPrev,
                     CanGoNext = () => CanNext,
@@ -270,6 +691,7 @@ public class ReaderChromeTests
                     FullscreenStateChanged = withFullscreenHandler
                         ? isFullScreen => FullscreenChanges.Add(isFullScreen)
                         : null,
+                    ArticlesVisibilityChanged = articlesVisibilityChanged,
                 });
         }
 
@@ -296,7 +718,7 @@ public class ReaderChromeTests
 
     private static void SendTapped(VisualElement owner, TapGestureRecognizer gesture) =>
         typeof(TapGestureRecognizer)
-            .GetMethod("SendTapped", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetMethod("SendTapped", BindingFlags.Instance | BindingFlags.Public)!
             .Invoke(gesture, [owner, null]);
 
     private static void TapExit(ReaderExitFullscreenButton button) =>
@@ -354,13 +776,16 @@ public class ReaderChromeTests
     public void PerushimToggle_TogglesSheet_WithHeightCappedBelowToolbar()
     {
         var rig = new Rig();
+        // The content starts under the toolbar and ends at the safe-area edge.
+        rig.Toolbar.Arrange(new Rect(0, 24, 400, 72));
+        rig.ContentArea.Arrange(new Rect(0, 24, 400, 744));
         _ = rig.CreateChrome();
 
         rig.BottomBar.RaisePerushimToggle();
 
         rig.Sheet.Toggles.Should().ContainSingle()
-            .Which.Should().Be((800d, 700d + 56d - 8d),
-                "host height plus content + toolbar − 8 keeps the sheet under the status bar");
+            .Which.Should().Be((800d, 768d - 96d - 8d),
+                "the actual space between the toolbar and the content's bottom limits expansion");
         rig.BottomBar.IsPerushimOpen.Should().BeTrue("the sheet's IsOpenChanged mirrors onto the chevron");
     }
 
@@ -375,6 +800,29 @@ public class ReaderChromeTests
 
         rig.Sheet.Toggles.Should().ContainSingle()
             .Which.Should().Be((800d, 700d - 8d));
+    }
+
+    [Fact]
+    public void PerushimResize_UsesCurrentLayoutWhileOpen()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaisePerushimToggle();
+
+        // The keyboard can shrink only the row before the host frame changes.
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 420));
+        rig.Sheet.Sizes.Last().Should().Be((800d, 356d));
+        rig.Host.Arrange(new Rect(0, 0, 400, 500));
+        rig.Toolbar.Arrange(new Rect(0, 0, 400, 72));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 340d));
+
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 70));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 0d));
+
+        rig.BottomBar.RaisePerushimToggle();
+        var updates = rig.Sheet.Sizes.Count;
+        rig.ContentArea.Arrange(new Rect(0, 0, 400, 500));
+        rig.Sheet.Sizes.Should().HaveCount(updates);
     }
 
     [Fact]
@@ -423,39 +871,24 @@ public class ReaderChromeTests
     }
 
     [Fact]
-    public void ArticlesButton_WhenReloadThrows_DoesNotPropagate()
+    public void ArticlesButton_WhenReloadThrows_StaysOnTheReaderAndCanRetry()
     {
         var rig = new Rig();
-        var chrome = new ReaderChrome(
-            new ReaderChromeSurfaces
-            {
-                BottomBar = rig.BottomBar,
-                PerushimSheet = rig.Sheet,
-                FanMenu = rig.Fan,
-                PreviousSatellite = rig.Prev,
-                NextSatellite = rig.Next,
-                ExitFullscreenButton = rig.ExitButton,
-                ArticlesView = rig.Articles,
-                ReaderContent = rig.Content,
-                Toolbar = rig.Toolbar,
-                Host = rig.Host,
-                ContentArea = rig.ContentArea,
-            },
-            new ReaderChromeActions
-            {
-                ReloadArticlesAsync = () => throw new InvalidOperationException("service down"),
-                CurrentUnit = () => rig.Unit,
-                SelectArticle = _ => { },
-                CanGoPrevious = () => true,
-                CanGoNext = () => true,
-                IsSelectableUnit = _ => true,
-                CurrentUnitId = () => 1,
-                NavigateToUnitAsync = _ => Task.CompletedTask,
-            });
+        var chrome = rig.CreateChrome(reloadArticles: () => rig.ReloadCount == 1
+            ? throw new InvalidOperationException("service down")
+            : Task.CompletedTask);
 
         FluentActions.Invoking(() => rig.BottomBar.RaiseArticles()).Should().NotThrow(
             "a failing articles load degrades to a log line, never a reader crash");
+        chrome.IsShowingArticles.Should().BeFalse();
+        rig.Progress.IsVisible.Should().BeTrue(
+            "a failed articles load never swapped the surfaces — the reading view and its indicator stay up");
+        rig.BottomBar.IsArticlesActive.Should().BeFalse();
+
+        rig.BottomBar.RaiseArticles();
+
         chrome.IsShowingArticles.Should().BeTrue();
+        rig.BottomBar.IsArticlesActive.Should().BeTrue();
     }
 
     [Fact]
@@ -474,6 +907,137 @@ public class ReaderChromeTests
         rig.Articles.IsVisible.Should().BeFalse();
         rig.Content.IsVisible.Should().BeTrue();
         rig.BottomBar.IsArticlesActive.Should().BeFalse();
+    }
+
+    // — ⋮ menu content mode (issue #3401) ———————————————————————————————————
+
+    [Fact]
+    public void ArticlesButton_ShowsArticles_PutsTheMenuInArticlesMode()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.Menu.IsArticlesMode.Should().BeFalse("the menu starts on scripture actions");
+
+        rig.BottomBar.RaiseArticles();
+
+        rig.Menu.IsArticlesMode.Should().BeTrue(
+            "in articles mode the menu shows only הסתר שם השם — the scripture reading modes do not apply (#3401)");
+    }
+
+    [Fact]
+    public void TextButton_FromArticles_RestoresTheScriptureMenu()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaiseArticles();
+        rig.Menu.IsArticlesMode.Should().BeTrue();
+
+        rig.BottomBar.RaiseTextMode();
+
+        rig.Menu.IsArticlesMode.Should().BeFalse(
+            "returning to the perek view restores the full scripture menu — hiding rows never reset the saved modes (#3401)");
+    }
+
+    [Fact]
+    public void ArticlesButton_WhenReloadThrows_KeepsTheScriptureMenu()
+    {
+        var rig = new Rig();
+        _ = new ReaderChrome(
+            new ReaderChromeSurfaces
+            {
+                BottomBar = rig.BottomBar,
+                PerushimSheet = rig.Sheet,
+                FanMenu = rig.Fan,
+                PreviousSatellite = rig.Prev,
+                NextSatellite = rig.Next,
+                ExitFullscreenButton = rig.ExitButton,
+                ArticlesView = rig.Articles,
+                ReaderContent = rig.Content,
+                MenuPanel = rig.Menu,
+                ReadingProgressIndicator = rig.Progress,
+                Toolbar = rig.Toolbar,
+                Host = rig.Host,
+                ContentArea = rig.ContentArea,
+            },
+            new ReaderChromeActions
+            {
+                ReloadArticlesAsync = () => throw new InvalidOperationException("service down"),
+                CurrentUnit = () => rig.Unit,
+                SelectArticle = _ => { },
+                CanGoPrevious = () => true,
+                CanGoNext = () => true,
+                IsSelectableUnit = _ => true,
+                CurrentUnitId = () => 1,
+                NavigateToUnitAsync = _ => Task.CompletedTask,
+            });
+
+        FluentActions.Invoking(() => rig.BottomBar.RaiseArticles()).Should().NotThrow();
+
+        rig.Menu.IsArticlesMode.Should().BeFalse(
+            "a failed articles load never swapped the surfaces — the menu still serves the visible scripture (#3401)");
+    }
+
+    [Fact]
+    public void ArticlesButton_WithoutMenuPanel_StillSwapsViews()
+    {
+        var rig = new Rig { IncludeMenuPanel = false };
+        var chrome = rig.CreateChrome();
+
+        rig.BottomBar.RaiseArticles();
+
+        chrome.IsShowingArticles.Should().BeTrue();
+        rig.Articles.IsVisible.Should().BeTrue(
+            "readers with no ⋮ menu (masora, moed) keep the swap unchanged (#3401)");
+
+        rig.BottomBar.RaiseTextMode();
+
+        chrome.IsShowingArticles.Should().BeFalse();
+        rig.Articles.IsVisible.Should().BeFalse(
+            "the return to scripture must not trip on the missing menu surface either (#3401)");
+    }
+
+    // — Reading-progress placement (issue #3364) ———————————————————————————
+
+    [Fact]
+    public void ArticlesButton_ShowsArticles_HidesTheReadingProgressIndicator()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.Progress.IsVisible.Should().BeTrue("the indicator rides the reading view");
+
+        rig.BottomBar.RaiseArticles();
+
+        rig.Content.IsVisible.Should().BeFalse();
+        rig.Progress.IsVisible.Should().BeFalse(
+            "the perek hairline belongs to the hidden reading content — it must not paint over the articles list (#3364)");
+    }
+
+    [Fact]
+    public void TextButton_FromArticles_RestoresTheReadingProgressIndicator()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaiseArticles();
+        rig.Progress.IsVisible.Should().BeFalse();
+
+        rig.BottomBar.RaiseTextMode();
+
+        rig.Progress.IsVisible.Should().BeTrue(
+            "returning to scripture restores the perek's own reading position (#3364)");
+    }
+
+    [Fact]
+    public void ArticlesButton_WithoutProgressIndicator_StillSwapsViews()
+    {
+        var rig = new Rig();
+        var chrome = rig.CreateChrome(includeProgressIndicator: false);
+
+        rig.BottomBar.RaiseArticles();
+
+        chrome.IsShowingArticles.Should().BeTrue();
+        rig.Content.IsVisible.Should().BeFalse();
+        rig.Articles.IsVisible.Should().BeTrue(
+            "readers with no progress indicator (parasha, masora) keep the swap");
     }
 
     [Fact]
@@ -668,5 +1232,89 @@ public class ReaderChromeTests
 
         FluentActions.Invoking(() => rig.Articles.RaiseSelected(article)).Should().NotThrow();
         rig.Selections.Should().Equal(new int?[] { 5 }, "the highlight still lands even when navigation fails");
+    }
+
+    // — Articles-visibility notifications (#3378) —————————————————————————
+    // The readers re-report their analytics surface when the articles view
+    // swaps in/out — the coordinator publishes the settled transition.
+
+    [Fact]
+    public void ArticlesButton_ShowsArticles_NotifiesVisibilityOnce()
+    {
+        var changes = new List<bool>();
+        var rig = new Rig();
+        _ = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+
+        rig.BottomBar.RaiseArticles();
+
+        changes.Should().Equal(new[] { true },
+            "the articles swap settling is the reader's cue to report the scoped list surface");
+    }
+
+    [Fact]
+    public void TextButton_FromArticles_NotifiesVisibilityBackToReader()
+    {
+        var changes = new List<bool>();
+        var rig = new Rig();
+        _ = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+        rig.BottomBar.RaiseArticles();
+        rig.BottomBar.RaiseTextMode();
+
+        changes.Should().Equal(new[] { true, false },
+            "showing then hiding the articles view publishes both transitions");
+    }
+
+    [Fact]
+    public void ArticlesButton_SecondTap_DoesNotReNotify()
+    {
+        var changes = new List<bool>();
+        var rig = new Rig();
+        _ = rig.CreateChrome(articlesVisibilityChanged: changes.Add);
+        rig.BottomBar.RaiseArticles();
+
+        rig.BottomBar.RaiseArticles();
+
+        changes.Should().Equal(new[] { true },
+            "an already-open articles view publishes nothing — the surface never changed");
+    }
+
+    [Fact]
+    public void ArticlesButton_WhenReloadThrows_DoesNotNotify()
+    {
+        var changes = new List<bool>();
+        var rig = new Rig();
+        _ = new ReaderChrome(
+            new ReaderChromeSurfaces
+            {
+                BottomBar = rig.BottomBar,
+                PerushimSheet = rig.Sheet,
+                FanMenu = rig.Fan,
+                PreviousSatellite = rig.Prev,
+                NextSatellite = rig.Next,
+                ExitFullscreenButton = rig.ExitButton,
+                ArticlesView = rig.Articles,
+                ReaderContent = rig.Content,
+                ReadingProgressIndicator = rig.Progress,
+                Toolbar = rig.Toolbar,
+                Host = rig.Host,
+                ContentArea = rig.ContentArea,
+            },
+            new ReaderChromeActions
+            {
+                ReloadArticlesAsync = () => throw new InvalidOperationException("service down"),
+                CurrentUnit = () => rig.Unit,
+                SelectArticle = _ => { },
+                CanGoPrevious = () => true,
+                CanGoNext = () => true,
+                IsSelectableUnit = _ => true,
+                CurrentUnitId = () => 1,
+                NavigateToUnitAsync = _ => Task.CompletedTask,
+                ArticlesVisibilityChanged = changes.Add,
+            });
+
+        rig.BottomBar.RaiseArticles();
+
+        changes.Should().BeEmpty(
+            "a failed articles load never swapped the surfaces — no phantom list visit reports");
     }
 }

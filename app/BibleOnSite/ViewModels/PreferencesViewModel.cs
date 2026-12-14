@@ -136,6 +136,14 @@ public partial class PreferencesViewModel : DivineNamePreferencesViewModel
     /// <summary>Current startup-perek choice for the על הפרק row.</summary>
     public string PerekToLoadSummary => PerekToLoad == PerekToLoad.Todays ? "הפרק של היום" : "האחרון שלמדתי";
 
+    /// <summary>Current saved-bookmark count for the סימניות row.</summary>
+    public string BookmarksSummaryText => _preferencesService.BookmarkedPerakim.Count switch
+    {
+        0 => "אין סימניות",
+        1 => "סימנייה אחת",
+        var count => $"{count} סימניות",
+    };
+
     /// <summary>Whether perushim notes are installed and available.</summary>
     public bool IsPerushimInstalled => _perushimNotesService.IsAvailable;
 
@@ -223,6 +231,22 @@ public partial class PreferencesViewModel : DivineNamePreferencesViewModel
         }
     }
 
+    /// <summary>Opens saved סימניות management.</summary>
+    [RelayCommand]
+    public async Task OpenBookmarksAsync()
+    {
+        try
+        {
+            await _navigator.GoToAsync(AppRoutes.Bookmarks);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: navigation failure must not crash the caller
+        catch (Exception ex) //NOSONAR — navigation failure must not crash the caller.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Navigation failed: {ex}");
+        }
+    }
+
     /// <summary>Opens חבילות הרחבה management.</summary>
     [RelayCommand]
     public async Task OpenExtensionPacksAsync()
@@ -296,6 +320,7 @@ public partial class PreferencesViewModel : DivineNamePreferencesViewModel
         OnPropertyChanged(nameof(IsPerekToLoadTodays));
         OnPropertyChanged(nameof(IsPerekToLoadLastLearnt));
         OnPropertyChanged(nameof(PerekToLoadSummary));
+        OnPropertyChanged(nameof(BookmarksSummaryText));
         OnPropertyChanged(nameof(RecitationPlaybackSummary));
         OnPropertyChanged(nameof(SoundSummaryText));
     }

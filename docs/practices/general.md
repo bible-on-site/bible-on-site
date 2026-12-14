@@ -10,6 +10,16 @@
 
 - **DevOps tooling**: Use Node.js/TypeScript (see `devops/` directory)
 - **Data processing**: Use Rust (see `data/` directory)
+- **Tanahpedia local model inference**: the existing `data/annotations/`
+  pipeline uses Python for PyTorch/Transformers model adapters, GPU execution,
+  evaluation, checkpoints and tests. This scoped ML-runtime exception keeps
+  the established inference stack together. General data ingestion remains
+  Rust; durable application content uses the normal database editing/import
+  path.
+
+The existing database backup and restore commands in `devops/backups/` use
+Python with boto3 and the MySQL CLI. Their validation and integration tests
+use the same runtime.
 
 This ensures consistency, type safety, and maintainability across the codebase.
 

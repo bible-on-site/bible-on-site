@@ -292,7 +292,7 @@ public class PerekDataService
             "ORDER BY s.pasuk_id, s.id",
             perekId);
 
-        return BuildPasukim(segmentRows);
+        return BuildPasukim(segmentRows, perekId);
     }
 
     /// <summary>
@@ -334,13 +334,13 @@ public class PerekDataService
 
         foreach (var perekRows in segmentRows.GroupBy(row => row.PerekId))
         {
-            pasukimByPerek[perekRows.Key] = BuildPasukim(perekRows);
+            pasukimByPerek[perekRows.Key] = BuildPasukim(perekRows, perekRows.Key);
         }
 
         return pasukimByPerek;
     }
 
-    private static List<Pasuk> BuildPasukim(IEnumerable<PasukSegmentRow> segmentRows)
+    private static List<Pasuk> BuildPasukim(IEnumerable<PasukSegmentRow> segmentRows, int perekId)
     {
         var pasukim = new List<Pasuk>();
         var currentPasukId = -1;
@@ -355,6 +355,7 @@ public class PerekDataService
                 {
                     pasukim.Add(new Pasuk
                     {
+                        PerekId = perekId,
                         PasukNum = currentPasukId,
                         Text = currentText.ToString().TrimEnd(),
                         Segments = new List<PasukSegment>(currentSegments)
@@ -382,6 +383,7 @@ public class PerekDataService
         {
             pasukim.Add(new Pasuk
             {
+                PerekId = perekId,
                 PasukNum = currentPasukId,
                 Text = currentText.ToString().TrimEnd(),
                 Segments = new List<PasukSegment>(currentSegments)

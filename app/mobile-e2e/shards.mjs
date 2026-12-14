@@ -12,18 +12,20 @@ import { join } from "node:path";
 // Namespace.Class.Method — so a filename shared by two shard directories can
 // only be the same test running twice: fail rather than publish double-counted
 // coverage.
-export function mergeShardEvidence(shardArtifactsDirs, destinationDir) {
+export function mergeShardEvidence(shardArtifactsDirs, destinationDir, include = () => true) {
   rmSync(destinationDir, { recursive: true, force: true });
   mkdirSync(destinationDir, { recursive: true });
   for (const artifactsDir of shardArtifactsDirs) {
     const evidenceDir = join(artifactsDir, "coverage-evidence");
     if (!existsSync(evidenceDir)) continue;
     for (const file of readdirSync(evidenceDir).sort()) {
+      const source = join(evidenceDir, file);
+      if (!include(source)) continue;
       const target = join(destinationDir, file);
       if (existsSync(target)) {
         throw new Error(`Coverage overlap: ${file} was produced by more than one shard.`);
       }
-      copyFileSync(join(evidenceDir, file), target);
+      copyFileSync(source, target);
     }
   }
 }

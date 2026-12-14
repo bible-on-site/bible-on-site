@@ -6,7 +6,11 @@ using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
 using BibleOnSite.Controls;
 using BibleOnSite.Handlers;
-#if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH)
+#if (ANDROID || IOS) && !DISABLE_PUSH
+using Plugin.LocalNotification;
+using Plugin.LocalNotification.Core.Models.AndroidOption;
+#endif
+#if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH || FIREBASE_EMULATOR)
 using Plugin.Firebase.Core.Platforms.iOS;
 #endif
 #if IOS && !DISABLE_ANALYTICS
@@ -48,15 +52,35 @@ public static class MauiProgram
             .UseMauiApp<App>()
             .UseMauiCommunityToolkit()
             .UseMauiCommunityToolkitMediaElement(false)
+#if (ANDROID || IOS) && !DISABLE_PUSH
+            .UseLocalNotification(config =>
+            {
+                config.AddAndroid(android => android.AddChannel(new AndroidNotificationChannelRequest
+                {
+                    Id = Services.PluginLocalDailyPerekScheduler.ChannelId,
+                    Name = "הפרק היומי",
+                    Description = "תזכורת יומית לפרק הלימוד",
+                    Importance = AndroidImportance.Default,
+                }));
+#if IOS
+                config.AddiOS(ios => ios.SetCustomUserNotificationCenterDelegate(
+                    new Services.CompositeNotificationCenterDelegate()));
+#endif
+            })
+#endif
 #pragma warning restore CA1416
             .ConfigureFonts(fonts =>
             {
-                fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
-                fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
+                // Al Heperek is the brand face and — since v0.9.5 covers the
+                // whole Hebrew mark block — the native pasuk face (#3685).
+                fonts.AddFont("AlHeperekUI-Regular.ttf", ScriptureFonts.Family);
+                fonts.AddFont("AlHeperekUI-SemiBold.ttf", "AlHeperekSemibold");
+                fonts.AddFont("AlHeperekUI-Bold.ttf", "AlHeperekBold");
                 fonts.AddFont("FluentSystemIcons-Regular.ttf", "FluentIcons");
-                // The native pasuk face (#2623) — packaged offline via MauiFont
+                // The previous pasuk face stays registered as the bundled
+                // taamim alternative — packaged offline via MauiFont
                 // (Resources\Fonts\*.ttf glob), license beside the file.
-                fonts.AddFont("TaameyD-Regular.ttf", ScriptureFonts.Family);
+                fonts.AddFont("TaameyD-Regular.ttf", ScriptureFonts.TaameyDFamily);
             })
             .ConfigureMauiHandlers(handlers =>
             {
@@ -66,6 +90,9 @@ public static class MauiProgram
                 // Native Button host gives flyout rows keyboard focus,
                 // Enter/Space activation and hover/focus visuals (#2766).
                 handlers.AddHandler<FlyoutMenuRow, FlyoutMenuRowHandler>();
+                // Every gesture-only tappable row/card/chip/link gets the
+                // same Button host: tab stop + Enter/Space + UIA Invoke (#3252).
+                handlers.AddHandler<TappableView, TappableViewHandler>();
                 // The draggable exit-fullscreen circle gets the same
                 // treatment: tab stop + Enter/Space + UIA button role (#2766).
                 handlers.AddHandler<ReaderExitFullscreenButton, ReaderExitFullscreenButtonHandler>();
@@ -82,7 +109,17 @@ public static class MauiProgram
             });
 
 #if WINDOWS
-        // Readable Narrator names for every CollectionView row (#2766).
+        // Readable Narrator names for every CollectionView row (#2766). .NET 11
+        // defaults Windows CollectionView to the Items2 handler whose platform
+        // view is a WinUI ItemsView; CarouselView (and CollectionView with the
+        // handler-2 feature switch off) still hosts a ListViewBase.
+        Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2.Mapper.AppendToMapping("ItemAutomationNames", (handler, _) =>
+        {
+            if (handler.PlatformView is Microsoft.UI.Xaml.Controls.ItemsView itemsView)
+            {
+                ListItemAutomationNames.Attach(itemsView);
+            }
+        });
         Microsoft.Maui.Controls.Handlers.Items.CollectionViewHandler.Mapper.AppendToMapping("ItemAutomationNames", (handler, _) =>
         {
             if (handler.PlatformView is Microsoft.UI.Xaml.Controls.ListViewBase list)
@@ -99,6 +136,21 @@ public static class MauiProgram
         });
 #endif
 #if ANDROID
+        // MAUI 11 workaround (dotnet/maui#13185 resurfacing): ScrollViewHandler's
+        // new InsertInsetView AddViews the content's platform view, which crashes
+        // with "child already has a parent" when the view is still attached to a
+        // discarded handler tree — the Shell flyout re-render hits exactly that
+        // (its templated ScrollView subtree keeps a stale handler). Detach the
+        // stale native content before the framework's Content mapper runs.
+        Microsoft.Maui.Handlers.ScrollViewHandler.Mapper.PrependToMapping("Content", (handler, scrollView) =>
+        {
+            if (scrollView?.PresentedContent?.Handler?.PlatformView is Android.Views.View nativeContent &&
+                nativeContent.Parent is Android.Views.ViewGroup staleParent)
+            {
+                staleParent.RemoveView(nativeContent);
+            }
+        });
+
         // Increase CarouselView's internal RecyclerView cache so pre-rendered views
         // aren't evicted after ~2 swipes. This eliminates the ~250ms lag when visiting
         // a perek for the first time.
@@ -155,6 +207,17 @@ public static class MauiProgram
         // Native crashes require a device crash report and cannot be caught here.
         builder.ConfigureLifecycleEvents(events =>
         {
+#if ANDROID && !DISABLE_PUSH
+            // Returning from system notification settings is the permission-change
+            // reconciliation point (#3937). TimeZoneInfo cache refresh is cheap and
+            // the services themselves no-op unless their stored opt-ins need work.
+            events.AddAndroid(android => android.OnResume(activity =>
+            {
+                TimeZoneInfo.ClearCachedData();
+                _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+                _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+            }));
+#endif
 #if IOS || MACCATALYST
             // Managed asset-pack downloads resume in the background; the download
             // delegate must be installed before the system replays their callbacks.
@@ -164,7 +227,20 @@ public static class MauiProgram
                 return true;
             }));
 #endif
-#if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH)
+#if IOS && !DISABLE_PUSH
+            events.AddiOS(iOS => iOS.OnActivated(application =>
+            {
+                _ = application;
+                TimeZoneInfo.ClearCachedData();
+                _ = PushNotificationService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+                _ = DailyPerekReminderService.Instance.ApplyEnabledPreferenceAsync(CancellationToken.None);
+            }));
+#endif
+#if IOS && (!DISABLE_ANALYTICS || !DISABLE_PUSH || FIREBASE_EMULATOR)
+			// FIREBASE_EMULATOR (#3185): the Auth/Firestore SDKs need the same
+			// CrossFirebase.Initialize before UseEmulator can redirect them to
+			// the local suite. Analytics collection stays off — neither the
+			// manifest flag nor this block's analytics path is enabled.
 			events.AddiOS(iOS => iOS.WillFinishLaunching((_, __) =>
 			{
 				try
@@ -202,15 +278,24 @@ public static class MauiProgram
 
         // Initialize PreferencesService with MAUI storage wrapped in the
         // sync-stamping decorator so every preference write carries the
-        // timestamp cloud merge needs (#1095).
-        var preferencesStorage = new SyncStampingPreferencesStorage(new MauiPreferencesStorage());
-        PreferencesService.Initialize(preferencesStorage);
+        // timestamp cloud merge needs (#1095). E2E instances opt into an
+        // isolated in-memory backing store so bookmark/appearance mutations
+        // cannot leak into the developer's app state or between fixtures.
+        IPreferencesStorage backingStorage = Environment.GetEnvironmentVariable("BIBLE_E2E_ISOLATED_PREFERENCES") == "1"
+            ? new InMemoryPreferencesStorage()
+            : new MauiPreferencesStorage();
+        var preferencesStorage = new SyncStampingPreferencesStorage(backingStorage);
+        PreferencesService.Initialize(
+            preferencesStorage,
+            backingStorage is InMemoryPreferencesStorage
+                ? null
+                : Path.Join(FileSystem.AppDataDirectory, "bookmarked-perek-names.json"));
         PreferencesSyncService.Initialize(
             preferencesStorage,
             PreferencesService.Instance,
 #if ANDROID || IOS
             new FirestorePreferencesStore(),
-            new FirebaseUserIdentity()
+            FirebaseUserIdentity.Instance
 #else
             // Windows/MacCatalyst and every build without Firebase stay
             // local-only: the anonymous fallback the issue requires.
@@ -228,9 +313,6 @@ public static class MauiProgram
         // Register ViewModels
         builder.Services.AddTransient<PerekViewModel>();
         builder.Services.AddTransient<PreferencesViewModel>();
-
-        // Register Pages
-        builder.Services.AddTransient<MainPage>();
 
 #if DEBUG
         builder.Logging.AddDebug();

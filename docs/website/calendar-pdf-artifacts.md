@@ -117,10 +117,11 @@ dev stack, otherwise `/api/calendar-pdf` answers 503 locally.
   re-rendered byte-compare sample). Verify-only — it never saves the cache
   and never renders the full set.
 - `calendar-pdf-publish.yml`: runs on master pushes that touch any
-  fingerprinted input and on `workflow_dispatch` (`extra_keys`,
-  `publish_from_this_ref` for pre-merge seeding). Serialized by a
-  concurrency group; owns cache writes and S3 publication behind
-  `AWS_DEPLOY_ROLE_ARN` + the `S3CalendarPdfArtifacts` IAM statement in
+  fingerprinted input and on `workflow_dispatch` with optional `extra_keys`.
+  Select `master` and enable `publish_from_this_ref` for manual S3 publication.
+  Manual runs from other refs render and validate the artifacts locally.
+  A concurrency group serializes cache writes and publication. The production
+  role grants access through `S3CalendarPdfArtifacts` in
   `docs/aws/cloudformation/github-oidc.yaml`.
 
 ## Invalidation contract

@@ -26,19 +26,25 @@ public enum PushEnableResult
     Failed,
 }
 
-/// <summary>Device-registration row for the documented
-/// <c>POST /api/push/device</c> contract (backend deferred — see
-/// docs/app/push-notifications.md). <paramref name="UserId"/> is the durable
-/// notification identity (seeded from the Firebase Installation ID and kept
-/// stable across reinstalls where the platform store allows); a rotating
-/// installation/FCM token re-links to it on every registration.</summary>
+/// <summary>Device-registration row for the
+/// <c>POST /api/push/device</c> contract (see
+/// docs/app/push-notifications.md). <paramref name="UserId"/> is the verified
+/// Firebase Auth uid that owns the installation; <paramref name="InstallationId"/>
+/// carries the rotating Firebase Installation ID evidence and the FCM token
+/// re-links to the same verified identity on every registration.</summary>
 public sealed record PushDeviceRegistration(
     string UserId,
     string InstallationId,
     string Token,
     string Platform,
     IReadOnlyCollection<string> Topics,
-    string AppVersion);
+    string AppVersion,
+    string? LegacyUserId = null);
+
+/// <summary>Server-reported legacy-row outcome of a registration upsert.</summary>
+/// <param name="LegacyMigrated">The unbound legacy row was removed.</param>
+/// <param name="LegacyUnresolved">A supplied legacy key was not confirmed migrated. The privacy-preserving response does not reveal whether that key names an existing row, so the client retains its one bounded cleanup key.</param>
+public sealed record PushDeviceRegistrationResult(bool LegacyMigrated, bool LegacyUnresolved);
 
 /// <summary>
 /// Platform boundary for push delivery. Firebase/APNs implementations live
@@ -88,16 +94,16 @@ public interface IPushStateStore
 }
 
 /// <summary>
-/// Best-effort device registration against the documented
+/// Best-effort device registration against the
 /// <c>POST/DELETE /api/push/device</c> contract. Calls throw on transport or
 /// non-success responses; <see cref="PushNotificationService"/> treats them as
-/// log-only because the backend is not yet deployed (deferred — see
-/// docs/app/push-notifications.md).
+/// log-only — the route answers 404 until the FCM sender credential is
+/// deployed (see docs/app/push-notifications.md).
 /// </summary>
 public interface IPushDeviceRegistry
 {
-    Task RegisterAsync(PushDeviceRegistration registration, CancellationToken ct);
-    Task UnregisterAsync(string userId, CancellationToken ct);
+    Task<PushDeviceRegistrationResult> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct);
+    Task UnregisterAsync(string userId, string? authToken, CancellationToken ct);
 }
 
 /// <summary>
@@ -113,7 +119,7 @@ public interface IPushNotificationService
     /// <summary>The last captured FCM registration token (diagnostics).</summary>
     string? CurrentToken { get; }
 
-    /// <summary>The durable notification user identity (FID-seeded).</summary>
+    /// <summary>The verified Firebase Auth installation identity used for the registration row.</summary>
     string? NotificationUserId { get; }
 
     /// <summary>Applies the user's opt-in/out choice — see the implementation for flow.</summary>
@@ -136,9 +142,11 @@ public interface IPushNotificationService
 /// All platform work sits behind <see cref="IPushPlatformClient"/>; on
 /// unsupported platforms and DISABLE_PUSH builds the client is a no-op.
 /// </summary>
-public sealed class PushNotificationService : IPushNotificationService, IDisposable
+public sealed class PushNotificationService : IPushNotificationService, ILegacyDailyPerekPushRetirement, IDisposable
 {
-    /// <summary>FCM topic for the daily-perek notification (also the Android channel id).</summary>
+    /// <summary>FCM topic for app-wide system alerts (also the Android channel id).</summary>
+    public static string SystemAlertsTopic => "system_alerts";
+    /// <summary>Pre-split central daily reminder lane retained only for upgrade cleanup.</summary>
     public static string DailyPerekTopic => "daily_perek";
 
     private const string UrlDataKey = "url";
@@ -148,7 +156,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
 
     private static PushNotificationService? _instance;
 
-    /// <summary>Shared instance. For tests, use <see cref="CreateForTesting(IPushPlatformClient, PreferencesService, IPushStateStore, IPushDeviceRegistry, Func{string})"/>.</summary>
+    /// <summary>Shared instance. Tests use <see cref="CreateForTesting"/> with fakes.</summary>
     public static PushNotificationService Instance => _instance ??= CreateDefault();
 
     internal static void ResetForTesting() => _instance = null;
@@ -157,10 +165,12 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
     private readonly PreferencesService _preferences;
     private readonly IPushStateStore _stateStore;
     private readonly IPushDeviceRegistry _registry;
+    private readonly IUserIdentity _identity;
     private readonly Func<string> _appVersion;
     private readonly object _initLock = new();
+    private readonly SemaphoreSlim _registrationGate = new(1, 1);
     private Task? _initializeTask;
-    private Task? _tokenResync;
+    private Task? _registrationResync;
     private bool _appliedThisLaunch;
     private string? _installationId;
     private string? _token;
@@ -171,15 +181,18 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         PreferencesService preferences,
         IPushStateStore stateStore,
         IPushDeviceRegistry registry,
-        Func<string> appVersion)
+        Func<string> appVersion,
+        IUserIdentity identity)
     {
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _appVersion = appVersion ?? throw new ArgumentNullException(nameof(appVersion));
+        _identity = identity ?? throw new ArgumentNullException(nameof(identity));
         _platform.NotificationTapped += OnPlatformNotificationTapped;
         _platform.TokenRefreshed += OnPlatformTokenRefreshed;
+        _identity.UserChanged += OnUserChanged;
     }
 
     public static PushNotificationService CreateForTesting(
@@ -187,8 +200,9 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         PreferencesService preferences,
         IPushStateStore stateStore,
         IPushDeviceRegistry registry,
-        Func<string> appVersion) =>
-        new(platform, preferences, stateStore, registry, appVersion);
+        Func<string> appVersion,
+        IUserIdentity identity) =>
+        new(platform, preferences, stateStore, registry, appVersion, identity);
 
     /// <summary>True when this platform/build can receive push notifications.</summary>
     public bool IsSupported => _platform.IsSupported;
@@ -196,18 +210,18 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
     /// <summary>The last captured FCM registration token (diagnostics).</summary>
     public string? CurrentToken => _token;
 
-    /// <summary>The durable notification user identity (FID-seeded).</summary>
+    /// <summary>The verified Firebase Auth installation identity used for the registration row.</summary>
     public string? NotificationUserId => _userId;
 
-    /// <summary>The in-flight resync a token refresh kicked off — test seam so
-    /// callers can await the settled registration instead of polling.</summary>
-    internal Task? LastTokenResync => _tokenResync;
+    /// <summary>The in-flight resync a registration-triggering event kicked off —
+    /// test seam so callers can await the settled registration instead of polling.</summary>
+    internal Task? LastRegistrationResync => _registrationResync;
 
     /// <summary>
     /// Opt-in: verifies or requests notification authorization, subscribes the
-    /// daily-perek topic, then syncs the device-registration row. Opt-out
-    /// unsubscribes and unregisters. The preference is only written after the
-    /// platform side succeeds so a failure never leaves a lying toggle.
+    /// independent system-alerts topic, then syncs the device-registration row.
+    /// Opt-out unsubscribes and unregisters. The preference is only written after
+    /// the platform side succeeds so a failure never leaves a lying toggle.
     /// </summary>
     public async Task<PushEnableResult> SetEnabledAsync(bool enabled, CancellationToken ct)
     {
@@ -224,7 +238,11 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"[Push] platform init failed: {ex.Message}");
-            return PushEnableResult.Failed;
+            // Opt-out still settles locally — the wiring the unsubscribe needs
+            // already ran, and DisableAsync persists a retry marker when the
+            // unsubscribe itself fails. Reporting Failed here would bounce the
+            // settings toggle back on even though opt-out fully succeeded.
+            return enabled ? PushEnableResult.Failed : await DisableAsync(ct);
         }
         return enabled ? await EnableAsync(ct) : await DisableAsync(ct);
     }
@@ -246,7 +264,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         }
         try
         {
-            await _platform.SubscribeToTopicAsync(DailyPerekTopic, ct);
+            await _platform.SubscribeToTopicAsync(SystemAlertsTopic, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: subscribe failure reports Failed to the caller
         catch (Exception ex) //NOSONAR — subscribe failure reports Failed to the caller.
@@ -255,21 +273,21 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
             Console.Error.WriteLine($"[Push] topic subscribe failed: {ex.Message}");
             return PushEnableResult.Failed;
         }
-        _preferences.DailyPerekPushEnabled = true;
+        _preferences.SystemNotificationsEnabled = true;
         _appliedThisLaunch = true;
-        // A successful (re-)subscribe supersedes any deferred opt-out work.
-        await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+        // A successful (re-)subscribe supersedes deferred opt-out work for this lane.
+        await RemovePendingUnsubscribeAsync(SystemAlertsTopic, ct);
         await SyncRegistrationAsync(ct);
         return PushEnableResult.Enabled;
     }
 
     private async Task<PushEnableResult> DisableAsync(CancellationToken ct)
     {
-        _preferences.DailyPerekPushEnabled = false;
+        _preferences.SystemNotificationsEnabled = false;
         try
         {
-            await _platform.UnsubscribeFromTopicAsync(DailyPerekTopic, ct);
-            await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+            await _platform.UnsubscribeFromTopicAsync(SystemAlertsTopic, ct);
+            await RemovePendingUnsubscribeAsync(SystemAlertsTopic, ct);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: a flaky unsubscribe must not fail a completed opt-out
         catch (Exception ex) //NOSONAR — opt-out already persisted; a flaky unsubscribe is retried later.
@@ -279,7 +297,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
             // the opted-out device would silently keep receiving notifications.
             try
             {
-                await _stateStore.SetAsync(PendingUnsubscribeKey, DailyPerekTopic, ct);
+                await AddPendingUnsubscribeAsync(SystemAlertsTopic, ct);
             }
             #pragma warning disable S2221 // Deliberate failure boundary: marker persistence is best-effort — the opt-out is already recorded
             catch (Exception storeEx) //NOSONAR — marker persistence is best-effort; the opt-out is already recorded.
@@ -289,24 +307,55 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
             }
             Console.Error.WriteLine($"[Push] topic unsubscribe deferred: {ex.Message}");
         }
-        await _stateStore.RemoveAsync(RegistrationFingerprintKey, ct);
-        // A fresh service instance may not have resolved the identity yet —
-        // the persisted user id still identifies the registered device row.
-        var userId = _userId ?? await TryFetchAsync(() => _stateStore.GetAsync(UserIdKey, ct), "stored user id");
-        if (userId is not null)
-        {
-            try
-            {
-                await _registry.UnregisterAsync(userId, ct);
-            }
-            #pragma warning disable S2221 // Deliberate failure boundary: unregister is best-effort after local opt-out
-            catch (Exception ex) //NOSONAR — unregister is best-effort after local opt-out.
-            {
-                #pragma warning restore S2221
-                Console.Error.WriteLine($"[Push] device unregister failed: {ex.Message}");
-            }
-        }
+        await UnregisterDeviceAsync(ct);
         return PushEnableResult.Disabled;
+    }
+
+    /// <summary>
+    /// Removes the registration row through every ownership lane the installation
+    /// can prove. Wait for any pending registration POST and fingerprint write
+    /// before the delete; a registration that starts after this point rechecks the
+    /// now-off preference inside the same gate.
+    /// </summary>
+    private async Task UnregisterDeviceAsync(CancellationToken ct)
+    {
+        await _registrationGate.WaitAsync(ct);
+        try
+        {
+            await _stateStore.RemoveAsync(RegistrationFingerprintKey, ct);
+        }
+        finally
+        {
+            _registrationGate.Release();
+        }
+        // A fresh service instance may not have resolved identities yet. A
+        // surviving pre-auth key gets the compatibility delete lane first; the
+        // verified uid gets the authenticated delete lane when different.
+        var legacyUserId = await TryFetchAsync(() => _stateStore.GetAsync(UserIdKey, ct), "stored user id");
+        await ResolveIdentityAsync(ct);
+        var authToken = await ResolveAuthTokenAsync(ct);
+        if (legacyUserId is not null)
+        {
+            await TryUnregisterAsync(legacyUserId, null, ct);
+        }
+        if (_userId is not null && authToken is not null && _userId != legacyUserId)
+        {
+            await TryUnregisterAsync(_userId, authToken, ct);
+        }
+    }
+
+    private async Task TryUnregisterAsync(string userId, string? authToken, CancellationToken ct)
+    {
+        try
+        {
+            await _registry.UnregisterAsync(userId, authToken, ct);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: unregister is best-effort after local opt-out
+        catch (Exception ex) //NOSONAR — unregister is best-effort after local opt-out.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Push] device unregister failed: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -324,7 +373,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
             return;
         }
         await FlushPendingUnsubscribeAsync(ct);
-        if (_appliedThisLaunch || !_preferences.DailyPerekPushEnabled)
+        if (_appliedThisLaunch || !_preferences.SystemNotificationsEnabled)
         {
             return;
         }
@@ -340,10 +389,12 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
                 Console.WriteLine($"[Push] opt-in kept but permission is {permission}");
                 return;
             }
-            _appliedThisLaunch = true;
-            await _platform.SubscribeToTopicAsync(DailyPerekTopic, ct);
-            await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+            await _platform.SubscribeToTopicAsync(SystemAlertsTopic, ct);
+            await RemovePendingUnsubscribeAsync(SystemAlertsTopic, ct);
             await SyncRegistrationAsync(ct);
+            // Only a fully applied opt-in counts: a transient subscribe or sync
+            // failure leaves this unset so the next attempt retries.
+            _appliedThisLaunch = true;
         }
         #pragma warning disable S2221 // Deliberate failure boundary: a startup apply failure is log-only — the opt-in persists
         catch (Exception ex) //NOSONAR — a startup apply failure is log-only; the opt-in persists.
@@ -354,27 +405,85 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
     }
 
     /// <summary>
-    /// Retries a topic unsubscribe that failed during opt-out. FCM topic
-    /// membership survives app storage, so the marker is only cleared after a
-    /// confirmed unsubscribe; failures keep it for the next launch.
+    /// Retries topic unsubscribes that failed during opt-out or upgrade migration.
+    /// FCM topic membership survives app storage, so each marker is cleared only
+    /// after its confirmed unsubscribe; failures keep that topic for the next launch.
+    /// The pre-split store held one bare topic, which the parser still accepts.
     /// </summary>
     private async Task FlushPendingUnsubscribeAsync(CancellationToken ct)
     {
         try
         {
-            var pending = await _stateStore.GetAsync(PendingUnsubscribeKey, ct);
-            if (pending is null)
+            var pending = ParsePendingUnsubscribes(await _stateStore.GetAsync(PendingUnsubscribeKey, ct));
+            if (pending.Count == 0)
             {
                 return;
             }
-            await _platform.UnsubscribeFromTopicAsync(pending, ct);
-            await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+            var remaining = new List<string>();
+            foreach (var topic in pending)
+            {
+                try
+                {
+                    await _platform.UnsubscribeFromTopicAsync(topic, ct);
+                }
+                #pragma warning disable S2221 // Deliberate failure boundary: only the failed topic remains pending
+                catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — only the failed topic remains pending.
+                {
+                    #pragma warning restore S2221
+                    Console.Error.WriteLine($"[Push] deferred unsubscribe retry failed for {topic}: {ex.Message}");
+                    remaining.Add(topic);
+                }
+            }
+            if (remaining.Count == 0)
+            {
+                await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+            }
+            else
+            {
+                await _stateStore.SetAsync(PendingUnsubscribeKey, string.Join(',', remaining), ct);
+            }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: keep the marker — the retry happens on the next launch
-        catch (Exception ex) //NOSONAR — keep the marker; the retry happens on the next launch.
+        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — keep the marker; the retry happens on the next launch.
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"[Push] deferred unsubscribe retry failed: {ex.Message}");
+        }
+    }
+
+    private static List<string> ParsePendingUnsubscribes(string? stored) =>
+        string.IsNullOrWhiteSpace(stored)
+            ? []
+            : [.. stored.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal)];
+
+    private async Task<List<string>> ReadPendingUnsubscribesAsync(CancellationToken ct) =>
+        ParsePendingUnsubscribes(await _stateStore.GetAsync(PendingUnsubscribeKey, ct));
+
+    private async Task AddPendingUnsubscribeAsync(string topic, CancellationToken ct)
+    {
+        var topics = await ReadPendingUnsubscribesAsync(ct);
+        if (topics.Contains(topic, StringComparer.Ordinal))
+        {
+            return;
+        }
+        topics.Add(topic);
+        await _stateStore.SetAsync(PendingUnsubscribeKey, string.Join(',', topics), ct);
+    }
+
+    private async Task RemovePendingUnsubscribeAsync(string topic, CancellationToken ct)
+    {
+        var topics = await ReadPendingUnsubscribesAsync(ct);
+        if (!topics.Remove(topic))
+        {
+            return;
+        }
+        if (topics.Count == 0)
+        {
+            await _stateStore.RemoveAsync(PendingUnsubscribeKey, ct);
+        }
+        else
+        {
+            await _stateStore.SetAsync(PendingUnsubscribeKey, string.Join(',', topics), ct);
         }
     }
 
@@ -417,43 +526,115 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         }
         lock (_initLock)
         {
-            _initializeTask ??= _platform.InitializeAsync(ct);
+            // A faulted or cancelled attempt must not be cached forever —
+            // only an in-flight or succeeded task is shared, so the next call
+            // after a transient failure retries.
+            if (_initializeTask is null or { IsCompleted: true, IsCompletedSuccessfully: false })
+            {
+                _initializeTask = _platform.InitializeAsync(ct);
+            }
             return _initializeTask;
         }
     }
 
+    /// <inheritdoc />
+    public async Task<bool> RetireAsync(CancellationToken ct)
+    {
+        try
+        {
+            await EnsureInitializedAsync(ct);
+            await _platform.UnsubscribeFromTopicAsync(DailyPerekTopic, ct);
+            await RemovePendingUnsubscribeAsync(DailyPerekTopic, ct);
+            if (_preferences.SystemNotificationsEnabled)
+            {
+                // The topic list changes with the split, so the verified row is
+                // re-posted instead of merely dropping the legacy topic locally.
+                await SyncRegistrationAsync(ct);
+            }
+            else
+            {
+                // With no central lane left opted in, the registration row itself
+                // is the only remaining legacy artifact. Registry cleanup is
+                // best-effort; topic unsubscribe above is the delivery retirement.
+                await UnregisterDeviceAsync(ct);
+            }
+            return true;
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: migration retry is safer than claiming retirement
+        catch (Exception ex) when (ex is not OperationCanceledException) //NOSONAR — migration retry is safer than claiming retirement.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Push] legacy daily retirement deferred: {ex.Message}");
+            try
+            {
+                await AddPendingUnsubscribeAsync(DailyPerekTopic, ct);
+            }
+            #pragma warning disable S2221 // Deliberate failure boundary: the next migration attempt retries even if marker persistence fails
+            catch (Exception storeEx) when (storeEx is not OperationCanceledException) //NOSONAR — the next migration attempt retries even if marker persistence fails.
+            {
+                #pragma warning restore S2221
+                Console.Error.WriteLine($"[Push] failed to persist legacy retirement marker: {storeEx.Message}");
+            }
+            return false;
+        }
+    }
+
     /// <summary>
-    /// Resolves and persists the durable notification identity, then POSTs the
+    /// Resolves the verified installation identity, then POSTs the
     /// device-registration row — but only when the
-    /// (user, installation, token, topics) tuple actually changed, so routine
-    /// launches stay silent. Registration is best-effort: the contract
-    /// endpoint is not deployed yet, so failures log and move on.
+    /// (user, installation, token, topics, legacy-key) tuple actually changed, so routine
+    /// launches stay silent. Registration is best-effort: failures (including
+    /// the route's 404 before the FCM credential is deployed) log and move on.
     /// </summary>
     private async Task SyncRegistrationAsync(CancellationToken ct)
     {
+        await _registrationGate.WaitAsync(ct);
+        try
+        {
+            if (!_preferences.SystemNotificationsEnabled)
+            {
+                return;
+            }
+            await SyncRegistrationCoreAsync(ct);
+        }
+        finally
+        {
+            _registrationGate.Release();
+        }
+    }
+
+    private async Task SyncRegistrationCoreAsync(CancellationToken ct)
+    {
         await ResolveIdentityAsync(ct);
-        if (_userId is null || _token is null)
+        var authToken = await ResolveAuthTokenAsync(ct);
+        if (_userId is null || _token is null || authToken is null)
         {
             return;
         }
-        var fingerprint = $"{_userId}|{_installationId}|{_token}|{DailyPerekTopic}";
+        var legacyUserId = await TryFetchAsync(() => _stateStore.GetAsync(UserIdKey, ct), "legacy user id");
+        var fingerprint = $"{_userId}|{_installationId}|{_token}|{SystemAlertsTopic}|{legacyUserId}";
         if (await _stateStore.GetAsync(RegistrationFingerprintKey, ct) == fingerprint)
         {
             return;
         }
         try
         {
-            await _registry.RegisterAsync(new PushDeviceRegistration(
+            var result = await _registry.RegisterAsync(new PushDeviceRegistration(
                 _userId,
                 _installationId ?? string.Empty,
                 _token,
                 PlatformName(),
-                [DailyPerekTopic],
-                _appVersion()), ct);
+                [SystemAlertsTopic],
+                _appVersion(),
+                legacyUserId == _userId ? null : legacyUserId), authToken, ct);
             await _stateStore.SetAsync(RegistrationFingerprintKey, fingerprint, ct);
+            if (legacyUserId is not null && !result.LegacyUnresolved)
+            {
+                await _stateStore.RemoveAsync(UserIdKey, ct);
+            }
         }
-        #pragma warning disable S2221 // Deliberate failure boundary: the backend route is deferred — registration failure is log-only
-        catch (Exception ex) //NOSONAR — the backend route is deferred; registration failure is log-only.
+        #pragma warning disable S2221 // Deliberate failure boundary: registration is best-effort — failure is log-only
+        catch (Exception ex) //NOSONAR — registration is best-effort; failure is log-only.
         {
             #pragma warning restore S2221
             Console.Error.WriteLine($"[Push] device registration failed: {ex.Message}");
@@ -468,15 +649,32 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         {
             return;
         }
-        var stored = await _stateStore.GetAsync(UserIdKey, ct);
-        if (stored is null)
+        try
         {
-            // FID is the designed user identity (no Advertising ID, per the
-            // #1097 discussion); a GUID covers platforms where FID is absent.
-            stored = _installationId ?? Guid.NewGuid().ToString("N");
-            await _stateStore.SetAsync(UserIdKey, stored, ct);
+            await _identity.EnsureSignedInAsync(ct);
+            _userId = _identity.UserId;
         }
-        _userId = stored;
+        #pragma warning disable S2221 // Deliberate failure boundary: auth failure skips verified registration, never local opt-in
+        catch (Exception ex) //NOSONAR — auth failure skips verified registration, never local opt-in.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Push] auth identity failed: {ex.Message}");
+        }
+    }
+
+    private async Task<string?> ResolveAuthTokenAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _identity.GetIdTokenAsync(ct);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: token failure skips verified registration only
+        catch (Exception ex) //NOSONAR — token failure skips verified registration only.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"[Push] auth token failed: {ex.Message}");
+            return null;
+        }
     }
 
     private static async Task<string?> TryFetchAsync(Func<Task<string?>> fetch, string what)
@@ -501,15 +699,32 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
     private void OnPlatformTokenRefreshed(object? sender, string token)
     {
         _token = token;
-        if (!_preferences.DailyPerekPushEnabled)
+        if (!_preferences.SystemNotificationsEnabled)
         {
             return;
         }
-        _tokenResync = ResyncAfterTokenRefreshAsync();
+        _registrationResync = ResyncRegistrationAsync();
+    }
+
+    private void OnUserChanged(object? sender, EventArgs e)
+    {
+        // Cache every settled auth transition. Registration is idempotent, so the
+        // possible initial-sign-in duplicate is preferable to missing recovery when
+        // a signed-out identity is replaced while the app is running.
+        if (_identity.UserId == _userId)
+        {
+            return;
+        }
+        _userId = _identity.UserId;
+        if (_userId is null || !_preferences.SystemNotificationsEnabled)
+        {
+            return;
+        }
+        _registrationResync = ResyncRegistrationAsync();
     }
 #pragma warning restore S1172
 
-    private async Task ResyncAfterTokenRefreshAsync()
+    private async Task ResyncRegistrationAsync()
     {
         try
         {
@@ -519,7 +734,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         catch (Exception ex) //NOSONAR — a resync failure is retried on the next registration trigger.
         {
             #pragma warning restore S2221
-            Console.Error.WriteLine($"[Push] token-refresh resync failed: {ex.Message}");
+            Console.Error.WriteLine($"[Push] registration resync failed: {ex.Message}");
         }
     }
 
@@ -535,6 +750,7 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
     {
         _platform.NotificationTapped -= OnPlatformNotificationTapped;
         _platform.TokenRefreshed -= OnPlatformTokenRefreshed;
+        _identity.UserChanged -= OnUserChanged;
     }
 
     private static PushNotificationService CreateDefault()
@@ -545,10 +761,11 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
             CreateStateStore(),
             CreateRegistry(),
 #if MAUI
-            () => AppInfo.Current.VersionString);
+            () => AppInfo.Current.VersionString,
 #else
-            () => "unknown");
+            () => "unknown",
 #endif
+            CreateUserIdentity());
     }
 
     private static IPushPlatformClient CreatePlatformClient()
@@ -568,6 +785,15 @@ public sealed class PushNotificationService : IPushNotificationService, IDisposa
         return new MauiPushStateStore();
 #else
         return new InMemoryPushStateStore();
+#endif
+    }
+
+    private static IUserIdentity CreateUserIdentity()
+    {
+#if ANDROID || IOS
+        return FirebaseUserIdentity.Instance;
+#else
+        return AnonymousUserIdentity.Instance;
 #endif
     }
 
@@ -630,8 +856,9 @@ public sealed class NullPushDeviceRegistry : IPushDeviceRegistry
 {
     public static readonly NullPushDeviceRegistry Instance = new();
 #pragma warning disable S1172 // Null object satisfies the interface contract; arguments unused.
-    public Task RegisterAsync(PushDeviceRegistration registration, CancellationToken ct) => Task.CompletedTask;
-    public Task UnregisterAsync(string userId, CancellationToken ct) => Task.CompletedTask;
+    public Task<PushDeviceRegistrationResult> RegisterAsync(PushDeviceRegistration registration, string authToken, CancellationToken ct) =>
+        Task.FromResult(new PushDeviceRegistrationResult(false, false));
+    public Task UnregisterAsync(string userId, string? authToken, CancellationToken ct) => Task.CompletedTask;
 #pragma warning restore S1172
 }
 

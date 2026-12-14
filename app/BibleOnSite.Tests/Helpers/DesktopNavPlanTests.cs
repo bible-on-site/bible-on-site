@@ -76,6 +76,28 @@ public class DesktopNavPlanTests
 			.State.Should().Be(FlyoutCollapsed);
 	}
 
+	[Theory]
+	[InlineData(1000, 300, true)]
+	[InlineData(999, 300, false)]
+	[InlineData(1020, 320, true)]
+	[InlineData(1019, 320, false)]
+	public void UseLockedPane_AccountsForMeasuredPaneAndRemainingReaderViewport(
+		double clientWidth, double paneWidth, bool expected)
+	{
+		DesktopNavPlan.UseLockedPane(clientWidth, paneWidth).Should().Be(expected,
+			"docking is allowed only when the reader keeps its minimum real viewport (#3923)");
+	}
+
+	[Fact]
+	public void ForWidth_CrossingWithOpenOverlay_UsesMeasuredPaneWidth()
+	{
+		var stillNarrow = DesktopLayout.ReaderViewportMinWidth + 300 - 1;
+		var (state, presented) = DesktopNavPlan.ForWidth(FlyoutPinned, presented: true, stillNarrow, paneWidth: 300);
+
+		state.Locked.Should().BeFalse("a 999-wide client with a 300-wide pane leaves only 699 for the reader");
+		presented.Should().BeTrue("remaining narrow keeps the already-open overlay open");
+	}
+
 	[Fact]
 	public void Toggle_Locked_FlipsThePinAndPresentationTogether()
 	{

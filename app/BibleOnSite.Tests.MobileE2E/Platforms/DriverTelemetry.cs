@@ -69,10 +69,32 @@ internal static class DriverTelemetry
     }
 
     internal static Size WindowSize(AppiumDriver driver)
-        => s_states.GetOrCreateValue(driver).LastWindowSize ??= driver.Manage().Window.Size;
+    {
+        var state = s_states.GetOrCreateValue(driver);
+        if (state.LastWindowSize is { } known)
+        {
+            return known;
+        }
+        var window = driver.Manage().Window.Size;
+        if (window.Width > 0 && window.Height > 0)
+        {
+            state.LastWindowSize = window;
+        }
+        return window;
+    }
 
-    internal static ScreenOrientation Orientation(AppiumDriver driver)
-        => s_states.GetOrCreateValue(driver).LastOrientation ??= driver.Orientation;
+    internal static ScreenOrientation Orientation(AppiumDriver driver, bool useViewportWhenUnknown = false)
+    {
+        var state = s_states.GetOrCreateValue(driver);
+        // On iOS WDA adjusts the active application's viewport to its interface
+        // orientation. Reuse the geometry already needed for Home hit testing.
+        if (useViewportWhenUnknown && state.LastOrientation is null
+            && WindowSize(driver) is { Width: > 0, Height: > 0 } window && window.Width != window.Height)
+        {
+            state.LastOrientation = window.Width > window.Height ? ScreenOrientation.Landscape : ScreenOrientation.Portrait;
+        }
+        return state.LastOrientation ??= driver.Orientation;
+    }
 
     internal static void Reset()
     {

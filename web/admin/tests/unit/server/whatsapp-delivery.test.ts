@@ -53,6 +53,7 @@ import {
 	type CachedWhatsAppTarget,
 	loadWhatsAppRuntime,
 	targetGroupId,
+	WHATSAPP_CACHE_SECONDS,
 	whatsAppConfigDigest,
 } from "~/server/whatsapp-settings.server";
 
@@ -742,10 +743,18 @@ describe("immutable durable enqueue and legacy preservation", () => {
 			);
 		function expireTargets() {
 			state.settings.audience = "real";
-			for (const row of state.targets)
-				row.expires_at = new Date(Date.now() - 1).toISOString();
+			const expires = Date.now() - 1000;
+			for (const row of state.targets) {
+				row.checked_at = new Date(
+					expires - WHATSAPP_CACHE_SECONDS * 1000,
+				).toISOString();
+				row.expires_at = new Date(expires).toISOString();
+			}
 		}
 		it("refreshes the expired real group before reserving Sunday's publication", async () => {
+			const now = Date.now();
+			vi.spyOn(Date, "now").mockReturnValue(now);
+			state.targets = [target(), target("real")];
 			expireTargets();
 			const testTarget = structuredClone(state.targets[0]);
 			const result = await scheduled();
@@ -850,7 +859,10 @@ describe("immutable durable enqueue and legacy preservation", () => {
 		expect(result.status).toBe("queued");
 		expect(row.pdf_sha256).toBe(createHash("sha256").update(pdf).digest("hex"));
 		expect(row.target_group_id).toBe(config().testGroupId);
-		expect(row.caption).toContain("https://xn--febl3a.co.il/929/502");
+		expect(row.caption).toBe(
+			'הושע ב\nיז חשוון תשפז\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/502',
+		);
+		expect(row.caption).not.toContain(`(${date})`);
 		expect(mocks.sqs.mock.calls[0][0].input.Entries[0].MessageBody).toBe(
 			JSON.stringify({ kind: "whatsapp.send", jobId: row.id }),
 		);

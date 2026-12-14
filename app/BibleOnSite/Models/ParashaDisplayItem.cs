@@ -16,6 +16,9 @@ public sealed class ParashaDisplayItem
     /// <summary>A per-perek subheader inside a section.</summary>
     public bool IsPerekHeader { get; set; }
 
+    /// <summary>An aliyah boundary marker inside the Torah section.</summary>
+    public bool IsAliyahMarker { get; set; }
+
     /// <summary>The display pasuk for pasuk rows; null on headers.</summary>
     public PasukDisplayItem? Display { get; set; }
 
@@ -27,6 +30,9 @@ public sealed class ParashaDisplayItem
 
     /// <summary>Canonical pasuk number of the pasuk row (0 on headers).</summary>
     public int PasukNum => Display?.PasukNum ?? 0;
+
+    /// <summary>Website anchor scope of the reading row; null for the primary Torah text.</summary>
+    public string? ReadingScope { get; set; }
 
     // Passthroughs keep the row template's bindings type-safe without
     // nullable chains — headers never render pasuk-bound views.
@@ -44,6 +50,12 @@ public sealed class ParashaDisplayItem
     public static ParashaDisplayItem PerekHeader(string text) =>
         new() { IsPerekHeader = true, Text = text };
 
+    public static ParashaDisplayItem AliyahMarker(string text) =>
+        new() { IsAliyahMarker = true, Text = text };
+
     public static ParashaDisplayItem PasukItem(PasukDisplayItem display, int perekId) =>
-        new() { Display = display, PerekId = perekId, Text = string.Empty };
+        PasukItem(display, perekId, null);
+
+    public static ParashaDisplayItem PasukItem(PasukDisplayItem display, int perekId, string? readingScope) =>
+        new() { Display = display, PerekId = perekId, Text = string.Empty, ReadingScope = readingScope };
 }

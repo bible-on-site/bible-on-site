@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.ViewModels;
 
 namespace BibleOnSite.Pages;
@@ -8,7 +9,7 @@ namespace BibleOnSite.Pages;
 /// <c>/pedia</c> landing.
 /// </summary>
 #pragma warning disable S2333 // MAUI XAML supplies the other partial declaration and controls.
-public partial class TanahpediaPage : ContentPage
+public partial class TanahpediaPage : ContentPage, IWindowsDesktopSurface, IWindowsSearchSurface
 #pragma warning restore S2333
 {
     private readonly TanahpediaViewModel _viewModel = new();
@@ -48,10 +49,19 @@ public partial class TanahpediaPage : ContentPage
         }
     }
 
-    private async void OnSearchTitleClicked(object sender, EventArgs e) //NOSONAR
+    private async void OnSearchTitleClicked(object? sender, EventArgs e) //NOSONAR
     {
         await TanahpediaSearch.OpenAsync();
     }
+
+    /// <summary>Esc and the desktop Back inputs peel the search overlay (or its
+    /// filter sheet) before navigation (#2766).</summary>
+    bool IWindowsDesktopSurface.DismissTopmostSurface() => TanahpediaSearch.HandleBack();
+
+    bool IWindowsDesktopSurface.FocusInitialElement() => TanahpediaSearch.IsSearchOpen;
+
+    /// <summary>Ctrl+F opens the scoped Tanahpedia search (#2766).</summary>
+    Task IWindowsSearchSurface.OpenDesktopSearchAsync() => TanahpediaSearch.OpenAsync();
 
     protected override bool OnBackButtonPressed()
     {

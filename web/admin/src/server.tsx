@@ -1,5 +1,6 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { SESSION_EXPIRED_PREFIX } from "./lib/server-fn-errors";
+import { trackAdminRequest } from "./server/admin-shutdown.server";
 import {
 	buildClearSessionCookie,
 	buildSessionCookie,
@@ -10,21 +11,28 @@ import {
 	verifyIdToken,
 	verifyServiceAccessToken,
 } from "./server/auth";
-import { rescanDedicationExpiries } from "./server/dedication-expiry";
+import {
+	rescanDedicationExpiries,
+	startDedicationExpiryDiscovery,
+} from "./server/dedication-expiry";
 import { ensureEmailWorkerStarted } from "./server/email-worker-runtime.server";
 import {
 	measureCovEnabled,
+	productionRuntime,
 	skipAuthEnabled,
 } from "./server/environment.server";
+import { ensureContributionMigrationsStarted } from "./server/tanahpedia/contribution-migrations.server";
 
 // Local dev/test escape hatch only — fails closed in production (#3069).
 const SKIP_AUTH = skipAuthEnabled();
+if (productionRuntime()) ensureContributionMigrationsStarted();
 
 // Boot catch-up for expiry-instant invalidations (#2731): arms timers for
 // future dedication expiries and flushes ones that elapsed while the admin
 // was down. Skipped when the website endpoint is not configured — every
 // flush would no-op on the same check anyway.
 if (process.env.VITE_WEBSITE_URL && process.env.REVALIDATE_SECRET) {
+	startDedicationExpiryDiscovery();
 	void rescanDedicationExpiries().catch((error) =>
 		console.error("dedication expiry rescan failed:", error),
 	);
@@ -64,11 +72,26 @@ function resolveRequestOrigin(request: Request): {
 	};
 }
 
-export default createServerEntry({
-	async fetch(request) {
+const server = {
+	async fetch(request: Request) {
+		// A transient database failure clears the startup guard. Health checks
+		// and later requests can restart the pass without another deployment.
+		if (productionRuntime()) ensureContributionMigrationsStarted();
 		await ensureEmailWorkerStarted();
 		const url = new URL(request.url);
 		const { origin, isSecure } = resolveRequestOrigin(request);
+		if (url.pathname === "/api/contributions/migrate") {
+			const { handleContributionMigrationRequest } = await import(
+				"./server/tanahpedia/contribution-deployment.server"
+			);
+			return handleContributionMigrationRequest(request);
+		}
+		if (url.pathname.startsWith("/api/contributions/worker/")) {
+			const { handleContributionWorkerRequest } = await import(
+				"./server/tanahpedia/contribution-worker-http.server"
+			);
+			return handleContributionWorkerRequest(request);
+		}
 
 		// Native archivers enter only this explicit HTTP surface. They never reach
 		// TanStack server functions, which continue to require the admin SSO client.
@@ -147,6 +170,14 @@ export default createServerEntry({
 		}
 
 		return handler.fetch(request);
+	},
+};
+
+export default createServerEntry({
+	fetch(request) {
+		return productionRuntime()
+			? trackAdminRequest(() => server.fetch(request))
+			: server.fetch(request);
 	},
 });
 

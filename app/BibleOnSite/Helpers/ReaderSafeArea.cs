@@ -1,3 +1,4 @@
+using BibleOnSite.Config;
 using BibleOnSite.Controls;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -6,6 +7,9 @@ namespace BibleOnSite.Helpers;
 
 public static class ReaderSafeArea
 {
+    /// <summary>Height of the reader dock before the safe-area inset is added.</summary>
+    public static double BottomBarHeight => HomeUxPreview.Enabled ? 108 : 90;
+
     /// <summary>
     /// MAUI pads every Layout inside the device safe area by default
     /// (SafeAreaEdges = Container), and each Layout pads independently —
@@ -68,7 +72,7 @@ public static class ReaderSafeArea
     /// <param name="bottomInset">The window's bottom safe-area inset.</param>
     /// <param name="baseBarHeight">
     /// The bar's height with no inset — every reader passes
-    /// <see cref="Controls.ReaderBottomBar.TotalHeight"/>.
+    /// <see cref="BottomBarHeight"/>.
     /// </param>
     public static void ApplyBottomBarInset(ContentPage page, Layout bottomBar,
         ReaderFanMenu fanMenu, double bottomInset, double baseBarHeight)

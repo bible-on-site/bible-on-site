@@ -577,7 +577,10 @@ describe("Telegram enqueue and UI state", () => {
 			target_chat_id: -100111,
 			filename: "daily.pdf",
 		});
-		expect(state.jobs[0].caption).toContain("https://xn--febl3a.co.il/929/502");
+		expect(state.jobs[0].caption).toBe(
+			'תהלים א\nיז חשוון תשפז\nלימוד יומי בתנ"ך על הפרק\nhttps://xn--febl3a.co.il/929/502',
+		);
+		expect(state.jobs[0].caption).not.toContain(`(${date})`);
 		expect(
 			JSON.parse(mocks.sqs.mock.calls[0][0].input.Entries[0].MessageBody),
 		).toEqual({ kind: "telegram.send", jobId: job.id });

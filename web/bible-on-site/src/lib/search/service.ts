@@ -8,6 +8,9 @@
  */
 
 import { setImmediate } from "node:timers/promises";
+import { toLetters } from "gematry";
+import { getPerekByPerekId } from "@/data/perek-dto";
+import { pasukPlainText } from "@/lib/tanach/pasuk-plain-text";
 import { entryHref } from "@/lib/tanahpedia/synonym-resolution";
 import { searchPerakim, searchPesukim } from "./corpus";
 import {
@@ -185,13 +188,22 @@ export async function searchSite(
 		try {
 			add(
 				"pasuk",
-				searchPesukim(phrase, limit).map(({ entry, score }) => ({
-					type: "pasuk" as const,
-					title: entry.reference,
-					snippetHtml: searchSnippet(entry.text, phrase),
-					href: `/929/${entry.perekId}#pasuk-${entry.pasukNum}`,
-					score,
-				})),
+				searchPesukim(phrase, limit).map(({ entry, score }) => {
+					// Only scoring fields live in the index; display text and the
+					// canonical reference are re-derived here for the few returned
+					// hits instead of duplicating every verse in the server heap.
+					const perek = getPerekByPerekId(entry.perekId);
+					return {
+						type: "pasuk" as const,
+						title: `${perek.source} ${toLetters(entry.pasukNum)}`,
+						snippetHtml: searchSnippet(
+							pasukPlainText(perek.pesukim[entry.pasukNum - 1]),
+							phrase,
+						),
+						href: `/929/${entry.perekId}#pasuk-${entry.pasukNum}`,
+						score,
+					};
+				}),
 			);
 		} catch (error) {
 			fail("pasuk", error);

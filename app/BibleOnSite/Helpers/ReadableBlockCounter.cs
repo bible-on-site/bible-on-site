@@ -55,7 +55,7 @@ public static class ReadableBlockCounter
         {
             return 0;
         }
-        return ReadableSegments(html).Count(HasWordChar);
+        return ReadableSegments(ArticleFootnoteContent.StripForCounting(html)).Count(HasWordChar);
     }
 
     /// <summary>
@@ -86,6 +86,16 @@ public static class ReadableBlockCounter
             {
                 current.Append(c);
                 i += 1;
+                continue;
+            }
+            if (i + 3 < cleaned.Length && cleaned[i + 1] == '!' && cleaned[i + 2] == '-' && cleaned[i + 3] == '-')
+            {
+                var commentEnd = cleaned.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                if (commentEnd < 0)
+                {
+                    break;
+                }
+                i = commentEnd + 3;
                 continue;
             }
             if (ParseTagAt(cleaned, i) is not { } tag)

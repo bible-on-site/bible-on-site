@@ -8,7 +8,6 @@ import {
 	searchPerakim,
 	searchPesukim,
 } from "@/lib/search/corpus";
-import { normalizeSearchText } from "@/lib/search/normalize";
 
 describe("getPerekIndex", () => {
 	it("indexes all 929 perakim with canonical sources", () => {
@@ -64,10 +63,13 @@ describe("searchPesukim", () => {
 		const first = index.find(
 			(entry) => entry.perekId === 1 && entry.pasukNum === 1,
 		);
-		expect(first?.reference).toBe("בראשית א א");
-		expect(normalizeSearchText(first?.text ?? "")).toMatch(/^בראשית/);
-		// Raw pointed text (niqqud/taamim) is preserved for display.
-		expect(first?.text).toContain("ׁ");
+		// The index keeps only what scoring needs: display text and the
+		// canonical reference are re-derived per hit in the service layer.
+		expect(first).toEqual({
+			perekId: 1,
+			pasukNum: 1,
+			normalized: expect.stringMatching(/^בראשית ברא אלהים/),
+		});
 	});
 
 	it("finds pesukim by unvocalized query text", () => {
@@ -80,12 +82,62 @@ describe("searchPesukim", () => {
 	it("finds a distinctive phrase regardless of niqqud", () => {
 		const hits = searchPesukim("שמע ישראל", 10);
 		expect(hits.length).toBeGreaterThan(0);
-		const refs = hits.map((hit) => hit.entry.reference);
-		expect(refs).toContain("דברים ו ד");
+		const devarim = hits.find(
+			(hit) => hit.entry.perekId === 159 && hit.entry.pasukNum === 4,
+		);
+		expect(devarim).toBeDefined();
 	});
 
 	it("respects the limit", () => {
 		const hits = searchPesukim("את", 5);
 		expect(hits.length).toBeLessThanOrEqual(5);
+	});
+});
+
+describe("build-time warm-up artifact", () => {
+	const corpusKey = Symbol.for("bible-on-site.search-corpus");
+	const derivedKey = Symbol.for("bible-on-site.warm-derived");
+	// Injecting through the shared derived-data slot is the production seam:
+	// warmDerived() serves whatever the verified load cached on globalThis.
+	afterEach(() => {
+		Reflect.deleteProperty(globalThis, corpusKey);
+		Reflect.deleteProperty(globalThis, derivedKey);
+		jest.resetModules();
+	});
+
+	it("serves the indexes from the verified artifact when present", async () => {
+		jest.resetModules();
+		Reflect.deleteProperty(globalThis, corpusKey);
+		(globalThis as Record<symbol, unknown>)[derivedKey] = {
+			perakim: [
+				{
+					perekId: 1,
+					source: "artifact-source",
+					header: "artifact-header",
+					normalizedSource: "artifact-source",
+					normalizedHeader: "artifact-header",
+				},
+			],
+			pesukim: [
+				{
+					perekId: 1,
+					pasukNum: 1,
+					normalized: "artifact-text",
+				},
+			],
+			recitations: [],
+		};
+		const corpus = await import("@/lib/search/corpus");
+		expect(corpus.getPerekIndex()[0].source).toBe("artifact-source");
+		expect(corpus.getPasukIndex()[0].normalized).toBe("artifact-text");
+	});
+
+	it("falls back to live computation when no artifact is available", async () => {
+		// IS_TEST_ENV makes warmDerived resolve null — the live path.
+		jest.resetModules();
+		Reflect.deleteProperty(globalThis, corpusKey);
+		const corpus = await import("@/lib/search/corpus");
+		expect(corpus.getPerekIndex()).toHaveLength(929);
+		expect(corpus.getPasukIndex().length).toBeGreaterThan(20000);
 	});
 });

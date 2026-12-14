@@ -23,7 +23,10 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
 
     public FloatingSearchBar()
     {
+        DebugLog.Write("[Startup] FloatingSearchBar InitializeComponent");
         InitializeComponent();
+        DebugLog.Write("[Startup] FloatingSearchBar XAML initialized");
+        if (Config.HomeUxPreview.Enabled) { ConfigurePreviewSearch(); }
         BindingContext = _viewModel;
         LimitPicker.Value = _viewModel.ResultsLimit;
         _viewModel.PropertyChanged += (_, _) => UpdateStatus();
@@ -32,6 +35,7 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         // installed commentary pack (#2454). The subscriptions stay detached
         // while this control is unloaded so a popped reader is never kept
         // alive by the singleton services.
+        DebugLog.Write("[Startup] FloatingSearchBar availability watchers");
         AttachAvailabilityWatchers();
         Loaded += (_, _) =>
         {
@@ -47,8 +51,10 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
             _debounce?.Cancel();
             _viewModel.CancelSearch();
         };
+        DebugLog.Write("[Startup] FloatingSearchBar recent history");
         RefreshRecentHistory();
         _buildingFilters = false;
+        DebugLog.Write("[Startup] FloatingSearchBar constructed");
     }
 
     /// <summary>
@@ -140,7 +146,34 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
 
     public Task OpenAsync() => OpenSearchAsync();
 
+    /// <summary>Stops background work on navigation without clearing query or filter history.</summary>
+    public async Task SuspendAsync()
+    {
+        _debounce?.Cancel();
+        _viewModel.CancelSearch();
+        await HideKeyboardAsync();
+    }
+
+#if WINDOWS
+    public void FocusInput() => Dispatcher.Dispatch(() => _ = FocusInputWhenReadyAsync());
+
+    private async Task FocusInputWhenReadyAsync()
+    {
+        // Windows can report the search page open before the input's native
+        // presenter accepts focus (notably when Back restores an existing
+        // search surface). Retry briefly, but stop if the surface closes.
+        for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
+        {
+            if (SearchInput.IsFocused || SearchInput.Focus())
+            {
+                return;
+            }
+            await Task.Delay(50);
+        }
+    }
+#else
     public void FocusInput() => Dispatcher.Dispatch(() => SearchInput.Focus());
+#endif
 
     private async void OnSearchFocused(object? sender, FocusEventArgs e)
     {
@@ -184,6 +217,7 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
 
     public void Close()
     {
+        NavigationPicker.Hide();
         _debounce?.Cancel();
         _viewModel.CancelSearch();
         CloseFilterSheetImmediately();
@@ -621,7 +655,7 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         }
     }
 
-    private void OnResultSelected(object? sender, SelectionChangedEventArgs e)
+    private async void OnResultSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (e.CurrentSelection.FirstOrDefault() is not SearchResult result)
         {
@@ -632,8 +666,46 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         _debounce?.Cancel();
         _viewModel.CancelSearch();
         UpdateStatus();
-        _ = HideKeyboardAsync();
+        await HideKeyboardAsync();
+        if (result is ScreenSearchResult { Destination.Route: var route } && route == HomeNavigationSearch.IndexAction)
+        {
+            NavigationPicker.Show(PerekDataService.Instance.GetTodaysPerekId());
+            return;
+        }
         ResultSelected?.Invoke(this, result);
+    }
+
+    private void OnNavigationPerekSelected(int perekId)
+    {
+        if (PerekDataService.Instance.GetPerek(perekId) is { } perek)
+        {
+            ResultSelected?.Invoke(this, new PerekSearchResult(perek, _viewModel.SearchPhrase));
+        }
+    }
+
+    private void ConfigurePreviewSearch()
+    {
+        SearchHeader.HeightRequest = SharedTopBar.BarHeight;
+        SearchHeader.Padding = new Thickness(8);
+        SearchHeader.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#111C2C"));
+        foreach (var action in new[] { NavigationButton, ClearButton })
+        {
+            action.Style = AppButtonStyles.Icon;
+            action.VerticalOptions = LayoutOptions.Center;
+        }
+        SearchInput.HeightRequest = 52;
+        SearchInput.FontSize = 19;
+        SearchInputSurface.HeightRequest = 52;
+        SearchInputSurface.VerticalOptions = LayoutOptions.Center;
+        if (SearchHeader.Content is Grid headerRow) { headerRow.ColumnSpacing = 6; }
+        SearchInputSurface.SetAppThemeColor(BackgroundColorProperty, Colors.White, Color.FromArgb("#243C5D"));
+        if (FilterChips.Content is HorizontalStackLayout chips)
+        {
+            foreach (var target in chips.Children.OfType<TappableView>())
+            {
+                target.MinimumHeightRequest = 48;
+            }
+        }
     }
 
     private Task AnimateSearchPageAsync()

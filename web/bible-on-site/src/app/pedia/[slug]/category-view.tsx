@@ -135,7 +135,7 @@ export async function CategoryView({
 	});
 
 	return (
-		<div className={styles.tanahpediaPage}>
+		<main className={styles.tanahpediaPage}>
 			<JsonLd data={categoryGraph} />
 			<TanahpediaBreadcrumb currentCategory={currentCategory} />
 			<h1 className={styles.pageTitle}>{label}</h1>
@@ -161,6 +161,7 @@ export async function CategoryView({
 			{homepage?.content && !sub && (
 				<div
 					className={styles.homepageContent}
+					data-tanahpedia-article-scope=""
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify
 					dangerouslySetInnerHTML={{
 						__html: DOMPurify.sanitize(
@@ -215,6 +216,6 @@ export async function CategoryView({
 					חזרה לתנכפדיה
 				</Link>
 			</div>
-		</div>
+		</main>
 	);
 }

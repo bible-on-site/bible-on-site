@@ -4,25 +4,31 @@
  * they read the stored decoration. See docs/data/reading-metrics.md.
  */
 import { countTextWords } from "./count";
-import { htmlToReadableSegments } from "./text";
+import {
+	htmlToPlainText,
+	htmlToReadableSegments,
+	stripArticleFootnoteContent,
+} from "./text";
 
 export {
 	countTextWords,
 	normalizeForCount,
 } from "./count";
-export {
-	decodeEntities,
-	htmlToPlainText,
-	htmlToReadableSegments,
-	stripScriptsAndStyles,
-} from "./text";
+export type { CorpusPasuk, CorpusSegment } from "./perek";
+export { pasukCountedText } from "./perek";
 export {
 	estimateReadingSeconds,
 	READING_METRICS_CALC_VERSION,
 	READING_WORDS_PER_MINUTE,
 } from "./policy";
-export { pasukCountedText } from "./perek";
-export type { CorpusPasuk, CorpusSegment } from "./perek";
+export {
+	decodeEntities,
+	htmlToPlainText,
+	htmlToReadableSegments,
+	stripArticleFootnoteContent,
+	READABLE_BLOCK_TAGS,
+	stripScriptsAndStyles,
+} from "./text";
 
 export interface BlockCounts {
 	/** Total readable words — the `word_count` persisted on the metric row. */
@@ -45,5 +51,22 @@ export function countHtmlBlocks(html: string | null | undefined): BlockCounts {
 	return {
 		wordCount: blocks.reduce((sum, count) => sum + count, 0),
 		blocks,
+	};
+}
+
+/**
+ * Article counting boundary (#3876): footnote/endnote apparatus is reference
+ * material outside the article estimate and progress units. `countedText` is
+ * the canonical source-text form used for `source_hash`.
+ */
+export function countArticleHtmlBlocks(
+	html: string | null | undefined,
+): BlockCounts & {
+	countedText: string;
+} {
+	const countedHtml = stripArticleFootnoteContent(html ?? "");
+	return {
+		...countHtmlBlocks(countedHtml),
+		countedText: htmlToPlainText(countedHtml),
 	};
 }

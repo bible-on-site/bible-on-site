@@ -8,6 +8,7 @@ import {
 } from "@/data/parasha/parasha-units";
 import type { ReadingUnit } from "@/lib/reading/contract";
 import { canonicalPasukCount } from "@/lib/reading/queries";
+import { haftaraVariantVisibility } from "@/lib/minhag-preferences";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import styles from "../page.module.css";
 
@@ -32,6 +33,7 @@ export function HaftaraSection({
 	const joinedPair = PARASHA_JOINED_PAIRS.find((pair) =>
 		pair.includes(unit.heading),
 	);
+	const visibility = haftaraVariantVisibility(entry.haftarot);
 	const notes = [
 		...entry.notes,
 		...(joinedPair
@@ -51,7 +53,20 @@ export function HaftaraSection({
 			{auxReadings.map((aux) => {
 				const source = entry.haftarot.find((h) => h.id === aux.id);
 				return (
-					<div key={aux.id} className={styles.haftaraVariant}>
+					<div
+						key={aux.id}
+						className={styles.haftaraVariant}
+						data-haftara-variant=""
+						data-haftara-show-sefaradi={
+							visibility.sefaradi.has(aux.id) ? "" : undefined
+						}
+						data-haftara-show-ashkenazi={
+							visibility.ashkenazi.has(aux.id) ? "" : undefined
+						}
+						data-haftara-show-temani={
+							visibility.temani.has(aux.id) ? "" : undefined
+						}
+					>
 						<h3 className={styles.haftaraVariantHeading}>
 							הפטרה - {aux.label}
 						</h3>

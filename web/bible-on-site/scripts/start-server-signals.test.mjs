@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
+	eventLoopMarkerMs,
 	fixture,
 	freePort,
 	httpServer,
@@ -25,14 +27,15 @@ server.listen(Number(process.env.PORT), '0.0.0.0', () => {
 process.on('SIGTERM', () => server.close(() => process.exit(143)));
 `;
 		const server = await fixture(t, source, {
-			drainMs: 500,
-			quietMs: 0,
+			quietMs: 100,
 			pollMs: 1,
+			measure: "1",
 			port,
 			env: { PORT: String(port) },
 			// Hold the first request initialization until the real child has
 			// signaled its parent. This reproduces lazy HTTP-client startup
-			// deterministically without enlarging the signal-test deadline.
+			// deterministically; the measured busy connection keeps the drain alive
+			// until the test observes the signal marker and releases it.
 			beforeStart: `
 const { existsSync } = await import('node:fs');
 const { join } = await import('node:path');
@@ -50,6 +53,7 @@ fetch = (...args) => {
 `,
 		});
 		await server.waitFor("Website draining");
+		await writeFile(server.measureFile, "0");
 		assert.deepEqual(await server.exited, [143, null]);
 		assert.match(server.output(), /saw no inbound connections/);
 	},
@@ -59,17 +63,27 @@ test(
 	"retains a real listener during DNS drain before forwarding SIGTERM and exiting",
 	nativeSignals,
 	async (t) => {
-		const server = await fixture(t, httpServer, { drainMs: 500 });
+		const server = await fixture(t, httpServer, {
+			quietMs: 100,
+			pollMs: 1,
+			minDrainMs: 0,
+			routerCacheMs: 0,
+			measure: "1",
+		});
 		await server.waitFor("READY ");
 		const port = Number(server.output().match(/READY \d+ (\d+)/)[1]);
 		server.wrapper.kill("SIGTERM");
-		await server.waitFor("Website draining");
+		await server.waitFor("Website draining", eventLoopMarkerMs);
 		server.wrapper.kill("SIGTERM");
 		const response = await fetch(`http://127.0.0.1:${port}`, {
 			signal: AbortSignal.timeout(1_000),
 		});
 		assert.equal(response.status, 200);
 		assert.equal(await response.text(), "unchanged reader");
+		// Drive the quiet transition deterministically instead of racing a short
+		// drain deadline. The busy metric keeps the listener open until the real
+		// request above has proved it stayed usable.
+		await writeFile(server.measureFile, "0");
 		assert.deepEqual(await server.exited, [143, null]);
 		assert.equal(server.output().match(/Website draining/g).length, 1);
 	},
@@ -100,7 +114,7 @@ test(
 		await server.waitFor("READY ");
 		const started = Date.now();
 		server.wrapper.kill("SIGTERM");
-		await server.waitFor("Website draining");
+		await server.waitFor("Website draining", eventLoopMarkerMs);
 		// Quiet from the start, but DNS removal may still be propagating.
 		await sleep(400);
 		assert.equal(
@@ -131,7 +145,7 @@ test(
 		await server.waitFor("READY ");
 		const started = Date.now();
 		server.wrapper.kill("SIGTERM");
-		await server.waitFor("Website draining");
+		await server.waitFor("Website draining", eventLoopMarkerMs);
 		assert.deepEqual(await server.exited, [143, null]);
 		const elapsed = Date.now() - started;
 		assert.ok(

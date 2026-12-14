@@ -496,10 +496,7 @@ public class DivineNameMaskingTests
 
             using (DivineNameMasking.Scope(Enabled()))
             {
-                TikkunKorimTextBuilder.BuildWords(pesukim, false, false)
-                    .Select(w => w.Text).Should().Equal("א", "ה'", "א-להים");
-                // hideMarks is a no-op on masked words (they carry no marks).
-                TikkunKorimTextBuilder.BuildWords(pesukim, false, true)
+                TikkunKorimTextBuilder.BuildWords(pesukim, false)
                     .Select(w => w.Text).Should().Equal("א", "ה'", "א-להים");
             }
         }
@@ -511,13 +508,13 @@ public class DivineNameMaskingTests
             var service = PreferencesService.CreateForTesting(storage);
             service.Load();
             var viewModel = new PerekViewModel(service, null, null, null, null, null, null, null);
-            var revision = viewModel.DivineNameMaskingRevision;
+            var revision = viewModel.TextDisplayRevision;
             viewModel.DivineNameMaskingEnabled.Should().BeTrue();
 
             viewModel.DivineNameMaskingEnabled = false;
 
             viewModel.DivineNameMaskingEnabled.Should().BeFalse();
-            viewModel.DivineNameMaskingRevision.Should().Be(revision + 1);
+            viewModel.TextDisplayRevision.Should().Be(revision + 1);
             storage.Get("divineNameMaskingEnabled", true).Should().BeFalse();
         }
 
@@ -528,11 +525,11 @@ public class DivineNameMaskingTests
             var service = PreferencesService.CreateForTesting(storage);
             service.Load();
             var viewModel = new PerekViewModel(service, null, null, null, null, null, null, null);
-            var revision = viewModel.DivineNameMaskingRevision;
+            var revision = viewModel.TextDisplayRevision;
 
             service.DivineNameMaskYhwh = DivineNameMaskOption.Dalet;
 
-            viewModel.DivineNameMaskingRevision.Should().Be(revision + 1);
+            viewModel.TextDisplayRevision.Should().Be(revision + 1);
         }
     }
 

@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	hasLegacyFootnotes,
@@ -53,6 +54,18 @@ describe("migrateLegacyFootnotes", () => {
 		it("leaves orphan bodies alone when no reference points at them", () => {
 			const html = '<p>גוף</p><p id="note-1"><strong>א.</strong> טקסט</p>';
 			expect(migrateLegacyFootnotes(html)).toBe(html);
+		});
+	});
+
+	describe("when the sanitizer cannot produce a fragment", () => {
+		it("throws instead of dropping the content", () => {
+			const sanitize = vi
+				.spyOn(DOMPurify, "sanitize")
+				.mockImplementation(() => null as never);
+			expect(() => migrateLegacyFootnotes(LEGACY_REF_PARAGRAPH)).toThrow(
+				"Sanitized footnote HTML could not be parsed",
+			);
+			sanitize.mockRestore();
 		});
 	});
 

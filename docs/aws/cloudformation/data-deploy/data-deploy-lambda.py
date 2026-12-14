@@ -1,23 +1,30 @@
 """Lambda function for deploying SQL data to RDS MySQL.
 
 This Lambda is deployed as: bible-on-site-db-populator
-Runtime: Python 3.14
+Runtime: Python 3.15
 Handler: index.handler
 
 Deployment:
-    mkdir lambda-package && cd lambda-package
-    pip install pymysql -t .
-    cp data-deploy-lambda.py index.py
-    zip -r ../lambda.zip .
+    cd devops && bun run package:data-lambda
     aws lambda update-function-code \
         --function-name bible-on-site-db-populator \
         --zip-file fileb://lambda.zip \
         --region il-central-1
+
+    The packager (devops/deploy/data-deploy/package-lambda.mts) pip-installs
+    requirements.txt, copies this file as index.py, downloads the il-central-1
+    RDS CA bundle as rds-ca.pem, and verifies the zip layout — the
+    cross-platform replacement for the manual unix steps, which needed a zip
+    tool the Windows operator workstation does not have. The full bounded
+    procedure (rollback artifact, revision guard, verification, endpoint
+    retirement) is in devops/deploy/README.md.
 """
 
 import json
 import os
 import re
+import ssl
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 import boto3
 import pymysql
@@ -100,6 +107,13 @@ def db_credentials(event):
     }
 
 
+def database_tls(host):
+    """Verify the RDS certificate and hostname for every non-loopback connection."""
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return None
+    return ssl.create_default_context(cafile=Path(__file__).with_name("rds-ca.pem"))
+
+
 def handler(event, context):
     """Lambda handler for database population.
 
@@ -128,6 +142,7 @@ def handler(event, context):
         **credentials,
         connect_timeout=30,
         autocommit=True,
+        ssl=database_tls(credentials["host"]),
     )
 
     try:

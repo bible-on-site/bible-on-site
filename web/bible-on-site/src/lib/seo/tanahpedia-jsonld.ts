@@ -1,10 +1,13 @@
 import type { Graph, Thing } from "schema-dts";
 import { isoDurationSeconds } from "@/lib/reading-metrics";
 import { categoryHref } from "@/lib/tanahpedia/category-slug";
+import { selectedPediaImageLink } from "@/lib/tanahpedia/image-selection";
 import { normalizeFootnoteHtml } from "@/lib/tanahpedia/normalize-footnotes";
 import type {
 	EntityType,
 	EntryWithEntities,
+	PediaImage,
+	PediaImageLink,
 	PersonFamilyRelatedPerson,
 	PersonFamilySummary,
 	PlaceMapMarker,
@@ -95,6 +98,40 @@ function relatedRef(person: PersonFamilyRelatedPerson): { "@id": string } {
 	return { "@id": entityRefId(person.entityId, person.entryUniqueName) };
 }
 
+/**
+ * The `ImageObject` node for a public pedia image (#3769), carrying the
+ * Google-recognized attribution metadata: `contentUrl`, `creator`,
+ * `creditText`, `copyrightNotice` and `license`/`acquireLicensePage` where
+ * applicable. A public-domain statement stays distinct from a license —
+ * `copyrightNotice` records it and no `license` is emitted.
+ */
+export function pediaImageObject(image: PediaImage): Record<string, unknown> {
+	const node: Record<string, unknown> = {
+		"@type": "ImageObject",
+		contentUrl: absUrl(image.url),
+		url: absUrl(image.url),
+		name: image.altText,
+	};
+	if (image.width != null) node.width = image.width;
+	if (image.height != null) node.height = image.height;
+	if (image.caption) node.caption = image.caption;
+	if (image.creator) {
+		node.creator = { "@type": "Person", name: image.creator };
+	}
+	if (image.creditLine) node.creditText = image.creditLine;
+	if (image.isPublicDomain) {
+		node.copyrightNotice = "Public domain";
+	} else if (image.licenseName) {
+		node.copyrightNotice = image.licenseName;
+		if (image.licenseUrl) node.license = absUrl(image.licenseUrl);
+		if (image.sourceUrl) node.acquireLicensePage = absUrl(image.sourceUrl);
+	}
+	if (image.sourceName) {
+		node.provider = { "@type": "Organization", name: image.sourceName };
+	}
+	return node;
+}
+
 export interface EntryGraphInput {
 	entry: EntryWithEntities;
 	personFamily: PersonFamilySummary | null;
@@ -103,12 +140,23 @@ export interface EntryGraphInput {
 	category: { label: string; entityType: EntityType } | null;
 	/** Verified external references keyed by entityId (Phase 4 `sameAs`). */
 	sameAsByEntityId?: Record<string, string[]>;
+	/** Entry-scope public image links (#3769). */
+	entryImages?: PediaImageLink[];
+	/** Entity-scope public image links for the entry's entities. */
+	entityImages?: PediaImageLink[];
 }
 
 /** Build the `@graph` for a Tanahpedia entry page (`/pedia/[uniqueName]`). */
 export function buildEntryGraph(input: EntryGraphInput): Graph {
-	const { entry, personFamily, placeMarkers, category, sameAsByEntityId } =
-		input;
+	const {
+		entry,
+		personFamily,
+		placeMarkers,
+		category,
+		sameAsByEntityId,
+		entryImages = [],
+		entityImages = [],
+	} = input;
 	const path = entryPath(entry.uniqueName);
 	const pageUrl = absUrl(path);
 	const termId = `${pageUrl}#term`;
@@ -135,14 +183,23 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 			node.sameAs = sameAs;
 		}
 
+		// The entity's selected public image (#3769) — the same primary the
+		// rendered gallery surfaces.
+		const entityImage = selectedPediaImageLink(entityImages, ee.entityId);
+		if (entityImage) {
+			node.image = pediaImageObject(entityImage.image);
+		}
+
 		if (ee.entityType === "PLACE") {
 			const marker = placeMarkers.find((m) => m.placeName === ee.entityName);
 			if (marker) {
-				node.geo = {
-					"@type": "GeoCoordinates",
-					latitude: marker.lat,
-					longitude: marker.lng,
-				};
+				if (marker.lat !== null && marker.lng !== null) {
+					node.geo = {
+						"@type": "GeoCoordinates",
+						latitude: marker.lat,
+						longitude: marker.lng,
+					};
+				}
 				if (marker.modernName) {
 					node.alternateName = marker.modernName;
 				}
@@ -202,14 +259,6 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 		name: entry.title,
 		url: pageUrl,
 		inDefinedTermSet: { "@id": TANAHPEDIA_SET_ID },
-		// Stored complete-text baseline (#2607) — on the DefinedTerm content
-		// node, never on the entity (Person/Place) nodes.
-		...(entry.metric?.wordCount != null
-			? { wordCount: entry.metric.wordCount }
-			: {}),
-		...(entry.metric?.estimatedSeconds != null
-			? { timeRequired: isoDurationSeconds(entry.metric.estimatedSeconds) }
-			: {}),
 	};
 	if (hasContent(entry.content)) {
 		/* Normalized HTML keeps generated footnote markers (data-marker
@@ -242,11 +291,32 @@ export function buildEntryGraph(input: EntryGraphInput): Graph {
 		isPartOf: { "@id": WEBSITE_ID },
 		breadcrumb: { "@id": breadcrumb["@id"] },
 		mainEntity: { "@id": termId },
+		// Stored complete-text baseline (#2607) — on the WebPage
+		// (CreativeWork) node describing the entry's prose. The DefinedTerm
+		// and Person/Place/Thing entity nodes stay metric-free: reading
+		// time never hangs on the catalogued entity as if it were prose.
+		...(entry.metric?.wordCount != null
+			? { wordCount: entry.metric.wordCount }
+			: {}),
+		...(entry.metric?.estimatedSeconds != null
+			? { timeRequired: isoDurationSeconds(entry.metric.estimatedSeconds) }
+			: {}),
 	};
 	if (focal) {
 		webPage.about = {
 			"@id": entityRefId(focal.entityId, entry.uniqueName),
 		};
+	}
+	// The page's representative image: the selected entry-scope image, else —
+	// only when the entry has an unambiguous single subject — that entity's
+	// selected image (#3769). Every emitted image is one the page renders.
+	const pageLink =
+		selectedPediaImageLink(entryImages) ??
+		(entry.entities.length === 1
+			? selectedPediaImageLink(entityImages, entry.entities[0].entityId)
+			: null);
+	if (pageLink) {
+		webPage.image = pediaImageObject(pageLink.image);
 	}
 	if (modified) {
 		webPage.dateModified = modified;

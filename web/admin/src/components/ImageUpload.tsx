@@ -1,3 +1,4 @@
+import { Upload } from "lucide-react";
 import { useCallback, useState } from "react";
 
 interface ImageUploadProps {
@@ -71,6 +72,8 @@ export function ImageUpload({
 	const handleChange = useCallback(
 		(e: React.ChangeEvent<HTMLInputElement>) => {
 			const file = e.target.files?.[0];
+			// Reset so picking the same file again fires another change event
+			e.target.value = "";
 			if (file) {
 				handleFile(file);
 			}
@@ -120,7 +123,11 @@ export function ImageUpload({
 					</div>
 				) : (
 					<>
-						<div className="text-4xl mb-3">📤</div>
+						<Upload
+							size={36}
+							className="mx-auto mb-3 text-gray-400"
+							aria-hidden="true"
+						/>
 						<input
 							type="file"
 							accept="image/*"

@@ -1,43 +1,23 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { resolveCalendarDay } from "@/data/learning-schedule";
+import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
 import {
 	isPushServiceEndpoint,
 	isWebPushConfigured,
 	sendDailyPerek,
 } from "@/lib/web-push";
+import {
+	DAILY_REMINDER_TIME,
+	dailyReminderContext,
+} from "@/lib/web-push/schedule";
 import { getCurrentDate } from "@/util/date";
-import { constructTsetAwareHDate } from "@/util/hebdates-util";
+import {
+	constructTsetAwareHDate,
+	getNextJerusalemNightfall,
+} from "@/util/hebdates-util";
 
 export const dynamic = "force-dynamic";
-
-/** A targeting body of `{"endpoint": "<url>"}` is well under 1 KB. */
-const MAX_BODY_BYTES = 4 * 1024;
-
-/**
- * Read the optional targeting body. An empty body is the broadcast path;
- * anything non-empty must be well-formed JSON within the size limit, so a
- * malformed request can never silently broadcast to every subscriber.
- */
-async function readBody(
-	request: Request,
-): Promise<{ ok: boolean; body: unknown }> {
-	let text: string;
-	try {
-		text = await request.text();
-	} catch {
-		console.warn("Push daily request body read failed");
-		return { ok: false, body: null };
-	}
-	if (text.length === 0) return { ok: true, body: undefined };
-	if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES)
-		return { ok: false, body: null };
-	try {
-		return { ok: true, body: JSON.parse(text) };
-	} catch {
-		return { ok: false, body: null };
-	}
-}
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -48,7 +28,7 @@ function isAuthorized(request: Request): boolean {
 }
 
 /**
- * Sends today's perek to every push subscriber (#1096). Called once a day by
+ * Sends today's perek to every push subscriber (#1096). Called on study mornings by
  * `.github/workflows/web-push-daily.yml` with `Authorization: Bearer
  * $PUSH_SEND_SECRET`.
  *
@@ -73,10 +53,17 @@ export async function POST(request: Request) {
 	if (!isAuthorized(request)) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
-	const parsed = await readBody(request);
-	const body = parsed.body;
+	// An empty body is the broadcast path; anything non-empty must be
+	// well-formed JSON within the size limit, so a malformed request can
+	// never silently broadcast to every subscriber.
+	const result = await readBoundedJson(request, MAX_JSON_BODY_BYTES);
+	if (result.status === "unreadable") {
+		console.warn("Push daily request body read failed");
+	}
+	const ok = result.status === "parsed" || result.status === "empty";
+	const body = result.status === "parsed" ? result.value : undefined;
 	if (
-		!parsed.ok ||
+		!ok ||
 		(body !== undefined &&
 			(body === null || typeof body !== "object" || Array.isArray(body)))
 	) {
@@ -92,13 +79,54 @@ export async function POST(request: Request) {
 		}
 		endpoint = candidate;
 	}
-	const day = resolveCalendarDay(constructTsetAwareHDate(getCurrentDate()));
+	const now = getCurrentDate();
+	const reminder = dailyReminderContext(now);
+	if (endpoint === undefined && !reminder.due) {
+		return NextResponse.json({
+			skipped: "outside-jerusalem-reminder-window",
+			configuredTime: DAILY_REMINDER_TIME,
+			reminderDate: reminder.dateKey,
+			jerusalemTime: reminder.jerusalemTime,
+		});
+	}
+	const day = resolveCalendarDay(constructTsetAwareHDate(now));
 	if (day.status !== "study" || day.perekId === undefined) {
-		return NextResponse.json({ skipped: day.status });
+		return NextResponse.json({
+			skipped: day.status,
+			reminderDate: reminder.dateKey,
+			jerusalemTime: reminder.jerusalemTime,
+		});
 	}
 	try {
-		const result = await sendDailyPerek(day.perekId, endpoint);
-		return NextResponse.json({ perekId: day.perekId, ...result });
+		const studyDayKey = String(day.dateNumber);
+		const result = await sendDailyPerek(
+			day.perekId,
+			reminder.dateKey,
+			endpoint,
+			getNextJerusalemNightfall(now),
+		);
+		// `curl --fail-with-body` is the only signal the scheduled workflow
+		// has: a run where every attempted send failed must come back
+		// non-2xx (#3499), and a targeted delivery check that matched
+		// nothing live (unknown or just-pruned endpoint) reports the miss
+		// rather than a green `{sent: 0}`.
+		const status =
+			result.sent === 0 && result.failed > 0
+				? 502
+				: endpoint !== undefined && result.sent === 0
+					? 404
+					: 200;
+		return NextResponse.json(
+			{
+				perekId: day.perekId,
+				...result,
+				reminderDate: reminder.dateKey,
+				studyDayKey,
+				jerusalemTime: reminder.jerusalemTime,
+				sentAt: new Date().toISOString(),
+			},
+			{ status },
+		);
 	} catch {
 		console.error("Daily web push failed");
 		return NextResponse.json({ error: "Send failed" }, { status: 500 });

@@ -1,5 +1,6 @@
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
+using BibleOnSite.Config;
 
 namespace BibleOnSite.Controls;
 
@@ -21,13 +22,24 @@ namespace BibleOnSite.Controls;
 /// </summary>
 public class SharedTopBar : ContentView
 {
-    public static double BarHeight => 56;
+    public static double BarHeight => HomeUxPreview.Enabled ? 72 : 56;
     public static double EdgeWidth => 48;
-    public static double PillHeight => 40;
-    public static double PillCornerRadius => 14;
+    public static double PillHeight => HomeUxPreview.Enabled ? 52 : 40;
+    public static double PillCornerRadius => HomeUxPreview.Enabled ? 16 : 14;
 
-    internal static readonly Color BandLight = Color.FromArgb("#F2F7FE");
-    internal static readonly Color BandDark = Color.FromArgb("#20304A");
+    /// <summary>
+    /// Nav-capsule segment width (#3683): the border's old 2-unit side inset
+    /// is folded into each button's bounds so interaction fills (pressed,
+    /// hovered, disabled) paint all the way to the capsule's rounded edge
+    /// while the capsule keeps its exact footprint and segment divider.
+    /// </summary>
+    public static double CapsuleSegmentWidth => EdgeWidth + 2;
+
+    private static readonly Color RegularBandLight = Color.FromArgb("#F2F7FE");
+    private static readonly Color RegularBandDark = Color.FromArgb("#20304A");
+    private static readonly Color PreviewBandDark = Color.FromArgb("#111C2C");
+    internal static Color BandLight => HomeUxPreview.Enabled ? Colors.White : RegularBandLight;
+    internal static Color BandDark => HomeUxPreview.Enabled ? PreviewBandDark : RegularBandDark;
     internal static readonly Color SeparatorLight = Color.FromArgb("#DBE8F8");
     internal static readonly Color SeparatorDark = Color.FromArgb("#47658E");
     internal static readonly Color DisabledGlyphLight = Color.FromArgb("#8A97A8");
@@ -44,11 +56,21 @@ public class SharedTopBar : ContentView
         BackChromePolicy.ShowCapsuleBack(BackChrome.CompileTimePlatform,
             InAppBackButtonPreference.PlatformDefault);
 
+    /// <summary>
+    /// Windows keeps navigation chrome out of the page band because its title
+    /// bar owns the single Back/hamburger row (#3923); touch platforms keep
+    /// the capsule. Compile-time only, like <see cref="CapsuleBackDefault"/>.
+    /// </summary>
+    private static readonly bool CapsuleNavigationVisible =
+        BackChromePolicy.ShowTopBarNavigation(BackChrome.CompileTimePlatform);
+
     private readonly Grid _band;
     private readonly Border _capsuleBorder;
     private readonly HorizontalStackLayout _capsule;
     private readonly ContentView _centerHost = new();
-    private readonly ContentView _trailingHost = new();
+    // Reserve the longstanding one-action width even when empty, but let the
+    // Auto column grow when a reader hosts several trailing actions (#3884).
+    private readonly ContentView _trailingHost = new() { MinimumWidthRequest = EdgeWidth };
 
     /// <summary>The hamburger inside the capsule; always opens the Shell flyout.</summary>
     public Button NavigationButton { get; }
@@ -63,6 +85,8 @@ public class SharedTopBar : ContentView
 
     /// <summary>The capsule layout holding hamburger first and Back second.</summary>
     public HorizontalStackLayout NavCapsule => _capsule;
+
+    internal Button NavigationFocusTarget => HomeUxPreview.Enabled ? BackButton : NavigationButton;
 
     /// <summary>
     /// Override for the flyout action, kept injectable for tests. The
@@ -85,9 +109,11 @@ public class SharedTopBar : ContentView
     /// </summary>
     public Func<bool>? BackInvoker { get; set; }
 
+    internal IAppNavigator Navigator { get; set; } = ShellAppNavigator.Instance;
+
     public static readonly BindableProperty CenterContentProperty =
         BindableProperty.Create(nameof(CenterContent), typeof(View), typeof(SharedTopBar),
-            propertyChanged: (bindable, _, value) => ((SharedTopBar)bindable)._centerHost.Content = (View?)value);
+            propertyChanged: (bindable, _, value) => ((SharedTopBar)bindable).SetCenterContent((View?)value));
     /// <summary>Content placed in the center slot (title pill, search field).</summary>
     public View? CenterContent
     {
@@ -95,9 +121,18 @@ public class SharedTopBar : ContentView
         set => SetValue(CenterContentProperty, value);
     }
 
+    private void SetCenterContent(View? content)
+    {
+        _centerHost.Content = content;
+        if (HomeUxPreview.Enabled && content is Button title)
+        {
+            AppButtonStyles.Apply(title, AppButtonStyles.ToolbarTitle);
+        }
+    }
+
     public static readonly BindableProperty TrailingContentProperty =
         BindableProperty.Create(nameof(TrailingContent), typeof(View), typeof(SharedTopBar),
-            propertyChanged: (bindable, _, value) => ((SharedTopBar)bindable)._trailingHost.Content = (View?)value);
+            propertyChanged: (bindable, previous, value) => ((SharedTopBar)bindable).SetTrailingContent((View?)previous, (View?)value));
     /// <summary>Content placed in the trailing slot (page menu, clear button).</summary>
     public View? TrailingContent
     {
@@ -105,10 +140,41 @@ public class SharedTopBar : ContentView
         set => SetValue(TrailingContentProperty, value);
     }
 
+    private void SetTrailingContent(View? previous, View? content)
+    {
+        if (previous is not null) { previous.PropertyChanged -= OnTrailingContentChanged; }
+        _trailingHost.Content = content;
+        if (content is not null) { content.PropertyChanged += OnTrailingContentChanged; }
+        if (HomeUxPreview.Enabled && content is Button action)
+        {
+            AppButtonStyles.Apply(action, AppButtonStyles.Icon);
+            action.VerticalOptions = LayoutOptions.Center;
+        }
+        UpdatePreviewTrailingWidth();
+    }
+
+    private void OnTrailingContentChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(IsVisible)) { UpdatePreviewTrailingWidth(); }
+    }
+
+    private void UpdatePreviewTrailingWidth()
+    {
+        if (HomeUxPreview.Enabled)
+        {
+            _band.ColumnDefinitions[2].Width = TrailingContent?.IsVisible == true ? GridLength.Auto : new GridLength(0);
+        }
+    }
+
     public static readonly BindableProperty ShowBackProperty =
         BindableProperty.Create(nameof(ShowBack), typeof(bool), typeof(SharedTopBar), CapsuleBackDefault,
-            propertyChanged: (bindable, _, value) =>
-                ((SharedTopBar)bindable).BackButton.IsVisible = (bool)value);
+            propertyChanged: (bindable, _, value) => ((SharedTopBar)bindable).ApplyBackVisibility((bool)value));
+
+    private void ApplyBackVisibility(bool showBack)
+    {
+        if (HomeUxPreview.Enabled) { NavigationButton.IsVisible = showBack; }
+        else { BackButton.IsVisible = showBack; }
+    }
     /// <summary>
     /// Whether the capsule reserves its Back slot at all. Driven by
     /// <see cref="BackChrome"/> from the persisted platform preference —
@@ -139,7 +205,7 @@ public class SharedTopBar : ContentView
             propertyChanged: (bindable, _, value) =>
             {
                 // Element.AutomationId may only be assigned once.
-                if (value is string id && id.Length > 0)
+                if (!HomeUxPreview.Enabled && value is string id && id.Length > 0)
                 {
                     ((SharedTopBar)bindable).NavigationButton.AutomationId = id;
                 }
@@ -158,9 +224,13 @@ public class SharedTopBar : ContentView
             Text = Fonts.FluentUI.navigation_24_regular,
             FontFamily = "FluentIcons",
             FontSize = 24,
-            WidthRequest = EdgeWidth,
+            WidthRequest = CapsuleSegmentWidth,
             Padding = 0,
+            // Ghost chrome inside the capsule pill: the shared Secondary
+            // outline and 48dp floor have no surface to ring here (#3454).
             BackgroundColor = Colors.Transparent,
+            BorderWidth = 0,
+            MinimumHeightRequest = 0,
             VerticalOptions = LayoutOptions.Fill,
         };
         NavigationButton.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
@@ -171,19 +241,24 @@ public class SharedTopBar : ContentView
         ToolTipProperties.SetText(NavigationButton, "תפריט ניווט");
 #endif
         NavigationButton.Clicked += OnBarNavigationClicked;
+        if (HomeUxPreview.Enabled) { NavigationButton.AutomationId = "TopBarBackButton"; }
 
         BackButton = new Button
         {
             Text = BackGlyph(FlowDirection.RightToLeft),
             FontFamily = "FluentIcons",
             FontSize = 22,
-            WidthRequest = EdgeWidth,
+            WidthRequest = CapsuleSegmentWidth,
             Padding = 0,
+            // Ghost chrome inside the capsule pill: the shared Secondary
+            // outline and 48dp floor have no surface to ring here (#3454).
             BackgroundColor = Colors.Transparent,
+            BorderWidth = 0,
+            MinimumHeightRequest = 0,
             VerticalOptions = LayoutOptions.Fill,
             IsVisible = CapsuleBackDefault,
             IsEnabled = false,
-            AutomationId = "TopBarBackButton",
+            AutomationId = HomeUxPreview.Enabled ? "TopBarHomeButton" : "TopBarBackButton",
         };
         SemanticProperties.SetDescription(BackButton, "חזור");
         ApplyBackEnabledVisual();
@@ -203,10 +278,16 @@ public class SharedTopBar : ContentView
             },
             Stroke = Colors.Transparent,
             StrokeThickness = 0,
-            Padding = new Thickness(2, 0),
+            // Zero inner padding on purpose (#3683): the old 2-unit side inset
+            // left a pill-colored sliver beside the active segment fill. The
+            // inset now lives inside each segment's width
+            // (CapsuleSegmentWidth), so fills reach the rounded edge while the
+            // capsule keeps its footprint; the border's shape clip still keeps
+            // them inside the outer curve.
             HeightRequest = PillHeight,
             Margin = new Thickness(4, 0),
             VerticalOptions = LayoutOptions.Center,
+            IsVisible = CapsuleNavigationVisible,
             Content = _capsule,
         };
         _capsuleBorder.SetAppThemeColor(VisualElement.BackgroundColorProperty,
@@ -218,7 +299,7 @@ public class SharedTopBar : ContentView
             [
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(EdgeWidth),
+                new ColumnDefinition(GridLength.Auto),
             ],
             HeightRequest = BarHeight,
         };
@@ -240,15 +321,38 @@ public class SharedTopBar : ContentView
         container.Add(_band);
         container.Add(separator);
         Content = container;
+        if (HomeUxPreview.Enabled)
+        {
+            ConfigurePreviewNavigation();
+        }
         Loaded += (_, _) => RefreshBackState();
     }
 
-    /// <summary>
-    /// Width reserved by both edge slots (capsule + trailing host). The
-    /// search-expansion animation measures the center pill against this, so
-    /// it must reflect the real capsule width rather than a fixed guess.
-    /// </summary>
-    public double EdgeChromeWidth => _capsuleBorder.Width + _trailingHost.Width;
+    private void ConfigurePreviewNavigation()
+    {
+        _band.Padding = new Thickness(8, 8);
+        _band.ColumnSpacing = 6;
+        _trailingHost.MinimumWidthRequest = PillHeight;
+        UpdatePreviewTrailingWidth();
+        _capsuleBorder.IsVisible = true;
+        _capsuleBorder.HeightRequest = 56;
+        _capsuleBorder.Padding = 0;
+        _capsuleBorder.Margin = 0;
+        _capsuleBorder.BackgroundColor = Colors.Transparent;
+        _capsule.Spacing = 6;
+        foreach (var button in new[] { NavigationButton, BackButton })
+        {
+            AppButtonStyles.Apply(button, AppButtonStyles.Icon);
+        }
+        NavigationButton.Text = BackGlyph(FlowDirection.RightToLeft);
+        ApplyBackVisibility(BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
+            InAppBackButtonPreference.PlatformDefault, useHomeNavigation: true));
+        SemanticProperties.SetDescription(NavigationButton, "חזרה");
+        BackButton.Text = Fonts.FluentUI.home_24_regular;
+        BackButton.IsVisible = true;
+        BackButton.IsEnabled = true;
+        SemanticProperties.SetDescription(BackButton, "מסך הבית");
+    }
 
     /// <summary>
     /// Shows or hides the band's controls while keeping the hairline separator,
@@ -304,16 +408,19 @@ public class SharedTopBar : ContentView
     {
         // An explicit ShowBack (XAML value or a BackChrome apply) always
         // wins — this only fills in the default for bars nobody claimed.
-        if (IsSet(ShowBackProperty))
+        if (!IsSet(ShowBackProperty))
         {
-            return;
+            ShowBack = BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
+                PreferencesService.Instance.InAppBackButton, HomeUxPreview.Enabled);
         }
-
-        ShowBack = BackChromePolicy.ShowCapsuleBack(BackChrome.CurrentPlatform,
-            PreferencesService.Instance.InAppBackButton);
+        ApplyBackVisibility(ShowBack);
     }
 
-    private void ApplyBackGlyph() => BackButton.Text = BackGlyph(ResolveFlowDirection());
+    private void ApplyBackGlyph()
+    {
+        if (HomeUxPreview.Enabled) { NavigationButton.Text = BackGlyph(ResolveFlowDirection()); }
+        else { BackButton.Text = BackGlyph(ResolveFlowDirection()); }
+    }
 
     private FlowDirection ResolveFlowDirection()
     {
@@ -347,6 +454,13 @@ public class SharedTopBar : ContentView
     private void ApplyBackEnabledVisual()
     {
         var enabled = BackEnabled;
+        if (HomeUxPreview.Enabled)
+        {
+            NavigationButton.IsEnabled = enabled;
+            NavigationButton.Opacity = enabled ? 1 : 0.35;
+            BackButton.IsEnabled = true;
+            return;
+        }
         BackButton.IsEnabled = enabled;
         BackButton.SetAppThemeColor(Button.TextColorProperty,
             enabled ? Colors.Black : DisabledGlyphLight,
@@ -355,6 +469,11 @@ public class SharedTopBar : ContentView
 
     private void OnBackClicked(object? sender, EventArgs e)
     {
+        if (HomeUxPreview.Enabled)
+        {
+            _ = Navigator.GoToAsync($"//{AppRoutes.Perek}");
+            return;
+        }
         // Never trust the painted state: re-derive from the live coordinator
         // first, so a stale enabled paint can't skip straight to leaving the
         // app — a disabled control must be genuinely non-actionable (#2467).
@@ -374,6 +493,12 @@ public class SharedTopBar : ContentView
 
     private void OnBarNavigationClicked(object? sender, EventArgs e)
     {
+        if (HomeUxPreview.Enabled)
+        {
+            RefreshBackState();
+            if (BackEnabled) { _ = (BackInvoker ?? InvokeSharedBack)(); }
+            return;
+        }
         if (FlyoutOpener is { } opener)
         {
             opener();
@@ -392,6 +517,7 @@ public class SharedTopBar : ContentView
     /// </summary>
     internal static void RequestNavPane(Shell? shell)
     {
+        if (HomeUxPreview.Enabled) { return; }
         if (shell is IAdaptiveNavPane adaptiveNav)
         {
             adaptiveNav.ToggleNavPane();
@@ -400,5 +526,25 @@ public class SharedTopBar : ContentView
         {
             plainShell.FlyoutIsPresented = true;
         }
+    }
+
+    /// <summary>
+    /// Focuses the first top bar's navigation action under <paramref name="root"/> —
+    /// the shared keyboard entry point every top-barred page offers (#2766).
+    /// Returns false when the tree has no usable bar, so callers can keep a
+    /// page-specific fallback.
+    /// </summary>
+    public static bool FocusNavigationButton(Element root)
+    {
+        var button = root.GetVisualTreeDescendants()
+            .OfType<SharedTopBar>()
+            .Select(topBar => topBar.NavigationFocusTarget)
+            .FirstOrDefault(button => button is { IsEnabled: true, IsVisible: true });
+        if (button is null)
+        {
+            return false;
+        }
+        button.Focus();
+        return true;
     }
 }

@@ -2,11 +2,14 @@ import type { AuthorArticle } from "./types";
 
 /**
  * An author article enriched with display fields resolved from the perek DTO.
- * `source` is the full citation (e.g. "בראשית א"), `sefer` the sefer name.
+ * `source` is the full citation (e.g. "בראשית א") kept for searching,
+ * `sefer` the additional-aware book name (e.g. "שמואל א"), and `perekHeb`
+ * the chapter alone in plain Hebrew letters for the פרק column.
  */
 export interface AuthorArticleRow extends AuthorArticle {
 	sefer: string;
 	source: string;
+	perekHeb: string;
 }
 
 export type ArticleSortKey = "name" | "sefer" | "perek";

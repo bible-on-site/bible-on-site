@@ -8,21 +8,24 @@ namespace BibleOnSite.Controls;
 /// <summary>
 /// The reader's perushim bottom sheet shared by the perek, parasha and masora
 /// readers: the slide-up commentary panel, its pan-to-dismiss/expand gesture,
-/// the RTL search that scrolls to the first match, and the checkbox toggle
-/// pipeline. The host view model implements <see cref="IPerushimSheetViewModel"/>
-/// for checked-state and the filtered list; everything else binds through the
-/// ambient BindingContext (Perushim, CheckedPerushim, PerushimSelectionStatus…).
+/// the RTL search that narrows the visible rows to matching names, and the
+/// checkbox toggle pipeline. The host view model implements
+/// <see cref="IPerushimSheetViewModel"/> for checked-state; everything else
+/// binds through the ambient BindingContext (FilteredPerushim,
+/// CheckedPerushim, PerushimSelectionStatus…).
 /// </summary>
 #pragma warning disable S2333 // MAUI XAML generates the other partial declaration.
 public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
 #pragma warning restore S2333
 {
+    private const string SheetHeightAnimation = "PerushimSheetHeight";
     private bool _isExpanded;
+    private bool _panInProgress;
     private double _panelHeight;
     private double _expandedHeight;
     private double _panStartHeight;
     private double _lastPanY;
-    private DateTime _lastPanTime;
+    private readonly PanVelocityTracker _panVelocity = new();
 
     private bool _isTogglingPerush;
 
@@ -38,7 +41,14 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
 
     public PerushimSheet()
     {
+        DebugLog.Write("[Startup] PerushimSheet InitializeComponent");
         InitializeComponent();
+        DebugLog.Write("[Startup] PerushimSheet constructed");
+        if (Config.HomeUxPreview.Enabled)
+        {
+            PerushimHeading.Text = "הפירושים שיופיעו בפרק";
+            PreviewInstructions.IsVisible = true;
+        }
     }
 
     /// <summary>
@@ -46,16 +56,21 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     /// </summary>
     /// <param name="hostHeight">Height of the host reader area (MainGrid).</param>
     /// <param name="maxExpandedHeight">
-    /// Cap for drag-up expansion — the content area plus the toolbar height
-    /// minus a small margin, so the sheet's top edge stays under the status bar.
+    /// Space for drag-up expansion below the reader toolbar.
     /// </param>
     public async Task ToggleAsync(double hostHeight, double maxExpandedHeight)
     {
         SetOpen(!IsOpen);
         _isExpanded = false;
+        _panInProgress = false;
+        this.AbortAnimation(SheetHeightAnimation);
 
-        _panelHeight = (hostHeight * 0.33) + 90; // Default: 33% + bottom bar
-        _expandedHeight = Math.Max(_panelHeight, maxExpandedHeight);
+        UpdateHeights(hostHeight, maxExpandedHeight);
+        if (Config.HomeUxPreview.Enabled)
+        {
+            ZIndex = 120; // Cover the dock (100), while menus (160) and the navigation picker (200) remain above this sheet.
+            Margin = Thickness.Zero;
+        }
 
         if (IsOpen)
         {
@@ -73,6 +88,35 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         }
     }
 
+    /// <summary>Updates the cap after a reader resize, preserving the sheet's expansion.</summary>
+    public void Resize(double hostHeight, double maxExpandedHeight)
+    {
+        if (!IsOpen || !UpdateHeights(hostHeight, maxExpandedHeight)) { return; }
+        this.AbortAnimation(SheetHeightAnimation);
+        if (_panInProgress)
+        {
+            var height = Math.Clamp(HeightRequest, _panelHeight, _expandedHeight);
+            _panStartHeight += height - HeightRequest;
+            HeightRequest = height;
+            return;
+        }
+        HeightRequest = _isExpanded ? _expandedHeight : _panelHeight;
+    }
+
+    private bool UpdateHeights(double hostHeight, double maxExpandedHeight)
+    {
+        var panelHeight = Math.Min(maxExpandedHeight, hostHeight * 0.33 + 90);
+        const double layoutTolerance = 0.01;
+        if (Math.Abs(panelHeight - _panelHeight) < layoutTolerance
+            && Math.Abs(maxExpandedHeight - _expandedHeight) < layoutTolerance)
+        {
+            return false;
+        }
+        _panelHeight = panelHeight;
+        _expandedHeight = maxExpandedHeight;
+        return true;
+    }
+
     /// <summary>Closes the sheet without animation (e.g. entering fullscreen).</summary>
     public void CloseImmediate()
     {
@@ -82,6 +126,8 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         }
         SetOpen(false);
         _isExpanded = false;
+        _panInProgress = false;
+        this.AbortAnimation(SheetHeightAnimation);
         IsVisible = false;
         TranslationY = 0;
     }
@@ -100,6 +146,9 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     {
         if (sender is BindableObject { BindingContext: Perush perush })
         {
+            // The display-only CheckBox is input-transparent, so the keyboard
+            // dismissal its handler performed moves to the row tap.
+            _ = HideKeyboardAsync();
             ViewModel?.ToggleCheckedPerush(perush.Id);
         }
     }
@@ -141,41 +190,6 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         }
     }
 
-    /// <summary>
-    /// Perushim search navigates instead of filtering — the full list stays
-    /// visible and each keystroke scrolls the first matching perush into view.
-    /// Subscribed to the view model's property change (which fires after
-    /// PerushNameFilter is assigned), not the entry's TextChanged.
-    /// </summary>
-    protected override void OnBindingContextChanged()
-    {
-        base.OnBindingContextChanged();
-        if (_subscribedVm is System.ComponentModel.INotifyPropertyChanged old)
-        {
-            old.PropertyChanged -= OnViewModelPropertyChanged;
-        }
-        _subscribedVm = BindingContext;
-        if (_subscribedVm is System.ComponentModel.INotifyPropertyChanged inpc)
-        {
-            inpc.PropertyChanged += OnViewModelPropertyChanged;
-        }
-    }
-
-    private object? _subscribedVm;
-
-    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != "PerushNameFilter" || !IsOpen)
-        {
-            return;
-        }
-        var match = ViewModel?.FilteredPerushim.FirstOrDefault();
-        if (match != null)
-        {
-            PerushimCollection.ScrollTo(match, position: ScrollToPosition.Start, animate: false);
-        }
-    }
-
     private void OnSearchSubmitted(object? sender, EventArgs e) => _ = HideKeyboardAsync();
 
     /// <summary>Dismisses the soft keyboard — iOS leaves it over the list otherwise.</summary>
@@ -199,7 +213,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     {
         try
         {
-            await PreferencesNavigation.OpenPerushimDownloadAsync(ShellAppNavigator.Instance);
+            await PreferencesNavigation.StartPerushimDownloadAsync(ShellAppNavigator.Instance);
         }
         #pragma warning disable S2221 // Deliberate failure boundary: settings navigation failure is log-only
         catch (Exception ex) //NOSONAR — settings navigation failure is log-only.
@@ -227,23 +241,23 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         switch (e.StatusType)
         {
             case GestureStatus.Started:
+                _panInProgress = true;
                 _panStartHeight = HeightRequest;
                 _lastPanY = 0;
-                _lastPanTime = DateTime.Now;
+                _panVelocity.Begin();
                 this.CancelAnimations();
+                this.AbortAnimation(SheetHeightAnimation);
                 break;
 
             case GestureStatus.Running:
                 _lastPanY = e.TotalY;
-                _lastPanTime = DateTime.Now;
+                _panVelocity.Add(e.TotalY, DateTime.Now);
 
                 if (e.TotalY > 0)
                 {
                     if (_isExpanded)
                     {
-                        var newHeight = Math.Max(_panelHeight,
-                            _panStartHeight - e.TotalY);
-                        HeightRequest = newHeight;
+                        HeightRequest = Math.Clamp(_panStartHeight - e.TotalY, _panelHeight, _expandedHeight);
                     }
                     else
                     {
@@ -252,16 +266,14 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
                 }
                 else
                 {
-                    var newHeight = Math.Min(_expandedHeight,
-                        _panStartHeight - e.TotalY);
-                    HeightRequest = newHeight;
+                    HeightRequest = Math.Clamp(_panStartHeight - e.TotalY, _panelHeight, _expandedHeight);
                 }
                 break;
 
             case GestureStatus.Completed:
             case GestureStatus.Canceled:
-                var elapsedMs = (DateTime.Now - _lastPanTime).TotalMilliseconds;
-                var velocity = elapsedMs > 0 ? Math.Abs(_lastPanY) / (elapsedMs / 1000.0) : 0;
+                _panInProgress = false;
+                var velocity = _panVelocity.ReleaseVelocity(DateTime.Now);
 
                 var dragY = TranslationY;
                 var currentHeight = HeightRequest;
@@ -277,15 +289,11 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
                         if (shouldCollapse)
                         {
                             _isExpanded = false;
-                            var animation = new Animation(v => HeightRequest = v,
-                                currentHeight, _panelHeight);
-                            animation.Commit(this, "CollapsePerushim", length: 200, easing: Easing.CubicOut);
+                            AnimateHeightTo(_panelHeight);
                         }
                         else
                         {
-                            var animation = new Animation(v => HeightRequest = v,
-                                currentHeight, _expandedHeight);
-                            animation.Commit(this, "SnapExpandedPerushim", length: 200, easing: Easing.CubicOut);
+                            AnimateHeightTo(_expandedHeight);
                         }
                     }
                     else
@@ -316,21 +324,15 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
                     if (shouldExpand && !_isExpanded)
                     {
                         _isExpanded = true;
-                        var animation = new Animation(v => HeightRequest = v,
-                            currentHeight, _expandedHeight);
-                        animation.Commit(this, "ExpandPerushim", length: 200, easing: Easing.CubicOut);
+                        AnimateHeightTo(_expandedHeight);
                     }
                     else if (!shouldExpand && _isExpanded)
                     {
-                        var animation = new Animation(v => HeightRequest = v,
-                            currentHeight, _expandedHeight);
-                        animation.Commit(this, "SnapExpandedPerushim", length: 200, easing: Easing.CubicOut);
+                        AnimateHeightTo(_expandedHeight);
                     }
                     else if (!shouldExpand)
                     {
-                        var animation = new Animation(v => HeightRequest = v,
-                            currentHeight, _panelHeight);
-                        animation.Commit(this, "SnapPerushim", length: 200, easing: Easing.CubicOut);
+                        AnimateHeightTo(_panelHeight);
                     }
                 }
                 break;
@@ -340,4 +342,8 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
                 break;
         }
     }
+
+    private void AnimateHeightTo(double height) =>
+        new Animation(value => HeightRequest = value, HeightRequest, height)
+            .Commit(this, SheetHeightAnimation, length: 200, easing: Easing.CubicOut);
 }

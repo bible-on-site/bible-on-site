@@ -17,28 +17,23 @@ using BibleOnSite.Services;
 public partial class ParashaPage
 #pragma warning restore S2333
 {
-    private DateTime _lastLongPressTime = DateTime.MinValue;
-    private (int PerekId, int PasukNum) _pressedPasuk = (-1, -1);
+    private (int PerekId, int PasukNum, string? AnchorScope) _pressedPasuk = (-1, -1, null);
     private CancellationTokenSource? _longPressTokenSource;
-    private const int LongPressDurationMs = 600;
-
-    // Scroll state tracking - used to prevent long-press during scroll
-    private DateTime _lastScrollTime = DateTime.MinValue;
-    private const int ScrollCooldownMs = 500; // Don't allow long-press within 500ms of scroll
+    private readonly ReaderGestureTiming _gestureTiming = new();
 
     /// <summary>
     /// True while the user is scrolling or just finished — used by
     /// LongPressBehavior to prevent false triggers during scroll.
     /// </summary>
-    public bool IsScrolling => (DateTime.Now - _lastScrollTime).TotalMilliseconds < ScrollCooldownMs;
+    public bool IsScrolling => _gestureTiming.IsScrolling;
 
     /// <summary>Tracks scroll events to prevent long-press during scroll.</summary>
     private void OnPasukimScrolled(object? sender, ItemsViewScrolledEventArgs e)
     {
         _doubleTap.Reset();
-        _lastScrollTime = DateTime.Now;
+        _gestureTiming.NoteScroll();
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
 #if !ANDROID
         // Android cancels the active press once its own touch moves beyond slop.
         // A scroll event from a previous fling must not cancel a new hold, and
@@ -67,7 +62,7 @@ public partial class ParashaPage
         LongPressBehavior.CancelAllPending();
 
         // Skip tap if long press just happened (prevents tap-on-release from toggling selection off)
-        if ((DateTime.Now - _lastLongPressTime).TotalMilliseconds < 300)
+        if (_gestureTiming.IsLongPressDebounced)
         {
             return;
         }
@@ -93,7 +88,7 @@ public partial class ParashaPage
             return;
         }
         // Skip tap if long press just happened
-        if ((DateTime.Now - _lastLongPressTime).TotalMilliseconds < 300)
+        if (_gestureTiming.IsLongPressDebounced)
         {
             return;
         }
@@ -111,15 +106,15 @@ public partial class ParashaPage
 #if WINDOWS
         if (e.Parameter is ParashaDisplayItem row && row.Display != null)
         {
-            // Don't set _lastLongPressTime - right-click doesn't need debounce
+            // Don't note a long press - right-click doesn't need debounce
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdatePasukSelection();
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
             {
-                TriggerHapticFeedback();
+                SelectionHaptics.Trigger();
             }
         }
 #endif
@@ -146,7 +141,7 @@ public partial class ParashaPage
 
         if (sender is Border border && border.BindingContext is ParashaDisplayItem row && row.Display != null)
         {
-            _pressedPasuk = (row.PerekId, row.PasukNum);
+            _pressedPasuk = (row.PerekId, row.PasukNum, row.ReadingScope);
             _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
         }
     }
@@ -155,25 +150,25 @@ public partial class ParashaPage
     private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
     {
         _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
+        _pressedPasuk = (-1, -1, null);
     }
 
     /// <summary>Detects long press after duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum) pasuk, CancellationToken token)
+    private async Task DetectLongPressAsync((int PerekId, int PasukNum, string? AnchorScope) pasuk, CancellationToken token)
     {
         try
         {
-            await Task.Delay(LongPressDurationMs, token);
+            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
 
             // If we get here, the press was held long enough
             // Double-check we're not scrolling and pasuk is still pressed
             if (!token.IsCancellationRequested && _pressedPasuk == pasuk && !IsScrolling)
             {
-                _lastLongPressTime = DateTime.Now;
+                _gestureTiming.NoteLongPress();
 
                 ResetRecitationContext();
                 var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum);
+                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum, pasuk.AnchorScope);
 
                 // Must run on UI thread
                 MainThread.BeginInvokeOnMainThread(() =>
@@ -182,7 +177,7 @@ public partial class ParashaPage
                     // Vibrate when entering selection mode
                     if (wasEmpty && _viewModel.SelectedPasukCount > 0)
                     {
-                        TriggerHapticFeedback();
+                        SelectionHaptics.Trigger();
                     }
                 });
             }
@@ -197,7 +192,7 @@ public partial class ParashaPage
     private void OnPasukLongPressed(object? sender, EventArgs e)
     {
 #if ANDROID || IOS || MACCATALYST
-        _lastLongPressTime = DateTime.Now;
+        _gestureTiming.NoteLongPress();
 
         // The sender is the LongPressBehavior - get the row from the associated view's BindingContext
         if (sender is LongPressBehavior behavior &&
@@ -205,12 +200,12 @@ public partial class ParashaPage
         {
             ResetRecitationContext();
             var wasEmpty = _viewModel.SelectedPasukCount == 0;
-            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum);
+            _viewModel.ToggleSelectedPasuk(row.PerekId, row.PasukNum, row.ReadingScope);
             UpdateSelectionBar();
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukCount > 0)
             {
-                TriggerHapticFeedback();
+                SelectionHaptics.Trigger();
             }
         }
 #endif
@@ -237,26 +232,26 @@ public partial class ParashaPage
         // still owns the Android Back press (TryHandleReaderBack) — both read
         // their answer from ReaderSurfaceState.
         var isSelectionMode = ReaderSurfaceState.ShowsSelectionBar(count, _unitRecitationSelection,
-            focused, _recitationCursor.PlayingKey != null);
+            focused, Recitation.Cursor.PlayingKey != null);
         ChapterSearch.SetFocusedPasukScope(focused);
         var ordinarySelection = count > 0 && !_unitRecitationSelection && _focusedPasuk == null;
         SelectionBar.SetSelectionActionsVisible(ordinarySelection);
         SelectionBar.SetRecitationVisible(RecitationAvailable);
         // An active playback can always be paused — even while more of the
         // unit's tracks are still pending alignment.
-        var recitationEnabled = !_recitationBusy && _viewModel.Unit != null &&
-            (_recitationCursor.PlayingKey != null || _unitRecitationSelection || CanPlayFocusedPasuk ||
+        var recitationEnabled = !Recitation.Busy && _viewModel.Unit != null &&
+            (Recitation.Cursor.PlayingKey != null || _unitRecitationSelection || CanPlayFocusedPasuk ||
                 CanPlaySelectedPasukim());
         // The glyph must match what the button does: only bar-issued playback
         // pauses, so a word preview still playing shows Play (it starts the
         // unit at the bookmark), like the website's preview state.
         var recitationVisual =
-            RecitationPlayer?.CurrentState == CommunityToolkit.Maui.Core.MediaElementState.Playing && _recitationCursor.BarIssued
+            RecitationPlayerState == RecitationPlaybackState.Playing && Recitation.Cursor.BarIssued
                 ? ReaderSelectionBar.RecitationVisual.Pause
-                : RecitationPlayer?.CurrentState is CommunityToolkit.Maui.Core.MediaElementState.Playing or CommunityToolkit.Maui.Core.MediaElementState.Paused
+                : RecitationPlayerState is RecitationPlaybackState.Playing or RecitationPlaybackState.Paused or RecitationPlaybackState.Buffering
                     ? ReaderSelectionBar.RecitationVisual.Resume : ReaderSelectionBar.RecitationVisual.Play;
-        var hint = _recitationBusy ? "טוען את הקלטת הפרשה..." :
-            !_viewModel.HasCurrentUnitRecitation ? "אין הקלטה לפרשה זו — הורידו את הקלטות הספר בהעדפות" :
+        var hint = Recitation.Busy ? "טוען את הקלטת הפרשה..." :
+            !_viewModel.HasCurrentUnitRecitation ? "אין הקלטה לפרשה זו - הורידו את הקלטות הספר בהעדפות" :
             recitationEnabled ? "הקראה" : "הקראת מילים ופסוקים אינה זמינה";
         SelectionBar.SetRecitationState(recitationEnabled, recitationVisual, hint);
 
@@ -314,7 +309,20 @@ public partial class ParashaPage
         var text = GetSelectedPesukimText();
         if (!string.IsNullOrEmpty(text))
         {
-            await Share.RequestAsync(new ShareTextRequest { Text = text, Title = _viewModel.Title });
+            var selected = _viewModel.GetSelectedPesukim()
+                .Select(item => (item.PerekId, PasukNumber: item.Pasuk.PasukNum))
+                .ToList();
+            var occurrence = _viewModel.GetFirstSelectedReadingOccurrence();
+            var linkSelection = occurrence is { } first
+                ? new List<(int PerekId, int PasukNumber)> { (first.PerekId, first.PasukNum) }
+                : selected;
+            var url = ScriptureShareLinkBuilder.ForReadingSelection(
+                "פרשה", _viewModel.Unit?.Slug, linkSelection, occurrence?.AnchorScope);
+            await Share.RequestAsync(new ShareTextRequest
+            {
+                Text = ScriptureShareLinkBuilder.AppendToSharedText(text, url),
+                Title = _viewModel.Title,
+            });
         }
     }
 
@@ -327,7 +335,7 @@ public partial class ParashaPage
         }
 
         await Clipboard.SetTextAsync(text);
-        TriggerHapticFeedback();
+        SelectionHaptics.Trigger();
         // Inline feedback: the bar flashes the clipboard-checkmark glyph.
         await SelectionBar.FlashCopiedAsync();
     }
@@ -354,23 +362,4 @@ public partial class ParashaPage
     }
 
     #endregion
-
-    /// <summary>Triggers haptic feedback (vibration) for selection mode entry.</summary>
-    private static void TriggerHapticFeedback()
-    {
-        try
-        {
-#if ANDROID
-            Vibration.Vibrate(TimeSpan.FromMilliseconds(50));
-#elif IOS
-            HapticFeedback.Perform(HapticFeedbackType.LongPress);
-#endif
-        }
-        #pragma warning disable S2221 // Deliberate failure boundary: haptic feedback is best-effort
-        catch (Exception ex) //NOSONAR — haptic feedback is best-effort.
-        {
-            #pragma warning restore S2221
-            Console.Error.WriteLine($"Haptic feedback failed: {ex.Message}");
-        }
-    }
 }

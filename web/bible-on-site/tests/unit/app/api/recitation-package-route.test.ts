@@ -41,6 +41,7 @@ const chapter = (id: number, status = "ready") => ({
 		},
 	],
 });
+const derivedKey = Symbol.for("bible-on-site.warm-derived");
 const environment = process.env;
 beforeEach(() => {
 	jest.resetModules();
@@ -48,6 +49,7 @@ beforeEach(() => {
 		globalThis,
 		Symbol.for("bible-on-site.recitation-response"),
 	);
+	Reflect.deleteProperty(globalThis, derivedKey);
 	GET = jest.requireActual("@/app/api/recitation/route").GET;
 	getPerekByPerekId = jest.requireMock("@/data/perek-dto").getPerekByPerekId;
 	process.env = { ...environment };
@@ -64,6 +66,7 @@ afterEach(() => {
 		globalThis,
 		Symbol.for("bible-on-site.recitation-response"),
 	);
+	Reflect.deleteProperty(globalThis, derivedKey);
 	process.env = environment;
 	jest.restoreAllMocks();
 });
@@ -129,6 +132,45 @@ test("extension covers recordings independently and exports only approved word i
 			)
 		).status,
 	).toBe(304);
+});
+
+test("warm artifact exports public track fields without internal source metadata", async () => {
+	(globalThis as Record<symbol, unknown>)[derivedKey] = {
+		corpusSha256: "test",
+		perakim: [],
+		pesukim: [],
+		recitations: [
+			{
+				perekId: 1,
+				version: 1,
+				audioSha256: "a".repeat(64),
+				textSha256: chapter(1).recitation.textSha256,
+				durationMs: 5000,
+				alignmentStatus: "ready",
+				words: [
+					{ pasuk: 1, segment: 1, text: "בראשית", startMs: 101, endMs: 599 },
+				],
+				sourceMetadata: "compressed-internal-provenance",
+			},
+		],
+	};
+	const response = await GET(new Request("http://localhost/api/recitation"));
+	expect(response.status).toBe(200);
+	const data = await response.json();
+	expect(data.tracks).toEqual([
+		{
+			perekId: 1,
+			audioUrl:
+				"https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings/1_record.mp3",
+			audioSha256: "a".repeat(64),
+			textSha256: chapter(1).recitation.textSha256,
+			durationMs: 5000,
+			alignmentStatus: "ready",
+			words: [
+				{ pasuk: 1, segment: 1, text: "בראשית", startMs: 101, endMs: 599 },
+			],
+		},
+	]);
 });
 
 test("extension uses RustFS settings for every recording", async () => {

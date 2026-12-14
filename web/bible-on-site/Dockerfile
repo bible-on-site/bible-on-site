@@ -1,7 +1,7 @@
-FROM node:26.13.0-alpine AS base
+FROM node:26.14.0-alpine AS base
 # Bun ships as a standalone binary — copy the pinned release matching
-# packageManager (bun@1.4.4) rather than installing a package manager.
-COPY --from=oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a /usr/local/bin/bun /usr/local/bin/bun
+# packageManager rather than installing a package manager.
+COPY --from=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b /usr/local/bin/bun /usr/local/bin/bun
 
 # Version-only releases must not invalidate the dependency layer.
 # bun.lock does not embed the manifest version, so only package.json needs
@@ -60,7 +60,24 @@ ARG MAPBOX_PUBLIC_KEY
 # hadolint ignore=DL3064
 ENV NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=$MAPBOX_PUBLIC_KEY
 
-RUN bun run build
+# Optional assets CDN origin (ASSETS_BASE_URL). Statically generated HTML
+# resolves asset URLs during `bun run build`, so an ECS environment edit alone
+# cannot rewrite it — the origin must be present at build time. Empty/unset
+# preserves the direct S3 fallback; see docs/aws/s3-delivery-cost-2026-11-01.md.
+ARG ASSETS_BASE_URL
+ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
+
+# A local source deployment uses a BuildKit secret for production RDS and
+# captures its own boundary before SSG. CI captures the earlier dump boundary.
+RUN --mount=type=secret,id=website_database \
+    set -eu; \
+    : > .website-isr-checkpoint; \
+    if [ -f /run/secrets/website_database ]; then \
+        DB_URL="$(cat /run/secrets/website_database)"; \
+        export DB_URL; \
+        node scripts/website-isr-checkpoint.mjs > .website-isr-checkpoint; \
+    fi; \
+    bun run build
 
 # Production image, copy all the files and run next
 FROM base AS runner
@@ -68,9 +85,21 @@ WORKDIR /app
 
 # Bind delivery metadata to the published archive before immutable tags exist.
 LABEL io.bible-on-site.image-delivery="soci-v2"
+LABEL io.bible-on-site.isr-checkpoint="v1"
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+
+# Carry the build-time assets origin as the runtime default so ISR/SSR
+# re-renders and route handlers resolve the same URLs baked into static HTML.
+# An ECS task-definition environment entry can still override it.
+ARG ASSETS_BASE_URL
+ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
+
+# Production packaging sets this before taking its DB snapshot. CD uses the
+# serving image's checkpoint only after the rollout has been verified.
+ARG WEBSITE_ISR_CHECKPOINT
+ENV WEBSITE_ISR_CHECKPOINT=$WEBSITE_ISR_CHECKPOINT
 
 # Install curl for ECS health checks
 RUN apk add --no-cache curl~=8
@@ -78,12 +107,12 @@ RUN apk add --no-cache curl~=8
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/bible-on-site/public ./public
-
 # Automatically leverage output traces to reduce image size
 # https://nextjs.org/docs/advanced-features/output-file-tracing
-COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/static ./.next/static
+# The shared contract imports (#3710) widen turbopack.root to web/, so the
+# traced app nests under standalone/bible-on-site/.
+COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.next/standalone/bible-on-site/ ./
+COPY --from=builder --chown=nextjs:nodejs /app/bible-on-site/.website-isr-checkpoint ./
 COPY --chown=nextjs:nodejs bible-on-site/scripts/start-server.mjs ./start-server.mjs
 
 # Validate the traced runtime, rather than only the build-stage dependencies.

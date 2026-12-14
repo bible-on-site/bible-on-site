@@ -90,6 +90,13 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ChapterSearch.SetSource(_viewModel.Source);
             }
+            if (e.PropertyName == nameof(ParashaViewModel.Articles) &&
+                _chrome.IsShowingArticles)
+            {
+                // A minhag change reloads the article list behind the open
+                // grid — the explicit ItemsSource must follow it.
+                ArticlesCollection.ItemsSource = _viewModel.Articles;
+            }
             if (e.PropertyName == nameof(ParashaViewModel.IsShnayimMikraEnabled) ||
                 e.PropertyName == nameof(ParashaViewModel.FontFactor))
             {
@@ -154,6 +161,11 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 ExitFullscreenButton = ExitFullScreenButton,
                 ArticlesView = ArticlesCollection,
                 ReaderContent = ParashaCarousel,
+                // The ⋮ menu follows the articles/text swap — articles show
+                // only הסתר שם השם (#3401).
+                MenuPanel = ReaderMenuOverlay,
+                // This reader has no reading-position indicator yet.
+                ReadingProgressIndicator = null,
                 Toolbar = ReaderToolbar,
                 Host = MainGrid,
                 ContentArea = ContentArea,
@@ -162,6 +174,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ReloadArticlesAsync = ShowUnitArticlesAsync,
                 CurrentUnit = () => _viewModel.Unit,
+                OpenNavigationAsync = () => { ParashaUnitPickerPopup.Show(_viewModel.UnitId); return Task.CompletedTask; },
                 SelectArticle = id => _viewModel.SelectedArticleId = id,
                 CanGoPrevious = () => _viewModel.CanGoToPreviousUnit,
                 CanGoNext = () => _viewModel.CanGoToNextUnit,
@@ -169,7 +182,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
+                ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
+        if (Config.HomeUxPreview.Enabled)
+        {
+            ReaderMenuOverlay.ScrollToStartRequested += (_, _) => _chrome.JumpToReadingStart();
+            ReaderMenuOverlay.PreferencesRequested += async (_, _) =>
+                await ShellAppNavigator.Instance.GoToAsync(AppRoutes.Preferences);
+        }
     }
 
     /// <summary>
@@ -248,7 +268,8 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 CurrentPosition = () => _viewModel.CarouselPosition,
                 ItemCount = () => _viewModel.CarouselUnits.Count,
                 IsLoading = () => _isLoading,
-                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
+                IsSwipeSuppressed = () => _chrome.IsShowingArticles || _chrome.IsReaderModeTransitioning
+                    || _focusedPasuk != null || ChapterSearch.IsSearchOpen,
 #if ANDROID
                 ArmUnreceivedPress = (x, y) => LongPressBehavior.BeginUnreceivedPress(x, y, _viewModel.Unit),
 #endif
@@ -411,6 +432,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             // Perushim may have been installed (downloaded in Preferences) or cleared by the OS
             // since this page last appeared. Re-check and reload so they show without an app restart.
             await _displaySync.RefreshNotesIfAvailabilityChangedAsync();
+            // Rows live on the shared catalogue unit, so a search-opened
+            // reader may have rebuilt them with different display inputs
+            // (e.g. repeat mode off) while this page was hidden. The stamp
+            // check is a no-op when nothing changed.
+            if (_viewModel.Unit is { } visibleUnit)
+            {
+                await _viewModel.EnsureRowsLoadedAsync(visibleUnit);
+            }
             StartSearchIntroduction();
         }
         // Cold-start main-thread work is done — release the deferred e2e
@@ -484,6 +513,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
 
         // Hide loading overlay — carousel is ready
         CarouselLoadingOverlay.Hide();
+        _carousel.ResnapAfterLoad();
 
         // A search-result link lands inside the selected reading instance.
         await ApplySearchReaderLocationAsync();
@@ -601,7 +631,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         || ChapterSearch.IsSearchOpen
         || ReaderSurfaceState.IsActive(_viewModel.SelectedPasukCount,
             _unitRecitationSelection, _focusedPasuk != null,
-            _recitationCursor.PlayingKey != null);
+            Recitation.Cursor.PlayingKey != null);
 
     private void OnUnitPickerClicked(object? sender, EventArgs e)
     {
@@ -698,23 +728,44 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
     #region Analytics
 
     /// <summary>
-    /// The reader reports its own logical screen (ParashaAlHaperek/{unitId}) from
-    /// page lifecycle and carousel swipes — transitions a Shell-level
-    /// screen_view would double-count — so the Shell report is suppressed.
+    /// The reader reports its own logical screen from page lifecycle and
+    /// carousel swipes — transitions a Shell-level screen_view would
+    /// double-count — so the Shell report is suppressed.
     /// </summary>
-    public string? AnalyticsScreenName => null;
+    public AnalyticsScreen? AnalyticsScreen => null;
 
     protected override void OnNavigatedTo(NavigatedToEventArgs args)
     {
         base.OnNavigatedTo(args);
+        CarouselLoadingOverlay.ReaderNavigatedTo();
+        _carousel.ReaderNavigatedTo();
         SetAnalyticsScreenForUnit();
     }
 
-    /// <summary>Logs current parasha screen to analytics (legacy-style: ParashaAlHaperek/{unitId}).</summary>
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        CarouselLoadingOverlay.ReaderNavigatedFrom();
+        _carousel.ReaderNavigatedFrom();
+        base.OnNavigatedFrom(args);
+    }
+
+    /// <summary>
+    /// Emits the visible surface's screen_view once the parasha resolves
+    /// (#3378): the reader itself (ParashaAlHaperek/{id} + parasha title) or,
+    /// while the articles view is up, its parasha-scoped list. A pre-load
+    /// NavigatedTo with id 0 never emits — the post-load call owns the
+    /// initial visit.
+    /// </summary>
     private void SetAnalyticsScreenForUnit()
     {
-        var analytics = Microsoft.Maui.Controls.Application.Current?.Handler?.MauiContext?.Services.GetService<IAnalyticsService>();
-        analytics?.SetScreen($"ParashaAlHaperek/{_viewModel.UnitId}", "ParashaPage");
+        if (_viewModel.UnitId <= 0)
+        {
+            return;
+        }
+        AnalyticsScreens.Report(_chrome.IsShowingArticles
+            ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Parasha,
+                _viewModel.UnitId, _viewModel.Title)
+            : AnalyticsScreens.ForParasha(_viewModel.UnitId, _viewModel.Title));
     }
 
     /// <summary>

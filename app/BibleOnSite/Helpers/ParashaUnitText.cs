@@ -20,18 +20,21 @@ public static class ParashaUnitText
     /// slices; callers dedupe by perek id where a set is needed.
     /// </summary>
     public static List<MasoraUnitText.PerekSlice> PerekSlicesForUnit(ParashaUnit unit) =>
-        unit.AllRanges().SelectMany(MasoraUnitText.PerekSlicesForRange).ToList();
+        PerekSlicesForUnit(unit, MinhagPreferences.AllCustoms);
 
-    /// <summary>Distinct perek ids the unit's readings overlap, in first-appearance order.</summary>
-    public static List<int> PerekIdsForUnit(ParashaUnit unit)
+    public static List<MasoraUnitText.PerekSlice> PerekSlicesForUnit(ParashaUnit unit, string haftaraCustom)
     {
-        var seen = new HashSet<int>();
-        foreach (var slice in PerekSlicesForUnit(unit))
-        {
-            seen.Add(slice.PerekId);
-        }
-        return seen.ToList();
+        var ranges = new List<ScriptureRange> { unit.TorahRange };
+        ranges.AddRange(MinhagPreferences.VisibleHaftarot(unit.Haftarot, haftaraCustom).SelectMany(haftara => haftara.Ranges));
+        return ranges.SelectMany(range => MasoraUnitText.PerekSlicesForRange(range)).ToList();
     }
+
+    /// <summary>Distinct perek ids the unit's visible readings overlap, in first-appearance order.</summary>
+    public static List<int> PerekIdsForUnit(ParashaUnit unit) =>
+        PerekIdsForUnit(unit, MinhagPreferences.AllCustoms);
+
+    public static List<int> PerekIdsForUnit(ParashaUnit unit, string haftaraCustom) =>
+        PerekSlicesForUnit(unit, haftaraCustom).Select(slice => slice.PerekId).Distinct().ToList();
 
     /// <summary>
     /// Builds the display rows for a unit: a "תורה" section header followed
@@ -46,33 +49,65 @@ public static class ParashaUnitText
     /// <param name="perekSource">Canonical "sefer perek" label for a perek id.</param>
     /// <param name="fontFactor">User font-scaling factor.</param>
     /// <param name="repeatEachPasuk">שניים מקרא — emit each pasuk twice.</param>
+    public static Task<(List<ParashaDisplayItem> Rows, List<Pasuk> TikkunPasukim)> BuildRowsAsync(
+        ParashaUnit unit,
+        Func<int, Task<List<Pasuk>>> loadPasukim,
+        Func<int, string?> perekSource,
+        double fontFactor,
+        bool repeatEachPasuk) =>
+        BuildRowsAsync(unit, loadPasukim, perekSource, fontFactor, repeatEachPasuk,
+            MinhagPreferences.AllCustoms, MinhagPreferences.AllCustoms);
+
+    /// <param name="aliyahCustom">Selected aliyah division custom, or all published layers.</param>
+    /// <param name="haftaraCustom">Selected Haftarah custom, or all published variants.</param>
     public static async Task<(List<ParashaDisplayItem> Rows, List<Pasuk> TikkunPasukim)> BuildRowsAsync(
         ParashaUnit unit,
         Func<int, Task<List<Pasuk>>> loadPasukim,
         Func<int, string?> perekSource,
         double fontFactor,
-        bool repeatEachPasuk)
+        bool repeatEachPasuk,
+        string aliyahCustom,
+        string haftaraCustom)
     {
         var fontSize = PasukDisplayItems.PasukFontSizeBase * fontFactor;
         var markerFontSize = PasukDisplayItems.PasukMarkerFontSizeBase * fontFactor;
         var rows = new List<ParashaDisplayItem>();
         var tikkunPasukim = new List<Pasuk>();
         var pasukimCache = new Dictionary<int, List<Pasuk>>();
+        var markerParts = new Dictionary<(int PerekId, int PasukNum), List<AliyahMarkerPart>>();
+        foreach (var layer in MinhagPreferences.VisibleAliyahLayers(unit.AliyahLayers, aliyahCustom))
+        {
+            var tag = AliyahLayerTag(layer);
+            foreach (var boundary in layer.Boundaries)
+            {
+                var key = (boundary.StartPerekId, boundary.StartPasuk);
+                if (!markerParts.TryGetValue(key, out var parts))
+                {
+                    parts = [];
+                    markerParts[key] = parts;
+                }
+                var part = new AliyahMarkerPart(boundary.Label, boundary.Role, tag, layer.CustomId is not null, $"{layer.ReadingId}:{layer.SchemeId}");
+                if (!parts.Contains(part)) { parts.Add(part); }
+            }
+        }
+        var aliyahMarkers = markerParts.ToDictionary(
+            pair => pair.Key,
+            pair => MergeAliyahMarkerTexts(pair.Value));
 
         rows.Add(ParashaDisplayItem.SectionHeader("תורה"));
-        await AppendReadingRowsAsync(unit.TorahRange);
-        foreach (var haftara in unit.Haftarot)
+        await AppendReadingRowsAsync(unit.TorahRange, null);
+        foreach (var haftara in MinhagPreferences.VisibleHaftarot(unit.Haftarot, haftaraCustom))
         {
             rows.Add(ParashaDisplayItem.SectionHeader($"הפטרה - {haftara.Label}"));
             foreach (var range in haftara.Ranges)
             {
-                await AppendReadingRowsAsync(range);
+                await AppendReadingRowsAsync(range, haftara.Id);
             }
         }
 
         return (rows, tikkunPasukim);
 
-        async Task AppendReadingRowsAsync(ScriptureRange range)
+        async Task AppendReadingRowsAsync(ScriptureRange range, string? readingScope)
         {
             foreach (var slice in MasoraUnitText.PerekSlicesForRange(range))
             {
@@ -92,21 +127,71 @@ public static class ParashaUnitText
                         ? pasuk
                         : MasoraUnitText.ClipPasuk(pasuk, startIndex, endIndex);
                     tikkunPasukim.Add(clipped);
+                    if (readingScope is null && aliyahMarkers.TryGetValue((slice.PerekId, pasukNum), out var markerTexts))
+                    {
+                        foreach (var markerText in markerTexts)
+                        {
+                            rows.Add(ParashaDisplayItem.AliyahMarker(markerText));
+                        }
+                    }
                     // Perushim ride the last copy so שניים מקרא reads
                     // מקרא, מקרא, פירוש — the shared PasukDisplayItem contract.
                     rows.Add(ParashaDisplayItem.PasukItem(new PasukDisplayItem(
                         clipped, isRepeatedCopy: false, isLastCopy: !repeatEachPasuk,
-                        fontSize, markerFontSize), slice.PerekId));
+                        fontSize, markerFontSize), slice.PerekId, readingScope));
                     if (repeatEachPasuk)
                     {
                         rows.Add(ParashaDisplayItem.PasukItem(new PasukDisplayItem(
                             clipped, isRepeatedCopy: true, isLastCopy: true,
-                            fontSize, markerFontSize), slice.PerekId));
+                            fontSize, markerFontSize), slice.PerekId, readingScope));
                     }
                 }
             }
         }
     }
+
+    private sealed record AliyahMarkerPart(string Label, string Role, string Tag, bool IsVariant, string LayerKey);
+
+    /// <summary>Visible layer tag: custom, joined-reading context, applicability, and scheme.</summary>
+    internal static string AliyahLayerTag(AliyahLayer layer)
+    {
+        var parts = new List<string>();
+        if (layer.CustomLabel is not null)
+        {
+            parts.Add(layer.CustomId?.StartsWith("alt-", StringComparison.Ordinal) == true
+                ? layer.CustomLabel
+                : $"מנהג {layer.CustomLabel}");
+        }
+        if (layer.ReadingKind == "joined")
+        {
+            parts.Add(string.IsNullOrEmpty(layer.Applicability)
+                ? layer.ReadingLabel
+                : $"{layer.ReadingLabel} ({layer.Applicability})");
+        }
+        parts.Add(layer.SchemeLabel);
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// Merges coincident boundaries of the same ordinal/role: an agreeing
+    /// custom layer folds away only when the common layer of the same
+    /// reading/scheme is also visible; otherwise its tag remains so a saved
+    /// custom still identifies the division representing it.
+    /// </summary>
+    private static List<string> MergeAliyahMarkerTexts(List<AliyahMarkerPart> parts) =>
+        parts.GroupBy(part => (part.Label, part.Role))
+            .Select(group =>
+            {
+                var tags = group.Where(part =>
+                        !part.IsVariant ||
+                        !group.Any(other => !other.IsVariant && other.LayerKey == part.LayerKey))
+                    .Select(part => part.Tag)
+                    .Distinct()
+                    .ToList();
+                return $"{group.Key.Label} · {string.Join(" + ", tags)}";
+            })
+            .Distinct()
+            .ToList();
 
     /// <summary>
     /// Formats a range in original references: "בראשית א א" for a single
@@ -115,7 +200,7 @@ public static class ParashaUnitText
     /// ("ישעיהו מב ה - ירמיהו ב ג").
     /// </summary>
     public static string RangeLabel(
-        ScriptureRange range,
+        IScriptureRange range,
         Func<int, string?> perekSource,
         Func<int, (string SeferName, int PerekNumber, int? Additional)?> perekInfo)
     {

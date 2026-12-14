@@ -4,6 +4,7 @@
              xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
              xmlns:models="clr-namespace:BibleOnSite.Models"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.TanahpediaPage"
              x:Name="Page"
              x:DataType="viewmodels:TanahpediaViewModel"
@@ -19,14 +20,9 @@
              scoped Tanahpedia search — the same bar as every other page. -->
         <controls:SharedTopBar Grid.Row="0" NavigationAutomationId="TanahpediaMenuButton">
             <controls:SharedTopBar.CenterContent>
-                <Button Text="תנכפדיה"
+                <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" Text="תנכפדיה"
                         FontSize="20"
                         Padding="12,0"
-                        HeightRequest="40"
-                        CornerRadius="14"
-                        BorderWidth="0"
-                        BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}"
-                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                         VerticalOptions="Center"
                         HorizontalOptions="Fill"
                         Margin="4,0"
@@ -37,9 +33,21 @@
         </controls:SharedTopBar>
 
     <Grid Grid.Row="1">
-        <!-- Content -->
+        <!-- Content — Windows: landing sections at monitor width are
+             unscanable, so the column caps and centers like the other
+             content pages (#2766). -->
         <ScrollView IsVisible="{Binding HasError, Converter={StaticResource InvertedBoolConverter}}">
             <VerticalStackLayout Padding="16" Spacing="20">
+                <VerticalStackLayout.MaximumWidthRequest>
+                    <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                        <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                    </OnPlatform>
+                </VerticalStackLayout.MaximumWidthRequest>
+                <VerticalStackLayout.HorizontalOptions>
+                    <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
+                        <On Platform="Windows" Value="Center"/>
+                    </OnPlatform>
+                </VerticalStackLayout.HorizontalOptions>
                 <!-- Header -->
                 <VerticalStackLayout Spacing="4">
                     <Label Text="אנציקלופדיה לתנ&quot;ך - אישים, מקומות, אירועים, חפצים ועוד"
@@ -86,16 +94,15 @@
                                                            VerticalTextAlignment="Center"
                                                            IsVisible="{Binding Prefix, Converter={StaticResource StringNotEmptyConverter}}"
                                                            TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
-                                                    <Label Text="{Binding Title}"
-                                                           FontSize="15"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                                                           TextDecorations="Underline"
-                                                           VerticalTextAlignment="Center">
-                                                        <Label.GestureRecognizers>
-                                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
-                                                                                  CommandParameter="{Binding UniqueName}"/>
-                                                        </Label.GestureRecognizers>
-                                                    </Label>
+                                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
+                                                                           CommandParameter="{Binding UniqueName}"
+                                                                           SemanticProperties.Description="{Binding Title}">
+                                                        <Label Text="{Binding Title}"
+                                                               FontSize="15"
+                                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                               TextDecorations="Underline"
+                                                               VerticalTextAlignment="Center"/>
+                                                    </controls:TappableView>
                                                     <Label Text="{Binding Suffix}"
                                                            FontSize="15"
                                                            VerticalTextAlignment="Center"
@@ -123,6 +130,9 @@
                             <DataTemplate x:DataType="viewmodels:TanahpediaCategoryGroup">
                                 <VerticalStackLayout Spacing="6">
                                     <!-- Parent category card -->
+                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenCategoryCommand}"
+                                                           CommandParameter="{Binding Parent}"
+                                                           SemanticProperties.Description="{Binding Parent.Label}">
                                     <Border Padding="14,10"
                                             StrokeShape="RoundRectangle 12"
                                             Stroke="Transparent"
@@ -130,10 +140,6 @@
                                         <Border.Shadow>
                                             <Shadow Brush="Black" Offset="0,2" Radius="4" Opacity="0.15"/>
                                         </Border.Shadow>
-                                        <Border.GestureRecognizers>
-                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenCategoryCommand}"
-                                                                  CommandParameter="{Binding Parent}"/>
-                                        </Border.GestureRecognizers>
                                         <Grid ColumnDefinitions="*,Auto">
                                             <Label Text="{Binding Parent.Label}"
                                                    FontSize="16"
@@ -159,6 +165,7 @@
                                             </Label>
                                         </Grid>
                                     </Border>
+                                    </controls:TappableView>
 
                                     <!-- Subcategory chips -->
                                     <FlexLayout Wrap="Wrap"
@@ -166,16 +173,15 @@
                                                 IsVisible="{Binding HasChildren}">
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="viewmodels:TanahpediaCategoryItem">
+                                                <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenCategoryCommand}"
+                                                                       CommandParameter="{Binding .}"
+                                                                       SemanticProperties.Description="{Binding Label}">
                                                 <Border Padding="10,5"
                                                         Margin="0,0,8,8"
                                                         StrokeShape="RoundRectangle 16"
                                                         Stroke="{StaticResource Gray200}"
                                                         StrokeThickness="1"
                                                         BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
-                                                    <Border.GestureRecognizers>
-                                                        <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenCategoryCommand}"
-                                                                              CommandParameter="{Binding .}"/>
-                                                    </Border.GestureRecognizers>
                                                     <HorizontalStackLayout Spacing="6">
                                                         <Label Text="{Binding Label}"
                                                                FontSize="13"
@@ -190,6 +196,7 @@
                                                                IsVisible="{Binding IsComingSoon}"/>
                                                     </HorizontalStackLayout>
                                                 </Border>
+                                                </controls:TappableView>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
                                     </FlexLayout>
@@ -210,16 +217,15 @@
                                          BindableLayout.ItemsSource="{Binding RecentEntries}">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="models:TanahpediaEntry">
-                                <Label Text="{Binding Title}"
-                                       FontSize="15"
-                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                                       TextDecorations="Underline"
-                                       Margin="0,2">
-                                    <Label.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
-                                                              CommandParameter="{Binding UniqueName}"/>
-                                    </Label.GestureRecognizers>
-                                </Label>
+                                <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
+                                                       CommandParameter="{Binding UniqueName}"
+                                                       SemanticProperties.Description="{Binding Title}"
+                                                       Margin="0,2">
+                                    <Label Text="{Binding Title}"
+                                           FontSize="15"
+                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                           TextDecorations="Underline"/>
+                                </controls:TappableView>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>
@@ -231,11 +237,11 @@
         <VerticalStackLayout VerticalOptions="Center"
                              HorizontalOptions="Center"
                              IsVisible="{Binding IsLoading}">
-            <Image Source="loading_book_anim.gif"
-                   IsAnimationPlaying="True"
-                   HeightRequest="60"
-                   WidthRequest="60"
-                   Aspect="AspectFit"/>
+            <controls:LoadingBookImage
+                                      IsAnimationPlaying="True"
+                                      HeightRequest="60"
+                                      WidthRequest="60"
+                                      Aspect="AspectFit"/>
             <Label Text="טוען תנכפדיה..."
                    FontSize="16"
                    HorizontalTextAlignment="Center"/>
@@ -256,10 +262,8 @@
                    FontSize="14"
                    HorizontalTextAlignment="Center"
                    TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>
-            <Button Text="נסו שוב"
+            <Button Style="{x:Static controls:AppButtonStyles.Primary}" Text="נסו שוב"
                     Command="{Binding LoadCommand}"
-                    BackgroundColor="{StaticResource Primary}"
-                    TextColor="White"
                     HorizontalOptions="Center"/>
         </VerticalStackLayout>
 

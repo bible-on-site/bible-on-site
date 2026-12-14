@@ -15,21 +15,30 @@ public partial class ExtensionPacksViewModel : ObservableObject
 {
     private readonly PerushimNotesService _perushimNotesService;
     private readonly RecitationService _recitationService;
+    private readonly Func<SearchIndexService>? _searchIndex;
     private readonly IAppNavigator _navigator;
-    private CancellationTokenSource? _perushimDownload;
 
     /// <summary>קריינות book-pack management: per-book rows, download-all and remove-all.</summary>
     public RecitationPacksViewModel Packs { get; }
 
     public ExtensionPacksViewModel()
-        : this(PerushimNotesService.Instance, RecitationService.Instance, PerekDataService.Instance, ShellAppNavigator.Instance)
+        : this(PerushimNotesService.Instance, RecitationService.Instance, PerekDataService.Instance, ShellAppNavigator.Instance,
+            () => SearchIndexService.Instance)
     {
     }
 
     public ExtensionPacksViewModel(PerushimNotesService perushimNotesService,
         RecitationService recitationService, PerekDataService perekDataService, IAppNavigator navigator)
+        : this(perushimNotesService, recitationService, perekDataService, navigator, null)
+    {
+    }
+
+    public ExtensionPacksViewModel(PerushimNotesService perushimNotesService,
+        RecitationService recitationService, PerekDataService perekDataService, IAppNavigator navigator,
+        Func<SearchIndexService>? searchIndex)
     {
         _perushimNotesService = perushimNotesService;
+        _searchIndex = searchIndex;
         _recitationService = recitationService;
         _navigator = navigator;
         Packs = new RecitationPacksViewModel(recitationService, perekDataService, navigator);
@@ -39,25 +48,33 @@ public partial class ExtensionPacksViewModel : ObservableObject
             static (service, handler) => service.Changed += handler,
             static (service, handler) => service.Changed -= handler,
             static model => model.OnRecitationChanged(null, EventArgs.Empty));
+        BibleOnSite.Helpers.WeakEventSubscription.Subscribe(this, _perushimNotesService,
+            static (service, handler) => service.DownloadStateChanged += handler,
+            static (service, handler) => service.DownloadStateChanged -= handler,
+            static model => model.RefreshPerushimDownloadState());
+        RefreshPerushimDownloadState();
     }
 
     /// <summary>Whether perushim notes are installed and available.</summary>
     public bool IsPerushimInstalled => _perushimNotesService.IsAvailable;
 
-    /// <summary>Whether to show the download controls (when NOT installed).</summary>
-    public bool ShowPerushimDownload => !_perushimNotesService.IsAvailable;
+    /// <summary>Whether to show the download controls (not installed, or its search index is stale).</summary>
+    public bool ShowPerushimDownload => !_perushimNotesService.IsAvailable || _perushimNotesService.IsSearchIndexStale;
 
     /// <summary>Status text for perushim notes.</summary>
     public string PerushimNotesStatusText =>
-        _perushimNotesService.IsAvailable
-            ? "חבילת הפירושים מותקנת ✓"
-            : "חבילת הפירושים לא הותקנה. הורידו כדי להפעיל פירושים.";
+        !_perushimNotesService.IsAvailable
+            ? "חבילת הפירושים לא הותקנה. הורידו כדי להפעיל פירושים."
+            : _perushimNotesService.IsSearchIndexStale
+                ? "חבילת הפירושים מותקנת, אך החיפוש בפירושים דורש עדכון. הורידו שוב כדי לעדכן."
+                : "חבילת הפירושים מותקנת ✓";
 
     /// <summary>True while the perushim package is downloading.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowPerushimDownloadButton))]
     [NotifyPropertyChangedFor(nameof(ShowPerushimRemove))]
     [NotifyPropertyChangedFor(nameof(PerushimDownloadStatusText))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadPerushimCommand))]
     private bool _isPerushimDownloading;
 
     /// <summary>Download progress in the range 0..1 (stays 0 until the first report).</summary>
@@ -93,6 +110,14 @@ public partial class ExtensionPacksViewModel : ObservableObject
         await Packs.LoadAsync();
         NotifyPerushimState();
         OnPropertyChanged(nameof(RecitationStateText));
+        if (_searchIndex != null && _perushimNotesService.IsAvailable)
+        {
+            try { await _searchIndex().CheckCommentaryIndexAsync(); }
+            #pragma warning disable S2221 // Deliberate failure boundary: see the //NOSONAR note
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Commentary index check: {ex.Message}"); } //NOSONAR — the check only refines the shown pack state; settings must still load
+            #pragma warning restore S2221
+            NotifyPerushimState();
+        }
     }
 
     /// <summary>
@@ -139,52 +164,44 @@ public partial class ExtensionPacksViewModel : ObservableObject
         OnPropertyChanged(nameof(PerushimNotesStatusText));
     }
 
+    private void RefreshPerushimDownloadState()
+    {
+        var state = _perushimNotesService.DownloadState;
+        var finished = IsPerushimDownloading && !state.IsDownloading;
+        IsPerushimDownloading = state.IsDownloading;
+        PerushimDownloadProgress = state.Progress;
+        if (finished)
+        {
+            NotifyPerushimState();
+        }
+    }
+
+    private bool CanDownloadPerushim() => !IsPerushimDownloading;
+
     /// <summary>
     /// Downloads perushim notes (PAD or HTTP) on demand.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDownloadPerushim))]
     public async Task DownloadPerushimAsync()
     {
-        if (IsPerushimDownloading)
+        if (!CanDownloadPerushim())
         {
             return;
         }
 
-        IsPerushimDownloading = true;
-        PerushimDownloadProgress = 0;
-        using var cancellation = new CancellationTokenSource();
-        _perushimDownload = cancellation;
         try
         {
-            var progress = new Progress<double>(p =>
-            {
-                // Reject only reports from a superseded attempt: Progress<T>
-                // dispatches asynchronously, so this attempt's own reports may
-                // legitimately land after the finally below. The field keeps
-                // pointing at this CTS until the next download replaces it.
-                if (_perushimDownload != cancellation)
-                {
-                    return;
-                }
-                PerushimDownloadProgress = Math.Clamp(p, 0, 1);
-            });
-            var ok = await _perushimNotesService.TryDownloadNotesAsync(progress, cancellation.Token);
-            if (!ok)
+            if (await _perushimNotesService.DownloadRequestedNotesAsync() is false)
             {
                 await _navigator.DisplayAlertAsync("שגיאה", "לא ניתן להוריד את חבילת הפירושים. נסו שוב מאוחר יותר.", "אישור");
             }
         }
         catch (OperationCanceledException) { /* The cancel action restores the idle install affordance. */ }
-        finally
-        {
-            IsPerushimDownloading = false;
-            NotifyPerushimState();
-        }
     }
 
     /// <summary>Cancels the running perushim download where the platform delivery supports it.</summary>
     [RelayCommand]
-    private void CancelPerushimDownload() => _perushimDownload?.Cancel();
+    private void CancelPerushimDownload() => _perushimNotesService.CancelRequestedDownload();
 
     private void OnRecitationChanged(object? sender, EventArgs e) => OnPropertyChanged(nameof(RecitationStateText));
 }

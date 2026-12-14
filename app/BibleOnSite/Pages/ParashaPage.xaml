@@ -29,46 +29,47 @@
 
     <Grid x:Name="MainGrid" RowDefinitions="Auto,*">
         <Grid x:Name="ReaderToolbar" Grid.Row="0" MinimumHeightRequest="56"
+              IsEnabled="{Binding IsVisible, Source={x:Reference ParashaUnitPickerPopup}, Converter={StaticResource InvertedBoolConverter}, x:DataType=controls:ParashaUnitPickerPopup}"
               BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
             <controls:SharedTopBar x:Name="NormalNavigationBar" NavigationAutomationId="ReaderNavigationButton">
                 <controls:SharedTopBar.CenterContent>
-                    <Grid>
-                <Button x:Name="NormalNavigationTitle"
+                    <Grid IsClippedToBounds="True">
+                <Button Style="{x:Static controls:AppButtonStyles.ToolbarTitle}" x:Name="NormalNavigationTitle"
                    AutomationId="ParashaSource"
                    Text="{Binding Title}"
                    FontSize="20"
                    Padding="12,0"
-                   HeightRequest="40"
-                   CornerRadius="14"
-                   BorderWidth="0"
                    IsVisible="True"
-                   BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}"
-                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                    VerticalOptions="Center"
                    HorizontalOptions="Fill"
                    Margin="4,0"
                    SemanticProperties.Hint="הקישו לפתיחת החיפוש"
                    ToolTipProperties.Text="חיפוש (Ctrl+F)"
                    Clicked="OnParashaSourceClicked"/>
-                <Border x:Name="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
-                        HeightRequest="40" Margin="4,0" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                <controls:TappableView x:Name="SearchIntroduction" AutomationId="SearchIntroduction" HorizontalOptions="Fill" VerticalOptions="Center"
+                        Margin="{Binding Margin, Source={x:Reference NormalNavigationTitle}, x:DataType=Button}"
                         IsVisible="False"
-                        BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnParashaSourceClicked"/>
-                    </Border.GestureRecognizers>
-                    <Label x:Name="SearchIntroductionText" Text="חיפוש בתנ&quot;ך..." FontSize="20" VerticalOptions="Center"
-                           HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
-                </Border>
+                        Activated="OnParashaSourceClicked"
+                        SemanticProperties.Hint="הקישו לפתיחת החיפוש"
+                        ToolTipProperties.Text="חיפוש (Ctrl+F)">
+                    <Border HeightRequest="40" Padding="12,0" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                            BackgroundColor="{AppThemeBinding Light=#E4EFFD, Dark=#2C4569}">
+                        <Label x:Name="SearchIntroductionText" Text="חיפוש בתנ&quot;ך..." FontSize="20" VerticalOptions="Center"
+                               MaxLines="1" LineBreakMode="TailTruncation"
+                               HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                    </Border>
+                </controls:TappableView>
                     </Grid>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
-                <Button x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
-                        Text="{x:Static fonts:FluentUI.more_vertical_24_regular}" FontFamily="FluentIcons" FontSize="20"
-                        WidthRequest="48" HeightRequest="44" Padding="0" BackgroundColor="Transparent"
-                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                        VerticalOptions="Center" SemanticProperties.Description="אפשרויות הקריאה"
-                        Clicked="OnReaderMenuButtonClicked"/>
+                <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
+                <Grid VerticalOptions="Center">
+                    <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
+                            SemanticProperties.Description="אפשרויות הקריאה"
+                            Clicked="OnReaderMenuButtonClicked"/>
+                    <controls:ReaderToolsGlyph BindingContext="{x:Reference ReaderMenuButton}" x:DataType="Button"
+                                               Opacity="{Binding Opacity}"/>
+                </Grid>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <ContentView x:Name="SearchTitleHost" IsVisible="False" Margin="0" VerticalOptions="Center"/>
@@ -111,14 +112,25 @@
                           Position="{Binding CarouselPosition, Mode=TwoWay}"
                           CurrentItemChanged="OnCarouselItemChanged"
                           Loop="False"
-                          PeekAreaInsets="1"
                           Margin="0">
+                    <!-- Windows shows exactly one chapter in its measured
+                         viewport (#3923); touch keeps the one-dip swipe hint. -->
+                    <CarouselView.PeekAreaInsets>
+                        <OnPlatform x:TypeArguments="Thickness" Default="1">
+                            <On Platform="Windows" Value="0"/>
+                        </OnPlatform>
+                    </CarouselView.PeekAreaInsets>
                 <CarouselView.ItemTemplate>
                     <DataTemplate x:DataType="models:ParashaUnit">
                         <!-- Unit page: header + CollectionView of rows.
                              On Windows the column caps and centers (#2766). -->
-                        <Grid RowDefinitions="Auto,*"
-                              AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                        <Grid AutomationProperties.ExcludedWithChildren="{Binding IsOffscreenCarouselPage}">
+                            <!-- The carousel cell itself must fill the measured
+                                 viewport; only the reading column inside it is
+                                 capped/centered. Otherwise the cell shrink-wraps
+                                 to 920 dips and adjacent chapters peek into the
+                                 docked/undocked viewport on Windows (#3923). -->
+                            <Grid RowDefinitions="Auto,*">
                             <Grid.MaximumWidthRequest>
                                 <!-- +∞ = uncapped; an explicit -1 collapses the element on mobile. -->
                                 <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
@@ -151,7 +163,7 @@
                                             <PointerGestureRecognizer PointerPressed="OnHeaderPointerPressed" PointerReleased="OnHeaderPointerReleased" PointerMoved="OnHeaderPointerMoved"/>
                                         </Label.GestureRecognizers>
                                         <Label.Behaviors>
-                                            <behaviors:LongPressBehavior LongPressDuration="600" LongPressed="OnHeaderLongPressed"/>
+                                            <behaviors:LongPressBehavior LongPressed="OnHeaderLongPressed"/>
                                         </Label.Behaviors>
                                     </Label>
                                     <Label AutomationId="ParashaUnitSource"
@@ -178,20 +190,16 @@
                                 </VerticalStackLayout>
                                 <!-- קריינות: plays the whole unit; shown only when the
                                      menu checkbox is checked and the unit has audio -->
-                                <Button x:Name="HeaderPlayButton"
+                                <Button Style="{x:Static controls:AppButtonStyles.CompactIcon}" x:Name="HeaderPlayButton"
                                         AutomationId="HeaderPlayButton"
                                         Text="{x:Static fonts:FluentUI.play_24_regular}"
-                                        FontFamily="FluentIcons"
                                         FontSize="20"
-                                        WidthRequest="40"
-                                        HeightRequest="40"
-                                        Padding="0"
-                                        BackgroundColor="Transparent"
-                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                         HorizontalOptions="Start"
                                         VerticalOptions="Center"
                                         Margin="8,0"
                                         IsVisible="{Binding BindingContext.ShowHeaderPlayButton, Source={x:Reference ParashaPageRoot}}"
+                                        SemanticProperties.Description="השמעת הפרשה"
+                                        ToolTipProperties.Text="השמעת הפרשה"
                                         Clicked="OnHeaderPlayClicked"/>
                             </Grid>
 
@@ -217,6 +225,15 @@
                                                    FontSize="19"
                                                    FontAttributes="Bold"
                                                    Padding="8,18,8,6"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                            <Label Text="{Binding Text}"
+                                                   AutomationId="ParashaAliyahMarker"
+                                                   IsVisible="{Binding IsAliyahMarker}"
+                                                   FontSize="13"
+                                                   FontAttributes="Bold"
+                                                   Padding="10,5"
+                                                   Margin="8,8,8,0"
+                                                   BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource Tertiary}}"
                                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                                             <Label Text="{Binding Text}"
                                                    AutomationId="ParashaPerekHeader"
@@ -255,7 +272,7 @@
                                                                               PointerReleased="OnPasukPointerReleased"/>
                                                 </Border.GestureRecognizers>
                                                 <Border.Behaviors>
-                                                    <behaviors:LongPressBehavior LongPressDuration="600"
+                                                    <behaviors:LongPressBehavior
                                                                                  LongPressed="OnPasukLongPressed"
                                                                                  NativeTapped="OnPasukNativeTapped"/>
                                                 </Border.Behaviors>
@@ -291,11 +308,11 @@
                                     <VerticalStackLayout VerticalOptions="Center"
                                                          HorizontalOptions="Center"
                                                          Padding="20">
-                                        <Image Source="loading_book_anim.gif"
-                                               IsAnimationPlaying="True"
-                                               HeightRequest="60"
-                                               WidthRequest="60"
-                                               Aspect="AspectFit"/>
+                                        <controls:LoadingBookImage
+                                                                  IsAnimationPlaying="True"
+                                                                  HeightRequest="60"
+                                                                  WidthRequest="60"
+                                                                  Aspect="AspectFit"/>
                                         <Label Text="מתחבר לפרשה..."
                                                AutomationId="ParashaLoadingLabel"
                                                FontSize="18"
@@ -323,7 +340,7 @@
                                                              Pasukim="{Binding TikkunPasukim}"
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference ParashaPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference ParashaPageRoot}}"
-                                                             MaskingRevision="{Binding BindingContext.DivineNameMaskingRevision, Source={x:Reference ParashaPageRoot}}"
+                                                             TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference ParashaPageRoot}}"
                                                              TextFontSize="{DynamicResource PasukFontSize}">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
@@ -336,6 +353,7 @@
                                                  BackgroundColor="Transparent"/>
                                 </VerticalStackLayout>
                             </ScrollView>
+                            </Grid>
                         </Grid>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
@@ -353,6 +371,7 @@
 
         <!-- Reader options menu - dropdown anchored under the ⋮ button -->
         <controls:ReaderMenuPanel x:Name="ReaderMenuOverlay" Grid.Row="1" ZIndex="160"
+              IsTaamimApplicable="{Binding IsTaamimApplicable}"
               ShnayimMikraToggled="OnShnayimMikraTapped"
               TikkunKorimToggled="OnTikkunKorimTapped"
               DivineNameMaskingToggled="OnDivineNameMaskingTapped"/>
@@ -407,8 +426,8 @@
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
               PlayRequested="OnFocusedPlayClicked"/>
 
-        <controls:ParashaUnitPickerPopup x:Name="ParashaUnitPickerPopup" Grid.Row="1"
-                                        ZIndex="200"/>
+        <controls:ParashaUnitPickerPopup x:Name="ParashaUnitPickerPopup" Grid.RowSpan="2"
+                                        ZIndex="600"/>
 
         <!-- Recitation player + decoder hosts (offscreen, drive unit/pasuk/word playback) -->
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>

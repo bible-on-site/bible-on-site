@@ -5,6 +5,7 @@
              xmlns:models="clr-namespace:BibleOnSite.Models"
              xmlns:fonts="clr-namespace:Fonts"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.AuthorsPage"
              x:DataType="viewmodels:AuthorsViewModel"
              Title="רבנים"
@@ -34,17 +35,10 @@
                             </controls:ToolbarPill>
                      </controls:SharedTopBar.CenterContent>
                      <controls:SharedTopBar.TrailingContent>
-                            <Button x:Name="ClearSearchButton"
+                            <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ClearSearchButton"
                                     IsVisible="False"
                                     Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
-                                    FontFamily="FluentIcons"
                                     FontSize="24"
-                                    WidthRequest="48"
-                                    HeightRequest="44"
-                                    Padding="0"
-                                    BorderWidth="0"
-                                    BackgroundColor="Transparent"
-                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                     VerticalOptions="Center"
                                     SemanticProperties.Description="ניקוי החיפוש"
                                     AutomationId="ClearAuthorsSearchButton"
@@ -52,16 +46,51 @@
                      </controls:SharedTopBar.TrailingContent>
               </controls:SharedTopBar>
 
-              <Grid Grid.Row="1" BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource OffBlack}}">
+              <Grid Grid.Row="1" RowDefinitions="Auto,*" BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource OffBlack}}">
 
-              <!-- Authors Grid with CollectionView for virtualization/lazy loading -->
-              <CollectionView Grid.Row="0"
+              <Border Grid.Row="0"
+                      IsVisible="{Binding HasRefreshError}"
+                      Margin="12,8"
+                      Padding="10"
+                      StrokeShape="RoundRectangle 10"
+                      BackgroundColor="{AppThemeBinding Light=#FFF3CD, Dark=#4A3A18}">
+                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Label Grid.Column="0"
+                                   Text="לא ניתן לרענן כעת. מוצגת הרשימה האחרונה שנשמרה."
+                                   VerticalOptions="Center"
+                                   FontSize="13"/>
+                            <Button Grid.Column="1"
+                                    Text="נסה שוב"
+                                    Command="{Binding RetryLoadAuthorsCommand}"
+                                    AutomationId="RetryAuthorsRefreshButton"
+                                    Padding="12,6"
+                                    FontSize="13"/>
+                     </Grid>
+              </Border>
+
+              <!-- Authors Grid with CollectionView for virtualization/lazy loading.
+                   Windows: two giant cards stretched to monitor width read
+                   badly — cap and center the column (#2766). -->
+              <CollectionView Grid.Row="1" AutomationId="AuthorsCollectionView"
                               ItemsSource="{Binding FilteredAuthors}"
                               Margin="8,8,8,0"
                               ItemsLayout="VerticalGrid, 2"
                               SelectionMode="None">
+                     <CollectionView.MaximumWidthRequest>
+                            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                                   <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                            </OnPlatform>
+                     </CollectionView.MaximumWidthRequest>
+                     <CollectionView.HorizontalOptions>
+                            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
+                                   <On Platform="Windows" Value="Center"/>
+                            </OnPlatform>
+                     </CollectionView.HorizontalOptions>
                      <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="models:Author">
+                                   <controls:TappableView Activated="OnAuthorTapped"
+                                                          CommandParameter="{Binding .}"
+                                                          SemanticProperties.Description="{Binding Name}">
                                    <Border Padding="0"
                                            Margin="4"
                                            StrokeShape="RoundRectangle 12"
@@ -70,10 +99,6 @@
                                           <Border.Shadow>
                                                  <Shadow Brush="Black" Offset="0,2" Radius="4" Opacity="0.15"/>
                                           </Border.Shadow>
-                                          <Border.GestureRecognizers>
-                                                 <TapGestureRecognizer Tapped="OnAuthorTapped"
-                                                                       CommandParameter="{Binding .}"/>
-                                          </Border.GestureRecognizers>
                                           <Grid RowDefinitions="Auto,Auto,Auto,*"
                                                 Padding="8"
                                                 InputTransparent="True">
@@ -121,30 +146,40 @@
                                                         Margin="0,4,0,8"/>
                                           </Grid>
                                    </Border>
+                                   </controls:TappableView>
                             </DataTemplate>
                      </CollectionView.ItemTemplate>
               </CollectionView>
 
-              <!-- Empty/Loading State Overlay -->
-              <VerticalStackLayout Grid.Row="0"
+              <!-- Loading, retryable failure and genuine empty states are distinct. -->
+              <VerticalStackLayout Grid.Row="1"
                                    VerticalOptions="Center"
                                    HorizontalOptions="Center"
                                    Padding="20"
+                                   Spacing="10"
                                    IsVisible="{Binding FilteredAuthors.Count, Converter={StaticResource ZeroToTrueConverter}}">
-                     <Image Source="loading_book_anim.gif"
-                            IsAnimationPlaying="{Binding IsLoading}"
-                            IsVisible="{Binding IsLoading}"
-                            HeightRequest="60"
-                            WidthRequest="60"
-                            Aspect="AspectFit"/>
+                     <controls:LoadingBookImage
+                                               IsAnimationPlaying="{Binding IsLoading}"
+                                               IsVisible="{Binding IsLoading}"
+                                               HeightRequest="60"
+                                               WidthRequest="60"
+                                               Aspect="AspectFit"/>
                      <Label Text="מתחבר לרבנים..."
                             FontSize="16"
                             HorizontalTextAlignment="Center"
                             IsVisible="{Binding IsLoading}"/>
-                     <Label Text="לא נמצאו רבנים"
+                     <Label Text="{Binding ErrorMessage}"
                             FontSize="16"
                             HorizontalTextAlignment="Center"
-                            IsVisible="{Binding IsLoading, Converter={StaticResource InvertedBoolConverter}}"/>
+                            IsVisible="{Binding HasBlockingError}"/>
+                     <Button Text="נסה שוב"
+                             Command="{Binding RetryLoadAuthorsCommand}"
+                             AutomationId="RetryAuthorsLoadButton"
+                             IsVisible="{Binding HasBlockingError}"/>
+                     <Label Text="{Binding EmptyStateMessage}"
+                            FontSize="16"
+                            HorizontalTextAlignment="Center"
+                            IsVisible="{Binding ShowEmptyState}"/>
               </VerticalStackLayout>
               </Grid>
        </Grid>

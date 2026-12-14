@@ -13,13 +13,23 @@ public sealed record MobileTestConfiguration(
     public string? PrebuiltWdaPath { get; init; }
     public int? WdaLocalPort { get; init; }
     public bool KeepAppForReview { get; init; }
+    internal string? NodeExecutable { get; init; }
+    internal VerifiedIosApp? VerifiedIosApp { get; init; }
 
     /// <summary>
-    /// run.mjs already installed the Android package itself — the session must
-    /// reuse it (noReset) because a driver-initiated install can pick the IncFS
-    /// incremental path that SIGSEGVs the app in libmonodroid (#2773).
+    /// The runner already installed the tested build. Android reuses the
+    /// nonincremental package. The first clean iOS session launches the
+    /// installed bundle by ID.
     /// </summary>
     public bool AppPreinstalled { get; init; }
+
+    /// <summary>
+    /// Host-side Firebase Emulator Suite endpoint (#3185), raw
+    /// <c>MOBILE_FIREBASE_EMULATOR</c> value. Null keeps the suite on the
+    /// app's local-only posture; a set value opts the FirebaseEmulatorSyncTests
+    /// scenarios in and is asserted reachable before they use it.
+    /// </summary>
+    public string? FirebaseEmulator { get; init; }
 
     public static MobilePlatform ParsePlatform(string? value) => value?.ToLowerInvariant() switch
     {
@@ -47,6 +57,8 @@ public sealed record MobileTestConfiguration(
                 : null,
             KeepAppForReview = Environment.GetEnvironmentVariable("MOBILE_KEEP_APP") == "1",
             AppPreinstalled = Environment.GetEnvironmentVariable("MOBILE_APP_PREINSTALLED") == "1",
+            NodeExecutable = platform == MobilePlatform.IOS ? Required("MOBILE_NODE_EXECUTABLE") : null,
+            FirebaseEmulator = Environment.GetEnvironmentVariable("MOBILE_FIREBASE_EMULATOR"),
             PrebuiltWdaPath = platform == MobilePlatform.IOS ? Required("MOBILE_WDA_PATH") : null
         };
     }

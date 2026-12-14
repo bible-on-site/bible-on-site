@@ -16,12 +16,32 @@ namespace BibleOnSite.Tests.Pages;
 public class ReaderChromeContractTests
 {
     private static readonly string AppRoot = FindAppRoot();
+    private static readonly XNamespace Maui = "http://schemas.microsoft.com/dotnet/2021/maui";
     private static readonly XNamespace Controls = "clr-namespace:BibleOnSite.Controls";
 
     private static XDocument Page(string file) => XDocument.Load(Path.Join(AppRoot, "Pages", file));
 
     private static string CodeBehind(string file) =>
         File.ReadAllText(Path.Join(AppRoot, "Pages", file));
+
+    [Theory]
+    [InlineData("PerekPage.xaml", "PerekSource")]
+    [InlineData("ParashaPage.xaml", "ParashaSource")]
+    public void Search_hint_shares_the_clipped_title_slot(string pageFile, string titleId)
+    {
+        var document = Page(pageFile);
+        var hint = document.Descendants(Controls + "TappableView")
+            .Single(view => (string?)view.Attribute("AutomationId") == "SearchIntroduction");
+        var title = document.Descendants(Maui + "Button")
+            .Single(button => (string?)button.Attribute("AutomationId") == titleId);
+
+        hint.Parent.Should().BeSameAs(title.Parent);
+        ((string?)hint.Parent!.Attribute("IsClippedToBounds")).Should().Be("True");
+        ((string?)hint.Attribute("HorizontalOptions")).Should().Be("Fill");
+        ((string?)hint.Attribute("Margin")).Should().Contain("NormalNavigationTitle");
+        hint.Attribute("WidthRequest").Should().BeNull();
+        ((string?)hint.Descendants(Maui + "Label").Single().Attribute("MaxLines")).Should().Be("1");
+    }
 
     // — Shared surfaces: one of each, on every reader ————————————————————————
 
@@ -83,6 +103,76 @@ public class ReaderChromeContractTests
         code.Should().Contain("SetupReaderChrome", "each reader wires its surfaces and division adapters once");
         code.Should().NotContain("_isShowingArticles",
             "the articles/text swap state is owned by the coordinator, not duplicated per page");
+    }
+
+    // — Menu content mode (#3401): the ⋮ menu follows the articles/text swap —
+
+    /// <summary>Only readers carrying a ⋮ options menu hand it to the
+    /// coordinator — readers without one declare the null surface
+    /// explicitly so the swap contract stays complete.</summary>
+    [Theory]
+    [InlineData("PerekPage.xaml.cs", "MenuPanel = ReaderMenuOverlay")]
+    [InlineData("ParashaPage.xaml.cs", "MenuPanel = ReaderMenuOverlay")]
+    [InlineData("MasoraPage.xaml.cs", "MenuPanel = null")]
+    [InlineData("MoedPage.xaml.cs", "MenuPanel = null")]
+    public void Reader_declares_its_menu_surface_to_the_coordinator(string codeFile, string menuSurface)
+    {
+        var code = CodeBehind(codeFile);
+        code.Should().Contain(menuSurface,
+            "the coordinator drives the menu's articles mode — a page that hides the wiring leaves stale actions (#3401)");
+    }
+
+    [Fact]
+    public void MenuPanel_hides_scripture_rows_by_mode_not_the_masking_row()
+    {
+        var doc = XDocument.Load(Path.Join(AppRoot, "Controls", "ReaderMenuPanel.xaml"));
+        var rows = doc.Descendants(Controls + "TappableView").ToList();
+        rows.Should().HaveCount(3, "the menu is שניים מקרא, תיקון קוראים and הסתר שם השם");
+
+        var scriptureRows = rows
+            .Where(row => row.Attribute("IsVisible")?.Value.Contains("IsArticlesMode") == true)
+            .ToList();
+        scriptureRows.Should().HaveCount(2,
+            "both scripture actions collapse on the shared mode — no blank space, hit target or a11y stop (#3401)");
+        scriptureRows.Select(row => row.Attribute("Activated")?.Value)
+            .Should().BeEquivalentTo("OnShnayimMikraTapped", "OnTikkunKorimTapped");
+
+        var maskingRow = rows.Single(row => row.Attribute("Activated")?.Value == "OnDivineNameMaskingTapped");
+        maskingRow.Attribute("IsVisible").Should().BeNull(
+            "הסתר שם השם is the one action that still applies to article content");
+    }
+
+    [Theory]
+    [InlineData("PerekPage.xaml")]
+    [InlineData("ParashaPage.xaml")]
+    public void Menu_readers_keep_the_width_heavy_taamim_picker_out_of_the_top_bar(string pageFile)
+    {
+        var page = Page(pageFile);
+        page.Descendants(Controls + "TaamimModePicker").Should().BeEmpty(
+            "on narrow phones the search, bookmark and menu controls must keep their top-bar width");
+        page.Descendants(Controls + "ReaderMenuPanel").Single().Attribute("IsTaamimApplicable")?.Value
+            .Should().Be("{Binding IsTaamimApplicable}",
+                "the page feeds its contextual passage applicability into the shared menu");
+
+        var menu = XDocument.Load(Path.Join(AppRoot, "Controls", "ReaderMenuPanel.xaml"));
+        var root = menu.Root!;
+        root.Element(Maui + "Grid.GestureRecognizers").Should().BeNull(
+            "dismissal must not sit on an ancestor of the menu card — iOS would otherwise deliver picker taps to both recognizers");
+        root.Elements().Select(element => element.Name.LocalName).Should().Equal(["Grid", "Border"],
+            "the full-size dismissal backdrop stays behind the menu card as its sibling");
+        var gestureContainer = root.Elements(Maui + "Grid").Single()
+            .Element(Maui + "Grid.GestureRecognizers");
+        gestureContainer.Should().NotBeNull(
+            "the sibling backdrop must own the outside-tap recognizer");
+        var dismissTap = gestureContainer!.Elements(Maui + "TapGestureRecognizer").Single();
+        dismissTap.Attribute("Tapped")?.Value.Should().Be("OnDismissed",
+            "only page taps outside the card dismiss the menu");
+
+        var picker = menu.Descendants(Controls + "TaamimModePicker").Should().ContainSingle().Subject;
+        picker.Parent?.Attribute("IsVisible")?.Value.Should().Be("{Binding IsTaamimPickerVisible, Source={x:Reference ReaderMenuPanelRoot}}",
+            "the menu row appears only for an applicable scripture passage outside articles mode");
+        picker.Ancestors(Maui + "Border").Should().ContainSingle(
+            "the native picker lives inside the sibling card, outside the dismissal surface's hit-test chain");
     }
 
     private static string FindAppRoot()

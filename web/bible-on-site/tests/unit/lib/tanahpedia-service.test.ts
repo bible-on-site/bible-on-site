@@ -5,8 +5,10 @@ jest.mock("../../../src/lib/api-client", () => ({
 import { query } from "../../../src/lib/api-client";
 import {
 	ENTITY_TYPES,
+	get3DModelById,
 	get3DModels,
 	getAllEntityTypeParams,
+	getAllEntrySummaries,
 	getAllEntrySynonymNames,
 	getAllEntryUniqueNames,
 	getAnimalsByClassification,
@@ -14,19 +16,23 @@ import {
 	getCategoryHomepage,
 	getEntitiesWithEntries,
 	getEntitiesWithEntriesByRole,
+	getEntityTypeEntrySummaries,
 	getEntries,
 	getEntriesByEntityType,
 	getEntriesBySynonym,
+	getEntityImages,
+	getEntityImagesForEntry,
 	getEntryByUniqueName,
+	getEntryImages,
 	getEntryOccurrences,
-	getAllEntrySummaries,
-	getEntityTypeEntrySummaries,
-	getRecentEntrySummaries,
 	getPersonFamilySummary,
+	getPersonPlaceFacts,
+	getPersonRoles,
 	getPlaceIdentifications,
 	getPlaceMapMarkers,
 	getPlaceMapMarkersForEntry,
 	getRecentEntries,
+	getRecentEntrySummaries,
 } from "../../../src/lib/tanahpedia/service";
 
 const mockQuery = query as jest.MockedFunction<typeof query>;
@@ -397,7 +403,7 @@ describe("tanahpedia service", () => {
 		mockQuery
 			.mockResolvedValueOnce([{ id: "model-1", entityId: "entity-tool" }])
 			.mockResolvedValueOnce([
-				{ id: "place-identification-1", placeName: "שילה" },
+				{ id: "place-identification-1", placeName: "שילה", polygon: null },
 			]);
 
 		await expect(get3DModels("entity-tool")).resolves.toEqual([
@@ -408,8 +414,105 @@ describe("tanahpedia service", () => {
 		]);
 
 		await expect(getPlaceIdentifications()).resolves.toEqual([
-			{ id: "place-identification-1", placeName: "שילה" },
+			{ id: "place-identification-1", placeName: "שילה", polygon: null },
 		]);
+	});
+
+	it("returns one 3D model by id or null when absent", async () => {
+		mockQuery
+			.mockResolvedValueOnce([{ id: "model-1", entityId: "entity-tool" }])
+			.mockResolvedValueOnce([]);
+
+		await expect(get3DModelById("model-1")).resolves.toEqual({
+			id: "model-1",
+			entityId: "entity-tool",
+		});
+		expect(mockQuery).toHaveBeenLastCalledWith(expect.any(String), ["model-1"]);
+		await expect(get3DModelById("missing")).resolves.toBeNull();
+		expect(mockQuery).toHaveBeenLastCalledWith(expect.any(String), ["missing"]);
+	});
+
+	it("reads canonical person roles while undeployed role tables degrade independently", async () => {
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("tanahpedia_person_role_prophet")) {
+				return Promise.resolve([{ one: 1 }]);
+			}
+			if (sql.includes("tanahpedia_person_role_king")) {
+				return Promise.resolve([]);
+			}
+			if (sql.includes("tanahpedia_person_role_commentator")) {
+				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+			}
+			return Promise.resolve([]);
+		});
+
+		await expect(getPersonRoles("entity-person")).resolves.toEqual(["PROPHET"]);
+	});
+
+	it("returns no person roles without a person row and rethrows real role failures", async () => {
+		mockQuery.mockResolvedValueOnce([]);
+		await expect(getPersonRoles("entity-missing")).resolves.toEqual([]);
+		expect(mockQuery).toHaveBeenCalledTimes(1);
+
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("tanahpedia_person_role_prophet")) {
+				return Promise.reject(new Error("connection lost"));
+			}
+			return Promise.resolve([]);
+		});
+		await expect(getPersonRoles("entity-person")).rejects.toThrow(
+			"connection lost",
+		);
+	});
+
+	it("serves pin-only markers while the polygon column is undeployed", async () => {
+		mockQuery
+			.mockRejectedValueOnce({ code: "ER_BAD_FIELD_ERROR", errno: 1054 })
+			.mockResolvedValueOnce([
+				{
+					placeId: "place-pin",
+					placeName: "שילה",
+					modernName: null,
+					latitude: 32.05,
+					longitude: 35.29,
+					polygon: null,
+					entryUniqueName: "שילה",
+				},
+			]);
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(getPlaceMapMarkers()).resolves.toEqual([
+				{
+					placeId: "place-pin",
+					placeName: "שילה",
+					modernName: null,
+					polygon: null,
+					lat: 32.05,
+					lng: 35.29,
+					entryUniqueName: "שילה",
+				},
+			]);
+			expect(mockQuery).toHaveBeenCalledTimes(2);
+			expect(mockQuery.mock.calls[1][0]).not.toContain("pi.polygon");
+			expect(mockQuery.mock.calls[1][0]).not.toContain(
+				"OR pi.polygon IS NOT NULL",
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("does not swallow unrelated place marker query failures", async () => {
+		const failure = new Error("connection refused");
+		mockQuery.mockRejectedValueOnce(failure);
+		await expect(getPlaceMapMarkers()).rejects.toBe(failure);
+		expect(mockQuery).toHaveBeenCalledTimes(1);
 	});
 
 	it("maps valid place markers and skips invalid coordinates", async () => {
@@ -420,6 +523,7 @@ describe("tanahpedia service", () => {
 				modernName: "Jerusalem",
 				latitude: "31.778",
 				longitude: 35.235,
+				polygon: null,
 				entryUniqueName: "ירושלים",
 			},
 			{
@@ -428,6 +532,7 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: "north",
 				longitude: "35.0",
+				polygon: null,
 				entryUniqueName: null,
 			},
 		]);
@@ -438,8 +543,47 @@ describe("tanahpedia service", () => {
 				placeName: "ירושלים",
 				modernName: "Jerusalem",
 				lat: 31.778,
+				polygon: null,
 				lng: 35.235,
 				entryUniqueName: "ירושלים",
+			},
+		]);
+	});
+
+	it("keeps polygon-only markers without manufacturing pin coordinates", async () => {
+		const polygon = {
+			type: "Polygon" as const,
+			coordinates: [
+				[
+					[35.2, 31.7],
+					[35.3, 31.7],
+					[35.3, 31.8],
+					[35.2, 31.8],
+					[35.2, 31.7],
+				],
+			],
+		};
+		mockQuery.mockResolvedValueOnce([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				latitude: null,
+				longitude: null,
+				polygon,
+				entryUniqueName: null,
+			},
+		]);
+
+		await expect(getPlaceMapMarkers()).resolves.toEqual([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				polygon,
+				lat: null,
+				lng: null,
+				entryUniqueName: null,
 			},
 		]);
 	});
@@ -452,6 +596,18 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: "31.93",
 				longitude: "35.22",
+				polygon: {
+					type: "Polygon",
+					coordinates: [
+						[
+							[35.2, 31.7],
+							[35.3, 31.7],
+							[35.3, 31.8],
+							[35.2, 31.8],
+							[35.2, 31.7],
+						],
+					],
+				},
 				entryUniqueName: "יעקב",
 			},
 			{
@@ -460,6 +616,7 @@ describe("tanahpedia service", () => {
 				modernName: null,
 				latitude: null,
 				longitude: "35.22",
+				polygon: null,
 				entryUniqueName: "יעקב",
 			},
 		]);
@@ -469,6 +626,18 @@ describe("tanahpedia service", () => {
 				placeId: "place-entry-1",
 				placeName: "בית אל",
 				modernName: null,
+				polygon: {
+					type: "Polygon",
+					coordinates: [
+						[
+							[35.2, 31.7],
+							[35.3, 31.7],
+							[35.3, 31.8],
+							[35.2, 31.8],
+							[35.2, 31.7],
+						],
+					],
+				},
 				lat: 31.93,
 				lng: 35.22,
 				entryUniqueName: "יעקב",
@@ -487,6 +656,7 @@ describe("tanahpedia service", () => {
 				{ role: "PROPHET", cnt: "3" },
 				{ role: "KING", cnt: 2 },
 			])
+			.mockResolvedValueOnce([{ role: "TANAH_COMMENTATOR", cnt: "1" }])
 			.mockResolvedValueOnce([
 				{ cat: "BEHEMA", cnt: "4" },
 				{ cat: "TAHOR", cnt: 5 },
@@ -509,6 +679,7 @@ describe("tanahpedia service", () => {
 			.mockResolvedValueOnce([{ entityType: "PLACE", cnt: "9" }])
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([{ c: "6" }]);
 
 		await expect(getCategoryCounts()).resolves.toMatchObject({ PLACE: 9 });
@@ -516,6 +687,7 @@ describe("tanahpedia service", () => {
 
 	it("leaves place counts at zero when no fallback place count row exists", async () => {
 		mockQuery
+			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
@@ -909,5 +1081,270 @@ describe("tanahpedia service", () => {
 				}),
 			]),
 		);
+	});
+
+	describe("images (#3769)", () => {
+		const imageRow = {
+			id: "link-1",
+			ownerId: "owner-1",
+			sortOrder: 0,
+			isPrimary: 1,
+			imageId: "img-1",
+			url: "https://cdn.example.com/a.jpg",
+			width: 800,
+			height: 600,
+			altText: "תיאור",
+			caption: "כיתוב",
+			creator: "יוצר",
+			creditLine: "קרדיט",
+			sourceName: "Wikimedia Commons",
+			sourceUrl: "https://commons.example.com/f.jpg",
+			licenseName: "CC BY-SA 4.0",
+			licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
+			isPublicDomain: 0,
+			modifications: null,
+		};
+
+		it("maps entry-scope image rows and reads published assets only", async () => {
+			mockQuery.mockResolvedValueOnce([imageRow]);
+
+			const links = await getEntryImages("entry-1");
+
+			expect(links).toHaveLength(1);
+			expect(links[0]).toMatchObject({
+				ownerKind: "ENTRY",
+				ownerId: "owner-1",
+				isPrimary: true,
+				image: {
+					imageId: "img-1",
+					altText: "תיאור",
+					isPublicDomain: false,
+					licenseName: "CC BY-SA 4.0",
+				},
+			});
+			const [sql, params] = mockQuery.mock.calls[0];
+			expect(sql).toContain("tanahpedia_entry_image");
+			expect(sql).toContain("i.is_public = 1");
+			expect(params).toEqual(["entry-1"]);
+		});
+
+		it("maps entity-scope rows and joins entry_entity for the entry gallery", async () => {
+			mockQuery
+				.mockResolvedValueOnce([
+					{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
+				])
+				.mockResolvedValueOnce([]);
+
+			const entityLinks = await getEntityImages("entity-1");
+			expect(entityLinks[0]).toMatchObject({
+				ownerKind: "ENTITY",
+				isPrimary: false,
+				image: { isPublicDomain: true },
+			});
+			expect(mockQuery.mock.calls[0][0]).toContain("tanahpedia_entity_image");
+
+			await getEntityImagesForEntry("entry-1");
+			const sql = mockQuery.mock.calls[1][0] as string;
+			expect(sql).toContain("tanahpedia_entity_image");
+			expect(sql).toContain("tanahpedia_entry_entity");
+			expect(mockQuery.mock.calls[1][1]).toEqual(["entry-1"]);
+		});
+
+		it("reads as empty while the image tables are undeployed, rethrows other errors", async () => {
+			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+			await expect(getEntryImages("entry-1")).resolves.toEqual([]);
+
+			mockQuery.mockRejectedValueOnce({ errno: 1146 });
+			await expect(getEntityImagesForEntry("entry-1")).resolves.toEqual([]);
+
+			mockQuery.mockRejectedValueOnce({ code: "ECONNREFUSED" });
+			await expect(getEntryImages("entry-1")).rejects.toMatchObject({
+				code: "ECONNREFUSED",
+			});
+		});
+
+		it("degrades entity images on missing schema and rethrows otherwise", async () => {
+			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+			await expect(getEntityImages("entity-1")).resolves.toEqual([]);
+
+			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
+			await expect(getEntityImages("entity-1")).rejects.toThrow(
+				"connection lost",
+			);
+
+			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
+			await expect(getEntityImagesForEntry("entry-1")).rejects.toThrow(
+				"connection lost",
+			);
+		});
+	});
+
+	describe("getEntitiesWithEntriesByRole", () => {
+		it("reads an empty listing while the role table is undeployed, rethrows other errors", async () => {
+			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+			await expect(
+				getEntitiesWithEntriesByRole("TANAH_COMMENTATOR"),
+			).resolves.toEqual([]);
+
+			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
+			await expect(
+				getEntitiesWithEntriesByRole("TANAH_COMMENTATOR"),
+			).rejects.toThrow("connection lost");
+		});
+	});
+
+	describe("getCategoryCounts role-table degradation", () => {
+		it("keeps counting when the commentator table is undeployed, rethrows other errors", async () => {
+			mockQuery.mockImplementation((sql: string) => {
+				if (String(sql).includes("person_role_commentator")) {
+					return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+				}
+				if (String(sql).includes("person_role_prophet")) {
+					return Promise.resolve([
+						{ role: "PROPHET", cnt: 5 },
+						{ role: "KING", cnt: 3 },
+					]);
+				}
+				return Promise.resolve([]);
+			});
+			await expect(getCategoryCounts()).resolves.toMatchObject({
+				PROPHET: 5,
+				KING: 3,
+				TANAH_COMMENTATOR: 0,
+			});
+
+			mockQuery.mockImplementation((sql: string) =>
+				String(sql).includes("person_role_commentator")
+					? Promise.reject(new Error("connection lost"))
+					: Promise.resolve([]),
+			);
+			await expect(getCategoryCounts()).rejects.toThrow("connection lost");
+		});
+	});
+
+	describe("getPersonPlaceFacts", () => {
+		it("returns null when the entity has no person row", async () => {
+			mockQuery.mockResolvedValueOnce([]);
+
+			await expect(getPersonPlaceFacts("entity-x")).resolves.toBeNull();
+			expect(mockQuery).toHaveBeenCalledTimes(1);
+		});
+
+		it("resolves linked places to their first entry and keeps free text", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([
+					{
+						fact: "birth",
+						placeName: null,
+						placeText: " דבינסק ",
+						entryUniqueName: null,
+					},
+					{
+						fact: "activity",
+						placeName: "ירושלים",
+						placeText: null,
+						entryUniqueName: "ירושלים",
+					},
+					{
+						fact: "activity",
+						placeName: null,
+						placeText: "שושן הבירה",
+						entryUniqueName: null,
+					},
+					{
+						fact: "death",
+						placeName: "טבריה",
+						placeText: null,
+						entryUniqueName: "טבריה",
+					},
+				]);
+
+			await expect(getPersonPlaceFacts("entity-1")).resolves.toEqual({
+				birth: { label: "דבינסק", entryUniqueName: null },
+				activity: [
+					{ label: "ירושלים", entryUniqueName: "ירושלים" },
+					{ label: "שושן הבירה", entryUniqueName: null },
+				],
+				death: { label: "טבריה", entryUniqueName: "טבריה" },
+			});
+		});
+
+		it("returns null when the person has no place facts", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([]);
+
+			await expect(getPersonPlaceFacts("entity-1")).resolves.toBeNull();
+		});
+
+		it("keeps the first birth/death fact when duplicate rows arrive", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([
+					{
+						fact: "birth",
+						placeName: "ארץ ישראל",
+						placeText: null,
+						entryUniqueName: "ארץ-ישראל",
+					},
+					{
+						fact: "birth",
+						placeName: "אור כשדים",
+						placeText: null,
+						entryUniqueName: "אור-כשדים",
+					},
+					{
+						fact: "death",
+						placeName: "חברון",
+						placeText: null,
+						entryUniqueName: "חברון",
+					},
+					{
+						fact: "death",
+						placeName: "מצרים",
+						placeText: null,
+						entryUniqueName: "מצרים",
+					},
+				]);
+
+			await expect(getPersonPlaceFacts("entity-1")).resolves.toEqual({
+				birth: { label: "ארץ ישראל", entryUniqueName: "ארץ-ישראל" },
+				activity: [],
+				death: { label: "חברון", entryUniqueName: "חברון" },
+			});
+		});
+
+		it("skips rows that have neither a linked name nor text", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([
+					{
+						fact: "birth",
+						placeName: null,
+						placeText: "   ",
+						entryUniqueName: null,
+					},
+				]);
+
+			await expect(getPersonPlaceFacts("entity-1")).resolves.toBeNull();
+		});
+
+		it("degrades to null while the place-fact schema is not deployed", async () => {
+			const error = Object.assign(new Error("no such table"), {
+				code: "ER_NO_SUCH_TABLE",
+			});
+			mockQuery.mockRejectedValueOnce(error);
+
+			await expect(getPersonPlaceFacts("entity-1")).resolves.toBeNull();
+		});
+
+		it("propagates real query failures", async () => {
+			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
+
+			await expect(getPersonPlaceFacts("entity-1")).rejects.toThrow(
+				"connection lost",
+			);
+		});
 	});
 });

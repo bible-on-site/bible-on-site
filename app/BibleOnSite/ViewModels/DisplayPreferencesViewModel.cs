@@ -171,6 +171,23 @@ public partial class DisplayPreferencesViewModel : DivineNamePreferencesViewMode
     /// <summary>Effective article body size in points, for the live preview.</summary>
     public double ArticleEffectiveSize => _preferencesService.ArticleFontFactor * 16;
 
+    /// <summary>עשרת הדברות cantillation picker: 0 משולב, 1 טעם תחתון, 2 טעם עליון.</summary>
+    public int TaamimModeIndex
+    {
+        get => (int)_preferencesService.TaamimMode;
+        set
+        {
+            var mode = Enum.IsDefined((BibleOnSite.Helpers.TaamimMode)value)
+                ? (BibleOnSite.Helpers.TaamimMode)value
+                : BibleOnSite.Helpers.TaamimMode.Meshulav;
+            if (_preferencesService.TaamimMode == mode) { return; }
+            _preferencesService.TaamimMode = mode;
+            OnPropertyChanged();
+        }
+    }
+
+    public string[] TaamimModeLabels => ["משולב", "טעם תחתון", "טעם עליון"];
+
     public double FontPercentMinimum => PreferencesService.MinFontPercent;
     public double FontPercentMaximum => PreferencesService.MaxFontPercent;
 
@@ -199,6 +216,7 @@ public partial class DisplayPreferencesViewModel : DivineNamePreferencesViewMode
 
     private void OnPreferencesChanged(object? sender, EventArgs e)
     {
+        OnPropertyChanged(nameof(TaamimModeIndex));
         OnPropertyChanged(nameof(FontFactor));
         OnPropertyChanged(nameof(MasterFontPercent));
         OnPropertyChanged(nameof(InAppBackButton));

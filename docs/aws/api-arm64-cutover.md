@@ -10,9 +10,15 @@ the ordinary `latest` image, readiness-based container health and deployment
 circuit-breaker rollback. Do not apply the reconstructed infrastructure stack
 as a substitute for a scoped update to the existing API service.
 
-## Qualify the actual release
+Ordinary API releases are ARM64-only. Keep `API_MULTIARCH_RELEASES=true` so
+the canonical tag and `latest` remain OCI indexes with one verified ARM64
+child. Deployment verifies the running service is already ARM64 before
+publishing. Historical paired releases retain both immutable children.
 
-Bind both published archives and immutable ECR child manifests to the same
+## Qualify the original architecture cutover
+
+For an architecture cutover involving x86, bind both published archives and
+immutable ECR child manifests to the same
 published source and package version. Verify their platform, non-root user,
 command, source/version labels and archive-to-registry identity. Exercise both
 native architectures on a disposable MySQL server with the frozen public
@@ -78,8 +84,9 @@ Before activating this owner, validate and create only the dedicated
 `GitHubActionsAPIDeployRole` and its two inline policies documented in
 `github-oidc.yaml`. Its trust policy requires the exact repository `master`
 OIDC subject and the AWS audience. The API workflow selects that role;
-website/admin and PR/SSG builds keep their existing shared role. Preserve the
-shared managed policy and SSG ownership-read inline policy unchanged.
+website and admin production deployments use the shared master role. See the
+[production access runbook](github-actions-production-access.md) for the
+shared role's trust policy.
 
 The API role can publish only to the existing API ECR repository in
 `il-central-1`; it cannot create/delete repositories, alter policies or access
@@ -111,6 +118,10 @@ protections and foreign tags remain untouched. AWS can acknowledge a legacy
 task ARN and return fractional expiration seconds while subsequent reads use
 the long ARN and whole seconds; normalize only those verified observations.
 An uncertain grant is preserved for investigation rather than cleared blindly.
+If an expired grant still has a marker, use the handover journal and the ECS
+deployment record to identify its owner. Confirm the owner has finished, the
+service is stable, and scale-in protection is disabled on the exact task before
+removing just that tag with production change approval.
 
 After an owned protection-clear receipt is acknowledged and protection is read
 back as disabled, ECS can retire the old task before its temporary tag is
@@ -141,7 +152,10 @@ that the router can already discover the replacement.
 
 Require the old task to stop, one completed deployment and only the new healthy
 Cloud Map address, then observe another cache window and repeat all 14 public
-contract checks. Keep 30 seconds from AWS task start for readiness, 180 seconds
+contract checks. The article, chapter and dedication hashes must match the
+baseline. Both aliases must return the same complete, correctly ranked search
+pages. Rankings, scores and totals can change when the search index is rebuilt.
+Keep 30 seconds from AWS task start for readiness, 180 seconds
 from replacement observation for ECS completion and 300 seconds overall.
 Public health, readiness and 929 chapter identities are sampled at one request
 per second, with a 2-second whole-request deadline and no retries. Reuse verified
@@ -162,8 +176,8 @@ still requires a fresh healthy baseline and the full protected runtime handover.
 
 After the pinned ARM deployment passes, restore the ordinary ARM task
 definition's image reference to the verified multiarch `latest` index and
-verify its completed rollout and exact ARM child again. Leave multiarch
-publication enabled for subsequent ordinary API releases. A permanent pin
+verify its completed rollout and exact ARM child again. Keep index
+publication enabled for ordinary API releases. A permanent pin
 would silently freeze those releases; switching architecture is incomplete
 until that normal release path is preserved and verified.
 
@@ -172,9 +186,14 @@ until that normal release path is preserved and verified.
 On a rollout or public-contract failure, initiate control-plane recovery before
 requiring a fresh healthy public baseline. For an ongoing deployment, verify
 the recorded source revision's definition and immutable image, then request
-ECS rollback to that revision. For a completed deployment, protect the exact
-replacement while restoring the saved old native-child pin, and apply the
-same discovery/public visibility window before retiring it. Verify actual
+ECS rollback to that revision. Require the exact rollback record to report
+`ROLLBACK_SUCCESSFUL`, with one running task on the restored revision and none
+on the failed revision. If ECS has already settled on the baseline, verify
+the sole healthy primary task uses the captured revision and immutable image,
+then run the discovery and public checks on that task. If the failed release
+has completed instead, protect its exact task while restoring the saved
+native-child pin, and apply the same discovery and public visibility window
+before retiring it. Verify actual
 digest, readiness, completed singleton, discovery and public contracts. Keep
 every failed sample in the original journal even when recovery succeeds.
 Circuit-breaker rollback also needs a completed target; inspect its real
@@ -191,10 +210,11 @@ a later binary.
 Before the first index is published, restoring the previous publication flag
 can abandon the planned mode change. Once `latest` is an index, keep
 `API_MULTIARCH_RELEASES=true`: the publisher deliberately rejects subsequent
-single-platform releases, including fresh versions. Returning the service to
-x86 still works through the index's x86 child. Repair or revert publisher code
-while preserving dual-platform publication. Retain immutable release artifacts
-and never rewrite an existing canonical version as rollback.
+direct manifests, even for fresh versions. The routine rollback pins the last
+healthy ARM64 child. An exceptional x86 rollback must use a verified pinned
+amd64 image from a historical paired release; current `latest` has only
+ARM64. Keep immutable release artifacts and use a new version if restoring
+paired publication. Keep the protected handover for either format.
 
 AWS documents the [container health-check behavior](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_HealthCheck.html),
 [completed-deployment circuit-breaker target](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html)

@@ -5,8 +5,8 @@ using FluentAssertions;
 namespace BibleOnSite.Tests.Services;
 
 /// <summary>
-/// Tests verifying that StarterService is loaded on app startup.
-/// These tests ensure the LoadingPage behavior works as expected.
+/// Tests verifying the interactive starter load used after startup.
+/// Startup itself is local-first and refreshes this data in the background.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("ApiServer")]
@@ -14,7 +14,7 @@ public class StarterLoadOnStartupTests
 {
     /// <summary>
     /// Verifies that LoadWithRetryAsync successfully loads starter data.
-    /// This is the method called by LoadingPage on app startup.
+    /// This bounded load serves interactive entries that have no local snapshot.
     /// </summary>
     [Fact]
     public async Task LoadWithRetryAsync_ShouldLoadStarterData()
@@ -22,7 +22,7 @@ public class StarterLoadOnStartupTests
         // Arrange
         var service = CreateTestableStarterService();
 
-        // Act - this is what LoadingPage calls on startup
+        // Act
         await service.LoadWithRetryAsync();
 
         // Assert
@@ -34,12 +34,12 @@ public class StarterLoadOnStartupTests
 
     /// <summary>
     /// Verifies that once starter is loaded, subsequent pages can access the data immediately.
-    /// This simulates the flow: LoadingPage loads data -> AuthorsPage uses cached data.
+    /// This simulates an interactive load followed by AuthorsPage reading memory.
     /// </summary>
     [Fact]
     public async Task AfterStarterLoaded_AuthorsAreImmediatelyAvailable()
     {
-        // Arrange - simulate LoadingPage loading the starter
+        // Arrange - load the starter as an interactive entry would
         var service = CreateTestableStarterService();
         await service.LoadWithRetryAsync();
 

@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("~/server/tanahpedia/contribution-migrations.server", () => ({
+	ensureContributionMigrationsStarted: vi.fn(),
+}));
+
+import { ensureContributionMigrationsStarted } from "~/server/tanahpedia/contribution-migrations.server";
+
 const mocks = vi.hoisted(() => ({
 	appFetch: vi.fn(),
 	rescan: vi.fn(),
+	startDiscovery: vi.fn(),
 	startWorker: vi.fn(),
 	parseCookie: vi.fn(),
 	verifyIdToken: vi.fn(),
@@ -17,6 +24,7 @@ vi.mock("@tanstack/react-start/server-entry", () => ({
 }));
 vi.mock("~/server/dedication-expiry", () => ({
 	rescanDedicationExpiries: mocks.rescan,
+	startDedicationExpiryDiscovery: mocks.startDiscovery,
 }));
 vi.mock("~/server/email-worker-runtime.server", () => ({
 	ensureEmailWorkerStarted: mocks.startWorker,
@@ -67,6 +75,18 @@ afterEach(() => {
 });
 
 describe("admin startup integration", () => {
+	it("starts the API migration pass on production boot", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		await loadEntry();
+		expect(ensureContributionMigrationsStarted).toHaveBeenCalledOnce();
+	});
+	it("re-enters the guarded production migration startup on requests so transient boot failures recover", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		const entry = await loadEntry();
+		vi.mocked(ensureContributionMigrationsStarted).mockClear();
+		expect((await entry.fetch(unauthenticatedRpc())).status).toBe(401);
+		expect(ensureContributionMigrationsStarted).toHaveBeenCalledOnce();
+	});
 	it("runs dedication catch-up once at boot and awaits request-time worker startup before enforcing auth", async () => {
 		let releaseWorker: () => void = () => {};
 		mocks.startWorker.mockImplementationOnce(
@@ -77,6 +97,7 @@ describe("admin startup integration", () => {
 		);
 		const entry = await loadEntry();
 		expect(mocks.rescan).toHaveBeenCalledOnce();
+		expect(mocks.startDiscovery).toHaveBeenCalledOnce();
 		expect(mocks.startWorker).not.toHaveBeenCalled();
 
 		const pending = entry.fetch(unauthenticatedRpc());
@@ -92,6 +113,7 @@ describe("admin startup integration", () => {
 		expect(mocks.appFetch).not.toHaveBeenCalled();
 		await entry.fetch(unauthenticatedRpc());
 		expect(mocks.rescan).toHaveBeenCalledOnce();
+		expect(mocks.startDiscovery).toHaveBeenCalledOnce();
 	});
 
 	it("contains a failed dedication catch-up while keeping request startup and auth operational", async () => {
@@ -130,6 +152,7 @@ describe("admin startup integration", () => {
 			vi.stubEnv(name, "");
 			const entry = await loadEntry();
 			expect(mocks.rescan).not.toHaveBeenCalled();
+			expect(mocks.startDiscovery).not.toHaveBeenCalled();
 			expect(mocks.startWorker).not.toHaveBeenCalled();
 			expect((await entry.fetch(unauthenticatedRpc())).status).toBe(401);
 			expect(mocks.startWorker).toHaveBeenCalledOnce();

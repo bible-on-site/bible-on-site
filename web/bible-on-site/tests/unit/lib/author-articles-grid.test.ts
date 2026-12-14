@@ -15,6 +15,7 @@ const rows: AuthorArticleRow[] = [
 		abstract: "על בראשית",
 		sefer: "בראשית",
 		source: "בראשית א",
+		perekHeb: "א",
 	},
 	{
 		id: 2,
@@ -23,6 +24,7 @@ const rows: AuthorArticleRow[] = [
 		abstract: null,
 		sefer: "בראשית",
 		source: "בראשית ה",
+		perekHeb: "ה",
 	},
 	{
 		id: 3,
@@ -31,6 +33,7 @@ const rows: AuthorArticleRow[] = [
 		abstract: "פרק גמח",
 		sefer: "ישעיהו",
 		source: "ישעיהו א",
+		perekHeb: "א",
 	},
 	{
 		id: 4,
@@ -39,6 +42,7 @@ const rows: AuthorArticleRow[] = [
 		abstract: "",
 		sefer: "תהילים",
 		source: "תהילים א",
+		perekHeb: "א",
 	},
 ];
 
