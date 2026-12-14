@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:fonts="clr-namespace:Fonts"
+             x:Class="BibleOnSite.Controls.AuthorArticleCard"
+             x:Name="ThisCard"
+             x:DataType="controls:AuthorArticleCard">
+
+    <Border Padding="0"
+            StrokeShape="RoundRectangle 12"
+            Stroke="Transparent"
+            FlowDirection="RightToLeft"
+            BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+        <Border.Shadow>
+            <Shadow Brush="Black" Offset="0,2" Radius="4" Opacity="0.15"/>
+        </Border.Shadow>
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto"
+              Padding="12">
+            <Label Grid.Row="0"
+                   Text="{Binding Article.Name, Source={x:Reference ThisCard}}"
+                   FontSize="13"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Start"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="2"
+                   Margin="0,0,0,4"/>
+
+            <Label Grid.Row="1"
+                   Text="{Binding Article.ReadingTimeBadge, Source={x:Reference ThisCard}}"
+                   IsVisible="{Binding Article.ReadingTimeBadge, Source={x:Reference ThisCard}, Converter={StaticResource StringNotEmptyConverter}}"
+                   FontSize="10"
+                   AutomationId="ArticleReadingTimeBadge"
+                   TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"
+                   Margin="0,0,0,4"/>
+
+            <Label Grid.Row="2"
+                   Text="{Binding Article.PerekDisplayName, Source={x:Reference ThisCard}}"
+                   FontSize="11"
+                   AutomationId="AuthorArticlePerekSource"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                   Margin="0,0,0,4"/>
+
+            <Label Grid.Row="3"
+                   Text="{Binding Article.ListPreview, Source={x:Reference ThisCard}}"
+                   IsVisible="{Binding Article.ListPreview, Source={x:Reference ThisCard}, Converter={StaticResource StringNotEmptyConverter}}"
+                   FontSize="11"
+                   AutomationId="AuthorArticlePreview"
+                   HorizontalTextAlignment="Start"
+                   VerticalOptions="Start"
+                   TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}"
+                   LineBreakMode="WordWrap"/>
+
+            <HorizontalStackLayout Grid.Row="4"
+                                   FlowDirection="RightToLeft"
+                                   HorizontalOptions="End"
+                                   Spacing="4"
+                                   Margin="0,4,0,0">
+                <Label Text="קרא עוד"
+                       FontSize="11"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                       VerticalOptions="Center"/>
+                <Label Text="{x:Static fonts:FluentUI.chevron_circle_left_12_regular}"
+                       FontFamily="FluentIcons"
+                       FontSize="12"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                       VerticalOptions="Center"/>
+            </HorizontalStackLayout>
+        </Grid>
+    </Border>
+
+</ContentView>

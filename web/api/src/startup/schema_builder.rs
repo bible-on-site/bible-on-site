@@ -309,6 +309,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn author_articles_expose_a_bounded_opening_preview() {
+        let mut model = article_model(7, 42, 3);
+        model.content = Some("<h2>פתיחה</h2><p>אחת שתיים שלוש</p><p>ארבע חמש שש</p>".to_string());
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::article::Model, Vec<_>, _>([vec![model]])
+                .into_connection(),
+        );
+        let schema = build_schema(&db, &ArticleSearchIndex::new(db.clone()));
+
+        let response = schema
+            .execute(Request::new(
+                "{ articlesByAuthorId(authorId: 3) { id name openingPreview } }",
+            ))
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let article = &response.data.into_json().unwrap()["articlesByAuthorId"][0];
+        assert_eq!(
+            article["openingPreview"],
+            "פתיחה אחת שתיים שלוש ארבע חמש שש"
+        );
+    }
+
+    #[tokio::test]
     async fn article_metric_selection_keeps_aliases_and_named_fragments() {
         for query in [
             "{ articleById(id: 7) { id ...MetricFields } } fragment MetricFields on Article { estimate: readingMetric { wordCount } }",

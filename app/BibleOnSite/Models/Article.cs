@@ -14,6 +14,22 @@ public class Article
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
+    /// Bounded plain-text opening of the article body, loaded for list cards.
+    /// Null when the listing source has no preview data.
+    /// </summary>
+    public string? OpeningPreview { get; set; }
+
+    /// <summary>
+    /// Plain-text match context for a remote content-search hit. Null in the
+    /// ordinary browse listing, where <see cref="OpeningPreview"/> renders instead.
+    /// </summary>
+    public string? SearchExcerpt { get; set; }
+
+    /// <summary>Preview text shown on an author article-list card.</summary>
+    public string ListPreview =>
+        string.IsNullOrWhiteSpace(SearchExcerpt) ? OpeningPreview ?? string.Empty : SearchExcerpt!;
+
+    /// <summary>
     /// The author of this article (populated from API).
     /// </summary>
     public Author? Author { get; set; }

@@ -68,6 +68,29 @@ public partial class ArticlesViewModel : ObservableObject
     /// <summary>Whether the search status row (spinner or message) shows.</summary>
     public bool ShowSearchStatus => IsSearching || !string.IsNullOrEmpty(SearchMessage);
 
+    /// <summary>Author portrait shown once above the author article list.</summary>
+    public string AuthorImageUrl => IsFilterByAuthor ? Author.ImageUrlFor(AuthorId!.Value) : string.Empty;
+
+    /// <summary>Author-scoped search prompt; the rabbi prefix is never duplicated.</summary>
+    public string SearchPlaceholder
+    {
+        get
+        {
+            if (!IsFilterByAuthor)
+            {
+                return "חיפוש תוכן מאמרים...";
+            }
+            if (AuthorName.StartsWith("רב ", StringComparison.Ordinal))
+            {
+                return $"חיפוש במאמרי ה{AuthorName}…";
+            }
+            var name = AuthorName.StartsWith("הרב ", StringComparison.Ordinal)
+                ? AuthorName
+                : $"הרב {AuthorName}";
+            return $"חיפוש במאמרי {name}…";
+        }
+    }
+
     /// <summary>
     /// Gets whether we are filtering by perek.
     /// </summary>
@@ -107,11 +130,14 @@ public partial class ArticlesViewModel : ObservableObject
         OnPropertyChanged(nameof(DisplayTitle));
         OnPropertyChanged(nameof(IsFilterByAuthor));
         OnPropertyChanged(nameof(IsFilterByPerek));
+        OnPropertyChanged(nameof(AuthorImageUrl));
+        OnPropertyChanged(nameof(SearchPlaceholder));
     }
 
     partial void OnAuthorNameChanged(string value)
     {
         OnPropertyChanged(nameof(DisplayTitle));
+        OnPropertyChanged(nameof(SearchPlaceholder));
     }
 
     partial void OnPerekIdChanged(int value)
@@ -242,14 +268,15 @@ public partial class ArticlesViewModel : ObservableObject
     {
         var author = _starterService.Authors.FirstOrDefault(a => a.Id == hit.AuthorId)
             ?? new Author { Id = hit.AuthorId, Name = hit.AuthorName, Details = string.Empty };
+        var cached = _allArticles.FirstOrDefault(article => article.Id == hit.ArticleId);
         return new Article
         {
             Id = hit.ArticleId,
             PerekId = hit.PerekId,
             AuthorId = hit.AuthorId,
-            // The hit excerpt is the content match context; the card's
-            // ShortAbstract renders it as-is (plain text passes through).
-            Abstract = hit.Excerpt,
+            Abstract = hit.Abstract,
+            OpeningPreview = cached?.OpeningPreview,
+            SearchExcerpt = hit.Excerpt,
             Name = hit.Name,
             PerekDisplayName = string.IsNullOrEmpty(hit.Source)
                 ? _perekDataService.GetPerekSource(hit.PerekId)
@@ -309,6 +336,13 @@ public partial class ArticlesViewModel : ObservableObject
             }
 
             SetArticles(articles);
+            if (IsFilterByAuthor)
+            {
+                // The starter rows are already a complete usable listing; do
+                // not keep the loading overlay over them while previews refresh.
+                IsLoading = false;
+                await RefreshAuthorOpeningPreviewsAsync(AuthorId!.Value);
+            }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: articles load failure surfaces as a user message
         catch (Exception ex) //NOSONAR — articles load failure surfaces as a user message.
@@ -320,6 +354,39 @@ public partial class ArticlesViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+        }
+    }
+
+    /// <summary>Replaces the instantly rendered cached author listing with the
+    /// same list carrying bounded opening previews. Cached rows stay on screen
+    /// when the network or an older API cannot supply the preview field.</summary>
+    private async Task RefreshAuthorOpeningPreviewsAsync(int authorId)
+    {
+        try
+        {
+            var articles = await _articleService.GetArticlesByAuthorIdAsync(authorId);
+            if (AuthorId != authorId || articles.Count == 0)
+            {
+                return;
+            }
+            foreach (var article in articles)
+            {
+                article.PerekDisplayName = _perekDataService.GetPerekSource(article.PerekId);
+            }
+            if (_searchResultsActive)
+            {
+                // Keep the hits on screen, but make the refreshed previews the
+                // listing restored when the search field clears.
+                _allArticles = articles;
+                return;
+            }
+            SetArticles(articles);
+        }
+        #pragma warning disable S2221 // Deliberate failure boundary: cached articles remain usable without previews
+        catch (Exception ex) //NOSONAR — cached articles remain usable when preview refresh fails.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Author article preview refresh failed for {authorId}: {ex}");
         }
     }
 

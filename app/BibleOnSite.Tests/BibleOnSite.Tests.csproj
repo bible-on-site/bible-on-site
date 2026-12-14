@@ -118,6 +118,8 @@
     <Compile Include="..\BibleOnSite\Controls\ExtensionPacksView.xaml.cs" Link="Controls\ExtensionPacksView.xaml.cs" />
     <!-- Exercise the articles-mode capability contract on the real menu code-behind with the test XAML shell. -->
     <Compile Include="..\BibleOnSite\Controls\ReaderMenuPanel.xaml.cs" Link="Controls\ReaderMenuPanel.xaml.cs" />
+    <!-- Exercise the author card bindable contract without device-only XAML inflation. -->
+    <Compile Include="..\BibleOnSite\Controls\AuthorArticleCard.xaml.cs" Link="Controls\AuthorArticleCard.xaml.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\IPerushimSheetViewModel.cs" Link="ViewModels\IPerushimSheetViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\MasoraViewModel.cs" Link="ViewModels\MasoraViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\MasoraViewModel.Perushim.cs" Link="ViewModels\MasoraViewModel.Perushim.cs" />
