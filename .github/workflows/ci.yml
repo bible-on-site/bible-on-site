@@ -1106,6 +1106,7 @@ jobs:
         id: bun-build
         env:
           DB_URL: ${{ (needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true') && 'mysql://root:test_123@127.0.0.1:3306/tanah_test' || '' }}
+          S3_ENDPOINT: http://localhost:4566
         run: |
           df -h .
           for path in .next/cache node_modules ../../data/target; do
