@@ -1140,12 +1140,22 @@ and any Actions artifact/cache storage charges. Current latest compressed
 image sizes were about 1099.5 MiB website, 14.8 MiB API and 124.5 MiB admin;
 summing image sizes is not an exact billed-storage measurement.
 
-Production migration remains unqualified: normal multi-arch release delivery
-and temporary-pin exit are not implemented; API/admin ECS readiness checks,
-full website SSG/runtime, isolated API worker/full admin mutation tests,
-representative comparative performance and retained/pullable rollback proof
-remain required. A compatible ARM build and one successful Spot placement do
-not remove these gates.
+At the time of the initial canary report, production migration remained
+unqualified: normal multi-arch release delivery and temporary-pin exit were not
+implemented; API/admin ECS readiness checks, full website SSG/runtime,
+isolated API worker/full admin mutation tests, representative comparative
+performance and retained/pullable rollback proof remained required. A
+compatible ARM build and one successful Spot placement did not remove those
+gates.
+
+Those gates were subsequently completed outside this initial report. Production
+website, API and admin now run ARM64, ordinary CI produces one
+`*-v<version>-arm64.tar.gz` release archive per service, and amd64 release
+archives were retired by #3794. Keep the historical qualification evidence below
+in that context; the current service-specific operational contracts are
+[website-arm64-migration.md](website-arm64-migration.md),
+[api-arm64-cutover.md](api-arm64-cutover.md), and
+[admin-arm64-migration.md](admin-arm64-migration.md).
 
 The initial report supplied repository/registry feasibility and published-rate
 estimates. It contained no successful ARM64 application build, isolated AWS
