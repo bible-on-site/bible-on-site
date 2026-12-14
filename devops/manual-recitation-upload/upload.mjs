@@ -7,7 +7,7 @@ const BUCKET = "bible-on-site-assets";
 const ORIGIN = "https://xn--febl3a.co.il";
 const PUBLIC_BASE = `https://${BUCKET}.s3.il-central-1.amazonaws.com`;
 const MP3_SHA256 = "cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa";
-const OPUS_SHA256 = "e8303a883682981d7123eba45d1828d18bd7bf0997983cf518e75b4b1e204b2a";
+const OPUS_SHA256 = "0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1";
 const CACHE_CONTROL = "public,max-age=31536000,immutable";
 
 const OBJECTS = [
