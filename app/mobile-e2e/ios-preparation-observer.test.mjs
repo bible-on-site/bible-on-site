@@ -64,7 +64,7 @@ async function fixture(t, options = {}) {
   const observer = await observeIosPreparations({ udid, readerFactories: factories, report: value => reports.push(value),
     appPath: options.appPath ?? "/owned/BibleOnSite.app", keepData: false,
     installer: options.installer ? request => options.installer(request, (phase, value) => call(phase, value)) : undefined,
-    deviceBooted: options.deviceBooted,
+    deviceBooted: options.deviceBooted, requiredReaderIndexes: options.requiredReaderIndexes ?? [0],
     expectedBundleSha256: async signal => { hashReads++; return options.hash ? options.hash(signal) : hash; } });
   t.after(async () => { try { await observer.stop(); } catch {} });
   const identity = (overrides = {}) => ({ udid, nonce, bundleId: "com.tanah.daily929", bundleSha256: hash,
@@ -351,8 +351,8 @@ test("a booted simulator continues installation when a diagnostic reader crashes
         bundleId: "com.tanah.daily929", bundleSha256: hash, state: "Booted" };
       await call("reserve", identity);
       await f.started.promise;
-      f.readers[0].exit();
-      f.readers[1].emit(Buffer.from('Filtering the log data using "owned filter"\n'));
+      f.readers[1].exit();
+      f.readers[0].emit(Buffer.from('Filtering the log data using "owned filter"\n'));
       await call("ready", identity);
       return JSON.stringify({ kind: "ios-verified-install/1", udid, nonce: request.nonce,
         appPath: "/owned/BibleOnSite.app", bundleId: identity.bundleId, bundleSha256: hash,
@@ -380,7 +380,7 @@ test("a booted simulator keeps later nonces available after a diagnostic reader 
   const value = f.identity();
   await f.call("reserve", value);
   await f.call("ready", { ...value, state: "Booted" });
-  f.readers[0].exit();
+  f.readers[1].exit();
   await tick();
   const next = f.identity({ nonce: nextNonce, state: "Booted" });
   assert.equal((await f.call("reserve", next)).transitionAllowed, false);
@@ -389,15 +389,26 @@ test("a booted simulator keeps later nonces available after a diagnostic reader 
     ["exited", "degraded"]);
 });
 
-test("a degraded reader exit does not fail observer cleanup", async t => {
-  const f = await fixture(t, { deviceBooted: async () => true, exitStopFailure: true });
+test("a booted simulator fails closed when the app log reader exits", async t => {
+  const f = await fixture(t, { deviceBooted: async () => true });
   const value = f.identity();
   await f.call("reserve", value);
   await f.call("ready", { ...value, state: "Booted" });
   f.readers[0].exit();
   await tick();
+  await assert.rejects(f.call("reserve", f.identity({ nonce: nextNonce, state: "Booted" })), /rejected \(500\)|fetch failed/);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event), ["exited"]);
+});
+
+test("a degraded reader exit does not fail observer cleanup", async t => {
+  const f = await fixture(t, { deviceBooted: async () => true, exitStopFailure: true });
+  const value = f.identity();
+  await f.call("reserve", value);
+  await f.call("ready", { ...value, state: "Booted" });
+  f.readers[1].exit();
+  await tick();
   await f.observer.stop();
-  assert.equal(f.readers[0].stops, 1);
+  assert.equal(f.readers[1].stops, 1);
 });
 
 test("the original deadline cancels reader startup and joins both owned readers", { timeout: 5000 }, async t => {

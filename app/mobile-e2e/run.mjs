@@ -192,6 +192,9 @@ try {
           console.warn(`iOS diagnostic log reader ${value.source} exited while the simulator remained booted; continuing with degraded native-log evidence.`);
         }
       },
+      // The app stream owns the only launch-time PID evidence used by teardown;
+      // losing it cannot be downgraded to missing diagnostics.
+      requiredReaderIndexes: [0],
       deviceBooted: async signal => {
         const devicePlist = resolve(homedir(), "Library", "Developer", "CoreSimulator", "Devices",
           process.env.MOBILE_UDID, "device.plist");

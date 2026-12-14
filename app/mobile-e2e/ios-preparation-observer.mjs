@@ -12,7 +12,7 @@ const installationKeys = new Set(["kind", "phase", "udid", "nonce", "deadlineMs"
 // One parent owns the run's normal simulator transition and device readers.
 // A later lost simulator cannot obtain another boot by creating a fresh child.
 export async function observeIosPreparations({ udid, expectedBundleSha256, readerFactories, report = () => {},
-  installer, appPath, keepData = false, deviceBooted,
+  installer, appPath, keepData = false, deviceBooted, requiredReaderIndexes = [],
 }) {
   assert(uuid.test(udid ?? ""), "An exact simulator UUID is required.");
   assert.equal(typeof expectedBundleSha256, "function");
@@ -44,7 +44,8 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
   digestTask.catch(() => {});
   let closing = false, failure, cleanupUncertainty, stopped, readerStop, startup, bundleHash, claimed = false, reserved, installing, ready;
   const killFailures = [];
-  const degradedSources = new Set(), confirmingSources = new Set();
+  const degradedSources = new Set(), confirmingSources = new Set(),
+    requiredSources = new Set(requiredReaderIndexes.map(String));
   const stopReaders = () => readerStop ??= stopNativeLogStreams(readers, {
     ignore: (error, index) => degradedSources.has(String(index))
       && String(error?.message ?? error).startsWith("Native log stream exited unexpectedly:"),
@@ -65,8 +66,10 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
       return;
     }
     if (closing) return;
-    if (!booted) {
-      failure ??= new Error("An owned iOS reader exited and the simulator is not booted.");
+    if (!booted || requiredSources.has(source)) {
+      failure ??= new Error(booted
+        ? "A required iOS reader exited while the simulator remained booted."
+        : "An owned iOS reader exited and the simulator is not booted.");
       lifetime.abort(failure);
       return;
     }
