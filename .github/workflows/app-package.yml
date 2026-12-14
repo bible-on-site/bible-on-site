@@ -86,6 +86,9 @@ env:
   PERUSHIM_NOTES_SQLITE_ARTIFACT_NAME_MASTER: perushim-sqlite-v2-indexed.master
   PERUSHIM_NOTES_ANDROID_ASSET_RELDIR: Platforms/Android/AssetPacks/perushim_notes
   PERUSHIM_NOTES_IOS_ASSETPACK_RELDIR: Platforms/iOS/AssetPacks/perushim-notes-slim
+  # Band-scoped MAUI workload set shared by all package legs. App CI validates
+  # it against the sdk-manifest band derived from root global.json before use.
+  MAUI_WORKLOAD_SET: "11.0.100.1"
 
 jobs:
   package_windows:
@@ -141,13 +144,15 @@ jobs:
       - name: Install MAUI workload
         # The image's sdk-manifests carry manifests for every baked SDK band;
         # a foreign-band manifest claiming the same workload pack aborts the
-        # install — drop every band except the SDK's own 11.0.100.
+        # install — drop every band except the one global.json selects.
         run: |
-          Get-ChildItem "$env:DOTNET_ROOT\sdk-manifests" -Directory | Where-Object Name -ne '11.0.100' | Remove-Item -Recurse -Force
-          # Populate the 11-band advertising manifests — without them the SDK
+          $featureBand = node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$env:MAUI_WORKLOAD_SET"
+          if (-not $featureBand) { exit 1 }
+          Get-ChildItem "$env:DOTNET_ROOT\sdk-manifests" -Directory | Where-Object Name -ne $featureBand | Remove-Item -Recurse -Force
+          # Populate the band's advertising manifests — without them the SDK
           # cannot map workload IDs (maui-windows not recognized).
           dotnet workload update
-          dotnet workload install maui-windows --version 11.0.100.1
+          dotnet workload install maui-windows --version "$env:MAUI_WORKLOAD_SET"
 
       - name: Decode signing certificate
         if: ${{ !inputs.compile_only }}
@@ -360,9 +365,10 @@ jobs:
       - name: Install MAUI workload
         # Foreign-band sdk-manifests claiming the same packs abort the install.
         run: |
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$MAUI_WORKLOAD_SET")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
-          dotnet workload install maui-android --version 11.0.100.1
+          dotnet workload install maui-android --version "$MAUI_WORKLOAD_SET"
 
       - name: Restore perushim notes SQLite for AAB asset pack
         if: ${{ inputs.perushim_notes_sqlite_artifact != '' && inputs.perushim_notes_sqlite_artifact != env.PERUSHIM_NOTES_SQLITE_ARTIFACT_NAME_MASTER }}
@@ -641,9 +647,10 @@ jobs:
           # Xcode 27.2; #2566 tracked the earlier deferral while the image
           # lagged. Foreign-band sdk-manifests
           # claiming the same packs abort the install — drop them first.
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$MAUI_WORKLOAD_SET")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
-          dotnet workload install maui-ios --version 11.0.100.1
+          dotnet workload install maui-ios --version "$MAUI_WORKLOAD_SET"
           # Show installed workloads
           dotnet workload list
 
@@ -686,7 +693,7 @@ jobs:
         run: |
           XCODE_VER=$(xcodebuild -version | tr '\n' '-' | tr -d ' ')
           DOTNET_VER=$(dotnet --version)
-          echo "id=xcode${XCODE_VER}-dotnet${DOTNET_VER}-mauiios11.0.100.1" >> "$GITHUB_OUTPUT"
+          echo "id=xcode${XCODE_VER}-dotnet${DOTNET_VER}-mauiios${MAUI_WORKLOAD_SET}" >> "$GITHUB_OUTPUT"
 
       # .NET's DerivedData equivalent: the obj tree holds the mtouch/AOT output
       # that dominates the publish step. Restoring the last master build turns

@@ -288,6 +288,8 @@ describe("detectChanges", () => {
 	for (const file of [
 		"devops/github/ci/audit-android-aab-size.mjs",
 		"devops/github/ci/audit-android-aab-size.test.mjs",
+		"devops/github/ci/dotnet-toolchain.mjs",
+		"devops/github/ci/dotnet-toolchain.test.mjs",
 	]) {
 		test(`${file} selects app validation without a release`, () => {
 			for (const [key, flags] of Object.entries(detectChanges([file]))) {

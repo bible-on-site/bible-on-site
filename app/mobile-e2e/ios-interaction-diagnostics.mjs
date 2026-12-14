@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, fstatSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readSync, fstatSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { iosAppLogPids } from './ios-processes.mjs';
 import { ownedIosTestAppProcesses } from './ios-app-cleanup.mjs';
@@ -19,6 +19,11 @@ export function readLoggedIosAppPid(path) {
 function errorDetails(error) {
   return { message: error.message, code: error.code, killed: error.killed,
     signal: error.signal, stdout: error.stdout, stderr: error.stderr };
+}
+
+function fileHasContent(path) {
+  try { return statSync(path).size > 0; }
+  catch { return false; }
 }
 
 function startupUtcInstant(value) {
@@ -160,26 +165,34 @@ export async function samplePinnedIosApp({ udid, pid, prefix, deadlineUtc, execu
         // later debugger handshake fails. Write directly to the artifact so
         // partial output survives a killed sample process. Never run sample
         // concurrently with LLDB, which would suspend its sampling target.
+        const samplePath = `${prefix}-sample-${pid}.txt`;
+        rmSync(samplePath, { force: true });
         try {
-          await execute('/usr/bin/sample', [String(pid), '1', '-file', `${prefix}-sample-${pid}.txt`],
+          await execute('/usr/bin/sample', [String(pid), '1', '-file', samplePath],
             stackOptions(5000));
         } catch (error) {
           sampleError = errorDetails(error);
           writeFileSync(`${prefix}-sample-error.json`, JSON.stringify(sampleError, null, 2));
         }
-        // The pinned app can exit while sample runs. Prove ownership again
-        // before a debugger may attach to a potentially reused host PID.
-        const beforeDebugger = await inspectPinnedProcess(stackOptions(5000));
-        writeFileSync(`${prefix}-before-debugger-processes.txt`, beforeDebugger.listing);
-        if (!beforeDebugger.observedPids.includes(pid)) {
-          throw new Error('Pinned process no longer belongs to this simulator; no debugger attached.');
+        signal.throwIfAborted();
+        // LLDB attachment is the expensive fallback, not the default path: a
+        // complete or partial sample already carries native frames and keeps
+        // the fixed handoff budget available for its acknowledgement.
+        if (!fileHasContent(samplePath)) {
+          // The pinned app can exit while sample runs. Prove ownership again
+          // before a debugger may attach to a potentially reused host PID.
+          const beforeDebugger = await inspectPinnedProcess(stackOptions(5000));
+          writeFileSync(`${prefix}-before-debugger-processes.txt`, beforeDebugger.listing);
+          if (!beforeDebugger.observedPids.includes(pid)) {
+            throw new Error('Pinned process no longer belongs to this simulator; no debugger attached.');
+          }
+          const captured = await execute('sudo', ['-n', 'xcrun', 'lldb', '--no-lldbinit', '--batch',
+            '--one-line-before-file', 'settings set target.preload-symbols false',
+            '--one-line-before-file', 'settings set target.detach-on-error true',
+            '--attach-pid', String(pid), '--one-line', 'thread backtrace -c 40 all',
+            '--one-line', 'process detach'], stackOptions(10000));
+          writeFileSync(`${prefix}-stack-${pid}.txt`, captured.stdout + captured.stderr);
         }
-        const captured = await execute('sudo', ['-n', 'xcrun', 'lldb', '--no-lldbinit', '--batch',
-          '--one-line-before-file', 'settings set target.preload-symbols false',
-          '--one-line-before-file', 'settings set target.detach-on-error true',
-          '--attach-pid', String(pid), '--one-line', 'thread backtrace -c 40 all',
-          '--one-line', 'process detach'], stackOptions(10000));
-        writeFileSync(`${prefix}-stack-${pid}.txt`, captured.stdout + captured.stderr);
       })(),
     ]);
     if (stack.status === 'rejected') throw stack.reason;

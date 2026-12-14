@@ -82,6 +82,7 @@ export function watchScenarioFailures(directory, capture, {
   const pending = new Map();
   const scans = new Map();
   const failures = [];
+  const captureFailures = [];
   let stopped = false;
   let stopResult;
 
@@ -113,9 +114,9 @@ export function watchScenarioFailures(directory, capture, {
     try {
       result = await beforeDeadline(options => capture(request, options), record.deadline, now);
       if (!result || !["captured", "exited", "unknown", "expired", "error"].includes(result.status)) throw new Error("Invalid scenario capture result");
-      if (result.status === "error") failures.push(new Error(String(result.error?.message ?? result.error ?? "Scenario capture failed")));
+      if (result.status === "error") captureFailures.push(new Error(String(result.error?.message ?? result.error ?? "Scenario capture failed")));
     } catch (error) {
-      failures.push(error);
+      captureFailures.push(error);
       // Aborting requests cancellation; it does not prove native sampling has
       // stopped. Leave the ack absent on our deadline. C# has the same fixed
       // deadline and releases the failed test itself, without a premature ack.
@@ -202,10 +203,23 @@ export function watchScenarioFailures(directory, capture, {
           catch (error) { failures.push(error); }
         }
         if (failures.length) throw new AggregateError(failures, "Scenario failure diagnostics failed");
+        // Capture errors are request-scoped diagnostic evidence, not monitor
+        // integrity failures. The pilot classifies them against xUnit's final
+        // result after all retried scenarios have settled.
+        return { captureFailures };
       })();
       return stopResult;
     },
   };
+}
+
+
+/** Classify request-scoped capture errors after xUnit's final result is known. */
+export function classifyScenarioCaptureFailures(testExitCode, captureFailures) {
+  if (!captureFailures?.length) return null;
+  const unrecovered = testExitCode !== 0;
+  return { unrecovered, error: new AggregateError(captureFailures,
+    `${unrecovered ? "Unrecovered" : "Recovered transient"} scenario failure diagnostics incomplete`) };
 }
 
 /** Start a reliable local channel before the child can publish a failure. */
@@ -272,13 +286,15 @@ export async function listenScenarioFailures(directory, capture, options = {}) {
       if (stopping) return stopping;
       stopping = (async () => {
         const closed = new Promise(resolveClosed => server.close(resolveClosed));
-        try { await monitor.stop(); }
+        let monitorResult;
+        try { monitorResult = await monitor.stop(); }
         catch (error) { failures.push(error); }
         finally {
           for (const socket of sockets) socket.destroy();
           await closed;
         }
         if (failures.length) throw new AggregateError(failures, "Scenario notification channel failed");
+        return monitorResult ?? { captureFailures: [] };
       })();
       return stopping;
     },

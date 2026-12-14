@@ -32,4 +32,11 @@ public class TaamimModePickerTests : IDisposable
         service.TaamimMode.Should().Be(TaamimMode.Elyon);
     }
 
+    [Fact]
+    public void PickerUsesTheAppFont()
+    {
+        var service = PreferencesService.CreateForTesting(new InMemoryPreferencesStorage());
+
+        new TaamimModePicker(service).FontFamily.Should().Be(BrandFonts.RegularFamily);
+    }
 }

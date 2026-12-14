@@ -16,6 +16,8 @@
     <!-- #3185: shares the app's endpoint parser and launch-channel constant so
          the harness can never drift from the payload the app consumes. -->
     <Compile Include="..\BibleOnSite\Services\FirebaseEmulatorEndpoint.cs" Link="Services\FirebaseEmulatorEndpoint.cs" />
+    <!-- Shares the chrome-pin launch variable with the app. -->
+    <Compile Include="..\BibleOnSite\Helpers\ReaderChromeIdleState.cs" Link="Helpers\ReaderChromeIdleState.cs" />
     <None Update="testconfig.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\mobile-e2e\ios-install.mjs" Link="ios-install.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
