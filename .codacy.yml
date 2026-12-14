@@ -63,13 +63,6 @@ engines:
       # every other analyzer keep scanning both files.
       - "devops/deploy/data-deploy/package-lambda.mts"
       - "devops/deploy/data-deploy/package-lambda.test.mts"
-  # SonarC# analyzes the handwritten source without the XAML-generated partial
-  # part, so S2333 falsely calls this required `partial` modifier gratuitous.
-  # Scoped to this generated-XAML pairing only; the repo's own compiler and
-  # precommit analyzers still scan the file.
-  sonarcsharp:
-    exclude_paths:
-      - "app/BibleOnSite/Controls/AuthorArticleCard.xaml.cs"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors
