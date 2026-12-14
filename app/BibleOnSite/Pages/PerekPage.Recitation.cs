@@ -836,8 +836,6 @@ public partial class PerekPage
             return;
         }
 
-        // MediaElement v11 also reports a throwing source-change event handler
-        // through MediaFailed — ErrorMessage distinguishes it from a bad source.
         System.Diagnostics.Debug.WriteLine($"Recitation media failed: {e.ErrorMessage}");
         StopRecitation(); UpdateSelectionBar();
         await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה במכשיר זה.", "אישור");
