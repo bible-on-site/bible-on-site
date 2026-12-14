@@ -315,6 +315,32 @@ class LambdaParserSafetyTests(unittest.TestCase):
         self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
         self.assertEqual(VALIDATOR.parse_statements(processed), statements)
 
+    def test_note_location_index_upgrade_is_in_manifest_and_lambda_safe(self):
+        manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
+        migration = "perushim_note_index_upgrade.sql"
+        self.assertIn(migration, manifest)
+        self.assertLess(manifest.index("perushim_structure.sql"), manifest.index(migration))
+        self.assertLess(manifest.index(migration), manifest.index("perushim_data.sql"))
+        structure = (ROOT / "data/mysql/perushim_structure.sql").read_text(encoding="utf-8")
+        self.assertIn(
+            "KEY `idx_note_perek_pasuk` (`perek_id`, `pasuk`, `perush_id`, `note_idx`)",
+            structure,
+        )
+        path = ROOT / "data/mysql" / migration
+        VALIDATOR.validate_lambda_safe_comments(path)
+        source = path.read_text(encoding="utf-8")
+        processed = LAMBDA.preprocess_sql(source)
+        statements = LAMBDA.parse_statements(processed)
+        # Two session settings plus one SET/PREPARE/EXECUTE/DEALLOCATE block.
+        self.assertEqual(len(statements), 6)
+        self.assertIn(
+            "ALTER TABLE note ADD KEY idx_note_perek_pasuk (perek_id, pasuk, perush_id, note_idx)",
+            processed,
+        )
+        self.assertNotRegex(processed, r"(?im)^\s*(?:TRUNCATE|DELETE|UPDATE|REPLACE)\b")
+        self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
+        self.assertEqual(VALIDATOR.parse_statements(processed), statements)
+
     def test_whatsapp_upgrade_is_additive_and_all_prepared_blocks_survive_parser(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
         filename = "tanah_daily_bulletin_whatsapp_upgrade.sql"

@@ -386,6 +386,9 @@ async fn run(cli: Cli) -> Result<()> {
 
         let perushim_data_path = base_path.join(&cli.perushim_data_script);
         if perushim_data_path.exists() {
+            // Re-applied here so `mysql-populate-data-only` upgrades databases
+            // whose note location index predates deterministic search ordering.
+            apply_note_index_upgrade(&mut conn, base_path).await?;
             execute_script_chunked(&mut conn, &perushim_data_path, "perushim-data").await?;
         }
 
@@ -669,6 +672,15 @@ async fn apply_article_index_upgrade(conn: &mut MySqlConnection, base_path: &Pat
         conn,
         &base_path.join("../tanah_article_index_upgrade.sql"),
         "article-index-upgrade",
+    )
+    .await
+}
+
+async fn apply_note_index_upgrade(conn: &mut MySqlConnection, base_path: &Path) -> Result<()> {
+    execute_script(
+        conn,
+        &base_path.join("../perushim_note_index_upgrade.sql"),
+        "note-index-upgrade",
     )
     .await
 }
@@ -2087,6 +2099,14 @@ SELECT 1"#;
                 "test-perushim-structure",
             )
             .await?;
+
+            // Simulate the two-column location index shipped before deterministic
+            // search ordering, then verify the upgrade widens it idempotently.
+            raw_sql("ALTER TABLE note DROP INDEX idx_note_perek_pasuk, ADD KEY idx_note_perek_pasuk (perek_id, pasuk);")
+                .execute(&mut conn).await?;
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+            assert_eq!(query_scalar::<MySql, String>("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND INDEX_NAME = 'idx_note_perek_pasuk'").fetch_one(&mut conn).await?, "perek_id,pasuk,perush_id,note_idx");
 
             apply_tanahpedia_rebuild_structure(&mut conn, &scripts).await?;
             apply_tanahpedia_safe_baseline(&mut conn, &scripts, true).await?;
