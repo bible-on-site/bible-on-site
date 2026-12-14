@@ -149,9 +149,11 @@ export function startIosClassicHostLog(destination, { onOutput, home = homedir()
 
 // Stop every owned reader even when one failed. Each retains the existing
 // five-second stop cap; concurrent joins do not add another shutdown allowance.
-export async function stopNativeLogStreams(streams) {
-  const results = await Promise.allSettled(streams.filter(Boolean)
+export async function stopNativeLogStreams(streams, { ignore } = {}) {
+  const owned = streams.filter(Boolean);
+  const results = await Promise.allSettled(owned
     .map(stream => Promise.resolve().then(() => stream.stop())));
-  const errors = results.filter(result => result.status === "rejected").map(result => result.reason);
+  const errors = results.filter((result, index) => result.status === "rejected" && !ignore?.(result.reason, index))
+    .map(result => result.reason);
   if (errors.length) throw new AggregateError(errors, "Native log streams failed");
 }
