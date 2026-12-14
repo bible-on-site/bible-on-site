@@ -180,11 +180,20 @@ export async function bootIos({
   // Monitor without -b: it never re-issues a boot, and still waits out a Booted
   // device whose startup is in progress. Warm the locked driver's native bridge
   // for this exact UDID before allowing the test session to start.
-  await Promise.all([
-    execute("xcrun", ["simctl", "bootstatus", primary.udid], { encoding: "utf8", timeout: 300000 })
-      .then(({ stdout }) => process.stdout.write(stdout)),
-    warmup(),
-  ]);
+  const readinessDeadline = now() + 300000;
+  const booted = execute("xcrun", ["simctl", "bootstatus", primary.udid], { encoding: "utf8", timeout: 300000 })
+    .then(({ stdout }) => process.stdout.write(stdout));
+  const services = booted.then(async () => {
+    const serviceWarmupTimeout = Math.floor(readinessDeadline - now());
+    if (serviceWarmupTimeout <= 0) throw new Error("iOS boot readiness exhausted its 300 second deadline.");
+    await Promise.all([
+      ["simctl", "listapps", primary.udid],
+      ["simctl", "spawn", primary.udid, "launchctl", "list"],
+    ].map(args => execute("xcrun", args, {
+      encoding: "utf8", timeout: serviceWarmupTimeout, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024,
+    })));
+  });
+  await Promise.all([services, warmup()]);
   ready = true;
   } finally {
     if (evidence) {

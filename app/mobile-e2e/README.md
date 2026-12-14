@@ -305,7 +305,7 @@ measured macOS/Xcode findings.
 
 ## iOS verified installation
 
-CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
+CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. Once `bootstatus` completes, that same background wait warms the device's `listapps` and `launchctl` services in parallel with Appium's slower bridge preflight, inside the original 300-second boot deadline; their first-use cost therefore overlaps artifact restoration instead of the measured installation path. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
 
 ## Running locally
 
@@ -323,8 +323,8 @@ then emits the selected device's `udid` and runtime `version` as step outputs.
 `ios:boot:wait` receives that exact identity through `MOBILE_UDID` and
 `MOBILE_OS_VERSION`, validates the handoff against the selected Xcode SDK, and
 monitors that device without listing or selecting simulators again. Its
-`background: true` step overlaps readiness and Appium bridge preflight with
-remaining build transfer and setup. A `wait` step before the tests surfaces the
+`background: true` step overlaps readiness, Appium bridge preflight and the
+first device-service queries with remaining build transfer and setup. A `wait` step before the tests surfaces the
 finished boot and exported variables. Standalone wait without a handoff still
 selects a real available device; a partial or invalid handoff fails. Both boot
 steps retain their output in `ios-boot-start.log` and `ios-boot-wait.log` so
