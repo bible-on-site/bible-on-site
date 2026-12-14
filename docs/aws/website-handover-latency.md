@@ -173,6 +173,51 @@ under [#2991](https://github.com/bible-on-site/bible-on-site/issues/2991)
 (`ENABLE_EVENT_LOOP_DIAGNOSTICS`, UTC-aligned JSON lines), which
 correlates with these boundaries by timestamp.
 
+## Collecting rollout evidence
+
+The devops read-only collector assembles those launcher boundaries with the
+matching ECS service-deployment milestones, service events and task lifecycle
+timestamps:
+
+```bash
+cd devops
+bun run report:website-handover
+```
+
+By default it selects the latest `SUCCESSFUL` website service deployment. Use
+`--deployment <service-deployment-arn>` for a specific completed rollout. Local
+reads use `--profile <name>` or `AWS_PROFILE` (SSO or AWS login profiles are
+both supported); CI/OIDC-style environment credentials are selected
+automatically when present. The report is Markdown on stdout: one segment
+table compares deployment start, provisioning, image pull, container start,
+listener accept, readiness warm-up, admission propagation, SIGTERM delivery,
+Cloud Map removal, drain decision, server exit, ENI/task cleanup and
+deployment finish against the 300-second
+budget. Launcher elapsed values are used for the boundaries measured inside
+the task; cross-system rows are labelled as measured or inferred. Missing
+launcher lines or expired historical task descriptions are reported as
+missing/partial evidence instead of being silently treated as zero.
+
+Every invocation writes an immutable NDJSON journal beside the report (a random
+path under the system temporary directory, `--journal <path>` or
+`WEBSITE_HANDOVER_JOURNAL`; its path is printed on stderr so stdout remains
+clean Markdown). The file is created with no-overwrite semantics and
+contains the collected identity, deployment, service events, launcher
+boundaries, normalized task lifecycle rows, segments and warnings. The AWS
+caller is allowlisted to read-only operations only: STS `GetCallerIdentity`,
+CloudWatch Logs `DescribeLogGroups`/`FilterLogEvents`, and ECS
+`ListServiceDeployments`/`DescribeServiceDeployments`/`DescribeServices`/
+`ListTasks`/`DescribeTasks`. It performs no live writes and fails before
+collection when credentials are unavailable, when the caller is outside the
+production account/region, or when `/ecs/bible-on-site-website` is missing or
+unreadable.
+
+ECS service deployment history is retained for 90 days, while stopped-task
+descriptions can expire much sooner. The collector therefore also uses log
+stream names and service-event task IDs; launcher evidence remains segmented
+even when `DescribeTasks` can no longer return an old task, with the missing
+control-plane rows shown explicitly.
+
 ## Earlier container health
 
 The website container health check already doubles as the route-bundle warm

@@ -33,6 +33,7 @@
 		"bump:module-versions": "node ./github/ci/bump-module-versions.ts",
 		"deploy": "echo 'Use deploy:ecr, deploy:data, or deploy:bulletin' && exit 1",
 		"deploy:ecr": "node ./deploy/ecr-deploy/index.mts",
+		"report:website-handover": "node ./deploy/ecr-deploy/website-handover-report.mts",
 		"deploy:admin-ecr-policy": "node ./deploy/ecr-deploy/admin-repository-policy.mts",
 		"deploy:data": "node ./deploy/data-deploy/index.mts",
 		"package:data-lambda": "node ./deploy/data-deploy/package-lambda.mts",
@@ -41,9 +42,11 @@
 		"bump:cargo": "node ./bump-cargo-version.ts",
 		"coverage:release": "node ./github/ci/release-coverage.mjs",
 		"test:api-handover": "node --test deploy/ecr-deploy/api-public-transport.test.mjs deploy/ecr-deploy/api-public-monitor.test.mjs deploy/ecr-deploy/api-task-protection.test.mjs deploy/ecr-deploy/api-rollout-state.test.mjs deploy/ecr-deploy/api-rollout-aws.test.mjs deploy/ecr-deploy/api-rollout.test.mjs deploy/ecr-deploy/api-rollout-cli.test.mjs",
+		"test:website-handover": "node --test deploy/ecr-deploy/website-handover-report.test.mts",
 		"contributions:worker": "node ./contribution-worker.mjs"
 	},
 	"dependencies": {
+		"@aws-sdk/client-cloudwatch-logs": "3.1187.0",
 		"@aws-sdk/client-ec2": "3.1187.0",
 		"@aws-sdk/client-ecr": "3.1187.0",
 		"@aws-sdk/client-ecs": "3.1187.0",
