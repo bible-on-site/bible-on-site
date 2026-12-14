@@ -125,6 +125,9 @@ exclude_paths:
   - "data/mysql/tanahpedia_jerusalem_occurrences_data.sql"
   - "data/mysql/perushim_structure.sql"
   - "data/mysql/perushim_data.sql"
+  # Same guarded MySQL prepared-DDL idiom; exercised against MySQL by the
+  # db-populator integration test and validated by the Lambda parser tests.
+  - "data/mysql/perushim_note_index_upgrade.sql"
   - "data/mysql/tanah_perek_images_structure.sql"
   - "data/mysql/external_reference_structure.sql"
   - "data/mysql/tanah_truncate.sql"
