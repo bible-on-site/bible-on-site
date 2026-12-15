@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,13 +112,24 @@ function fixture(t, extra = {}) {
     setNativeDevices: (value) => { nativeDevices = value; } };
 }
 
-test("only the selected CI boot skips the wallpaper job", async (t) => {
-  const { options, calls, env } = fixture(t);
-  await bootIos({ ...options, env: { ...env, GITHUB_ACTIONS: "true" }, mode: "start" });
-  assert.deepEqual(calls.filter(([kind, , command]) => kind === "sync" && command === "boot"), [
-    ["sync", "simctl", "boot", UDID, "--disabledJob=com.apple.PosterBoard"],
-  ]);
+test("wallpaper preparation preserves every unrelated simulator job across repeated boots", () => {
+  execFileSync(process.platform === "win32" ? "python" : "python3",
+    [fileURLToPath(new URL("./test_ios_simulator_wallpaper.py", import.meta.url))], { windowsHide: true });
 });
+
+for (const environment of ["github-hosted", "self-hosted"]) {
+  test(`only a disposable simulator skips wallpaper generation before boot on ${environment}`, async (t) => {
+    const { options, calls, env } = fixture(t);
+    await bootIos({ ...options, mode: "start",
+      env: { ...env, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: environment },
+      prepareWallpaper: udid => calls.push(["wallpaper", udid]),
+    });
+    assert.deepEqual(calls.filter(([kind, , command]) => kind === "wallpaper" || command === "boot"), [
+      ...(environment === "github-hosted" ? [["wallpaper", UDID]] : []),
+      ["sync", "simctl", "boot", UDID],
+    ]);
+  });
+}
 
 test("start publishes its exact selected identity only after boot initiation, then wait avoids device listing", async (t) => {
   const { options, calls, env } = fixture(t);

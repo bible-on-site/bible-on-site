@@ -321,9 +321,11 @@ the selected Xcode SDK, boots it, and prints the identifier and `MOBILE_OS_VERSI
 Set both for local iOS runs; CI exports them automatically. In CI,
 `ios:boot:start` runs after helper validation and kicks the asynchronous boot,
 then emits the selected device's `udid` and runtime `version` as step outputs.
-This CI boot excludes PosterBoard. Its wallpaper extensions previously appeared
-during stalls lasting longer than the 45-second interaction deadline. Local
-boots and the device's stored preferences are unchanged.
+On GitHub-hosted macOS runners, the stopped simulator gets a per-device
+launchd override for PosterBoard. Its wallpaper extensions appeared during
+stalls longer than the 45-second interaction deadline. The override stays
+outside the device cache and disappears with the temporary runner. The boot
+log reports whether the job is still listed. Local boots are unchanged.
 Each shard starts downloading and validating its assignment in the background
 before boot. The selection gate joins that work before either pilot starts.
 `ios:boot:wait` receives that exact identity through `MOBILE_UDID` and

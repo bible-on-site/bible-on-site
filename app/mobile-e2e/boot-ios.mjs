@@ -38,6 +38,9 @@ function nativeIosVersion(identifier) {
 export async function bootIos({
   mode = "boot",
   env = process.env,
+  prepareWallpaper = udid => execFileSync("/usr/bin/python3", [
+    fileURLToPath(new URL("./ios_simulator_wallpaper.py", import.meta.url)), udid,
+  ], { timeout: 15000 }),
   run = (...args) => execFileSync("xcrun", args, { encoding: "utf8", timeout: 300000 }),
   downloadPlatform = () => execFileSync("xcodebuild", ["-downloadPlatform", "iOS"], { stdio: "inherit", timeout: 900000 }),
   execute = promisify(execFile),
@@ -136,13 +139,14 @@ export async function bootIos({
   // Every shard has its own runner and boots exactly one simulator.
   const kick = (device) => {
     if (device.state !== "Shutdown") return;
-    // PosterBoard starts wallpaper extensions minutes after boot. These bursts
-    // coincided with host-wide stalls during unrelated Appium interactions.
-    // Limit the override to this CI boot without changing device preferences.
-    const options = env.GITHUB_ACTIONS === "true" && mode === "start"
-      ? ["--disabledJob=com.apple.PosterBoard"] : [];
-    if (options.length) log("Starting the CI simulator without PosterBoard.");
-    run("simctl", "boot", device.udid, ...options);
+    // simctl accepted --disabledJob on Xcode 27.2 but PosterBoard still
+    // launched dozens of wallpaper extensions during the test. Configure only
+    // the stopped device's launchd store on disposable macOS CI runners.
+    if (mode === "start" && env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted") {
+      prepareWallpaper(device.udid);
+      log("Configured the CI simulator to skip PosterBoard.");
+    }
+    run("simctl", "boot", device.udid);
     device.state = "Booting";
   };
   if (mode !== "wait") {
@@ -192,12 +196,16 @@ export async function bootIos({
   const services = booted.then(async () => {
     const serviceWarmupTimeout = Math.floor(readinessDeadline - now());
     if (serviceWarmupTimeout <= 0) throw new Error("iOS boot readiness exhausted its 300 second deadline.");
-    await Promise.all([
+    const [, launchd] = await Promise.all([
       ["simctl", "listapps", primary.udid],
       ["simctl", "spawn", primary.udid, "launchctl", "list"],
     ].map(args => execute("xcrun", args, {
       encoding: "utf8", timeout: serviceWarmupTimeout, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024,
     })));
+    if (env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted") {
+      const loaded = launchd.stdout.split("\n").some(line => line.trim().split(/\s+/).at(-1) === "com.apple.PosterBoard");
+      log(loaded ? "PosterBoard still listed by simulator launchd." : "PosterBoard absent from simulator launchd.");
+    }
   });
   await Promise.all([services, warmup()]);
   ready = true;
