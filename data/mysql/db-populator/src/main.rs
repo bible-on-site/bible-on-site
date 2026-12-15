@@ -1939,6 +1939,27 @@ SELECT 1"#;
                 "Failed to execute test-chunked statement #2"
             );
 
+            // Force one metadata lookup failure so the error keeps its table context.
+            let mut victim_conn =
+                MySqlConnection::connect_with(&base_options.clone().database(&database_name))
+                    .await
+                    .context("Failed to connect metadata-error victim")?;
+            let victim_connection_id: u64 = query_scalar::<MySql, u64>("SELECT CONNECTION_ID()")
+                .fetch_one(&mut victim_conn)
+                .await?;
+            raw_sql(AssertSqlSafe(format!("KILL {victim_connection_id}")))
+                .execute(&mut conn)
+                .await?;
+            let lookup_error = table_exists(&mut victim_conn, "note")
+                .await
+                .expect_err("killed metadata connection should fail");
+            assert!(
+                lookup_error
+                    .to_string()
+                    .contains("Failed to check table 'note'"),
+                "{lookup_error:#}"
+            );
+
             execute_script(
                 &mut conn,
                 &base_path.join(&cli.static_structure_script),
@@ -2465,10 +2486,32 @@ SELECT 1"#;
             // chunked commentary-import path with the fixture opt-out flag.
             reference_data_file.write_all(b"SELECT 1;\n")?;
 
-            // Data-only population upgrades an existing notes table even when
-            // the optional corpus fixture is absent. Model its old index, point
-            // at a missing fixture, and verify the real CLI converges it.
-            raw_sql("ALTER TABLE note DROP INDEX idx_note_perek_pasuk, ADD KEY idx_note_perek_pasuk (perek_id, pasuk);")
+            // Data-only population leaves a database without commentary tables
+            // untouched when no optional corpus fixture is being imported.
+            raw_sql("DROP TABLE note")
+                .execute(&mut conn).await?;
+            run(Cli::parse_from([
+                "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
+                "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
+                "--perushim-data-script", "missing-perushim-data.sql",
+            ])).await?;
+            assert!(!table_exists(&mut conn, "note").await?);
+
+            // Recreate the table with the published two-column location index;
+            // the next data-only run must widen it without needing the corpus.
+            raw_sql("CREATE TABLE note (
+                perush_id smallint NOT NULL,
+                perek_id smallint NOT NULL,
+                pasuk smallint NOT NULL,
+                note_idx smallint NOT NULL,
+                note_content mediumtext NOT NULL,
+                PRIMARY KEY (perush_id, perek_id, pasuk, note_idx),
+                KEY idx_note_perek (perek_id),
+                KEY idx_note_perek_pasuk (perek_id, pasuk),
+                CONSTRAINT fk_note_perush FOREIGN KEY (perush_id) REFERENCES perush (id)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+            INSERT INTO note (perush_id, perek_id, pasuk, note_idx, note_content)
+                VALUES (1, 1, 1, 31000, 'published note retained');")
                 .execute(&mut conn).await?;
             run(Cli::parse_from([
                 "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
