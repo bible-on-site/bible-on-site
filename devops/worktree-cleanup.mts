@@ -506,8 +506,12 @@ const REGENERABLE_NAMES = new Set([
 ]);
 const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
+// Brand assets staged by web/bible-on-site/scripts/stage-brand-assets.mjs
+// (prebuild/pretest) from tracked sources under web/shared/branding —
+// public/fonts, the touch icon, the license file, the logos directory and
+// the app-router favicon are all rebuilt on demand.
 const REGENERABLE_PATH_RE =
-	/(?:^|\/)\.nuke\/temp(?:\/|$)|(?:^|\/)public\/fonts(?:\/|$)|(?:^|\/)public\/(?:apple-touch-icon\.png|font-license\.txt)$/;
+	/(?:^|\/)\.nuke\/temp(?:\/|$)|(?:^|\/)public\/fonts(?:\/|$)|(?:^|\/)public\/(?:apple-touch-icon\.png|font-license\.txt)$|(?:^|\/)public\/images\/logos(?:\/|$)|(?:^|\/)src\/app\/favicon\.ico$/;
 
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
 export function isRegenerableIgnored(ignoredPath: string): boolean {
