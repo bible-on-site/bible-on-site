@@ -18,6 +18,7 @@ import {
 	isCheckoutRemnant,
 	isIgnoredDir,
 	isRegenerableIgnored,
+	isRemoteDone,
 	nonRecoverableSurvivors,
 	parseDays,
 	parseWorktrees,
@@ -132,6 +133,31 @@ describe("classify", () => {
 			classify({ ...base, wt: wt(null), mergedIntoDefault: true }),
 			"remove",
 		);
+	});
+});
+
+describe("isRemoteDone", () => {
+	it("requires positive evidence, not just an absent remote branch", () => {
+		// Regression: a validation branch created locally with vestigial
+		// upstream config (branch.X.remote=origin) but never pushed and no PR
+		// must NOT read as remote-done — that signal condemned an actively
+		// used worktree whose commits were minutes old.
+		const remote = new Set();
+		assert.equal(isRemoteDone("validate/x", "h1", remote, undefined), false);
+		assert.equal(isRemoteDone("validate/x", "h1", remote, new Set()), false);
+	});
+	it("is done when a closed PR exists at exactly this head", () => {
+		assert.equal(isRemoteDone("feat/x", "h1", new Set(), new Set(["h1"])), true);
+	});
+	it("self-invalidates when work continues past the closed head", () => {
+		assert.equal(isRemoteDone("feat/x", "h2", new Set(), new Set(["h1"])), false);
+	});
+	it("never reports done while the branch exists on the remote", () => {
+		const remote = new Set(["feat/x"]);
+		assert.equal(isRemoteDone("feat/x", "h1", remote, new Set(["h1"])), false);
+	});
+	it("never applies to detached worktrees", () => {
+		assert.equal(isRemoteDone(null, "h1", new Set(), new Set(["h1"])), false);
 	});
 });
 

@@ -114,6 +114,28 @@ export function isBenignDirty(statusLines: string[], benignRe: RegExp): boolean 
 	return statusLines.every((l) => l.startsWith(" D ") || benignRe.test(l));
 }
 
+/**
+ * "Remote says the work is done" requires positive evidence: a closed or
+ * merged PR exists for this branch at exactly this head commit. The evidence
+ * is self-invalidating — any new commit changes the head and the signal
+ * disappears — so even an aggressive removal can never outrun continued
+ * work. The branch being absent from the remote is necessary but NOT
+ * sufficient: local-only branches (validation work, stacked checkouts) are
+ * absent by construction. Upstream config (branch.X.remote) is deliberately
+ * not consulted — it is vestigial, never changes as work continues, and was
+ * observed condemning an actively-used validation worktree whose commits
+ * were minutes old.
+ */
+export function isRemoteDone(
+	branch: string | null,
+	head: string,
+	remoteBranches: ReadonlySet<string>,
+	closedOids: ReadonlySet<string> | undefined,
+): boolean {
+	if (branch === null || remoteBranches.has(branch)) return false;
+	return closedOids?.has(head) ?? false;
+}
+
 export function classify(input: ClassifyInput): Disposition {
 	const { wt } = input;
 	if (input.isMain || input.isProtected || wt.locked) return "protected";
@@ -732,9 +754,6 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	// gates only ever match git-ignored, untracked build output.
 	const unprunable = new Set<string>();
 
-	const hasUpstream = (b: string) =>
-		(tryGit(repo, ["config", "--get", `branch.${b}.remote`]) ?? "").trim() !== "";
-
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
 		if (!existsSync(wpath)) continue; // pruned below
@@ -765,10 +784,12 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				isMain: wpath === resolve(mainPath),
 				isProtected: isProtectedPath(wpath),
 				openPr: bp?.open ?? false,
-				remoteDone:
-					wt.branch !== null &&
-					!remoteBranches.has(wt.branch) &&
-					((bp?.closedOids.has(wt.head) ?? false) || hasUpstream(wt.branch)),
+				remoteDone: isRemoteDone(
+					wt.branch,
+					wt.head,
+					remoteBranches,
+					bp?.closedOids,
+				),
 				mergedIntoDefault: merged,
 				idleBeyondThreshold:
 					now - lastActivityMs(wpath) >= cli.idleDays * 86400_000,
