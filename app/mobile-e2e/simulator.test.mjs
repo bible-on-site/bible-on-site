@@ -218,7 +218,7 @@ for (const waitingOn of ["bootstatus", "native warmup"]) {
     assert.deepEqual(calls.filter(([kind]) => kind === "async"), [
       ["async", "xcrun", ["simctl", "bootstatus", UDID], { encoding: "utf8", timeout: 300000 }],
       ["async", "xcrun", ["simctl", "listapps", UDID], serviceOptions],
-      ["async", "xcrun", ["simctl", "spawn", UDID, "launchctl", "list"], serviceOptions],
+      ["async", "xcrun", ["simctl", "spawn", UDID, "launchctl", "managerpid"], serviceOptions],
     ]);
     assert.ok(!calls.some(([kind, , command]) => kind === "download" || command === "boot" || command === "list"));
     assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0.0\n`);
@@ -251,9 +251,9 @@ test("wait warms installation and launch services after boot before exporting re
   await running;
   const operations = events.map(event => event.split(":")[0]);
   assert.ok(events.indexOf("bootstatus:end") < events.indexOf("listapps:start"));
-  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("spawn launchctl list:start"));
+  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("spawn launchctl managerpid:start"));
   assert.deepEqual(operations.filter(operation => operation !== "bootstatus"), [
-    "listapps", "spawn launchctl list",
+    "listapps", "spawn launchctl managerpid",
   ]);
   assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0\n`);
 });
@@ -279,7 +279,7 @@ test("service warmup deducts boot time from the original readiness deadline", as
 
 for (const [operation, args] of [
   ["listapps", ["simctl", "listapps", UDID]],
-  ["launchctl list", ["simctl", "spawn", UDID, "launchctl", "list"]],
+  ["launchctl managerpid", ["simctl", "spawn", UDID, "launchctl", "managerpid"]],
 ]) {
   test(`wait fails closed when the ${operation} service warmup fails`, async (t) => {
     const { options, calls, env } = fixture(t);

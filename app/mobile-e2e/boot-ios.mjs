@@ -188,7 +188,7 @@ export async function bootIos({
     if (serviceWarmupTimeout <= 0) throw new Error("iOS boot readiness exhausted its 300 second deadline.");
     await Promise.all([
       ["simctl", "listapps", primary.udid],
-      ["simctl", "spawn", primary.udid, "launchctl", "list"],
+      ["simctl", "spawn", primary.udid, "launchctl", "managerpid"],
     ].map(args => execute("xcrun", args, {
       encoding: "utf8", timeout: serviceWarmupTimeout, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024,
     })));
