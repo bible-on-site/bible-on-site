@@ -375,9 +375,10 @@ jobs:
         run: bun run --cwd app/mobile-e2e ios:boot:start 2>&1 | tee "$MOBILE_E2E_ARTIFACTS/ios-boot-start.log"
 
       # The boot kicked above is still in flight; the wait also warms Appium's
-      # CoreSimulator bridge and exports MOBILE_UDID plus MOBILE_OS_VERSION.
-      # Running it as a background step overlaps all of that with the
-      # shared-build archive transfer; wait-all below is the readiness gate.
+      # CoreSimulator bridge and the device's first-use listapps/launchctl
+      # services, then exports MOBILE_UDID plus MOBILE_OS_VERSION. Running it
+      # as a background step overlaps all of that with the shared-build
+      # archive transfer; wait-all below is the readiness gate.
       - name: Finish iPhone simulator setup
         id: simulator
         if: inputs.mode != 'build' && (inputs.platform == 'iOS')

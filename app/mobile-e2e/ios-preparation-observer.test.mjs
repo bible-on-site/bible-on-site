@@ -44,13 +44,16 @@ async function fixture(t, options = {}) {
   const factories = [0, 1].map(index => onOutput => {
     if (index === options.failFactory) throw new Error("controlled reader creation failure");
     const completion = deferred();
-    const reader = { completion: completion.promise, emit: onOutput, stops: 0, kills: 0,
-      exit: () => completion.resolve(),
+    const reader = { completion: completion.promise, emit: onOutput, stops: 0, kills: 0, exited: false,
+      exit() { this.exited = true; completion.resolve(); },
       kill() { this.kills++; completion.resolve(); },
       async stop() {
         this.stops++; completion.resolve();
         if (readers.every(value => value.stops > 0)) stopped.resolve();
         if (options.failStop) throw new Error("controlled reader stop failure");
+        if (options.exitStopFailure && this.exited) {
+          throw new Error("Native log stream exited unexpectedly: code 0, signal null");
+        }
       },
     };
     readers.push(reader);
@@ -61,6 +64,7 @@ async function fixture(t, options = {}) {
   const observer = await observeIosPreparations({ udid, readerFactories: factories, report: value => reports.push(value),
     appPath: options.appPath ?? "/owned/BibleOnSite.app", keepData: false,
     installer: options.installer ? request => options.installer(request, (phase, value) => call(phase, value)) : undefined,
+    deviceBooted: options.deviceBooted, requiredReaderIndexes: options.requiredReaderIndexes ?? [0],
     expectedBundleSha256: async signal => { hashReads++; return options.hash ? options.hash(signal) : hash; } });
   t.after(async () => { try { await observer.stop(); } catch {} });
   const identity = (overrides = {}) => ({ udid, nonce, bundleId: "com.tanah.daily929", bundleSha256: hash,
@@ -328,8 +332,8 @@ test("partial reader creation failure joins the first reader and never retries a
   assert.equal(f.readers[0].stops, 1);
 });
 
-test("loss of an original reader prevents acknowledgement for a later nonce", async t => {
-  const f = await fixture(t);
+test("loss of an original reader prevents acknowledgement when the simulator is not booted", async t => {
+  const f = await fixture(t, { deviceBooted: async () => false });
   const value = f.identity();
   await f.call("reserve", value);
   await f.call("ready", { ...value, state: "Booted" });
@@ -337,6 +341,74 @@ test("loss of an original reader prevents acknowledgement for a later nonce", as
   await tick();
   await assert.rejects(f.call("reserve", f.identity({ nonce: nextNonce, state: "Booted" })), /rejected \(500\)|fetch failed/);
   assert.equal(f.readers.length, 2);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event), ["exited"]);
+});
+
+test("a booted simulator continues installation when a diagnostic reader crashes before its marker", async t => {
+  const f = await fixture(t, { markers: false, deviceBooted: async () => true,
+    installer: async (request, call) => {
+      const identity = { udid, nonce: request.nonce, deadlineMs: request.deadlineMs,
+        bundleId: "com.tanah.daily929", bundleSha256: hash, state: "Booted" };
+      await call("reserve", identity);
+      await f.started.promise;
+      f.readers[1].exit();
+      f.readers[0].emit(Buffer.from('Filtering the log data using "owned filter"\n'));
+      await call("ready", identity);
+      return JSON.stringify({ kind: "ios-verified-install/1", udid, nonce: request.nonce,
+        appPath: "/owned/BibleOnSite.app", bundleId: identity.bundleId, bundleSha256: hash,
+        keepData: false, observerAcknowledged: true });
+    } });
+  const receipt = await f.install(f.identity({ state: "Booted" }));
+  assert.equal(receipt.nonce, nonce);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event),
+    ["exited", "degraded"]);
+});
+
+test("an uncertain simulator probe fails closed after a diagnostic reader exits", async t => {
+  const f = await fixture(t, { deviceBooted: async () => { throw new Error("controlled probe failure"); } });
+  const value = f.identity();
+  await f.call("reserve", value);
+  await f.call("ready", { ...value, state: "Booted" });
+  f.readers[0].exit();
+  await tick();
+  await assert.rejects(f.call("reserve", f.identity({ nonce: nextNonce, state: "Booted" })), /rejected \(500\)|fetch failed/);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event), ["exited"]);
+});
+
+test("a booted simulator keeps later nonces available after a diagnostic reader exits", async t => {
+  const f = await fixture(t, { deviceBooted: async () => true });
+  const value = f.identity();
+  await f.call("reserve", value);
+  await f.call("ready", { ...value, state: "Booted" });
+  f.readers[1].exit();
+  await tick();
+  const next = f.identity({ nonce: nextNonce, state: "Booted" });
+  assert.equal((await f.call("reserve", next)).transitionAllowed, false);
+  await f.call("ready", next);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event),
+    ["exited", "degraded"]);
+});
+
+test("a booted simulator fails closed when the app log reader exits", async t => {
+  const f = await fixture(t, { deviceBooted: async () => true });
+  const value = f.identity();
+  await f.call("reserve", value);
+  await f.call("ready", { ...value, state: "Booted" });
+  f.readers[0].exit();
+  await tick();
+  await assert.rejects(f.call("reserve", f.identity({ nonce: nextNonce, state: "Booted" })), /rejected \(500\)|fetch failed/);
+  assert.deepEqual(f.reports.filter(report => report.phase === "reader").map(report => report.event), ["exited"]);
+});
+
+test("a degraded reader exit does not fail observer cleanup", async t => {
+  const f = await fixture(t, { deviceBooted: async () => true, exitStopFailure: true });
+  const value = f.identity();
+  await f.call("reserve", value);
+  await f.call("ready", { ...value, state: "Booted" });
+  f.readers[1].exit();
+  await tick();
+  await f.observer.stop();
+  assert.equal(f.readers[1].stops, 1);
 });
 
 test("the original deadline cancels reader startup and joins both owned readers", { timeout: 5000 }, async t => {

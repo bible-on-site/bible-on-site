@@ -52,8 +52,13 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
   const listeners = new Set();
   const partials = new Map();
   const started = new Set();
+  const lost = new Set();
   let shutdown = false;
   return {
+    lose(source) {
+      lost.add(String(source));
+      for (const inspect of [...listeners]) inspect();
+    },
     write(chunk, source = "unified") {
       const lines = ((partials.get(source) ?? "") + chunk.toString()).split(/\r?\n/);
       const partial = lines.pop();
@@ -75,7 +80,7 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
           if (error) reject(error); else accept();
         };
         const inspect = () => {
-          if (stage === "startup" ? startupSources.every(source => started.has(source)) : shutdown) finish();
+          if (stage === "startup" ? startupSources.every(source => started.has(source) || lost.has(source)) : shutdown) finish();
         };
         const aborted = () => finish(signal.reason);
         listeners.add(inspect);
