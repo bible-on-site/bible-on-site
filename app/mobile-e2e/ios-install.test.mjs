@@ -329,12 +329,21 @@ test("a different valid container cannot replace the registered evidence", async
   await assert.rejects(prepareIosApp({ ...probe.config, execute }), /registration and container evidence differ/);
 });
 
-test("ambiguous container evidence falls back to the registered container", async t => {
+test("ambiguous container evidence falls back without serializing the registered digest", async t => {
   const probe = await fixture(t);
   const stale = join(probe.root, "Devices", udid, "data/Containers/Bundle/Application",
     "B1B2C3D4-0000-4000-A000-123456789ABC", "BibleOnSite.app");
   await mkdir(stale, { recursive: true });
-  assert.equal((await prepareIosApp(probe.config)).kind, "ios-verified-install/1");
+  const sourceGate = deferred();
+  const digested = [];
+  const digest = (path, check) => {
+    digested.push(path);
+    return digested.length === 2 ? sourceGate.promise : bundleDigest(path, check);
+  };
+  const pending = prepareIosApp({ ...probe.config, digest });
+  assert(await until(() => digested.length >= 3));
+  sourceGate.resolve(await bundleDigest(probe.appPath));
+  assert.equal((await pending).kind, "ios-verified-install/1");
 });
 
 test("a confirmed absent app needs no uninstall", async t => {

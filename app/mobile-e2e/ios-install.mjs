@@ -383,21 +383,25 @@ export async function prepareIosApp({
     registrationProbe.catch(() => {});
     const sourceRedigest = digest(appPath, checkDeadline);
     sourceRedigest.catch(() => {});
-    const hintedDigest = hintedPath ? digest(hintedPath, checkDeadline) : undefined;
-    hintedDigest?.catch(() => {});
-    const [registration, source, partialInstalled] = await Promise.allSettled(
-      [registrationProbe, sourceRedigest, hintedDigest],
+    const registrationProof = registrationProbe.then(async installedPath => {
+      if (!installedPath) throw new Error("iOS install did not register the AUT.");
+      return { installedPath, installedRealPath: await validateInstalledPath(installedPath) };
+    });
+    registrationProof.catch(() => {});
+    const installedProof = hintedPath ? digest(hintedPath, checkDeadline) :
+      registrationProof.then(({ installedPath }) => digest(installedPath, checkDeadline));
+    installedProof.catch(() => {});
+    const [registration, source, installed] = await Promise.allSettled(
+      [registrationProof, sourceRedigest, installedProof],
     );
     if (registration.status === "rejected") throw registration.reason;
-    if (!registration.value) throw new Error("iOS install did not register the AUT.");
     if (source.status === "rejected") throw source.reason;
-    if (partialInstalled.status === "rejected") throw partialInstalled.reason;
-    const installedPath = registration.value;
-    const installedRealPath = await validateInstalledPath(installedPath);
+    if (installed.status === "rejected") throw installed.reason;
+    const { installedRealPath } = registration.value;
     if (hintedRealPath && hintedRealPath !== installedRealPath) {
       throw new Error("iOS install registration and container evidence differ.");
     }
-    const installedDigest = hintedPath ? partialInstalled.value : await digest(installedPath, checkDeadline);
+    const installedDigest = installed.value;
     if (installedDigest !== expectedDigest || source.value !== expectedDigest) {
       throw new Error("Installed iOS AUT bytes differ from the exact input bundle.");
     }
