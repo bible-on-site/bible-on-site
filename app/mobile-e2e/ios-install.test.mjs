@@ -368,6 +368,22 @@ test("whole-bundle digest includes managed content and rejects external symlinks
   assert.equal(await readFile(outside, "utf8"), "outside");
 });
 
+test("large whole-bundle digest keeps canonical content identity and cancellation", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ios-bundle-digest-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const appPath = join(root, "BibleOnSite.app");
+  await mkdir(join(appPath, "nested"), { recursive: true });
+  await writeFile(join(appPath, "z.bin"), Buffer.alloc(9 * 1024 * 1024, 2));
+  await writeFile(join(appPath, "nested", "a.bin"), Buffer.alloc(8 * 1024 * 1024, 1));
+  await writeFile(join(appPath, "Info.plist"), "fixture");
+  assert.equal(await bundleDigest(appPath), "7d9ab35ef52fd13dec686edb07680fed73878fdeaefbf81817112a227211ceb3");
+  let checks = 0;
+  await assert.rejects(bundleDigest(appPath, () => {
+    checks++;
+    if (checks > 4) throw new Error("deadline");
+  }), /deadline/);
+});
+
 for (const state of ["Shutdown", "Booting"]) {
   test(`the first parent-reserved ${state} transition is established once inside preparation`, async t => {
     const { config, calls, observations } = await fixture(t, { device: { state }, commandMs: 10, reserveMs: 20 });

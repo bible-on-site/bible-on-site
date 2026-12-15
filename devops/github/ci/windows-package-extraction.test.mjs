@@ -59,4 +59,16 @@ describe("Windows package archive extraction", () => {
 		assert.match(script, /-o"\$\{\{ runner\.temp \}\}\/perushim-sqlite"/);
 		assert.match(script, /(?:^|\s)-y(?:\s|$)/);
 	});
+
+	test("merge-queue Windows validation does not upload the multi-GB artifact", () => {
+		const appPackage = workflows.find(({ name }) => name === "app-package.yml");
+		assert.ok(appPackage);
+		const uploadStep = appPackage.workflow.jobs.package_windows.steps.find(
+			(step) => step.name === "Upload MSIX artifact",
+		);
+		assert.ok(uploadStep);
+		const condition = String(uploadStep.if);
+		assert.match(condition, /!inputs\.compile_only/);
+		assert.match(condition, /github\.event_name != 'merge_group'/);
+	});
 });

@@ -191,6 +191,7 @@ for (const waitingOn of ["bootstatus", "native warmup"]) {
     const devices = [{ udid: UDID.toUpperCase(), runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0", state: 2 }];
     const running = bootIos({ ...options, mode: "wait",
       env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0.0", DEVELOPER_DIR: developerDir },
+      now: () => 1000,
       execute: async (...args) => {
         calls.push(["async", ...args]);
         if (waitingOn === "bootstatus") await pending;
@@ -207,16 +208,92 @@ for (const waitingOn of ["bootstatus", "native warmup"]) {
     });
     await new Promise(setImmediate);
     assert.equal(existsSync(env.GITHUB_ENV), false);
+    assert.equal(calls.some(([kind, , args]) => kind === "async" && args?.[1] === "listapps"), waitingOn === "native warmup");
     complete();
     await running;
     assert.deepEqual(calls.filter(([kind]) => kind === "native"), [["native", { developerDir }]]);
     assert.equal(calls.filter(([kind]) => kind === "native-devices").length, 1);
     assert.deepEqual(calls.filter(([kind]) => kind === "driver"), [["driver", UDID, { checkExistence: false }]]);
+    const serviceOptions = { encoding: "utf8", timeout: 300000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024 };
     assert.deepEqual(calls.filter(([kind]) => kind === "async"), [
       ["async", "xcrun", ["simctl", "bootstatus", UDID], { encoding: "utf8", timeout: 300000 }],
+      ["async", "xcrun", ["simctl", "listapps", UDID], serviceOptions],
+      ["async", "xcrun", ["simctl", "spawn", UDID, "launchctl", "list"], serviceOptions],
     ]);
     assert.ok(!calls.some(([kind, , command]) => kind === "download" || command === "boot" || command === "list"));
     assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0.0\n`);
+  });
+}
+
+test("wait warms installation and launch services after boot before exporting readiness", async (t) => {
+  const { options, calls, env } = fixture(t);
+  let completeBoot;
+  const booting = new Promise((resolve) => { completeBoot = resolve; });
+  const events = [];
+  const running = bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    now: () => 1000,
+    execute: async (...args) => {
+      calls.push(["async", ...args]);
+      const operation = args[1][1] === "spawn" ? `spawn ${args[1][3]} ${args[1][4]}` : args[1][1];
+      events.push(`${operation}:start`);
+      if (args[1][1] === "bootstatus") {
+        await booting;
+        events.push("bootstatus:end");
+      }
+      return { stdout: "" };
+    },
+  });
+  await new Promise(setImmediate);
+  assert.equal(calls.filter(([kind]) => kind === "async").length, 1);
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+  completeBoot();
+  await running;
+  const operations = events.map(event => event.split(":")[0]);
+  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("listapps:start"));
+  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("spawn launchctl list:start"));
+  assert.deepEqual(operations.filter(operation => operation !== "bootstatus"), [
+    "listapps", "spawn launchctl list",
+  ]);
+  assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0\n`);
+});
+
+test("service warmup deducts boot time from the original readiness deadline", async (t) => {
+  const { options, calls, env } = fixture(t);
+  let current = 0;
+  await bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    now: () => current,
+    execute: async (...args) => {
+      calls.push(["async", ...args]);
+      if (args[1][1] === "bootstatus") current = 290000;
+      return { stdout: "" };
+    },
+  });
+  for (const operation of ["listapps", "spawn"]) {
+    const warmup = calls.find(([kind, , args]) => kind === "async" && args[1] === operation);
+    assert.ok(warmup);
+    assert.equal(warmup[3].timeout, 10000);
+  }
+});
+
+for (const [operation, args] of [
+  ["listapps", ["simctl", "listapps", UDID]],
+  ["launchctl list", ["simctl", "spawn", UDID, "launchctl", "list"]],
+]) {
+  test(`wait fails closed when the ${operation} service warmup fails`, async (t) => {
+    const { options, calls, env } = fixture(t);
+    await assert.rejects(bootIos({ ...options, mode: "wait",
+      env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+      execute: async (...executeArgs) => {
+        calls.push(["async", ...executeArgs]);
+        const isTarget = executeArgs[1].length === args.length &&
+          executeArgs[1].every((value, index) => value === args[index]);
+        if (isTarget) throw new Error(`${operation} warmup failed`);
+        return { stdout: "" };
+      },
+    }), error => error?.message === `${operation} warmup failed`);
+    assert.equal(existsSync(env.GITHUB_ENV), false);
   });
 }
 
