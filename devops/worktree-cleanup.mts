@@ -725,19 +725,29 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				if (!gone) {
 					// Clean remove refused — re-verify the checkout is still
 					// clean/benign before forcing: edits could have landed
-					// between the scan above and this removal.
-					const recheck = splitStatus(
-						tryGit(wpath, [
-							"status",
-							"--porcelain",
-							"--ignored",
-							"--untracked-files=normal",
-						]) ?? "ERROR",
-					);
-					const safeToForce =
-						(recheck.changes.length === 0 ||
-							isBenignDirty(recheck.changes, benignRe)) &&
-						recheck.ignored.every(isRegenerableIgnored);
+					// between the scan above and this removal. When the .git
+					// linkage file is already gone, git's own deletion had
+					// started before it failed (Windows long paths) — the
+					// checkout is half-destroyed either way, and a fresh
+					// status would resolve against whatever repo contains
+					// the husk, so completing the removal is the only sane
+					// path and the scan above is the best evidence there is.
+					const linkageGone = !existsSync(join(wpath, ".git"));
+					let safeToForce = linkageGone;
+					if (!linkageGone) {
+						const recheck = splitStatus(
+							tryGit(wpath, [
+								"status",
+								"--porcelain",
+								"--ignored",
+								"--untracked-files=normal",
+							]) ?? "ERROR",
+						);
+						safeToForce =
+							(recheck.changes.length === 0 ||
+								isBenignDirty(recheck.changes, benignRe)) &&
+							recheck.ignored.every(isRegenerableIgnored);
+					}
 					if (safeToForce) {
 						gone =
 							tryGit(repo, ["worktree", "remove", "--force", wpath]) !==
