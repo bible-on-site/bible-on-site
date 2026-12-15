@@ -4,6 +4,7 @@
   "workspaces": {
     "": {
       "dependencies": {
+        "@aws-sdk/client-cloudwatch-logs": "3.1189.0",
         "@aws-sdk/client-ec2": "3.1189.0",
         "@aws-sdk/client-ecr": "3.1189.0",
         "@aws-sdk/client-ecs": "3.1189.0",
@@ -31,6 +32,8 @@
   },
   "packages": {
     "@aws-sdk/checksums": ["@aws-sdk/checksums@3.1002.9", "", { "dependencies": { "@aws-sdk/core": "^3.981.4", "@aws-sdk/types": "^3.975.2", "@smithy/core": "^3.42.0", "@smithy/types": "^4.21.0", "tslib": "^2.6.2" } }, "sha512-p6uSD4qGEqcHhe9nt9Q7j3cLD7WogBXgIN5q8y5puREscQbC182X9ls0BpHlQD0ww1K7M7lOa1N2uXqCJXrQ6A=="],
+
+    "@aws-sdk/client-cloudwatch-logs": ["@aws-sdk/client-cloudwatch-logs@3.1189.0", "", { "dependencies": { "@aws-sdk/core": "^3.981.4", "@aws-sdk/credential-provider-node": "^3.972.102", "@aws-sdk/types": "^3.975.2", "@smithy/core": "^3.42.0", "@smithy/fetch-http-handler": "^5.8.1", "@smithy/node-http-handler": "^4.14.2", "@smithy/types": "^4.21.0", "tslib": "^2.6.2" } }, "sha512-o0nQ6jOailbnt3YWUjGLb76vLVrmhe0khPQ02Es3OZEDN75eoc8+fKWs4hI6TIB1blmKtycKZbzRT8C+fdgscQ=="],
 
     "@aws-sdk/client-ec2": ["@aws-sdk/client-ec2@3.1189.0", "", { "dependencies": { "@aws-sdk/core": "^3.981.4", "@aws-sdk/credential-provider-node": "^3.972.102", "@aws-sdk/middleware-sdk-ec2": "^3.972.76", "@aws-sdk/types": "^3.975.2", "@smithy/core": "^3.42.0", "@smithy/fetch-http-handler": "^5.8.1", "@smithy/node-http-handler": "^4.14.2", "@smithy/types": "^4.21.0", "tslib": "^2.6.2" } }, "sha512-ts2jJSTnY2evgmvEW3Cp8MIWkt23dXXdQRnrEdMCuUuZtCUuAHxsD7NhwoaQ5KXEInrvl6bTXP1pQuxZrLPlRw=="],
 

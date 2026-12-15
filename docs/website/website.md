@@ -231,19 +231,13 @@ Readers can opt in to a browser notification with the daily perek (#1096).
   are bounded (#3500): a per-client-address rate limit (429) shared with
   `/api/push/device`, and `tanah_web_push_subscription` caps new endpoints
   at 25,000 rows while existing endpoints always upsert.
-- **Trigger**: `.github/workflows/web-push-daily.yml` calls
-  `POST /api/push/daily` at 05:00 UTC Sunday-Friday with
-  `Authorization: Bearer $PUSH_SEND_SECRET`. The route resolves the day with
-  the shared learning schedule and sends only on study days (never on
-  Shabbat or review days). An optional body `{"endpoint": "<url>"}`
-  restricts the send to that one subscription for the controlled delivery
-  check. Payloads link to `/929/<perekId>`, use topic `daily-perek` (an
-  undelivered reminder is replaced, not stacked) and a 12-hour TTL.
-  Subscriptions the push service reports as gone (404/410) are deleted.
-  Failure fails closed (#3499): every-send-failed answers 502 and a
-  targeted check that matched no live subscription answers 404, so the
-  scheduled `curl --fail-with-body` run goes red instead of passing on
-  `{ "sent": 0 }`.
+- **Trigger**: AWS EventBridge Scheduler calls the authenticated website
+  sender through a Lambda at 10:00 Jerusalem time, Sunday through Thursday,
+  with further attempts every 15 minutes through 11:45. The website checks
+  the study calendar and morning window and claims each subscription once
+  per day. Payloads link to the selected chapter and expire by nightfall.
+  The sender removes subscriptions the push provider reports as gone.
+  The manual workflow requires a single test subscription endpoint.
 - **Service worker**: `public/sw.js` only renders pushes (RTL Hebrew) and
   focuses or opens the linked page on click, same-origin only. It has no
   fetch handler, so it never affects loading or caching.
@@ -255,13 +249,9 @@ Readers can opt in to a browser notification with the daily perek (#1096).
   from the SSM parameters `bible-on-site-vapid-public-key`,
   `bible-on-site-vapid-private-key` and `bible-on-site-push-send-secret`,
   while `VAPID_SUBJECT` is a plain task environment entry
-  (`docs/aws/cloudformation/ecs-services.yaml`). The scheduled workflow runs
-  only once the repository variable `WEB_PUSH_ENABLED` is `true` and the
-  repository secret `PUSH_SEND_SECRET` matches the website's; a manual
-  dispatch is ungated but requires a single-subscription `endpoint` input,
-  so the controlled delivery check can run first and never broadcasts. The
-  full ordered activation, verification and rollback are in
-  `docs/aws/web-push-activation.md`.
+  (docs/aws/cloudformation/ecs-services.yaml). The AWS sender reads
+  the same send credential from SSM. See the
+  [activation, verification and rollback runbook](../aws/web-push-activation.md).
 
 ## Database Configuration
 

@@ -201,8 +201,7 @@ export class APIRolloutAWS {
 			"API deployment settings changed",
 		);
 		assert.ok(
-			!deployment.deploymentConfiguration.earlySuccessCriteria?.enabled &&
-				!deployment.earlySuccessCriteria?.enabled,
+			!deployment.deploymentConfiguration.earlySuccessCriteria?.enable,
 			"Early success cannot prove full API completion",
 		);
 		assert.equal(
