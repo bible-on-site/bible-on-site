@@ -57,7 +57,10 @@ import {
 } from "./contribution-catalogue-search.server";
 import { contributionCatalogue } from "./contribution-changes.server";
 import { contributionIdentity } from "./contribution-identity.server";
-import { readCurrentContribution } from "./contribution-migrations.server";
+import {
+	readCurrentContribution,
+	resumeContributionMigrationsAfterActivation,
+} from "./contribution-migrations.server";
 import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
 	appendOpenContributionWork,
@@ -167,7 +170,9 @@ export const activateContributionSubjectIndex = createServerFn({
 			getRequestHeader("authorization")?.match(/^Bearer +([^,\s]+)$/i)?.[1];
 		if (!token || !(await verifyServiceAccessToken(token)))
 			throw new Error("Admin service authorization required");
-		return activateContributionQueue();
+		const receipt = await activateContributionQueue();
+		resumeContributionMigrationsAfterActivation();
+		return receipt;
 	});
 
 export const getOpenContributionForSubject = createServerFn({ method: "GET" })

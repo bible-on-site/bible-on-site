@@ -36,6 +36,7 @@ public sealed class RecitationService
     private List<RecitationBookPack> _books = [];
     private readonly Func<bool> _playsOggNatively;
     private bool _initialized;
+    private string? _lastPreparedClipName;
 #pragma warning disable S3264 // Subscribed by platform XAML controls excluded from test compilation.
     public event EventHandler? Changed;
     public event EventHandler? PlaybackStopRequested;
@@ -542,7 +543,9 @@ public sealed class RecitationService
             {
                 TouchClip(clip!);
             }
-            PruneClipCache(cache);
+            var clipName = Path.GetFileName(clip!);
+            PruneClipCache(cache, clipName, _lastPreparedClipName);
+            _lastPreparedClipName = clipName;
             return clip!;
         }
         finally { _gate.Release(); }
@@ -577,17 +580,18 @@ public sealed class RecitationService
     }
 
     /// <summary>
-    /// Bounds the reusable clip cache. The two newest files are always the
-    /// playing clip and its prefetched successor, so they survive even when
-    /// one long recording already exceeds the byte budget.
+    /// Protect the requested clip and its predecessor during prefetch.
+    /// File times can be out of order after a clock correction or failed touch.
+    /// Use them only to rank the remaining clips for eviction.
     /// </summary>
-    private static void PruneClipCache(string cache)
+    internal static void PruneClipCache(string cache, string currentClipName, string? previousClipName)
     {
         try
         {
             var clips = Directory.EnumerateFiles(cache, "clip-*.wav")
                 .Select(path => new FileInfo(path))
-                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .OrderByDescending(file => file.Name == currentClipName || file.Name == previousClipName)
+                .ThenByDescending(file => file.LastWriteTimeUtc)
                 .ToList();
             var kept = 0;
             long keptBytes = 0;

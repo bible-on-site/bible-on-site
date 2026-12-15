@@ -89,45 +89,66 @@ pub async fn enqueue<C: ConnectionTrait>(conn: &C, article_id: i32) -> Result<()
     Ok(())
 }
 
-/// Dequeues up to `limit` pending article ids, oldest first. Rows that failed
-/// `MAX_ATTEMPTS` syncs are left for the reconcile sweep to retry later.
-pub async fn pending<C: ConnectionTrait>(conn: &C, limit: u32) -> Result<Vec<i32>, DbErr> {
-    let rows = conn
-        .query_all_raw(mysql(
-            "SELECT article_id FROM article_search_queue WHERE attempts < ? ORDER BY queued_at LIMIT ?",
-            vec![MAX_ATTEMPTS.into(), (limit as i64).into()],
-        ))
-        .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| row.try_get::<i32>("", "article_id").ok())
-        .collect())
+/// A worker may finish after an editor enqueues the same article again.
+/// Keep the full TIMESTAMP(6) so completion and failure only touch this version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingArticle {
+    pub article_id: i32,
+    pub queued_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Dequeues a batch of successfully processed rows in one statement.
-pub async fn dequeue_many<C: ConnectionTrait>(conn: &C, article_ids: &[i32]) -> Result<(), DbErr> {
-    if article_ids.is_empty() {
+/// Reads up to `limit` pending jobs, oldest first. The reconcile sweep
+/// re-enqueues articles that have reached the retry limit.
+pub async fn pending<C: ConnectionTrait>(
+    conn: &C,
+    limit: u32,
+) -> Result<Vec<PendingArticle>, DbErr> {
+    conn.query_all_raw(mysql(
+        "SELECT article_id, queued_at FROM article_search_queue WHERE attempts < ? ORDER BY queued_at, article_id LIMIT ?",
+        vec![MAX_ATTEMPTS.into(), (limit as i64).into()],
+    ))
+    .await?
+    .into_iter()
+    .map(|row| Ok(PendingArticle {
+        article_id: row.try_get("", "article_id")?,
+        queued_at: row.try_get("", "queued_at")?,
+    }))
+    .collect()
+}
+
+/// Only acknowledge the versions that were processed. A later enqueue
+/// must survive even when it lands before the rest of the batch finishes.
+pub async fn dequeue_many<C: ConnectionTrait>(
+    conn: &C,
+    jobs: &[PendingArticle],
+) -> Result<(), DbErr> {
+    if jobs.is_empty() {
         return Ok(());
     }
-    let placeholders = vec!["?"; article_ids.len()].join(",");
+    let placeholders = vec!["(?, ?)"; jobs.len()].join(",");
+    let values = jobs
+        .iter()
+        .flat_map(|job| [job.article_id.into(), job.queued_at.into()])
+        .collect();
     conn.execute_raw(mysql(
-        &format!("DELETE FROM article_search_queue WHERE article_id IN ({placeholders})"),
-        article_ids.iter().map(|id| (*id).into()).collect(),
+        &format!(
+            "DELETE FROM article_search_queue WHERE (article_id, queued_at) IN ({placeholders})"
+        ),
+        values,
     ))
     .await?;
     Ok(())
 }
 
-/// Records a failed sync attempt with bounded error text for diagnostics.
 pub async fn mark_attempt<C: ConnectionTrait>(
     conn: &C,
-    article_id: i32,
+    job: PendingArticle,
     error: &str,
 ) -> Result<(), DbErr> {
     let clipped: String = error.chars().take(240).collect();
     conn.execute_raw(mysql(
-        "UPDATE article_search_queue SET attempts = attempts + 1, last_error = ? WHERE article_id = ?",
-        vec![clipped.into(), article_id.into()],
+        "UPDATE article_search_queue SET attempts = attempts + 1, last_error = ? WHERE article_id = ? AND queued_at = ?",
+        vec![clipped.into(), job.article_id.into(), job.queued_at.into()],
     ))
     .await?;
     Ok(())
@@ -141,6 +162,7 @@ pub struct ArticleSource {
     pub name: String,
     pub article_abstract: Option<String>,
     pub content: Option<String>,
+    pub content_hash: Vec<u8>,
 }
 
 fn read_hash(row: &sea_orm::QueryResult) -> [u8; 16] {
@@ -164,7 +186,7 @@ pub async fn fetch_articles<C: ConnectionTrait>(
     let rows = conn
         .query_all_raw(mysql(
             &format!(
-                "SELECT id, name, abstract, content FROM tanah_article \
+                "SELECT id, name, abstract, content, content_hash FROM tanah_article \
                  WHERE id IN ({placeholders}) AND perek_id BETWEEN 1 AND 929"
             ),
             article_ids.iter().map(|id| (*id).into()).collect(),
@@ -177,6 +199,7 @@ pub async fn fetch_articles<C: ConnectionTrait>(
                 name: row.try_get("", "name")?,
                 article_abstract: row.try_get("", "abstract")?,
                 content: row.try_get("", "content")?,
+                content_hash: row.try_get("", "content_hash")?,
             };
             Ok((article.id, article))
         })
@@ -345,11 +368,9 @@ pub async fn load_docs<C: ConnectionTrait>(conn: &C) -> Result<Vec<StoredDoc>, D
         .collect()
 }
 
-/// Upserts one indexed document. The `content_hash` is copied from
-/// `tanah_article`'s STORED generated column — the same value the reconcile
-/// sweep diffs — so the index and the sweep agree byte-for-byte. When the
-/// article was deleted between fetch and write the `SELECT` yields no row and
-/// nothing is stored.
+/// A batch can be stale by the time an individual article is embedded.
+/// Only store an incremental vector if the hash still matches its source.
+/// Otherwise the queue or the next hash sweep will pick up the edit.
 pub async fn upsert_doc<C: ConnectionTrait>(
     conn: &C,
     article_id: i32,
@@ -357,20 +378,25 @@ pub async fn upsert_doc<C: ConnectionTrait>(
     plain_len: i32,
     vector: Vec<u8>,
     terms: Vec<u8>,
+    expected_hash: Option<&[u8]>,
 ) -> Result<(), DbErr> {
-    conn.execute_raw(mysql(
+    let mut sql = String::from(
         "REPLACE INTO article_search_doc (article_id, model_epoch, content_hash, plain_len, vector, terms)
          SELECT a.id, ?, a.content_hash, ?, ?, ? FROM tanah_article a
-         WHERE a.id = ? AND a.perek_id BETWEEN 1 AND 929",
-        vec![
-            model_epoch.into(),
-            plain_len.into(),
-            vector.into(),
-            terms.into(),
-            article_id.into(),
-        ],
-    ))
-    .await?;
+         WHERE a.id = ? AND a.perek_id BETWEEN 1 AND 929"
+    );
+    let mut values = vec![
+        model_epoch.into(),
+        plain_len.into(),
+        vector.into(),
+        terms.into(),
+        article_id.into(),
+    ];
+    if let Some(hash) = expected_hash {
+        sql.push_str(" AND a.content_hash = ?");
+        values.push(hash.to_vec().into());
+    }
+    conn.execute_raw(mysql(&sql, values)).await?;
     Ok(())
 }
 
@@ -452,6 +478,7 @@ pub(super) async fn upsert_docs<C: ConnectionTrait>(
                 doc.plain_len,
                 doc.vector,
                 doc.terms,
+                None,
             )
             .await?;
         } else {
@@ -606,30 +633,43 @@ mod tests {
     async fn enqueue_dequeue_and_mark_attempt_run_their_statements() {
         let conn = conn_with_execs(3);
         enqueue(&conn, 7).await.expect("enqueue");
-        dequeue_many(&conn, &[7]).await.expect("dequeue");
-        mark_attempt(&conn, 7, &"x".repeat(300))
+        let job = PendingArticle {
+            article_id: 7,
+            queued_at: chrono::Utc::now(),
+        };
+        dequeue_many(&conn, &[job]).await.expect("dequeue");
+        mark_attempt(&conn, job, &"x".repeat(300))
             .await
             .expect("mark_attempt clips long errors");
     }
 
     #[tokio::test]
-    async fn pending_returns_queued_ids_in_order() {
+    async fn pending_returns_queued_versions_in_order() {
+        let queued_at = chrono::DateTime::from_timestamp_micros(1_700_000_000_123_456).unwrap();
         let conn = conn_with_queries(vec![vec![
-            mock_row([("article_id", 3_i32.into())]),
-            mock_row([("article_id", 9_i32.into())]),
+            mock_row([
+                ("article_id", 3_i32.into()),
+                ("queued_at", queued_at.into()),
+            ]),
+            mock_row([
+                ("article_id", 9_i32.into()),
+                ("queued_at", queued_at.into()),
+            ]),
         ]]);
-        let ids = pending(&conn, 10).await.expect("pending rows");
-        assert_eq!(ids, vec![3, 9]);
+        let jobs = pending(&conn, 10).await.expect("pending rows");
+        assert_eq!(
+            jobs,
+            [3, 9].map(|article_id| PendingArticle {
+                article_id,
+                queued_at
+            })
+        );
     }
 
     #[tokio::test]
-    async fn pending_skips_unreadable_rows() {
-        let conn = conn_with_queries(vec![vec![
-            mock_row([("article_id", 5_i32.into())]),
-            mock_row([("other", 6_i32.into())]),
-        ]]);
-        let ids = pending(&conn, 10).await.expect("pending rows");
-        assert_eq!(ids, vec![5]);
+    async fn pending_rejects_a_missing_queue_version() {
+        let conn = conn_with_queries(vec![vec![mock_row([("article_id", 5_i32.into())])]]);
+        assert!(pending(&conn, 10).await.is_err());
     }
 
     #[tokio::test]
@@ -649,6 +689,7 @@ mod tests {
             ("name", "שם".into()),
             ("abstract", Value::String(None)),
             ("content", "גוף".into()),
+            ("content_hash", vec![5_u8; 16].into()),
         ])]]);
         let articles = fetch_articles(&conn, &[4]).await.expect("fetch");
         let article = articles.get(&4).expect("row");
@@ -656,6 +697,7 @@ mod tests {
         assert_eq!(article.name, "שם");
         assert_eq!(article.article_abstract, None);
         assert_eq!(article.content.as_deref(), Some("גוף"));
+        assert_eq!(article.content_hash, vec![5_u8; 16]);
 
         let conn = conn_with_queries(vec![vec![]]);
         assert!(fetch_articles(&conn, &[4]).await.expect("fetch").is_empty());
@@ -731,7 +773,7 @@ mod tests {
         save_state(&conn, 4, 2, vec![1_u8])
             .await
             .expect("save_state");
-        upsert_doc(&conn, 5, 2, 11, vec![1_u8], vec![2_u8])
+        upsert_doc(&conn, 5, 2, 11, vec![1_u8], vec![2_u8], None)
             .await
             .expect("upsert_doc");
         delete_docs(&conn, &[5]).await.expect("delete_docs");

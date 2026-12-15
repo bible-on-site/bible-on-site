@@ -282,7 +282,7 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 				SELECT id,entity_id FROM tanahpedia_saying UNION ALL
 				SELECT id,entity_id FROM tanahpedia_prophecy
 			) entities
-			JOIN JSON_TABLE(?, '$[*]' COLUMNS(entity_id VARCHAR(255) PATH '$')) renamed_entities
+			JOIN JSON_TABLE(?, '$[*]' COLUMNS(entity_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$')) renamed_entities
 			  ON renamed_entities.entity_id=entities.entity_id`,
 			[JSON.stringify(renamed)],
 		);
@@ -296,7 +296,7 @@ export async function refreshPendingContributionBases(trigger: Contribution) {
 			a.forced_refresh=TRUE OR a.migration_blocked=TRUE OR a.collision_number=?
 			OR (?=1 AND a.address_sensitive=TRUE)
 			OR EXISTS (
-				SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(reference_key VARCHAR(255) PATH '$')) changed_refs
+				SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(reference_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$')) changed_refs
 				WHERE changed_refs.reference_key=a.reference_key
 			)
 		) ORDER BY c.number`,

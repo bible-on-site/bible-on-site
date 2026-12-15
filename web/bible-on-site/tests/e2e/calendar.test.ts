@@ -825,8 +825,16 @@ test.describe("/לוח vertical flip book — engine-owned exposure (#3615)", ()
 			.locator(`${SHEET_FACE} button.cal-cell`)
 			.first();
 		const dragBox = await boundingBox(dragCell);
-		const pressX = dragBox.x + dragBox.width * 0.3;
+		// Hammer recognizes a pan only after more than 10px. Start at the
+		// inner edge and move a fixed 12px, capped at the opposite edge: a
+		// proportional move can shrink below that in the narrow unmerged
+		// first cell exposed by a month rollover.
+		const pressX = dragBox.x + 0.5;
 		const pressY = dragBox.y + dragBox.height / 2;
+		const releaseX = Math.min(
+			dragBox.x + dragBox.width - 0.5,
+			pressX + 12,
+		);
 		const sheetIndex = await sheetPageIndex(page);
 		const leakedNav = page
 			.waitForRequest(/\/929\/\d+/, { timeout: 3_000 })
@@ -834,11 +842,7 @@ test.describe("/לוח vertical flip book — engine-owned exposure (#3615)", ()
 			.catch(() => false);
 		await page.mouse.move(pressX, pressY);
 		await page.mouse.down();
-		await page.mouse.move(
-			pressX + Math.min(24, dragBox.width * 0.4),
-			pressY,
-			{ steps: 6 },
-		);
+		await page.mouse.move(releaseX, pressY, { steps: 6 });
 		await page.mouse.up();
 		await waitForFlipSettled(page);
 		// A click really was dispatched at the cell …

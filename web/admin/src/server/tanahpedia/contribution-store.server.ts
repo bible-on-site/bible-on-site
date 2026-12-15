@@ -5,9 +5,17 @@ import {
 	type ContributionPage,
 	validateContributionList,
 } from "~/lib/tanahpedia/contributions";
-import { execute, query, transaction, txExecute, txQueryOne } from "../db";
+import {
+	execute,
+	query,
+	transaction,
+	txExecute,
+	txQuery,
+	txQueryOne,
+} from "../db";
 import { productionRuntime } from "../environment.server";
 import { contributionAffectedness } from "./contribution-affectedness.server";
+import { ContributionQueueActivationPending } from "./contribution-queue-activation.server";
 import {
 	ensureContributionSubjectTables,
 	indexContributionSubjects,
@@ -122,21 +130,14 @@ function ensureContributionTables(): Promise<void> {
 	return schemaPromise;
 }
 
-export class ContributionQueueActivationPending extends Error {
-	constructor() {
-		super(
-			"תור ה-PRs ממתין לסיום עדכון מערכת הניהול. אפשר לרענן לאחר סיום העדכון.",
-		);
-	}
-}
+export { ContributionQueueActivationPending };
 
 export async function ensureContributionSchema(): Promise<void> {
 	await ensureContributionTables();
 	queuePromise ??= (async () => {
 		if (!productionRuntime()) {
 			await reconcileContributionSubjectIndex(decode);
-			await reconcileContributionGenerationQueue(decode);
-			await reconcileContributionAffectedIndex(decode);
+			await transaction(reconcileContributionProjections);
 			return;
 		}
 		// The empty kind is reserved for schema metadata. Production has one
@@ -155,11 +156,15 @@ export async function ensureContributionSchema(): Promise<void> {
 export async function activateContributionQueue(): Promise<{ active: true }> {
 	await ensureContributionTables();
 	await reconcileContributionSubjectIndex(decode);
-	await reconcileContributionGenerationQueue(decode);
-	await reconcileContributionAffectedIndex(decode);
-	await execute(
-		"INSERT INTO tanahpedia_contribution_subject_lock (subject_kind, subject_id, open_numbers) VALUES ('', 'queue-v2', JSON_ARRAY()) ON DUPLICATE KEY UPDATE subject_id = subject_id",
-	);
+	await transaction(async (conn) => {
+		// The unique marker serializes concurrent activations. It becomes visible
+		// with both projections at commit. Retries must leave live jobs alone.
+		const claim = await txExecute(
+			conn,
+			"INSERT IGNORE INTO tanahpedia_contribution_subject_lock (subject_kind, subject_id, open_numbers) VALUES ('', 'queue-v2', JSON_ARRAY())",
+		);
+		if (claim.affectedRows === 1) await reconcileContributionProjections(conn);
+	});
 	return { active: true };
 }
 
@@ -238,19 +243,6 @@ export async function syncContributionAffectedIndex(
 		);
 }
 
-export async function reconcileContributionAffectedIndex(
-	decodeContribution: (row: ContributionRow) => Contribution,
-): Promise<void> {
-	const rows = await query<ContributionRow>(
-		"SELECT id,number,kind,state,title,version,data FROM tanahpedia_contribution ORDER BY number",
-	);
-	await transaction(async (conn) => {
-		await txExecute(conn, "DELETE FROM tanahpedia_contribution_affected_index");
-		for (const row of rows)
-			await syncContributionAffectedIndex(conn, decodeContribution(row));
-	});
-}
-
 function generationQueueActive(item: Contribution) {
 	return (
 		item.state === "open" &&
@@ -296,20 +288,24 @@ export async function syncContributionGenerationQueue(
 	);
 }
 
-export async function reconcileContributionGenerationQueue(
-	decodeContribution: (row: ContributionRow) => Contribution,
-): Promise<void> {
-	const rows = await query<ContributionRow>(
-		"SELECT id,number,kind,state,title,version,data FROM tanahpedia_contribution ORDER BY number",
-	);
-	await transaction(async (conn) => {
-		await txExecute(
+async function reconcileContributionProjections(conn: PoolConnection) {
+	// Read each source once in bounded pages, in the same lock order as saves.
+	// Both projections cascade on source deletion, so no global wipe is needed.
+	let after = 0;
+	for (;;) {
+		const rows = await txQuery<ContributionRow>(
 			conn,
-			"DELETE FROM tanahpedia_contribution_generation_queue",
+			"SELECT id,number,kind,state,title,version,data FROM tanahpedia_contribution WHERE number > ? ORDER BY number LIMIT 50 FOR UPDATE",
+			[after],
 		);
-		for (const row of rows)
-			await syncContributionGenerationQueue(conn, decodeContribution(row));
-	});
+		if (!rows.length) return;
+		for (const row of rows) {
+			const item = decode(row);
+			await syncContributionGenerationQueue(conn, item);
+			await syncContributionAffectedIndex(conn, item);
+			after = item.number;
+		}
+	}
 }
 
 export async function insertContribution(

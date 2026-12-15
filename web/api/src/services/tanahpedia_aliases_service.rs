@@ -392,7 +392,9 @@ pub async fn get_entry_aliases(
         DatabaseBackend::MySql,
         r#"SELECT seed.seed_name AS name, e.id AS entry_id, e.unique_name, e.title, NULL AS label
            FROM tanahpedia_entry_synonym s
-           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(
+               seed_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$'
+           )) seed
              ON s.name = seed.seed_name
            JOIN tanahpedia_entry e ON e.id = s.entry_id
            UNION
@@ -400,7 +402,9 @@ pub async fn get_entry_aliases(
                   d.disambiguation_label AS label
            FROM tanahpedia_entry_synonym s
            JOIN tanahpedia_entry_synonym_disambiguation d ON d.synonym_id = s.id
-           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(
+               seed_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$'
+           )) seed
              ON s.name = seed.seed_name
            JOIN tanahpedia_entry e ON e.id = d.entry_id
            ORDER BY name, title"#,
@@ -413,7 +417,9 @@ pub async fn get_entry_aliases(
         DatabaseBackend::MySql,
         r#"SELECT seed.seed_name AS name, e.id, e.unique_name, e.title
            FROM tanahpedia_entry e
-           JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+           JOIN JSON_TABLE(?, '$[*]' COLUMNS(
+               seed_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$'
+           )) seed
              ON e.unique_name = seed.seed_name"#,
         [seed_names.into()],
     ))
@@ -1143,6 +1149,10 @@ mod tests {
             aliases[1].shadowed_by_canonical.as_ref().unwrap().id,
             "other"
         );
+        // JSON_TABLE otherwise inherits the connection collation, which
+        // may differ from both the synonym and canonical-name columns.
+        let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
+        assert_eq!(sql.matches("COLLATE utf8mb4_unicode_ci").count(), 3);
     }
 
     #[tokio::test]

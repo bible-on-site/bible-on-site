@@ -165,14 +165,16 @@ public class RecitationServiceTests
         Directory.EnumerateFiles(storage.Root, "*.download", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task ClipCache_CountBound_KeepsNewestAndDropsOrphanedSidecars()
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(2)] // The device clock moved back after the older clips were cached.
+    public async Task ClipCache_CountBound_KeepsPlaybackAndPrefetchAndDropsOrphanedSidecars(int cacheTimeOffsetHours)
     {
         await using var storage = new TestStorage();
         var (_, service, _) = await InstallReadyAsync(storage);
         var cache = Path.Join(storage.Root, "recitation");
         Directory.CreateDirectory(cache);
-        var baseTime = DateTime.UtcNow.AddHours(-2);
+        var baseTime = DateTime.UtcNow.AddHours(cacheTimeOffsetHours);
         for (var i = 0; i < 34; i++)
         {
             var path = Path.Join(cache, $"clip-{i:00}.wav");
@@ -183,12 +185,17 @@ public class RecitationServiceTests
         var orphanSidecar = Path.Join(cache, "clip-orphan.wav.sha256");
         await File.WriteAllTextAsync(orphanSidecar, "orphan", TestContext.Current.CancellationToken);
 
-        var output = await PrepareApprovedClipAsync(service, ClipDecoder(PlainClipWav()).Object);
+        var decoder = ClipDecoder(PlainClipWav()).Object;
+        var output = await PrepareApprovedClipAsync(service, decoder);
+        var prefetched = await service.PrepareAudioAsync(1, Canonical(), null, null,
+            TestContext.Current.CancellationToken, [(900, 1800)], decoder, 0);
 
         var clips = Directory.EnumerateFiles(cache, "clip-*.wav").Select(Path.GetFileName).ToList();
         clips.Should().HaveCount(32);
-        clips.Should().NotContain(["clip-00.wav", "clip-01.wav", "clip-02.wav"]);
-        File.Exists(output).Should().BeTrue();
+        File.Exists(output).Should().BeTrue("the playing clip must survive prefetch");
+        File.Exists(prefetched).Should().BeTrue("the prepared path must remain playable after pruning");
+        File.Exists(prefetched + ".sha256").Should().BeTrue();
+        clips.Should().NotContain(["clip-00.wav", "clip-01.wav", "clip-02.wav", "clip-03.wav"]);
         File.Exists(Path.Join(cache, "clip-00.wav.sha256")).Should().BeFalse("a pruned clip loses its digest too");
         File.Exists(orphanSidecar).Should().BeFalse("a sidecar without its WAV is collected");
         File.Exists(output + ".sha256").Should().BeTrue("the live clip's sidecar is kept");
@@ -265,19 +272,17 @@ public class RecitationServiceTests
         File.WriteAllText(locked + ".sha256", "digest");
         try
         {
-            var prune = typeof(RecitationService).GetMethod("PruneClipCache",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
             if (OperatingSystem.IsWindows())
             {
                 using var lockStream = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                prune.Invoke(null, [cache]);
+                RecitationService.PruneClipCache(cache, "clip-32.wav", "clip-31.wav");
             }
             else
             {
                 File.SetUnixFileMode(cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
                 try
                 {
-                    prune.Invoke(null, [cache]);
+                    RecitationService.PruneClipCache(cache, "clip-32.wav", "clip-31.wav");
                 }
                 finally
                 {
@@ -297,11 +302,9 @@ public class RecitationServiceTests
     [Fact]
     public void ClipCachePrune_ToleratesAnUnavailableCacheDirectory()
     {
-        var prune = typeof(RecitationService).GetMethod("PruneClipCache",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         var missing = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 
-        FluentActions.Invoking(() => prune.Invoke(null, [missing])).Should().NotThrow(
+        FluentActions.Invoking(() => RecitationService.PruneClipCache(missing, "clip-01.wav", null)).Should().NotThrow(
             "cache bookkeeping is best-effort even when enumeration itself fails");
     }
 

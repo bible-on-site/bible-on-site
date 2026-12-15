@@ -87,6 +87,7 @@ const evidence = [
 	{ citation: "מקור בדיקה", quote: "ציטוט לבדיקה בלבד", url: null, note: "" },
 ];
 let conn: Connection;
+let testDatabase: mysql.ConnectionOptions;
 let service: typeof import("~/server/tanahpedia/contribution-service.server");
 let store: typeof import("~/server/tanahpedia/contribution-store.server");
 let db: typeof import("~/server/db");
@@ -115,12 +116,15 @@ beforeAll(async () => {
 		!["localhost", "127.0.0.1", "[::1]"].includes(configured.hostname)
 	)
 		throw new Error("Contribution integration tests require loopback MySQL");
-	conn = await mysql.createConnection({
+	testDatabase = {
 		host: configured.hostname,
 		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
+	};
+	conn = await mysql.createConnection({
+		...testDatabase,
 		multipleStatements: true,
 	});
 	await conn.query(
@@ -415,6 +419,65 @@ describe("pre-upgrade workstation generation with actual MySQL transactions", ()
 			),
 		};
 	}
+	it("rolls back failed activation and serializes repeated queue cutovers", async () => {
+		const item = await queued();
+		const pr = await createPr([metadata("הצעה לפני הפעלת התור")]);
+		await conn.execute(
+			"DELETE FROM tanahpedia_contribution_generation_queue WHERE number = ?",
+			[item.number],
+		);
+		await conn.execute(
+			"DELETE FROM tanahpedia_contribution_affected_index WHERE number = ?",
+			[pr.number],
+		);
+		const state = () =>
+			db.queryOne<{ active: number; queued: number; indexed: number }>(
+				`SELECT
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v2') AS active,
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_generation_queue WHERE number = ?) AS queued,
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_affected_index WHERE number = ? AND reference_key = ?) AS indexed`,
+				[item.number, pr.number, ids.entity],
+			);
+		const execute = db.txExecute;
+		let inserts = 0;
+		const observe = vi
+			.spyOn(db, "txExecute")
+			.mockImplementation(async (...args) => {
+				const result = await execute(...args);
+				if (
+					args[1].startsWith(
+						"INSERT INTO tanahpedia_contribution_affected_index",
+					) &&
+					args[2]?.[0] === pr.number
+				) {
+					inserts++;
+					if (inserts === 1) throw new Error("Interrupted backfill");
+				}
+				return result;
+			});
+		try {
+			await expect(store.activateContributionQueue()).rejects.toThrow(
+				"Interrupted backfill",
+			);
+			expect(await state()).toEqual({ active: 0, queued: 0, indexed: 0 });
+			await Promise.all([
+				store.activateContributionQueue(),
+				store.activateContributionQueue(),
+			]);
+			expect(await state()).toEqual({ active: 1, queued: 1, indexed: 1 });
+			await store.activateContributionQueue();
+			expect(inserts).toBe(2);
+		} finally {
+			observe.mockRestore();
+			await conn.execute(
+				"DELETE FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v2'",
+			);
+			await conn.execute("DELETE FROM tanahpedia_contribution WHERE id = ?", [
+				item.id,
+			]);
+		}
+	});
+
 	it("leases a queued issue once, creates only reviewable PRs and makes completion replay-safe", async () => {
 		const item = await queued();
 		const claims = await Promise.all([
@@ -2902,6 +2965,27 @@ async function fresh(item: Contribution): Promise<Contribution> {
 		store.readContribution(transaction, item.id),
 	);
 }
+
+async function withMysqlDefaultCollation<T>(
+	read: (connection: PoolConnection) => Promise<T>,
+) {
+	// JSON_TABLE inherits the session collation at prepare time. A fresh
+	// connection avoids reusing statements prepared with utf8mb4_unicode_ci.
+	const pool = mysql.createPool({ ...testDatabase, database: schema });
+	const connection = await pool.getConnection();
+	const execute = vi
+		.spyOn(db.pool, "execute")
+		.mockImplementation(connection.execute.bind(connection));
+	try {
+		await connection.query("SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+		return await read(connection);
+	} finally {
+		execute.mockRestore();
+		connection.release();
+		await pool.end();
+	}
+}
+
 async function createPr(changes: unknown[], actor = bot, issueId?: string) {
 	return service.createContribution(
 		{
@@ -5875,11 +5959,15 @@ describe("all category contribution operations against canonical MySQL", () => {
 			"INSERT INTO tanahpedia_entry_synonym (id,name,entry_id) VALUES (?,?,?),(?,?,?)",
 			[plainId, plain, firstEntry, pointedId, pointed, secondEntry],
 		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_synonym_disambiguation (id,synonym_id,entry_id,disambiguation_label) VALUES (?,?,?,?)",
+			[randomUUID(), pointedId, secondEntry, "שם מנוקד"],
+		);
 
-		const loaded = await catalogue.loadContributionTargetChoices(
-			conn as unknown as PoolConnection,
-			"alias_mapping",
-			[plainId],
+		const loaded = await withMysqlDefaultCollation((connection) =>
+			catalogue.loadContributionTargetChoices(connection, "alias_mapping", [
+				plainId,
+			]),
 		);
 		expect(loaded).toHaveLength(1);
 		const after = loaded[0].after as {
@@ -5890,6 +5978,10 @@ describe("all category contribution operations against canonical MySQL", () => {
 		expect(after.targets.map((target) => target.entryId)).toEqual(
 			[firstEntry, secondEntry].sort((a, b) => a.localeCompare(b)),
 		);
+		expect(after.targets).toContainEqual({
+			entryId: secondEntry,
+			label: "שם מנוקד",
+		});
 
 		const edited = {
 			...after,
@@ -6816,7 +6908,9 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		const { refreshPendingContributionBases } = await import(
 			"~/server/tanahpedia/contribution-rebases.server"
 		);
-		await refreshPendingContributionBases(trigger);
+		await withMysqlDefaultCollation(() =>
+			refreshPendingContributionBases(trigger),
+		);
 		expect((await fresh(rebased)).version).toBe(rebased.version);
 		expect((await merge(await approved(rebased))).state).toBe("merged");
 	});

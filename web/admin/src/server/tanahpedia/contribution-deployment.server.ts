@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { ContributionQueueActivationPending } from "./contribution-queue-activation.server";
 
 export const MIGRATION_AUDIENCE = "tanahpedia:contributions:api-migrations";
 const ISSUER = "https://token.actions.githubusercontent.com";
@@ -71,7 +72,17 @@ export async function handleContributionMigrationRequest(
 			},
 			{ headers },
 		);
-	} catch {
+	} catch (error) {
+		if (error instanceof ContributionQueueActivationPending) {
+			return new Response("Contribution queue activation pending", {
+				status: 503,
+				headers: {
+					...headers,
+					"Retry-After": "30",
+					"X-Contribution-Queue": "activation-pending",
+				},
+			});
+		}
 		// Infrastructure failure must fail CD; proposal incompatibilities are
 		// counted in a successful response after their gray state is persisted.
 		return new Response("Migration storage unavailable", {

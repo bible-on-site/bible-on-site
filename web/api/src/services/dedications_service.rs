@@ -472,8 +472,7 @@ async fn link_scopes(
     Ok(rows.iter().filter_map(scope_of).collect())
 }
 
-/// Default and maximum admin page sizes. The first page preserves current
-/// behavior for the small production set while bounding every unscoped read.
+/// Bounds for each admin database page.
 pub const DEDICATIONS_ADMIN_DEFAULT_LIMIT: i32 = 100;
 pub const DEDICATIONS_ADMIN_MAX_LIMIT: i32 = 500;
 
@@ -491,31 +490,42 @@ fn admin_page(limit: Option<i32>, offset: Option<i32>) -> Result<(u64, u64), Ser
     Ok((limit as u64, offset as u64))
 }
 
-/// Admin listing: one bounded page of dedications with every assignment,
-/// including expired — management must still inspect and edit lapsed rows.
+/// Unpaginated callers receive the complete management listing, including
+/// expired and unassigned dedications. Explicit pagination returns one page.
 pub async fn list_all(
     db: &Database,
     limit: Option<i32>,
     offset: Option<i32>,
 ) -> Result<Vec<DedicationAggregate>, ServiceError> {
+    let all_pages = limit.is_none() && offset.is_none();
     let (limit, offset) = admin_page(limit, offset)?;
-    // The dedication table drives the listing — a row with no assignments
-    // still appears (empty scope list) so an unassigned creation neither
-    // errors the mutation's post-commit read nor hides from the admin list.
-    let dedications = dedication::Entity::find()
-        .order_by_asc(dedication::Column::Id)
-        .limit(limit)
-        .offset(offset)
-        .all(db.get_connection())
-        .await
-        .map_err(internal)?;
-    let ids: Vec<i32> = dedications.iter().map(|d| d.id).collect();
-    let matched = if ids.is_empty() {
-        Vec::new()
-    } else {
-        link_scopes(db.get_connection(), Some(&ids)).await?
-    };
-    hydrate(db, dedications, matched, false, Utc::now().naive_utc()).await
+    let mut results = Vec::new();
+    let mut after_id: Option<i32> = None;
+    loop {
+        // Page the dedications before loading their assignments. Advancing
+        // by id avoids skipping rows if an earlier dedication is deleted.
+        let mut query = dedication::Entity::find()
+            .order_by_asc(dedication::Column::Id)
+            .limit(limit);
+        if let Some(id) = after_id {
+            query = query.filter(dedication::Column::Id.gt(id));
+        } else if !all_pages {
+            query = query.offset(offset);
+        }
+        let dedications = query.all(db.get_connection()).await.map_err(internal)?;
+        let Some(last) = dedications.last() else {
+            break;
+        };
+        after_id = Some(last.id);
+        let complete = !all_pages || dedications.len() < limit as usize;
+        let ids: Vec<i32> = dedications.iter().map(|d| d.id).collect();
+        let matched = link_scopes(db.get_connection(), Some(&ids)).await?;
+        results.extend(hydrate(db, dedications, matched, false, Utc::now().naive_utc()).await?);
+        if complete {
+            break;
+        }
+    }
+    Ok(results)
 }
 
 /// Loads the purpose links for `dedications` and folds `matched` into
@@ -2657,6 +2667,42 @@ mod tests {
             !sql.contains("FROM `tanah_dedication_dedication_type`"),
             "{sql}"
         );
+    }
+
+    fn admin_page_mock(mock: MockDatabase, rows: Vec<dedication::Model>) -> MockDatabase {
+        empty_link_tables(mock.append_query_results([rows]))
+            .append_query_results::<dedication_dedication_type::Model, Vec<_>, _>([vec![]])
+            .append_query_results::<dedication_type::Model, Vec<_>, _>([vec![]])
+    }
+
+    #[tokio::test]
+    async fn unpaginated_admin_listing_includes_dedications_beyond_the_first_page() {
+        let rows = (1..=DEDICATIONS_ADMIN_DEFAULT_LIMIT)
+            .map(|id| dedication_model(id * 2, "dedication", None))
+            .collect();
+        let mock = admin_page_mock(MockDatabase::new(DatabaseBackend::MySql), rows);
+        let last_id = DEDICATIONS_ADMIN_DEFAULT_LIMIT * 2 + 3;
+        let expired = dedication_model(last_id, "expired", Some(ts("2000-01-01 00:00:00")));
+        let db = Database::from_connection(admin_page_mock(mock, vec![expired]).into_connection());
+
+        let rows = list_all(&db, None, None).await.unwrap();
+        assert_eq!(rows.len(), DEDICATIONS_ADMIN_DEFAULT_LIMIT as usize + 1);
+        assert_eq!(rows.last().unwrap().dedication.id, last_id);
+        let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
+        assert!(sql.contains("`tanah_dedication`.`id` > ?"), "{sql}");
+        assert!(!sql.contains("OFFSET"), "{sql}");
+    }
+
+    #[tokio::test]
+    async fn explicit_admin_page_stops_even_when_full() {
+        let mock = admin_page_mock(
+            MockDatabase::new(DatabaseBackend::MySql),
+            vec![dedication_model(7, "dedication", None)],
+        );
+        let db = Database::from_connection(mock.into_connection());
+        let rows = list_all(&db, Some(1), None).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].dedication.id, 7);
     }
 
     #[tokio::test]

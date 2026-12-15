@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	header: vi.fn(),
 	verifyService: vi.fn(),
 	activate: vi.fn(),
+	resume: vi.fn(),
 	list: vi.fn(),
 	ensure: vi.fn(),
 	findSubjects: vi.fn(),
@@ -89,6 +90,7 @@ vi.mock("~/server/tanahpedia/contribution-subjects-store.server", () => ({
 }));
 vi.mock("~/server/tanahpedia/contribution-migrations.server", () => ({
 	readCurrentContribution: mocks.read,
+	resumeContributionMigrationsAfterActivation: mocks.resume,
 }));
 vi.mock(
 	"~/server/tanahpedia/contribution-scripture-occurrences.server",
@@ -119,8 +121,7 @@ vi.mock("~/server/tanahpedia/contribution-service.server", () => ({
 	mergeContribution: mocks.merge,
 	recoverContributionSequence: mocks.recover,
 }));
-vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({
-}));
+vi.mock("~/server/tanahpedia/contribution-llm.server", () => ({}));
 
 import {
 	activateContributionSubjectIndex,
@@ -156,6 +157,7 @@ describe("one-time contribution queue activation", () => {
 		mocks.header.mockReset();
 		mocks.verifyService.mockReset();
 		mocks.activate.mockReset();
+		mocks.resume.mockReset();
 	});
 
 	it("activates only after valid general service authorization and returns its receipt", async () => {
@@ -170,6 +172,16 @@ describe("one-time contribution queue activation", () => {
 			"general-service",
 		);
 		expect(mocks.activate).toHaveBeenCalledExactlyOnceWith();
+		expect(mocks.resume).toHaveBeenCalledExactlyOnceWith();
+	});
+	it("does not resume workers after a failed cutover", async () => {
+		mocks.header.mockReturnValue("Bearer general-service");
+		mocks.verifyService.mockResolvedValue(true);
+		mocks.activate.mockRejectedValue(new Error("Backfill failed"));
+		await expect(activateContributionSubjectIndex(confirmed)).rejects.toThrow(
+			"Backfill failed",
+		);
+		expect(mocks.resume).not.toHaveBeenCalled();
 	});
 	it.each([
 		{},

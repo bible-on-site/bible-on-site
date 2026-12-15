@@ -1,7 +1,7 @@
 import type { PoolConnection } from "mysql2/promise";
-import { canonicalJson } from "~/lib/canonical-json";
 import { cataloguePerekLabel } from "~/lib/article-linking/catalogue";
 import { searchCataloguePerakim } from "~/lib/article-linking/perek-search";
+import { canonicalJson } from "~/lib/canonical-json";
 import {
 	CONTRIBUTION_RECORDS,
 	type ContributionRecordKind,
@@ -320,7 +320,7 @@ async function loadAliasChoices(
 			conn,
 			`SELECT s.id,seed.seed_name AS groupName,s.entry_id AS entryId
 			 FROM tanahpedia_entry_synonym s
-			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$')) seed
 			   ON s.name = seed.seed_name
 			 ORDER BY s.id`,
 			[seedNames],
@@ -330,7 +330,7 @@ async function loadAliasChoices(
 			`SELECT seed.seed_name AS groupName,d.entry_id AS entryId,d.disambiguation_label AS label
 			 FROM tanahpedia_entry_synonym_disambiguation d
 			 JOIN tanahpedia_entry_synonym s ON s.id=d.synonym_id
-			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) PATH '$')) seed
+			 JOIN JSON_TABLE(?, '$[*]' COLUMNS(seed_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$')) seed
 			   ON s.name = seed.seed_name
 			 ORDER BY d.id`,
 			[seedNames],

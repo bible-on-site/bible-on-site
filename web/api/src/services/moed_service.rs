@@ -379,6 +379,8 @@ struct UnionRow {
     id: i32,
 }
 
+// Both catalogue queries project a signed id for sqlx. The stored link
+// is SMALLINT UNSIGNED and the slice union can infer a different type.
 #[derive(Debug, FromQueryResult)]
 struct BatchUnionRow {
     moed_id: i32,
@@ -568,7 +570,7 @@ pub async fn preload_articles_for_moadim(
         let params: Vec<sea_orm::Value> = moed_ids.iter().map(|id| (*id).into()).collect();
         (
             format!(
-                "SELECT am.moed_id AS moed_id, a.id AS id \
+                "SELECT CAST(am.moed_id AS SIGNED) AS moed_id, a.id AS id \
                  FROM tanah_article_moed am \
                  JOIN tanah_article a ON a.id = am.article_id \
                  WHERE am.moed_id IN ({placeholders}) AND a.perek_id BETWEEN 1 AND 929 \
@@ -583,7 +585,7 @@ pub async fn preload_articles_for_moadim(
         params.extend(moed_ids.iter().map(|id| (*id).into()));
         (
             format!(
-                "SELECT matched.moed_id AS moed_id, matched.id AS id FROM (\
+                "SELECT CAST(matched.moed_id AS SIGNED) AS moed_id, matched.id AS id FROM (\
                      SELECT sm.moed_id AS moed_id, a.id AS id, MIN(sm.slice_order) AS slice_order, a.priority AS priority \
                      FROM ({slices_sql}) sm \
                      JOIN tanah_article_covering_source cs ON cs.perek_id = sm.perek_id \
@@ -1559,7 +1561,12 @@ mod db_tests {
                     && article.covering_sources.is_none())
         );
         let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
-        assert_eq!(sql.matches("SELECT matched.moed_id").count(), 1, "{sql}");
+        assert_eq!(
+            sql.matches("SELECT CAST(matched.moed_id AS SIGNED) AS moed_id")
+                .count(),
+            1,
+            "{sql}"
+        );
     }
 
     #[tokio::test]
@@ -1617,7 +1624,11 @@ mod db_tests {
         assert!(second.covering_sources.as_ref().unwrap().is_empty());
         let sql = format!("{:?}", db.get_connection().clone().into_transaction_log());
         assert!(sql.contains("FROM tanah_article_moed"), "{sql}");
-        assert!(!sql.contains("SELECT matched.moed_id"), "{sql}");
+        assert!(
+            sql.contains("SELECT CAST(am.moed_id AS SIGNED) AS moed_id"),
+            "{sql}"
+        );
+        assert!(!sql.contains("UNION ALL"), "{sql}");
     }
 
     #[tokio::test]

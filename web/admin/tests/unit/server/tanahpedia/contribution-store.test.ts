@@ -5,6 +5,7 @@ import { contributionAffectedness } from "~/server/tanahpedia/contribution-affec
 const mocks = vi.hoisted(() => ({
 	execute: vi.fn(),
 	query: vi.fn(),
+	txQuery: vi.fn(),
 	one: vi.fn(),
 	txExecute: vi.fn(),
 	productionRuntime: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("~/server/db", () => ({
 	execute: mocks.execute,
 	query: mocks.query,
+	txQuery: mocks.txQuery,
 	txQueryOne: mocks.one,
 	txExecute: mocks.txExecute,
 	transaction: (fn: (conn: unknown) => unknown) => fn(mocks.conn),
@@ -82,6 +84,8 @@ describe("durable contribution storage", () => {
 			mock.mockReset();
 		mocks.execute.mockResolvedValue({});
 		mocks.query.mockResolvedValue([]);
+		mocks.txQuery.mockReset().mockResolvedValue([]);
+		mocks.txExecute.mockResolvedValue({ affectedRows: 1 });
 		mocks.productionRuntime.mockReset().mockReturnValue(false);
 		store = await import("~/server/tanahpedia/contribution-store.server");
 	});
@@ -123,11 +127,6 @@ describe("durable contribution storage", () => {
 		mocks.query.mockImplementation(async (sql: string) =>
 			sql.includes("SELECT 1 AS active") && active ? [{ active: 1 }] : [],
 		);
-		mocks.execute.mockImplementation(async (sql: string) => {
-			if (sql.startsWith("INSERT INTO") && sql.includes("queue-v2"))
-				active = true;
-			return {};
-		});
 		const work = vi.fn().mockResolvedValue("ready");
 		await expect(store.withContributions(work)).rejects.toBeInstanceOf(
 			store.ContributionQueueActivationPending,
@@ -140,15 +139,37 @@ describe("durable contribution storage", () => {
 		expect(mocks.query.mock.calls.map(([sql]) => sql)).toEqual([
 			expect.stringContaining("SELECT 1 AS active"),
 			expect.stringContaining("s.source_version <> c.version"),
-			expect.stringContaining("FROM tanahpedia_contribution ORDER BY number"),
-			expect.stringContaining("FROM tanahpedia_contribution ORDER BY number"),
 		]);
-		expect(mocks.execute.mock.calls.at(-1)?.[0]).toContain("queue-v2");
+		expect(mocks.txExecute).toHaveBeenCalledExactlyOnceWith(
+			mocks.conn,
+			expect.stringContaining("queue-v2"),
+		);
+		expect(mocks.txQuery).toHaveBeenCalledExactlyOnceWith(
+			mocks.conn,
+			expect.stringContaining("ORDER BY number LIMIT 50 FOR UPDATE"),
+			[0],
+		);
+		active = true;
 		await expect(store.withContributions(work)).resolves.toBe("ready");
 
 		const queryCount = mocks.query.mock.calls.length;
 		await store.ensureContributionSchema();
 		expect(mocks.query).toHaveBeenCalledTimes(queryCount);
+	});
+
+	it("skips rebuilding live job and affected rows when another activation won", async () => {
+		mocks.productionRuntime.mockReturnValue(true);
+		mocks.txExecute.mockResolvedValueOnce({ affectedRows: 0 });
+		await expect(store.activateContributionQueue()).resolves.toEqual({
+			active: true,
+		});
+		expect(mocks.txQuery).not.toHaveBeenCalled();
+		expect(mocks.txExecute).toHaveBeenCalledExactlyOnceWith(
+			mocks.conn,
+			expect.stringContaining(
+				"INSERT IGNORE INTO tanahpedia_contribution_subject_lock",
+			),
+		);
 	});
 
 	it("does not mark an incomplete projection active", async () => {
@@ -227,13 +248,11 @@ describe("durable contribution storage", () => {
 	it("lists newest discussions after schema initialization", async () => {
 		mocks.query
 			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([{ open: 2, closed: 0, all: 2 }])
 			.mockResolvedValueOnce([{ issues: 2, prs: 0 }])
 			.mockResolvedValueOnce([row, { ...row, id: "other", data: { ...item } }]);
 		expect((await store.listContributions()).items).toHaveLength(2);
-		expect(mocks.query.mock.calls[5][0]).toContain("ORDER BY number DESC");
+		expect(mocks.query.mock.calls[3][0]).toContain("ORDER BY number DESC");
 	});
 	it("runs a contribution operation inside a dedicated transaction", async () => {
 		const work = vi.fn().mockResolvedValue("result");
@@ -339,11 +358,15 @@ describe("durable contribution storage", () => {
 				task: "pr_resolution",
 			},
 		} as Contribution;
-		const decode = vi.fn(() => projected);
-		mocks.query.mockResolvedValue([row]);
-		await store.reconcileContributionGenerationQueue(decode);
-		await store.reconcileContributionAffectedIndex(decode);
-		expect(decode).toHaveBeenCalledTimes(2);
+		mocks.txQuery
+			.mockResolvedValueOnce([{ ...row, kind: "pr", data: projected }])
+			.mockResolvedValueOnce([{ ...row, number: "9" }]);
+		await store.activateContributionQueue();
+		expect(mocks.txQuery.mock.calls.map(([, , params]) => params)).toEqual([
+			[0],
+			[3],
+			[9],
+		]);
 		const statements = mocks.txExecute.mock.calls.map(([, sql]) => String(sql));
 		expect(
 			statements.filter((sql) =>
@@ -363,8 +386,6 @@ describe("durable contribution storage", () => {
 	});
 	it("applies bound filters before the page limit and keeps counts independent of the cursor", async () => {
 		mocks.query
-			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([{ open: "501", closed: "3", all: "504" }])
 			.mockResolvedValueOnce([{ issues: "600", prs: "20" }])
@@ -394,16 +415,16 @@ describe("durable contribution storage", () => {
 			closed: 3,
 			all: 504,
 		});
-		expect(mocks.query.mock.calls[5][0]).toContain("state <> 'open'");
-		expect(mocks.query.mock.calls[5][0]).toContain("number < ?");
-		expect(mocks.query.mock.calls[5][0]).toMatch(
+		expect(mocks.query.mock.calls[3][0]).toContain("state <> 'open'");
+		expect(mocks.query.mock.calls[3][0]).toContain("number < ?");
+		expect(mocks.query.mock.calls[3][0]).toMatch(
 			/SELECT number FROM tanahpedia_contribution[\s\S]*ORDER BY number DESC LIMIT 101\s*\) AS page\s+JOIN/,
 		);
-		expect(mocks.query.mock.calls[3][0]).not.toContain("literal_%'");
-		expect(mocks.query.mock.calls[3][1]).toContain("literal_%'");
-		expect(mocks.query.mock.calls[4][0]).not.toContain("number < ?");
-		expect(mocks.query.mock.calls[5][0]).toContain("JSON_EXTRACT(data");
+		expect(mocks.query.mock.calls[1][0]).not.toContain("literal_%'");
+		expect(mocks.query.mock.calls[1][1]).toContain("literal_%'");
+		expect(mocks.query.mock.calls[2][0]).not.toContain("number < ?");
+		expect(mocks.query.mock.calls[3][0]).toContain("JSON_EXTRACT(data");
 		expect(mocks.query.mock.calls[0][0]).not.toContain("AS body");
-		expect(mocks.query.mock.calls[5][0]).toContain("AS body");
+		expect(mocks.query.mock.calls[3][0]).toContain("AS body");
 	});
 });

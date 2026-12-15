@@ -46,9 +46,9 @@ impl DedicationsQuery {
         .collect())
     }
 
-    /// One bounded page of dedications with every assignment, including
-    /// expired — management view. `limit` defaults to 100 (maximum 500) and
-    /// `offset` pages by the stable dedication-id ordering.
+    /// All dedications and assignments, including expired ones. Supplying
+    /// either argument selects one page in dedication-id order. The default
+    /// page size is 100 and the maximum is 500.
     /// Requires `Authorization: Bearer <DEDICATION_API_KEY>`.
     async fn dedications_admin(
         &self,
