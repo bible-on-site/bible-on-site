@@ -15,7 +15,10 @@ const steps = workflow.jobs.website_performance.steps;
 const build = steps.find((step) => step.id === "bun-build");
 
 test("the performance production build uses the local asset endpoint it serves", () => {
-	assert.ok(build, "website_performance must identify its production build step");
+	assert.ok(
+		build,
+		"website_performance must identify its production build step",
+	);
 	assert.equal(build.env?.S3_ENDPOINT, "http://localhost:4566");
 	assert.equal(build.env?.S3_BUCKET, "bible-on-site-assets-test");
 	assert.match(build.run, /bun run build/);
@@ -44,7 +47,10 @@ test("the performance job initializes RustFS and seeds it before building", () =
 	assert.ok(waitIndex > rustfsIndex);
 	assert.ok(seedIndex > waitIndex);
 	assert.ok(buildIndex > seedIndex);
-	assert.equal(steps[seedIndex]["working-directory"], "${{ env.DATA_DIRECTORY }}");
+	assert.equal(
+		steps[seedIndex]["working-directory"],
+		`\${{ env.DATA_DIRECTORY }}`,
+	);
 	assert.match(steps[seedIndex].run, /cargo make s3-populate-test/);
 });
 
@@ -71,6 +77,20 @@ test("the performance job builds both fixture seeders without depending on perus
 	]) {
 		const step = steps.find((candidate) => candidate.uses === uses);
 		assert.ok(step, `${uses} must exist in website_performance`);
-		assert.equal(step.if, undefined, `${uses} must not depend on perushim data`);
+		assert.equal(
+			step.if,
+			undefined,
+			`${uses} must not depend on perushim data`,
+		);
 	}
+});
+
+test("the provisioned CI performance suite explicitly requires the image fixture", () => {
+	const perf = steps.find((step) => step.id === "bun-perf-test");
+	assert.ok(
+		perf,
+		"website_performance must identify its performance test step",
+	);
+	assert.equal(perf.env?.PERF_REQUIRE_IMAGE_FIXTURE, "1");
+	assert.ok(steps.indexOf(perf) > steps.indexOf(build));
 });

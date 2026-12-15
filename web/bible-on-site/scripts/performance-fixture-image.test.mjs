@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
 	fixtureImageOptimizerUrl,
+	imageFixtureVerificationRequired,
 	verifyOptimizedFixtureImage,
 } from "./performance-fixture-image.mjs";
 
@@ -9,6 +10,18 @@ const fixtureEnv = {
 	S3_ENDPOINT: "http://localhost:4566/",
 	S3_BUCKET: "bible-on-site-assets-test",
 };
+
+test("imageFixtureVerificationRequired only runs for explicitly provisioned performance jobs", () => {
+	assert.equal(
+		imageFixtureVerificationRequired({ PERF_REQUIRE_IMAGE_FIXTURE: "1" }),
+		true,
+	);
+	assert.equal(
+		imageFixtureVerificationRequired({ PERF_REQUIRE_IMAGE_FIXTURE: "true" }),
+		false,
+	);
+	assert.equal(imageFixtureVerificationRequired({}), false);
+});
 
 test("fixtureImageOptimizerUrl targets the seeded portrait through the local optimizer", () => {
 	assert.equal(

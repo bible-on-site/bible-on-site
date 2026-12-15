@@ -1172,6 +1172,8 @@ jobs:
 
       - name: Perf Test
         id: bun-perf-test
+        env:
+          PERF_REQUIRE_IMAGE_FIXTURE: "1"
         run: bun run test:perf
 
       - name: Store Website Performance Diagnostics

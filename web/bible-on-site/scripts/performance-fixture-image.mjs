@@ -8,6 +8,10 @@ function requiredEnv(env, name) {
 	return value;
 }
 
+export function imageFixtureVerificationRequired(env = process.env) {
+	return env.PERF_REQUIRE_IMAGE_FIXTURE === "1";
+}
+
 export function fixtureImageOptimizerUrl(baseURL, env = process.env) {
 	if (!baseURL) {
 		throw new Error("Performance fixture verification requires a baseURL");
