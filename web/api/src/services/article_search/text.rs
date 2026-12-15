@@ -536,6 +536,10 @@ mod tests {
             strip_leading_title_h1("<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>", "כותרת מאוחרת",),
             "<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"
         );
+        assert_eq!(
+            strip_leading_title_h1("<h1>כותרת המאמר", "כותרת המאמר"),
+            "<h1>כותרת המאמר"
+        );
     }
 
     // The same cases are asserted in search-normalize.test.ts (website),
