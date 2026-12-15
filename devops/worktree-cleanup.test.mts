@@ -18,6 +18,7 @@ import {
 	isCheckoutRemnant,
 	isIgnoredDir,
 	isRegenerableIgnored,
+	nonRecoverableSurvivors,
 	parseDays,
 	parseWorktrees,
 	splitStatus,
@@ -37,17 +38,25 @@ worktree C:/repo/wt/det
 HEAD ccc333
 detached
 
+worktree C:/repo/wt/locked-wt
+HEAD ddd444
+branch refs/heads/feat/locked
+locked
+
 `;
 
 describe("parseWorktrees", () => {
 	it("parses path, branch and detached entries", () => {
 		const wts = parseWorktrees(PORCELAIN);
-		assert.equal(wts.length, 3);
+		assert.equal(wts.length, 4);
 		assert.equal(wts[0].path, "C:/repo/main");
 		assert.equal(wts[0].branch, "master");
 		assert.equal(wts[1].branch, "feat/x");
 		assert.equal(wts[2].branch, null);
 		assert.equal(wts[2].head, "ccc333");
+		assert.equal(wts[2].locked, false);
+		assert.equal(wts[3].locked, true);
+		assert.equal(wts[3].branch, "feat/locked");
 	});
 });
 
@@ -62,12 +71,20 @@ const base = {
 	statusLines: [] as string[],
 	benignDirtyRe: benignRe,
 };
-const wt = (branch: string | null) => ({ path: "/x", branch, head: "h" });
+const wt = (branch: string | null, locked = false) => ({
+	path: "/x",
+	branch,
+	head: "h",
+	locked,
+});
 
 describe("classify", () => {
 	it("keeps main and protected worktrees", () => {
 		assert.equal(classify({ ...base, wt: wt("master"), isMain: true }), "protected");
 		assert.equal(classify({ ...base, wt: wt("b"), isProtected: true }), "protected");
+	});
+	it("treats locked worktrees as protected", () => {
+		assert.equal(classify({ ...base, wt: wt("gone", true) }), "protected");
 	});
 	it("keeps branches with open PRs", () => {
 		assert.equal(classify({ ...base, wt: wt("feat/x"), openPr: true }), "open-pr");
@@ -194,9 +211,75 @@ describe("dirContentMtime", () => {
 	it("returns ~now on budget exhaustion — unknown is not idle", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
 		try {
-			for (let i = 0; i < 5; i++) writeFileSync(join(root, `f${i}`), "x");
+			// Content older than the cutoff, so the freshness early-exit cannot
+			// fire and the scan must exhaust its entry budget instead.
+			const old = new Date(Date.now() - 5 * 86400_000);
+			for (let i = 0; i < 5; i++) {
+				writeFileSync(join(root, `f${i}`), "x");
+				utimesSync(join(root, `f${i}`), old, old);
+			}
 			const before = Date.now();
 			assert.ok(dirContentMtime(root, before - 1, 2) >= before);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("does not exhaust its budget on deep package contents", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			// A node_modules shape: packages at depth 1-2, each holding many
+			// files at depth 3+ that the scan must not enumerate.
+			for (let p = 0; p < 8; p++) {
+				const pkg = join(root, "node_modules", "pkg" + p, "src", "deep");
+				mkdirSync(pkg, { recursive: true });
+				for (let i = 0; i < 40; i++)
+					writeFileSync(join(pkg, "f" + i + ".js"), "x");
+			}
+			const old = new Date(Date.now() - 5 * 86400_000);
+			// Age every dir the scan can reach at maxDepth 1 — node_modules
+			// itself and the package dirs directly inside it. The deep files
+			// stay fresh: if the scan enumerated them it would read fresh
+			// (or exhaust its budget and fail fresh), failing the assertion.
+			utimesSync(join(root, "node_modules"), old, old);
+			for (let p = 0; p < 8; p++)
+				utimesSync(join(root, "node_modules", "pkg" + p), old, old);
+			const cutoff = Date.now() - 3 * 86400_000;
+			// Deep files are fresh (just written) but unscanned: with the scan
+			// limited to shallow mtimes the result reflects the shallow dirs.
+			// What matters is that the scan completes instead of failing
+			// fresh on budget — 320 deep files must not count.
+			const m = dirContentMtime(root, cutoff, 100, 1);
+			assert.ok(m < cutoff, "deep contents must not exhaust the budget");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("nonRecoverableSurvivors", () => {
+	it("accepts regenerable and tracked survivors, flags untracked local files", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-survivors-"));
+		try {
+			mkdirSync(join(root, "src"), { recursive: true });
+			mkdirSync(join(root, "bin"), { recursive: true });
+			writeFileSync(join(root, "src", "tracked.ts"), "x");
+			writeFileSync(join(root, "bin", "app.dll"), "x");
+			const tracked = new Map([["src/tracked.ts", "sha"]]);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
+			writeFileSync(join(root, ".env"), "secret");
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), [".env"]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("skips the .git linkage remnant and fails closed on budget", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-survivors-"));
+		try {
+			writeFileSync(join(root, ".git"), "gitdir: /x");
+			assert.deepEqual(nonRecoverableSurvivors(root, new Map()), []);
+			for (let i = 0; i < 4; i++)
+				writeFileSync(join(root, "u" + i + ".md"), "x");
+			assert.equal(nonRecoverableSurvivors(root, new Map(), 2), null);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
