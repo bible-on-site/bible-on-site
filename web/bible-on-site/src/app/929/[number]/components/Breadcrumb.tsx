@@ -6,7 +6,6 @@ import type { PerekObj } from "@/data/perek-dto";
 import { getSeferOrAdditionalByName } from "@/data/sefer-dto";
 import { BreadcrumbDropdown } from "./BreadcrumbDropdown";
 import styles from "./breadcrumb.module.css";
-// import Image from "next/image";
 
 export const Breadcrumb = (props: { perekObj: PerekObj }) => {
 	const perekObj = props.perekObj;
@@ -16,17 +15,14 @@ export const Breadcrumb = (props: { perekObj: PerekObj }) => {
 		perekHeb: toLetters(idx + 1),
 	}));
 
-	// Determine number of rows for perakim (max 10, but use actual count if less)
 	const perakimRows = Math.min(perakim.length, 10);
 
-	// Get all halakim (Torah, Nevi'im, Ketuvim)
 	const halakim = [
 		{ name: "תורה", perekId: 1 },
 		{ name: "נביאים", perekId: 188 },
 		{ name: "כתובים", perekId: 568 },
 	];
 
-	// Get all sefarim in current helek
 	const sefarimInHelek = sefarim
 		.filter((s) => s.helek === perekObj.helek)
 		.map((s) => ({
@@ -46,7 +42,6 @@ export const Breadcrumb = (props: { perekObj: PerekObj }) => {
 			}))
 		: [];
 
-	// Determine CSS class for sefarim grid based on helek
 	const seferGridClass =
 		perekObj.helek === "תורה"
 			? styles["sefer-grid-torah"]

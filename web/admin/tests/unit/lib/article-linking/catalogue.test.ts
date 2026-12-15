@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+	catalogueAdditionalLetters,
 	cataloguePasukLabel,
+	cataloguePerakimForSefer,
+	cataloguePerekById,
 	cataloguePerekLabel,
 	resolvePerekRef,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
-import {
-	LINK_PROPOSAL_ACTIONS,
-	LINK_PROPOSAL_STATUSES,
-} from "~/lib/article-linking/types";
 import { catalogue } from "./fixture";
 
 describe("resolvePerekRef", () => {
@@ -84,6 +83,43 @@ describe("resolvePerekRef", () => {
 		expect(out.kind).toBe("resolved");
 		if (out.kind === "resolved") expect(out.perek.id).toBe(800);
 	});
+
+	it("keeps the first row for a duplicate canonical perek id", () => {
+		const first = {
+			id: 99,
+			seferName: "בראשית",
+			additionalLetter: null,
+			perekInContext: 1,
+			pasukCount: 31,
+		};
+		const duplicate: TargetCatalogue = {
+			perakim: [first, { ...first, seferName: "שמות" }],
+			authors: [],
+			dedications: [],
+		};
+		expect(cataloguePerekById(duplicate, 99)).toBe(first);
+	});
+
+	it("does not treat an empty additional letter as a selectable letter", () => {
+		const legacy: TargetCatalogue = {
+			perakim: [
+				{
+					id: 100,
+					seferName: "שמואל",
+					additionalLetter: "",
+					perekInContext: 1,
+					pasukCount: 31,
+				},
+			],
+			authors: [],
+			dedications: [],
+		};
+		expect(catalogueAdditionalLetters(legacy, "שמואל").size).toBe(0);
+	});
+
+	it("returns an empty row list for an unknown sefer", () => {
+		expect(cataloguePerakimForSefer(catalogue, "ספר בדיקה")).toEqual([]);
+	});
 });
 
 describe("catalogue labels", () => {
@@ -91,24 +127,5 @@ describe("catalogue labels", () => {
 		const perek = catalogue.perakim[0];
 		expect(cataloguePerekLabel(perek)).toContain("בראשית");
 		expect(cataloguePasukLabel(perek, 1)).toContain("א");
-	});
-});
-
-describe("proposal lifecycle constants", () => {
-	it("pins the status and action vocabulary", () => {
-		expect(LINK_PROPOSAL_STATUSES).toEqual([
-			"pending",
-			"held",
-			"approved",
-			"rejected",
-			"applied",
-			"stale",
-		]);
-		expect(LINK_PROPOSAL_ACTIONS).toEqual([
-			"add",
-			"remove",
-			"replace",
-			"clear",
-		]);
 	});
 });

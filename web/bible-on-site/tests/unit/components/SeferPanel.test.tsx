@@ -56,6 +56,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import DOMPurify from "isomorphic-dompurify";
 import {
 	getArticleForBook,
 	getArticleProgressUnitsForBook,
@@ -151,7 +152,7 @@ const renderPanel = async (ui: React.ReactElement) => {
 const renderPanelInLeafScrollport = async (ui: React.ReactElement) =>
 	renderPanel(<div className="flipbook-page-scrollport">{ui}</div>);
 
-test("does not repeat commentary eligibility work for an unchanged covered panel", async () => {
+test("does not repeat commentary eligibility work when panel activation changes", async () => {
 	const readNoteCount = jest.fn(() => RASHI.noteCount);
 	const perushim = [
 		{
@@ -174,7 +175,7 @@ test("does not repeat commentary eligibility work for an unchanged covered panel
 	await act(async () =>
 		view.rerender(<SeferPanel {...PROPS} perushim={perushim} isActive />),
 	);
-	expect(readNoteCount).toHaveBeenCalled();
+	expect(readNoteCount).not.toHaveBeenCalled();
 });
 
 test("loads commentary for the visible chapter and keeps completed notes when paging", async () => {
@@ -338,6 +339,22 @@ describe("grouped commentary", () => {
 		expect(screen.getByText("רשי א")).toBeTruthy();
 		expect(screen.getByText("אע א")).toBeTruthy();
 		expect(screen.getByText("רשי ב")).toBeTruthy();
+	});
+
+	it("does not sanitize unchanged notes again on unrelated panel state changes", async () => {
+		setSeferPerushSelection("בראשית", [1]);
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 1, noteIdx: 0, noteContent: "<p>רשי א</p>" }],
+		});
+		const sanitizeSpy = jest.spyOn(DOMPurify, "sanitize");
+		await renderPanel(<SeferPanel {...PROPS} />);
+		await screen.findByText("רשי א");
+		expect(sanitizeSpy).toHaveBeenCalledWith("<p>רשי א</p>");
+		sanitizeSpy.mockClear();
+		fireEvent.click(screen.getByRole("tab", { name: "מאמרים" }));
+		await flushAsync();
+		expect(sanitizeSpy).not.toHaveBeenCalledWith("<p>רשי א</p>");
+		sanitizeSpy.mockRestore();
 	});
 
 	it("filters groups by selected pesukim", async () => {

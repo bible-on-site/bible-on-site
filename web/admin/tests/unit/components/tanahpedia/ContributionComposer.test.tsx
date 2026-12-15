@@ -1186,6 +1186,86 @@ describe("contribution composer", () => {
 			polygon: replacement,
 		});
 	});
+	it("uses creation and selection labels for ordinary and update-only records", () => {
+		setup("pr");
+		expect(screen.getByLabelText("קשר או זיהוי קיים")).toHaveDisplayValue(
+			"יצירת קשר או זיהוי חדש",
+		);
+		fireEvent.change(screen.getByLabelText("סוג שינוי"), {
+			target: { value: "entry_title" },
+		});
+		expect(screen.getByLabelText("רשומה קיימת")).toHaveDisplayValue(
+			"בחירת רשומה",
+		);
+	});
+	it("resets family fields when an existing target selection is cleared", () => {
+		setup("pr");
+		const target = screen.getByLabelText("קשר או זיהוי קיים");
+		fireEvent.change(target, { target: { value: OTHER } });
+		expect(screen.getByLabelText("הורה")).toHaveValue(ID);
+		fireEvent.change(target, { target: { value: "" } });
+		expect(screen.getByLabelText("הורה")).toHaveValue("");
+		expect(screen.getByLabelText("ילד")).toHaveValue("");
+	});
+	it("labels unknown and missing entity types without hiding the entity", async () => {
+		const searchReferences = vi.fn(async (kind: string) => ({
+			items:
+				kind === "entity"
+					? [
+							{
+								id: "future",
+								name: "יישות עתידית",
+								entityType: "FUTURE_KIND",
+							},
+							{ id: "untyped", name: "יישות ללא סוג" },
+						]
+					: [],
+			total: kind === "entity" ? 2 : 0,
+			nextCursor: null,
+		}));
+		setup("pr", {
+			catalogue: { ...catalogue, entities: [], searchReferences },
+		});
+		fireEvent.change(screen.getByLabelText("סוג שינוי"), {
+			target: { value: "metadata" },
+		});
+		expect(
+			await screen.findByRole("option", {
+				name: "יישות עתידית (FUTURE_KIND)",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("option", { name: "יישות ללא סוג ()" }),
+		).toBeInTheDocument();
+	});
+	it("uses the raw field key for a forward-compatible field without a label", () => {
+		const initial: Contribution = {
+			...editableProposal,
+			reviewDraft: {
+				replacements: [],
+				changes: [
+					{
+						kind: "parent_child",
+						targetId: OTHER,
+						before: null,
+						after: {
+							parentId: ID,
+							childId: OTHER,
+							relationshipType: "BIOLOGICAL",
+							parentRole: "FATHER",
+							sourceCitation: null,
+							altGroupId: null,
+							birthOrder: null,
+							futureField: "legacy",
+						},
+						labels: {},
+					},
+				],
+			},
+		};
+		setup("pr", { initial });
+		expect(screen.getByLabelText("futureField")).toHaveValue("legacy");
+	});
 	it("retains draft text on save failure and displays the server message", async () => {
 		setup("issue", {
 			onSubmit: vi.fn().mockRejectedValue(new Error("Reload required")),

@@ -54,6 +54,19 @@ public class BoundedLruCacheTests
             cache.GetOrAdd("b", () => "2").Should().Be("2");
             cache.GetOrAdd("a", () => "x").Should().Be("1");
         }
+
+        [Fact]
+        public void try_get_distinguishes_hits_from_misses_without_adding()
+        {
+            var cache = Create();
+            cache.GetOrAdd("a", () => "1");
+
+            cache.TryGet("a", out var hit).Should().BeTrue();
+            hit.Should().Be("1");
+            cache.TryGet("missing", out var miss).Should().BeFalse();
+            miss.Should().BeNull();
+            cache.Count.Should().Be(1);
+        }
     }
 
     public class Eviction

@@ -27,6 +27,10 @@ const mocks = vi.hoisted(() => ({
 	session: vi.fn(),
 	detail: vi.fn(),
 	catalogue: vi.fn(),
+	catalogueReferenceSearch: vi.fn(),
+	catalogueReferenceLoad: vi.fn(),
+	catalogueTargetSearch: vi.fn(),
+	catalogueTargetLoad: vi.fn(),
 	articlePreview: vi.fn(),
 	articleSearch: vi.fn(),
 	subjectSearch: vi.fn(),
@@ -92,17 +96,19 @@ vi.mock("~/server/tanahpedia/contributions", () => ({
 	getContributionSession: mocks.session,
 	getContribution: mocks.detail,
 	getContributionCatalogue: mocks.catalogue,
+	searchContributionCatalogueReferences: mocks.catalogueReferenceSearch,
+	loadContributionCatalogueReferences: mocks.catalogueReferenceLoad,
+	searchContributionCatalogueTargets: mocks.catalogueTargetSearch,
+	loadContributionCatalogueTargets: mocks.catalogueTargetLoad,
 	getContributionArticleLinkPreview: mocks.articlePreview,
 	searchContributionArticles: mocks.articleSearch,
 	findContributionSubjects: mocks.subjectSearch,
-	getContributionLlmStatus: mocks.status,
 	getContributionAgents: mocks.agents,
 	createContributionItem: mocks.create,
 	editContributionItem: mocks.edit,
 	updateContributionItem: mocks.update,
 	mergeContributionItem: mocks.merge,
 	recoverContributionItem: mocks.recover,
-	generateIssuePrs: mocks.generate,
 	resolveContributionId: mocks.resolveId,
 	resolveContributionNumber: mocks.resolveNumber,
 }));
@@ -300,6 +306,10 @@ describe("issues and PR administration", () => {
 			mocks.session,
 			mocks.detail,
 			mocks.catalogue,
+			mocks.catalogueReferenceSearch,
+			mocks.catalogueReferenceLoad,
+			mocks.catalogueTargetSearch,
+			mocks.catalogueTargetLoad,
 			mocks.articlePreview,
 			mocks.articleSearch,
 			mocks.subjectSearch,
@@ -391,6 +401,18 @@ describe("issues and PR administration", () => {
 			entities: [],
 			targets: [],
 		});
+		mocks.catalogueReferenceSearch.mockResolvedValue({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		});
+		mocks.catalogueReferenceLoad.mockResolvedValue([]);
+		mocks.catalogueTargetSearch.mockResolvedValue({
+			items: [],
+			total: 0,
+			nextCursor: null,
+		});
+		mocks.catalogueTargetLoad.mockResolvedValue([]);
 		mocks.status.mockResolvedValue({
 			local: { enabled: true, model: "local" },
 			aws: { enabled: true, model: "aws" },
@@ -600,6 +622,46 @@ describe("issues and PR administration", () => {
 				data: { id: PRID, version: 2, action: "merge" },
 			}),
 		);
+	});
+	it("wires demand catalogue searches through the shared composer", async () => {
+		mocks.search = { id: "new" };
+		mocks.catalogueTargetSearch.mockResolvedValue({
+			items: [{ kind: "parent_child", id: PRID, label: "אברהם → יצחק" }],
+			total: 1,
+			nextCursor: null,
+		});
+		mocks.catalogueReferenceSearch.mockResolvedValue({
+			items: [{ id: ID, name: "אברהם", entityType: "PERSON" }],
+			total: 1,
+			nextCursor: null,
+		});
+		show("pr");
+		fireEvent.change(
+			await screen.findByLabelText("קשר או זיהוי קיים - חיפוש"),
+			{ target: { value: "אב" } },
+		);
+		await waitFor(() =>
+			expect(mocks.catalogueTargetSearch).toHaveBeenCalledWith({
+				data: { kind: "parent_child", q: "אב", cursor: 0, limit: 25 },
+			}),
+		);
+		expect(
+			await screen.findByRole("option", { name: "אברהם → יצחק" }),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("סוג שינוי"), {
+			target: { value: "metadata" },
+		});
+		fireEvent.change(await screen.findByLabelText("יישות - חיפוש"), {
+			target: { value: "אבר" },
+		});
+		await waitFor(() =>
+			expect(mocks.catalogueReferenceSearch).toHaveBeenCalledWith({
+				data: { kind: "entity", q: "אבר", cursor: 0, limit: 25 },
+			}),
+		);
+		expect(
+			await screen.findByRole("option", { name: "אברהם (אישים)" }),
+		).toBeInTheDocument();
 	});
 	it("loads an authenticated one-article preview in the normal PR composer", async () => {
 		mocks.search = { id: "new" };
@@ -2194,7 +2256,10 @@ describe("issues and PR administration", () => {
 		);
 		expect(
 			await screen.findByRole("link", { name: /#2 שינוי שם/ }),
-		).toHaveAttribute("href", `/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`);
+		).toHaveAttribute(
+			"href",
+			`/pr/${pr.number}?issueId=${issue.id}&state=all&view=changes`,
+		);
 		const linked = within(
 			screen.getByRole("region", { name: "הצעות השינוי של הפנייה" }),
 		);

@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import {
 	isAppPushConfigured,
 	isDeviceToken,
-	isPushSendAuthorized,
 	parseSystemAlertMessage,
 	sendSystemAlertToDevices,
 } from "@/lib/app-push";
 import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
+import { isPushSendAuthorized } from "@/lib/push-auth";
+import { pushSendStatus } from "@/lib/push-send-status";
 
 export const dynamic = "force-dynamic";
 
@@ -53,12 +54,7 @@ export async function POST(request: Request) {
 	}
 	try {
 		const send = await sendSystemAlertToDevices(alert, token);
-		const status =
-			send.sent === 0 && send.failed > 0
-				? 502
-				: token !== undefined && send.sent === 0
-					? 404
-					: 200;
+		const status = pushSendStatus(send, token !== undefined);
 		return NextResponse.json(send, { status });
 	} catch {
 		console.error("System alert push failed");

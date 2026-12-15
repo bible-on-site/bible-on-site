@@ -6,8 +6,36 @@ using Microsoft.Maui.Graphics;
 
 namespace BibleOnSite.Tests.Controls;
 
+[Collection("Application state")]
 public class AppButtonStylesTests
 {
+    [Fact]
+    public void ThemeResourceColor_ReturnsOnlyTypedColorsAndSurvivesTeardown()
+    {
+        var previous = Application.Current;
+        try
+        {
+            Application.Current = null;
+            ThemeResourceColor.Get("Primary").Should().BeNull("application teardown has no resource dictionary");
+
+            Application.Current = new Application
+            {
+                Resources = new ResourceDictionary
+                {
+                    ["Primary"] = Colors.Blue,
+                    ["NotAColor"] = "blue",
+                },
+            };
+            ThemeResourceColor.Get("Primary").Should().Be(Colors.Blue);
+            ThemeResourceColor.Get("Missing").Should().BeNull();
+            ThemeResourceColor.Get("NotAColor").Should().BeNull();
+        }
+        finally
+        {
+            Application.Current = previous;
+        }
+    }
+
     [Fact]
     public void Apply_ReplacesLegacyColorsWithoutTakingTheTitleWidth()
     {

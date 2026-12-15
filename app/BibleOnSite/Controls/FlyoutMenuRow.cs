@@ -169,8 +169,8 @@ public sealed class FlyoutMenuRow : ContentView
 			return;
 		}
 
-		var light = ThemeColor("Primary");
-		var dark = ThemeColor("AccentOnDark");
+		var light = ThemeResourceColor.Get("Primary");
+		var dark = ThemeResourceColor.Get("AccentOnDark");
 		if (light is null || dark is null)
 		{
 			return;
@@ -183,12 +183,6 @@ public sealed class FlyoutMenuRow : ContentView
 		_chevron.SetAppThemeColor(Label.TextColorProperty, light, dark);
 #endif
 	}
-
-#if WINDOWS
-	private static Color? ThemeColor(string key) =>
-		Application.Current?.Resources.TryGetValue(key, out var value) == true
-			&& value is Color color ? color : null;
-#endif
 
 	/// <summary>
 	/// Applies the same light/dark color pair the XAML rows declared via

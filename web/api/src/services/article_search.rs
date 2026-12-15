@@ -94,6 +94,7 @@ pub struct ScoredDoc {
 struct Snapshot {
     initialized: bool,
     epoch: i32,
+    sync_generation: i64,
     model: LsaModel,
     /// `doc_ids[i]` is the article id of document slot i.
     doc_ids: Vec<i32>,
@@ -116,6 +117,7 @@ impl Snapshot {
         Self {
             initialized: false,
             epoch: 0,
+            sync_generation: 0,
             model: LsaModel {
                 dims: 0,
                 vocab: Vec::new(),
@@ -391,6 +393,7 @@ impl ArticleSearchIndex {
         *self.inner.write().await = Snapshot {
             initialized: true,
             epoch: state.model_epoch,
+            sync_generation: state.sync_generation,
             model,
             doc_ids,
             vectors,
@@ -419,13 +422,17 @@ impl ArticleSearchIndex {
             && self.worker_running.load(Ordering::Acquire)
     }
 
-    /// Cheap probe — reloads only when the persisted epoch moved.
+    /// Cheap probe — reloads only when the persisted model epoch or
+    /// incremental-write generation moved.
     pub async fn refresh_if_stale(&self) -> Result<(), DbErr> {
-        let current = self.inner.read().await.epoch;
-        let Some((epoch, _)) = store::state_probe(self.conn()).await? else {
+        let (current_epoch, current_generation) = {
+            let snapshot = self.inner.read().await;
+            (snapshot.epoch, snapshot.sync_generation)
+        };
+        let Some((epoch, generation)) = store::change_probe(self.conn()).await? else {
             return Ok(());
         };
-        if epoch != current {
+        if epoch != current_epoch || generation != current_generation {
             self.load().await?;
         }
         Ok(())
@@ -506,6 +513,7 @@ async fn sync_article<C: ConnectionTrait>(
         plain_len,
         lsa::serialize_vector(&vector),
         lsa::serialize_terms(&terms),
+        Some(&article.content_hash),
     )
     .await?;
     Ok(true)
@@ -524,38 +532,61 @@ async fn drain_queue<C: ConnectionTrait>(
     if pending.is_empty() {
         return Ok(0);
     }
+    let ids: Vec<_> = pending.iter().map(|job| job.article_id).collect();
+    let articles = match store::fetch_articles(conn, &ids).await {
+        Ok(articles) => articles,
+        Err(err) => {
+            warn!(error = %err, "batched article fetch failed");
+            for job in pending {
+                store::mark_attempt(conn, job, &err.to_string()).await?;
+            }
+            return Ok(0);
+        }
+    };
     let mut drifted = 0usize;
-    for article_id in pending {
-        match store::fetch_article(conn, article_id).await {
-            Ok(Some(article)) => {
-                let snapshot = index.inner.read().await;
-                match sync_article(conn, &snapshot, &article).await {
-                    Ok(synced) => {
-                        drop(snapshot);
-                        store::dequeue(conn, article_id).await?;
-                        drifted += 1;
-                        if !synced {
-                            debug!(article_id, "model not trained; leaving for retrain");
-                        }
+    // `written_ids` tracks rows that actually changed the derived index and
+    // therefore advance the sync generation. `completed` additionally keeps
+    // the historical untrained-model rows: the retrain pass rebuilds them
+    // from the authoritative corpus, so their queue entries are complete.
+    let mut written_ids = Vec::new();
+    let mut completed = Vec::new();
+    let mut deleted_ids = Vec::new();
+    for job in pending {
+        let article_id = job.article_id;
+        if let Some(article) = articles.get(&article_id) {
+            let snapshot = index.inner.read().await;
+            match sync_article(conn, &snapshot, article).await {
+                Ok(synced) => {
+                    drop(snapshot);
+                    if synced {
+                        written_ids.push(article_id);
+                    } else {
+                        debug!(article_id, "model not trained; leaving for retrain");
                     }
-                    Err(err) => {
-                        drop(snapshot);
-                        warn!(article_id, error = %err, "article index sync failed");
-                        store::mark_attempt(conn, article_id, &err.to_string()).await?;
-                    }
+                    completed.push(job);
+                    drifted += 1;
+                }
+                Err(err) => {
+                    drop(snapshot);
+                    warn!(article_id, error = %err, "article index sync failed");
+                    store::mark_attempt(conn, job, &err.to_string()).await?;
                 }
             }
-            Ok(None) => {
-                store::delete_doc(conn, article_id).await?;
-                store::dequeue(conn, article_id).await?;
-                drifted += 1;
-            }
-            Err(err) => {
-                warn!(article_id, error = %err, "article fetch failed");
-                store::mark_attempt(conn, article_id, &err.to_string()).await?;
-            }
+        } else {
+            deleted_ids.push(article_id);
+            completed.push(job);
+            drifted += 1;
         }
     }
+    store::delete_docs(conn, &deleted_ids).await?;
+    written_ids.extend(deleted_ids);
+    if !written_ids.is_empty() {
+        // Publish the completed document writes before removing the work
+        // items. A crash afterwards merely reprocesses idempotent rows; the
+        // inverse order could hide a completed write from other replicas.
+        store::advance_sync_generation(conn).await?;
+    }
+    store::dequeue_many(conn, &completed).await?;
     Ok(drifted)
 }
 
@@ -595,11 +626,14 @@ async fn reconcile(conn: &RetrainLock<'_>) -> Result<usize, DbErr> {
              WHERE a.id IS NULL OR a.perek_id NOT BETWEEN 1 AND 929",
         ))
         .await?;
-    for row in orphans {
-        if let Ok(id) = row.try_get::<i32>("", "article_id") {
-            store::delete_doc(conn, id).await?;
-            dirty += 1;
-        }
+    let orphan_ids: Vec<i32> = orphans
+        .into_iter()
+        .filter_map(|row| row.try_get::<i32>("", "article_id").ok())
+        .collect();
+    if !orphan_ids.is_empty() {
+        dirty += orphan_ids.len();
+        store::delete_docs(conn, &orphan_ids).await?;
+        store::advance_sync_generation(conn).await?;
     }
     Ok(dirty)
 }
@@ -958,13 +992,15 @@ async fn persist_snapshot<C: ConnectionTrait>(
     .await?;
     store::upsert_docs(conn, 0, docs).await?;
     store::save_state(conn, dims as i32, doc_count as i32, model).await?;
-    // Stamp all rows with the new epoch in one statement.
+    // Stamp all rows with the new epoch in one statement, then publish the
+    // high-water mark only after the complete snapshot is internally consistent.
     conn.execute_raw(sea_orm::Statement::from_string(
         sea_orm::DbBackend::MySql,
         "UPDATE article_search_doc d JOIN article_search_state s ON s.id = 1 \
          SET d.model_epoch = s.model_epoch",
     ))
     .await?;
+    store::advance_sync_generation(conn).await?;
     Ok(())
 }
 
@@ -1087,10 +1123,11 @@ async fn worker_tick(index: &ArticleSearchIndex, tick: u32) {
         }
         Ok(None) => {
             // A lock holder may write docs without changing the model epoch.
-            // Refresh the snapshot even when this tick cannot update the index.
-            debug!("another session holds the article-search lock; skipping index updates");
-            if let Err(err) = index.load().await {
-                warn!(error = %err, "article search reload failed");
+            // Probe the persisted high-water generation and pay the full
+            // snapshot rebuild only when that generation (or epoch) moved.
+            debug!("another session holds the article-search lock; probing index state");
+            if let Err(err) = index.refresh_if_stale().await {
+                warn!(error = %err, "article search refresh probe failed");
             }
             return;
         }
@@ -1205,6 +1242,7 @@ mod tests {
         Snapshot {
             initialized: true,
             epoch: 1,
+            sync_generation: 0,
             model,
             doc_ids,
             vectors,
@@ -1529,12 +1567,12 @@ mod tests {
         index.refresh_if_stale().await.expect("probe without state");
         assert_eq!(index.doc_count().await, 0);
 
-        // Same epoch → the probe returns without touching docs.
+        // Same epoch and generation → the single probe returns without touching docs.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([
                     ("model_epoch", 1_i32.into()),
-                    ("doc_count", 5_i32.into()),
+                    ("sync_generation", 0_i64.into()),
                 ])],
             ])
             .into_connection();
@@ -1551,7 +1589,7 @@ mod tests {
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([
                     ("model_epoch", 9_i32.into()),
-                    ("doc_count", 1_i32.into()),
+                    ("sync_generation", 0_i64.into()),
                 ])],
                 vec![mock_row([
                     ("schema_version", store::SCHEMA_VERSION.into()),
@@ -1623,6 +1661,13 @@ mod tests {
         );
     }
 
+    fn pending_row(id: i32) -> BTreeMap<String, Value> {
+        mock_row([
+            ("article_id", id.into()),
+            ("queued_at", chrono::Utc::now().into()),
+        ])
+    }
+
     #[tokio::test]
     async fn sync_article_skips_untrained_models_and_writes_trained_ones() {
         let conn = mock_conn().into_connection();
@@ -1631,6 +1676,7 @@ mod tests {
             name: "alpha alpha".into(),
             article_abstract: Some("beta".into()),
             content: Some("<p>alpha gamma gamma</p>".into()),
+            content_hash: vec![1; 16],
         };
 
         // dims=0 → nothing is written until a retrain produces a basis.
@@ -1671,12 +1717,13 @@ mod tests {
         // pending [7] → fetch row → sync (upsert exec) → dequeue exec.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                vec![mock_row([("article_id", 7_i32.into())])],
+                vec![pending_row(7)],
                 vec![mock_row([
                     ("id", 7_i32.into()),
                     ("name", "alpha".into()),
                     ("abstract", Value::String(None)),
                     ("content", "beta".into()),
+                    ("content_hash", vec![1_u8; 16].into()),
                 ])],
             ])
             .append_exec_results(vec![
@@ -1684,7 +1731,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                2
+                3
             ])
             .into_connection();
         assert_eq!(drain_queue(&index, &conn).await.expect("synced drain"), 1);
@@ -1692,7 +1739,7 @@ mod tests {
         // pending [8] → article gone → index row deleted, queue row removed.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                vec![mock_row([("article_id", 8_i32.into())])],
+                vec![pending_row(8)],
                 vec![],
             ])
             .append_exec_results(vec![
@@ -1700,7 +1747,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                2
+                3
             ])
             .into_connection();
         assert_eq!(drain_queue(&index, &conn).await.expect("delete drain"), 1);
@@ -1708,7 +1755,7 @@ mod tests {
         // pending [9] → fetch blows up → attempt is marked, drift stays 0.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                vec![mock_row([("article_id", 9_i32.into())])],
+                vec![pending_row(9)],
             ])
             .append_query_errors([DbErr::Custom("fetch lost".to_string())])
             .append_exec_results([MockExecResult {
@@ -1723,12 +1770,13 @@ mod tests {
         // the error lands on the upsert and the Ok on mark_attempt.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
-                vec![mock_row([("article_id", 10_i32.into())])],
+                vec![pending_row(10)],
                 vec![mock_row([
                     ("id", 10_i32.into()),
                     ("name", "alpha".into()),
                     ("abstract", Value::String(None)),
                     ("content", Value::String(None)),
+                    ("content_hash", vec![1_u8; 16].into()),
                 ])],
             ])
             .append_exec_errors([DbErr::Custom("upsert blew up".to_string())])
@@ -1738,6 +1786,54 @@ mod tests {
             }])
             .into_connection();
         assert_eq!(drain_queue(&index, &conn).await.expect("sync error"), 0);
+    }
+
+    #[tokio::test]
+    async fn drain_queue_batches_article_fetch_and_successful_dequeue() {
+        let article = |id: i32, name: &str| {
+            mock_row([
+                ("id", id.into()),
+                ("name", name.into()),
+                ("abstract", Value::String(None)),
+                ("content", format!("{name} body").into()),
+                ("content_hash", vec![1_u8; 16].into()),
+            ])
+        };
+        let conn = mock_conn()
+            .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                vec![pending_row(7), pending_row(8)],
+                vec![article(7, "alpha"), article(8, "beta")],
+            ])
+            .append_exec_results(vec![
+                MockExecResult {
+                    last_insert_id: 0,
+                    rows_affected: 1,
+                };
+                4
+            ])
+            .into_connection();
+        let index = index_on(mock_conn().into_connection());
+        *index.inner.write().await = make_snapshot(toy_model(), Vec::new());
+
+        assert_eq!(drain_queue(&index, &conn).await.expect("batch drain"), 2);
+        let sql = format!("{:?}", conn.clone().into_transaction_log());
+        assert_eq!(
+            sql.matches("SELECT id, name, abstract, content, content_hash FROM tanah_article")
+                .count(),
+            1,
+            "{sql}"
+        );
+        assert!(sql.contains("id IN (?,?)"), "{sql}");
+        assert_eq!(
+            sql.matches("DELETE FROM article_search_queue").count(),
+            1,
+            "{sql}"
+        );
+        assert!(
+            sql.contains("(article_id, queued_at) IN ((?, ?),(?, ?))"),
+            "{sql}"
+        );
+        assert_eq!(sql.matches("AND a.content_hash = ?").count(), 2, "{sql}");
     }
 
     #[tokio::test]
@@ -1770,7 +1866,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                3
+                4
             ])
             .into_connection();
 
@@ -1790,8 +1886,8 @@ mod tests {
             .into_connection();
         assert_eq!(retrain(&conn).await.expect("contended retrain"), None);
 
-        // Lock held → corpus read, per-doc upserts, state save, epoch stamp,
-        // lock release — two articles in, two docs out.
+        // Lock held → corpus read, batched doc write, state save, epoch stamp,
+        // generation advance, lock release — two articles in, two docs out.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 1_i64.into())])],
@@ -1815,7 +1911,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                5
+                6
             ])
             .into_connection();
         assert_eq!(retrain(&conn).await.expect("retrain"), Some(2));
@@ -2663,7 +2759,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1
                 };
-                3
+                4
             ])
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([
@@ -2895,12 +2991,13 @@ mod tests {
                 ("name", "alpha".into()),
                 ("abstract", Value::String(None)),
                 ("content", "alpha beta".into()),
+                ("content_hash", vec![1_u8; 16].into()),
             ])
         };
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 1_i64.into())])], // drain lock
-                vec![mock_row([("article_id", 7_i32.into())])],
+                vec![pending_row(7)],
                 vec![article()],
                 vec![mock_row([("acquired", 1_i64.into())])], // retrain lock
                 vec![article()],
@@ -2923,7 +3020,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1
                 };
-                6
+                7
             ])
             .into_connection();
         let index = index_on(conn);
@@ -2996,12 +3093,13 @@ mod tests {
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 1_i64.into())])], // drain lock
-                vec![mock_row([("article_id", 7_i32.into())])], // pending
+                vec![pending_row(7)],                         // pending
                 vec![mock_row([
                     ("id", 7_i32.into()),
                     ("name", "alpha".into()),
                     ("abstract", Value::String(None)),
                     ("content", "beta".into()),
+                    ("content_hash", vec![1_u8; 16].into()),
                 ])], // fetch
                 vec![mock_row([("acquired", 1_i64.into())])], // retrain lock
                 vec![mock_row([
@@ -3023,7 +3121,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                7
+                9
             ])
             .into_connection();
         let index = index_on(conn);
@@ -3034,12 +3132,13 @@ mod tests {
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 1_i64.into())])], // drain lock
-                vec![mock_row([("article_id", 8_i32.into())])], // pending
+                vec![pending_row(8)],                         // pending
                 vec![mock_row([
                     ("id", 8_i32.into()),
                     ("name", "alpha".into()),
                     ("abstract", Value::String(None)),
                     ("content", "beta".into()),
+                    ("content_hash", vec![1_u8; 16].into()),
                 ])], // fetch
                 vec![mock_row([
                     ("schema_version", store::SCHEMA_VERSION.into()),
@@ -3054,7 +3153,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                3
+                4
             ])
             .into_connection();
         let index = index_on(conn);
@@ -3092,16 +3191,21 @@ mod tests {
 
     #[tokio::test]
     async fn worker_tick_skips_the_drain_when_another_instance_holds_the_lock() {
-        // GET_LOCK denied → the queue is never read, but the tick still
-        // folds in whatever the lock holder synced (same-epoch doc writes
-        // are invisible to the epoch probe).
+        // GET_LOCK denied → the queue is never read. The cheap probe sees
+        // the lock holder's advanced generation, and only then pays the full
+        // snapshot reload that folds in the same-epoch document write.
         let conn = mock_conn()
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 0_i64.into())])],
                 vec![mock_row([
+                    ("model_epoch", 1_i32.into()),
+                    ("sync_generation", 1_i64.into()),
+                ])], // combined epoch/generation probe
+                vec![mock_row([
                     ("schema_version", store::SCHEMA_VERSION.into()),
                     ("doc_count", 1_i32.into()),
                     ("model_epoch", 1_i32.into()),
+                    ("sync_generation", 1_i64.into()),
                     ("model", serialize_model(&toy_model()).into()),
                 ])], // load_state
                 vec![mock_row([
@@ -3163,6 +3267,53 @@ mod tests {
         worker_tick(&index, 3).await;
     }
 
+    async fn check_concurrent_requeue(conn: &DatabaseConnection, pool: &sqlx::MySqlPool) {
+        let lock = RetrainLock::acquire(conn).await.unwrap().unwrap();
+        store::enqueue(&lock, 1).await.unwrap();
+        let jobs = store::pending(&lock, 1).await.unwrap();
+        let old = store::fetch_articles(&lock, &[1]).await.unwrap();
+
+        // Commit a new edit on a separate session between bulk fetch and
+        // individual writes. One microsecond must distinguish the two jobs.
+        let mut editor = pool.begin().await.unwrap();
+        editor
+            .execute("UPDATE tanah_article SET content = 'new text' WHERE id = 1")
+            .await
+            .unwrap();
+        editor.execute("UPDATE article_search_queue SET queued_at = queued_at + INTERVAL 1 MICROSECOND WHERE article_id = 1").await.unwrap();
+        editor.commit().await.unwrap();
+
+        let snapshot = make_snapshot(toy_model(), Vec::new());
+        sync_article(&lock, &snapshot, &old[&1]).await.unwrap();
+        store::mark_attempt(&lock, jobs[0], "stale error")
+            .await
+            .unwrap();
+        store::dequeue_many(&lock, &jobs).await.unwrap();
+        assert!(store::indexed_hashes(&lock).await.unwrap().is_empty());
+        let fresh = store::pending(&lock, 1).await.unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(
+            fresh[0].queued_at - jobs[0].queued_at,
+            chrono::Duration::microseconds(1)
+        );
+        let attempts: u16 =
+            sqlx::query_scalar("SELECT attempts FROM article_search_queue WHERE article_id = 1")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(attempts, 0);
+
+        let index = index_on(conn.clone());
+        *index.inner.write().await = snapshot;
+        assert_eq!(drain_queue(&index, &lock).await.unwrap(), 1);
+        assert!(store::pending(&lock, 1).await.unwrap().is_empty());
+        let indexed = store::indexed_hashes(&lock).await.unwrap();
+        assert_eq!(indexed.len(), 1);
+        let hashes = store::sweep_hashes(&lock).await.unwrap();
+        assert!(hashes.contains(&indexed[0]));
+        lock.release().await.unwrap();
+    }
+
     #[tokio::test]
     #[ignore = "requires isolated MySQL and ARTICLE_SEARCH_LOCK_TEST_DB_URL; API coverage CI runs it"]
     async fn mysql_full_retrain_prunes_removed_and_out_of_scope_documents() {
@@ -3195,6 +3346,7 @@ mod tests {
         pool.execute(CREATE_ARTICLE_FIXTURE).await.unwrap();
         pool.execute("INSERT INTO tanah_article (id,name,abstract,content,perek_id,author_id) VALUES (1,'alpha beta','alpha','alpha gamma',1,1),(2,'beta gamma',NULL,'gamma delta',1,1),(3,'delta epsilon',NULL,'delta alpha',1,1)").await.unwrap();
         store::ensure_schema(&conn).await.unwrap();
+        check_concurrent_requeue(&conn, &pool).await;
         let mut observed = Vec::new();
         for action in [
             "SELECT 1",
@@ -3253,6 +3405,7 @@ mod tests {
                     doc.plain_len,
                     doc.vector,
                     doc.terms,
+                    None,
                 )
                 .await
                 .unwrap();

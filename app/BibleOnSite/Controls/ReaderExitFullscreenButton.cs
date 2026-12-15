@@ -44,8 +44,7 @@ public class ReaderExitFullscreenButton : Border
             Radius = 6,
             Opacity = 0.3f
         };
-        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("Primary", out var primary) == true
-            && primary is Color primaryColor)
+        if (ThemeResourceColor.Get("Primary") is { } primaryColor)
         {
             BackgroundColor = primaryColor;
         }

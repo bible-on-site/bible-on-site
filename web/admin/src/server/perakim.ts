@@ -16,7 +16,6 @@ export interface Perek {
 const PEREK_COLUMNS =
 	"id, perek_id, sefer_id, sefer_name, perek, perek_in_context, additional_letter, pasuk_count";
 
-// Get all perakim
 export const getPerakim = createServerFn({ method: "GET" }).handler(
 	async () => {
 		return await query<Perek>(
@@ -25,7 +24,6 @@ export const getPerakim = createServerFn({ method: "GET" }).handler(
 	},
 );
 
-// Get perek by ID
 export const getPerek = createServerFn({ method: "GET" })
 	.validator((data: number) => data)
 	.handler(async ({ data: id }) => {

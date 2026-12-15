@@ -5,8 +5,8 @@ import {
 	AgentResponseLinks,
 	AgentWorkStatus,
 	isAgentAssigned,
-	latestAgentResponses,
 } from "~/components/tanahpedia/ContributionAgentWork";
+import { latestContributionAgentResponses as latestAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import type {
 	Contribution,

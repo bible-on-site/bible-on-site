@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-	parseGeoJsonPolygonColumn,
-	validateGeoJsonPolygon,
+	parseTrustedGeoJsonPolygon,
+	parseTrustedGeoJsonPolygonColumn,
+	validateUntrustedGeoJsonPolygon,
 } from "../../../../../shared/tanahpedia/geojson";
 
 const square = {
@@ -16,15 +17,64 @@ const square = {
 		],
 	],
 };
+const selfIntersectingPolygon = {
+	type: "Polygon",
+	coordinates: [
+		[
+			[0, 0],
+			[2, 2],
+			[0, 2],
+			[2, 0],
+			[0, 0],
+		],
+	],
+};
+function circularRing(
+	centerX: number,
+	centerY: number,
+	radius: number,
+	vertexCount: number,
+) {
+	const ring: [number, number][] = [];
+	for (let index = 0; index < vertexCount; index++) {
+		const angle = (Math.PI * 2 * index) / vertexCount;
+		ring.push([
+			centerX + radius * Math.cos(angle),
+			centerY + radius * Math.sin(angle),
+		]);
+	}
+	ring.push([...ring[0]]);
+	return ring;
+}
 
-describe("validateGeoJsonPolygon", () => {
+function densifiedRing(vertices: [number, number][], segmentsPerEdge: number) {
+	const ring: [number, number][] = [];
+	for (let index = 0; index < vertices.length - 1; index++) {
+		const [startX, startY] = vertices[index];
+		const [endX, endY] = vertices[index + 1];
+		for (let step = 0; step < segmentsPerEdge; step++) {
+			const ratio = step / segmentsPerEdge;
+			ring.push([
+				startX + (endX - startX) * ratio,
+				startY + (endY - startY) * ratio,
+			]);
+		}
+	}
+	ring.push([...vertices[0]]);
+	return ring;
+}
+
+describe("validateUntrustedGeoJsonPolygon", () => {
 	it("accepts and canonicalizes a valid polygon", () => {
-		const result = validateGeoJsonPolygon({ ...square, unexpected: true });
+		const result = validateUntrustedGeoJsonPolygon({
+			...square,
+			unexpected: true,
+		});
 		expect(result).toEqual({ valid: true, polygon: square });
 	});
 
 	it("accepts a valid hole inside the exterior ring", () => {
-		const result = validateGeoJsonPolygon({
+		const result = validateUntrustedGeoJsonPolygon({
 			type: "Polygon",
 			coordinates: [
 				...square.coordinates,
@@ -151,14 +201,110 @@ describe("validateGeoJsonPolygon", () => {
 			},
 		],
 	])("rejects %s", (_label, polygon) => {
-		expect(validateGeoJsonPolygon(polygon).valid).toBe(false);
+		expect(validateUntrustedGeoJsonPolygon(polygon).valid).toBe(false);
 	});
 
-	it("parses the JSON column representation without accepting malformed geometry", () => {
-		expect(parseGeoJsonPolygonColumn(JSON.stringify(square))).toEqual(square);
+	it("accepts a detailed polygon with a detailed hole", () => {
+		const result = validateUntrustedGeoJsonPolygon({
+			type: "Polygon",
+			coordinates: [circularRing(35, 32, 1, 32), circularRing(35, 32, 0.2, 16)],
+		});
+		expect(result.valid).toBe(true);
+	});
+
+	it("rejects a detailed ring with a non-adjacent self-intersection", () => {
+		const ring = densifiedRing(
+			[
+				[0, 0],
+				[4, 4],
+				[0, 3],
+				[4, 0],
+				[1, -1],
+				[0, 0],
+			],
+			3,
+		);
 		expect(
-			parseGeoJsonPolygonColumn('{"type":"Polygon","coordinates":[]}'),
+			validateUntrustedGeoJsonPolygon({ type: "Polygon", coordinates: [ring] }),
+		).toEqual({ valid: false, error: "invalid linear ring" });
+	});
+
+	it("rejects a detailed hole that intersects a detailed exterior", () => {
+		expect(
+			validateUntrustedGeoJsonPolygon({
+				type: "Polygon",
+				coordinates: [
+					circularRing(35, 32, 1, 32),
+					circularRing(35.9, 32, 0.2, 12),
+				],
+			}),
+		).toEqual({ valid: false, error: "hole intersects exterior ring" });
+	});
+
+	it("rejects detailed holes that intersect each other", () => {
+		expect(
+			validateUntrustedGeoJsonPolygon({
+				type: "Polygon",
+				coordinates: [
+					circularRing(35, 32, 2, 32),
+					circularRing(34.7, 32, 0.4, 12),
+					circularRing(35.1, 32, 0.4, 12),
+				],
+			}),
+		).toEqual({ valid: false, error: "polygon holes intersect" });
+	});
+
+	it("canonicalizes a structurally valid trusted polygon", () => {
+		const noisy = { ...square, unexpected: true };
+		const parsed = parseTrustedGeoJsonPolygon(noisy);
+
+		expect(parsed).toEqual(square);
+		expect(parsed).not.toBe(noisy);
+		expect(parsed?.coordinates[0]).not.toBe(noisy.coordinates[0]);
+		expect(parsed?.coordinates[0][0]).not.toBe(noisy.coordinates[0][0]);
+	});
+
+	it("lets trusted parsing skip expensive topology that strict validation rejects", () => {
+		expect(parseTrustedGeoJsonPolygon(selfIntersectingPolygon)).toEqual(
+			selfIntersectingPolygon,
+		);
+		expect(validateUntrustedGeoJsonPolygon(selfIntersectingPolygon)).toEqual({
+			valid: false,
+			error: "invalid linear ring",
+		});
+	});
+
+	it("lets trusted parsing skip hole topology checks", () => {
+		const holeOutside = {
+			type: "Polygon",
+			coordinates: [
+				...square.coordinates,
+				[
+					[40, 40],
+					[41, 40],
+					[41, 41],
+					[40, 41],
+					[40, 40],
+				],
+			],
+		};
+
+		expect(parseTrustedGeoJsonPolygon(holeOutside)).toEqual(holeOutside);
+		expect(validateUntrustedGeoJsonPolygon(holeOutside)).toEqual({
+			valid: false,
+			error: "hole outside exterior ring",
+		});
+	});
+
+	it("parses the trusted JSON column representation without accepting malformed structure", () => {
+		expect(parseTrustedGeoJsonPolygonColumn(JSON.stringify(square))).toEqual(
+			square,
+		);
+		expect(parseTrustedGeoJsonPolygonColumn(square)).toEqual(square);
+		expect(
+			parseTrustedGeoJsonPolygonColumn('{"type":"Polygon","coordinates":[]}'),
 		).toBeNull();
-		expect(parseGeoJsonPolygonColumn(null)).toBeNull();
+		expect(parseTrustedGeoJsonPolygonColumn("{")).toBeNull();
+		expect(parseTrustedGeoJsonPolygonColumn(null)).toBeNull();
 	});
 });
