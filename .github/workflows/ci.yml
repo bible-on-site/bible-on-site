@@ -980,6 +980,17 @@ jobs:
           docker-images: true
           swap-storage: false
 
+      - name: Start RustFS and initialize S3 buckets
+        id: rustfs
+        background: true
+        working-directory: ${{ github.workspace }}
+        run: |
+          if ! docker compose -f devops/docker-compose.yml up -d --wait --wait-timeout 180; then
+            docker compose -f devops/docker-compose.yml logs
+            exit 1
+          fi
+          docker compose -f devops/docker-compose.yml run --build --rm --no-deps rustfs-init
+
       - name: Merge and audit approved recitation timings
         run: |
           python ../../data/recitation/publish.py
@@ -1067,18 +1078,15 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.DATA_DIRECTORY }}/mysql/perushim-sql-master"
 
       - name: Setup Rust
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-make
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
           tool: cargo-make@0.37.24
 
       - name: Cache Cargo dependencies
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -1086,6 +1094,15 @@ jobs:
 
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Pre-build data crates for fixture population
+        id: crates
+        background: true
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        run: cargo build --release -p db-populator -p s3-populator
+
+      - name: Wait for data crate build
+        wait: crates
 
       - name: Populate MySQL for build
         if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
@@ -1099,6 +1116,13 @@ jobs:
           # population instead of running mysql-populate a second time.
           node ../web/bible-on-site/launch-e2e-server.mts --record-populate-marker
 
+      - name: Wait for RustFS and S3 buckets
+        wait: rustfs
+
+      - name: Populate S3 test assets
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        run: cargo make s3-populate-test
+
       - name: Report disk space before website build
         run: df -h .
 
@@ -1107,6 +1131,7 @@ jobs:
         env:
           DB_URL: ${{ (needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true') && 'mysql://root:test_123@127.0.0.1:3306/tanah_test' || '' }}
           S3_ENDPOINT: http://localhost:4566
+          S3_BUCKET: bible-on-site-assets-test
         run: |
           df -h .
           for path in .next/cache node_modules ../../data/target; do

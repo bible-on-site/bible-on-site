@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import globalSetup from "./playwright-global-setup.js";
+import { verifyOptimizedFixtureImage } from "./scripts/performance-fixture-image.mjs";
 
 export default async function setup(config) {
 	// Keep performance cleanup out of the shared E2E setup: running E2E after
@@ -14,4 +15,10 @@ export default async function setup(config) {
 		);
 	}
 	await globalSetup(config);
+	const fixture = await verifyOptimizedFixtureImage(
+		config.projects?.[0]?.use?.baseURL,
+	);
+	console.log(
+		`[perf-setup] Optimized fixture image verified (${fixture.byteLength} bytes, ${fixture.contentType})`,
+	);
 }
