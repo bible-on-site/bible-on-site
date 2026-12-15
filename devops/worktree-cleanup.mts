@@ -792,10 +792,18 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 					// bucket dir, so the surviving files themselves are the
 					// only trustworthy evidence: anything neither regenerable
 					// nor tracked-and-therefore-recoverable blocks deletion.
+					// Survivors verify against the worktree's own commit, not
+					// the default branch — files the feature branch added are
+					// just as recoverable.
+					const survivorsOf = () =>
+						nonRecoverableSurvivors(
+							wpath,
+							trackedFiles(repo, wt.head) ?? trackedSet,
+						);
 					const linkageGone = !existsSync(join(wpath, ".git"));
 					let safeToForce: boolean;
 					if (linkageGone) {
-						const survivors = nonRecoverableSurvivors(wpath, trackedSet);
+						const survivors = survivorsOf();
 						safeToForce = survivors !== null && survivors.length === 0;
 						if (!safeToForce && survivors?.length)
 							log(
@@ -832,7 +840,7 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 							// kept it.
 							const survivors = linkageGone
 								? [] // already verified above
-								: nonRecoverableSurvivors(wpath, trackedSet);
+								: survivorsOf();
 							if (survivors !== null && survivors.length === 0)
 								gone = rmrf(wpath);
 							else if (survivors?.length)
@@ -919,8 +927,16 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				// The whole-worktree idle signal cannot see builds (they only
 				// write inside regenerable dirs), so a worktree can look idle
 				// while a restore or build is actively writing right now. The
-				// artifact's own content must be idle too.
-				if (dirContentMtime(d, freshCutoff) >= freshCutoff) continue;
+				// artifact's own content must be idle too. Dependency trees
+				// (node_modules, venvs) are too large to scan past depth 2 —
+				// their meaningful writes (install, cache) are shallow anyway;
+				// build output trees are small, so they can afford depth 3 to
+				// also catch intermediates written only into ref/.fingerprint.
+				const scanDepth = /^(?:node_modules|\.venv|venv)$/.test(basename(d))
+					? 2
+					: 3;
+				if (dirContentMtime(d, freshCutoff, 10000, scanDepth) >= freshCutoff)
+					continue;
 				if (cli.yes) {
 					if (rmrf(d)) report.pruned.push(d);
 					else report.errors.push(`pruned ${d}`);
