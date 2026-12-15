@@ -321,6 +321,11 @@ the selected Xcode SDK, boots it, and prints the identifier and `MOBILE_OS_VERSI
 Set both for local iOS runs; CI exports them automatically. In CI,
 `ios:boot:start` runs after helper validation and kicks the asynchronous boot,
 then emits the selected device's `udid` and runtime `version` as step outputs.
+This CI boot excludes PosterBoard. Its wallpaper extensions previously appeared
+during stalls lasting longer than the 45-second interaction deadline. Local
+boots and the device's stored preferences are unchanged.
+Each shard starts downloading and validating its assignment in the background
+before boot. The selection gate joins that work before either pilot starts.
 `ios:boot:wait` receives that exact identity through `MOBILE_UDID` and
 `MOBILE_OS_VERSION`, validates the handoff against the selected Xcode SDK, and
 monitors that device without listing or selecting simulators again. Its
@@ -352,6 +357,10 @@ commentary index continues preparing.
 ESM loading without a device.
 From `app/`, `dotnet run --project devops -- TestMobileE2EUnit` checks platform
 configuration and device capabilities without a device or mobile workload.
+
+The calendar opens each of Year and Cycle once. The same fresh native tree
+supplies week widths, weekday columns, spoken days, visible chapter sources
+and review badges. Each view has an independent app launch and screenshot.
 
 Screenshots are captured for each scenario. Failed scenarios also save native
 view trees; content assertions still inspect the complete native tree.

@@ -136,7 +136,13 @@ export async function bootIos({
   // Every shard has its own runner and boots exactly one simulator.
   const kick = (device) => {
     if (device.state !== "Shutdown") return;
-    run("simctl", "boot", device.udid);
+    // PosterBoard starts wallpaper extensions minutes after boot. These bursts
+    // coincided with host-wide stalls during unrelated Appium interactions.
+    // Limit the override to this CI boot without changing device preferences.
+    const options = env.GITHUB_ACTIONS === "true" && mode === "start"
+      ? ["--disabledJob=com.apple.PosterBoard"] : [];
+    if (options.length) log("Starting the CI simulator without PosterBoard.");
+    run("simctl", "boot", device.udid, ...options);
     device.state = "Booting";
   };
   if (mode !== "wait") {
