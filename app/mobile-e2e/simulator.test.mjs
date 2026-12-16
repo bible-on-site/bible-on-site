@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,6 +112,25 @@ function fixture(t, extra = {}) {
     setNativeDevices: (value) => { nativeDevices = value; } };
 }
 
+test("wallpaper preparation preserves every unrelated simulator job across repeated boots", () => {
+  execFileSync(process.platform === "win32" ? "python" : "python3",
+    [fileURLToPath(new URL("./test_ios_simulator_wallpaper.py", import.meta.url))], { windowsHide: true });
+});
+
+for (const environment of ["github-hosted", "self-hosted"]) {
+  test(`only a disposable simulator skips wallpaper generation before boot on ${environment}`, async (t) => {
+    const { options, calls, env } = fixture(t);
+    await bootIos({ ...options, mode: "start",
+      env: { ...env, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: environment },
+      prepareWallpaper: udid => calls.push(["wallpaper", udid]),
+    });
+    assert.deepEqual(calls.filter(([kind, , command]) => kind === "wallpaper" || command === "boot"), [
+      ...(environment === "github-hosted" ? [["wallpaper", UDID]] : []),
+      ["sync", "simctl", "boot", UDID],
+    ]);
+  });
+}
+
 test("start publishes its exact selected identity only after boot initiation, then wait avoids device listing", async (t) => {
   const { options, calls, env } = fixture(t);
   await bootIos({ ...options, mode: "start" });
@@ -191,6 +212,7 @@ for (const waitingOn of ["bootstatus", "native warmup"]) {
     const devices = [{ udid: UDID.toUpperCase(), runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0", state: 2 }];
     const running = bootIos({ ...options, mode: "wait",
       env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0.0", DEVELOPER_DIR: developerDir },
+      now: () => 1000,
       execute: async (...args) => {
         calls.push(["async", ...args]);
         if (waitingOn === "bootstatus") await pending;
@@ -207,16 +229,92 @@ for (const waitingOn of ["bootstatus", "native warmup"]) {
     });
     await new Promise(setImmediate);
     assert.equal(existsSync(env.GITHUB_ENV), false);
+    assert.equal(calls.some(([kind, , args]) => kind === "async" && args?.[1] === "listapps"), waitingOn === "native warmup");
     complete();
     await running;
     assert.deepEqual(calls.filter(([kind]) => kind === "native"), [["native", { developerDir }]]);
     assert.equal(calls.filter(([kind]) => kind === "native-devices").length, 1);
     assert.deepEqual(calls.filter(([kind]) => kind === "driver"), [["driver", UDID, { checkExistence: false }]]);
+    const serviceOptions = { encoding: "utf8", timeout: 300000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024 };
     assert.deepEqual(calls.filter(([kind]) => kind === "async"), [
       ["async", "xcrun", ["simctl", "bootstatus", UDID], { encoding: "utf8", timeout: 300000 }],
+      ["async", "xcrun", ["simctl", "listapps", UDID], serviceOptions],
+      ["async", "xcrun", ["simctl", "spawn", UDID, "launchctl", "list"], serviceOptions],
     ]);
     assert.ok(!calls.some(([kind, , command]) => kind === "download" || command === "boot" || command === "list"));
     assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0.0\n`);
+  });
+}
+
+test("wait warms installation and launch services after boot before exporting readiness", async (t) => {
+  const { options, calls, env } = fixture(t);
+  let completeBoot;
+  const booting = new Promise((resolve) => { completeBoot = resolve; });
+  const events = [];
+  const running = bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    now: () => 1000,
+    execute: async (...args) => {
+      calls.push(["async", ...args]);
+      const operation = args[1][1] === "spawn" ? `spawn ${args[1][3]} ${args[1][4]}` : args[1][1];
+      events.push(`${operation}:start`);
+      if (args[1][1] === "bootstatus") {
+        await booting;
+        events.push("bootstatus:end");
+      }
+      return { stdout: "" };
+    },
+  });
+  await new Promise(setImmediate);
+  assert.equal(calls.filter(([kind]) => kind === "async").length, 1);
+  assert.equal(existsSync(env.GITHUB_ENV), false);
+  completeBoot();
+  await running;
+  const operations = events.map(event => event.split(":")[0]);
+  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("listapps:start"));
+  assert.ok(events.indexOf("bootstatus:end") < events.indexOf("spawn launchctl list:start"));
+  assert.deepEqual(operations.filter(operation => operation !== "bootstatus"), [
+    "listapps", "spawn launchctl list",
+  ]);
+  assert.equal(readFileSync(env.GITHUB_ENV, "utf8"), `MOBILE_UDID=${UDID}\nMOBILE_OS_VERSION=27.0\n`);
+});
+
+test("service warmup deducts boot time from the original readiness deadline", async (t) => {
+  const { options, calls, env } = fixture(t);
+  let current = 0;
+  await bootIos({ ...options, mode: "wait",
+    env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+    now: () => current,
+    execute: async (...args) => {
+      calls.push(["async", ...args]);
+      if (args[1][1] === "bootstatus") current = 290000;
+      return { stdout: "" };
+    },
+  });
+  for (const operation of ["listapps", "spawn"]) {
+    const warmup = calls.find(([kind, , args]) => kind === "async" && args[1] === operation);
+    assert.ok(warmup);
+    assert.equal(warmup[3].timeout, 10000);
+  }
+});
+
+for (const [operation, args] of [
+  ["listapps", ["simctl", "listapps", UDID]],
+  ["launchctl list", ["simctl", "spawn", UDID, "launchctl", "list"]],
+]) {
+  test(`wait fails closed when the ${operation} service warmup fails`, async (t) => {
+    const { options, calls, env } = fixture(t);
+    await assert.rejects(bootIos({ ...options, mode: "wait",
+      env: { ...env, MOBILE_UDID: UDID, MOBILE_OS_VERSION: "27.0" },
+      execute: async (...executeArgs) => {
+        calls.push(["async", ...executeArgs]);
+        const isTarget = executeArgs[1].length === args.length &&
+          executeArgs[1].every((value, index) => value === args[index]);
+        if (isTarget) throw new Error(`${operation} warmup failed`);
+        return { stdout: "" };
+      },
+    }), error => error?.message === `${operation} warmup failed`);
+    assert.equal(existsSync(env.GITHUB_ENV), false);
   });
 }
 
@@ -480,6 +578,20 @@ test("successful boot joins diagnostic readers before exporting readiness", asyn
   assert(stopped);
   assert.deepEqual(stages, ["wait-start", "wait-ready"]);
   assert(existsSync(env.GITHUB_ENV));
+});
+
+test("shard selection starts before boot and joins before either pilot reads the manifest", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  const plan = workflow.indexOf("id: shard_manifest");
+  const boot = workflow.indexOf("Start iPhone simulator boot");
+  const gate = workflow.indexOf("Wait for test selection");
+  const consume = workflow.indexOf("steps.shard_manifest.outputs.manifest");
+  assert.ok(plan > 0 && plan < boot && boot < gate && gate < consume);
+  const step = workflow.slice(plan, workflow.indexOf("\n      - name:", plan));
+  assert.equal(workflow.match(/id: shard_manifest\b/g)?.length, 1);
+  assert.doesNotMatch(workflow, /shard_plan_artifact/);
+  assert.match(step, /base64 -d[\s\S]*m\.testedSha[\s\S]*m\.selectAll[\s\S]*m\.selected\.length[\s\S]*case-manifest\.json/);
+  assert.match(workflow.slice(gate, consume), /Wait for test selection\s+wait-all:/);
 });
 
 test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {

@@ -477,6 +477,91 @@ test("native helper exit between process snapshot and identity lookup cannot fai
 	assert.equal(existsSync(lock), false);
 });
 
+test("shutdown watchdog executable teardown waits for fresh PS and ADB absence", async (t) => {
+	const { avdDir, options } = fixture(t);
+	const lock = join(avdDir, "snapshot.lock.lock");
+	writeFileSync(lock, "6345");
+	let polls = 0, clock = 0;
+	assert.equal(await confirmSaved({ ...options, owners: [shutdownOwner],
+		now: () => clock,
+		sleep: async (duration) => {
+			assert.equal(readFileSync(lock, "utf8"), "6345");
+			clock += duration;
+		},
+		execute: async (command) => {
+			if (command === "ps") return { stdout: ++polls === 1 ? watchdogRow : "9 node confirm.mjs" };
+			assert.equal(command, "/adb");
+			return { stdout: "List of devices attached\n\n" };
+		},
+		inspectProcess: (pid, inspection = {}) => {
+			if (pid === "6345") return zombieOwner();
+			assert.equal(pid, "6722");
+			assert.equal(inspection.includeArguments, true);
+			return linuxProcessIdentity(pid, {
+				includeArguments: inspection.includeArguments,
+				read: (path) => {
+					if (path === `/proc/${pid}/stat`) return procStat("S", "75000", pid);
+					if (path === `/proc/${pid}/cmdline`) return "";
+					throw new Error(`unexpected read: ${path}`);
+				},
+				stat: () => { throw Object.assign(new Error("exe missing"), { code: "ENOENT" }); },
+			});
+		},
+	}), true);
+	assert.equal(polls, 2);
+	assert.equal(clock, 2000);
+	assert.equal(existsSync(lock), false);
+});
+
+test("a watchdog observed during teardown is verified normally if it stays live", async (t) => {
+	const { avdDir, options } = fixture(t);
+	const lock = join(avdDir, "snapshot.lock.lock");
+	writeFileSync(lock, "6345");
+	let polls = 0, clock = 0;
+	assert.equal(await confirmSaved({ ...options, owners: [shutdownOwner],
+		now: () => clock,
+		sleep: async (duration) => {
+			assert.equal(readFileSync(lock, "utf8"), "6345");
+			clock += duration;
+		},
+		execute: async (command) => {
+			if (command === "ps") return { stdout: ++polls < 3 ? watchdogRow : "9 node confirm.mjs" };
+			assert.equal(command, "/adb");
+			return { stdout: "List of devices attached\n\n" };
+		},
+		inspectProcess: (pid) => pid === "6345" ? zombieOwner() :
+			polls === 1 ? { pid: "6722", state: "S", startTime: "75000", unverified: true } : watchdogIdentity(),
+	}), true);
+	assert.equal(polls, 3);
+	assert.equal(clock, 4000);
+	assert.equal(existsSync(lock), false);
+});
+
+test("a watchdog target observed during executable teardown still requires fresh absence", async (t) => {
+	const { avdDir, options } = fixture(t);
+	const lock = join(avdDir, "snapshot.lock.lock");
+	writeFileSync(lock, "6345");
+	let polls = 0, clock = 0;
+	assert.equal(await confirmSaved({ ...options, owners: [shutdownOwner],
+		now: () => clock,
+		sleep: async (duration) => {
+			assert.equal(readFileSync(lock, "utf8"), "6345");
+			clock += duration;
+		},
+		execute: async (command) => {
+			if (command === "ps") return { stdout: ++polls === 1 ?
+				"6345 qemu-system-x86_64\n" + watchdogRow : "9 node confirm.mjs" };
+			assert.equal(command, "/adb");
+			return { stdout: "List of devices attached\n\n" };
+		},
+		inspectProcess: (pid) => pid === "6345" ?
+			{ pid, state: "S", startTime: "74451", unverified: true } : watchdogIdentity(),
+	}), true);
+	assert.equal(polls, 2);
+	assert.equal(clock, 2000);
+	assert.equal(existsSync(lock), false);
+});
+
 test("verified shutdown watchdog and zombie rows wait for process and ADB absence", async (t) => {
 	const { avdDir, options } = fixture(t);
 	const lock = join(avdDir, "snapshot.lock.lock");
@@ -553,6 +638,23 @@ test("a verified shutdown watchdog cannot become a reused or repurposed process"
 		}), /reused|Cannot verify/);
 		assert.equal(clock, 2000);
 	}
+});
+
+test("an unverified watchdog cannot authorize later kernel argv teardown", async (t) => {
+	const { avdDir, options } = fixture(t);
+	const lock = join(avdDir, "snapshot.lock.lock");
+	writeFileSync(lock, "6345");
+	let polls = 0, clock = 0;
+	await assert.rejects(confirmSaved({ ...options, owners: [shutdownOwner],
+		now: () => clock,
+		sleep: async (duration) => { clock += duration; },
+		execute: async () => { polls += 1; return { stdout: "6345 [qemu-system-x86] <defunct>\n" + watchdogRow }; },
+		inspectProcess: (pid) => pid === "6345" ? zombieOwner() :
+			polls === 1 ? { pid: "6722", state: "S", startTime: "75000", unverified: true } :
+				{ ...watchdogIdentity(), arguments: [], command: "" },
+	}), /Cannot verify the SDK shutdown watchdog/);
+	assert.equal(clock, 2000);
+	assert.equal(readFileSync(lock, "utf8"), "6345");
 });
 
 test("an initially exited watchdog cannot authorize a subsequently reused live PID", async (t) => {
@@ -655,6 +757,28 @@ test("an exited recorded PID never hides a different unknown live owner", async 
 	}), /ownership is unknown/);
 });
 
+test("a recorded owner observed during executable teardown still requires fresh absence", async (t) => {
+	const { avdDir, options } = fixture(t);
+	const lock = join(avdDir, "snapshot.lock.lock");
+	writeFileSync(lock, "42");
+	let polls = 0, clock = 0;
+	assert.equal(await confirmSaved({
+		...options, owners: [ownerIdentity()],
+		inspectProcess: (pid) => ({ pid, state: "S", startTime: "100", unverified: true }),
+		execute: async (command) => command === "ps" ?
+			({ stdout: ++polls === 1 ? "42 qemu-system-x86_64" : "9 node confirm.mjs" }) :
+			({ stdout: "List of devices attached\n\n" }),
+		now: () => clock,
+		sleep: async (duration) => {
+			assert.equal(readFileSync(lock, "utf8"), "42");
+			clock += duration;
+		},
+	}), true);
+	assert.equal(polls, 2);
+	assert.equal(clock, 2000);
+	assert.equal(existsSync(lock), false);
+});
+
 test("an exited recorded PID still requires another PS scan and ADB absence", async (t) => {
 	const { options } = fixture(t);
 	let polls = 0, clock = 0;
@@ -670,11 +794,11 @@ test("an exited recorded PID still requires another PS scan and ADB absence", as
 	assert.equal(clock, 2000);
 });
 
-function procStat(state = "S", startTime = "100") {
+function procStat(state = "S", startTime = "100", pid = "42") {
 	const fields = Array(20).fill("0");
 	fields[0] = state;
 	fields[19] = startTime;
-	return "42 (qemu) with parentheses) " + fields.join(" ");
+	return `${pid} (qemu) with parentheses) ` + fields.join(" ");
 }
 
 test("Linux identity reads stable kernel start time and executable device/inode", () => {
@@ -709,9 +833,22 @@ test("Linux inspection distinguishes exited processes from unavailable live exec
 	}), { pid: "42", exited: true });
 	assert.throws(() => linuxProcessIdentity("42", { read: missing }), /missing/);
 	assert.throws(() => linuxProcessIdentity("42", {
-		read: () => procStat(), stat: missing,
+		read: (path) => path.endsWith("/cmdline") ? "qemu-system-x86_64\0" : procStat(),
+		stat: missing,
 	}), /Cannot inspect the live emulator executable/);
 	assert.equal(linuxProcessIdentity("42", { read: () => procStat("Z") }).exited, true);
+});
+
+test("Linux identity leaves a live stat with missing executable unverified", () => {
+	const missing = () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }); };
+	assert.deepEqual(linuxProcessIdentity("42", {
+		read: (path) => {
+			if (path === "/proc/42/stat") return procStat();
+			if (path === "/proc/42/cmdline") return "";
+			throw new Error(`unexpected read: ${path}`);
+		},
+		stat: missing,
+	}), { pid: "42", state: "S", startTime: "100", unverified: true });
 });
 
 test("recorded live PID stays guarded when its displayed argv0 disappears", async (t) => {

@@ -1,4 +1,6 @@
 using BibleOnSite.Tests.MobileE2E.Pages;
+using BibleOnSite.Tests.MobileE2E.Platforms;
+using OpenQA.Selenium.Appium;
 using Xunit;
 
 namespace BibleOnSite.Tests.MobileE2E;
@@ -24,30 +26,8 @@ public sealed class LearningCalendarTests(ITestOutputHelper output, MobileDevice
     private static readonly string[] WeekdayNames =
         ["יום ראשון", "יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "שבת"];
 
-    [Fact]
-    public void YearViewWeekRowsFillTheirMiniMonth() => Scenario(() =>
-    {
-        var calendar = OpenCalendarIn("CalendarViewYear");
-        var title = calendar.FirstInViewport("MiniMonthTitle").Frame;
-        var week = calendar.FirstInViewport("MiniMonthWeek").Frame;
-        Assert.True(
-            week.Size.Width >= title.Size.Width * 0.9,
-            $"Week row is {week.Size.Width}px wide inside a {title.Size.Width}px mini-month — " +
-                "the collapsed-column regression renders roughly a third of the section width.");
-    });
-
-    [Fact]
-    public void YearViewDayCellsAlignWithWeekdayColumns() => Scenario(() =>
-    {
-        AssertDayCellsFillWeekdayColumns(OpenCalendarIn("CalendarViewYear"));
-    });
-
-    [Fact]
-    public void CycleViewDayCellsAlignWithWeekdayColumns() => Scenario(() =>
-    {
-        AssertDayCellsFillWeekdayColumns(OpenCalendarIn("CalendarViewCycle"));
-    });
-
+    // One launch and one fresh native tree per view. Both geometry and
+    // visible text must be correct in the same rendering of the calendar.
     // #2975: a mini cell's source must be a rendered label — the day's semantic
     // description already carried it, which never helped a sighted reader. The
     // old 24px date-only template has no MiniMonthDaySource element at all, so
@@ -55,41 +35,38 @@ public sealed class LearningCalendarTests(ITestOutputHelper output, MobileDevice
     [Fact]
     public void YearViewDayCellsShowPerekSources() => Scenario(() =>
     {
-        AssertMiniCellsShowSources(OpenCalendarIn("CalendarViewYear", "MiniMonthDaySource", "MiniMonthReviewBadge"));
+        CheckCalendarView("CalendarViewYear");
     });
 
     [Fact]
     public void CycleViewDayCellsShowPerekSources() => Scenario(() =>
     {
-        AssertMiniCellsShowSources(OpenCalendarIn("CalendarViewCycle", "MiniMonthDaySource", "MiniMonthReviewBadge"));
+        CheckCalendarView("CalendarViewCycle");
     });
 
-    private static void AssertMiniCellsShowSources(CalendarSnapshot calendar)
-    {
-        var source = calendar.FirstInViewport("MiniMonthDaySource");
-        Assert.False(
-            string.IsNullOrWhiteSpace(source.Text),
-            "A mini-cell source label rendered but carried no text.");
-
-        var badge = calendar.FirstInViewport("MiniMonthReviewBadge");
-        Assert.Equal("חזרה", badge.Text);
-
-        // The taller cells must still land centered under their weekday columns.
-        AssertDayCellsFillWeekdayColumns(calendar);
-    }
-
-    private CalendarSnapshot OpenCalendarIn(string viewButton, params string[] extraIds)
+    private void CheckCalendarView(string viewButton)
     {
         Assert.NotEmpty(Page.FirstPasuk);
         Page.ReturnHome();
         Page.ScrollToVisible("HomeCalendar");
         Page.Tap("HomeCalendar");
         Page.Tap(viewButton);
-        return CalendarSnapshot.WaitFor(Driver!, Platform,
-            ["MiniMonthTitle", "MiniMonthWeek", "MiniMonthWeekday", "MiniMonthDayText", .. extraIds]);
+        CheckMiniMonth(Driver!, Platform);
     }
 
-    private static void AssertDayCellsFillWeekdayColumns(CalendarSnapshot calendar)
+    internal static void CheckMiniMonth(AppiumDriver driver, MobilePlatformAdapter platform)
+    {
+        var calendar = CalendarSnapshot.WaitFor(driver, platform,
+            "MiniMonthTitle", "MiniMonthWeek", "MiniMonthWeekday", "MiniMonthDayText", "MiniMonthDaySource", "MiniMonthReviewBadge");
+        Assert.Multiple(
+            () => AssertWeekWidth(calendar),
+            () => AssertDayCellsFillWeekdayColumns(calendar),
+            () => Assert.False(string.IsNullOrWhiteSpace(calendar.FirstInViewport("MiniMonthDaySource").Text),
+                "A mini-cell source label rendered but carried no text."),
+            () => Assert.Equal("חזרה", calendar.FirstInViewport("MiniMonthReviewBadge").Text));
+    }
+
+    private static void AssertWeekWidth(CalendarSnapshot calendar)
     {
         var title = calendar.FirstInViewport("MiniMonthTitle").Frame;
         var week = calendar.FirstInViewport("MiniMonthWeek").Frame;
@@ -97,7 +74,10 @@ public sealed class LearningCalendarTests(ITestOutputHelper output, MobileDevice
             week.Size.Width >= title.Size.Width * 0.9,
             $"Week row is {week.Size.Width}px wide inside a {title.Size.Width}px mini-month — " +
                 "the collapsed-column regression renders roughly a third of the section width.");
+    }
 
+    private static void AssertDayCellsFillWeekdayColumns(CalendarSnapshot calendar)
+    {
         // Readiness and all labels came from the same fresh native tree,
         // after BindableLayout realized headers and days. No per-label native
         // enrichment or property queries run between these assertions.

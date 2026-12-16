@@ -5,8 +5,7 @@
  * the same DraftProposal contract as the LLM path.
  */
 
-import type { TargetCatalogue } from "./catalogue";
-import { extractCitations } from "./citations";
+import type { CitationExtraction } from "./citations";
 import type { ArticleLinkSnapshot, DraftProposal } from "./types";
 
 export interface HeuristicOutcome {
@@ -17,11 +16,10 @@ export interface HeuristicOutcome {
 
 /** Groups citations by perek; a perek-level cluster is one add draft. */
 export function buildHeuristicDrafts(
-	plainText: string,
-	catalogue: TargetCatalogue,
+	extraction: CitationExtraction,
 	snapshot: ArticleLinkSnapshot,
 ): HeuristicOutcome {
-	const { resolved, ambiguous } = extractCitations(plainText, catalogue);
+	const { resolved, ambiguous } = extraction;
 	const drafts: DraftProposal[] = [];
 	const covered = new Set(
 		snapshot.coveringSources.map((c) => `${c.perekId}:${c.pasuk}`),

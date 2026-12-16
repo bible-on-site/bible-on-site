@@ -472,6 +472,25 @@ describe("pending PR API migration", () => {
 		expect(mocks.ensure).toHaveBeenCalledTimes(calls);
 		log.mockRestore();
 	});
+	it("resumes a pending startup pass after activation without another request", async () => {
+		vi.resetModules();
+		const startup = await import(
+			"~/server/tanahpedia/contribution-migrations.server"
+		);
+		mocks.query.mockResolvedValue([{ lastNumber: 0 }]);
+		mocks.ensure.mockImplementationOnce(async () => {
+			startup.resumeContributionMigrationsAfterActivation();
+			throw new mocks.activationPending();
+		});
+		vi.stubEnv("NODE_ENV", "production");
+		try {
+			startup.ensureContributionMigrationsStarted();
+			await vi.waitFor(() => expect(mocks.query).toHaveBeenCalledOnce());
+			expect(mocks.ensure).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
 	it("waits for the active startup phase and defers the next phase on shutdown", async () => {
 		vi.resetModules();
 		const startup = await import(

@@ -8,54 +8,54 @@ export const MAX_ARTICLE_MENTION_CONTEXT = 80;
 export const MAX_ARTICLE_MENTION_QUOTE = 255;
 export const MAX_ARTICLE_MENTION_LINKS = 250;
 
-export interface ArticleMentionAnchor {
+export type ArticleMentionAnchor = {
 	spanStart: number;
 	spanEnd: number;
 	quote: string;
 	prefix: string;
 	suffix: string;
-}
+};
 
-export interface ArticleMentionLink extends ArticleMentionAnchor {
+export type ArticleMentionLink = ArticleMentionAnchor & {
 	entryId: string;
-}
+};
 
-export interface ArticleMentionLinkInput extends ArticleMentionLink {
+export type ArticleMentionLinkInput = ArticleMentionLink & {
 	/** The exact article revision in which an editor explicitly picked this occurrence. */
 	selectedContentHash?: string;
-}
+};
 
 type MentionPosition = Pick<
 	ArticleMentionLink,
 	"entryId" | "spanStart" | "spanEnd"
 >;
 
-export interface ArticleMentionBase {
+export type ArticleMentionBase = {
 	contentHash: string;
 	perekId: number;
 	authorId: number;
 	existing: MentionPosition[];
-}
+};
 
-export interface ArticleMentionChange {
+export type ArticleMentionChange = {
 	contentHash: string;
 	links: ArticleMentionLink[];
-}
+};
 
-export interface ArticleMentionChangeInput {
+export type ArticleMentionChangeInput = {
 	kind: "article_mentions";
 	targetId: string;
 	after: Omit<ArticleMentionChange, "links"> & {
 		links: ArticleMentionLinkInput[];
 	};
-}
+};
 
 function fields(value: unknown, allowed: readonly string[], label: string) {
 	if (!value || typeof value !== "object" || Array.isArray(value))
-		throw new Error(label + " must be an object");
+		throw new Error(`${label} must be an object`);
 	const result = value as Record<string, unknown>;
 	if (Object.keys(result).some((key) => !allowed.includes(key)))
-		throw new Error(label + " contains unsupported fields");
+		throw new Error(`${label} contains unsupported fields`);
 	return result;
 }
 
@@ -67,7 +67,7 @@ function contentHash(value: unknown): string {
 
 function exactText(value: unknown, max: number, label: string): string {
 	if (typeof value !== "string" || value.length > max)
-		throw new Error("Invalid article reference " + label);
+		throw new Error(`Invalid article reference ${label}`);
 	return value;
 }
 
@@ -197,7 +197,7 @@ export function validateArticleMentionBase(raw: unknown): ArticleMentionBase {
 export function articleMentionPositionKey(
 	span: Pick<ArticleMentionAnchor, "spanStart" | "spanEnd">,
 ) {
-	return String(span.spanStart) + ":" + String(span.spanEnd);
+	return `${span.spanStart}:${span.spanEnd}`;
 }
 
 export function articleMentionsHaveEffect(

@@ -63,6 +63,12 @@ engines:
       # every other analyzer keep scanning both files.
       - "devops/deploy/data-deploy/package-lambda.mts"
       - "devops/deploy/data-deploy/package-lambda.test.mts"
+      # Same non-literal-fs-filename false positive: this operator-run local
+      # setup/sync CLI derives fixed repository-local asset, dump and config
+      # paths from its own script location, and its asset names are compile-time
+      # constants. No request or remote input reaches those fs calls, while
+      # literal-only paths would make the development-environment tool brittle.
+      - "devops/setup-dev-env.mts"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors

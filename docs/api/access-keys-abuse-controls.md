@@ -55,9 +55,16 @@ compiled into every native package and never stored in the repo:
 `PackagePrepare` → `WriteMapboxTokenFile()` (`app/devops/Build.Package.cs`)
 into the gitignored `Resources/Raw/mapbox-token.txt`, read at runtime by
 `AppConfig`. The signing credential uses the same channel
-(`api-signing-key.txt`) — see §3.1. The CI/workflow half of that injection is
-a separate follow-up that touches the packaging workflow and therefore needs
-Dorad's approval per the issue's rollout clause.
+(`api-signing-key.txt`) — see §3.1. `API_SIGNING_KEY` flows through
+`app-package.yml` env → `PackagePrepare` → `WriteApiSigningKeyFile()` only
+when packaging `refs/heads/master`; PR and merge-queue validation artifacts
+evaluate the same step-scoped expression to the empty unsigned fallback, so
+they do not carry the release credential. Packaging also removes every
+`obj/**/api-signing-key.txt` intermediate after the signed artifact is
+complete, and the iOS cache guard fails before `actions/cache/save` if any
+copy remains, because validation runs may restore default-branch caches
+without receiving repository secrets. Creating the GitHub secret value itself
+remains an operational follow-up outside source control.
 
 ## 2. The access contract
 
@@ -93,6 +100,9 @@ Three lanes, evaluated in order on every `POST /` request:
 - **Outside source control.** The secret lives in CI secrets/SSM only —
   never in this repository. Packaging writes it into the app bundle at
   build time; verification keys are delivered through deployment config.
+  Signed build intermediates are not shared as-is: the packager deletes
+  staged `obj/**/api-signing-key.txt` copies after producing the artifact,
+  and the cache-save workflow independently fails closed if one survives.
 - **Honest claim.** The client copy of the key is extractable (RFC 8252
   §8.5): Android Release ships managed IL (`EmbedAssembliesIntoApk`,
   R8 keeps it inspectable) plus a plaintext `Resources/Raw` asset; iOS/Catalyst/Windows
@@ -299,12 +309,13 @@ completeness.
   credential, single credential resolution, `key-id:secret` parsing,
   packaged/env resolution and caching.
 
-## 9. Follow-ups (not in this PR)
+## 9. Operational follow-ups
 
-- **CI signing-key injection** — new GitHub secret → `app-package.yml` env
-  → `WriteApiSigningKeyFile()` in `Build.Package.cs` → packaged
-  `api-signing-key.txt`. Touches the packaging workflow → needs Dorad's
-  approval on that specific PR.
+- **Provision the GitHub signing secret** — create the `API_SIGNING_KEY`
+  repository secret so the wired master packaging path (`app-package.yml` env →
+  `WriteApiSigningKeyFile()` in `Build.Package.cs` → packaged
+  `api-signing-key.txt`) carries real key material in release artifacts.
+  Secret creation stays operational and outside source control.
 - **Deploy verification keys** (`API_SIGNING_KEYS` via SSM/env) and the
   `API_REQUIRE_SIGNATURE` flag in the API's task environment — production
   config, same approval requirement.

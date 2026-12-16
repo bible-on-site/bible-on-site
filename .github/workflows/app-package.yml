@@ -86,7 +86,13 @@ env:
   PERUSHIM_NOTES_SQLITE_ARTIFACT_NAME_MASTER: perushim-sqlite-v2-indexed.master
   PERUSHIM_NOTES_ANDROID_ASSET_RELDIR: Platforms/Android/AssetPacks/perushim_notes
   PERUSHIM_NOTES_IOS_ASSETPACK_RELDIR: Platforms/iOS/AssetPacks/perushim-notes-slim
+  # Band-scoped MAUI workload set shared by all package legs. App CI validates
+  # it against the sdk-manifest band derived from root global.json before use.
+  MAUI_WORKLOAD_SET: "11.0.100.1"
 
+# Package-validation artifacts are downloadable before release. The package
+# steps resolve API_SIGNING_KEY to real material only on master; validation
+# artifacts keep the empty unsigned fallback.
 jobs:
   package_windows:
     timeout-minutes: 60
@@ -141,13 +147,15 @@ jobs:
       - name: Install MAUI workload
         # The image's sdk-manifests carry manifests for every baked SDK band;
         # a foreign-band manifest claiming the same workload pack aborts the
-        # install — drop every band except the SDK's own 11.0.100.
+        # install — drop every band except the one global.json selects.
         run: |
-          Get-ChildItem "$env:DOTNET_ROOT\sdk-manifests" -Directory | Where-Object Name -ne '11.0.100' | Remove-Item -Recurse -Force
-          # Populate the 11-band advertising manifests — without them the SDK
+          $featureBand = node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$env:MAUI_WORKLOAD_SET"
+          if (-not $featureBand) { exit 1 }
+          Get-ChildItem "$env:DOTNET_ROOT\sdk-manifests" -Directory | Where-Object Name -ne $featureBand | Remove-Item -Recurse -Force
+          # Populate the band's advertising manifests — without them the SDK
           # cannot map workload IDs (maui-windows not recognized).
           dotnet workload update
-          dotnet workload install maui-windows --version 11.0.100.1
+          dotnet workload install maui-windows --version "$env:MAUI_WORKLOAD_SET"
 
       - name: Decode signing certificate
         if: ${{ !inputs.compile_only }}
@@ -242,6 +250,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
         run: |
           dotnet run --project devops -- Package --platform Windows --configuration Release --certificate-thumbprint "${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}"
 
@@ -285,7 +294,11 @@ jobs:
         run: python app/devops/verify_recitation_assets.py --platform Windows --catalog app/BibleOnSite/Resources/Raw/recitation-catalog.json --package "${{ steps.find_msix.outputs.MSIX_PATH }}" --asset-pack-dir app/BibleOnSite/Platforms/Windows/ExtensionPacks --archive-dir app/.artifacts/extension-packs --payload-dir app/.artifacts/payloads
 
       - name: Upload MSIX artifact
-        if: ${{ !inputs.compile_only }}
+        # Merge-group validation only proves the package; the ephemeral queue
+        # branch does not need a multi-GB retained artifact. Pull-request and
+        # master runs still upload it, while the queue's required path ends at
+        # artifact verification rather than external artifact-service transport.
+        if: ${{ !inputs.compile_only && github.event_name != 'merge_group' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.set_artifact_name.outputs.artifact_name }}
@@ -360,9 +373,10 @@ jobs:
       - name: Install MAUI workload
         # Foreign-band sdk-manifests claiming the same packs abort the install.
         run: |
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$MAUI_WORKLOAD_SET")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
-          dotnet workload install maui-android --version 11.0.100.1
+          dotnet workload install maui-android --version "$MAUI_WORKLOAD_SET"
 
       - name: Restore perushim notes SQLite for AAB asset pack
         if: ${{ inputs.perushim_notes_sqlite_artifact != '' && inputs.perushim_notes_sqlite_artifact != env.PERUSHIM_NOTES_SQLITE_ARTIFACT_NAME_MASTER }}
@@ -458,6 +472,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
           # #3440: supplier debug ELFs (e.g. SourceGear libe_sqlite3) are hosted
           # as release assets addressed by build ID; unset/empty var skips it.
           ANDROID_VENDOR_SYMBOLS_BASE_URL: ${{ vars.ANDROID_VENDOR_SYMBOLS_BASE_URL }}
@@ -641,9 +656,10 @@ jobs:
           # Xcode 27.2; #2566 tracked the earlier deferral while the image
           # lagged. Foreign-band sdk-manifests
           # claiming the same packs abort the install — drop them first.
-          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "11.0.100" ] || sudo rm -rf "$d"; done
+          feature_band=$(node "${{ github.workspace }}/devops/github/ci/dotnet-toolchain.mjs" --global-json "${{ github.workspace }}/global.json" --value feature-band --validate-workload-set "$MAUI_WORKLOAD_SET")
+          for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
           dotnet workload update
-          dotnet workload install maui-ios --version 11.0.100.1
+          dotnet workload install maui-ios --version "$MAUI_WORKLOAD_SET"
           # Show installed workloads
           dotnet workload list
 
@@ -686,7 +702,7 @@ jobs:
         run: |
           XCODE_VER=$(xcodebuild -version | tr '\n' '-' | tr -d ' ')
           DOTNET_VER=$(dotnet --version)
-          echo "id=xcode${XCODE_VER}-dotnet${DOTNET_VER}-mauiios11.0.100.1" >> "$GITHUB_OUTPUT"
+          echo "id=xcode${XCODE_VER}-dotnet${DOTNET_VER}-mauiios${MAUI_WORKLOAD_SET}" >> "$GITHUB_OUTPUT"
 
       # .NET's DerivedData equivalent: the obj tree holds the mtouch/AOT output
       # that dominates the publish step. Restoring the last master build turns
@@ -844,6 +860,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
         run: |
           set -o pipefail
           dotnet run --project devops -- Package --platform iOS --configuration Release \
@@ -860,6 +877,12 @@ jobs:
           fi
           python3 app/devops/verify_ios_signing.py --package "${ipas[0]}" --requirements "$RUNNER_TEMP/ios-signing-requirements.json"
           echo "IOS_VERIFIED_IPA=${ipas[0]}" >> "$GITHUB_ENV"
+
+      # PR validation may restore default-branch caches but never receives the
+      # signing secret. Fail closed if a packaged credential copy survived in
+      # either cacheable obj tree; NUKE removes it immediately after packaging.
+      - name: Verify cacheable intermediates exclude the API signing credential
+        run: node devops/github/ci/assert-no-packaged-credential.mjs app/BibleOnSite/obj app/devops/obj
 
       - name: Save iOS obj intermediates
         if: ${{ github.ref == 'refs/heads/master' && steps.obj-cache.outputs.cache-hit != 'true' }}

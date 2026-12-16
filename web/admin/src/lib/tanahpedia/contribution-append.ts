@@ -202,11 +202,11 @@ function mergedAfter(
 	if (sameState(existing.after, incoming.after)) return existing.after;
 	if (!existing.after || !incoming.after) return conflictingChange();
 	if (existing.kind === "article_mentions")
-		return articleMentionAfter(existing, incoming) as unknown as ChangeState;
+		return articleMentionAfter(existing, incoming);
 	if (existing.kind === "article_links")
-		return articleLinkAfter(existing, incoming) as unknown as ChangeState;
+		return articleLinkAfter(existing, incoming);
 	if (existing.kind === "place_profile")
-		return placeProfileAfter(existing, incoming) as unknown as ChangeState;
+		return placeProfileAfter(existing, incoming);
 	if (!sameState(existing.before, incoming.before)) return conflictingChange();
 	if (existing.kind === "alias_mapping") return aliasAfter(existing, incoming);
 	if (!existing.before) return conflictingChange();

@@ -30,9 +30,9 @@ import { getArticlesByPerekId } from "@/lib/articles/service";
 import { getPerushimByPerekId } from "@/lib/perushim";
 import {
 	bidiRunsWidth,
+	bidiTextWidth,
 	drawBidiRuns,
 	memoizeGlyphEncoding,
-	type VisualTextRun,
 	visualTextRuns,
 } from "./bidi-text";
 import {
@@ -158,23 +158,6 @@ function currentPage(ctx: DrawContext) {
 	return pages[pages.length - 1];
 }
 
-interface FontRun extends VisualTextRun {
-	font: PDFFont;
-}
-
-// Al Heperek covers niqqud and taamim since v0.9.5 (#3685), so every run —
-// marked or not — draws on the caller's preferred face.
-function textRuns(text: string, preferred: PDFFont): FontRun[] {
-	return visualTextRuns(text).map((run) => ({ ...run, font: preferred }));
-}
-
-function runsWidth(runs: FontRun[], size: number): number {
-	return runs.reduce(
-		(width, run) => width + bidiRunsWidth(run.font, [run], size),
-		0,
-	);
-}
-
 function drawRtlLine(
 	ctx: DrawContext,
 	text: string,
@@ -185,14 +168,10 @@ function drawRtlLine(
 ): void {
 	const page = currentPage(ctx);
 	// One UAX #9 pass per line — reused for both width and draw.
-	const runs = textRuns(text, font);
-	const textWidth = runsWidth(runs, size);
+	const runs = visualTextRuns(text);
+	const textWidth = bidiRunsWidth(font, runs, size);
 	const x = PAGE_WIDTH - MARGIN - textWidth;
-	let cursor = Math.max(MARGIN, x);
-	for (const run of runs) {
-		drawBidiRuns(page, [run], run.font, size, cursor, ctx.y, color);
-		cursor += bidiRunsWidth(run.font, [run], size);
-	}
+	drawBidiRuns(page, runs, font, size, Math.max(MARGIN, x), ctx.y, color);
 }
 
 function drawRtlWrapped(
@@ -205,8 +184,7 @@ function drawRtlWrapped(
 ): void {
 	// Measure via bidi runs so wrapping uses the same shaped runs as drawing.
 	const measuringFont = {
-		widthOfTextAtSize: (t: string, s: number) =>
-			runsWidth(textRuns(t, font), s),
+		widthOfTextAtSize: (t: string, s: number) => bidiTextWidth(font, t, s),
 	};
 	const lines = wrapText(text, measuringFont, size, MAX_WIDTH);
 	for (const line of lines) {

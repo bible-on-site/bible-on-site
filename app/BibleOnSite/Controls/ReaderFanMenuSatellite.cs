@@ -18,8 +18,7 @@ public class ReaderFanMenuSatellite : Button
         Padding = 0;
         Opacity = 0;
         InputTransparent = true;
-        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("PrimaryDark", out var dark) == true
-            && dark is Color darkColor)
+        if (ThemeResourceColor.Get("PrimaryDark") is { } darkColor)
         {
             BackgroundColor = darkColor;
         }

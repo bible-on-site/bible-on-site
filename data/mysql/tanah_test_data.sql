@@ -155,8 +155,9 @@ VALUES (
 -- children inside the clamped box painted on top of each other; the card
 -- e2e asserts their line boxes stay disjoint at desktop and mobile widths.
 -- Appended last so its auto-increment id (7) stays stable. Author 4 keeps
--- the exact-count starter assertions (authors 1-3) untouched, and perek 320
--- sits outside every moed fixture range and count assertion.
+-- the exact-count starter assertions (authors 1-3) untouched. Perek 320 is
+-- inside the public range, so this row is included in the homepage article
+-- counter; fixtures that must stay outside public counts use perek 5000.
 INSERT INTO tanah_article (
         PEREK_ID,
         AUTHOR_ID,
@@ -176,9 +177,10 @@ VALUES (
         TRUE
     );
 
--- Footnote-metrics regression fixture (issue #3876). Perek 320 stays
--- outside the exact-count assertions; the article is intentionally long
--- enough to scroll while its endnote apparatus is longer still.
+-- Footnote-metrics regression fixture (issue #3876). Perek 320 is inside
+-- the public range, so this row is included in the homepage article counter;
+-- the article is intentionally long enough to scroll while its endnote
+-- apparatus is longer still.
 INSERT INTO tanah_article (
         PEREK_ID,
         AUTHOR_ID,

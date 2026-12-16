@@ -88,6 +88,8 @@ interface Sink {
 	overflowed: boolean;
 	/** Published moed names→slugs, loaded once per batch for pedia deps. */
 	moedNames?: Promise<Map<string, string>>;
+	/** Published moed range rows, loaded once per batch for coverage deps. */
+	moedRanges?: Promise<MoedRangeRow[]>;
 }
 
 function newSink(): Sink {
@@ -345,29 +347,26 @@ interface MoedRangeRef {
 	pasukEnd: number;
 }
 
-/** The published moeds whose stored ranges intersect the given coverage. */
-async function moadimMatchingCoverage(
-	perekIds: number[],
-	spans: ArticleCoveringSpan[],
-): Promise<MoedRangeRef[]> {
-	const perekSet = new Set(perekIds);
-	let rows: {
-		moed_id: number;
-		slug: string;
-		perek_id_start: number;
-		pasuk_start: number;
-		perek_id_end: number;
-		pasuk_end: number;
-	}[];
+interface MoedRangeRow {
+	moed_id: number;
+	slug: string;
+	perek_id_start: number;
+	pasuk_start: number;
+	perek_id_end: number;
+	pasuk_end: number;
+}
+
+/**
+ * Every published moed's stored section ranges — the catalogue the
+ * coverage matcher filters in-process. The content transaction has
+ * already committed when a resolution runs, so the rows cannot change
+ * within one `resolveEntityChanges` batch and the read is shared across
+ * the change list (same per-batch idiom as {@link publishedMoedNames})
+ * instead of repeating the identical query per article/author change.
+ */
+async function publishedMoedRanges(): Promise<MoedRangeRow[]> {
 	try {
-		rows = await query<{
-			moed_id: number;
-			slug: string;
-			perek_id_start: number;
-			pasuk_start: number;
-			perek_id_end: number;
-			pasuk_end: number;
-		}>(
+		return await query<MoedRangeRow>(
 			`SELECT m.id AS moed_id, m.slug, r.perek_id_start, r.pasuk_start,
 			        r.perek_id_end, r.pasuk_end
 			 FROM tanah_moed m
@@ -385,6 +384,20 @@ async function moadimMatchingCoverage(
 		}
 		throw error;
 	}
+}
+
+function moedRangeCatalogue(sink: Sink): Promise<MoedRangeRow[]> {
+	sink.moedRanges ??= publishedMoedRanges();
+	return sink.moedRanges;
+}
+
+/** The published moeds whose stored ranges intersect the given coverage. */
+function moadimMatchingCoverage(
+	rows: MoedRangeRow[],
+	perekIds: number[],
+	spans: ArticleCoveringSpan[],
+): MoedRangeRef[] {
+	const perekSet = new Set(perekIds);
 	const matches = new Map<number, MoedRangeRef>();
 	for (const row of rows) {
 		const rangeSpansOnePerek = (
@@ -456,9 +469,15 @@ async function addMoedDepsForArticleCoverage(
 	spans: ArticleCoveringSpan[],
 	articleIds: number[] = [],
 ) {
+	// The catalogue read (memoized per resolution) and the explicit-link
+	// lookup are independent — they resolve together.
+	const [rangeRows, linked] = await Promise.all([
+		moedRangeCatalogue(sink),
+		moadimLinkedToArticles(articleIds),
+	]);
 	const slugs = new Set([
-		...(await moadimMatchingCoverage(perekIds, spans)).map((m) => m.slug),
-		...(await moadimLinkedToArticles(articleIds)).map((m) => m.slug),
+		...moadimMatchingCoverage(rangeRows, perekIds, spans).map((m) => m.slug),
+		...linked.map((m) => m.slug),
 	]);
 	for (const slug of slugs) {
 		addTag(sink, moedTag(slug));

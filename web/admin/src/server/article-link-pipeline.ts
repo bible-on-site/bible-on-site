@@ -14,6 +14,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type mysql from "mysql2/promise";
 import {
 	cataloguePasukLabel,
+	cataloguePerekById,
 	cataloguePerekLabel,
 	type TargetCatalogue,
 } from "~/lib/article-linking/catalogue";
@@ -31,16 +32,12 @@ import type {
 	ArticleGenerationOutcome,
 	ArticleLinkSnapshot,
 	DraftProposal,
-	LinkProposal,
-	LinkProposalStatus,
 	PasukCoordinate,
-	ProposalTarget,
 } from "~/lib/article-linking/types";
 import {
 	type RawModelOutput,
 	validateModelOutput,
 } from "~/lib/article-linking/validate";
-import { ARTICLE_RELATIONSHIP_REGISTRY } from "~/lib/article-relationships";
 import { canonicalJson } from "~/lib/canonical-json";
 import {
 	type ArticleLiteralGrounding,
@@ -51,7 +48,6 @@ import {
 	type ArticleLinkChangeInput,
 	validateArticleLinkChange,
 } from "~/lib/tanahpedia/contribution-article-links";
-import { articleApiConfigured } from "./article-relationships-api";
 import {
 	type ArticleReviewSource,
 	articleReviewToken,
@@ -140,16 +136,6 @@ export function ensureLinkSchema(): Promise<void> {
 /** Test hook: resets the memoized ensure so tests re-run it. */
 export function _resetLinkSchemaCache(): void {
 	linkSchemaReady = null;
-}
-
-/** Does the proposal schema respond? Drives the panel's unavailable state. */
-export async function linkSchemaDeployed(): Promise<boolean> {
-	try {
-		await ensureLinkSchema();
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -265,100 +251,6 @@ function articlePlainText(row: ArticleGenRow): string {
 }
 
 // ---------------------------------------------------------------------------
-// Proposal row mapping
-// ---------------------------------------------------------------------------
-
-interface ProposalRow {
-	id: string;
-	run_id: string;
-	article_id: number;
-	relationship_key: string;
-	action: string;
-	target_json: string;
-	target_label: string;
-	evidence_json: string | null;
-	rationale: string | null;
-	confidence: string | null;
-	conflict: string | null;
-	status: string;
-	dedupe_key: string;
-	decision_key: string;
-	generator: string;
-	model: string | null;
-	prompt_version: string;
-	base_content_hash: string;
-	base_snapshot_json: string | null;
-	prompt_tokens: number | null;
-	completion_tokens: number | null;
-	review_patch_json: string | null;
-	review_notes: string | null;
-	reviewer: string | null;
-	reviewed_at: string | Date | null;
-	applied_at: string | Date | null;
-	applied_snapshot_json: string | null;
-	created_at: string | Date;
-	updated_at: string | Date;
-}
-
-function parseJson<T>(value: unknown): T | null {
-	if (value === null || value === undefined) return null;
-	// mysql2 already parses JSON columns into objects — pass them through.
-	if (typeof value !== "string") return value as T;
-	try {
-		return JSON.parse(value) as T;
-	} catch {
-		return null;
-	}
-}
-
-const toIso = (v: string | Date | null): string | null =>
-	v === null ? null : v instanceof Date ? v.toISOString() : String(v);
-
-function rowToProposal(
-	row: ProposalRow,
-	liveHash: string | null,
-): LinkProposal {
-	return {
-		id: row.id,
-		runId: row.run_id,
-		articleId: row.article_id,
-		relationshipKey: row.relationship_key,
-		action: row.action as LinkProposal["action"],
-		target:
-			parseJson<ProposalTarget>(row.target_json) ?? ({} as ProposalTarget),
-		targetLabel: row.target_label,
-		evidence: parseJson(row.evidence_json),
-		rationale: row.rationale,
-		confidence: row.confidence === null ? null : Number(row.confidence),
-		conflict: row.conflict,
-		status: row.status as LinkProposalStatus,
-		dedupeKey: row.dedupe_key,
-		decisionKey: row.decision_key,
-		generator: row.generator,
-		model: row.model,
-		promptVersion: row.prompt_version,
-		baseContentHash: row.base_content_hash,
-		baseSnapshot: parseJson(row.base_snapshot_json),
-		promptTokens: row.prompt_tokens,
-		completionTokens: row.completion_tokens,
-		reviewPatch: parseJson(row.review_patch_json),
-		reviewNotes: row.review_notes,
-		reviewer: row.reviewer,
-		reviewedAt: toIso(row.reviewed_at),
-		appliedAt: toIso(row.applied_at),
-		appliedSnapshot: parseJson(row.applied_snapshot_json),
-		createdAt: toIso(row.created_at) ?? "",
-		updatedAt: toIso(row.updated_at) ?? "",
-		staleNow:
-			row.base_content_hash !== "" &&
-			liveHash !== null &&
-			liveHash !== row.base_content_hash,
-	};
-}
-
-const PROPOSAL_SELECT = "SELECT p.* FROM tanah_article_link_proposal p";
-
-// ---------------------------------------------------------------------------
 // Generation
 // ---------------------------------------------------------------------------
 
@@ -443,13 +335,47 @@ function promptVersionFor(generator: string): string {
 		: LINK_PROMPT_VERSION;
 }
 
+function insertProposalParams(item: InsertableProposal) {
+	const promptVersion = promptVersionFor(item.generator);
+	return [
+		item.id,
+		item.runId,
+		item.articleId,
+		item.draft.relationshipKey,
+		item.draft.action,
+		JSON.stringify(item.draft.target),
+		item.draft.targetLabel.slice(0, 500),
+		item.draft.evidence.length ? JSON.stringify(item.draft.evidence) : null,
+		item.draft.rationale,
+		item.draft.confidence,
+		item.draft.conflict?.slice(0, 500) ?? null,
+		item.draft.status,
+		dedupeKey(
+			item.generator,
+			promptVersion,
+			item.articleId,
+			item.baseContentHash,
+			item.draft,
+		),
+		decisionKey(item.articleId, item.draft),
+		item.generator.slice(0, 120),
+		item.model?.slice(0, 120) ?? null,
+		promptVersion,
+		item.baseContentHash,
+		JSON.stringify(item.snapshot),
+		item.promptTokens,
+		item.completionTokens,
+	];
+}
+
 async function insertProposals(
 	conn: mysql.PoolConnection,
 	items: InsertableProposal[],
 ): Promise<number> {
 	let inserted = 0;
-	for (const item of items) {
-		const promptVersion = promptVersionFor(item.generator);
+	const row = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+	for (let start = 0; start < items.length; start += 100) {
+		const batch = items.slice(start, start + 100);
 		const result = await txExecute(
 			conn,
 			`INSERT IGNORE INTO tanah_article_link_proposal
@@ -458,38 +384,10 @@ async function insertProposals(
 			  legacy_status, dedupe_key, decision_key, generator, model,
 			  prompt_version, base_content_hash, base_snapshot_json,
 			  prompt_tokens, completion_tokens)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			[
-				item.id,
-				item.runId,
-				item.articleId,
-				item.draft.relationshipKey,
-				item.draft.action,
-				JSON.stringify(item.draft.target),
-				item.draft.targetLabel.slice(0, 500),
-				item.draft.evidence.length ? JSON.stringify(item.draft.evidence) : null,
-				item.draft.rationale,
-				item.draft.confidence,
-				item.draft.conflict?.slice(0, 500) ?? null,
-				item.draft.status,
-				dedupeKey(
-					item.generator,
-					promptVersion,
-					item.articleId,
-					item.baseContentHash,
-					item.draft,
-				),
-				decisionKey(item.articleId, item.draft),
-				item.generator.slice(0, 120),
-				item.model?.slice(0, 120) ?? null,
-				promptVersion,
-				item.baseContentHash,
-				JSON.stringify(item.snapshot),
-				item.promptTokens,
-				item.completionTokens,
-			],
+			 VALUES ${batch.map(() => row).join(",\n")}`,
+			batch.flatMap(insertProposalParams),
 		);
-		if (result.affectedRows > 0) inserted += 1;
+		inserted += result.affectedRows;
 	}
 	return inserted;
 }
@@ -586,7 +484,8 @@ export async function runLinkGeneration(
 			const contentHash = articleReviewToken(row);
 			const plainText = articlePlainText(row);
 			const snapshot = await loadSnapshot(row);
-			const literalCitations = extractCitations(plainText, catalogue).resolved;
+			const citationExtraction = extractCitations(plainText, catalogue);
+			const literalCitations = citationExtraction.resolved;
 			const grounding: ArticleLiteralGrounding = {
 				articleId: String(articleId),
 				sourceHash: articleSourceHash(row),
@@ -596,7 +495,7 @@ export async function runLinkGeneration(
 				]
 					.sort((a, b) => a - b)
 					.map((id) => {
-						const perek = catalogue.perakim.find((perek) => perek.id === id);
+						const perek = cataloguePerekById(catalogue, id);
 						if (!perek) throw new Error("Missing literal citation chapter");
 						return {
 							id,
@@ -649,8 +548,7 @@ export async function runLinkGeneration(
 
 			if (runHeuristic) {
 				const { drafts: heuristicDrafts } = buildHeuristicDrafts(
-					plainText,
-					catalogue,
+					citationExtraction,
 					snapshot,
 				);
 				for (const draft of heuristicDrafts) {
@@ -672,7 +570,7 @@ export async function runLinkGeneration(
 
 			if (runLlm) {
 				const generator = llmGenerator;
-				const perekModel = catalogue.perakim.find((p) => p.id === row.perekId);
+				const perekModel = cataloguePerekById(catalogue, row.perekId);
 				const perekLabel = perekModel
 					? cataloguePerekLabel(perekModel)
 					: `פרק ${row.perekId}`;
@@ -692,7 +590,7 @@ export async function runLinkGeneration(
 								null,
 							coverageVerified: row.coverage_verified === 1,
 							coveringSources: snapshot.coveringSources.map((c) => {
-								const perek = catalogue.perakim.find((p) => p.id === c.perekId);
+								const perek = cataloguePerekById(catalogue, c.perekId);
 								return {
 									perekId: c.perekId,
 									pasuk: c.pasuk,
@@ -860,223 +758,5 @@ export async function runLinkGeneration(
 		runId,
 		outcomes,
 		prIds: data.dryRun ? [] : await articleLinkContributionIds(data.articleIds),
-	};
-}
-
-// ---------------------------------------------------------------------------
-// Review queue + detail
-// ---------------------------------------------------------------------------
-
-export interface ListProposalsFilter {
-	status?: LinkProposalStatus;
-	articleId?: number;
-	runId?: string;
-	limit?: number;
-}
-
-export async function listProposals(
-	data: ListProposalsFilter,
-): Promise<LinkProposal[]> {
-	await ensureLinkSchema();
-	const clauses: string[] = [];
-	const params: unknown[] = [];
-	if (data.status) {
-		clauses.push("p.status = ?");
-		params.push(data.status);
-	}
-	if (data.articleId) {
-		clauses.push("p.article_id = ?");
-		params.push(data.articleId);
-	}
-	if (data.runId) {
-		clauses.push("p.run_id = ?");
-		params.push(data.runId);
-	}
-	const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-	const limit = Math.min(Math.max(data.limit ?? 200, 1), 500);
-	const rows = await query<ProposalRow>(
-		`${PROPOSAL_SELECT} ${where}
-			 ORDER BY p.created_at DESC, p.id LIMIT ?`,
-		[...params, limit],
-	);
-	// Read each article once even if it backs several proposal rows.
-	const articleIds = [
-		...new Set(
-			rows.filter((r) => r.base_content_hash).map((r) => r.article_id),
-		),
-	];
-	const articles = articleIds.length
-		? await query<ArticleReviewSource & { id: number }>(
-				`SELECT ${ARTICLE_REVIEW_FIELDS} FROM tanah_article
-				 WHERE id IN (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS (id INT PATH '$')) ids)`,
-				[JSON.stringify(articleIds)],
-			)
-		: [];
-	const hashes = new Map(articles.map((a) => [a.id, articleReviewToken(a)]));
-	return rows.map((row) =>
-		rowToProposal(row, hashes.get(row.article_id) ?? null),
-	);
-}
-
-export interface LinkProposalDetail {
-	proposal: LinkProposal;
-	articleName: string;
-	liveSnapshot: ArticleLinkSnapshot;
-	liveContentHash: string;
-}
-
-export async function getProposalDetail(
-	id: string,
-): Promise<LinkProposalDetail | null> {
-	await ensureLinkSchema();
-	const rows = await query<ProposalRow>(`${PROPOSAL_SELECT} WHERE p.id = ?`, [
-		id,
-	]);
-	const row = rows[0];
-	if (!row) return null;
-	const article = await loadArticleRow(row.article_id);
-	if (!article) throw new Error(`מאמר ${row.article_id} לא נמצא`);
-	const liveContentHash = articleReviewToken(article);
-	return {
-		proposal: rowToProposal(row, liveContentHash),
-		articleName: article.name,
-		liveSnapshot: await loadSnapshot(article),
-		liveContentHash,
-	};
-}
-
-export interface LinkRunSummary {
-	runId: string;
-	generator: string;
-	proposals: number;
-	pending: number;
-	held: number;
-	approved: number;
-	applied: number;
-	rejected: number;
-	startedAt: string;
-}
-
-/** Run-grouped view of generation history for the queue header. */
-export async function listRuns(): Promise<LinkRunSummary[]> {
-	await ensureLinkSchema();
-	const rows = await query<{
-		run_id: string;
-		generator: string;
-		proposals: number;
-		pending: number;
-		held: number;
-		approved: number;
-		applied: number;
-		rejected: number;
-		started_at: string | Date;
-	}>(
-		`SELECT run_id, MIN(generator) AS generator, COUNT(*) AS proposals,
-			        SUM(status = 'pending') AS pending,
-			        SUM(status = 'held') AS held,
-			        SUM(status = 'approved') AS approved,
-			        SUM(status = 'applied') AS applied,
-			        SUM(status = 'rejected') AS rejected,
-			        MIN(created_at) AS started_at
-			 FROM tanah_article_link_proposal
-			 GROUP BY run_id ORDER BY started_at DESC LIMIT 50`,
-	);
-	return rows.map((row) => ({
-		runId: row.run_id,
-		generator: row.generator,
-		proposals: Number(row.proposals),
-		pending: Number(row.pending),
-		held: Number(row.held),
-		approved: Number(row.approved),
-		applied: Number(row.applied),
-		rejected: Number(row.rejected),
-		startedAt: toIso(row.started_at) ?? "",
-	}));
-}
-
-// ---------------------------------------------------------------------------
-// Review (approve / reject / edit) — the human gate. Generation never
-// approves its own output; every decision records the editor identity.
-// ---------------------------------------------------------------------------
-
-export interface ReviewInput {
-	id: string;
-	decision: "approve" | "reject";
-	reviewPatch?: ProposalTarget;
-	reviewNotes?: string;
-}
-
-/** Legacy review/apply URLs remain resolvable, but all decisions now belong to
- * the ordinary PR. A caller-supplied old reviewer string cannot grant authority. */
-export async function reviewProposal(
-	data: ReviewInput,
-	_reviewer: string,
-): Promise<{ id: string; status: LinkProposalStatus }> {
-	const { legacyArticleLinkContribution } = await import(
-		"./tanahpedia/contribution-article-import.server"
-	);
-	await ensureLinkSchema();
-	const pr = await legacyArticleLinkContribution(data.id);
-	if (!pr) throw new Error("ההצעה לא נמצאה");
-	throw new Error(`יש לסקור את PR #${pr.number}: /?tab=prs&id=${pr.id}`);
-}
-
-export interface ApplyOutcome {
-	id: string;
-	outcome: "applied" | "already-applied" | "stale" | "conflict" | "error";
-	detail?: string;
-}
-
-export async function applyProposals(
-	ids: string[],
-	_reviewer: string,
-): Promise<{ outcomes: ApplyOutcome[] }> {
-	await ensureLinkSchema();
-	const { legacyArticleLinkContribution } = await import(
-		"./tanahpedia/contribution-article-import.server"
-	);
-	const outcomes: ApplyOutcome[] = [];
-	for (const id of ids) {
-		const pr = await legacyArticleLinkContribution(id);
-		outcomes.push(
-			pr
-				? {
-						id,
-						outcome: pr.state === "merged" ? "already-applied" : "conflict",
-						detail: `יש לסקור ולמזג את PR #${pr.number}: /?tab=prs&id=${pr.id}`,
-					}
-				: { id, outcome: "error", detail: "ההצעה לא נמצאה" },
-		);
-	}
-	return { outcomes };
-}
-
-export interface LinkPipelineStatus {
-	schemaReady: boolean;
-	llmEnabled: boolean;
-	articleApiConfigured: boolean;
-	contractVersion: number;
-	supportedKeys: string[];
-	pendingKeys: string[];
-}
-
-/** Pipeline capability surface for the admin panel. */
-export async function pipelineStatus(): Promise<LinkPipelineStatus> {
-	return {
-		schemaReady: await linkSchemaDeployed(),
-		llmEnabled: llmConfigured() || llmCaller !== callOpenAiJson,
-		articleApiConfigured: articleApiConfigured(),
-		contractVersion: ARTICLE_RELATIONSHIP_REGISTRY.contractVersion,
-		supportedKeys: ARTICLE_RELATIONSHIP_REGISTRY.relationships
-			.filter(
-				(r) =>
-					r.key !== "author" &&
-					r.status === "supported" &&
-					r.operations.length > 1,
-			)
-			.map((r) => r.key),
-		pendingKeys: ARTICLE_RELATIONSHIP_REGISTRY.relationships
-			.filter((r) => r.status === "pending-schema")
-			.map((r) => r.key),
 	};
 }

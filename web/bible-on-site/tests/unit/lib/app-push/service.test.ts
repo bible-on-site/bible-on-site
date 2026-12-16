@@ -76,6 +76,7 @@ describe("app-push service", () => {
 			"not json",
 			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "UPPER-CASE" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "x" }),
+			JSON.stringify({ ...SERVICE_ACCOUNT, project_id: "other-project" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, client_email: "a@example.com" }),
 			JSON.stringify({ ...SERVICE_ACCOUNT, private_key: "not-pem" }),
 			JSON.stringify({ client_email: SERVICE_ACCOUNT.client_email }),
@@ -99,21 +100,6 @@ describe("app-push service", () => {
 				"FCM_SERVICE_ACCOUNT_JSON is malformed; app push is disabled",
 			);
 			warn.mockRestore();
-		});
-	});
-
-	describe("isPushSendAuthorized", () => {
-		const request = (authorization?: string) =>
-			new Request("http://localhost/api/push/device/daily", {
-				method: "POST",
-				headers: authorization ? { authorization } : {},
-			});
-
-		it("accepts only the exact bearer secret", () => {
-			expect(service.isPushSendAuthorized(request("Bearer s3cret"))).toBe(true);
-			expect(service.isPushSendAuthorized(request("Bearer wrong"))).toBe(false);
-			expect(service.isPushSendAuthorized(request("s3cret"))).toBe(false);
-			expect(service.isPushSendAuthorized(request())).toBe(false);
 		});
 	});
 

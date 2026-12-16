@@ -186,7 +186,24 @@ try {
       udid: process.env.MOBILE_UDID,
       appPath, keepData: process.env.MOBILE_KEEP_APP === "1",
       expectedBundleSha256: signal => bundleDigest(appPath, () => signal.throwIfAborted()),
-      report: value => appendFileSync(resolve(artifacts, "ios-preparation-observer.jsonl"), `${JSON.stringify(value)}\n`),
+      report: value => {
+        appendFileSync(resolve(artifacts, "ios-preparation-observer.jsonl"), `${JSON.stringify(value)}\n`);
+        if (value.phase === "reader" && value.event === "degraded") {
+          console.warn(`iOS diagnostic log reader ${value.source} exited while the simulator remained booted; continuing with degraded native-log evidence.`);
+        }
+      },
+      // The app stream owns the only launch-time PID evidence used by teardown;
+      // losing it cannot be downgraded to missing diagnostics.
+      requiredReaderIndexes: [0],
+      deviceBooted: async signal => {
+        const devicePlist = resolve(homedir(), "Library", "Developer", "CoreSimulator", "Devices",
+          process.env.MOBILE_UDID, "device.plist");
+        const { stdout } = await execute("/usr/bin/plutil",
+          ["-extract", "state", "raw", "-o", "-", devicePlist], { timeout: 5000, signal });
+        const state = stdout.trim();
+        if (!/^[0-4]$/.test(state)) throw new Error(`Unexpected simulator state '${state}' in ${devicePlist}.`);
+        return state === "3";
+      },
       installer: async ({ nonce, deadlineMs, keepData, signal, environment }) => {
         try {
           const output = await executeOwnedIosInstaller({ appPath, udid: process.env.MOBILE_UDID, nonce, deadlineMs, keepData, signal,

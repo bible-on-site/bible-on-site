@@ -7,6 +7,8 @@ namespace BibleOnSite.Tests.Models;
 /// so the row template's typed bindings never see a nullable chain, and
 /// pasuk rows mirror their <see cref="PasukDisplayItem"/> exactly.
 /// </summary>
+// FormattedText identity depends on the global rendering settings and shared MRU cache.
+[Collection("Application state")]
 public class ParashaDisplayItemTests
 {
     private static Pasuk PasukOf(int num) => new()
