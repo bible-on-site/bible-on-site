@@ -197,6 +197,7 @@ async function fetchMirror(url, options, redirects = 5) {
 export async function selectUbuntuArchives(
 	codename,
 	fetchMetadata = fetchMirror,
+	retryDeadline = false,
 ) {
 	if (typeof codename !== "string" || !/^[a-z][a-z0-9]*$/.test(codename)) {
 		throw new Error("Cannot determine the runner's Ubuntu codename");
@@ -331,6 +332,17 @@ export async function selectUbuntuArchives(
 	const results = await Promise.all(probes);
 	const verified = candidates.filter((candidate, index) => results[index]);
 	if (!verified.length) {
+		// A slow runner can exhaust the shared budget partway through the
+		// package index on every mirror. Join the first probes before a single
+		// new window. HTTP and validation errors stay terminal.
+		if (
+			retryDeadline &&
+			failures.length &&
+			failures.every((failure) => failure.reason === "deadline")
+		) {
+			console.warn("All Ubuntu mirror probes timed out. Rechecking once.");
+			return selectUbuntuArchives(codename, fetchMetadata);
+		}
 		throw new Error(
 			"No Ubuntu mirror served signed release metadata and a package download within five seconds",
 			{
@@ -375,7 +387,11 @@ export async function configureUbuntuAptMirrors(
 	const codename =
 		options.codename ??
 		osRelease.match(/^VERSION_CODENAME=["']?([a-z0-9]+)["']?$/m)?.[1];
-	const mirrors = await selectUbuntuArchives(codename, options.fetchMetadata);
+	const mirrors = await selectUbuntuArchives(
+		codename,
+		options.fetchMetadata,
+		options.retryDeadline,
+	);
 	const next = preferUbuntuArchives(contents, mirrors);
 	if (next === contents) return false;
 	await writeFile(file, next);
@@ -387,5 +403,5 @@ if (
 	process.argv[1] &&
 	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-	await configureUbuntuAptMirrors(process.argv[2]);
+	await configureUbuntuAptMirrors(process.argv[2], { retryDeadline: true });
 }

@@ -622,3 +622,54 @@ test("stalled headers and bodies share one five-second cap and leave the source 
 		10,
 	);
 });
+
+test("only a full deadline failure gets a fresh serial probe window", async (t) => {
+	const directory = await fixture(t);
+	const file = join(directory, "apt-mirrors.txt");
+	const expired = () =>
+		AbortSignal.abort(new DOMException("timeout", "TimeoutError"));
+	let windows = 0;
+	let recover = true;
+	t.mock.method(AbortSignal, "timeout", (ms) => {
+		assert.equal(ms, 5000);
+		windows++;
+		return recover && windows === 2 ? new AbortController().signal : expired();
+	});
+	const retry = {
+		codename: "resolute",
+		retryDeadline: true,
+		fetchMetadata: async (url, { signal }) => {
+			signal.throwIfAborted();
+			return healthyArchive(url);
+		},
+	};
+	await writeFile(file, mirrors);
+	assert.equal(await configureUbuntuAptMirrors(file, retry), true);
+	assert.equal(windows, 2);
+	assert.match(await readFile(file, "utf8"), /^https:\/\/archive\.ubuntu\.com/);
+	recover = false;
+	windows = 0;
+	await writeFile(file, mirrors);
+	await assert.rejects(
+		configureUbuntuAptMirrors(file, retry),
+		/No Ubuntu mirror/,
+	);
+	assert.equal(windows, 2);
+	assert.equal(await readFile(file, "utf8"), mirrors);
+});
+
+test("invalid signed metadata cannot trigger a second probe window", async () => {
+	const signals = new Set();
+	await assert.rejects(
+		selectUbuntuArchives(
+			"resolute",
+			async (_url, { signal }) => {
+				signals.add(signal);
+				return new Response("not a signed release");
+			},
+			true,
+		),
+		/No Ubuntu mirror/,
+	);
+	assert.equal(signals.size, 1);
+});
