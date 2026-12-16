@@ -24,7 +24,7 @@
     <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.20" />
     <PackageReference Include="GraphQL.Client" Version="6.1.0" />
     <PackageReference Include="GraphQL.Client.Serializer.SystemTextJson" Version="6.1.0" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
@@ -42,6 +42,7 @@
     <Compile Include="..\BibleOnSite\Services\AccessibilityStatement.cs" Link="Services\AccessibilityStatement.cs" />
     <Compile Include="..\BibleOnSite\Services\CopyrightReport.cs" Link="Services\CopyrightReport.cs" />
     <Compile Include="..\BibleOnSite\Services\IRecitationAudioDecoder.cs" Link="Services\IRecitationAudioDecoder.cs" />
+    <Compile Include="..\BibleOnSite\Services\MpegRecitationAudioDecoder.cs" Link="Services\MpegRecitationAudioDecoder.cs" />
     <Compile Include="..\BibleOnSite\Services\RecitationService.cs" Link="Services\RecitationService.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\RecitationPreferencesViewModel.cs" Link="ViewModels\RecitationPreferencesViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\RecitationPacksViewModel.cs" Link="ViewModels\RecitationPacksViewModel.cs" />
@@ -118,6 +119,8 @@
     <Compile Include="..\BibleOnSite\Controls\ExtensionPacksView.xaml.cs" Link="Controls\ExtensionPacksView.xaml.cs" />
     <!-- Exercise the articles-mode capability contract on the real menu code-behind with the test XAML shell. -->
     <Compile Include="..\BibleOnSite\Controls\ReaderMenuPanel.xaml.cs" Link="Controls\ReaderMenuPanel.xaml.cs" />
+    <!-- Exercise the author card bindable contract without device-only XAML inflation. -->
+    <Compile Include="..\BibleOnSite\Controls\AuthorArticleCard.xaml.cs" Link="Controls\AuthorArticleCard.xaml.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\IPerushimSheetViewModel.cs" Link="ViewModels\IPerushimSheetViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\MasoraViewModel.cs" Link="ViewModels\MasoraViewModel.cs" />
     <Compile Include="..\BibleOnSite\ViewModels\MasoraViewModel.Perushim.cs" Link="ViewModels\MasoraViewModel.Perushim.cs" />

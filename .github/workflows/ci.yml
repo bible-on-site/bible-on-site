@@ -980,6 +980,17 @@ jobs:
           docker-images: true
           swap-storage: false
 
+      - name: Start RustFS and initialize S3 buckets
+        id: rustfs
+        background: true
+        working-directory: ${{ github.workspace }}
+        run: |
+          if ! docker compose -f devops/docker-compose.yml up -d --wait --wait-timeout 180; then
+            docker compose -f devops/docker-compose.yml logs
+            exit 1
+          fi
+          docker compose -f devops/docker-compose.yml run --build --rm --no-deps rustfs-init
+
       - name: Merge and audit approved recitation timings
         run: |
           python ../../data/recitation/publish.py
@@ -1067,18 +1078,15 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.DATA_DIRECTORY }}/mysql/perushim-sql-master"
 
       - name: Setup Rust
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-make
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: taiki-e/install-action@v2
         with:
           # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
           tool: cargo-make@0.37.24
 
       - name: Cache Cargo dependencies
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -1086,6 +1094,15 @@ jobs:
 
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Pre-build data crates for fixture population
+        id: crates
+        background: true
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        run: cargo build --release -p db-populator -p s3-populator
+
+      - name: Wait for data crate build
+        wait: crates
 
       - name: Populate MySQL for build
         if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
@@ -1099,6 +1116,13 @@ jobs:
           # population instead of running mysql-populate a second time.
           node ../web/bible-on-site/launch-e2e-server.mts --record-populate-marker
 
+      - name: Wait for RustFS and S3 buckets
+        wait: rustfs
+
+      - name: Populate S3 test assets
+        working-directory: ${{ env.DATA_DIRECTORY }}
+        run: cargo make s3-populate-test
+
       - name: Report disk space before website build
         run: df -h .
 
@@ -1106,6 +1130,8 @@ jobs:
         id: bun-build
         env:
           DB_URL: ${{ (needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true') && 'mysql://root:test_123@127.0.0.1:3306/tanah_test' || '' }}
+          S3_ENDPOINT: http://localhost:4566
+          S3_BUCKET: bible-on-site-assets-test
         run: |
           df -h .
           for path in .next/cache node_modules ../../data/target; do
@@ -1146,6 +1172,8 @@ jobs:
 
       - name: Perf Test
         id: bun-perf-test
+        env:
+          PERF_REQUIRE_IMAGE_FIXTURE: "1"
         run: bun run test:perf
 
       - name: Store Website Performance Diagnostics
@@ -2814,7 +2842,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
 
       # The generated bulletin text contract lives here, not in
       # recitation_ci: bulletin-only extractor edits and native SQLite
@@ -2907,7 +2935,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
       - name: Install CI policy and storage test dependencies
         run: bun install --cwd devops --frozen-lockfile
       - name: Test alignment invariants without downloading GPU models
@@ -3054,26 +3082,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-        run: |
-          if [ "${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}" != "true" ] && [ "${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true" ]; then
-            gh run download ${{ github.run_id }} -n ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }} -D /tmp
-            docker load --input /tmp/sefaria-mongo-image.tar
-            rm -f /tmp/sefaria-mongo-image.tar
-          else
-            for attempt in 1 2 3 4 5; do
-              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
-                break
-              fi
-              if [ "$attempt" -eq 5 ]; then
-                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
-                exit 1
-              fi
-              retry_delay=$((attempt * 5))
-              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
-              sleep "$retry_delay"
-            done
-          fi
-          df -h /
+          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
+          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
+        run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"
 
       - name: Lint
         id: lint
@@ -3297,26 +3308,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-        run: |
-          if [ "${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}" != "true" ] && [ "${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true" ]; then
-            gh run download ${{ github.run_id }} -n ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }} -D /tmp
-            docker load --input /tmp/sefaria-mongo-image.tar
-            rm -f /tmp/sefaria-mongo-image.tar
-          else
-            for attempt in 1 2 3 4 5; do
-              if echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin && docker pull "$SEFARIA_MONGO_IMAGE"; then
-                break
-              fi
-              if [ "$attempt" -eq 5 ]; then
-                echo "::error::Failed to pull $SEFARIA_MONGO_IMAGE after 5 attempts"
-                exit 1
-              fi
-              retry_delay=$((attempt * 5))
-              echo "::warning::docker login/pull failed on attempt $attempt/5; retrying in ${retry_delay}s"
-              sleep "$retry_delay"
-            done
-          fi
-          df -h /
+          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
+          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
+        run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

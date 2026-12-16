@@ -1,5 +1,15 @@
 namespace BibleOnSite.Controls;
 
+/// <summary>Null-safe color lookup in the application resource dictionary.</summary>
+internal static class ThemeResourceColor
+{
+    public static Color? Get(string key) =>
+        Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue(key, out var value) == true
+            && value is Color color
+            ? color
+            : null;
+}
+
 /// <summary>Shared action hierarchy for XAML and code-created buttons.</summary>
 public static class AppButtonStyles
 {

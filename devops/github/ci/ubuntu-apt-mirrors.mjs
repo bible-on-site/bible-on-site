@@ -17,7 +17,7 @@ const candidates = [
 const signedMetadataHeader = "-----BEGIN PGP SIGNED MESSAGE-----";
 // A bounded slice of a package index is enough to reach the first Filename
 // field, and a bounded slice of the package proves the pool path serves bytes.
-const packageIndexCap = 256 * 1024;
+const packageIndexCap = 16 * 1024;
 const packageDownloadCap = 4 * 1024;
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const networkCodes = new Set([
@@ -178,7 +178,7 @@ function packageFilename(index) {
 // fetch can crash after an HTTP/2 socket idles (nodejs/undici#5936).
 async function fetchMirror(url, options, redirects = 5) {
 	const response = await new Promise((resolve, reject) => {
-		https.get(url, { ...options, agent: false }, resolve).once("error", reject);
+		https.get(url, options, resolve).once("error", reject);
 	});
 	const { statusCode: status, headers } = response;
 	if (redirectStatuses.has(status) && headers.location) {
@@ -194,10 +194,21 @@ async function fetchMirror(url, options, redirects = 5) {
 }
 
 /** Probe every suite and a real package download before ranking a mirror. */
-export async function selectUbuntuArchives(
-	codename,
-	fetchMetadata = fetchMirror,
-) {
+export async function selectUbuntuArchives(codename, fetchMetadata) {
+	if (fetchMetadata) return probeArchives(codename, fetchMetadata);
+	// The index and package follow a completed metadata request on the same
+	// host. Reuse that connection within this probe, then close idle sockets.
+	const agent = new https.Agent({ keepAlive: true, maxFreeSockets: 1 });
+	try {
+		return await probeArchives(codename, (url, options) =>
+			fetchMirror(url, { ...options, agent }),
+		);
+	} finally {
+		agent.destroy();
+	}
+}
+
+async function probeArchives(codename, fetchMetadata) {
 	if (typeof codename !== "string" || !/^[a-z][a-z0-9]*$/.test(codename)) {
 		throw new Error("Cannot determine the runner's Ubuntu codename");
 	}

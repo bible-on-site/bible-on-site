@@ -314,6 +314,30 @@ public class TanahpediaServiceTests
     }
 
     [Fact]
+    public async Task GetEntitiesWithEntriesAsync_fetches_every_offset_page()
+    {
+        var firstPage = string.Join(",", Enumerable.Range(1, 500).Select(i =>
+            $"{{\"entityId\":\"en{i}\",\"entityType\":\"PERSON\",\"entityName\":\"נ{i}\",\"linkedEntries\":[]}}"));
+        var transport = new GraphQLTransport();
+        transport.Respond = _ =>
+        {
+            var json = transport.Requests.Count == 1
+                ? $"{{\"data\":{{\"tanahpediaEntities\":[{firstPage}]}}}}"
+                : "{\"data\":{\"tanahpediaEntities\":[{\"entityId\":\"en501\",\"entityType\":\"PERSON\",\"entityName\":\"נ501\",\"linkedEntries\":[]}]}}";
+            return Task.FromResult(GraphQLTransport.JsonResponse(json));
+        };
+        var service = CreateService(transport);
+
+        var entities = await service.GetEntitiesWithEntriesAsync("PERSON", null, TestContext.Current.CancellationToken);
+
+        entities.Should().HaveCount(501);
+        transport.Requests.Should().HaveCount(2);
+        transport.Requests[0].Should().Contain("\"offset\":0");
+        transport.Requests[1].Should().Contain("\"offset\":500");
+        transport.Requests[1].Should().Contain("\"limit\":500");
+    }
+
+    [Fact]
     public async Task GetTodayEntitiesAsync_maps_entities()
     {
         var transport = new GraphQLTransport("""

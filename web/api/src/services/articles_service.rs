@@ -11,6 +11,30 @@ use entities::article_covering_source::{
 };
 use sea_orm::{ColumnTrait, DbErr, DerivePartialModel, EntityTrait, QueryFilter, QueryOrder};
 
+/// Whole-word length of the bounded opening preview list clients render.
+pub const ARTICLE_OPENING_PREVIEW_WORDS: usize = 20;
+
+/// Plain-text opening of an article body: the first configured whole words,
+/// with one ellipsis when the body continues. A leading heading that repeats
+/// the article title is omitted; remaining markup is stripped through the same
+/// block-aware conversion the article search index uses.
+pub fn opening_preview(content: Option<&str>, title: &str) -> Option<String> {
+    let plain = text::strip_html(text::strip_leading_title_h1(content?, title));
+    let mut words = plain.split_whitespace();
+    let preview = words
+        .by_ref()
+        .take(ARTICLE_OPENING_PREVIEW_WORDS)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if preview.is_empty() {
+        return None;
+    }
+    if words.next().is_some() {
+        return Some(format!("{preview}…"));
+    }
+    Some(preview)
+}
+
 /// Starter-list projection of `tanah_article`: every column except `content`,
 /// whose full HTML body starter clients never read (bodies load via `article(id)`).
 #[derive(Debug, Clone, DerivePartialModel)]
@@ -79,6 +103,23 @@ pub async fn find_by_ids(db: &Database, ids: &[i32]) -> Result<Vec<Model>, Servi
     }
     Entity::find()
         .filter(Column::Id.is_in(ids.iter().copied()))
+        .all(db.get_connection())
+        .await
+        .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
+}
+
+/// The no-body projection of `find_by_ids` for list/card payloads whose
+/// callers did not select `articleContent`.
+pub async fn find_summaries_by_ids(
+    db: &Database,
+    ids: &[i32],
+) -> Result<Vec<ArticleSummary>, ServiceError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Entity::find()
+        .filter(Column::Id.is_in(ids.iter().copied()))
+        .into_partial_model::<ArticleSummary>()
         .all(db.get_connection())
         .await
         .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
@@ -591,6 +632,63 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn opening_preview_bounds_long_bodies_to_twenty_words_with_an_ellipsis() {
+        let words = (1..=21)
+            .map(|index| format!("מילה{index}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        let preview = opening_preview(
+            Some(&format!("<h2>פתיחה</h2><p>{words}</p>")),
+            "כותרת המאמר",
+        )
+        .unwrap();
+
+        assert_eq!(
+            preview,
+            format!(
+                "פתיחה {}…",
+                (1..=19)
+                    .map(|index| format!("מילה{index}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        );
+    }
+
+    #[test]
+    fn opening_preview_keeps_short_bodies_without_an_ellipsis() {
+        let preview = opening_preview(Some("<p>אחת <b>שתיים</b></p>"), "כותרת המאמר").unwrap();
+
+        assert_eq!(preview, "אחת שתיים");
+    }
+
+    #[test]
+    fn opening_preview_omits_the_duplicated_leading_title_heading() {
+        let preview = opening_preview(
+            Some("<h1>מלחמת עמלק – ויהי ידיו אמונה</h1><p>החכמה הא-להית המחנכת</p>"),
+            "מלחמת עמלק – ויהי ידיו אמונה",
+        )
+        .unwrap();
+
+        assert_eq!(preview, "החכמה הא-להית המחנכת");
+    }
+
+    #[test]
+    fn opening_preview_keeps_a_leading_heading_that_differs_from_the_title() {
+        let preview =
+            opening_preview(Some("<h1>פתיחת המאמר</h1><p>גוף המאמר</p>"), "כותרת המאמר").unwrap();
+
+        assert_eq!(preview, "פתיחת המאמר גוף המאמר");
+    }
+
+    #[test]
+    fn opening_preview_returns_none_without_body_words() {
+        assert_eq!(opening_preview(None, "כותרת המאמר"), None);
+        assert_eq!(opening_preview(Some("<p>   </p>"), "כותרת המאמר"), None);
+    }
+
     #[tokio::test]
     async fn find_one_by_id_returns_internal_server_error_on_db_failure() {
         let db = create_mock_db_with_query_error("Connection lost");
@@ -712,6 +810,36 @@ mod tests {
         let result = find_all_summaries(&db).await;
 
         assert!(result.is_err());
+        assert!(matches!(
+            result.unwrap_err(),
+            ServiceError::InternalServerError(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn find_summaries_by_ids_short_circuits_empty_ids_without_querying() {
+        let db =
+            Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
+
+        let result = find_summaries_by_ids(&db, &[])
+            .await
+            .expect("empty ids should not query");
+
+        assert!(result.is_empty());
+        assert!(
+            db.get_connection()
+                .clone()
+                .into_transaction_log()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn find_summaries_by_ids_returns_internal_server_error_on_db_failure() {
+        let db = create_mock_db_with_query_error("Connection lost");
+
+        let result = find_summaries_by_ids(&db, &[1]).await;
+
         assert!(matches!(
             result.unwrap_err(),
             ServiceError::InternalServerError(_)

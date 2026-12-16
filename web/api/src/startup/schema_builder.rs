@@ -309,6 +309,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn author_articles_expose_a_bounded_opening_preview() {
+        let mut model = article_model(7, 42, 3);
+        model.content = Some("<h2>פתיחה</h2><p>אחת שתיים שלוש</p><p>ארבע חמש שש</p>".to_string());
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entities::article::Model, Vec<_>, _>([vec![model]])
+                .into_connection(),
+        );
+        let schema = build_schema(&db, &ArticleSearchIndex::new(db.clone()));
+
+        let response = schema
+            .execute(Request::new(
+                "{ articlesByAuthorId(authorId: 3) { id name openingPreview } }",
+            ))
+            .await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let article = &response.data.into_json().unwrap()["articlesByAuthorId"][0];
+        assert_eq!(
+            article["openingPreview"],
+            "פתיחה אחת שתיים שלוש ארבע חמש שש"
+        );
+    }
+
+    #[tokio::test]
     async fn article_metric_selection_keeps_aliases_and_named_fragments() {
         for query in [
             "{ articleById(id: 7) { id ...MetricFields } } fragment MetricFields on Article { estimate: readingMetric { wordCount } }",
@@ -1310,6 +1335,7 @@ mod tests {
 
         let target_row = |entry_id: &str| {
             [
+                ("name", Value::from("משה".to_string())),
                 ("entry_id", Value::from(entry_id.to_string())),
                 ("unique_name", Value::from("משה-רבנו".to_string())),
                 ("title", Value::from("משה רבנו".to_string())),
@@ -1326,7 +1352,7 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![target_row("e1")],
                 ])
-                // tanahpediaEntryAliases → names, then per-name targets + holder.
+                // tanahpediaEntryAliases → names, then grouped per-name targets + holder.
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![[("name", Value::from("משה".to_string()))]
                         .into_iter()
@@ -1336,7 +1362,9 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                     vec![target_row("e1")],
                 ])
-                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![],
+                ])
                 // saveTanahpediaAlias → lock, holder none, current empty,
                 // existing unique_name, then delete + insert execs.
                 .append_query_results::<entities::tanahpedia::entry_synonym::Model, Vec<entities::tanahpedia::entry_synonym::Model>, _>([

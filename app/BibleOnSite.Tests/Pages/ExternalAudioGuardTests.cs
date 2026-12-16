@@ -40,11 +40,13 @@ public class ExternalAudioGuardTests
     public void RecitationPages_KeepPlayerConstructionLazy(string fileName)
     {
         var source = ReadPage(fileName);
-        // Exactly one MediaElement may exist — inside the lazy host factory —
-        // so recitation surfaces never activate the session before a valid
-        // playback request (#2283, #2642).
+        // The page creates a fresh native player for each source, only after
+        // the single playback entry point has finished preparing audio.
         Assert.Equal(1, Occurrences(source, "new MediaElement"));
-        Assert.Contains("GetOrCreatePlayer", source);
+        Assert.Equal(2, Occurrences(source, "CreateRecitationPlayer()"));
+        var prepare = source.IndexOf("await RecitationService.Instance.PrepareAudioAsync(", StringComparison.Ordinal);
+        var create = source.IndexOf("var player = CreateRecitationPlayer();", StringComparison.Ordinal);
+        Assert.True(prepare >= 0 && create > prepare);
         // And every playback surface marks its audio claim so ownership is
         // released once playback pauses, stops, ends or is left behind.
         Assert.Contains("PlaybackAudioOwnership", source);

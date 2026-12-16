@@ -11,8 +11,10 @@ import {
 import { Skeleton } from "@/app/components/Skeleton";
 import { PasukPreviewLink } from "@/app/pedia/components/PasukPreviewLink";
 import {
+	isSearchQueryOverlong,
 	parseSearchTypes,
 	SEARCH_LIMIT_DEFAULT,
+	SEARCH_QUERY_MAX_CHARS,
 	SEARCH_RESULT_TYPES,
 	SEARCH_TYPE_LABELS,
 	SEARCH_TYPE_ORDER,
@@ -63,7 +65,18 @@ interface SearchExperienceProps {
 	initialError?: boolean;
 }
 
-type Status = "idle" | "loading" | "success" | "error";
+type Status = "idle" | "loading" | "success" | "error" | "invalid";
+
+function initialStatus(
+	query: string,
+	results: SearchResponse | null,
+	searchFailed: boolean,
+): Status {
+	if (isSearchQueryOverlong(query)) return "invalid";
+	if (results) return "success";
+	if (searchFailed) return "error";
+	return "idle";
+}
 
 export function SearchExperience({
 	initialQuery,
@@ -88,8 +101,8 @@ export function SearchExperience({
 
 	const [input, setInput] = useState(initialQuery);
 	const [results, setResults] = useState<SearchResponse | null>(initialResults);
-	const [status, setStatus] = useState<Status>(
-		initialResults ? "success" : initialError ? "error" : "idle",
+	const [status, setStatus] = useState<Status>(() =>
+		initialStatus(initialQuery, initialResults, initialError),
 	);
 	/**
 	 * Bump to force the URL→results effect to refetch the *unchanged*
@@ -167,7 +180,7 @@ export function SearchExperience({
 		setLastInitialKey(initialKey);
 		resolvedFor.current = initialKey;
 		setResults(initialResults);
-		setStatus(initialResults ? "success" : initialError ? "error" : "idle");
+		setStatus(initialStatus(initialQuery, initialResults, initialError));
 		setInput(initialQuery);
 		setUrlState({ query: initialQuery, types: initialTypes });
 	}
@@ -199,6 +212,12 @@ export function SearchExperience({
 		const isRetry = retryTick !== consumedRetryTick.current;
 		consumedRetryTick.current = retryTick;
 		if (urlKey === resolvedFor.current && !isRetry) return;
+		if (isSearchQueryOverlong(urlQuery)) {
+			resolvedFor.current = urlKey;
+			setResults(null);
+			setStatus("invalid");
+			return;
+		}
 		if (!urlQuery) {
 			resolvedFor.current = urlKey;
 			setResults(null);
@@ -336,13 +355,15 @@ export function SearchExperience({
 	const statusMessage =
 		status === "loading"
 			? "מחפש..."
-			: status === "error"
-				? "שגיאה בחיפוש. נסו שוב"
-				: results && urlQuery
-					? totalCount > 0
-						? `נמצאו ${totalCount} תוצאות`
-						: "לא נמצאו תוצאות"
-					: "";
+			: status === "invalid"
+				? `מונח החיפוש ארוך מדי. קצרו אותו ל-${SEARCH_QUERY_MAX_CHARS} תווים או פחות`
+				: status === "error"
+					? "שגיאה בחיפוש. נסו שוב"
+					: results && urlQuery
+						? totalCount > 0
+							? `נמצאו ${totalCount} תוצאות`
+							: "לא נמצאו תוצאות"
+						: "";
 
 	return (
 		<div className={styles.experience}>

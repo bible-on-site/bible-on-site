@@ -122,6 +122,12 @@ public sealed class ReaderCarousel
         // to the touch hint on Windows. Exactly one reader page fills a
         // Windows viewport; the hint belongs only to touch carousels.
         _ui.Carousel.PeekAreaInsets = new Thickness(0);
+        // Reader navigation already requests explicit instant jumps. Keep
+        // MAUI's property-change synchronization instant as well: its animated
+        // far jump first guesses an offset before the virtualized target exists,
+        // and during a startup resize that in-flight guess can continue past the
+        // exact jump into a recycled wrong perek (#3969).
+        _ui.Carousel.IsScrollAnimated = false;
         _ui.Carousel.Loaded += (_, _) =>
         {
             HookWindowsResizeList();
@@ -138,23 +144,59 @@ public sealed class ReaderCarousel
     /// <summary>
     /// Jumps the carousel to a programmatically requested index — instantly, so
     /// a navigation never animates through every intermediate position (which
-    /// would cascade CurrentItemChanged). The guard holds across the native
-    /// scroll so its echo events stay ignored. The two-way Position binding is
-    /// deliberately not poked: it would queue a second, animated scroll that
-    /// can overshoot the target.
+    /// would cascade CurrentItemChanged). The guard holds across the scroll so
+    /// its echo events stay ignored.
     /// </summary>
     public void ScrollToUnit(int index)
     {
         IsInitializing = true;
         try
         {
-            _ui.Carousel.ScrollTo(index, animate: false);
+#if WINDOWS
+            if (TryScrollToUnitNative(index))
+            {
+                return;
+            }
+#endif
+            // Center cannot degenerate into MakeVisible's no-op when one edge
+            // of the adjacent unit already peeks into the viewport on Windows.
+            // A full-width unit lands centered either way.
+            _ui.Carousel.ScrollTo(index, position: ScrollToPosition.Center, animate: false);
         }
         finally
         {
             IsInitializing = false;
         }
     }
+
+#if WINDOWS
+    /// <summary>
+    /// WinUI can treat the adjacent full-width RTL item as visible at a
+    /// subpixel edge, so MAUI's managed Center request may wait forever for a
+    /// scroll completion that never arrives. Complete the native jump before
+    /// the carousel's snap-to-current pass, then publish the logical position:
+    /// publishing it earlier lets that pass restore the previous unit, while
+    /// after alignment the Position echo is already a no-op.
+    /// </summary>
+    private bool TryScrollToUnitNative(int index)
+    {
+        if (_ui.Carousel.Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.ListViewBase list ||
+            index < 0 || index >= list.Items.Count ||
+            list.Items[index] is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry ||
+            FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list) is null)
+        {
+            return false;
+        }
+
+        list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Leading);
+        // ScrollIntoView only starts the virtualized jump. Finishing the pending
+        // layout synchronously makes the target realized and aligned before the
+        // native carousel handler computes the item it wants to snap back to.
+        list.UpdateLayout();
+        _ui.Carousel.Position = index;
+        return true;
+    }
+#endif
 
     /// <summary>
     /// Plays the resnap a mid-load resize queued. Call once the loading path

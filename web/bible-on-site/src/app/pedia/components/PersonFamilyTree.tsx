@@ -114,7 +114,7 @@ function PersonSexMark({ sex }: { sex: string | null }) {
 	return (
 		<span
 			className={`${styles.sexMark} ${sexClass}`}
-			title={label ?? undefined}
+			title={label}
 			aria-hidden="true"
 		>
 			{mark}

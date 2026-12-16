@@ -72,8 +72,8 @@ export function proposedProperty(
 	property: string,
 ): boolean {
 	if (change.kind === "place_profile") {
-		const after = change.after as unknown as PlaceProfileChange;
-		const before = change.before as unknown as PlaceProfileBase | null;
+		const after = change.after as PlaceProfileChange;
+		const before = change.before as PlaceProfileBase | null;
 		if (placeEntryProperties.has(property)) return Boolean(after.entry);
 		if (!placePointProperties.has(property) || !after.identification)
 			return false;

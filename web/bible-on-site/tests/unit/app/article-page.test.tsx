@@ -17,6 +17,14 @@ jest.mock("next/cache", () => ({
 	unstable_cache: (fn: (...args: never[]) => unknown) => fn,
 }));
 
+jest.mock("../../../src/lib/reading-metrics", () => ({
+	...jest.requireActual("../../../src/lib/reading-metrics"),
+	getArticleProgressUnits: jest.fn(),
+	getPerekMetric: jest.fn(),
+	getPerekProgressUnits: jest.fn(),
+	getPerushProgressUnits: jest.fn(),
+}));
+
 jest.mock("../../../src/lib/seo/perek-images-data", () => ({
 	getPerekImagesByChapter: jest.fn(async () => ({})),
 }));
@@ -151,10 +159,17 @@ import {
 	getPerushDetail,
 	getPerushimByPerekId,
 } from "../../../src/lib/perushim";
+import {
+	getArticleProgressUnits,
+	getPerekMetric,
+	getPerekProgressUnits,
+	getPerushProgressUnits,
+} from "../../../src/lib/reading-metrics";
 import { SITE_ORIGIN } from "../../../src/lib/seo/jsonld";
 import { NOT_FOUND_METADATA } from "../../../src/lib/seo/missing-page";
 import type { PerekIllustration } from "../../../src/lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../../../src/lib/seo/perek-images-data";
+import { fetchAllEntityRefs } from "../../../src/lib/tanahpedia/perek-entity-refs";
 
 const mockGetArticleById = getArticleById as jest.MockedFunction<
 	typeof getArticleById
@@ -194,6 +209,32 @@ const mockGetPerekImagesByChapter =
 	getPerekImagesByChapter as jest.MockedFunction<
 		typeof getPerekImagesByChapter
 	>;
+const mockFetchAllEntityRefs = fetchAllEntityRefs as jest.MockedFunction<
+	typeof fetchAllEntityRefs
+>;
+const mockGetArticleProgressUnits =
+	getArticleProgressUnits as jest.MockedFunction<
+		typeof getArticleProgressUnits
+	>;
+const mockGetPerekMetric = getPerekMetric as jest.MockedFunction<
+	typeof getPerekMetric
+>;
+const mockGetPerekProgressUnits =
+	getPerekProgressUnits as jest.MockedFunction<
+		typeof getPerekProgressUnits
+	>;
+const mockGetPerushProgressUnits =
+	getPerushProgressUnits as jest.MockedFunction<
+		typeof getPerushProgressUnits
+	>;
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((resolvePromise) => {
+		resolve = resolvePromise;
+	});
+	return { promise, resolve };
+}
 
 const sampleIllustration: PerekIllustration = {
 	id: 7,
@@ -244,6 +285,10 @@ describe("[slug] page", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 		mockGetPerekImagesByChapter.mockResolvedValue({});
+		mockGetArticleProgressUnits.mockResolvedValue([]);
+		mockGetPerekMetric.mockResolvedValue(null);
+		mockGetPerekProgressUnits.mockResolvedValue([]);
+		mockGetPerushProgressUnits.mockResolvedValue([]);
 	});
 
 	describe("generateStaticParams", () => {
@@ -673,6 +718,58 @@ describe("[slug] page", () => {
 			});
 			mockGetPerekIdsForSefer.mockReturnValue([5]);
 			mockGetPerushimByPerekId.mockResolvedValue([]);
+		});
+
+		it("starts independent perek-scoped reads before awaiting them", async () => {
+			const articlesGate = deferred<
+				Awaited<ReturnType<typeof getArticleSummariesByPerekId>>
+			>();
+			const furtherGate = deferred<
+				Awaited<ReturnType<typeof getFurtherReadingSummariesByPerekId>>
+			>();
+			const perushimGate = deferred<
+				Awaited<ReturnType<typeof getPerushimByPerekId>>
+			>();
+			const entityRefsGate = deferred<
+				Awaited<ReturnType<typeof fetchAllEntityRefs>>
+			>();
+			const imagesGate = deferred<
+				Awaited<ReturnType<typeof getPerekImagesByChapter>>
+			>();
+			const progressGate = deferred<
+				Awaited<ReturnType<typeof getPerekProgressUnits>>
+			>();
+			const metricGate = deferred<Awaited<ReturnType<typeof getPerekMetric>>>();
+			mockGetArticlesByPerekId.mockReturnValue(articlesGate.promise);
+			mockGetFurtherReading.mockReturnValue(furtherGate.promise);
+			mockGetPerushimByPerekId.mockReturnValue(perushimGate.promise);
+			mockFetchAllEntityRefs.mockReturnValue(entityRefsGate.promise);
+			mockGetPerekImagesByChapter.mockReturnValue(imagesGate.promise);
+			mockGetPerekProgressUnits.mockReturnValue(progressGate.promise);
+			mockGetPerekMetric.mockReturnValue(metricGate.promise);
+
+			const pagePromise = ArticlePage({
+				params: Promise.resolve({ number: "5", slug: "42" }),
+			});
+			await Promise.resolve();
+
+			expect(mockGetArticlesByPerekId).toHaveBeenCalledWith(5);
+			expect(mockGetFurtherReading).toHaveBeenCalledWith(5);
+			expect(mockGetPerushimByPerekId).toHaveBeenCalledWith(5);
+			expect(mockFetchAllEntityRefs).toHaveBeenCalledWith([5]);
+			expect(mockGetPerekImagesByChapter).toHaveBeenCalledWith();
+			expect(mockGetPerekProgressUnits).toHaveBeenCalledWith(5);
+			expect(mockGetPerekMetric).toHaveBeenCalledWith(5);
+			expect(mockGetArticleById).not.toHaveBeenCalled();
+
+			articlesGate.resolve([sampleArticleSummary]);
+			furtherGate.resolve([]);
+			perushimGate.resolve([]);
+			entityRefsGate.resolve({});
+			imagesGate.resolve({});
+			progressGate.resolve([]);
+			metricGate.resolve(null);
+			await pagePromise;
 		});
 
 		it("preserves a saved Tanahpedia link in the standalone article", async () => {

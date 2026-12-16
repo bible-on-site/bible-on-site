@@ -197,12 +197,22 @@ image matches the release digest and the preceding tasks have stopped. Then
 call the authenticated **activateContributionSubjectIndex** server function
 with `{ confirm: "old-admin-drained" }` under the existing general admin
 service identity. It backfills missing and outdated projections and activates
-the queue only after that succeeds. The public site, API, and other admin
-sections remain available. Subsequent index-aware admin versions can roll
-normally. If reverting to a pre-index writer, clear only the reserved
-activation row (empty subject kind, subject ID `queue-v1`) while that writer
-is the sole active admin before deploying forward. Repeat the drain and
-activation so work from the older version is included.
+the queue only after that succeeds. The generation and affectedness indexes
+commit together with the `queue-v2` marker. Retrying activation leaves live
+jobs intact. Verify that the contribution list loads and that queued work
+resumes. The public site, API and other admin sections remain available.
+
+If API deployment reaches the migration hook during this hold, the hook
+checks again every 30 seconds for up to ten minutes. Only an authenticated
+response identifying pending queue activation causes a retry. If the wait
+expires, complete activation and rerun the failed API deployment step.
+A storage or authentication error still fails the hook immediately.
+
+To roll back, restore the previous admin image and verify that it is the
+only writer. Preserve the contribution records, review history, projection
+tables and `queue-v1` marker. Clear only the reserved activation row (empty
+subject kind, subject ID `queue-v2`) before deploying forward. Repeat the
+drain and activation so work from the older version is included.
 
 ## Links from article prose to Tanahpedia
 

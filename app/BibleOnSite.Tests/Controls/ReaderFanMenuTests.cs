@@ -209,6 +209,32 @@ public class ReaderFanMenuTests
     }
 
     [Fact]
+    public async Task CloseAsync_DuringApplicationTeardown_DoesNotRequireThemeResources()
+    {
+        var previous = Application.Current;
+        Application.Current = null;
+        try
+        {
+            var context = new TestContext();
+            var menu = new ReaderFanMenu();
+            context.Attach(menu);
+            var openTask = menu.OpenAsync();
+            context.TickAll();
+            await openTask;
+
+            var closeTask = menu.CloseAsync();
+            context.TickAll();
+            await closeTask;
+
+            menu.IsOpen.Should().BeFalse("a missing Application during teardown must not break dismissal");
+        }
+        finally
+        {
+            Application.Current = previous;
+        }
+    }
+
+    [Fact]
     public async Task CloseAsync_AfterOpen_HidesScrim_AndInputDisablesSatellites()
     {
         using var _ = new AppResources();

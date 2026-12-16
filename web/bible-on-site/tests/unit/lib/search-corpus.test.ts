@@ -3,11 +3,17 @@
  */
 import {
 	getPasukIndex,
+	getPasukTokenOffsets,
 	getPerekIndex,
 	referenceQuery,
 	searchPerakim,
 	searchPesukim,
 } from "@/lib/search/corpus";
+import {
+	prepareQuery,
+	scorePrepared,
+	scorePreparedTokenRanges,
+} from "@/lib/search/score";
 
 describe("getPerekIndex", () => {
 	it("indexes all 929 perakim with canonical sources", () => {
@@ -92,6 +98,35 @@ describe("searchPesukim", () => {
 		const hits = searchPesukim("את", 5);
 		expect(hits.length).toBeLessThanOrEqual(5);
 	});
+
+	it("keeps cached-token scores byte-identical for every pasuk", () => {
+		const entries = getPasukIndex();
+		const tokens = getPasukTokenOffsets();
+		expect(entries).toHaveLength(23206);
+		for (const query of [
+			"בראשית",
+			"יהוסע",
+			"הושע בן נון",
+			"אבינו מלכנו",
+			"דג צפצף לול",
+			"",
+		]) {
+			const prepared = prepareQuery(query);
+			const expected = entries.map((entry) =>
+				scorePrepared(entry.normalized, prepared),
+			);
+			const actual = entries.map((entry, entryIndex) =>
+				scorePreparedTokenRanges(
+					entry.normalized,
+					tokens.tokenOffsets,
+					tokens.entryTokenStarts[entryIndex],
+					tokens.entryTokenCounts[entryIndex],
+					prepared,
+				),
+			);
+			expect(actual).toEqual(expected);
+		}
+	});
 });
 
 describe("build-time warm-up artifact", () => {
@@ -99,15 +134,22 @@ describe("build-time warm-up artifact", () => {
 	const derivedKey = Symbol.for("bible-on-site.warm-derived");
 	// Injecting through the shared derived-data slot is the production seam:
 	// warmDerived() serves whatever the verified load cached on globalThis.
-	afterEach(() => {
-		Reflect.deleteProperty(globalThis, corpusKey);
+	// Reset the cache object in place rather than re-importing the corpus module:
+	// a fresh import synchronously reparses the 43.5MB canonical corpus.
+	function resetCorpusState() {
+		const cache = (
+			globalThis as Record<symbol, { perakim?: unknown; pesukim?: unknown }>
+		)[corpusKey];
+		if (cache) {
+			delete cache.perakim;
+			delete cache.pesukim;
+		}
 		Reflect.deleteProperty(globalThis, derivedKey);
-		jest.resetModules();
-	});
+	}
+	beforeEach(resetCorpusState);
+	afterEach(resetCorpusState);
 
-	it("serves the indexes from the verified artifact when present", async () => {
-		jest.resetModules();
-		Reflect.deleteProperty(globalThis, corpusKey);
+	it("serves the indexes from the verified artifact when present", () => {
 		(globalThis as Record<symbol, unknown>)[derivedKey] = {
 			perakim: [
 				{
@@ -127,17 +169,48 @@ describe("build-time warm-up artifact", () => {
 			],
 			recitations: [],
 		};
-		const corpus = await import("@/lib/search/corpus");
-		expect(corpus.getPerekIndex()[0].source).toBe("artifact-source");
-		expect(corpus.getPasukIndex()[0].normalized).toBe("artifact-text");
+		expect(getPerekIndex()[0].source).toBe("artifact-source");
+		expect(getPasukIndex()[0].normalized).toBe("artifact-text");
+		expect(getPasukTokenOffsets().entryTokenCounts[0]).toBe(1);
 	});
 
-	it("falls back to live computation when no artifact is available", async () => {
+	it("skips empty whitespace segments in cached token spans", () => {
+		(globalThis as Record<symbol, unknown>)[derivedKey] = {
+			perakim: [],
+			pesukim: [
+				{
+					perekId: 1,
+					pasukNum: 1,
+					normalized: "  א  ב ",
+				},
+			],
+			recitations: [],
+		};
+		const tokens = getPasukTokenOffsets();
+		expect(tokens.entryTokenCounts[0]).toBe(2);
+		expect(Array.from(tokens.tokenOffsets.slice(0, 4))).toEqual([2, 1, 5, 1]);
+	});
+
+	it("rejects a pasuk too long for the compact token representation", () => {
+		(globalThis as Record<symbol, unknown>)[derivedKey] = {
+			perakim: [],
+			pesukim: [
+				{
+					perekId: 1,
+					pasukNum: 1,
+					normalized: "א".repeat(0x10000),
+				},
+			],
+			recitations: [],
+		};
+		expect(() => getPasukTokenOffsets()).toThrow(
+			"exceeds the compact token range",
+		);
+	});
+
+	it("falls back to live computation when no artifact is available", () => {
 		// IS_TEST_ENV makes warmDerived resolve null — the live path.
-		jest.resetModules();
-		Reflect.deleteProperty(globalThis, corpusKey);
-		const corpus = await import("@/lib/search/corpus");
-		expect(corpus.getPerekIndex()).toHaveLength(929);
-		expect(corpus.getPasukIndex().length).toBeGreaterThan(20000);
+		expect(getPerekIndex()).toHaveLength(929);
+		expect(getPasukIndex().length).toBeGreaterThan(20000);
 	});
 });

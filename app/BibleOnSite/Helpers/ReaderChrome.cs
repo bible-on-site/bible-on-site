@@ -154,6 +154,13 @@ public sealed class ReaderChromeActions
     public required Func<int, Task> NavigateToUnitAsync { get; init; }
 
     /// <summary>
+    /// Steps one unit by desktop input (-1 previous, +1 next), preserving the
+    /// page's transient-surface and corpus-edge gating. Windows uses this for
+    /// pointer-wheel overflow; other platforms leave it unset.
+    /// </summary>
+    public Func<int, bool>? TryNavigateUnit { get; init; }
+
+    /// <summary>
     /// Runs after a fullscreen transition completes — page extras such as
     /// closing the search surface or refreshing the Android Back callback.
     /// </summary>
@@ -195,6 +202,18 @@ public sealed class ReaderChrome
     {
         _ui = surfaces;
         _actions = actions;
+#if WINDOWS
+        if (_actions.TryNavigateUnit is { } tryNavigateUnit)
+        {
+            // The wheel boundary is the reading surface itself. Navigation
+            // chrome and transient overlays are outside that subtree, so their
+            // input never pages the unit underneath them (#2766). Carousel
+            // readers keep both pasuk rows and the continuous Tikkun layout in
+            // this subtree; Moed uses its explicit preview reading surface.
+            ReaderWheelNavigation.Attach(
+                _ui.PreviewReadingSurface ?? _ui.ReaderContent, tryNavigateUnit);
+        }
+#endif
         if (Config.HomeUxPreview.Enabled)
         {
             _ui.FanMenu.IsVisible = false;

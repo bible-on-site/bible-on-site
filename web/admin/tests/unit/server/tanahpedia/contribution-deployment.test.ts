@@ -33,6 +33,8 @@ import {
 	MIGRATION_AUDIENCE,
 } from "~/server/tanahpedia/contribution-deployment.server";
 
+import { ContributionQueueActivationPending } from "~/server/tanahpedia/contribution-queue-activation.server";
+
 const payload = {
 	repository: "bible-on-site/bible-on-site",
 	repository_id: "810119373",
@@ -117,10 +119,24 @@ describe("deployment migration authentication", () => {
 		);
 		expect(mocks.migrate).not.toHaveBeenCalled();
 	});
+	it("marks only a pending queue activation as retryable", async () => {
+		mocks.migrate.mockRejectedValueOnce(
+			new ContributionQueueActivationPending(),
+		);
+		const response = await handleContributionMigrationRequest(request());
+		expect(response.status).toBe(503);
+		expect(response.headers.get("X-Contribution-Queue")).toBe(
+			"activation-pending",
+		);
+		expect(response.headers.get("Retry-After")).toBe("30");
+		expect(mocks.agents).not.toHaveBeenCalled();
+		expect(mocks.work).not.toHaveBeenCalled();
+	});
 	it("fails the CD hook on a database error without leaking database details", async () => {
 		mocks.migrate.mockRejectedValue(new Error("private database address"));
 		const response = await handleContributionMigrationRequest(request());
 		expect(response.status).toBe(503);
+		expect(response.headers.has("X-Contribution-Queue")).toBe(false);
 		expect(await response.text()).toBe("Migration storage unavailable");
 	});
 });

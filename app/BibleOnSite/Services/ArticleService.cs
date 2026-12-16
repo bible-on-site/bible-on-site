@@ -172,6 +172,7 @@ public class ArticleService : BaseGraphQLService
                         perekId
                         authorId
                         abstract
+                        openingPreview
                         name
                         priority
                         readingMetric {
@@ -207,6 +208,7 @@ public class ArticleService : BaseGraphQLService
                 PerekId = dto.PerekId,
                 AuthorId = dto.AuthorId,
                 Abstract = dto.Abstract ?? string.Empty,
+                OpeningPreview = dto.OpeningPreview,
                 Name = dto.Name ?? string.Empty,
                 Priority = dto.Priority,
                 ReadingMetric = dto.ReadingMetric?.ToModel(),
@@ -272,6 +274,7 @@ public class ArticleService : BaseGraphQLService
                             authorId
                             perekId
                             source
+                            abstract
                             excerpt
                             score
                             readingMetric {
@@ -316,6 +319,7 @@ public class ArticleService : BaseGraphQLService
                     AuthorName = dto.AuthorName ?? string.Empty,
                     Name = dto.Name ?? string.Empty,
                     Source = dto.Source ?? string.Empty,
+                    Abstract = dto.Abstract ?? string.Empty,
                     Excerpt = dto.Excerpt ?? string.Empty,
                     Score = dto.Score,
                     ReadingMetric = dto.ReadingMetric?.ToModel()
@@ -346,6 +350,7 @@ public class ArticleService : BaseGraphQLService
         public string AuthorName { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Source { get; set; } = string.Empty;
+        public string Abstract { get; set; } = string.Empty;
         public string Excerpt { get; set; } = string.Empty;
         public float Score { get; set; }
         public ReadingMetric? ReadingMetric { get; set; }
@@ -379,6 +384,7 @@ public class ArticleService : BaseGraphQLService
         public int AuthorId { get; set; }
         public int PerekId { get; set; }
         public string? Source { get; set; }
+        public string? Abstract { get; set; }
         public string? Excerpt { get; set; }
         public float Score { get; set; }
         public ReadingMetricDto? ReadingMetric { get; set; }
@@ -411,6 +417,7 @@ public class ArticleService : BaseGraphQLService
         [JsonPropertyName("articleContent")]
         public string? ArticleContent { get; set; }
 
+        public string? OpeningPreview { get; set; }
         public string? Name { get; set; }
         public int Priority { get; set; }
         public ReadingMetricDto? ReadingMetric { get; set; }

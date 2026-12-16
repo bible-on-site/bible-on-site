@@ -39,8 +39,7 @@ public sealed class HomeReaderDestinationTests(ITestOutputHelper output, MobileD
 
         // The daily chapter opens the perek division with its own toolbar.
         Page.ReturnHome();
-        Page.ScrollToVisible("HomeDailyPerek");
-        Page.WaitForStartup();
+        Page.OpenDailyPerekFromHome();
 
         Page.WaitFor("PerekSource", element => !string.IsNullOrEmpty(element.Text));
         Assert.Empty(Page.RenderedElements("ParashaSource"));

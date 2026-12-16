@@ -87,6 +87,7 @@ const evidence = [
 	{ citation: "מקור בדיקה", quote: "ציטוט לבדיקה בלבד", url: null, note: "" },
 ];
 let conn: Connection;
+let testDatabase: mysql.ConnectionOptions;
 let service: typeof import("~/server/tanahpedia/contribution-service.server");
 let store: typeof import("~/server/tanahpedia/contribution-store.server");
 let db: typeof import("~/server/db");
@@ -115,12 +116,15 @@ beforeAll(async () => {
 		!["localhost", "127.0.0.1", "[::1]"].includes(configured.hostname)
 	)
 		throw new Error("Contribution integration tests require loopback MySQL");
-	conn = await mysql.createConnection({
+	testDatabase = {
 		host: configured.hostname,
 		...allowLoopbackMysqlPublicKeyRetrieval(configured.hostname),
 		port: Number(configured.port || 3306),
 		user: decodeURIComponent(configured.username),
 		password: decodeURIComponent(configured.password),
+	};
+	conn = await mysql.createConnection({
+		...testDatabase,
 		multipleStatements: true,
 	});
 	await conn.query(
@@ -415,6 +419,65 @@ describe("pre-upgrade workstation generation with actual MySQL transactions", ()
 			),
 		};
 	}
+	it("rolls back failed activation and serializes repeated queue cutovers", async () => {
+		const item = await queued();
+		const pr = await createPr([metadata("הצעה לפני הפעלת התור")]);
+		await conn.execute(
+			"DELETE FROM tanahpedia_contribution_generation_queue WHERE number = ?",
+			[item.number],
+		);
+		await conn.execute(
+			"DELETE FROM tanahpedia_contribution_affected_index WHERE number = ?",
+			[pr.number],
+		);
+		const state = () =>
+			db.queryOne<{ active: number; queued: number; indexed: number }>(
+				`SELECT
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v2') AS active,
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_generation_queue WHERE number = ?) AS queued,
+					EXISTS(SELECT 1 FROM tanahpedia_contribution_affected_index WHERE number = ? AND reference_key = ?) AS indexed`,
+				[item.number, pr.number, ids.entity],
+			);
+		const execute = db.txExecute;
+		let inserts = 0;
+		const observe = vi
+			.spyOn(db, "txExecute")
+			.mockImplementation(async (...args) => {
+				const result = await execute(...args);
+				if (
+					args[1].startsWith(
+						"INSERT INTO tanahpedia_contribution_affected_index",
+					) &&
+					args[2]?.[0] === pr.number
+				) {
+					inserts++;
+					if (inserts === 1) throw new Error("Interrupted backfill");
+				}
+				return result;
+			});
+		try {
+			await expect(store.activateContributionQueue()).rejects.toThrow(
+				"Interrupted backfill",
+			);
+			expect(await state()).toEqual({ active: 0, queued: 0, indexed: 0 });
+			await Promise.all([
+				store.activateContributionQueue(),
+				store.activateContributionQueue(),
+			]);
+			expect(await state()).toEqual({ active: 1, queued: 1, indexed: 1 });
+			await store.activateContributionQueue();
+			expect(inserts).toBe(2);
+		} finally {
+			observe.mockRestore();
+			await conn.execute(
+				"DELETE FROM tanahpedia_contribution_subject_lock WHERE subject_kind = '' AND subject_id = 'queue-v2'",
+			);
+			await conn.execute("DELETE FROM tanahpedia_contribution WHERE id = ?", [
+				item.id,
+			]);
+		}
+	});
+
 	it("leases a queued issue once, creates only reviewable PRs and makes completion replay-safe", async () => {
 		const item = await queued();
 		const claims = await Promise.all([
@@ -2902,6 +2965,27 @@ async function fresh(item: Contribution): Promise<Contribution> {
 		store.readContribution(transaction, item.id),
 	);
 }
+
+async function withMysqlDefaultCollation<T>(
+	read: (connection: PoolConnection) => Promise<T>,
+) {
+	// JSON_TABLE inherits the session collation at prepare time. A fresh
+	// connection avoids reusing statements prepared with utf8mb4_unicode_ci.
+	const pool = mysql.createPool({ ...testDatabase, database: schema });
+	const connection = await pool.getConnection();
+	const execute = vi
+		.spyOn(db.pool, "execute")
+		.mockImplementation(connection.execute.bind(connection));
+	try {
+		await connection.query("SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+		return await read(connection);
+	} finally {
+		execute.mockRestore();
+		connection.release();
+		await pool.end();
+	}
+}
+
 async function createPr(changes: unknown[], actor = bot, issueId?: string) {
 	return service.createContribution(
 		{
@@ -5861,6 +5945,56 @@ describe("all category contribution operations against canonical MySQL", () => {
 			).rejects.toThrow("alias name can only appear once");
 		},
 	);
+	it("exact-loads and preserves collation-equivalent alias spellings as one complete target set", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const plain = `משה-${randomUUID()}`,
+			pointed = plain.replace("משה", "מֹשֶׁה");
+		const plainId = randomUUID(),
+			pointedId = randomUUID();
+		const firstEntry = String(recordRefs.entry),
+			secondEntry = otherEntry;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_synonym (id,name,entry_id) VALUES (?,?,?),(?,?,?)",
+			[plainId, plain, firstEntry, pointedId, pointed, secondEntry],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_entry_synonym_disambiguation (id,synonym_id,entry_id,disambiguation_label) VALUES (?,?,?,?)",
+			[randomUUID(), pointedId, secondEntry, "שם מנוקד"],
+		);
+
+		const loaded = await withMysqlDefaultCollation((connection) =>
+			catalogue.loadContributionTargetChoices(connection, "alias_mapping", [
+				plainId,
+			]),
+		);
+		expect(loaded).toHaveLength(1);
+		const after = loaded[0].after as {
+			name: string;
+			targets: { entryId: string; label: string }[];
+		};
+		expect(after.name).toBe(plain);
+		expect(after.targets.map((target) => target.entryId)).toEqual(
+			[firstEntry, secondEntry].sort((a, b) => a.localeCompare(b)),
+		);
+		expect(after.targets).toContainEqual({
+			entryId: secondEntry,
+			label: "שם מנוקד",
+		});
+
+		const edited = {
+			...after,
+			targets: after.targets.map((target, index) => ({
+				...target,
+				label: index === 0 ? "ראשון" : "אחר",
+			})),
+		};
+		await mergeChanges([
+			{ kind: "alias_mapping", targetId: plainId, after: edited },
+		]);
+		expect(await current("alias_mapping", plainId)).toEqual(edited);
+	});
 	it("rejects repeated aliases saved before validation was introduced without writing destinations", async () => {
 		const name = `Legacy-${randomUUID()}`;
 		const proposal = await seedLegacyPr(
@@ -6774,7 +6908,9 @@ describe("post-merge sequence refresh and renewed owner review", () => {
 		const { refreshPendingContributionBases } = await import(
 			"~/server/tanahpedia/contribution-rebases.server"
 		);
-		await refreshPendingContributionBases(trigger);
+		await withMysqlDefaultCollation(() =>
+			refreshPendingContributionBases(trigger),
+		);
 		expect((await fresh(rebased)).version).toBe(rebased.version);
 		expect((await merge(await approved(rebased))).state).toBe("merged");
 	});
@@ -7310,5 +7446,102 @@ describe("merge of a consolidated agent proposal", () => {
 			),
 		).resolves.toMatchObject({ state: "merged" });
 		expect((await fresh(issue)).state).toBe("closed");
+	});
+});
+
+describe("demand-driven contribution catalogue reads", () => {
+	it("searches bounded pages, exact-loads selections, and narrows LLM candidates in MySQL", async () => {
+		const catalogue = await import(
+			"~/server/tanahpedia/contribution-catalogue-search.server"
+		);
+		const factId = randomUUID(),
+			entityId = randomUUID(),
+			personId = randomUUID();
+		const personName = `ילד בדיקה-${randomUUID()}`;
+		await conn.execute(
+			"INSERT INTO tanahpedia_entity (id,entity_type,name) VALUES (?,'PERSON',?)",
+			[entityId, personName],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person (id,entity_id) VALUES (?,?)",
+			[personId, entityId],
+		);
+		await conn.execute(
+			"INSERT INTO tanahpedia_person_birth_date (id,person_id,birth_date,alt_group_id) VALUES (?,?,?,NULL)",
+			[factId, personId, 57840101],
+		);
+		const poolConn = conn as unknown as PoolConnection;
+		const people = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"person",
+			personName,
+			0,
+			25,
+		);
+		expect(people.items).toContainEqual(
+			expect.objectContaining({ id: personId, name: personName }),
+		);
+		expect(people.total).toBe(1);
+		const exact = await catalogue.loadContributionReferenceChoices(
+			poolConn,
+			"person",
+			[personId],
+		);
+		expect(exact).toEqual([
+			expect.objectContaining({ id: personId, name: personName }),
+		]);
+		const perakim = await catalogue.searchContributionReferenceChoices(
+			poolConn,
+			"perek",
+			"בראשית",
+			0,
+			25,
+		);
+		expect(perakim.items).toEqual([
+			expect.objectContaining({ id: 1, name: "בראשית א" }),
+		]);
+		const targetPage = await catalogue.searchContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			personName,
+			0,
+			25,
+		);
+		expect(targetPage.items).toEqual([
+			expect.objectContaining({
+				kind: "person_birth_date",
+				id: factId,
+				label: `תאריך לידה - ${personName}`,
+			}),
+		]);
+		expect(targetPage.items[0].after).toMatchObject({
+			personId,
+			birthDate: 57840101,
+		});
+
+		const references = await catalogue.selectDemandReferenceCandidates(
+			poolConn,
+			`הערה על ${personName}`,
+			` הערה על ${personName} `,
+		);
+		expect(references).toContainEqual(
+			expect.objectContaining({
+				kind: "person",
+				id: personId,
+				name: personName,
+			}),
+		);
+		const targetIds = await catalogue.selectDemandTargetIds(
+			poolConn,
+			"אין מזהה ישיר כאן",
+			[personId],
+		);
+		expect(targetIds.get("person_birth_date")).toContain(factId);
+		const exactTargets = await catalogue.loadContributionTargetChoices(
+			poolConn,
+			"person_birth_date",
+			[factId],
+		);
+		expect(exactTargets[0].label).toBe(`תאריך לידה - ${personName}`);
 	});
 });

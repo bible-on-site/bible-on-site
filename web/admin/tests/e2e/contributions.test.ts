@@ -223,8 +223,11 @@ test.describe("Issues and typed pull requests", () => {
 		await categoryKind(page).selectOption("source_reference");
 		await selectFirstCategoryOption(page, "הטענה או היישות");
 		await page
-			.getByRole("combobox", { name: "פרק", exact: true })
-			.selectOption("1");
+			.getByRole("searchbox", { name: "פרק - חיפוש", exact: true })
+			.fill("בראשית א");
+		const chapter = page.getByRole("combobox", { name: "פרק", exact: true });
+		await expect(chapter.locator('option[value="1"]')).toHaveCount(1);
+		await chapter.selectOption("1");
 		await page.getByLabel("פסוק", { exact: true }).fill("1");
 		await reviewCategoryDraft(page, title, 1);
 		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");

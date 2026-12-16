@@ -100,3 +100,46 @@ test("API CD invokes the hook after protected deployment and before recording su
 	);
 	assert.ok(admin.includes(`MIGRATION_AUDIENCE = "${MIGRATION_AUDIENCE}"`));
 });
+
+function pendingActivation() {
+	return new Response(null, {
+		status: 503,
+		headers: { "X-Contribution-Queue": "activation-pending", "Retry-After": "30" },
+	});
+}
+
+test("waits for queue activation with a fresh token and requires a valid receipt", async () => {
+	const waits = [];
+	const responses = [
+		Response.json({ value: "first" }),
+		pendingActivation(),
+		Response.json({ value: "second" }),
+		Response.json(receipt),
+	];
+	const tokens = [];
+	const result = await migrateContributionPrs({
+		env,
+		request: async (_url, options) => {
+			if (options.method === "POST") tokens.push(options.headers.Authorization);
+			return responses.shift();
+		},
+		wait: async (ms) => waits.push(ms),
+	});
+	assert.deepEqual(waits, [30_000]);
+	assert.deepEqual(tokens, ["Bearer first", "Bearer second"]);
+	assert.deepEqual(result, receipt);
+});
+
+test("persistent activation holds fail CD after a bounded wait", async () => {
+	let elapsed = 0;
+	await assert.rejects(
+		migrateContributionPrs({
+			env,
+			request: async (_url, options) =>
+				options.method === "POST" ? pendingActivation() : Response.json({ value: "token" }),
+			wait: async (ms) => { elapsed += ms; },
+		}),
+		/activation still pending/,
+	);
+	assert.equal(elapsed, 600_000);
+});

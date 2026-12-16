@@ -7,6 +7,7 @@
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
              xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              x:Class="BibleOnSite.Pages.ArticlesPage"
+             x:Name="PageRoot"
              x:DataType="viewmodels:ArticlesViewModel"
              Title="{Binding DisplayTitle}"
              FlowDirection="RightToLeft"
@@ -15,7 +16,7 @@
        <!-- Regular page presentation: no popup chrome. The shared capsule
             Back beside the hamburger rides the same pipeline as device Back
             (#2467) — the page owns no return affordance of its own. -->
-       <Grid RowDefinitions="Auto,Auto,*">
+       <Grid RowDefinitions="Auto,Auto,Auto,*">
               <!-- The same shared top bar as the על הפרק reader and רבנים:
                    flyout hamburger, a pill in the center slot and a clear
                    action in the trailing slot. Author mode puts the
@@ -34,7 +35,7 @@
                                           <controls:SearchEntry x:Name="ArticlesSearchInput"
                                                                 AutomationId="ArticlesSearchInput"
                                                                 Text="{Binding SearchPhrase, Mode=TwoWay}"
-                                                                Placeholder="חיפוש תוכן מאמרים..."
+                                                                Placeholder="{Binding SearchPlaceholder}"
                                                                 FontSize="17"
                                                                 VerticalOptions="Center"
                                                                 HeightRequest="40"
@@ -57,10 +58,53 @@
                      </controls:SharedTopBar.TrailingContent>
               </controls:SharedTopBar>
 
+              <!-- One author identity for the whole author-scoped list; the cards
+                   below never repeat the same rabbi name and portrait. -->
+              <Grid Grid.Row="1"
+                    Padding="16,6,16,2"
+                    ColumnSpacing="10"
+                    ColumnDefinitions="Auto,*"
+                    IsVisible="{Binding IsFilterByAuthor}">
+                     <Border Grid.Column="0"
+                             WidthRequest="48"
+                             HeightRequest="48"
+                             StrokeShape="RoundRectangle 24"
+                             Stroke="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                             StrokeThickness="1"
+                             VerticalOptions="Center"
+                             BackgroundColor="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray600}}">
+                            <Grid>
+                                   <Label Text="{x:Static fonts:FluentUI.person_16_regular}"
+                                          FontFamily="FluentIcons"
+                                          FontSize="24"
+                                          TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                          HorizontalOptions="Center"
+                                          VerticalOptions="Center"/>
+                                   <Image Source="{Binding AuthorImageUrl}"
+                                          Aspect="AspectFill"
+                                          WidthRequest="46"
+                                          HeightRequest="46"
+                                          HorizontalOptions="Center"
+                                          VerticalOptions="Center"
+                                          SemanticProperties.Description="{Binding AuthorName}"/>
+                            </Grid>
+                     </Border>
+                     <Label Grid.Column="1"
+                            Text="{Binding AuthorName}"
+                            FontSize="18"
+                            FontAttributes="Bold"
+                            VerticalOptions="Center"
+                            HorizontalOptions="Fill"
+                            HorizontalTextAlignment="Start"
+                            LineBreakMode="TailTruncation"
+                            MaxLines="1"
+                            TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}"/>
+              </Grid>
+
               <!-- Search status: spinner while the request is in flight, and
                    the availability/error line when search cannot run — kept
                    distinct from the article list itself. -->
-              <Grid Grid.Row="1"
+              <Grid Grid.Row="2"
                     Padding="12,4"
                     ColumnDefinitions="Auto,*"
                     ColumnSpacing="8"
@@ -79,7 +123,7 @@
               <!-- Articles Grid with CollectionView for lazy loading/virtualization.
                    Windows: two cards stretched to monitor width are
                    unscannable — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="2" AutomationId="ArticlesCollectionView"
+              <CollectionView Grid.Row="3" AutomationId="ArticlesCollectionView"
                               ItemsSource="{Binding Articles}"
                               Margin="8,8,8,0">
                      <CollectionView.MaximumWidthRequest>
@@ -103,14 +147,19 @@
                                    <controls:TappableView Activated="OnArticleTapped"
                                                           CommandParameter="{Binding .}"
                                                           SemanticProperties.Description="{Binding Name}">
-                                          <controls:ArticleCard Article="{Binding .}" ShowPerekSource="True"/>
+                                          <Grid>
+                                                 <controls:ArticleCard Article="{Binding .}" ShowPerekSource="True"
+                                                                       IsVisible="{Binding BindingContext.IsFilterByAuthor, Source={x:Reference PageRoot}, Converter={StaticResource InvertedBoolConverter}}"/>
+                                                 <controls:AuthorArticleCard Article="{Binding .}"
+                                                                             IsVisible="{Binding BindingContext.IsFilterByAuthor, Source={x:Reference PageRoot}}"/>
+                                          </Grid>
                                    </controls:TappableView>
                             </DataTemplate>
                      </CollectionView.ItemTemplate>
               </CollectionView>
 
               <!-- Empty/Loading State Overlay -->
-              <VerticalStackLayout Grid.Row="2"
+              <VerticalStackLayout Grid.Row="3"
                                    VerticalOptions="Center"
                                    HorizontalOptions="Center"
                                    Padding="20"

@@ -43,7 +43,7 @@ public class HttpPushDeviceRegistryTests
 
         var result = await registry.RegisterAsync(registration, "firebase-id-token", CancellationToken.None);
 
-        result.Should().Be(new PushDeviceRegistrationResult(false, false));
+        result.Should().Be(new PushDeviceRegistrationResult(false));
         handler.LastRequest.Should().NotBeNull();
         handler.LastRequest!.Method.Should().Be(HttpMethod.Post);
         handler.LastRequest.RequestUri!.ToString().Should().Be("https://site.example/api/push/device");
@@ -74,7 +74,7 @@ public class HttpPushDeviceRegistryTests
             "auth",
             CancellationToken.None);
 
-        result.Should().Be(new PushDeviceRegistrationResult(false, true));
+        result.Should().Be(new PushDeviceRegistrationResult(true));
     }
 
     [Fact]
