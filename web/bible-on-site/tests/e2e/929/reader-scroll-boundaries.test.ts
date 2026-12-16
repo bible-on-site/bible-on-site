@@ -1,6 +1,9 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { expect, test } from "../../util/playwright/test-fixture";
 
+// Both cases load the same chapter. Keep their browser contexts independent
+// while avoiding concurrent hydration of the same route on the CI dev server.
+test.describe.configure({ mode: "default" });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 async function touchScroll(page: Page, session: CDPSession, distance: number) {

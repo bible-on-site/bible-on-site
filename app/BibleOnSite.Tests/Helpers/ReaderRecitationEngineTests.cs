@@ -219,6 +219,7 @@ public class ReaderRecitationEngineTests
         public FakePlatform Platform { get; } = new();
         public FakeDecoder Decoder { get; } = new();
         public List<(string Title, string Message)> Alerts { get; } = [];
+        public Func<Task> PresentAlertAsync { get; set; } = () => Task.CompletedTask;
         public ReaderRecitationEngine Engine { get; }
         public int DecoderFactoryCalls { get; private set; }
         public int TickerFactoryCalls { get; private set; }
@@ -253,7 +254,7 @@ public class ReaderRecitationEngineTests
                 Service, Preferences, ownership, new object(), Surface,
                 () => { DecoderFactoryCalls++; return Decoder; },
                 (_, tick) => { TickerFactoryCalls++; Ticker.TickAction = tick; return Ticker; },
-                (title, message, _) => { Alerts.Add((title, message)); return Task.CompletedTask; });
+                (title, message, _) => { Alerts.Add((title, message)); return PresentAlertAsync(); });
         }
 
         public async ValueTask DisposeAsync() => await Storage.DisposeAsync();
@@ -659,7 +660,7 @@ public class ReaderRecitationEngineTests
     }
 
     [Fact]
-    public async Task ResetSession_DropsPlaybackBookmarkDecoderAndLease()
+    public async Task ResetSession_ClearsBookmarkAndDecoderSource_AndReusesDecoder()
     {
         await using var rig = await StartedRig();
         var word = rig.Service.GetTrack(1)!.Words[1];
@@ -668,11 +669,21 @@ public class ReaderRecitationEngineTests
             resumeFromMs: word.StartMs);
         rig.Surface.RaiseOpened();
 
+        var firstSource = rig.Surface.SourcePathValue;
         rig.Engine.ResetSession();
 
         rig.Engine.Cursor.PlayingKey.Should().BeNull();
         rig.Engine.Cursor.ResumePosition.Should().BeNull();
         rig.Decoder.Releases.Should().Be(1);
+
+        await rig.Engine.PlayClipAsync("pasuk:1:1", continuous: false, ClipFor());
+        rig.Surface.RaiseOpened();
+
+        rig.Surface.SourcePathValue.Should().NotBe(firstSource);
+        File.Exists(firstSource).Should().BeTrue("the native player may still be releasing the previous clip");
+        rig.DecoderFactoryCalls.Should().Be(1);
+        rig.Decoder.ClipCalls.Should().Be(2);
+        rig.Surface.PlayCount.Should().Be(2);
     }
 
     [Fact]
@@ -854,6 +865,58 @@ public class ReaderRecitationEngineTests
         rig.Alerts.Should().ContainSingle();
         rig.Engine.Busy.Should().BeFalse();
         rig.Surface.SourcePathValue.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OverlappingRecitationFailures_ShowOnlyOneAlertAcrossReaders()
+    {
+        await using var first = await StartedRig();
+        await using var second = await StartedRig();
+        first.Decoder.ClipException = new InvalidOperationException("decode failed");
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.PresentAlertAsync = () =>
+        {
+            shown.SetResult();
+            return dismissed.Task;
+        };
+
+        var firstPlayback = first.Engine.PlayClipAsync("pasuk:1:1", continuous: false, ClipFor());
+        try
+        {
+            (await Task.WhenAny(shown.Task, firstPlayback)).Should().Be(shown.Task);
+            await second.Engine.PlayClipAsync("chapter:1", continuous: true, SegmentFor());
+            second.Surface.RaiseFailed();
+            second.Alerts.Should().BeEmpty();
+            second.Engine.Cursor.PlayingKey.Should().BeNull();
+        }
+        finally
+        {
+            dismissed.SetResult();
+            await firstPlayback;
+        }
+
+        first.Alerts.Should().ContainSingle();
+        await second.Engine.PlayClipAsync("chapter:1", continuous: true, SegmentFor());
+        second.Surface.RaiseFailed();
+        second.Alerts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task FailedDialogPresentation_AllowsLaterRecitationError()
+    {
+        var show = () => RecitationErrorDialog.ShowAsync(
+            () => Task.FromException(new InvalidOperationException("presentation failed")));
+
+        await show.Should().ThrowAsync<InvalidOperationException>();
+        var shown = false;
+        await RecitationErrorDialog.ShowAsync(() =>
+        {
+            shown = true;
+            return Task.CompletedTask;
+        });
+
+        shown.Should().BeTrue();
     }
 
     [Fact]
