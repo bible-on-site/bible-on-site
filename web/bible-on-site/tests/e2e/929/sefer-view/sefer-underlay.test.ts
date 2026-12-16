@@ -26,26 +26,26 @@ for (const mode of ["leaf", "pinned", "hidden"] as const) {
 			}, mode);
 			// Kings I 20 has real text on both neighboring spreads, away from the TOC.
 			await page.goto("/929/307?book", { waitUntil: "load" });
-			// The reader mounts after window.load. Wait for the spread before
-			// measuring rendered text or starting the gesture.
-			const currentPages = page.locator(".he-book .page.current-page");
-			await expect(currentPages).toHaveCount(2, { timeout: 20_000 });
+			// A font swap can invalidate the first painted spread. Check the
+			// visible pages after layout settles, using the same five-second guard.
 			await page.evaluate(() => document.fonts.ready);
 			await waitForVisibleTurnContent(page);
-			const spread = await currentPages.evaluateAll((pages) =>
-				pages
-					.map((page) => {
-						const box = page.getBoundingClientRect();
-						return {
-							index: Number((page as HTMLElement).dataset.pageIndex),
-							x: box.x,
-							y: box.y,
-							width: box.width,
-							height: box.height,
-						};
-					})
-					.sort((left, right) => left.x - right.x),
-			);
+			const spread = await page
+				.locator(".he-book .page.current-page")
+				.evaluateAll((pages) =>
+					pages
+						.map((page) => {
+							const box = page.getBoundingClientRect();
+							return {
+								index: Number((page as HTMLElement).dataset.pageIndex),
+								x: box.x,
+								y: box.y,
+								width: box.width,
+								height: box.height,
+							};
+						})
+						.sort((left, right) => left.x - right.x),
+				);
 			expect(spread).toHaveLength(2);
 			const backward = direction === "backward";
 			const paper = spread[backward ? 1 : 0];
