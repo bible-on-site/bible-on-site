@@ -165,6 +165,72 @@ public sealed class NativeSnapshotTests
         Assert.Single(executor.Commands, command => command == DriverCommand.GetWindowRect);
     }
 
+    [Theory]
+    [InlineData(-13, 1)]
+    [InlineData(345, 0)]
+    public void DailyPerekTapUsesTheSettledCenterInsideTheHomeScrollView(int tileY, int expectedDrags)
+    {
+        // WDA reports the tile as hittable when its last 15 points are exposed,
+        // but its center (201,100) lies in the fixed header above the y=199 clip.
+        var clipped = Entry("tile", x: 22, y: tileY, width: 358, height: 227);
+        var revealed = Entry("tile", x: 22, y: 345, width: 358, height: 227);
+        clipped["hittable"] = revealed["hittable"] = true;
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            Respond = id => id switch
+            {
+                "HomeDailyPerek" => new object[] { executor!.Actions.Count == 0 ? clipped : revealed },
+                "HomeScrollView" => new object[] { Entry("home", y: 199, width: 402, height: 641) },
+                "PerekSource" => new object[] { Entry("daily") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).OpenDailyPerekFromHome();
+
+        Assert.Equal(expectedDrags + 1, executor.Actions.Count);
+        if (expectedDrags != 0)
+        {
+            var drag = JsonSerializer.SerializeToElement(executor.Actions[0]).GetProperty("actions")[0].GetProperty("actions");
+            Assert.True(drag[0].GetProperty("y").GetInt32() < drag[2].GetProperty("y").GetInt32());
+        }
+        var tap = JsonSerializer.SerializeToElement(executor.Actions[^1]).GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(201, tap[0].GetProperty("x").GetInt32());
+        Assert.Equal(458, tap[0].GetProperty("y").GetInt32());
+        Assert.Equal("PerekSource", executor.LastParameters!["value"]);
+    }
+
+    [Fact]
+    public void DailyPerekNeverTapsAStuckCardThroughTheFixedHeader()
+    {
+        var tile = Entry("tile", x: 22, y: -13, width: 358, height: 227);
+        tile["hittable"] = true;
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            Respond = id => id switch
+            {
+                "HomeDailyPerek" => new object[] { tile },
+                "HomeScrollView" => new object[] { Entry("home", y: 199, width: 402, height: 641) },
+                "PerekSource" => throw new InvalidOperationException("The card was never exposed."),
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.Throws<WebDriverTimeoutException>(page.OpenDailyPerekFromHome);
+        Assert.Equal(3, executor.Actions.Count);
+        Assert.All(executor.Actions, action =>
+        {
+            var drag = JsonSerializer.SerializeToElement(action).GetProperty("actions")[0].GetProperty("actions");
+            Assert.True(drag[0].GetProperty("y").GetInt32() < drag[2].GetProperty("y").GetInt32());
+        });
+    }
+
     [Fact]
     public void TimedOutLookupRetriesWithinThePollDeadline()
     {
@@ -821,6 +887,7 @@ public sealed class NativeSnapshotTests
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
         public int WindowWidth { get; init; } = 100;
+        public int WindowHeight { get; init; } = 100;
         public bool TryAddCommand(string name, CommandInfo? info) => true;
         public void Dispose() { }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
@@ -887,7 +954,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = 100 };
+                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = WindowHeight };
             }
             else if (command.Name == DriverCommand.GetElementText)
             {
