@@ -125,13 +125,8 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
 
         // Drag the column several screens back toward א and dismiss — the
         // abandoned scroll position must not leak into the next opening.
-        var scrolledAway = DateTime.UtcNow.AddSeconds(20);
-        while (DateTime.UtcNow < scrolledAway
-            && Page.RenderedElements("PickerPerekItem").Any(element => element.Text == "קיט"))
-        {
-            FlickList("PerekPickerPerekList", fromFraction: 0.2, toFraction: 0.8);
-        }
-        Assert.DoesNotContain(Page.RenderedElements("PickerPerekItem"), element => element.Text == "קיט");
+        Page.ScrollPickerAwayFrom("קיט",
+            () => FlickList("PerekPickerPerekList", fromFraction: 0.2, toFraction: 0.8));
         Page.Tap("PerekPickerCancel");
         Page.WaitForHidden("PerekPickerPopup");
 
