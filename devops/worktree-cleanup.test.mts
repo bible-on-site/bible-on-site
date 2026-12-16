@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
+	readFileSync,
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
@@ -9,6 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -425,8 +427,28 @@ describe("isRegenerableIgnored", () => {
 			mkdirSync(join(root, "web/shared/branding/logos"), { recursive: true });
 			writeFileSync(join(root, source), "older checkout logo");
 			copyFileSync(join(root, source), join(root, header));
+			// Canonical evidence is the committed tree: an uncommitted branding
+			// source proves nothing, so the copy is not yet verifiable.
+			assert.equal(isRegenerableIgnored(header, root), false);
+			execFileSync("git", ["-C", root, "add", ".gitignore", source]);
+			execFileSync("git", [
+				"-C", root, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", "branding",
+			]);
 			assert.equal(isRegenerableIgnored(`${logos}/`, root), true);
 			assert.equal(isRegenerableIgnored(header, root), true);
+			// Regression: an ignored file inside branding must not verify its
+			// own bytes — the index is built from the committed tree only.
+			const envInBranding = "web/shared/branding/.env";
+			writeFileSync(join(root, envInBranding), "SECRET=1");
+			assert.equal(isRegenerableIgnored(envInBranding, root), false);
+			rmSync(join(root, envInBranding));
+			// Content addressing is name-agnostic: a byte-exact copy of
+			// committed branding content verifies under any name.
+			const copyUnderBranding = "web/shared/branding/scratch-copy";
+			copyFileSync(join(root, source), join(root, copyUnderBranding));
+			assert.equal(isRegenerableIgnored(copyUnderBranding, root), true);
+			rmSync(join(root, copyUnderBranding));
 			const sibling = "web/bible-on-site/public/images/tracked.svg";
 			writeFileSync(join(root, sibling), "tracked");
 			execFileSync("git", ["-C", root, "add", ".gitignore", sibling, source]);
@@ -467,8 +489,11 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(logos), false);
 			copyFileSync(join(root, source), join(root, header));
 			rmSync(join(root, source));
-			assert.equal(isRegenerableIgnored(header, root), false);
-			assert.equal(isRegenerableIgnored(logos, root), false);
+			// Deleting the working-tree source changes nothing: the bytes are
+			// in the recorded commit, so the copy is still verifiably
+			// recoverable — the index is the commit tree, not the checkout.
+			assert.equal(isRegenerableIgnored(header, root), true);
+			assert.equal(isRegenerableIgnored(logos, root), true);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -485,6 +510,41 @@ describe("isRegenerableIgnored", () => {
 			"web/admin/scripts/link-eval-report.json",
 		])
 			assert.ok(!isRegenerableIgnored(p), p);
+	});
+});
+
+describe("extraction-shape self-containment", () => {
+	// The scheduled task copies this single file to %TEMP% and runs it there
+	// (git show FETCH_HEAD:… > %TEMP%worktree-cleanup.mts). Any relative
+	// module import resolves against %TEMP% and crashes the entire run
+	// before any work — observed in production as ERR_MODULE_NOT_FOUND for
+	// the staged-brand-assets manifest.
+	it("has no repo-relative module imports", () => {
+		const src = readFileSync(new URL("./worktree-cleanup.mts", import.meta.url), "utf8");
+		const relative =
+			src.match(/^import\s[^;]*?from\s+["']\.[^"']*["']/gm) ?? [];
+		assert.deepEqual(relative, []);
+	});
+	it("loads when copied outside the repository", () => {
+		const tmp = mkdtempSync(join(tmpdir(), "wt-extract-"));
+		try {
+			const copy = join(tmp, "worktree-cleanup.mts");
+			copyFileSync(new URL("./worktree-cleanup.mts", import.meta.url), copy);
+			// Importing the copy must not throw: the module-level main guard
+			// keeps the scan from executing, but module resolution fully runs.
+			const out = execFileSync(
+				process.execPath,
+				[
+					"--input-type=module",
+					"-e",
+					`await import("${pathToFileURL(copy).href}")`,
+				],
+				{ encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+			);
+			assert.equal(out, "");
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 });
 

@@ -38,6 +38,7 @@
  *     [--no-heavy] [--keep <name>]... [--log <file>]
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
 import {
 	appendFileSync,
@@ -51,7 +52,6 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGED_ASSETS } from "../web/bible-on-site/scripts/stage-brand-assets.mjs";
 
 export interface WorktreeInfo {
 	path: string;
@@ -527,34 +527,96 @@ const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
 const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
 const website = "web/bible-on-site";
-const stagedAssets = new Map<string, string>(
-	STAGED_ASSETS.map(([src, dst]) => [
-		`${website}/${dst}`,
-		`web/shared/branding/${src}`,
-	]),
-);
+const BRANDING_DIR = "web/shared/branding";
 const stagedDirs = new Set([
 	`${website}/public/images/logos`,
 	`${website}/public/fonts`,
 	`${website}/src/lib/download/fonts`,
 ]);
 
-// Git collapses ignored brand directories into a single !! entry. Verify the
-// actual contents, including edits to known filenames, before deleting them.
+// Staged brand assets are verified content-addressed, never by filename:
+// a file is a proven staged copy when its bytes match any canonical source
+// under web/shared/branding in the same tree. This keeps the script fully
+// self-contained — the scheduled task runs a copy extracted to %TEMP%, so
+// importing the staging manifest module would crash module resolution
+// (observed in production: ERR_MODULE_NOT_FOUND killed the daily run).
+// Content addressing is also strictly more correct than a destination
+// manifest: branch drift, renames and older revisions all verify as long
+// as the bytes exist in the tree, while anything hand-created never does.
+
+/** git blob id (sha1 of "blob <len>\0" + content) for raw file bytes. */
+function blobId(buf: Buffer): string {
+	return createHash("sha1")
+		.update(`blob ${buf.length}\0`)
+		.update(buf)
+		.digest("hex");
+}
+
+// size → blob ids of every file under the tree's branding dir. Deliberately
+// uncached: the scan must never verify bytes against a tree state that has
+// since changed, and the walk is a few small files — correctness first.
+function brandingIndex(root: string): Map<number, Set<string>> {
+	const idx = new Map<number, Set<string>>();
+	// Only committed content is evidence: building the index from the
+	// working tree would let an ignored file inside branding (a local .env,
+	// a scratch note) verify its own bytes as canonical. ls-tree reads the
+	// worktree's recorded commit, so anything untracked is invisible here.
+	// Failure yields an empty index — nothing verifies, fail-closed.
+	const out = tryGit(root, [
+		"ls-tree",
+		"-r",
+		"-l",
+		"-z",
+		"HEAD",
+		"--",
+		BRANDING_DIR,
+	]);
+	if (!out) return idx;
+	// -z records: "<mode> blob <sha> <size>	<path>" — size is space-padded,
+	// so parse with whitespace splitting rather than a fixed-width regex.
+	for (const rec of out.split("\u0000")) {
+		const tab = rec.indexOf("	");
+		const meta = rec.slice(0, tab).trim().split(/\s+/);
+		if (meta[1] !== "blob" || meta.length < 4) continue;
+		const size = Number(meta[3]);
+		if (!meta[2] || Number.isNaN(size)) continue;
+		const set = idx.get(size) ?? new Set<string>();
+		set.add(meta[2]);
+		idx.set(size, set);
+	}
+	return idx;
+}
+
+const brandingBlobSetCache = new WeakMap<
+	ReadonlyMap<string, string>,
+	Set<string>
+>();
+function trackedBrandingBlobs(
+	tracked: ReadonlyMap<string, string>,
+): Set<string> {
+	let set = brandingBlobSetCache.get(tracked);
+	if (!set) {
+		set = new Set();
+		for (const [p, sha] of tracked)
+			if (p.startsWith(`${BRANDING_DIR}/`)) set.add(sha);
+		brandingBlobSetCache.set(tracked, set);
+	}
+	return set;
+}
+
+// Git collapses ignored brand directories into a single !! entry. Verify
+// the actual bytes, so edits and hand-created files always block deletion.
 function matchesStagedAsset(root: string, path: string): boolean {
-	const relativeSource = stagedAssets.get(path);
-	if (!relativeSource) return false;
-	// Older branches can ship a different revision of the same logo.
-	const source = join(root, relativeSource);
-	const canonical = lstatSync(source);
-	if (!canonical.isFile()) return false;
-	const target = join(root, path);
-	const file = lstatSync(target);
-	return (
-		file.isFile() &&
-		file.size === canonical.size &&
-		readFileSync(target).equals(readFileSync(source))
-	);
+	try {
+		const target = join(root, path);
+		const st = lstatSync(target);
+		if (!st.isFile()) return false;
+		const ids = brandingIndex(root).get(st.size);
+		if (!ids) return false;
+		return ids.has(blobId(readFileSync(target)));
+	} catch {
+		return false;
+	}
 }
 
 // Git may already have unlinked the source of a staged file. A partial
@@ -566,17 +628,14 @@ function isRecoverableOutput(
 	tracked: ReadonlyMap<string, string> | null,
 ): boolean {
 	if (isRegenerableIgnored(path, root)) return true;
-	const source = stagedAssets.get(path);
-	const blob = source && tracked?.get(source);
-	if (!blob) return false;
+	if (!tracked) return false;
+	// A staged copy whose exact bytes are any branding blob in the tracked
+	// tree is recoverable even when git already unlinked the working-tree
+	// sources — the tree outlives the checkout.
 	try {
 		const target = join(root, path);
 		if (!lstatSync(target).isFile()) return false;
-		// hash-object can read an unfiltered file without a surviving .git.
-		return (
-			tryGit(root, ["hash-object", "--no-filters", "--", target])?.trim() ===
-			blob
-		);
+		return trackedBrandingBlobs(tracked).has(blobId(readFileSync(target)));
 	} catch {
 		return false;
 	}
@@ -588,23 +647,31 @@ export function isRegenerableIgnored(
 	root?: string,
 ): boolean {
 	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
-	if (stagedAssets.has(p) || stagedDirs.has(p)) {
-		if (!root) return false;
+	if (root) {
 		try {
-			if (stagedAssets.has(p)) return matchesStagedAsset(root, p);
-			const dir = join(root, p);
-			return (
-				lstatSync(dir).isDirectory() &&
-				readdirSync(dir).every((name) =>
-					matchesStagedAsset(root, `${p}/${name}`),
-				)
-			);
+			// Content-addressed positive: any file whose bytes are canonical
+			// branding content is a proven staged copy wherever it sits —
+			// favicon.ico, the touch icon and the manifest destinations alike.
+			if (matchesStagedAsset(root, p)) return true;
+			// Git collapses fully ignored directories into one entry; every
+			// direct child must verify as staged content. Nested subdirs are
+			// not files, fail the check and keep the worktree — fail-closed.
+			if (stagedDirs.has(p)) {
+				const dir = join(root, p);
+				return (
+					lstatSync(dir).isDirectory() &&
+					readdirSync(dir).every((name) =>
+						matchesStagedAsset(root, `${p}/${name}`),
+					)
+				);
+			}
 		} catch {
-			return false;
+			// unreadable — fall through to the negative guard, fail-closed
 		}
 	}
 	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
-	for (const dir of stagedDirs) if (p.startsWith(`${dir}/`)) return false;
+	for (const dir of stagedDirs)
+		if (p === dir || p.startsWith(`${dir}/`)) return false;
 	return (
 		p.split("/").some((s) => REGENERABLE_NAMES.has(s)) ||
 		REGENERABLE_FILE_RE.test(p) ||
