@@ -557,31 +557,32 @@ function blobId(buf: Buffer): string {
 // since changed, and the walk is a few small files — correctness first.
 function brandingIndex(root: string): Map<number, Set<string>> {
 	const idx = new Map<number, Set<string>>();
-	const base = join(root, BRANDING_DIR);
-	const stack = [""];
-	while (stack.length) {
-		const rel = stack.pop() as string;
-		let entries;
-		try {
-			entries = readdirSync(join(base, rel), { withFileTypes: true });
-		} catch {
-			continue; // missing or unreadable — index stays partial, fail-closed
-		}
-		for (const e of entries) {
-			const rp = rel ? `${rel}/${e.name}` : e.name;
-			if (e.isDirectory()) {
-				stack.push(rp);
-				continue;
-			}
-			try {
-				const buf = readFileSync(join(base, rp));
-				const set = idx.get(buf.length) ?? new Set<string>();
-				set.add(blobId(buf));
-				idx.set(buf.length, set);
-			} catch {
-				/* unreadable file */
-			}
-		}
+	// Only committed content is evidence: building the index from the
+	// working tree would let an ignored file inside branding (a local .env,
+	// a scratch note) verify its own bytes as canonical. ls-tree reads the
+	// worktree's recorded commit, so anything untracked is invisible here.
+	// Failure yields an empty index — nothing verifies, fail-closed.
+	const out = tryGit(root, [
+		"ls-tree",
+		"-r",
+		"-l",
+		"-z",
+		"HEAD",
+		"--",
+		BRANDING_DIR,
+	]);
+	if (!out) return idx;
+	// -z records: "<mode> blob <sha> <size>	<path>" — size is space-padded,
+	// so parse with whitespace splitting rather than a fixed-width regex.
+	for (const rec of out.split("\u0000")) {
+		const tab = rec.indexOf("	");
+		const meta = rec.slice(0, tab).trim().split(/\s+/);
+		if (meta[1] !== "blob" || meta.length < 4) continue;
+		const size = Number(meta[3]);
+		if (!meta[2] || Number.isNaN(size)) continue;
+		const set = idx.get(size) ?? new Set<string>();
+		set.add(meta[2]);
+		idx.set(size, set);
 	}
 	return idx;
 }

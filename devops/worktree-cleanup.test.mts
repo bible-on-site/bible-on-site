@@ -427,8 +427,28 @@ describe("isRegenerableIgnored", () => {
 			mkdirSync(join(root, "web/shared/branding/logos"), { recursive: true });
 			writeFileSync(join(root, source), "older checkout logo");
 			copyFileSync(join(root, source), join(root, header));
+			// Canonical evidence is the committed tree: an uncommitted branding
+			// source proves nothing, so the copy is not yet verifiable.
+			assert.equal(isRegenerableIgnored(header, root), false);
+			execFileSync("git", ["-C", root, "add", ".gitignore", source]);
+			execFileSync("git", [
+				"-C", root, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", "branding",
+			]);
 			assert.equal(isRegenerableIgnored(`${logos}/`, root), true);
 			assert.equal(isRegenerableIgnored(header, root), true);
+			// Regression: an ignored file inside branding must not verify its
+			// own bytes — the index is built from the committed tree only.
+			const envInBranding = "web/shared/branding/.env";
+			writeFileSync(join(root, envInBranding), "SECRET=1");
+			assert.equal(isRegenerableIgnored(envInBranding, root), false);
+			rmSync(join(root, envInBranding));
+			// Content addressing is name-agnostic: a byte-exact copy of
+			// committed branding content verifies under any name.
+			const copyUnderBranding = "web/shared/branding/scratch-copy";
+			copyFileSync(join(root, source), join(root, copyUnderBranding));
+			assert.equal(isRegenerableIgnored(copyUnderBranding, root), true);
+			rmSync(join(root, copyUnderBranding));
 			const sibling = "web/bible-on-site/public/images/tracked.svg";
 			writeFileSync(join(root, sibling), "tracked");
 			execFileSync("git", ["-C", root, "add", ".gitignore", sibling, source]);
@@ -469,8 +489,11 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(logos), false);
 			copyFileSync(join(root, source), join(root, header));
 			rmSync(join(root, source));
-			assert.equal(isRegenerableIgnored(header, root), false);
-			assert.equal(isRegenerableIgnored(logos, root), false);
+			// Deleting the working-tree source changes nothing: the bytes are
+			// in the recorded commit, so the copy is still verifiably
+			// recoverable — the index is the commit tree, not the checkout.
+			assert.equal(isRegenerableIgnored(header, root), true);
+			assert.equal(isRegenerableIgnored(logos, root), true);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
