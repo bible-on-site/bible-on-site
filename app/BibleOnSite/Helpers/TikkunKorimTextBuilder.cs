@@ -99,9 +99,7 @@ public static class TikkunKorimTextBuilder
         {
             var segment = pasuk.Segments[i];
             var reciting = pasuk.RecitingSegment == i + 1;
-            var displayValue = segment.Type is SegmentType.Ktiv or SegmentType.Qri
-                ? TaamimVariants.DisplayValue(pasuk.PerekId, pasuk.PasukNum, pasuk.SegmentIndexOffset + i + 1, segment.Value)
-                : segment.Value;
+            var displayValue = TaamimVariants.SegmentDisplayValue(pasuk, i);
             switch (segment.Type)
             {
                 case SegmentType.Ptuha:

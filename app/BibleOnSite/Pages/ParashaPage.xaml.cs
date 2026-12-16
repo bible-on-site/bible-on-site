@@ -181,6 +181,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
@@ -511,7 +512,6 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             _carousel.IsInitializing = false;
         }
 
-        // Hide loading overlay — carousel is ready
         CarouselLoadingOverlay.Hide();
         _carousel.ResnapAfterLoad();
 
@@ -520,7 +520,6 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         StartSearchIntroduction();
         SetAnalyticsScreenForUnit();
 
-        // Update articles count badge
         await UpdateArticlesCountAsync();
 
         // Preload rows for adjacent units so the next swipe is instant

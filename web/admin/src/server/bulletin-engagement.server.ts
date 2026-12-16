@@ -29,17 +29,26 @@ import { loadEmailRuntime } from "./ses-settings.server";
  * recorded `event_at` for rows written before that column existed.
  */
 
-/** Delivered real editions with per-edition tracked engagement. */
+/**
+ * Delivered real editions with per-edition tracked engagement. The latest 30
+ * real editions are materialized before the recipient join — aggregating the
+ * whole recipient history and limiting afterwards would scan every row ever
+ * written to show one page.
+ */
 const EDITION_STATS_SQL = `SELECT j.id AS job_id, DATE_FORMAT(j.bulletin_date, '%Y-%m-%d') AS date,
 	j.tracked, j.cnt_delivered AS delivered,
 	COALESCE(SUM(r.status = 'delivered' AND r.opened_at IS NOT NULL), 0) AS opened,
 	COALESCE(SUM(r.status = 'delivered' AND r.clicked_at IS NOT NULL), 0) AS clicked
-	FROM tanah_daily_bulletin_email_job j
+	FROM (
+		SELECT id, bulletin_date, tracked, cnt_delivered, created_at
+		FROM tanah_daily_bulletin_email_job
+		WHERE audience = 'real'
+		ORDER BY bulletin_date DESC, created_at DESC
+		LIMIT 30
+	) j
 	LEFT JOIN tanah_daily_bulletin_email_recipient r ON r.job_id = j.id
-	WHERE j.audience = 'real'
-	GROUP BY j.id, j.bulletin_date, j.tracked, j.cnt_delivered
-	ORDER BY j.bulletin_date DESC, j.created_at DESC
-	LIMIT 30`;
+	GROUP BY j.id, j.bulletin_date, j.tracked, j.cnt_delivered, j.created_at
+	ORDER BY j.bulletin_date DESC, j.created_at DESC`;
 
 /** Earliest proven delivery instant for the joined attempt row `r`. */
 const DELIVERY_EVIDENCE = "COALESCE(r.delivered_at, r.event_at)";

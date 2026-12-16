@@ -5,32 +5,29 @@ jest.mock("@/lib/tanahpedia/service", () => ({
 	ENTITY_TYPE_LABELS: { PERSON: "אישיות", PLACE: "מקום", OBJECT: "כלי" },
 	getEntryByUniqueName: jest.fn(),
 	getPlaceMapMarkersForEntry: jest.fn(),
-	getPersonPlaceFacts: jest.fn(),
-	getPersonRoles: jest.fn(),
+	getPersonPreviewFacts: jest.fn(),
 	getEntryImages: jest.fn(),
 	getEntityImagesForEntry: jest.fn(),
-	get3DModels: jest.fn(),
+	get3DModelsForEntities: jest.fn(),
 }));
 
 import { GET } from "@/app/api/tanahpedia/preview/[uniqueName]/route";
 import {
-	get3DModels,
+	get3DModelsForEntities,
 	getEntityImagesForEntry,
 	getEntryByUniqueName,
 	getEntryImages,
-	getPersonPlaceFacts,
-	getPersonRoles,
+	getPersonPreviewFacts,
 	getPlaceMapMarkersForEntry,
 } from "@/lib/tanahpedia/service";
 
 const mocks = {
 	entry: jest.mocked(getEntryByUniqueName),
 	markers: jest.mocked(getPlaceMapMarkersForEntry),
-	places: jest.mocked(getPersonPlaceFacts),
-	roles: jest.mocked(getPersonRoles),
+	person: jest.mocked(getPersonPreviewFacts),
 	entryImages: jest.mocked(getEntryImages),
 	entityImages: jest.mocked(getEntityImagesForEntry),
-	models: jest.mocked(get3DModels),
+	models: jest.mocked(get3DModelsForEntities),
 };
 
 const entry = (overrides = {}) => ({
@@ -91,8 +88,7 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 		mocks.markers.mockResolvedValue([]);
-		mocks.places.mockResolvedValue(null);
-		mocks.roles.mockResolvedValue([]);
+		mocks.person.mockResolvedValue({ roles: [], places: null });
 		mocks.entryImages.mockResolvedValue([]);
 		mocks.entityImages.mockResolvedValue([]);
 		mocks.models.mockResolvedValue([]);
@@ -177,14 +173,16 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 				],
 			}),
 		);
-		mocks.roles.mockResolvedValue(["PROPHET", "KING"]);
-		mocks.places.mockResolvedValue({
-			birth: { label: "צרעה", entryUniqueName: "צרעה" },
-			activity: [
-				{ label: "תמנה", entryUniqueName: "תמנה" },
-				{ label: "עזה", entryUniqueName: null },
-			],
-			death: { label: "עזה", entryUniqueName: null },
+		mocks.person.mockResolvedValue({
+			roles: ["PROPHET", "KING"],
+			places: {
+				birth: { label: "צרעה", entryUniqueName: "צרעה" },
+				activity: [
+					{ label: "תמנה", entryUniqueName: "תמנה" },
+					{ label: "עזה", entryUniqueName: null },
+				],
+				death: { label: "עזה", entryUniqueName: null },
+			},
 		});
 		const json = await (await request()).json();
 		expect(json.facts).toEqual([
@@ -311,7 +309,7 @@ describe("GET /api/tanahpedia/preview/[uniqueName]", () => {
 			format: "glb",
 			thumbnailUrl: "/api/tanahpedia/model-thumbnail/model-1",
 		});
-		expect(mocks.models).toHaveBeenCalledWith("object-entity");
+		expect(mocks.models).toHaveBeenCalledWith(["object-entity"]);
 	});
 
 	it("uses the entry title when a model label is missing or blank", async () => {

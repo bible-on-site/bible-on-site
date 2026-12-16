@@ -6,6 +6,21 @@ jest.mock("@/lib/api-client", () => ({
 	query: (...args: unknown[]) => mockQuery(...args),
 }));
 
+// A passthrough keeps every call live so fixture rows apply per test,
+// while recording the stamped cache options for the wiring check (same
+// convention as tests/unit/lib/revalidate/tags.test.ts).
+const mockCacheDefinitions: { key: unknown[]; opts: unknown }[] = [];
+jest.mock("next/cache", () => ({
+	unstable_cache: (
+		fn: (...a: unknown[]) => unknown,
+		key: unknown[],
+		opts: unknown,
+	) => {
+		mockCacheDefinitions.push({ key, opts });
+		return fn;
+	},
+}));
+
 import {
 	isJoinChannel,
 	resolveJoinDestination,
@@ -36,9 +51,9 @@ describe("bulletin-join", () => {
 		});
 
 		it("accepts a telegram channel", () => {
-			expect(validateJoinDestination("telegram", "https://t.me/alhaperek")).toBe(
-				"https://t.me/alhaperek",
-			);
+			expect(
+				validateJoinDestination("telegram", "https://t.me/alhaperek"),
+			).toBe("https://t.me/alhaperek");
 		});
 
 		it.each([
@@ -65,19 +80,13 @@ describe("bulletin-join", () => {
 			["telegram", 42],
 		])("rejects %s destination %s", (channel, value) => {
 			expect(
-				validateJoinDestination(
-					channel as "whatsapp" | "telegram",
-					value,
-				),
+				validateJoinDestination(channel as "whatsapp" | "telegram", value),
 			).toBeNull();
 		});
 
 		it("normalizes trailing slashes and case of the host", () => {
 			expect(
-				validateJoinDestination(
-					"telegram",
-					"https://T.ME/alhaperek/",
-				),
+				validateJoinDestination("telegram", "https://T.ME/alhaperek/"),
 			).toBe("https://t.me/alhaperek");
 		});
 	});
@@ -106,6 +115,19 @@ describe("bulletin-join", () => {
 		it("returns null for a null destination", async () => {
 			mockQuery.mockResolvedValue([{ destination: null }]);
 			await expect(resolveJoinDestination("whatsapp")).resolves.toBeNull();
+		});
+
+		it("reads through a per-channel minute-bounded cache", async () => {
+			mockQuery.mockResolvedValue([{ destination: "https://t.me/alhaperek" }]);
+			await resolveJoinDestination("telegram");
+			const definition = mockCacheDefinitions.find(
+				({ key }) => Array.isArray(key) && key[1] === "telegram",
+			);
+			// The join redirect route is force-dynamic, so the cache carries a
+			// short time bound rather than event-driven tags: a rotated link
+			// propagates within a minute without admin invalidation wiring.
+			expect(definition?.key[0]).toBe("bulletin-join-destination");
+			expect(definition?.opts).toMatchObject({ revalidate: 60 });
 		});
 	});
 });

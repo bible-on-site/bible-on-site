@@ -1,18 +1,51 @@
 /**
  * @jest-environment node
  */
+
+import { normalizeSearchText } from "@/lib/search/normalize";
 import {
 	editDistance,
 	maxEdits,
 	prepareQuery,
 	scorePrepared,
 	scorePreparedText,
+	scorePreparedTokenRanges,
 	tokenScore,
 } from "@/lib/search/score";
-import { normalizeSearchText } from "@/lib/search/normalize";
 
 const score = (text: string, query: string) =>
 	scorePrepared(normalizeSearchText(text), prepareQuery(query));
+
+function tokenRanges(text: string): {
+	offsets: Uint16Array;
+	count: number;
+} {
+	const pairs: number[] = [];
+	let start = -1;
+	for (let index = 0; index <= text.length; index++) {
+		if (index < text.length && text[index] !== " ") {
+			if (start < 0) start = index;
+			continue;
+		}
+		if (start >= 0) {
+			pairs.push(start, index - start);
+			start = -1;
+		}
+	}
+	return { offsets: new Uint16Array(pairs), count: pairs.length / 2 };
+}
+
+const scoreRanges = (text: string, query: string) => {
+	const normalized = normalizeSearchText(text);
+	const { offsets, count } = tokenRanges(normalized);
+	return scorePreparedTokenRanges(
+		normalized,
+		offsets,
+		0,
+		count,
+		prepareQuery(query),
+	);
+};
 
 describe("maxEdits", () => {
 	it("allows no edits for short terms, one for medium, two for long", () => {
@@ -118,6 +151,20 @@ describe("scorePrepared", () => {
 		expect(score("בראשת אלהים", "בראשית")).toBe(60);
 	});
 
+	it("matches token-range scoring across whitespace and empty inputs", () => {
+		for (const text of [
+			"",
+			" ",
+			"בראשית",
+			"  בראשית  ברא  ",
+			"בראשת בראשיתו אלהים",
+		]) {
+			for (const query of ["", "בראשית", "בראשית ברא", "שלום"]) {
+				expect(scoreRanges(text, query)).toBe(score(text, query));
+			}
+		}
+	});
+
 	it("matches per-word scoring across exact, prefix, fuzzy and missing terms", () => {
 		const words = [
 			"בראשית",
@@ -143,9 +190,12 @@ describe("scorePrepared", () => {
 							: ` ${text} `.includes(` ${phrase} `)
 								? 100
 								: Math.min(...scores);
-					expect(scorePrepared(normalizeSearchText(text), prepared)).toBe(
-						expected,
-					);
+					const normalized = normalizeSearchText(text);
+					expect(scorePrepared(normalized, prepared)).toBe(expected);
+					const { offsets, count } = tokenRanges(normalized);
+					expect(
+						scorePreparedTokenRanges(normalized, offsets, 0, count, prepared),
+					).toBe(expected);
 				}
 			}
 		}

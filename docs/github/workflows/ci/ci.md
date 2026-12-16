@@ -410,25 +410,30 @@ merge_ios (always(), needs every planned shard)
 
 ## Cache and reuse strategy
 
-All caches are owned by the native runner legs (plus `actions/cache` inside
-`ci.yml` for NuGet). The bun store cache shared by every JS job preamble in
+Mobile caches are owned by the native runner legs (plus `actions/cache` inside
+`ci.yml` for NuGet). NuGet dependency submission shares the mobile Android
+workload-pack cache identity so its merge-queue restore can reuse the same
+multi-GB payload; a cold master submission also publishes that exact key,
+because mobile-e2e is module-gated and can go for long stretches without a
+cache-writing leg. The bun store cache shared by every JS job preamble in
 `ci.yml` and the `cd-*` workflows is centralized in the
 `.github/actions/setup-js` + `.github/actions/save-bun-store` composite
 actions. Keys are derived on every leg by `hash-native-deps.mjs`
 / `nuget-cache-key.ts` (bounded `hashFiles` — the manifest file is hashed
 directly when the file enumeration budget would be exceeded, #2184). Save
 policy differs per cache: NuGet, node_modules and iOS `obj` intermediates save
-only on `refs/heads/master`; the AVD snapshot, Android SDK and MAUI workload
-caches are event-gated (`!= pull_request && != merge_group`, so a dispatch on
-any branch may save); the iOS simulator state saves whenever the quiesce step
-succeeds — its key is content-scoped (toolchain id + device recipe), so a PR
-save can only rewrite the state that same key already describes.
+only on `refs/heads/master`; the AVD snapshot, Android SDK and mobile-e2e MAUI
+workload caches are event-gated (`!= pull_request && != merge_group`, so a
+dispatch on any branch may save); the iOS simulator state saves whenever the
+quiesce step succeeds — its key is content-scoped (toolchain id + device
+recipe), so a PR save can only rewrite the state that same key already
+describes.
 
 | Cache | Key content | Notes |
 |-------|-------------|-------|
 | NuGet | `nuget-key-mac` recipe (maui package families + versions) | Restored on every leg |
 | `app/mobile-e2e/node_modules` | `node-modules-<node>-<bun-lock sha>` | Exact hit skips `bun install --frozen-lockfile` |
-| MAUI workloads | workload recipe + `WorkloadMauiInfo` stamp | Version probe skipped on `hit=exact` (was ~6-7min); cached `<sdk>.<band>-workloads.json` is sanity-checked against the actual installed set |
+| MAUI workloads | OS/architecture + .NET SDK + workload id + workload-set version | Exact-key restore only; the Android Linux key is shared with NuGet dependency submission, and cold master submissions can seed it |
 | `BibleOnSite` obj + NuGet intermediates | `obj-<deps>-<stamp>` recipe | `app/BibleOnSite/obj` itself is excluded — stale signed intermediates break codesign |
 | iOS simulator state | toolchain id + device recipe + `tests.sqlite` signature | `Finish ... simulator setup` replays ownership/battery flags, `simctl bootstatus`, validates the clone |
 | Android AVD state | config recipe + emulator/SDK package stamps | One snapshot: booted state, system certs, resolved marker |

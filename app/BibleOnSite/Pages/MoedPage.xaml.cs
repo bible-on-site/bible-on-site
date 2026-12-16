@@ -98,6 +98,7 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
                 IsSelectableUnit = unitId => MoedService.Instance.GetMoed(unitId) != null,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
     }

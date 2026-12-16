@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,6 +110,25 @@ function fixture(t, extra = {}) {
   return { options, calls, env, simQueue, setSimState: (value) => { simState = value; },
     setDevices: (value) => { devices = value; },
     setNativeDevices: (value) => { nativeDevices = value; } };
+}
+
+test("wallpaper preparation preserves every unrelated simulator job across repeated boots", () => {
+  execFileSync(process.platform === "win32" ? "python" : "python3",
+    [fileURLToPath(new URL("./test_ios_simulator_wallpaper.py", import.meta.url))], { windowsHide: true });
+});
+
+for (const environment of ["github-hosted", "self-hosted"]) {
+  test(`only a disposable simulator skips wallpaper generation before boot on ${environment}`, async (t) => {
+    const { options, calls, env } = fixture(t);
+    await bootIos({ ...options, mode: "start",
+      env: { ...env, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: environment },
+      prepareWallpaper: udid => calls.push(["wallpaper", udid]),
+    });
+    assert.deepEqual(calls.filter(([kind, , command]) => kind === "wallpaper" || command === "boot"), [
+      ...(environment === "github-hosted" ? [["wallpaper", UDID]] : []),
+      ["sync", "simctl", "boot", UDID],
+    ]);
+  });
 }
 
 test("start publishes its exact selected identity only after boot initiation, then wait avoids device listing", async (t) => {
@@ -557,6 +578,18 @@ test("successful boot joins diagnostic readers before exporting readiness", asyn
   assert(stopped);
   assert.deepEqual(stages, ["wait-start", "wait-ready"]);
   assert(existsSync(env.GITHUB_ENV));
+});
+
+test("shard selection starts before boot and joins before either pilot reads the manifest", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  const plan = workflow.indexOf("id: shard_manifest");
+  const boot = workflow.indexOf("Start iPhone simulator boot");
+  const gate = workflow.indexOf("Wait for test selection");
+  const consume = workflow.indexOf("steps.shard_manifest.outputs.manifest");
+  assert.ok(plan > 0 && plan < boot && boot < gate && gate < consume);
+  const step = workflow.slice(plan, workflow.indexOf("\n      - name:", plan));
+  assert.match(step, /background: true[\s\S]*baseline-download[\s\S]*m\.testedSha[\s\S]*m\.selected\.length[\s\S]*case-manifest\.json/);
+  assert.match(workflow.slice(gate, consume), /Wait for test selection\s+wait-all:/);
 });
 
 test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {

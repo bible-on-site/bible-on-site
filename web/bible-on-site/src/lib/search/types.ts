@@ -41,6 +41,11 @@ export const SEARCH_LIMIT_MAX = 50;
 export const SEARCH_QUERY_MAX_CHARS = 256;
 export const SEARCH_QUERY_MAX_TERMS = 16;
 
+/** True when the trimmed input query crosses the shared length boundary. */
+export function isSearchQueryOverlong(query: string): boolean {
+	return query.trim().length > SEARCH_QUERY_MAX_CHARS;
+}
+
 /**
  * Whitelist-parse the `type` filter param. Accepts a comma-separated
  * string or repeated params; a missing/empty param means "all types"

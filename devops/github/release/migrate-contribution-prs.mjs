@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 export const MIGRATION_AUDIENCE = "tanahpedia:contributions:api-migrations";
@@ -8,7 +9,30 @@ const ADMIN_ORIGIN = "https://admin.xn--febl3a.co.il";
 export async function migrateContributionPrs({
 	env = process.env,
 	request = fetch,
+	wait = delay,
 } = {}) {
+	// API and admin deployments run independently. Only the explicit cutover
+	// response is safe to retry. Obtain a fresh short-lived token each time.
+	for (let attempt = 0; ; attempt++) {
+		const response = await requestMigration(env, request);
+		if (response.ok) return readReceipt(response);
+		if (
+			response.status !== 503 ||
+			response.headers.get("X-Contribution-Queue") !== "activation-pending"
+		) {
+			throw new Error(
+				`Pending PR API migration failed (${response.status}). Rerun CD after restoring the migration endpoint`,
+			);
+		}
+		if (attempt === 20)
+			throw new Error(
+				"Contribution queue activation still pending after 10 minutes. Verify the old admin has drained, activate the queue and rerun CD.",
+			);
+		await wait(30_000);
+	}
+}
+
+async function requestMigration(env, request) {
 	if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)
 		throw new Error(
 			"GitHub OIDC credentials are required for the PR migration hook",
@@ -27,16 +51,15 @@ export async function migrateContributionPrs({
 	const { value } = await tokenResponse.json();
 	if (typeof value !== "string" || !value)
 		throw new Error("GitHub did not issue a migration token");
-	const response = await request(`${ADMIN_ORIGIN}/api/contributions/migrate`, {
+	return request(`${ADMIN_ORIGIN}/api/contributions/migrate`, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${value}` },
 		signal: AbortSignal.timeout(30000),
 		redirect: "error",
 	});
-	if (!response.ok)
-		throw new Error(
-			`Pending PR API migration failed (${response.status}); rerun CD after restoring the migration endpoint`,
-		);
+}
+
+async function readReceipt(response) {
 	const result = await response.json();
 	if (
 		!Number.isSafeInteger(result.apiVersion) ||

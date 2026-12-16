@@ -234,6 +234,18 @@ describe("SearchExperience", () => {
 		);
 	});
 
+	it("does not fetch an overlong settled query", async () => {
+		renderSearch();
+		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });
+		fireEvent.change(input, { target: { value: "א".repeat(257) } });
+		await settle();
+		await act(async () => {});
+		expect(mockFetch).not.toHaveBeenCalled();
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"מונח החיפוש ארוך מדי",
+		);
+	});
+
 	it("shows the error state when the fetch fails", async () => {
 		await expectFetchWarning("search failed: 500", async () => {
 			mockFetch.mockResolvedValue({ ok: false, status: 500 });
@@ -484,6 +496,26 @@ describe("SearchExperience", () => {
 			popTo("/search?q=q0");
 		});
 		expect(mockFetch).toHaveBeenCalledTimes(32);
+	});
+
+	it("adopts an overlong fresh SSR query without fetching", async () => {
+		const { rerender } = renderSearch({
+			initialQuery: "את",
+			initialResults: RESULTS,
+		});
+		mockFetch.mockClear();
+		rerender(
+			<SearchExperience
+				initialQuery={"א".repeat(257)}
+				initialTypes={ALL_TYPES}
+				initialResults={null}
+			/>,
+		);
+		await act(async () => {});
+		expect(mockFetch).not.toHaveBeenCalled();
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"מונח החיפוש ארוך מדי",
+		);
 	});
 
 	it("adopts a fresh SSR payload when the page props change", async () => {

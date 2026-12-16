@@ -272,10 +272,7 @@ interface FootnoteTag {
  * but unlike a regex it knows real attribute boundaries and skips comments,
  * so `data-role` or commented-out markup cannot masquerade as endnotes.
  */
-function parseFootnoteTagAt(
-	html: string,
-	start: number,
-): FootnoteTag | null {
+function parseFootnoteTagAt(html: string, start: number): FootnoteTag | null {
 	const next = html[start + 1];
 	if (!next || !isAsciiLetter(next)) return null;
 	let i = start + 1;
@@ -316,7 +313,16 @@ function parseTagAttributes(raw: string, name: string): Map<string, string> {
 			continue;
 		}
 		const nameStart = i;
-		while (i < raw.length && !(htmlWhitespace(raw[i]) || raw[i] === "=" || raw[i] === "/" || raw[i] === ">")) i += 1;
+		while (
+			i < raw.length &&
+			!(
+				htmlWhitespace(raw[i]) ||
+				raw[i] === "=" ||
+				raw[i] === "/" ||
+				raw[i] === ">"
+			)
+		)
+			i += 1;
 		const attributeName = raw.slice(nameStart, i).toLowerCase();
 		while (i < raw.length && htmlWhitespace(raw[i])) i += 1;
 		let value = "";
@@ -331,7 +337,8 @@ function parseTagAttributes(raw: string, name: string): Map<string, string> {
 				if (raw[i] === quote) i += 1;
 			} else {
 				const valueStart = i;
-				while (i < raw.length && !(htmlWhitespace(raw[i]) || raw[i] === ">")) i += 1;
+				while (i < raw.length && !(htmlWhitespace(raw[i]) || raw[i] === ">"))
+					i += 1;
 				value = raw.slice(valueStart, i);
 			}
 		}
@@ -340,27 +347,56 @@ function parseTagAttributes(raw: string, name: string): Map<string, string> {
 	return attributes;
 }
 
-function isFootnoteTag(tag: FootnoteTag): boolean {
-	if (!["ol", "ul", "section", "aside", "div"].includes(tag.name)) {
-		return false;
-	}
-	const classes = (tag.attributes.get("class") ?? "")
+export interface FootnoteContainerLike {
+	tagName: string;
+	className?: string | null;
+	role?: string | null;
+	ariaLabel?: string | null;
+}
+
+const FOOTNOTE_CONTAINER_TAGS = new Set([
+	"ol",
+	"ul",
+	"section",
+	"aside",
+	"div",
+]);
+const FOOTNOTE_ARIA_LABELS = new Set([
+	"הערות",
+	"הערות שוליים",
+	"footnotes",
+	"endnotes",
+]);
+
+export function isFootnoteContainer(element: FootnoteContainerLike): boolean {
+	const tag = element.tagName.toLowerCase();
+	if (!FOOTNOTE_CONTAINER_TAGS.has(tag)) return false;
+	const classes = (element.className ?? "")
 		.split(/\s+/)
 		.map((value) => value.toLowerCase());
-	if (classes.includes("footnotes") || classes.includes("endnotes")) {
+	if (classes.includes("footnotes") || classes.includes("endnotes"))
 		return true;
-	}
-	if (tag.attributes.get("role")?.toLowerCase() === "doc-endnotes") {
-		return true;
-	}
-	const label = tag.attributes.get("aria-label")?.toLowerCase();
+	if ((element.role ?? "").toLowerCase() === "doc-endnotes") return true;
+	const label = element.ariaLabel?.toLowerCase();
 	return (
-		tag.name === "section" &&
-		label !== undefined &&
-		["הערות", "הערות שוליים", "footnotes", "endnotes"].includes(label)
+		tag === "section" && label !== undefined && FOOTNOTE_ARIA_LABELS.has(label)
 	);
 }
 
+export function isFootnoteReferenceMarkup(markup: string): boolean {
+	return /doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(
+		markup,
+	);
+}
+
+function isFootnoteTag(tag: FootnoteTag): boolean {
+	return isFootnoteContainer({
+		tagName: tag.name,
+		className: tag.attributes.get("class") ?? null,
+		role: tag.attributes.get("role") ?? null,
+		ariaLabel: tag.attributes.get("aria-label") ?? null,
+	});
+}
 function footnoteContainerStart(html: string): number {
 	let i = 0;
 	while (i < html.length) {
@@ -397,9 +433,7 @@ export function stripArticleFootnoteContent(html: string): string {
 	const start = footnoteContainerStart(html);
 	const main = start === -1 ? html : html.slice(0, start);
 	return main.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, (sup) =>
-		/doc-noteref|footnote-ref|href\s*=\s*["']#[^"']*(?:fn:|note-)/i.test(sup)
-			? ""
-			: sup,
+		isFootnoteReferenceMarkup(sup) ? "" : sup,
 	);
 }
 

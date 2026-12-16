@@ -86,7 +86,7 @@ jobs:
       AVD_SNAPSHOT_RECIPE: r3
       # Same idea for the iOS device-state capture below: bump when the quiesce
       # or restore semantics change so a differently-captured dir cannot load.
-      IOS_SIM_STATE_RECIPE: r1
+      IOS_SIM_STATE_RECIPE: r2
       # .NET 11 workload sets are band-scoped to 11.0.1xx; 11.0.100.1 is the
       # band's first set and selects iOS 27.2 (Xcode 27.2 required) — the
       # matching Xcode_27* installation is selected below; #2566 tracked the
@@ -291,6 +291,41 @@ jobs:
             --out "$MOBILE_E2E_ARTIFACTS/selection-manifest.json" \
             --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
 
+      # Fetch the assigned plan before the simulator competes for host time.
+      # Keep retrieval and validation together so both pilots consume the
+      # exact manifest only after the selection gate succeeds.
+      - name: Download and validate shard plan
+        id: shard_manifest
+        background: true
+        if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD_PLAN_ARTIFACT: ${{ inputs.shard_plan_artifact }}
+          SHARD: ${{ inputs.shard }}
+        run: |
+          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
+            --name "$SHARD_PLAN_ARTIFACT" \
+            --out "${{ runner.temp }}/shard-plan"
+          MANIFEST="${{ runner.temp }}/shard-plan/shards/shard-$SHARD.json"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "::error::No manifest for ${{ inputs.platform }} shard ${{ inputs.shard }} in ${{ inputs.shard_plan_artifact }}."
+            exit 1
+          fi
+          node -e '
+            const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const problems = [];
+            if (m.shard !== Number(process.argv[2])) problems.push(`manifest is for shard ${m.shard}`);
+            if (m.testedSha !== process.argv[3]) problems.push(`manifest tested ${m.testedSha}`);
+            if (m.platform !== process.argv[4]) problems.push(`manifest is for ${m.platform}`);
+            if (!Array.isArray(m.selected) || m.selected.length === 0) problems.push("manifest assigns no cases");
+            if (problems.length > 0) throw new Error(`Bad shard manifest: ${problems.join("; ")}.`);
+          ' "$MANIFEST" "${{ inputs.shard }}" "${{ github.sha }}" "${{ inputs.platform_id }}"
+          mkdir -p "$MOBILE_E2E_ARTIFACTS"
+          cp "$MANIFEST" "$MOBILE_E2E_ARTIFACTS/case-manifest.json"
+          PLAN="${{ inputs.platform_id }}-shard-plan.json"
+          cp "${{ runner.temp }}/shard-plan/$PLAN" "$MOBILE_E2E_ARTIFACTS/$PLAN"
+          echo "manifest=$MOBILE_E2E_ARTIFACTS/case-manifest.json" >> "$GITHUB_OUTPUT"
+
       # The smoke leg builds the app too: devops/node_modules carries the tsx
       # the csproj's perushim decompress target runs. Its own scripts are
       # dependency-free, so the Appium/mobile-e2e install stays out of it.
@@ -401,46 +436,6 @@ jobs:
         background: true
         run: bun run --cwd app/mobile-e2e ios:wda
 
-      # The plan job decided this leg's cases once
-      # for the whole matrix, so the leg stages its assigned manifest verbatim
-      # instead of selecting again. A missing or mismatched manifest fails here
-      # — never widens silently to the full suite.
-      - name: Download shard plan
-        if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHARD_PLAN_ARTIFACT: ${{ inputs.shard_plan_artifact }}
-          SHARD: ${{ inputs.shard }}
-        run: |
-          node devops/github/ci/e2e-impact/e2e-impact.ts baseline-download \
-            --name "$SHARD_PLAN_ARTIFACT" \
-            --out "${{ runner.temp }}/shard-plan"
-          test -f "${{ runner.temp }}/shard-plan/shards/shard-$SHARD.json"
-
-      - name: Stage assigned shard manifest
-        if: inputs.mode != 'build' && inputs.shard_plan_artifact != ''
-        id: shard_manifest
-        run: |
-          MANIFEST="${{ runner.temp }}/shard-plan/shards/shard-${{ inputs.shard }}.json"
-          if [ ! -f "$MANIFEST" ]; then
-            echo "::error::No manifest for ${{ inputs.platform }} shard ${{ inputs.shard }} in ${{ inputs.shard_plan_artifact }}."
-            exit 1
-          fi
-          node -e '
-            const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-            const problems = [];
-            if (m.shard !== Number(process.argv[2])) problems.push(`manifest is for shard ${m.shard}`);
-            if (m.testedSha !== process.argv[3]) problems.push(`manifest tested ${m.testedSha}`);
-            if (m.platform !== process.argv[4]) problems.push(`manifest is for ${m.platform}`);
-            if (!Array.isArray(m.selected) || m.selected.length === 0) problems.push("manifest assigns no cases");
-            if (problems.length > 0) throw new Error(`Bad shard manifest: ${problems.join("; ")}.`);
-          ' "$MANIFEST" "${{ inputs.shard }}" "${{ github.sha }}" "${{ inputs.platform_id }}"
-          mkdir -p "$MOBILE_E2E_ARTIFACTS"
-          cp "$MANIFEST" "$MOBILE_E2E_ARTIFACTS/case-manifest.json"
-          PLAN="${{ inputs.platform_id }}-shard-plan.json"
-          cp "${{ runner.temp }}/shard-plan/$PLAN" "$MOBILE_E2E_ARTIFACTS/$PLAN"
-          echo "manifest=$MOBILE_E2E_ARTIFACTS/case-manifest.json" >> "$GITHUB_OUTPUT"
-
       # The simulator and WDA are already warming while the archive transfers.
       - name: Download shared iOS build
         if: inputs.mode == 'prebuilt-run'
@@ -527,7 +522,9 @@ jobs:
         run: |
           feature_band='${{ steps.dotnet-sdk.outputs.feature-band }}'
           for d in "$DOTNET_ROOT"/sdk-manifests/*/; do [ "$(basename "$d")" = "$feature_band" ] || sudo rm -rf "$d"; done
-          dotnet workload update
+          # Install the same pinned set's manifests without letting a restored
+          # cache upgrade to the newest advertised set.
+          dotnet workload update --version ${{ steps.workload-set.outputs.version }}
           dotnet workload install ${{ inputs.workload }} --version ${{ steps.workload-set.outputs.version }}
 
       # Background like the other cache saves: compression and upload stay off
@@ -761,10 +758,8 @@ jobs:
           path: ${{ steps.sdk-key.outputs.avd-home }}
           key: ${{ steps.avd-cache.outputs.cache-primary-key }}
 
-      # The Android pilot's env consumes the selection manifest, so its leg
-      # cannot start until the background selection finishes. A planned iOS
-      # leg skips that step — its shard manifest is staged synchronously
-      # above — and waits at the simulator gate below instead.
+      # Both pilots need the selected test set. A missing, empty or
+      # mismatched assignment must stop the job before device tests start.
       - name: Wait for test selection
         wait-all:
 

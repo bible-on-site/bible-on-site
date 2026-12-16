@@ -119,6 +119,8 @@ public class ReaderCarouselTests
         rig.Scrolls[0].Index.Should().Be(3);
         rig.Scrolls[0].IsAnimated.Should().BeFalse(
             "a programmatic jump must not animate through intermediate positions");
+        rig.Scrolls[0].ScrollToPosition.Should().Be(ScrollToPosition.Center,
+            "MakeVisible is a no-op once the adjacent unit peeks into the Windows viewport, leaving the reader title and content on different units");
         carousel.IsInitializing.Should().BeFalse(
             "the guard is released when the scroll returns so real swipes land");
     }

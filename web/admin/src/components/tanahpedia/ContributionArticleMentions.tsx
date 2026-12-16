@@ -507,8 +507,8 @@ export function ContributionArticleMentionDiff({
 	changeIndex: number;
 	renderDismissal?: RenderContributionDismissal;
 }) {
-	const before = change.before as unknown as ArticleMentionBase | null;
-	const after = change.after as unknown as ArticleMentionChange;
+	const before = change.before as ArticleMentionBase | null;
+	const after = change.after as ArticleMentionChange;
 	const existing = new Map(
 		before?.existing.map((link) => [
 			articleMentionPositionKey(link),

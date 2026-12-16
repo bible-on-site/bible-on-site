@@ -11,7 +11,7 @@ import {
 } from "~/server/tanahpedia/family-api-spec";
 import {
 	type GeoJsonPolygon,
-	validateGeoJsonPolygon,
+	validateUntrustedGeoJsonPolygon,
 } from "../../../../shared/tanahpedia/geojson";
 import type { ContributionAgentRunStatus } from "./contribution-agent-activity";
 import { CONTRIBUTION_AGENT_TARGET_KINDS } from "./contribution-agent-read-kinds";
@@ -49,6 +49,7 @@ import {
 	type PlaceProfileBase,
 	type PlaceProfileChange,
 	type PlaceProfileInput,
+	placeIdentificationCitations,
 	placeProfileHasEffect,
 	validatePlaceProfile,
 } from "./contribution-place-profile";
@@ -67,8 +68,11 @@ import {
 	type ContributionSubjectKey,
 	validateContributionSubjectKey,
 } from "./contribution-subjects";
+import { record } from "./contribution-validation";
 import type { EntityType } from "./labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "./schema-registry";
+
+export { record };
 
 export type Assignee =
 	| { kind: "unassigned" }
@@ -114,7 +118,7 @@ export function contributionCitation(value: string): string {
 		: value;
 }
 
-export interface ParentChildChange {
+export type ParentChildChange = {
 	parentId: string;
 	childId: string;
 	relationshipType: FamilyParentChildRelationshipType;
@@ -122,9 +126,9 @@ export interface ParentChildChange {
 	sourceCitation: string | null;
 	altGroupId: string | null;
 	birthOrder: number | null;
-}
+};
 
-export interface UnionChange {
+export type UnionChange = {
 	person1Id: string;
 	person2Id: string;
 	unionType: FamilyUnionType;
@@ -135,9 +139,9 @@ export interface UnionChange {
 	sourceCitation: string | null;
 	personSourceCitation: string | null;
 	altGroupId: string | null;
-}
+};
 
-export interface PlaceChange {
+export type PlaceChange = {
 	placeId: string;
 	modernName: string | null;
 	latitude: number | null;
@@ -145,14 +149,14 @@ export interface PlaceChange {
 	/** Omitted preserves a stored polygon; null explicitly removes it. */
 	polygon?: GeoJsonPolygon | null;
 	altGroupId: string | null;
-}
+};
 
-export interface EntryShellChange {
+export type EntryShellChange = {
 	title: string;
 	uniqueName: string;
 	entityType: Exclude<EntityType, "TANAH_SEFER">;
 	displayName: string;
-}
+};
 
 export type ChangeInput =
 	| ContributionRecordInput
@@ -224,7 +228,7 @@ export type ChangeValue =
 	| ChangeValue[];
 export type ChangeState = Record<string, ChangeValue>;
 
-export interface ReviewedChange {
+export type ReviewedChange = {
 	kind: ChangeInput["kind"];
 	targetId: string;
 	before: ChangeState | null;
@@ -238,7 +242,7 @@ export interface ReviewedChange {
 		id: string;
 		state: ChangeState;
 	};
-}
+};
 
 export interface ContributionEvent {
 	id: string;
@@ -626,15 +630,6 @@ export function agentForDefaultReviewAssignee(
 	}
 }
 
-export function record(
-	value: unknown,
-	field = "input",
-): Record<string, unknown> {
-	if (!value || typeof value !== "object" || Array.isArray(value))
-		throw new Error(`${field}: object required`);
-	return value as Record<string, unknown>;
-}
-
 export function textField(value: unknown, field: string, max = 255): string {
 	if (typeof value !== "string" || !value.trim() || value.trim().length > max)
 		throw new Error(`${field}: required, maximum ${max} characters`);
@@ -908,7 +903,7 @@ export function validateChange(value: unknown): ChangeInput {
 		if (after.polygon !== undefined) {
 			if (after.polygon === null) polygon = null;
 			else {
-				const validation = validateGeoJsonPolygon(after.polygon);
+				const validation = validateUntrustedGeoJsonPolygon(after.polygon);
 				if (!validation.valid)
 					throw new Error(
 						`Invalid identification polygon: ${validation.error}`,
@@ -1047,12 +1042,10 @@ export function assertMergeAllowed(pr: Contribution): void {
 		throw new Error("Approval from doradsoft is required for this revision");
 	for (const change of pr.changes) {
 		if (change.kind !== "place_profile") continue;
-		const point = validatePlaceProfile(
-			change as unknown as Record<string, unknown>,
-		).after.identification;
+		const point = validatePlaceProfile(change).after.identification;
 		if (
 			point &&
-			[point.citation, point.coordinateCitation].some(
+			placeIdentificationCitations(point).some(
 				(citation) =>
 					!pr.evidence.some((evidence) => evidence.citation === citation),
 			)
@@ -1088,18 +1081,18 @@ export function changeStatesEqual(
 export function contributionHasEffect(change: ReviewedChange): boolean {
 	if (change.kind === "article_mentions")
 		return articleMentionsHaveEffect(
-			change.before as unknown as ArticleMentionBase,
-			change.after as unknown as ArticleMentionChange,
+			change.before as ArticleMentionBase,
+			change.after as ArticleMentionChange,
 		);
 	if (change.kind === "article_links")
 		return articleLinksHaveEffect(
 			validateArticleLinkState(change.before),
-			change.after as unknown as ArticleLinkChange,
+			change.after as ArticleLinkChange,
 		);
 	if (change.kind === "place_profile")
 		return placeProfileHasEffect(
-			change.before as unknown as PlaceProfileBase | null,
-			change.after as unknown as PlaceProfileChange,
+			change.before as PlaceProfileBase | null,
+			change.after as PlaceProfileChange,
 		);
 	return (
 		!changeStatesEqual(change.kind, change.before, change.after) ||

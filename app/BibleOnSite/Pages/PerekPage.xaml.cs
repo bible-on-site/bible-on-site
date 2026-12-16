@@ -157,6 +157,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 IsSelectableUnit = perekId => perekId is >= 1 and <= 929,
                 CurrentUnitId = () => _viewModel.PerekId,
                 NavigateToUnitAsync = perekId => _viewModel.NavigateToPerekAsync(perekId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForPerek(),
             });
@@ -514,7 +515,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             _carousel.IsInitializing = false;
         }
 
-        // Hide loading overlay — carousel is ready
         DebugLog.Write("[PerekLoad] stage=initial-overlay-hide-start");
         CarouselLoadingOverlay.Hide();
         DebugLog.Write("[PerekLoad] stage=initial-overlay-hide-complete");
@@ -533,7 +533,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         _ = _viewModel.PreloadAdjacentPasukimAsync(_viewModel.PerekId);
         StartSearchIntroduction();
 
-        // Update articles count badge
         UpdateArticlesCount();
 
         // A cold-start link may also carry an article to open.
@@ -864,7 +863,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return;
         }
 
-        // Get the Pasuk from the behavior's associated view (the Border)
         if (sender is LongPressBehavior behavior &&
             ResolvePasuk(behavior.AssociatedView?.BindingContext) is { } pasuk)
         {

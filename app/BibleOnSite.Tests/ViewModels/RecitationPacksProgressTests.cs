@@ -48,23 +48,29 @@ public class RecitationPacksProgressTests : IAsyncDisposable
     /// Publishes sefer packs to the fake store plus the bundled catalog,
     /// mirroring <see cref="ExtensionPackLifecycleTests"/>'s fixture.
     /// </summary>
-    private void PublishRecitation(params (int SeferId, int PerekId, byte[] Audio)[] books)
+    private void PublishRecitation(params (int SeferId, int PerekId, byte[] Audio)[] books) =>
+        PublishRecitationPacks([.. books.Select(book => (book.SeferId, new[] { book.PerekId }, new[] { book.Audio }))]);
+
+    private void PublishRecitationPacks(params (int SeferId, int[] PerekIds, byte[][] Audio)[] books)
     {
         var tracks = new List<RecitationTrack>();
         var packs = new List<RecitationBookPack>();
-        foreach (var (seferId, perekId, audio) in books)
+        foreach (var (seferId, perekIds, audio) in books)
         {
             using var output = new MemoryStream();
             using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
             {
-                using var entry = zip.CreateEntry(Hash(audio) + ".mp3").Open();
-                entry.Write(audio);
+                foreach (var audioBytes in audio)
+                {
+                    using var entry = zip.CreateEntry(Hash(audioBytes) + ".mp3").Open();
+                    entry.Write(audioBytes);
+                }
             }
             var bytes = output.ToArray();
-            var pack = new RecitationBookPack(seferId, Hash(bytes), bytes.Length, [perekId]);
+            var pack = new RecitationBookPack(seferId, Hash(bytes), bytes.Length, [.. perekIds]);
             packs.Add(pack);
             _delivery.Stock(pack.PackName, pack.FileName, bytes);
-            tracks.Add(Track(perekId, audio));
+            tracks.AddRange(perekIds.Zip(audio, Track));
         }
         var catalog = new RecitationExtensionCatalog(1, new RecitationPackage(1, tracks), packs);
         _storage.PackageFiles[RecitationExtensionCatalog.FileName] = JsonSerializer.SerializeToUtf8Bytes(
@@ -148,6 +154,18 @@ public class RecitationPacksProgressTests : IAsyncDisposable
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
         condition().Should().BeTrue(because);
+    }
+
+    [Fact]
+    public async Task Refresh_MultiPerekPackCountsItsFullSizeOncePerOverlappingBook()
+    {
+        PublishRecitationPacks((1, [1, 2], ["first"u8.ToArray(), "second"u8.ToArray()]));
+        var row = AddRow("בראשית", 1, 2);
+
+        await _viewModel.LoadAsync();
+
+        row.SizeBytes.Should().Be(_recitation.Books.Single().SizeBytes,
+            "matching the same pack through several perakim must not multiply its size");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 "use client";
 
 import { type ComponentProps, useEffect, useState } from "react";
+import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import catalog from "@/data/db/client-catalog.generated.json";
 import type { SefarimItem } from "@/data/db/tanah-view-types";
 import { BookRequestError, loadSefer } from "@/data/load-sefer";
@@ -110,14 +111,7 @@ export default function LoadedSefer(
 		);
 	}
 	if (result?.file !== file) {
-		return (
-			<output
-				className={styles.loadingContainer}
-				aria-label="טוען תצוגת ספר..."
-			>
-				<div className={styles.loadingSpinner} />
-			</output>
-		);
+		return <SeferLoadingIndicator />;
 	}
 	return <Sefer {...props} sefer={result.sefer} />;
 }

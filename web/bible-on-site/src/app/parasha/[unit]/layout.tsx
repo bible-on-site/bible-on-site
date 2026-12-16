@@ -30,7 +30,7 @@ export default async function ParashaUnitLayout({
 	try {
 		segment = decodeURIComponent(unit);
 	} catch {
-		segment = unit;
+		// Malformed percent-encoding resolves the raw segment.
 	}
 	const resolved = resolveParashaSegment(segment);
 	const { prev, next } =
