@@ -594,6 +594,52 @@ public sealed class NativeSnapshotTests
         Assert.Equal(2, executor.Actions.Count);
     }
 
+    [Fact]
+    public void PickerScrollRetriesRecycledAndEmptyRowsWithoutRepeatingTheGesture()
+    {
+        var reads = 0;
+        var gestures = 0;
+        var loadingRow = Entry("loading");
+        loadingRow["text"] = "";
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => ++reads switch
+            {
+                1 => throw new StaleElementReferenceException("row recycled"),
+                2 => Array.Empty<object>(),
+                3 => new object[] { loadingRow },
+                4 => new object[] { Entry("קיט") },
+                _ => new object[] { Entry("קו"), Entry("קז") }
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.ScrollPickerAwayFrom("קיט", () => gestures++);
+
+        Assert.Equal(5, reads);
+        Assert.Equal(2, gestures);
+        Assert.Throws<StaleElementReferenceException>(() =>
+            page.ScrollPickerAwayFrom("קיט", () => throw new StaleElementReferenceException("gesture failed")));
+    }
+
+    [Fact]
+    public void EmptyPickerCannotProveTheCurrentChapterScrolledAway()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ =>
+            {
+                now += TimeSpan.FromSeconds(21);
+                return Array.Empty<object>();
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
+        Assert.Throws<WebDriverTimeoutException>(() => page.ScrollPickerAwayFrom("קיט", () => { }));
+    }
+
     private sealed class SnapshotClock(Func<DateTimeOffset> now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now();

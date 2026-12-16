@@ -215,8 +215,18 @@ export async function verifyIosHostLog({ udid, artifact,
     request = { command: "xcrun", args, pid: shutdown.child?.pid ?? null,
       requestedAt: new Date().toISOString() };
     report({ udid, stage, at: request.requestedAt, ...request });
-    await shutdown;
-    request.completedAt = new Date().toISOString();
+    try {
+      await shutdown;
+      request.completedAt = new Date().toISOString();
+    } catch (error) {
+      // CoreSimulator may complete the transition while the simctl client
+      // hangs on exit. Only reconcile this command's own timeout. The same
+      // identity and final-state checks below remain mandatory.
+      deadline.throwIfAborted();
+      if (!error?.timedOut || !error.killed || error.signal !== "SIGTERM") throw error;
+      request.timedOutAt = new Date().toISOString();
+      report({ udid, stage, at: request.timedOutAt, ...request });
+    }
     enter("shutdown state verification");
     after = { ...(await device()), at: new Date().toISOString() };
     assert.equal(after.state, "Shutdown");

@@ -361,7 +361,7 @@ export async function prepareIosApp({
         if (error?.code !== "ENOENT") throw error;
         return undefined;
       }
-      const candidates = [];
+      let hint;
       for (const entry of entries) {
         if (!uuid.test(entry.name) || !entry.isDirectory()) continue;
         const candidate = join(containerRoot, entry.name, "BibleOnSite.app");
@@ -369,9 +369,11 @@ export async function prepareIosApp({
           if (error?.code === "ENOENT") return false;
           throw error;
         });
-        if (exists) candidates.push(candidate);
+        if (!exists) continue;
+        if (hint) return undefined;
+        hint = candidate;
       }
-      return candidates.length === 1 ? candidates[0] : undefined;
+      return hint;
     };
     const hintedPath = await installedPathHint();
     const hintedRealPath = hintedPath ? await validateInstalledPath(hintedPath) : undefined;

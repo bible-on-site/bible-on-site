@@ -54,7 +54,11 @@ Stages (each with its own cap; see the file for exact bounds):
    so cancellation cannot strand it).
 4. **owned simulator shutdown command** — `xcrun simctl shutdown <udid>` with
    the child pid and timestamps recorded (`request` field).
-5. **shutdown state verification** — the persisted state must read `Shutdown`.
+5. **shutdown state verification** — the persisted state must read `Shutdown`
+   for the same device. If the shutdown client hits its 30-second timeout,
+   `request.timedOutAt` records that outcome in place of `request.completedAt`.
+   A verified state transition can still supply evidence. Cancellation,
+   other command failures and an unconfirmed transition fail the check.
 6. **observe service shutdown record** — a fixed five-second window.
 7. **post-hoc log query** — `log show --last <window>s --style compact
    --info --debug --predicate <same>` into `<artifact>.posthoc.log`,

@@ -266,6 +266,38 @@ test("rejects a failed final state query and retains its timing without persisti
   assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
 });
 
+test("proves the owned shutdown despite a timed-out client and records the timeout", async t => {
+  const f = fixture(t);
+  const execute = f.options.execute;
+  f.options.execute = async (command, args, options) => {
+    const result = await execute(command, args, options);
+    if (args[1] !== "shutdown") return result;
+    assert.equal(options.timeout, 30000);
+    throw Object.assign(new Error("timed out"), { timedOut: true, killed: true, signal: "SIGTERM" });
+  };
+  const result = await verifyIosHostLog(f.options);
+  assert.equal(result.after.state, "Shutdown");
+  assert.equal(result.request.completedAt, undefined);
+  assert(Number.isFinite(Date.parse(result.request.timedOutAt)));
+  assert.equal(result.lifecycleRecordStatus, "observed");
+  assert.equal(f.calls.filter(call => call.args[1] === "shutdown").length, 1);
+  assert(f.stopped);
+});
+
+test("a timed-out client cannot stand in for a verified shutdown", async t => {
+  const f = fixture(t);
+  const execute = f.options.execute;
+  f.options.execute = async (command, args, options) => {
+    if (args[1] === "shutdown") {
+      throw Object.assign(new Error("timed out"), { timedOut: true, killed: true, signal: "SIGTERM" });
+    }
+    return execute(command, args, options);
+  };
+  await assert.rejects(verifyIosHostLog(f.options), /shutdown state verification/);
+  assert(f.stopped);
+  assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
+});
+
 test("rejects shutdown command failures and joins every reader", async t => {
   const f = fixture(t, "Booted", { classic: true });
   const execute = f.options.execute;
