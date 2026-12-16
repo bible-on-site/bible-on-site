@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -266,15 +268,30 @@ test("rejects a failed final state query and retains its timing without persisti
   assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
 });
 
+function slowShutdownClient(f, transition) {
+  const execute = f.options.execute;
+  f.options.shutdownTimeoutMs = 150;
+  let launched = false, closed = false;
+  f.options.execute = (command, args, options) => {
+    if (args[1] !== "shutdown") {
+      if (launched && args[1] === "state") assert(closed, "state read must follow child close");
+      return execute(command, args, options);
+    }
+    // Use a real execFile child for the hanging client. CoreSimulator's
+    // persisted state may or may not have changed independently of it.
+    launched = true;
+    const task = promisify(execFile)(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], options);
+    task.child.once("close", () => {
+      closed = true;
+      if (transition) void execute(command, args, options);
+    });
+    return task;
+  };
+}
+
 test("proves the owned shutdown despite a timed-out client and records the timeout", async t => {
   const f = fixture(t);
-  const execute = f.options.execute;
-  f.options.execute = async (command, args, options) => {
-    const result = await execute(command, args, options);
-    if (args[1] !== "shutdown") return result;
-    assert.equal(options.timeout, 30000);
-    throw Object.assign(new Error("timed out"), { timedOut: true, killed: true, signal: "SIGTERM" });
-  };
+  slowShutdownClient(f, true);
   const result = await verifyIosHostLog(f.options);
   assert.equal(result.after.state, "Shutdown");
   assert.equal(result.request.completedAt, undefined);
@@ -286,13 +303,7 @@ test("proves the owned shutdown despite a timed-out client and records the timeo
 
 test("a timed-out client cannot stand in for a verified shutdown", async t => {
   const f = fixture(t);
-  const execute = f.options.execute;
-  f.options.execute = async (command, args, options) => {
-    if (args[1] === "shutdown") {
-      throw Object.assign(new Error("timed out"), { timedOut: true, killed: true, signal: "SIGTERM" });
-    }
-    return execute(command, args, options);
-  };
+  slowShutdownClient(f, false);
   await assert.rejects(verifyIosHostLog(f.options), /shutdown state verification/);
   assert(f.stopped);
   assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
