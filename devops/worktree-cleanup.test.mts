@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
+	readFileSync,
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
@@ -9,6 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -485,6 +487,41 @@ describe("isRegenerableIgnored", () => {
 			"web/admin/scripts/link-eval-report.json",
 		])
 			assert.ok(!isRegenerableIgnored(p), p);
+	});
+});
+
+describe("extraction-shape self-containment", () => {
+	// The scheduled task copies this single file to %TEMP% and runs it there
+	// (git show FETCH_HEAD:… > %TEMP%worktree-cleanup.mts). Any relative
+	// module import resolves against %TEMP% and crashes the entire run
+	// before any work — observed in production as ERR_MODULE_NOT_FOUND for
+	// the staged-brand-assets manifest.
+	it("has no repo-relative module imports", () => {
+		const src = readFileSync(new URL("./worktree-cleanup.mts", import.meta.url), "utf8");
+		const relative =
+			src.match(/^import\s[^;]*?from\s+["']\.[^"']*["']/gm) ?? [];
+		assert.deepEqual(relative, []);
+	});
+	it("loads when copied outside the repository", () => {
+		const tmp = mkdtempSync(join(tmpdir(), "wt-extract-"));
+		try {
+			const copy = join(tmp, "worktree-cleanup.mts");
+			copyFileSync(new URL("./worktree-cleanup.mts", import.meta.url), copy);
+			// Importing the copy must not throw: the module-level main guard
+			// keeps the scan from executing, but module resolution fully runs.
+			const out = execFileSync(
+				process.execPath,
+				[
+					"--input-type=module",
+					"-e",
+					`await import("${pathToFileURL(copy).href}")`,
+				],
+				{ encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+			);
+			assert.equal(out, "");
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 });
 
