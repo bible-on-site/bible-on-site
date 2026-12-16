@@ -52,11 +52,11 @@ public class PerekViewModelTests
         viewModel.LoadByPerekId(10);
 
         viewModel.IsBookmarked.Should().BeFalse();
-        viewModel.BookmarkActionDescription.Should().Be("שמירת סימנייה: ויקרא א");
+        viewModel.BookmarkActionDescription.Should().Be("שמירת סימניה: ויקרא א");
 
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeTrue();
-        viewModel.BookmarkActionDescription.Should().Be("הסרת סימנייה: ויקרא א");
+        viewModel.BookmarkActionDescription.Should().Be("הסר סימניה: ויקרא א");
 
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeFalse();

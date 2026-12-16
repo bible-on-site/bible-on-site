@@ -123,7 +123,7 @@ public class BookmarksPreferencesViewModelTests : IDisposable
         _preferences.SetBookmarkName(2, "שם");
         var row = _viewModel.Bookmarks.Single();
         _navigator.Setup(nav => nav.DisplayDestructiveChoiceAsync(
-                "מחיקת סימנייה",
+                "מחיקת סימניה",
                 It.Is<string>(message => message.Contains("שם") && message.Contains("מקור 2")),
                 "מחיקה",
                 "ביטול"))
@@ -174,7 +174,7 @@ public class BookmarksPreferencesViewModelTests : IDisposable
         await _viewModel.OpenBookmarkCommand.ExecuteAsync(row);
 
         _navigator.Verify(nav => nav.DisplayAlertAsync(
-            "שגיאה", "לא ניתן לפתוח את הסימנייה. נסו שוב", "אישור"), Times.Once);
+            "שגיאה", "לא ניתן לפתוח את הסימניה. נסו שוב", "אישור"), Times.Once);
     }
 
     [Fact]
@@ -212,14 +212,14 @@ public class BookmarksPreferencesViewModelTests : IDisposable
         _preferences.AddBookmark(2);
         var row = _viewModel.Bookmarks.Single();
 
-        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימנייה מקור 2");
-        row.RenameAccessibilityDescription.Should().Be("שינוי השם של הסימנייה מקור 2");
-        row.DeleteAccessibilityDescription.Should().Be("מחיקת הסימנייה מקור 2");
-        row.EditorAccessibilityDescription.Should().Be("שם מותאם לסימנייה מקור 2");
+        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימניה מקור 2");
+        row.RenameAccessibilityDescription.Should().Be("שינוי השם של הסימניה מקור 2");
+        row.DeleteAccessibilityDescription.Should().Be("מחיקת הסימניה מקור 2");
+        row.EditorAccessibilityDescription.Should().Be("שם מותאם לסימניה מקור 2");
 
         _preferences.SetBookmarkName(2, "שם");
 
-        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימנייה שם, מקור 2",
+        row.OpenAccessibilityDescription.Should().Be("פתיחת הסימניה שם, מקור 2",
             "a named bookmark announces both the custom name and the canonical source");
     }
 
