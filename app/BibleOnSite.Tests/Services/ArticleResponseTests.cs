@@ -13,17 +13,19 @@ public class ArticleResponseTests
         using var http = new GraphQLTransport("""
             {"data":{"articlesByAuthorId":[
             {"id":2,"authorId":9,"perekId":3,"name":null,"abstract":null,"priority":20},
-            {"id":1,"authorId":9,"perekId":4,"name":"first","abstract":"intro","priority":10}]}}
+            {"id":1,"authorId":9,"perekId":4,"name":"first","abstract":"intro","openingPreview":"פתיחה קצרה","priority":10}]}}
             """);
         var articles = await new ArticleService(http.Client).GetArticlesByAuthorIdAsync(9);
         articles.Select(a => a.Id).Should().Equal(1, 2);
         articles[0].Name.Should().Be("first");
         articles[0].Abstract.Should().Be("intro");
+        articles[0].OpeningPreview.Should().Be("פתיחה קצרה");
         articles[0].PerekId.Should().Be(4);
         articles[1].Name.Should().BeEmpty();
         articles[1].Abstract.Should().BeEmpty();
         articles[1].AuthorId.Should().Be(9);
         http.Requests.Single().Should().Contain("\"authorId\":9");
+        http.Requests.Single().Should().Contain("openingPreview");
     }
 
     [Theory]

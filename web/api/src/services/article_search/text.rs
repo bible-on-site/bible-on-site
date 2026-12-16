@@ -165,6 +165,46 @@ pub fn strip_html(html: &str) -> String {
     out.trim().to_string()
 }
 
+/// Removes one leading `<h1>` only when its text repeats the article title.
+/// Authored articles often duplicate the title before the body; section
+/// headings with different text are part of the opening and must be kept.
+pub(crate) fn strip_leading_title_h1<'a>(html: &'a str, title: &str) -> &'a str {
+    let Some((heading, rest)) = leading_h1_parts(html) else {
+        return html;
+    };
+    if normalize(&strip_html(heading)) == normalize(title) {
+        rest
+    } else {
+        html
+    }
+}
+
+fn leading_h1_parts(html: &str) -> Option<(&str, &str)> {
+    let trimmed = html.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 8
+        || bytes[0] != b'<'
+        || !bytes[1].eq_ignore_ascii_case(&b'h')
+        || bytes[2] != b'1'
+        || !matches!(bytes[3], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
+    {
+        return None;
+    }
+    let open_end = bytes.iter().position(|b| *b == b'>')?;
+    for pos in open_end + 1..bytes.len().saturating_sub(4) {
+        if bytes[pos] == b'<'
+            && bytes[pos + 1] == b'/'
+            && bytes[pos + 2].eq_ignore_ascii_case(&b'h')
+            && bytes[pos + 3] == b'1'
+            && matches!(bytes[pos + 4], b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')
+        {
+            let close_end = bytes[pos..].iter().position(|b| *b == b'>')?;
+            return Some((&trimmed[open_end + 1..pos], &trimmed[pos + close_end + 1..]));
+        }
+    }
+    None
+}
+
 /// Decodes the HTML entities that appear in article content: the named XML
 /// entities plus `&nbsp;`, and numeric (decimal/hex) character references.
 fn decode_entity(entity: &str) -> Option<char> {
@@ -473,6 +513,33 @@ mod tests {
     fn strip_html_truncated_tag_is_safe() {
         assert_eq!(strip_html("abc <p"), "abc");
         assert_eq!(strip_html("<img src=\"x\">tail"), "tail");
+    }
+
+    #[test]
+    fn strip_leading_title_h1_removes_only_a_leading_repeated_title() {
+        assert_eq!(
+            strip_leading_title_h1("<h1>כותרת המאמר</h1><p>גוף המאמר</p>", "כותרת המאמר"),
+            "<p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_title_h1(
+                "<H1 class=\"title\">כותרת המאמר</H1><p>גוף המאמר</p>",
+                "כותרת המאמר",
+            ),
+            "<p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_title_h1("<h1>פתיחת המאמר</h1><p>גוף המאמר</p>", "כותרת המאמר"),
+            "<h1>פתיחת המאמר</h1><p>גוף המאמר</p>"
+        );
+        assert_eq!(
+            strip_leading_title_h1("<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>", "כותרת מאוחרת",),
+            "<p>כותרת בגוף</p><h1>כותרת מאוחרת</h1>"
+        );
+        assert_eq!(
+            strip_leading_title_h1("<h1>כותרת המאמר", "כותרת המאמר"),
+            "<h1>כותרת המאמר"
+        );
     }
 
     // The same cases are asserted in search-normalize.test.ts (website),

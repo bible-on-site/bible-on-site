@@ -130,7 +130,7 @@ public class ArticlesViewModelTests
 
     private const string SearchResponse = """
         {"data":{"searchArticles":{"total":1,"hits":[
-        {"articleId":42,"name":"מאמר תואם","authorName":"הרב משה","authorId":5,"perekId":3,"source":"בראשית ז","excerpt":"הביטוי מופיע רק בגוף המאמר","score":0.9}]}}}
+        {"articleId":1,"name":"מאמר תואם","authorName":"הרב משה","authorId":5,"perekId":3,"source":"בראשית ז","abstract":"<h1>כותרת המאמר</h1>","excerpt":"הביטוי מופיע רק בגוף המאמר","score":0.9}]}}}
         """;
 
     private static (ArticlesViewModel vm, GraphQLTransport http) CreateAuthorViewModel(string searchResponse)
@@ -143,7 +143,9 @@ public class ArticlesViewModelTests
             new ArticleService(http.Client));
         vm.AuthorId = 5;
         vm.AuthorName = "הרב משה";
-        vm.SetArticles(new List<Article> { CreateTestArticle(1), CreateTestArticle(2) });
+        var first = CreateTestArticle(1);
+        first.OpeningPreview = "הפתיחה השמורה של המאמר";
+        vm.SetArticles(new List<Article> { first, CreateTestArticle(2) });
         return (vm, http);
     }
 
@@ -158,12 +160,16 @@ public class ArticlesViewModelTests
         http.Requests[0].Should().Contain("\"authorId\":5");
         vm.Articles.Should().HaveCount(1);
         var article = vm.Articles[0];
-        article.Id.Should().Be(42);
+        article.Id.Should().Be(1);
         article.PerekDisplayName.Should().Be("בראשית ז");
         article.Author.Should().NotBeNull();
         article.Author!.Name.Should().Be("הרב משה");
-        // The body-only match excerpt lands on the card, not the stored abstract.
-        article.ShortAbstract.Should().Contain("הביטוי");
+        // The hit keeps title, abstract, opening preview and match context separate.
+        article.Name.Should().Be("מאמר תואם");
+        article.ShortAbstract.Should().Be("כותרת המאמר");
+        article.SearchExcerpt.Should().Contain("הביטוי");
+        article.OpeningPreview.Should().Be("הפתיחה השמורה של המאמר");
+        article.ListPreview.Should().Be(article.SearchExcerpt);
         vm.SearchMessage.Should().BeEmpty();
         vm.IsSearching.Should().BeFalse();
         vm.ShowSearchStatus.Should().BeFalse();
@@ -180,6 +186,7 @@ public class ArticlesViewModelTests
 
         vm.Articles.Should().HaveCount(2);
         vm.Articles.Select(a => a.Id).Should().BeEquivalentTo(new[] { 1, 2 });
+        vm.Articles.Single(a => a.Id == 1).ListPreview.Should().Be("הפתיחה השמורה של המאמר");
         vm.SearchMessage.Should().BeEmpty();
     }
 
@@ -346,6 +353,217 @@ public class ArticlesViewModelTests
 
         vm.SearchPhrase.Should().BeEmpty();
         vm.SearchMessage.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("הרב משה לוי", "חיפוש במאמרי הרב משה לוי…")]
+    [InlineData("רב משה לוי", "חיפוש במאמרי הרב משה לוי…")]
+    [InlineData("משה לוי", "חיפוש במאמרי הרב משה לוי…")]
+    public void SearchPlaceholder_ScopesToAuthorWithoutDoublingRabbiPrefix(string authorName, string expected)
+    {
+        var viewModel = new ArticlesViewModel { AuthorId = 5, AuthorName = authorName };
+
+        viewModel.SearchPlaceholder.Should().Be(expected);
+    }
+
+    private const string AuthorStarterResponse = """
+        {"data":{"starter":{"authors":[{"id":5,"articlesCount":1,"details":"d","name":"הרב משה"}],
+        "articles":[{"id":1,"perekId":3,"authorId":5,"abstract":"<h1>כותרת</h1>","name":"מאמר ראשון","priority":1}],
+        "perekArticlesCounters":[0,0,1]}}}
+        """;
+
+    private const string AuthorArticlesWithPreviewResponse = """
+        {"data":{"articlesByAuthorId":[
+        {"id":1,"perekId":3,"authorId":5,"abstract":"<h1>כותרת</h1>","openingPreview":"עשרים המילים הראשונות","name":"מאמר ראשון","priority":1}]}}
+        """;
+
+    [Fact]
+    public async Task LoadArticles_AuthorModeRefreshesCachedRowsWithOpeningPreviews()
+    {
+        const string starterResponse = AuthorStarterResponse;
+        const string authorResponse = AuthorArticlesWithPreviewResponse;
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(starterResponse);
+        var requests = 0;
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(++requests == 1 ? starterResponse : authorResponse));
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var vm = new ArticlesViewModel(starter, data, new Mock<IAppNavigator>().Object,
+            new ArticleService(http.Client)) { AuthorId = 5, AuthorName = "הרב משה" };
+
+        await vm.LoadArticlesCommand.ExecuteAsync(null);
+
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].OpeningPreview.Should().Be("עשרים המילים הראשונות");
+        vm.Articles[0].ListPreview.Should().Be("עשרים המילים הראשונות");
+        http.Requests.Should().HaveCount(2);
+        http.Requests[1].Should().Contain("openingPreview");
+        vm.ErrorMessage.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoadArticles_PreviewRefreshDuringSearchIsRestoredWhenSearchClears()
+    {
+        const string starterResponse = AuthorStarterResponse;
+        const string authorResponse = AuthorArticlesWithPreviewResponse;
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(starterResponse);
+        var previewResponse = new TaskCompletionSource<System.Net.Http.HttpResponseMessage>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        http.Respond = _ =>
+        {
+            var request = Interlocked.Increment(ref requests);
+            if (request == 2)
+            {
+                return previewResponse.Task;
+            }
+            return Task.FromResult(GraphQLTransport.JsonResponse(request == 1 ? starterResponse : SearchResponse));
+        };
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var vm = new ArticlesViewModel(starter, data, new Mock<IAppNavigator>().Object,
+            new ArticleService(http.Client)) { AuthorId = 5, AuthorName = "הרב משה" };
+
+        var load = vm.LoadArticlesCommand.ExecuteAsync(null);
+        for (var attempt = 0; attempt < 100 && http.Requests.Count < 2; attempt++)
+        {
+            await Task.Delay(10);
+        }
+        http.Requests.Should().HaveCount(2);
+        await vm.ApplySearchAsync("הביטוי");
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].SearchExcerpt.Should().Contain("הביטוי");
+
+        previewResponse.SetResult(GraphQLTransport.JsonResponse(authorResponse));
+        await load;
+
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].SearchExcerpt.Should().Contain("הביטוי");
+        await vm.ApplySearchAsync("");
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].ListPreview.Should().Be("עשרים המילים הראשונות");
+    }
+
+    [Fact]
+    public async Task LoadArticles_EmptyAuthorPreviewRefreshKeepsCachedRowsUsable()
+    {
+        const string starterResponse = AuthorStarterResponse;
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(starterResponse);
+        var requests = 0;
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(++requests == 1
+            ? starterResponse
+            : """{"data":{"articlesByAuthorId":[]}}"""));
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var vm = new ArticlesViewModel(starter, data, new Mock<IAppNavigator>().Object,
+            new ArticleService(http.Client)) { AuthorId = 5, AuthorName = "הרב משה" };
+
+        await vm.LoadArticlesCommand.ExecuteAsync(null);
+
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].Name.Should().Be("מאמר ראשון");
+        vm.Articles[0].OpeningPreview.Should().BeNull();
+        vm.ErrorMessage.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoadArticles_AuthorChangeDuringPreviewRefreshDiscardsStaleRows()
+    {
+        const string starterResponse = AuthorStarterResponse;
+        const string authorResponse = AuthorArticlesWithPreviewResponse;
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(starterResponse);
+        var previewResponse = new TaskCompletionSource<System.Net.Http.HttpResponseMessage>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        http.Respond = _ => Interlocked.Increment(ref requests) == 1
+            ? Task.FromResult(GraphQLTransport.JsonResponse(starterResponse))
+            : previewResponse.Task;
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var vm = new ArticlesViewModel(starter, data, new Mock<IAppNavigator>().Object,
+            new ArticleService(http.Client)) { AuthorId = 5, AuthorName = "הרב משה" };
+
+        var load = vm.LoadArticlesCommand.ExecuteAsync(null);
+        for (var attempt = 0; attempt < 100 && http.Requests.Count < 2; attempt++)
+        {
+            await Task.Delay(10);
+        }
+        http.Requests.Should().HaveCount(2);
+        vm.AuthorId = 9;
+        previewResponse.SetResult(GraphQLTransport.JsonResponse(authorResponse));
+        await load;
+
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].OpeningPreview.Should().BeNull();
+        vm.ErrorMessage.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoadArticles_AuthorPreviewRefreshFailureKeepsCachedRowsUsable()
+    {
+        const string starterResponse = AuthorStarterResponse;
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(starterResponse);
+        var requests = 0;
+        http.Respond = _ => ++requests == 1
+            ? Task.FromResult(GraphQLTransport.JsonResponse(starterResponse))
+            : throw new HttpRequestException("offline");
+        var starter = new StarterService(http.Client, storage.FileSystem.Object);
+        var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        var vm = new ArticlesViewModel(starter, data, new Mock<IAppNavigator>().Object,
+            new ArticleService(http.Client)) { AuthorId = 5, AuthorName = "הרב משה" };
+
+        await vm.LoadArticlesCommand.ExecuteAsync(null);
+
+        vm.Articles.Should().ContainSingle();
+        vm.Articles[0].Name.Should().Be("מאמר ראשון");
+        vm.Articles[0].OpeningPreview.Should().BeNull();
+        vm.ErrorMessage.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AuthorHeaderStaysEmptyAndSearchPlaceholderKeepsGenericPromptOutsideAuthorMode()
+    {
+        var viewModel = new ArticlesViewModel();
+
+        viewModel.AuthorImageUrl.Should().BeEmpty();
+        viewModel.SearchPlaceholder.Should().Be("חיפוש תוכן מאמרים...");
+    }
+
+    [Fact]
+    public void AuthorImageUrl_UsesTheHighResolutionAuthorPortrait()
+    {
+        var viewModel = new ArticlesViewModel { AuthorId = 42 };
+
+        viewModel.AuthorImageUrl.Should().EndWith("/authors/high-res/42.jpg");
+    }
+
+    [Fact]
+    public void ListPreview_UsesOpeningPreviewOutsideSearch()
+    {
+        var article = CreateTestArticle(1);
+        article.OpeningPreview = "פתיחה קצרה";
+
+        article.ListPreview.Should().Be("פתיחה קצרה");
+    }
+
+    [Fact]
+    public void ListPreview_IgnoresBlankSearchContextOutsideSearch()
+    {
+        var article = CreateTestArticle(1);
+        article.OpeningPreview = "פתיחה קצרה";
+        article.SearchExcerpt = "   ";
+
+        article.ListPreview.Should().Be("פתיחה קצרה");
+    }
+
+    [Fact]
+    public void ListPreview_WithoutPreviewTextIsEmpty()
+    {
+        CreateTestArticle(1).ListPreview.Should().BeEmpty();
     }
 
     #endregion

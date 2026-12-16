@@ -11,6 +11,30 @@ use entities::article_covering_source::{
 };
 use sea_orm::{ColumnTrait, DbErr, DerivePartialModel, EntityTrait, QueryFilter, QueryOrder};
 
+/// Whole-word length of the bounded opening preview list clients render.
+pub const ARTICLE_OPENING_PREVIEW_WORDS: usize = 20;
+
+/// Plain-text opening of an article body: the first configured whole words,
+/// with one ellipsis when the body continues. A leading heading that repeats
+/// the article title is omitted; remaining markup is stripped through the same
+/// block-aware conversion the article search index uses.
+pub fn opening_preview(content: Option<&str>, title: &str) -> Option<String> {
+    let plain = text::strip_html(text::strip_leading_title_h1(content?, title));
+    let mut words = plain.split_whitespace();
+    let preview = words
+        .by_ref()
+        .take(ARTICLE_OPENING_PREVIEW_WORDS)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if preview.is_empty() {
+        return None;
+    }
+    if words.next().is_some() {
+        return Some(format!("{preview}…"));
+    }
+    Some(preview)
+}
+
 /// Starter-list projection of `tanah_article`: every column except `content`,
 /// whose full HTML body starter clients never read (bodies load via `article(id)`).
 #[derive(Debug, Clone, DerivePartialModel)]
@@ -606,6 +630,63 @@ mod tests {
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect()
+    }
+
+    #[test]
+    fn opening_preview_bounds_long_bodies_to_twenty_words_with_an_ellipsis() {
+        let words = (1..=21)
+            .map(|index| format!("מילה{index}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        let preview = opening_preview(
+            Some(&format!("<h2>פתיחה</h2><p>{words}</p>")),
+            "כותרת המאמר",
+        )
+        .unwrap();
+
+        assert_eq!(
+            preview,
+            format!(
+                "פתיחה {}…",
+                (1..=19)
+                    .map(|index| format!("מילה{index}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        );
+    }
+
+    #[test]
+    fn opening_preview_keeps_short_bodies_without_an_ellipsis() {
+        let preview = opening_preview(Some("<p>אחת <b>שתיים</b></p>"), "כותרת המאמר").unwrap();
+
+        assert_eq!(preview, "אחת שתיים");
+    }
+
+    #[test]
+    fn opening_preview_omits_the_duplicated_leading_title_heading() {
+        let preview = opening_preview(
+            Some("<h1>מלחמת עמלק – ויהי ידיו אמונה</h1><p>החכמה הא-להית המחנכת</p>"),
+            "מלחמת עמלק – ויהי ידיו אמונה",
+        )
+        .unwrap();
+
+        assert_eq!(preview, "החכמה הא-להית המחנכת");
+    }
+
+    #[test]
+    fn opening_preview_keeps_a_leading_heading_that_differs_from_the_title() {
+        let preview =
+            opening_preview(Some("<h1>פתיחת המאמר</h1><p>גוף המאמר</p>"), "כותרת המאמר").unwrap();
+
+        assert_eq!(preview, "פתיחת המאמר גוף המאמר");
+    }
+
+    #[test]
+    fn opening_preview_returns_none_without_body_words() {
+        assert_eq!(opening_preview(None, "כותרת המאמר"), None);
+        assert_eq!(opening_preview(Some("<p>   </p>"), "כותרת המאמר"), None);
     }
 
     #[tokio::test]

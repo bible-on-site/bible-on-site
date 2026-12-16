@@ -85,6 +85,12 @@ impl From<articles_service::ArticleSummary> for Article {
 
 #[ComplexObject]
 impl Article {
+    /// Bounded plain-text opening of the body for article list cards. Resolved
+    /// only when selected so unselected list queries never scan full HTML.
+    async fn opening_preview(&self) -> Option<String> {
+        articles_service::opening_preview(self.article_content.as_deref(), &self.name)
+    }
+
     /// The article's persisted covering sources, ordered by coordinate.
     /// The set may span several perakim. An empty list means no pesukim are
     /// mapped — interpret it through coverage_verified (verified-empty is
