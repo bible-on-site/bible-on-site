@@ -106,6 +106,28 @@ describe("canonical scripture occurrence candidates", () => {
 		expect(index.search({ spellings: ["כנען"] }).total).toBe(0);
 	});
 
+	it("normalizes Hebrew presentation forms through the compatibility path", () => {
+		const compatibilityIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "בראשית",
+					perekFrom: 1,
+					perakim: [perek([qri("\u2135ְ"), qri("\ufb2aָלוֹם")])],
+				},
+			]),
+		);
+		expect(
+			compatibilityIndex
+				.search({ spellings: ["א"] })
+				.items.map(({ text }) => text),
+		).toEqual(["\u2135ְ"]);
+		expect(
+			compatibilityIndex
+				.search({ spellings: ["שלום"] })
+				.items.map(({ text }) => text),
+		).toEqual(["\ufb2aָלוֹם"]);
+	});
+
 	it("deduplicates phrase variants while respecting maqaf and structural segments", () => {
 		const page = index.search({ spellings: ["ים סוף", "ים-סוף", "ים־סוף"] });
 		expect(
@@ -134,6 +156,24 @@ describe("canonical scripture occurrence candidates", () => {
 			total: 4,
 			nextCursor: 2,
 		});
+	});
+
+	it("evicts the oldest cached search beyond capacity and recomputes it correctly", () => {
+		const evictionIndex = createScriptureOccurrenceIndex(
+			packScriptureCorpus([
+				{
+					name: "בראשית",
+					perekFrom: 1,
+					perakim: [perek([qri("א")])],
+				},
+			]),
+		);
+		const first = evictionIndex.search({ spellings: ["א"] });
+		for (let letter = 1; letter <= 16; letter++)
+			evictionIndex.search({
+				spellings: [String.fromCharCode(0x05d0 + letter)],
+			});
+		expect(evictionIndex.search({ spellings: ["א"] })).toEqual(first);
 	});
 
 	it("rejects unsupported filters and malformed requests", () => {

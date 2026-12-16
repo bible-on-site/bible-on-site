@@ -12,7 +12,7 @@ import { warmDerived } from "@/data/db/warm-derived";
 import { getPerekByPerekId } from "@/data/perek-dto";
 import { pasukPlainText } from "@/lib/tanach/pasuk-plain-text";
 import { normalizeSearchText } from "./normalize";
-import { prepareQuery, scorePrepared } from "./score";
+import { prepareQuery, scorePrepared, scorePreparedTokenRanges } from "./score";
 
 export const TOTAL_PERAKIM = 929;
 
@@ -37,11 +37,28 @@ export interface PasukIndexEntry {
 	normalized: string;
 }
 
+/**
+ * Flattened word `[start, length]` pairs for every pasuk, plus the token span
+ * belonging to each entry. Positions stay inside one pasuk, whose normalized
+ * length is far below the Uint16 bound, so this compact representation adds
+ * no duplicate token strings to the process.
+ */
+export interface PasukTokenOffsets {
+	tokenOffsets: Uint16Array;
+	entryTokenStarts: Uint32Array;
+	entryTokenCounts: Uint16Array;
+}
+
+interface PasukSearchIndex {
+	entries: PasukIndexEntry[];
+	tokens?: PasukTokenOffsets;
+}
+
 const corpusKey = Symbol.for("bible-on-site.search-corpus");
 const server = globalThis as typeof globalThis & {
 	[corpusKey]?: {
 		perakim?: PerekIndexEntry[];
-		pesukim?: PasukIndexEntry[];
+		pesukim?: PasukSearchIndex;
 	};
 };
 const cache = server[corpusKey] ?? {};
@@ -82,6 +99,52 @@ function buildPasukIndex(): PasukIndexEntry[] {
 	return entries;
 }
 
+function countTokens(normalized: string): number {
+	let count = 0;
+	let inToken = false;
+	for (let index = 0; index < normalized.length; index++) {
+		if (normalized[index] === " ") {
+			inToken = false;
+		} else if (!inToken) {
+			count++;
+			inToken = true;
+		}
+	}
+	return count;
+}
+
+function buildPasukTokenOffsets(entries: PasukIndexEntry[]): PasukTokenOffsets {
+	const totalTokens = entries.reduce(
+		(sum, entry) => sum + countTokens(entry.normalized),
+		0,
+	);
+	const tokenOffsets = new Uint16Array(totalTokens * 2);
+	const entryTokenStarts = new Uint32Array(entries.length);
+	const entryTokenCounts = new Uint16Array(entries.length);
+	let cursor = 0;
+	entries.forEach((entry, entryIndex) => {
+		if (entry.normalized.length > 0xffff) {
+			throw new Error("Normalized pasuk exceeds the compact token range");
+		}
+		entryTokenStarts[entryIndex] = cursor;
+		let tokenStart = -1;
+		for (let index = 0; index <= entry.normalized.length; index++) {
+			if (index < entry.normalized.length && entry.normalized[index] !== " ") {
+				if (tokenStart < 0) tokenStart = index;
+				continue;
+			}
+			if (tokenStart >= 0) {
+				tokenOffsets[cursor * 2] = tokenStart;
+				tokenOffsets[cursor * 2 + 1] = index - tokenStart;
+				cursor++;
+				tokenStart = -1;
+			}
+		}
+		entryTokenCounts[entryIndex] = cursor - entryTokenStarts[entryIndex];
+	});
+	return { tokenOffsets, entryTokenStarts, entryTokenCounts };
+}
+
 /**
  * Cold-start cost is dominated by building these indexes from the corpus on
  * the event loop; production reads the verified build artifact instead
@@ -94,10 +157,27 @@ export function getPerekIndex(): PerekIndexEntry[] {
 	return cache.perakim;
 }
 
+function getPasukSearchIndex(): PasukSearchIndex {
+	let index = cache.pesukim;
+	if (!index) {
+		const entries = warmDerived()?.pesukim ?? buildPasukIndex();
+		index = { entries };
+		cache.pesukim = index;
+	}
+	return index;
+}
+
 export function getPasukIndex(): PasukIndexEntry[] {
-	if (!cache.pesukim)
-		cache.pesukim = warmDerived()?.pesukim ?? buildPasukIndex();
-	return cache.pesukim;
+	return getPasukSearchIndex().entries;
+}
+
+/** Word positions parallel to {@link getPasukIndex}, tokenized once on first use. */
+export function getPasukTokenOffsets(): PasukTokenOffsets {
+	const index = getPasukSearchIndex();
+	if (!index.tokens) {
+		index.tokens = buildPasukTokenOffsets(index.entries);
+	}
+	return index.tokens;
 }
 
 /**
@@ -150,10 +230,18 @@ export function searchPesukim(
 	limit: number,
 ): Scored<PasukIndexEntry>[] {
 	const prepared = prepareQuery(query);
-	return getPasukIndex()
-		.map((entry) => ({
+	const entries = getPasukIndex();
+	const tokens = getPasukTokenOffsets();
+	return entries
+		.map((entry, entryIndex) => ({
 			entry,
-			score: scorePrepared(entry.normalized, prepared),
+			score: scorePreparedTokenRanges(
+				entry.normalized,
+				tokens.tokenOffsets,
+				tokens.entryTokenStarts[entryIndex],
+				tokens.entryTokenCounts[entryIndex],
+				prepared,
+			),
 		}))
 		.filter((hit) => hit.score > 0)
 		.sort(

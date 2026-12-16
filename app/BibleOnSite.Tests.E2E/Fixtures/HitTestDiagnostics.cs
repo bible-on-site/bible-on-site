@@ -48,11 +48,12 @@ internal static class HitTestDiagnostics
     /// They are retried by the surrounding wait instead of escaping its predicate.
     /// </summary>
     public static bool IsTransientHitTestFailure(Exception exception) =>
-        exception is COMException or TimeoutException or ElementNotAvailableException;
+        // UIA can deny access to an elevated window covering the target.
+        exception is COMException or TimeoutException or ElementNotAvailableException or UnauthorizedAccessException;
 
     /// <summary>UIA property reads that make geometry unavailable rather than proving visibility.</summary>
     public static bool IsAutomationPropertyFailure(Exception exception) =>
-        exception is COMException or TimeoutException or ElementNotAvailableException or PropertyNotSupportedException;
+        IsTransientHitTestFailure(exception) || exception is PropertyNotSupportedException;
 
     public static string DescribeException(Exception exception)
     {

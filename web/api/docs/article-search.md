@@ -59,9 +59,10 @@ tanah_article (authoritative)
  lsa.rs:  build_vocabulary (df-filtered) → tf-idf sparse vectors
       │  → randomized SVD basis (dims ≤ 64) → per-doc unit embeddings
       ▼
- store.rs: article_search_state (model blob + epoch)
-           article_search_doc   (vector, terms, content hash)
-           article_search_queue (pending ids, attempts, last_error)
+ store.rs: article_search_state      (model blob + epoch)
+           article_search_doc        (vector, terms, content hash)
+           article_search_queue      (pending ids, attempts, last_error)
+           article_search_sync_state (incremental-write generation)
 ```
 
 Only **normalized term statistics and embeddings** are persisted. Article HTML
@@ -94,7 +95,7 @@ diagnostics and tuning.
 
 ## Write lifecycle
 
-All three derived tables are created idempotently at API boot
+All four derived tables are created idempotently at API boot
 (`store::ensure_schema`).
 Index schema version 2 rebuilds snapshots created under the former bulletin
 approval restriction. Startup ignores older schema probes and rebuilds from
@@ -103,7 +104,7 @@ the public article corpus.
 | Event | Path |
 |-------|------|
 | article **created/updated/deleted** | the admin transaction enqueues the id into `article_search_queue` in the *same* transaction (`web/admin/src/server/articles.ts`) — a queue failure aborts the write |
-| worker tick (every 15 s) | drains ≤256 queue ids; fetches the article (canonical chapter 1-929 only) and upserts `article_search_doc` under the current model; `None` result (deleted or moved outside the canonical chapter range) purges the doc row |
+| worker tick (every 15 s) | drains ≤256 queue ids; fetches them in one `IN` batch (canonical chapters 1-929 only), upserts each `article_search_doc` row under the current model, advances the sync generation once, and dequeues successful ids in one batch; missing results (deleted or moved outside the canonical chapter range) purge doc rows |
 | sync failure | `attempts` + `last_error` are recorded; rows past `MAX_ATTEMPTS = 20` are skipped by the regular drain — a poison row can never wedge the worker — and retried only after the reconcile sweep re-enqueues them |
 | reconcile sweep (every ~10 min) | diffs `tanah_article.content_hash` (a STORED generated column holding the first 16 bytes of the SHA-256 fingerprint of the indexable fields) against `article_search_doc.content_hash`, re-enqueues drifted/missing ids, re-folds stale-epoch docs, and deletes docs whose source vanished or left the canonical chapter range |
 | drift ≥ 32 docs or ≥ 8 % of corpus | full **retrain** under `GET_LOCK('article_search_retrain', 0)` so concurrent API instances never train in parallel; docs are persisted first, then `model_epoch` bumps, so readers never load a half-written snapshot |
@@ -131,8 +132,10 @@ cargo make rebuild-article-search        # honors PROFILE like run-api-*
 
 One-shot mode: connects, ensures schema, takes the advisory lock, retrains,
 persists docs + model, bumps `model_epoch`, releases the lock. Running API
-instances notice the epoch change via `state_probe` and hot-reload their
-in-memory snapshot — **no restart or downtime needed**. Running it while
+instances notice the epoch/generation change through the cheap state probe and
+hot-reload their in-memory snapshot — **no restart or downtime needed**. Lock-losing
+replicas perform only that probe when nothing changed rather than rebuilding the
+same snapshot every tick. Running it while
 another instance retrains exits with an error instead of corrupting state.
 
 ## GraphQL API

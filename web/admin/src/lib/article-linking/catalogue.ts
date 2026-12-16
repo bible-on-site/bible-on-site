@@ -35,6 +35,107 @@ export interface TargetCatalogue {
 	dedications: CatalogueDedication[];
 }
 
+interface CatalogueIndex {
+	perakimBySefer: Map<string, CataloguePerek[]>;
+	perakimByRef: Map<string, CataloguePerek[]>;
+	perekById: Map<number, CataloguePerek>;
+	additionalLettersBySefer: Map<string, Set<string>>;
+	hasAdditionalRowsBySefer: Map<string, boolean>;
+	citationNames: Set<string>;
+}
+
+const catalogueIndexes = new WeakMap<TargetCatalogue, CatalogueIndex>();
+
+const refKey = (
+	seferName: string,
+	additionalLetter: string | null,
+	perekInContext: number,
+) => JSON.stringify([seferName, additionalLetter, perekInContext]);
+
+/** Catalogues are fixed after loading, so their normalized indexes are built once. */
+function catalogueIndex(catalogue: TargetCatalogue): CatalogueIndex {
+	const cached = catalogueIndexes.get(catalogue);
+	if (cached) return cached;
+	const index: CatalogueIndex = {
+		perakimBySefer: new Map(),
+		perakimByRef: new Map(),
+		perekById: new Map(),
+		additionalLettersBySefer: new Map(),
+		hasAdditionalRowsBySefer: new Map(),
+		citationNames: new Set(),
+	};
+	for (const perek of catalogue.perakim) {
+		const seferName = normalizeHebrewName(perek.seferName);
+		const inSefer = index.perakimBySefer.get(seferName) ?? [];
+		inSefer.push(perek);
+		index.perakimBySefer.set(seferName, inSefer);
+		const byRef =
+			index.perakimByRef.get(
+				refKey(seferName, perek.additionalLetter, perek.perekInContext),
+			) ?? [];
+		byRef.push(perek);
+		index.perakimByRef.set(
+			refKey(seferName, perek.additionalLetter, perek.perekInContext),
+			byRef,
+		);
+		if (!index.perekById.has(perek.id)) index.perekById.set(perek.id, perek);
+		if (perek.additionalLetter !== null) {
+			index.hasAdditionalRowsBySefer.set(seferName, true);
+			if (perek.additionalLetter) {
+				const letters =
+					index.additionalLettersBySefer.get(seferName) ?? new Set();
+				letters.add(perek.additionalLetter);
+				index.additionalLettersBySefer.set(seferName, letters);
+			}
+		}
+		index.citationNames.add(seferName);
+	}
+	for (const alias of Object.keys(SEFER_ALIASES)) {
+		index.citationNames.add(normalizeHebrewName(alias));
+	}
+	catalogueIndexes.set(catalogue, index);
+	return index;
+}
+
+/** Canonical + alias sefer names recognized by the citation scanner. */
+export function catalogueCitationNames(
+	catalogue: TargetCatalogue,
+): ReadonlySet<string> {
+	return catalogueIndex(catalogue).citationNames;
+}
+
+/** Existing additional letters for one sefer (שמואל→{א,ב}, עזרא→{ע,נ}). */
+export function catalogueAdditionalLetters(
+	catalogue: TargetCatalogue,
+	seferName: string,
+): ReadonlySet<string> {
+	return (
+		catalogueIndex(catalogue).additionalLettersBySefer.get(
+			normalizeHebrewName(seferName),
+		) ?? new Set()
+	);
+}
+
+/** All rows for one normalized canonical sefer name, in catalogue order. */
+export function cataloguePerakimForSefer(
+	catalogue: TargetCatalogue,
+	seferName: string,
+): readonly CataloguePerek[] {
+	return (
+		catalogueIndex(catalogue).perakimBySefer.get(
+			normalizeHebrewName(seferName),
+		) ?? []
+	);
+}
+
+/** First row with this canonical perek id, matching Array.find semantics. */
+export function cataloguePerekById(
+	catalogue: TargetCatalogue,
+	id: number,
+): CataloguePerek | undefined {
+	return catalogueIndex(catalogue).perekById.get(id);
+}
+
 /**
  * A scripture reference as the model/heuristic names it — the sefer name and
  * Hebrew numbers, resolved to canonical ids server-side. `additional` is the
@@ -92,21 +193,17 @@ export function resolvePerekRef(
 	const additional =
 		ref.additional ?? (alias?.sefer === seferName ? alias.additional : null);
 
-	const inSefer = catalogue.perakim.filter(
-		(p) => normalizeHebrewName(p.seferName) === seferName,
-	);
+	const index = catalogueIndex(catalogue);
+	const inSefer = index.perakimBySefer.get(seferName) ?? [];
 	if (inSefer.length === 0) return { kind: "not-found" };
 
-	const hasAdditionals = inSefer.some((p) => p.additionalLetter !== null);
-	let candidates = inSefer;
-	if (additional !== null) {
-		candidates = inSefer.filter((p) => p.additionalLetter === additional);
-	} else if (hasAdditionals) {
+	const hasAdditionals = index.hasAdditionalRowsBySefer.get(seferName) === true;
+	if (additional === null && hasAdditionals) {
 		// "שמואל ה" without א/ב never resolves — two equally-valid targets.
 		return { kind: "ambiguous", candidates: inSefer };
 	}
-
-	candidates = candidates.filter((p) => p.perekInContext === ref.perek);
+	const candidates =
+		index.perakimByRef.get(refKey(seferName, additional, ref.perek)) ?? [];
 	if (candidates.length === 0) return { kind: "not-found" };
 	if (candidates.length > 1) return { kind: "ambiguous", candidates };
 	return { kind: "resolved", perek: candidates[0] };

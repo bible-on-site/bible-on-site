@@ -29,6 +29,45 @@ public sealed class RecitationTimeline
         }
 
         double cursor = 0;
+        if (IsChronological(track.Words, ranges))
+        {
+            // Production timings and ranges are time-ordered: binary-search
+            // each range's first candidate instead of filtering the whole
+            // chapter once per range.
+            foreach (var range in ranges)
+            {
+                int low = 0, high = track.Words.Count;
+                while (low < high)
+                {
+                    var middle = low + (high - low) / 2;
+                    if (track.Words[middle].StartMs < range.Start)
+                    {
+                        low = middle + 1;
+                    }
+                    else
+                    {
+                        high = middle;
+                    }
+                }
+                for (var i = low; i < track.Words.Count; i++)
+                {
+                    var word = track.Words[i];
+                    if (word.StartMs is not double start || start > range.End)
+                    {
+                        break;
+                    }
+                    if (word.EndMs is double end && end <= range.End)
+                    {
+                        _words.Add((word, cursor + start - range.Start, cursor + end - range.Start));
+                    }
+                }
+                cursor += range.End - range.Start + pauseMs;
+            }
+            return;
+        }
+
+        // Defensive compatibility for malformed hand-built input or
+        // overlapping ranges: keep the historical nested-filter semantics.
         foreach (var range in ranges)
         {
             foreach (var word in track.Words.Where(w => w.StartMs >= range.Start && w.EndMs <= range.End))
@@ -37,6 +76,32 @@ public sealed class RecitationTimeline
             }
             cursor += range.End - range.Start + pauseMs;
         }
+    }
+
+    private static bool IsChronological(IReadOnlyList<RecitationWord> words,
+        IReadOnlyList<(double Start, double End)> ranges)
+    {
+        double previousWord = double.NegativeInfinity;
+        foreach (var word in words)
+        {
+            if (word.StartMs is not double start || word.EndMs is not double end ||
+                !double.IsFinite(start) || !double.IsFinite(end) || end < start || start < previousWord)
+            {
+                return false;
+            }
+            previousWord = start;
+        }
+        double previousRangeEnd = double.NegativeInfinity;
+        foreach (var range in ranges)
+        {
+            if (!double.IsFinite(range.Start) || !double.IsFinite(range.End) ||
+                range.End < range.Start || range.Start < previousRangeEnd)
+            {
+                return false;
+            }
+            previousRangeEnd = range.End;
+        }
+        return true;
     }
 
     public RecitationWord? WordAt(double milliseconds)

@@ -112,6 +112,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
     }
@@ -379,7 +380,6 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 _carousel.IsInitializing = false;
             }
 
-            // Hide loading overlay — carousel is ready
             CarouselLoadingOverlay.Hide();
             _carousel.ResnapAfterLoad();
 
@@ -387,7 +387,6 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
             // unit resolved, so the resolved-identity emit lives here (#3378).
             SetAnalyticsScreenForUnit();
 
-            // Update articles count badge
             await UpdateArticlesCountAsync();
 
             // Preload rows for adjacent units so the next swipe is instant

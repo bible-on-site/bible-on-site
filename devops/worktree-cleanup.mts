@@ -4,8 +4,13 @@
  * Removes stale worktrees (branch deleted on remote / no open PR / clean or
  * only benign dirt), sweeps unregistered debris directories left behind by
  * partial removals, and prunes heavy build dirs (node_modules, .next, target,
- * bin/obj …) inside kept worktrees that have been idle for a while — those are
- * regenerable and are what actually duplicate gigabytes across worktrees.
+ * bin/obj, .venv …) inside kept worktrees that have been idle for a while —
+ * those are regenerable and are what actually duplicate gigabytes across
+ * worktrees. Heavy pruning uses its own shorter threshold (--heavy-idle-days,
+ * default 3) because artifacts regrow within hours while the removal
+ * threshold (--idle-days, default 14) is meant for branch lifetimes, and it
+ * re-checks each artifact directory's own content freshness so a build or
+ * restore writing right now is never pruned mid-run.
  *
  * Safety:
  * - Never touches the main checkout, the worktree the script runs from, or any
@@ -18,6 +23,9 @@
  * - Ignored files are invisible to a plain `git status`: a removal candidate
  *   is kept when it contains any ignored path that is not recognizably
  *   regenerable (e.g. .env files or local dumps Git cannot restore).
+ * - Heavy pruning only ever deletes directories that git itself ignores and
+ *   that hold no tracked files, and skips worktrees whose ignored files are
+ *   not all recognizably regenerable.
  * - Debris dirs are only deleted when empty or when they provably hold files
  *   tracked in the default branch — a random sibling folder is never touched.
  * - Branch refs are never deleted — removing a worktree loses no commits.
@@ -26,25 +34,32 @@
  *
  * Usage:
  *   node <repo>/devops/worktree-cleanup.mts [--repo <path>]... [--yes]
- *     [--debris-days N=2] [--idle-days N=14] [--no-heavy] [--keep <name>]...
- *     [--log <file>]
+ *     [--debris-days N=2] [--idle-days N=14] [--heavy-idle-days N=3]
+ *     [--no-heavy] [--keep <name>]... [--log <file>]
  */
 import { execFileSync } from "node:child_process";
+import type { Dirent } from "node:fs";
 import {
 	appendFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	statSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STAGED_ASSETS } from "../web/bible-on-site/scripts/stage-brand-assets.mjs";
 
 export interface WorktreeInfo {
 	path: string;
 	branch: string | null; // null = detached HEAD
 	head: string;
+	/** `git worktree lock` is an explicit do-not-remove signal — honored even
+	 *  when the checkout is clean and the branch fully merged. */
+	locked: boolean;
 }
 
 export type Disposition =
@@ -78,13 +93,20 @@ export function parseWorktrees(porcelain: string): WorktreeInfo[] {
 	for (const line of porcelain.split("\n")) {
 		if (line.startsWith("worktree ")) {
 			if (cur?.path) out.push(cur as WorktreeInfo);
-			cur = { path: line.slice(9).trim(), branch: null, head: "" };
+			cur = {
+				path: line.slice(9).trim(),
+				branch: null,
+				head: "",
+				locked: false,
+			};
 		} else if (cur && line.startsWith("HEAD ")) {
 			cur.head = line.slice(5).trim();
 		} else if (cur && line.startsWith("branch refs/heads/")) {
 			cur.branch = line.slice(18).trim();
 		} else if (cur && line === "detached") {
 			cur.branch = null;
+		} else if (cur && line.startsWith("locked")) {
+			cur.locked = true;
 		}
 	}
 	if (cur?.path) out.push(cur as WorktreeInfo);
@@ -96,17 +118,43 @@ export function parseWorktrees(porcelain: string): WorktreeInfo[] {
  * deletion of a tracked file (recoverable from HEAD) or matches a known
  * generated file (e.g. ` M app/.nuke/build.schema.json`).
  */
-export function isBenignDirty(statusLines: string[], benignRe: RegExp): boolean {
+export function isBenignDirty(
+	statusLines: string[],
+	benignRe: RegExp,
+): boolean {
 	if (statusLines.length === 0) return false;
 	return statusLines.every((l) => l.startsWith(" D ") || benignRe.test(l));
 }
 
+/**
+ * "Remote says the work is done" requires positive evidence: a closed or
+ * merged PR exists for this branch at exactly this head commit. The evidence
+ * is self-invalidating — any new commit changes the head and the signal
+ * disappears — so even an aggressive removal can never outrun continued
+ * work. The branch being absent from the remote is necessary but NOT
+ * sufficient: local-only branches (validation work, stacked checkouts) are
+ * absent by construction. Upstream config (branch.X.remote) is deliberately
+ * not consulted — it is vestigial, never changes as work continues, and was
+ * observed condemning an actively-used validation worktree whose commits
+ * were minutes old.
+ */
+export function isRemoteDone(
+	branch: string | null,
+	head: string,
+	remoteBranches: ReadonlySet<string>,
+	closedOids: ReadonlySet<string> | undefined,
+): boolean {
+	if (branch === null || remoteBranches.has(branch)) return false;
+	return closedOids?.has(head) ?? false;
+}
+
 export function classify(input: ClassifyInput): Disposition {
 	const { wt } = input;
-	if (input.isMain || input.isProtected) return "protected";
+	if (input.isMain || input.isProtected || wt.locked) return "protected";
 	if (input.openPr) return "open-pr";
 	const clean = input.statusLines.length === 0;
-	const benign = !clean && isBenignDirty(input.statusLines, input.benignDirtyRe);
+	const benign =
+		!clean && isBenignDirty(input.statusLines, input.benignDirtyRe);
 	if (wt.branch === null) {
 		// Detached HEAD: removing orphans the commit — only safe when it is
 		// already reachable from the default branch.
@@ -196,6 +244,8 @@ function repoSlug(repo: string): string {
 
 const HEAVY_DIRS = new Set([
 	"node_modules",
+	".venv",
+	"venv",
 	".next",
 	"dev-dist",
 	"dist",
@@ -234,7 +284,7 @@ function newestTopLevelMtime(dir: string): number {
  * budget cap. Budget exhaustion or an unreadable subtree returns "now" —
  * unknown activity must look recent, never old.
  */
-export function deepestMtime(root: string, maxEntries = 5000): number {
+export function deepestMtime(root: string, maxEntries = 20000): number {
 	let newest = 0;
 	try {
 		for (const e of readdirSync(root, { withFileTypes: true })) {
@@ -253,7 +303,7 @@ export function deepestMtime(root: string, maxEntries = 5000): number {
 	const stack = [""];
 	while (stack.length) {
 		const rel = stack.pop() as string;
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
@@ -301,10 +351,56 @@ function lastActivityMs(wtPath: string): number {
 	return newest;
 }
 
+/**
+ * Newest mtime inside a heavy artifact directory, scanned shallowly: entries
+ * are stat'ed down to `maxDepth` levels but deeper directories are not
+ * enumerated. The depth limit is what makes the scan complete at all — a
+ * real node_modules holds hundreds of thousands of entries (next alone is
+ * 9k+), so an unbounded walk can never finish inside a sane budget and the
+ * directory would read as permanently fresh. Shallow mtimes still carry the
+ * signal: installs and builds always write at these levels (package dirs and
+ * .cache in node_modules, bin/<cfg>/<rid>/ outputs, .next build manifests,
+ * .venv site-packages entries). Early-exits as soon as anything newer than
+ * `freshCutoffMs` is seen. Budget exhaustion or an unreadable subtree
+ * returns "now": unknown content must look fresh, never prunable.
+ */
+export function dirContentMtime(
+	root: string,
+	freshCutoffMs: number,
+	maxEntries = 10000,
+	maxDepth = 2,
+): number {
+	let newest = 0;
+	let seen = 0;
+	const stack: [string, number][] = [["", 0]];
+	while (stack.length) {
+		const [rel, depth] = stack.pop() as [string, number];
+		let entries: Dirent[];
+		try {
+			entries = readdirSync(join(root, rel), { withFileTypes: true });
+		} catch {
+			return Date.now(); // unreadable — unknown, not idle
+		}
+		for (const e of entries) {
+			if (++seen > maxEntries) return Date.now(); // budget — unknown, not idle
+			const rp = rel ? `${rel}/${e.name}` : e.name;
+			try {
+				const m = statSync(join(root, rp)).mtimeMs;
+				if (m > newest) newest = m;
+				if (newest >= freshCutoffMs) return newest;
+			} catch {
+				/* entry vanished */
+			}
+			if (e.isDirectory() && depth < maxDepth) stack.push([rp, depth + 1]);
+		}
+	}
+	return newest;
+}
+
 /** Directories with heavy names inside `root`, searched to `depth` levels. */
 function* heavyDirs(root: string, depth: number): Generator<string> {
 	if (depth < 0) return;
-	let entries;
+	let entries: Dirent[];
 	try {
 		entries = readdirSync(root, { withFileTypes: true });
 	} catch {
@@ -327,11 +423,58 @@ function rmrf(p: string): boolean {
 	}
 }
 
+/**
+ * Survivor verification for a partially deleted worktree, done at filesystem
+ * level because a husk whose .git linkage git already ate can no longer be
+ * inspected through git (commands resolve against whatever repository
+ * contains the bucket dir instead). Returns the offending paths: files that
+ * direct deletion would destroy without recovery — anything neither
+ * recognizably regenerable nor a tracked path in the default branch. A
+ * tracked survivor is recoverable because the pre-removal scan certified
+ * the checkout clean seconds before deletion started. null when the walk
+ * itself cannot answer (unreadable or over budget) — fails closed.
+ */
+export function nonRecoverableSurvivors(
+	root: string,
+	trackedPaths: ReadonlyMap<string, string> | null,
+	maxEntries = 15000,
+): string[] | null {
+	const offenders: string[] = [];
+	let seen = 0;
+	const stack = [""];
+	while (stack.length) {
+		const rel = stack.pop() as string;
+		let entries: Dirent[];
+		try {
+			entries = readdirSync(join(root, rel), { withFileTypes: true });
+		} catch {
+			return null;
+		}
+		for (const e of entries) {
+			if (++seen > maxEntries) return null;
+			if (e.name === ".git") continue; // linkage remnant, not content
+			const rp = rel ? `${rel}/${e.name}` : e.name;
+			if (e.isDirectory()) {
+				stack.push(rp);
+				continue;
+			}
+			if (isRecoverableOutput(root, rp, trackedPaths)) continue;
+			if (trackedPaths?.has(rp)) continue;
+			offenders.push(rp);
+			if (offenders.length >= 5) return offenders;
+		}
+	}
+	return offenders;
+}
+
 /** True if `rel` (or anything under it) is tracked in the worktree — those
  *  dirs (e.g. devops/coverage) are content, not regenerable build output.
  *  Fails closed: an unreadable index counts as tracked. */
 function isTracked(wtPath: string, absDir: string, relTo: string): boolean {
-	const rel = absDir.slice(relTo.length + 1).split(sep).join("/");
+	const rel = absDir
+		.slice(relTo.length + 1)
+		.split(sep)
+		.join("/");
 	const out = tryGit(wtPath, ["ls-files", "--", rel]);
 	return out === null || out.trim().length > 0;
 }
@@ -344,7 +487,10 @@ export function isIgnoredDir(
 	absDir: string,
 	relTo: string,
 ): boolean {
-	const rel = absDir.slice(relTo.length + 1).split(sep).join("/");
+	const rel = absDir
+		.slice(relTo.length + 1)
+		.split(sep)
+		.join("/");
 	return tryGit(wtPath, ["check-ignore", "-q", "--", rel]) !== null;
 }
 
@@ -380,10 +526,85 @@ const REGENERABLE_NAMES = new Set([
 const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
 const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
+const website = "web/bible-on-site";
+const stagedAssets = new Map<string, string>(
+	STAGED_ASSETS.map(([src, dst]) => [
+		`${website}/${dst}`,
+		`web/shared/branding/${src}`,
+	]),
+);
+const stagedDirs = new Set([
+	`${website}/public/images/logos`,
+	`${website}/public/fonts`,
+	`${website}/src/lib/download/fonts`,
+]);
+
+// Git collapses ignored brand directories into a single !! entry. Verify the
+// actual contents, including edits to known filenames, before deleting them.
+function matchesStagedAsset(root: string, path: string): boolean {
+	const relativeSource = stagedAssets.get(path);
+	if (!relativeSource) return false;
+	// Older branches can ship a different revision of the same logo.
+	const source = join(root, relativeSource);
+	const canonical = lstatSync(source);
+	if (!canonical.isFile()) return false;
+	const target = join(root, path);
+	const file = lstatSync(target);
+	return (
+		file.isFile() &&
+		file.size === canonical.size &&
+		readFileSync(target).equals(readFileSync(source))
+	);
+}
+
+// Git may already have unlinked the source of a staged file. A partial
+// checkout can still prove that its exact bytes are in the recorded tree.
+// A staged copy alone never counts as the required tracked remnant.
+function isRecoverableOutput(
+	root: string,
+	path: string,
+	tracked: ReadonlyMap<string, string> | null,
+): boolean {
+	if (isRegenerableIgnored(path, root)) return true;
+	const source = stagedAssets.get(path);
+	const blob = source && tracked?.get(source);
+	if (!blob) return false;
+	try {
+		const target = join(root, path);
+		if (!lstatSync(target).isFile()) return false;
+		// hash-object can read an unfiltered file without a surviving .git.
+		return (
+			tryGit(root, ["hash-object", "--no-filters", "--", target])?.trim() ===
+			blob
+		);
+	} catch {
+		return false;
+	}
+}
 
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
-export function isRegenerableIgnored(ignoredPath: string): boolean {
+export function isRegenerableIgnored(
+	ignoredPath: string,
+	root?: string,
+): boolean {
 	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
+	if (stagedAssets.has(p) || stagedDirs.has(p)) {
+		if (!root) return false;
+		try {
+			if (stagedAssets.has(p)) return matchesStagedAsset(root, p);
+			const dir = join(root, p);
+			return (
+				lstatSync(dir).isDirectory() &&
+				readdirSync(dir).every((name) =>
+					matchesStagedAsset(root, `${p}/${name}`),
+				)
+			);
+		} catch {
+			return false;
+		}
+	}
+	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
+	for (const dir of stagedDirs) if (p.startsWith(`${dir}/`)) return false;
 	return (
 		p.split("/").some((s) => REGENERABLE_NAMES.has(s)) ||
 		REGENERABLE_FILE_RE.test(p) ||
@@ -443,11 +664,11 @@ export function isCheckoutRemnant(
 	let seen = 0;
 	while (stack.length) {
 		const rel = stack.pop() as string;
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
-			continue;
+			return false;
 		}
 		for (const e of entries) {
 			if (++seen > maxEntries) return false;
@@ -455,7 +676,7 @@ export function isCheckoutRemnant(
 			const rp = rel ? `${rel}/${e.name}` : e.name;
 			if (e.isDirectory()) stack.push(rp);
 			else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
-			else if (!isRegenerableIgnored(rp)) return false; // unexplained file
+			else if (!isRecoverableOutput(root, rp, tracked)) return false; // unexplained file
 		}
 	}
 	if (candidates.length === 0) return false;
@@ -480,6 +701,7 @@ interface Cli {
 	yes: boolean;
 	debrisDays: number;
 	idleDays: number;
+	heavyIdleDays: number;
 	heavy: boolean;
 	keepNames: Set<string>;
 	log?: string;
@@ -500,6 +722,7 @@ function parseCli(args: string[]): Cli {
 		yes: false,
 		debrisDays: 2,
 		idleDays: 14,
+		heavyIdleDays: 3,
 		heavy: true,
 		keepNames: new Set(),
 	};
@@ -511,6 +734,8 @@ function parseCli(args: string[]): Cli {
 		else if (a === "--keep") cli.keepNames.add(args[++i]);
 		else if (a === "--debris-days") cli.debrisDays = parseDays(args[++i], a);
 		else if (a === "--idle-days") cli.idleDays = parseDays(args[++i], a);
+		else if (a === "--heavy-idle-days")
+			cli.heavyIdleDays = parseDays(args[++i], a);
 		else if (a === "--log") cli.log = args[++i];
 		else {
 			throw new Error(`unexpected argument "${a}"`);
@@ -557,7 +782,11 @@ interface RepoReport {
 	errors: string[];
 }
 
-function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoReport {
+function processRepo(
+	repo: string,
+	cli: Cli,
+	log: (s: string) => void,
+): RepoReport {
 	const report: RepoReport = {
 		repo,
 		removed: [],
@@ -574,7 +803,11 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	const registered = new Set(worktrees.map((w) => resolve(w.path)));
 	const mainPath = registered.size ? worktrees[0].path : repo;
 
-	const remoteOut = tryGit(repo, ["branch", "-r", "--format=%(refname:strip=3)"]);
+	const remoteOut = tryGit(repo, [
+		"branch",
+		"-r",
+		"--format=%(refname:strip=3)",
+	]);
 	if (remoteOut === null)
 		log(`[${repo}] remote ref listing failed — keeping all worktrees`);
 	const remoteBranches = new Set<string>(
@@ -596,6 +829,10 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	const cwd = resolve(process.cwd());
 	const benignRe = /^ M app[/\\]\.nuke[/\\]build\.schema\.json$/;
 
+	// Tracked paths in the default branch — used both to verify partially
+	// deleted husks before direct removal and for the debris sweep below.
+	const trackedSet = trackedFiles(repo, defaultRef);
+
 	// A worktree that contains the current cwd (or is the cwd) must survive —
 	// deleting it would pull the floor out from under this process. Worktrees
 	// under .windsurf/ are session-managed by the IDE — never touch them.
@@ -612,14 +849,11 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	const containers = new Set<string>();
 	for (const wt of worktrees) containers.add(dirname(resolve(wt.path)));
 
-	// Worktrees holding uncommitted or unverifiable content are never
-	// heavy-pruned — name-matched dirs there can hold source. An open-PR or
-	// detached worktree can be dirty too, so this is tracked separately from
-	// the disposition.
+	// Worktrees holding unverifiable ignored files (.env, local dumps) are
+	// never heavy-pruned — name-matched dirs there can hold hand-staged
+	// content. Uncommitted source alone does not block pruning: the prune
+	// gates only ever match git-ignored, untracked build output.
 	const unprunable = new Set<string>();
-
-	const hasUpstream = (b: string) =>
-		(tryGit(repo, ["config", "--get", `branch.${b}.remote`]) ?? "").trim() !== "";
 
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
@@ -632,12 +866,11 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				"--untracked-files=normal",
 			]) ?? "ERROR",
 		);
-		const cleanEnough =
-			changes.length === 0 || isBenignDirty(changes, benignRe);
-		if (!cleanEnough || ignored.some((p) => !isRegenerableIgnored(p)))
-			unprunable.add(wpath);
+		const localIgnored = ignored.some((p) => !isRegenerableIgnored(p, wpath));
+		if (localIgnored) unprunable.add(wpath);
 		let disp: Disposition;
-		const bp = remoteOk && wt.branch !== null ? branchPr(repo, wt.branch) : null;
+		const bp =
+			remoteOk && wt.branch !== null ? branchPr(repo, wt.branch) : null;
 		if (!remoteOk || (wt.branch !== null && bp === null)) {
 			if (wt.branch !== null && remoteOk && bp === null)
 				log(`[${repo}] gh lookup failed for ${wt.branch} — keeping`);
@@ -654,46 +887,95 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				isMain: wpath === resolve(mainPath),
 				isProtected: isProtectedPath(wpath),
 				openPr: bp?.open ?? false,
-				remoteDone:
-					wt.branch !== null &&
-					!remoteBranches.has(wt.branch) &&
-					((bp?.closedOids.has(wt.head) ?? false) || hasUpstream(wt.branch)),
+				remoteDone: isRemoteDone(
+					wt.branch,
+					wt.head,
+					remoteBranches,
+					bp?.closedOids,
+				),
 				mergedIntoDefault: merged,
 				idleBeyondThreshold:
 					now - lastActivityMs(wpath) >= cli.idleDays * 86400_000,
 				statusLines: changes,
 				benignDirtyRe: benignRe,
 			});
-			if (disp === "remove" && ignored.some((p) => !isRegenerableIgnored(p)))
-				disp = "ignored-local";
+			if (disp === "remove" && localIgnored) disp = "ignored-local";
 		}
 		if (disp === "remove") {
 			if (cli.yes) {
 				let gone = tryGit(repo, ["worktree", "remove", wpath]) !== null;
 				if (!gone) {
-					// Clean remove refused — re-verify the checkout is still
-					// clean/benign before forcing: edits could have landed
-					// between the scan above and this removal.
-					const recheck = splitStatus(
-						tryGit(wpath, [
-							"status",
-							"--porcelain",
-							"--ignored",
-							"--untracked-files=normal",
-						]) ?? "ERROR",
-					);
-					const safeToForce =
-						(recheck.changes.length === 0 ||
-							isBenignDirty(recheck.changes, benignRe)) &&
-						recheck.ignored.every(isRegenerableIgnored);
-					if (safeToForce)
-						gone =
-							tryGit(repo, ["worktree", "remove", "--force", wpath]) !==
-							null;
+					// Clean remove refused. Two failure shapes need different
+					// verification: when the .git linkage survives, deletion
+					// never started — re-verify through git itself while the
+					// checkout is still intact. When the linkage is gone,
+					// git's own deletion had already started (Windows long
+					// paths) and git even drops the registration — a status
+					// would resolve against whatever repository contains the
+					// bucket dir, so the surviving files themselves are the
+					// only trustworthy evidence: anything neither regenerable
+					// nor tracked-and-therefore-recoverable blocks deletion.
+					// Survivors verify against the worktree's own commit, not
+					// the default branch — files the feature branch added are
+					// just as recoverable.
+					const survivorsOf = () =>
+						nonRecoverableSurvivors(
+							wpath,
+							trackedFiles(repo, wt.head) ?? trackedSet,
+						);
+					const linkageGone = !existsSync(join(wpath, ".git"));
+					let safeToForce: boolean;
+					if (linkageGone) {
+						const survivors = survivorsOf();
+						safeToForce = survivors !== null && survivors.length === 0;
+						if (!safeToForce && survivors?.length)
+							log(
+								`[${repo}] ${wpath} kept — non-recoverable survivors: ${survivors.join(", ")}`,
+							);
+					} else {
+						const recheck = splitStatus(
+							tryGit(wpath, [
+								"status",
+								"--porcelain",
+								"--ignored",
+								"--untracked-files=normal",
+							]) ?? "ERROR",
+						);
+						safeToForce =
+							(recheck.changes.length === 0 ||
+								isBenignDirty(recheck.changes, benignRe)) &&
+							recheck.ignored.every((p) => isRegenerableIgnored(p, wpath));
+					}
+					if (safeToForce) {
+						if (!linkageGone)
+							gone =
+								tryGit(repo, ["worktree", "remove", "--force", wpath]) !== null;
+						if (!gone) {
+							// On Windows, git's own unlink fails with "Filename too
+							// long" on deep build output even for a fully clean
+							// checkout — the worktree would be stuck forever.
+							// Verify the surviving files one last time before direct
+							// deletion: anything neither regenerable nor tracked
+							// (and therefore recoverable — deletion only ever
+							// starts after a clean preflight) keeps the tree.
+							// `worktree prune` below drops the registration if git
+							// kept it.
+							const survivors = linkageGone
+								? [] // already verified above
+								: survivorsOf();
+							if (survivors !== null && survivors.length === 0)
+								gone = rmrf(wpath);
+							else if (survivors?.length)
+								log(
+									`[${repo}] ${wpath} kept — non-recoverable survivors: ${survivors.join(", ")}`,
+								);
+						}
+					}
 				}
 				// rmrf only handles husks git left behind — never run it when
-				// the git-level removal itself failed (locked or changed
-				// worktree): the checkout is not ours to delete then.
+				// the git-level removal itself failed without re-verification
+				// (locked or changed worktree): the checkout is not ours to
+				// delete then.
 				if (gone && existsSync(wpath) && !rmrf(wpath))
 					report.errors.push(`leftover files remain in ${wpath}`);
 				if (gone) report.removed.push(`${wpath} [${wt.branch ?? "detached"}]`);
@@ -711,7 +993,6 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	// Sweep unregistered debris dirs inside worktree bucket dirs — but only
 	// empty dirs or dirs provably holding files tracked in the default branch
 	// (checkout remnants). Anything else could be an unrelated user folder.
-	const trackedSet = trackedFiles(repo, defaultRef);
 	for (const dir of containers) {
 		if (!existsSync(dir)) continue;
 		const isWt = [...registered].some((p) => resolve(p) === dir);
@@ -742,23 +1023,42 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 		}
 	}
 
-	// Prune regenerable heavy dirs inside kept, idle worktrees. Worktrees
-	// holding uncommitted or unverifiable content are left completely alone —
-	// name-matched dirs there can hold source.
+	// Prune regenerable heavy dirs inside kept, idle worktrees. Real-dirty
+	// worktrees are eligible: the per-dir gates below only ever match
+	// git-ignored, untracked build output, never the dirty source itself —
+	// the worst case is a rebuild, while dirty worktrees are exactly where
+	// the largest artifacts accumulate. Worktrees holding unverifiable
+	// ignored files (.env, local dumps) stay untouched: name-matched dirs
+	// there can hold hand-staged content.
 	const prunable = new Set<Disposition>([
 		"open-pr",
 		"stale-fresh",
 		"detached-unmerged",
 		"remote-unknown",
+		"real-dirty",
 	]);
 	if (cli.heavy) {
+		const heavyIdleMs = cli.heavyIdleDays * 86400_000;
 		for (const [wpath, disp] of report.kept) {
 			if (!prunable.has(disp) || unprunable.has(wpath)) continue;
-			const idleMs = now - lastActivityMs(wpath);
-			if (idleMs < cli.idleDays * 86400_000) continue;
+			if (now - lastActivityMs(wpath) < heavyIdleMs) continue;
+			const freshCutoff = now - heavyIdleMs;
 			for (const d of heavyDirs(wpath, 3)) {
 				if (isTracked(wpath, d, wpath)) continue;
 				if (!isIgnoredDir(wpath, d, wpath)) continue;
+				// The whole-worktree idle signal cannot see builds (they only
+				// write inside regenerable dirs), so a worktree can look idle
+				// while a restore or build is actively writing right now. The
+				// artifact's own content must be idle too. Dependency trees
+				// (node_modules, venvs) are too large to scan past depth 2 —
+				// their meaningful writes (install, cache) are shallow anyway;
+				// build output trees are small, so they can afford depth 3 to
+				// also catch intermediates written only into ref/.fingerprint.
+				const scanDepth = /^(?:node_modules|\.venv|venv)$/.test(basename(d))
+					? 2
+					: 3;
+				if (dirContentMtime(d, freshCutoff, 10000, scanDepth) >= freshCutoff)
+					continue;
 				if (cli.yes) {
 					if (rmrf(d)) report.pruned.push(d);
 					else report.errors.push(`pruned ${d}`);
@@ -771,7 +1071,9 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	return report;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+const isMain =
+	process.argv[1] &&
+	fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
 	let cli: Cli;
 	try {
@@ -781,7 +1083,9 @@ if (isMain) {
 		process.exit(1);
 	}
 	const log = makeLogger(cli.log);
-	log(`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`);
+	log(
+		`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`,
+	);
 	for (const repo of cli.repos) {
 		try {
 			const r = processRepo(repo, cli, log);

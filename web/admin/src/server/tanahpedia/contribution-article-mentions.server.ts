@@ -87,12 +87,6 @@ function visibleText(node: Node): string {
 		: text;
 }
 
-export function articleMentionText(html: string): string {
-	return visibleText(parseFragment(html))
-		.replace(/\n{3,}/g, "\n\n")
-		.trim();
-}
-
 /** Map decoded text boundaries back to exact raw HTML. In a character
  * reference that decodes to two characters, only its outer boundaries can
  * be linked. Verify the result against the parser's actual text node. */

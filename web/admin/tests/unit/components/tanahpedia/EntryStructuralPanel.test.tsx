@@ -38,6 +38,19 @@ const {
 	upsertEntityExternalReferenceMock: vi.fn(),
 }));
 
+vi.mock("../../../../../shared/tanahpedia/geojson", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("../../../../../shared/tanahpedia/geojson")
+		>();
+	return {
+		...actual,
+		validateUntrustedGeoJsonPolygon: vi.fn(
+			actual.validateUntrustedGeoJsonPolygon,
+		),
+	};
+});
+
 vi.mock("~/server/tanahpedia/structural", () => ({
 	getEntryStructuralContext: getEntryStructuralContextMock,
 	createEntityAndLinkToEntry: createEntityMock,
@@ -71,7 +84,10 @@ import { EntryStructuralPanel } from "~/components/tanahpedia/EntryStructuralPan
 import type { PlaceIdentificationRow } from "~/server/tanahpedia/structural";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { ADMIN_CREATABLE_ENTITY_TYPES } from "~/lib/tanahpedia/schema-registry";
-import type { GeoJsonPolygon } from "../../../../../shared/tanahpedia/geojson";
+import {
+	type GeoJsonPolygon,
+	validateUntrustedGeoJsonPolygon,
+} from "../../../../../shared/tanahpedia/geojson";
 
 function renderPanel(undoDurationMs = 30) {
 	const client = new QueryClient({
@@ -105,6 +121,7 @@ function mockPlaceIdentifications(rows: PlaceIdentificationRow[]) {
 
 describe("EntryStructuralPanel", () => {
 	beforeEach(() => {
+		vi.mocked(validateUntrustedGeoJsonPolygon).mockClear();
 		getEntryStructuralContextMock.mockReset().mockResolvedValue({
 			entryId: "entry-1",
 			linkedEntities: [],
@@ -696,6 +713,29 @@ describe("EntryStructuralPanel", () => {
 			});
 		});
 
+		it("does not revalidate an unchanged polygon draft on unrelated renders", async () => {
+			renderPanel();
+			const id = await screen.findByText("place-entity");
+			const card = id.closest("div.rounded-lg");
+			if (!card) throw new Error("Expected place card");
+			const controls = within(card as HTMLElement);
+
+			fireEvent.click(
+				controls.getByRole("button", { name: "הוסף תבנית גבול" }),
+			);
+			expect(
+				controls.getByRole("img", { name: "תצוגת גבול מקדימה" }),
+			).toBeInTheDocument();
+			expect(validateUntrustedGeoJsonPolygon).toHaveBeenCalled();
+
+			vi.mocked(validateUntrustedGeoJsonPolygon).mockClear();
+			fireEvent.change(controls.getByLabelText(/tanahpedia_entity.name/), {
+				target: { value: "שם אחר לגמרי" },
+			});
+
+			expect(validateUntrustedGeoJsonPolygon).not.toHaveBeenCalled();
+		});
+
 		it("shows invalid polygon feedback and the save error", async () => {
 			renderPanel();
 			const id = await screen.findByText("place-entity");
@@ -707,7 +747,9 @@ describe("EntryStructuralPanel", () => {
 				controls.getByLabelText("גבול שטח GeoJSON עבור זיהוי 1"),
 				{ target: { value: "{" } },
 			);
-			expect(controls.getByText("הפוליגון אינו תקין עדיין")).toBeInTheDocument();
+			expect(
+				controls.getByText("הפוליגון אינו תקין עדיין"),
+			).toBeInTheDocument();
 			fireEvent.click(controls.getByRole("button", { name: "שמור זיהויים" }));
 
 			expect(

@@ -98,11 +98,9 @@ export async function EntryView({ slug }: { slug: string }) {
 		notFound();
 	}
 
-	// Get the primary entity type for breadcrumb (use first entity if available)
+	const primaryEntity = entry.entities[0] ?? null;
 	const primaryEntityType =
-		entry.entities.length > 0
-			? (entry.entities[0].entityType as CategoryKey)
-			: null;
+		(primaryEntity?.entityType as CategoryKey | undefined) ?? null;
 
 	// A load failure rejects the render rather than caching a page missing
 	// its breadcrumb/family/map/occurrence sections — the last good page
@@ -110,7 +108,6 @@ export async function EntryView({ slug }: { slug: string }) {
 	// All five loaders are independent once the entry row is loaded, so
 	// issue them in one batch instead of serial round-trips.
 	const personEntity = entry.entities.find((e) => e.entityType === "PERSON");
-	const primaryEntity = entry.entities[0] ?? null;
 	const [
 		siblingEntries,
 		personFamily,

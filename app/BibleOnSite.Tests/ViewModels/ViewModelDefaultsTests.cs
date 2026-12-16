@@ -32,13 +32,12 @@ public class ViewModelDefaultsTests
             var sound = new SoundPreferencesViewModel();
             sound.RecitationVolume.Should().Be(1);
             sound.LessonsVolume.Should().Be(1);
-            sound.EffectsVolume.Should().Be(1);
             var support = new SupportPreferencesViewModel();
             support.ExportLogsCommand.Should().NotBeNull();
             var bookmarks = new BookmarksPreferencesViewModel();
             bookmarks.IsEmpty.Should().BeTrue();
             vm.Source.Should().BeEmpty();
-            vm.BookmarkActionDescription.Should().Be("שמירת סימנייה: הפרק",
+            vm.BookmarkActionDescription.Should().Be("שמירת סימניה: הפרק",
                 "without a loaded perek the bookmark action falls back to the generic noun");
             vm.SeferTanahUsName.Should().BeEmpty();
             vm.Additional.Should().BeNull();

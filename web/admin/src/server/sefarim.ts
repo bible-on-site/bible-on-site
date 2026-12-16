@@ -7,7 +7,6 @@ export interface Sefer {
 	tanach_us_name: string | null;
 }
 
-// Get all sefarim
 export const getSefarim = createServerFn({ method: "GET" }).handler(
 	async () => {
 		return await query<Sefer>(

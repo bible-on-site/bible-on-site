@@ -8,6 +8,7 @@ import type {
 	ArticleLinkState,
 } from "~/lib/tanahpedia/contribution-article-links";
 import { type Contribution, sameState } from "~/lib/tanahpedia/contributions";
+import { objectSchema } from "./contribution-agent-protocol";
 import type { ModelCatalogue } from "./contribution-llm.server";
 
 export const ARTICLE_LINK_AGENT_GUIDE =
@@ -27,10 +28,6 @@ function referenceIds(catalogue: ModelCatalogue, family: string): number[] {
 			}),
 		),
 	];
-}
-
-function object(properties: Record<string, unknown>, required: string[]) {
-	return { type: "object", additionalProperties: false, properties, required };
 }
 
 function coveringCommands(after: ArticleLinkChange) {
@@ -59,9 +56,7 @@ function retainedVerification(
 		!sameState(live.coveringSources, saved.before.coveringSources)
 	)
 		return null;
-	const commands = coveringCommands(
-		saved.after as unknown as ArticleLinkChange,
-	);
+	const commands = coveringCommands(saved.after as ArticleLinkChange);
 	const command = commands.find(
 		(command) =>
 			command.action === "add" &&
@@ -86,7 +81,7 @@ export function agentArticleLinkVariant(
 	return variants.length === 1
 		? variants[0]
 		: {
-				...object(
+				...objectSchema(
 					{
 						kind: { const: "article_links" },
 						targetId: { type: "string", enum: targets },
@@ -126,17 +121,18 @@ function articleLinkVariantForTarget(
 		action: Record<string, unknown>,
 		target: Record<string, unknown>,
 	) =>
-		object({ relationshipKey: { const: relationshipKey }, action, target }, [
-			"relationshipKey",
-			"action",
-			"target",
-		]);
+		objectSchema(
+			{ relationshipKey: { const: relationshipKey }, action, target },
+			["relationshipKey", "action", "target"],
+		);
 	if (perakim.length) {
 		commands.push(
 			command(
 				"primaryPerek",
 				{ const: "replace" },
-				object({ perekId: { type: "integer", enum: perakim } }, ["perekId"]),
+				objectSchema({ perekId: { type: "integer", enum: perakim } }, [
+					"perekId",
+				]),
 			),
 		);
 	}
@@ -145,7 +141,7 @@ function articleLinkVariantForTarget(
 				type: "array",
 				uniqueItems: true,
 				maxItems: 1000,
-				items: object(
+				items: objectSchema(
 					{
 						perekId: { type: "integer", enum: perakim },
 						pasuk: { type: "integer", minimum: 1, maximum: 2147483647 },
@@ -159,7 +155,7 @@ function articleLinkVariantForTarget(
 			command(
 				"coveringSources",
 				{ const: "remove" },
-				object({ pasukCoordinates: { ...coordinates, minItems: 1 } }, [
+				objectSchema({ pasukCoordinates: { ...coordinates, minItems: 1 } }, [
 					"pasukCoordinates",
 				]),
 			),
@@ -169,7 +165,7 @@ function articleLinkVariantForTarget(
 			command(
 				"coveringSources",
 				{ const: "add" },
-				object(
+				objectSchema(
 					{
 						pasukCoordinates: { type: "array", maxItems: 0 },
 						coverageVerified: { const: retained.value },
@@ -191,7 +187,7 @@ function articleLinkVariantForTarget(
 				maxItems: 1000,
 				items: {
 					oneOf: [...versesByChapter].map(([perekId, verses]) =>
-						object(
+						objectSchema(
 							{
 								perekId: { const: perekId },
 								pasuk: { type: "integer", enum: verses },
@@ -207,21 +203,24 @@ function articleLinkVariantForTarget(
 			command(
 				"coveringSources",
 				{ const: "add" },
-				object({ pasukCoordinates: { ...groundedCoordinates, minItems: 1 } }, [
-					"pasukCoordinates",
-				]),
+				objectSchema(
+					{ pasukCoordinates: { ...groundedCoordinates, minItems: 1 } },
+					["pasukCoordinates"],
+				),
 			),
 		);
 	commands.push(
 		command(
 			"coveringSources",
 			{ const: "replace" },
-			object({ pasukCoordinates: groundedCoordinates }, ["pasukCoordinates"]),
+			objectSchema({ pasukCoordinates: groundedCoordinates }, [
+				"pasukCoordinates",
+			]),
 		),
 		command(
 			"coveringSources",
 			{ const: "clear" },
-			object({ pasukCoordinates: { type: "array", maxItems: 0 } }, [
+			objectSchema({ pasukCoordinates: { type: "array", maxItems: 0 } }, [
 				"pasukCoordinates",
 			]),
 		),
@@ -231,7 +230,7 @@ function articleLinkVariantForTarget(
 			command(
 				"dedicationAssignments",
 				{ enum: ["add", "remove", "replace"] },
-				object(
+				objectSchema(
 					{
 						dedicationId: { type: "integer", enum: dedications },
 						expiresAt: {
@@ -248,7 +247,7 @@ function articleLinkVariantForTarget(
 			command(
 				"moadim",
 				{ enum: ["add", "remove"] },
-				object(
+				objectSchema(
 					{
 						moedIds: {
 							type: "array",
@@ -266,7 +265,7 @@ function articleLinkVariantForTarget(
 		command(
 			"moadim",
 			{ const: "replace" },
-			object(
+			objectSchema(
 				{
 					moedIds: moadim.length
 						? {
@@ -283,14 +282,14 @@ function articleLinkVariantForTarget(
 		command(
 			"moadim",
 			{ const: "clear" },
-			object({ moedIds: { type: "array", maxItems: 0 } }, ["moedIds"]),
+			objectSchema({ moedIds: { type: "array", maxItems: 0 } }, ["moedIds"]),
 		),
 	);
-	return object(
+	return objectSchema(
 		{
 			kind: { const: "article_links" },
 			targetId: { type: "string", enum: [articleId] },
-			after: object(
+			after: objectSchema(
 				{
 					commands: {
 						type: "array",

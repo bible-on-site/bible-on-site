@@ -909,6 +909,15 @@ public class AppFixture : IAsyncLifetime
         Mouse.Click(point);
     }
 
+    /// <summary>Sends one physical wheel input at a point after proving it belongs to the test window.</summary>
+    public void WheelAt(Point point, double detents)
+    {
+        AssertForeground();
+        AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
+        Mouse.MoveTo(point);
+        Mouse.Scroll(detents);
+    }
+
     /// <summary>
     /// Waits for an element to appear in the UI.
     /// </summary>
@@ -1165,7 +1174,21 @@ public class AppFixture : IAsyncLifetime
             Assert.Fail(HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait)));
         }
         MainWindow.Focus();
-        Click(result);
+        // The visible hit is a TextBlock without Invoke; WinUI exposes the
+        // result activation on its ItemContainer ancestor as SelectionItem.
+        // A raw point click can land on the text without selection focus in
+        // the automation session, while this is the row's real activation contract.
+        var selectionFound = false;
+        for (AutomationElement? node = result; node is not null; node = node.Parent)
+        {
+            if (node.Patterns.SelectionItem.TryGetPattern(out var selection))
+            {
+                selection.Select();
+                selectionFound = true;
+                break;
+            }
+        }
+        selectionFound.Should().BeTrue("a chapter search result row exposes the SelectionItem activation pattern");
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))

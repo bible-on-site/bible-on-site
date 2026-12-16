@@ -1,6 +1,6 @@
 {
 	"name": "bible-on-site",
-	"version": "0.2.765",
+	"version": "0.2.766",
 	"private": true,
 	"license": "MIT",
 	"browserslist": [
@@ -60,6 +60,7 @@
 		"bidi-js": "1.1.0",
 		"gematry": "1.0.2",
 		"html-flip-book-react": "0.0.0-alpha.128",
+		"html-react-parser": "6.1.10",
 		"isomorphic-dompurify": "4.10.0",
 		"jose": "6.3.1",
 		"jsdom": "31.0.1",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
@@ -13,10 +14,13 @@ import { describe, it } from "node:test";
 import {
 	classify,
 	deepestMtime,
+	dirContentMtime,
 	isBenignDirty,
 	isCheckoutRemnant,
 	isIgnoredDir,
 	isRegenerableIgnored,
+	isRemoteDone,
+	nonRecoverableSurvivors,
 	parseDays,
 	parseWorktrees,
 	splitStatus,
@@ -36,17 +40,25 @@ worktree C:/repo/wt/det
 HEAD ccc333
 detached
 
+worktree C:/repo/wt/locked-wt
+HEAD ddd444
+branch refs/heads/feat/locked
+locked
+
 `;
 
 describe("parseWorktrees", () => {
 	it("parses path, branch and detached entries", () => {
 		const wts = parseWorktrees(PORCELAIN);
-		assert.equal(wts.length, 3);
+		assert.equal(wts.length, 4);
 		assert.equal(wts[0].path, "C:/repo/main");
 		assert.equal(wts[0].branch, "master");
 		assert.equal(wts[1].branch, "feat/x");
 		assert.equal(wts[2].branch, null);
 		assert.equal(wts[2].head, "ccc333");
+		assert.equal(wts[2].locked, false);
+		assert.equal(wts[3].locked, true);
+		assert.equal(wts[3].branch, "feat/locked");
 	});
 });
 
@@ -61,26 +73,53 @@ const base = {
 	statusLines: [] as string[],
 	benignDirtyRe: benignRe,
 };
-const wt = (branch: string | null) => ({ path: "/x", branch, head: "h" });
+const wt = (branch: string | null, locked = false) => ({
+	path: "/x",
+	branch,
+	head: "h",
+	locked,
+});
 
 describe("classify", () => {
 	it("keeps main and protected worktrees", () => {
-		assert.equal(classify({ ...base, wt: wt("master"), isMain: true }), "protected");
-		assert.equal(classify({ ...base, wt: wt("b"), isProtected: true }), "protected");
+		assert.equal(
+			classify({ ...base, wt: wt("master"), isMain: true }),
+			"protected",
+		);
+		assert.equal(
+			classify({ ...base, wt: wt("b"), isProtected: true }),
+			"protected",
+		);
+	});
+	it("treats locked worktrees as protected", () => {
+		assert.equal(classify({ ...base, wt: wt("gone", true) }), "protected");
 	});
 	it("keeps branches with open PRs", () => {
-		assert.equal(classify({ ...base, wt: wt("feat/x"), openPr: true }), "open-pr");
+		assert.equal(
+			classify({ ...base, wt: wt("feat/x"), openPr: true }),
+			"open-pr",
+		);
 	});
 	it("removes clean worktrees whose remote work is done", () => {
 		assert.equal(classify({ ...base, wt: wt("gone") }), "remove");
 	});
 	it("removes worktrees merged into default or past idle threshold", () => {
 		assert.equal(
-			classify({ ...base, wt: wt("b"), remoteDone: false, mergedIntoDefault: true }),
+			classify({
+				...base,
+				wt: wt("b"),
+				remoteDone: false,
+				mergedIntoDefault: true,
+			}),
 			"remove",
 		);
 		assert.equal(
-			classify({ ...base, wt: wt("b"), remoteDone: false, idleBeyondThreshold: true }),
+			classify({
+				...base,
+				wt: wt("b"),
+				remoteDone: false,
+				idleBeyondThreshold: true,
+			}),
 			"remove",
 		);
 	});
@@ -117,6 +156,37 @@ describe("classify", () => {
 	});
 });
 
+describe("isRemoteDone", () => {
+	it("requires positive evidence, not just an absent remote branch", () => {
+		// Regression: a validation branch created locally with vestigial
+		// upstream config (branch.X.remote=origin) but never pushed and no PR
+		// must NOT read as remote-done — that signal condemned an actively
+		// used worktree whose commits were minutes old.
+		const remote = new Set<string>();
+		assert.equal(isRemoteDone("validate/x", "h1", remote, undefined), false);
+		assert.equal(isRemoteDone("validate/x", "h1", remote, new Set()), false);
+	});
+	it("is done when a closed PR exists at exactly this head", () => {
+		assert.equal(
+			isRemoteDone("feat/x", "h1", new Set(), new Set(["h1"])),
+			true,
+		);
+	});
+	it("self-invalidates when work continues past the closed head", () => {
+		assert.equal(
+			isRemoteDone("feat/x", "h2", new Set(), new Set(["h1"])),
+			false,
+		);
+	});
+	it("never reports done while the branch exists on the remote", () => {
+		const remote = new Set(["feat/x"]);
+		assert.equal(isRemoteDone("feat/x", "h1", remote, new Set(["h1"])), false);
+	});
+	it("never applies to detached worktrees", () => {
+		assert.equal(isRemoteDone(null, "h1", new Set(), new Set(["h1"])), false);
+	});
+});
+
 describe("isBenignDirty", () => {
 	it("accepts only deletions and generated churn", () => {
 		assert.ok(isBenignDirty([" D a.md", " D b.md"], benignRe));
@@ -141,7 +211,12 @@ describe("deepestMtime", () => {
 			writeFileSync(join(root, "top.ts"), "x");
 			// Age every directory so only file mtimes carry the signal —
 			// otherwise fresh dir timestamps mask a broken deep walk.
-			for (const d of ["src", join("src", "deep"), ".venv", join(".venv", "lib")])
+			for (const d of [
+				"src",
+				join("src", "deep"),
+				".venv",
+				join(".venv", "lib"),
+			])
 				utimesSync(join(root, d), old, old);
 			utimesSync(join(root, "top.ts"), old, old);
 			utimesSync(join(root, "src", "deep", "edit.ts"), fresh, fresh);
@@ -161,10 +236,110 @@ describe("deepestMtime", () => {
 	it("returns ~now on budget exhaustion — unknown is not idle", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-mtime-"));
 		try {
-			for (let i = 0; i < 5; i++)
-				writeFileSync(join(root, `f${i}.ts`), "x");
+			for (let i = 0; i < 5; i++) writeFileSync(join(root, `f${i}.ts`), "x");
 			const before = Date.now();
 			assert.ok(deepestMtime(root, 2) >= before);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("dirContentMtime", () => {
+	it("sees nested writes as fresh and idle content as old", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			mkdirSync(join(root, "bin", "Debug", "net11.0"), { recursive: true });
+			writeFileSync(join(root, "bin", "Debug", "net11.0", "app.dll"), "x");
+			const cutoff = Date.now() - 3 * 86400_000;
+			// Just-written content is fresh relative to the cutoff.
+			assert.ok(dirContentMtime(root, cutoff) >= cutoff);
+			// Age everything past the cutoff and the tree reads as idle.
+			const old = new Date(Date.now() - 5 * 86400_000);
+			utimesSync(join(root, "bin", "Debug", "net11.0", "app.dll"), old, old);
+			for (const d of [
+				"bin",
+				join("bin", "Debug"),
+				join("bin", "Debug", "net11.0"),
+			])
+				utimesSync(join(root, d), old, old);
+			assert.ok(dirContentMtime(root, cutoff) < cutoff);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("returns ~now on budget exhaustion — unknown is not idle", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			// Content older than the cutoff, so the freshness early-exit cannot
+			// fire and the scan must exhaust its entry budget instead.
+			const old = new Date(Date.now() - 5 * 86400_000);
+			for (let i = 0; i < 5; i++) {
+				writeFileSync(join(root, `f${i}`), "x");
+				utimesSync(join(root, `f${i}`), old, old);
+			}
+			const before = Date.now();
+			assert.ok(dirContentMtime(root, before - 1, 2) >= before);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("does not exhaust its budget on deep package contents", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-artifact-"));
+		try {
+			// A node_modules shape: packages at depth 1-2, each holding many
+			// files at depth 3+ that the scan must not enumerate.
+			for (let p = 0; p < 8; p++) {
+				const pkg = join(root, "node_modules", "pkg" + p, "src", "deep");
+				mkdirSync(pkg, { recursive: true });
+				for (let i = 0; i < 40; i++)
+					writeFileSync(join(pkg, "f" + i + ".js"), "x");
+			}
+			const old = new Date(Date.now() - 5 * 86400_000);
+			// Age every dir the scan can reach at maxDepth 1 — node_modules
+			// itself and the package dirs directly inside it. The deep files
+			// stay fresh: if the scan enumerated them it would read fresh
+			// (or exhaust its budget and fail fresh), failing the assertion.
+			utimesSync(join(root, "node_modules"), old, old);
+			for (let p = 0; p < 8; p++)
+				utimesSync(join(root, "node_modules", "pkg" + p), old, old);
+			const cutoff = Date.now() - 3 * 86400_000;
+			// Deep files are fresh (just written) but unscanned: with the scan
+			// limited to shallow mtimes the result reflects the shallow dirs.
+			// What matters is that the scan completes instead of failing
+			// fresh on budget — 320 deep files must not count.
+			const m = dirContentMtime(root, cutoff, 100, 1);
+			assert.ok(m < cutoff, "deep contents must not exhaust the budget");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("nonRecoverableSurvivors", () => {
+	it("accepts regenerable and tracked survivors, flags untracked local files", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-survivors-"));
+		try {
+			mkdirSync(join(root, "src"), { recursive: true });
+			mkdirSync(join(root, "bin"), { recursive: true });
+			writeFileSync(join(root, "src", "tracked.ts"), "x");
+			writeFileSync(join(root, "bin", "app.dll"), "x");
+			const tracked = new Map([["src/tracked.ts", "sha"]]);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
+			writeFileSync(join(root, ".env"), "secret");
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), [".env"]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("skips the .git linkage remnant and fails closed on budget", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-survivors-"));
+		try {
+			writeFileSync(join(root, ".git"), "gitdir: /x");
+			assert.deepEqual(nonRecoverableSurvivors(root, new Map()), []);
+			for (let i = 0; i < 4; i++)
+				writeFileSync(join(root, "u" + i + ".md"), "x");
+			assert.equal(nonRecoverableSurvivors(root, new Map(), 2), null);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -190,8 +365,14 @@ describe("sweepableContainer", () => {
 	it("accepts buckets holding 2+ worktrees or named like one", () => {
 		const reg = new Set(["/w/a", "/w/b"]);
 		assert.equal(sweepableContainer("/w", reg, false), true);
-		assert.equal(sweepableContainer("/x/bos-wt", new Set(["/x/bos-wt/a"]), false), true);
-		assert.equal(sweepableContainer("/tmp", new Set(["/tmp/one-wt"]), false), false);
+		assert.equal(
+			sweepableContainer("/x/bos-wt", new Set(["/x/bos-wt/a"]), false),
+			true,
+		);
+		assert.equal(
+			sweepableContainer("/tmp", new Set(["/tmp/one-wt"]), false),
+			false,
+		);
 	});
 });
 
@@ -232,6 +413,66 @@ describe("isRegenerableIgnored", () => {
 		])
 			assert.ok(isRegenerableIgnored(p), p);
 	});
+	it("checks collapsed ignored brand directories and individual debris against the staging manifest", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));
+		const logos = "web/bible-on-site/public/images/logos";
+		const header = `${logos}/header-logo.svg`;
+		const source = "web/shared/branding/logos/header-logo.svg";
+		try {
+			execFileSync("git", ["init", "--quiet", root]);
+			writeFileSync(join(root, ".gitignore"), `${logos}/\n`);
+			mkdirSync(join(root, logos), { recursive: true });
+			mkdirSync(join(root, "web/shared/branding/logos"), { recursive: true });
+			writeFileSync(join(root, source), "older checkout logo");
+			copyFileSync(join(root, source), join(root, header));
+			assert.equal(isRegenerableIgnored(`${logos}/`, root), true);
+			assert.equal(isRegenerableIgnored(header, root), true);
+			const sibling = "web/bible-on-site/public/images/tracked.svg";
+			writeFileSync(join(root, sibling), "tracked");
+			execFileSync("git", ["-C", root, "add", ".gitignore", sibling, source]);
+			const tracked = new Map([
+				[".gitignore", "tracked"],
+				[sibling, "tracked"],
+				[source, "tracked"],
+			]);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
+			for (const name of ["brand-preview.svg", "custom.log"]) {
+				const preview = `${logos}/${name}`;
+				writeFileSync(join(root, preview), "local");
+				assert.equal(isRegenerableIgnored(`${logos}/`, root), false);
+				const { ignored } = splitStatus(
+					execFileSync(
+						"git",
+						["-C", root, "status", "--porcelain", "--ignored"],
+						{ encoding: "utf8" },
+					),
+				);
+				assert.deepEqual(ignored, [`${logos}/`]);
+				assert.equal(
+					ignored.every((path) => isRegenerableIgnored(path, root)),
+					false,
+				);
+				assert.equal(isRegenerableIgnored(preview, root), false);
+				assert.deepEqual(nonRecoverableSurvivors(root, tracked), [preview]);
+				rmSync(join(root, preview));
+			}
+			writeFileSync(join(root, header), "local edit");
+			assert.equal(isRegenerableIgnored(header, root), false);
+			assert.equal(isRegenerableIgnored(logos, root), false);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), [header]);
+			assert.equal(
+				isRegenerableIgnored("web/bible-on-site/public/fonts/", root),
+				false,
+			);
+			assert.equal(isRegenerableIgnored(logos), false);
+			copyFileSync(join(root, source), join(root, header));
+			rmSync(join(root, source));
+			assert.equal(isRegenerableIgnored(header, root), false);
+			assert.equal(isRegenerableIgnored(logos, root), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 	it("rejects secrets, dumps and user files", () => {
 		for (const p of [
 			".env",
@@ -248,6 +489,44 @@ describe("isRegenerableIgnored", () => {
 });
 
 describe("isCheckoutRemnant", () => {
+	it("recovers surviving staged assets only with the exact committed source bytes", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-asset-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-asset-remnant-"));
+		const source = "web/shared/branding/derived/apple-touch-icon.png";
+		const icon = "web/bible-on-site/public/apple-touch-icon.png";
+		const git = (args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+		try {
+			git(["init", "-q"]);
+			mkdirSync(join(repo, "web/shared/branding/derived"), { recursive: true });
+			writeFileSync(join(repo, source), Buffer.from([0, 42, 255]));
+			writeFileSync(join(repo, "tracked"), "tracked");
+			git(["add", "."]);
+			git([
+				"-c",
+				"user.email=t@t",
+				"-c",
+				"user.name=t",
+				"commit",
+				"-qm",
+				"icon",
+			]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			mkdirSync(join(root, "web/bible-on-site/public"), { recursive: true });
+			copyFileSync(join(repo, source), join(root, icon));
+			assert.deepEqual(nonRecoverableSurvivors(root, null), [icon]);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+			copyFileSync(join(repo, "tracked"), join(root, "tracked"));
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+			writeFileSync(join(root, icon), Buffer.from([0, 43, 255]));
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), [icon]);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 	it("requires every tracked-name file to hash-match and zero foreign files", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-repo-"));
 		const root = mkdtempSync(join(tmpdir(), "wt-debris-"));
@@ -267,6 +546,16 @@ describe("isCheckoutRemnant", () => {
 			mkdirSync(join(root, "data"), { recursive: true });
 			writeFileSync(join(root, "data", "a.sql"), "tracked-content");
 			writeFileSync(join(root, ".gitignore"), "*.log\n");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+
+			// A local preview must also survive a sweep after Git has
+			// removed the worktree registration.
+			const logos = join(root, "web/bible-on-site/public/images/logos");
+			mkdirSync(logos, { recursive: true });
+			const preview = join(logos, "preview.svg");
+			writeFileSync(preview, "local preview");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+			rmSync(preview);
 			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
 
 			// One verified file + one locally edited tracked file is not

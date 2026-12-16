@@ -7,6 +7,16 @@ namespace BibleOnSite.Tests.E2E.Fixtures;
 public class HitTestDiagnosticsTests
 {
     [Fact]
+    public void ElevatedWindow_DeniedHitAndPropertyReadsDoNotProveVisibility()
+    {
+        var denied = new UnauthorizedAccessException();
+
+        HitTestDiagnostics.IsTransientHitTestFailure(denied).Should().BeTrue();
+        HitTestDiagnostics.IsAutomationPropertyFailure(denied).Should().BeTrue();
+        HitTestDiagnostics.DescribeException(denied).Should().Contain("UnauthorizedAccessException");
+    }
+
+    [Fact]
     public void IsTransientHitTestFailure_WhenFlaUiWrapsElementNotAvailable_TreatsTheHitTestAsRetryable()
     {
         var inner = new COMException(

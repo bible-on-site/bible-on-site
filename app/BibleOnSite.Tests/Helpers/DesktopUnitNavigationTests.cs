@@ -71,3 +71,94 @@ public class DesktopUnitNavigationTests
             .Should().BeFalse();
     }
 }
+
+/// <summary>
+/// Physical-wheel accumulation for reader-unit overflow (#2766): small
+/// high-resolution deltas form one deliberate detent, while scrollable
+/// content, fixed reader chrome, horizontal input and modifier chords keep
+/// ownership of the wheel.
+/// </summary>
+public class DesktopWheelUnitAccumulatorTests
+{
+    [Fact]
+    public void Feed_ZeroWheelDelta_NeverSteps()
+    {
+        new DesktopWheelUnitAccumulator()
+            .Feed(0, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void Feed_WheelDownReachesOneDetent_ReturnsNext()
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(-60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull("a high-resolution wheel reports partial detents");
+        accumulator.Feed(-60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().Be(1, "wheel towards the user completes one next-unit detent");
+    }
+
+    [Fact]
+    public void Feed_WheelUpReachesOneDetent_ReturnsPrevious()
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(DesktopWheelUnitAccumulator.NotchDelta,
+                isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().Be(-1, "wheel away from the user steps to the previous unit");
+    }
+
+    [Fact]
+    public void Feed_NonOverflowInput_ResetsPartialAccumulation()
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(-60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+        accumulator.Feed(-120, isHorizontal: false, hasModifier: false, inputOverflowsEdge: false)
+            .Should().BeNull("input owned by ordinary scrolling or fixed chrome never accumulates");
+        accumulator.Feed(-60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull("the surface-owned gesture must not leave half a unit step behind");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Feed_HorizontalOrModifiedWheel_NeverSteps(bool isHorizontal, bool hasModifier)
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(-DesktopWheelUnitAccumulator.NotchDelta,
+                isHorizontal, hasModifier, inputOverflowsEdge: true)
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void Feed_DirectionChange_StartsANewAccumulation()
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(-60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+        accumulator.Feed(60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+        accumulator.Feed(60, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().Be(-1, "only the rotation after the reversal forms the detent");
+    }
+
+    [Fact]
+    public void Feed_PartialRotationBeyondADetent_CarriesIntoTheNextStep()
+    {
+        var accumulator = new DesktopWheelUnitAccumulator();
+
+        accumulator.Feed(-100, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+        accumulator.Feed(-100, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().Be(1);
+        accumulator.Feed(-30, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().BeNull();
+        accumulator.Feed(-10, isHorizontal: false, hasModifier: false, inputOverflowsEdge: true)
+            .Should().Be(1, "the remainder from the first step plus the later rotation completes another detent");
+    }
+}

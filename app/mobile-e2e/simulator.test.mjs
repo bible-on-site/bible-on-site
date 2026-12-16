@@ -580,6 +580,18 @@ test("successful boot joins diagnostic readers before exporting readiness", asyn
   assert(existsSync(env.GITHUB_ENV));
 });
 
+test("shard selection starts before boot and joins before either pilot reads the manifest", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  const plan = workflow.indexOf("id: shard_manifest");
+  const boot = workflow.indexOf("Start iPhone simulator boot");
+  const gate = workflow.indexOf("Wait for test selection");
+  const consume = workflow.indexOf("steps.shard_manifest.outputs.manifest");
+  assert.ok(plan > 0 && plan < boot && boot < gate && gate < consume);
+  const step = workflow.slice(plan, workflow.indexOf("\n      - name:", plan));
+  assert.match(step, /background: true[\s\S]*baseline-download[\s\S]*m\.testedSha[\s\S]*m\.selected\.length[\s\S]*case-manifest\.json/);
+  assert.match(workflow.slice(gate, consume), /Wait for test selection\s+wait-all:/);
+});
+
 test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
   assert.match(workflow, /Start iPhone simulator boot[\s\S]*?ios:boot:start/);

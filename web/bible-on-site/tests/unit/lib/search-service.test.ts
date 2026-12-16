@@ -29,7 +29,10 @@ import {
 	searchTanahpediaEntries,
 } from "@/lib/search/db-content";
 import { searchSite } from "@/lib/search/service";
-import { parseSearchTypes } from "@/lib/search/types";
+import {
+	isSearchQueryOverlong,
+	parseSearchTypes,
+} from "@/lib/search/types";
 
 const mockNotes = searchPerushNotes as jest.MockedFunction<
 	typeof searchPerushNotes
@@ -69,6 +72,14 @@ describe("parseSearchTypes", () => {
 
 	it("dedupes", () => {
 		expect(parseSearchTypes("perek,perek")).toEqual(["perek"]);
+	});
+});
+
+describe("isSearchQueryOverlong", () => {
+	it("applies the shared boundary to the trimmed input query", () => {
+		expect(isSearchQueryOverlong("א".repeat(256))).toBe(false);
+		expect(isSearchQueryOverlong("א".repeat(257))).toBe(true);
+		expect(isSearchQueryOverlong(`  ${"א".repeat(256)}  `)).toBe(false);
 	});
 });
 
@@ -135,6 +146,12 @@ describe("searchSite", () => {
 		expect(mockAuthors).not.toHaveBeenCalled();
 		expect(mockArticles).not.toHaveBeenCalled();
 		expect(mockTanahpedia).not.toHaveBeenCalled();
+	});
+
+	it("does not truncate a query silently", async () => {
+		const query = "א".repeat(257);
+		const response = await searchSite(query, ["perek"]);
+		expect(response.query).toBe(query);
 	});
 
 	it("rejects queries with too many terms", async () => {

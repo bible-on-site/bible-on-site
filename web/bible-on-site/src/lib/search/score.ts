@@ -31,7 +31,19 @@ export function editDistance(
 	right: string,
 	limit: number,
 ): number {
-	if (Math.abs(left.length - right.length) > limit) {
+	return editDistanceRange(left, 0, left.length, right, limit);
+}
+
+/** Bounded Levenshtein distance over a token range inside a larger string. */
+function editDistanceRange(
+	text: string,
+	start: number,
+	end: number,
+	term: string,
+	limit: number,
+): number {
+	const length = end - start;
+	if (Math.abs(length - term.length) > limit) {
 		return limit + 1;
 	}
 	if (limit === 1) {
@@ -42,28 +54,28 @@ export function editDistance(
 		let i = 0;
 		let j = 0;
 		let edits = 0;
-		while (i < left.length && j < right.length) {
-			if (left[i] === right[j]) {
+		while (i < length && j < term.length) {
+			if (text[start + i] === term[j]) {
 				i++;
 				j++;
 				continue;
 			}
 			if (edits === 1) return 2;
 			edits++;
-			if (left.length >= right.length) i++;
-			if (right.length >= left.length) j++;
+			if (length >= term.length) i++;
+			if (term.length >= length) j++;
 		}
-		return edits + (i < left.length || j < right.length ? 1 : 0);
+		return edits + (i < length || j < term.length ? 1 : 0);
 	}
-	let previous = Array.from({ length: right.length + 1 }, (_, i) => i);
-	let current = new Array<number>(right.length + 1);
-	for (let i = 1; i <= left.length; i++) {
+	let previous = Array.from({ length: term.length + 1 }, (_, i) => i);
+	let current = new Array<number>(term.length + 1);
+	for (let i = 1; i <= length; i++) {
 		current[0] = i;
-		for (let j = 1; j <= right.length; j++) {
+		for (let j = 1; j <= term.length; j++) {
 			current[j] = Math.min(
 				current[j - 1] + 1,
 				previous[j] + 1,
-				previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
+				previous[j - 1] + (text[start + i - 1] === term[j - 1] ? 0 : 1),
 			);
 		}
 		if (Math.min(...current) > limit) {
@@ -71,7 +83,7 @@ export function editDistance(
 		}
 		[previous, current] = [current, previous];
 	}
-	return previous[right.length];
+	return previous[term.length];
 }
 
 /** Score a single normalized word against a single normalized term. */
@@ -84,6 +96,24 @@ export function tokenScore(word: string, term: string): number {
 	}
 	const edits = maxEdits(term);
 	return edits > 0 && editDistance(word, term, edits) <= edits ? 60 : 0;
+}
+
+function rangeEquals(
+	text: string,
+	start: number,
+	end: number,
+	term: string,
+): boolean {
+	return end - start === term.length && text.startsWith(term, start);
+}
+
+function rangeStartsWith(
+	text: string,
+	start: number,
+	end: number,
+	term: string,
+): boolean {
+	return end - start >= term.length && text.startsWith(term, start);
 }
 
 /** A query normalized once for a hot loop of candidates. */
@@ -154,6 +184,56 @@ export function scorePrepared(
 			if (
 				edits > 0 &&
 				words.some((word) => editDistance(word, term, edits) <= edits)
+			) {
+				best = 60;
+			}
+		}
+		if (best === 0) return 0;
+		minimum = Math.min(minimum, best);
+	}
+	return minimum;
+}
+
+/**
+ * Score pre-normalized text using word `[start, length]` pairs tokenized once
+ * by the caller. `firstToken` is a token index; pairs are flattened, so its
+ * first start lives at `tokenOffsets[firstToken * 2]`.
+ */
+export function scorePreparedTokenRanges(
+	normalized: string,
+	tokenOffsets: Uint16Array,
+	firstToken: number,
+	tokenCount: number,
+	{ phrase, terms }: PreparedQuery,
+): number {
+	if (phrase.length === 0) {
+		return 0;
+	}
+	if (normalized === phrase) {
+		return MAX_SEARCH_SCORE;
+	}
+	if (` ${normalized} `.includes(` ${phrase} `)) {
+		return 100;
+	}
+	let minimum = 90;
+	const firstPair = firstToken * 2;
+	const lastPair = firstPair + tokenCount * 2;
+	for (const term of terms) {
+		let best = 0;
+		const edits = maxEdits(term);
+		for (let offset = firstPair; offset < lastPair; offset += 2) {
+			const start = tokenOffsets[offset];
+			const end = start + tokenOffsets[offset + 1];
+			if (rangeEquals(normalized, start, end, term)) {
+				best = 90;
+				break;
+			}
+			if (best < 80 && rangeStartsWith(normalized, start, end, term)) {
+				best = 80;
+			} else if (
+				best < 60 &&
+				edits > 0 &&
+				editDistanceRange(normalized, start, end, term, edits) <= edits
 			) {
 				best = 60;
 			}

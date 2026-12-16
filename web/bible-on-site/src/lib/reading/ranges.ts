@@ -26,15 +26,6 @@ function segmentRank(
 export function compareCoordinates(
 	a: ScriptureCoordinate,
 	b: ScriptureCoordinate,
-): number;
-export function compareCoordinates(
-	a: ScriptureCoordinate,
-	b: ScriptureCoordinate,
-	edge: CoordinateEdge,
-): number;
-export function compareCoordinates(
-	a: ScriptureCoordinate,
-	b: ScriptureCoordinate,
 	edge: CoordinateEdge = "start",
 ): number {
 	if (a.perekId !== b.perekId) return a.perekId - b.perekId;

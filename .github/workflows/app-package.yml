@@ -90,6 +90,9 @@ env:
   # it against the sdk-manifest band derived from root global.json before use.
   MAUI_WORKLOAD_SET: "11.0.100.1"
 
+# Package-validation artifacts are downloadable before release. The package
+# steps resolve API_SIGNING_KEY to real material only on master; validation
+# artifacts keep the empty unsigned fallback.
 jobs:
   package_windows:
     timeout-minutes: 60
@@ -247,6 +250,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
         run: |
           dotnet run --project devops -- Package --platform Windows --configuration Release --certificate-thumbprint "${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}"
 
@@ -290,7 +294,11 @@ jobs:
         run: python app/devops/verify_recitation_assets.py --platform Windows --catalog app/BibleOnSite/Resources/Raw/recitation-catalog.json --package "${{ steps.find_msix.outputs.MSIX_PATH }}" --asset-pack-dir app/BibleOnSite/Platforms/Windows/ExtensionPacks --archive-dir app/.artifacts/extension-packs --payload-dir app/.artifacts/payloads
 
       - name: Upload MSIX artifact
-        if: ${{ !inputs.compile_only }}
+        # Merge-group validation only proves the package; the ephemeral queue
+        # branch does not need a multi-GB retained artifact. Pull-request and
+        # master runs still upload it, while the queue's required path ends at
+        # artifact verification rather than external artifact-service transport.
+        if: ${{ !inputs.compile_only && github.event_name != 'merge_group' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.set_artifact_name.outputs.artifact_name }}
@@ -464,6 +472,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
           # #3440: supplier debug ELFs (e.g. SourceGear libe_sqlite3) are hosted
           # as release assets addressed by build ID; unset/empty var skips it.
           ANDROID_VENDOR_SYMBOLS_BASE_URL: ${{ vars.ANDROID_VENDOR_SYMBOLS_BASE_URL }}
@@ -851,6 +860,7 @@ jobs:
         working-directory: ${{ env.APP_DIRECTORY }}
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+          API_SIGNING_KEY: ${{ (github.ref == 'refs/heads/master' && secrets.API_SIGNING_KEY) || '' }}
         run: |
           set -o pipefail
           dotnet run --project devops -- Package --platform iOS --configuration Release \
@@ -867,6 +877,12 @@ jobs:
           fi
           python3 app/devops/verify_ios_signing.py --package "${ipas[0]}" --requirements "$RUNNER_TEMP/ios-signing-requirements.json"
           echo "IOS_VERIFIED_IPA=${ipas[0]}" >> "$GITHUB_ENV"
+
+      # PR validation may restore default-branch caches but never receives the
+      # signing secret. Fail closed if a packaged credential copy survived in
+      # either cacheable obj tree; NUKE removes it immediately after packaging.
+      - name: Verify cacheable intermediates exclude the API signing credential
+        run: node devops/github/ci/assert-no-packaged-credential.mjs app/BibleOnSite/obj app/devops/obj
 
       - name: Save iOS obj intermediates
         if: ${{ github.ref == 'refs/heads/master' && steps.obj-cache.outputs.cache-hit != 'true' }}

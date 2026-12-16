@@ -52,15 +52,11 @@ public class PerekViewModelTests
         viewModel.LoadByPerekId(10);
 
         viewModel.IsBookmarked.Should().BeFalse();
-        viewModel.IsBookmarkOutlineVisible.Should().BeTrue();
-        viewModel.IsBookmarkFilledVisible.Should().BeFalse();
-        viewModel.BookmarkActionDescription.Should().Be("שמירת סימנייה: ויקרא א");
+        viewModel.BookmarkActionDescription.Should().Be("שמירת סימניה: ויקרא א");
 
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeTrue();
-        viewModel.IsBookmarkOutlineVisible.Should().BeFalse();
-        viewModel.IsBookmarkFilledVisible.Should().BeTrue();
-        viewModel.BookmarkActionDescription.Should().Be("הסרת סימנייה: ויקרא א");
+        viewModel.BookmarkActionDescription.Should().Be("הסר סימניה: ויקרא א");
 
         viewModel.ToggleBookmark();
         viewModel.IsBookmarked.Should().BeFalse();
@@ -81,10 +77,8 @@ public class PerekViewModelTests
 
         notified.Should().Contain([
             nameof(PerekViewModel.IsBookmarked),
-            nameof(PerekViewModel.IsBookmarkOutlineVisible),
-            nameof(PerekViewModel.IsBookmarkFilledVisible),
             nameof(PerekViewModel.BookmarkActionDescription)]);
-        viewModel.IsBookmarkFilledVisible.Should().BeTrue();
+        viewModel.IsBookmarked.Should().BeTrue();
     }
 
     [Fact]

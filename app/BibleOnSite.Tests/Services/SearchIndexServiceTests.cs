@@ -477,6 +477,32 @@ public class SearchIndexServiceTests
     }
 
     [Fact]
+    public async Task SlimIndexHitBodies_BatchPerakimOnce_AndReuseCachedBodiesAcrossSearches()
+    {
+        await using var storage = new TestStorage();
+        var perakim = await SeedAsync(storage);
+        await storage.CreateDatabaseAsync(NotesDb,
+            [.. NotesDbV2.Statements((7, 1, 1, 0, "סימן ראשון"), (7, 2, 1, 0, "סימן שני")),
+            "INSERT INTO _metadata VALUES ('build_timestamp','42')"]);
+        var notes = PerushimNotesService.CreateForTesting(NullPad().Object, storage.Root);
+        await using var index = await CreateFixtureIndexAsync(perakim, notes, storage);
+        var filters = new HashSet<SearchFilter> { SearchFilter.Perush };
+        var books = new HashSet<int> { 1 };
+
+        var hits = await index.SearchAsync("סימן", filters, books, 10, TestContext.Current.CancellationToken);
+
+        hits.Select(hit => hit.Text).Should().BeEquivalentTo("סימן ראשון", "סימן שני");
+        notes.NoteBlobBatchQueryCount.Should().Be(1,
+            "hits in both perakim share one note_blob IN-query");
+
+        hits = await index.SearchAsync("סימן", filters, books, 10, TestContext.Current.CancellationToken);
+
+        hits.Select(hit => hit.Text).Should().BeEquivalentTo("סימן ראשון", "סימן שני");
+        notes.NoteBlobBatchQueryCount.Should().Be(1,
+            "an unchanged repeated search resolves every body from the memo");
+    }
+
+    [Fact]
     public async Task SlimDeliveredIndex_DropsHitsWhoseIdentityIsMissingFromTheBlob()
     {
         await using var storage = new TestStorage();

@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS `note` (
     `note_content` mediumtext NOT NULL,
     PRIMARY KEY (`perush_id`, `perek_id`, `pasuk`, `note_idx`),
     KEY `idx_note_perek` (`perek_id`),
-    KEY `idx_note_perek_pasuk` (`perek_id`, `pasuk`),
+    KEY `idx_note_perek_pasuk` (`perek_id`, `pasuk`, `perush_id`, `note_idx`),
     CONSTRAINT `fk_note_perush` FOREIGN KEY (`perush_id`) REFERENCES `perush` (`id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 SET FOREIGN_KEY_CHECKS = 1;

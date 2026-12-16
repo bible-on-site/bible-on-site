@@ -1,5 +1,5 @@
 import { canonicalJson } from "~/lib/canonical-json";
-import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
+import { pendingContributionFeedback } from "~/lib/tanahpedia/contribution-agent-responses";
 import type { ContributionAgentResponse } from "~/lib/tanahpedia/contribution-agents";
 import { validatePlaceProfile } from "~/lib/tanahpedia/contribution-place-profile";
 import { derivePreservationConstraints } from "~/lib/tanahpedia/contribution-preservation-constraints";
@@ -7,6 +7,7 @@ import { deriveVerbatimFieldConstraints } from "~/lib/tanahpedia/contribution-ve
 import {
 	assertIssueScopeChanges,
 	type ChangeInput,
+	type ChangeState,
 	type Contribution,
 	latestContributionReview,
 	type ReviewedChange,
@@ -29,15 +30,7 @@ export const CONTRIBUTION_VERBATIM_ACKNOWLEDGEMENT =
 	"הנוסח המדויק שהתבקש נשמר בשדה.";
 
 export function pendingContributionAgentComments(item: Contribution): string[] {
-	const responses = latestContributionAgentResponses(item.events);
-	return item.events
-		.filter(
-			(event) =>
-				event.actor.kind === "human" &&
-				["comment", "changes_requested"].includes(event.kind) &&
-				responses.get(event.id)?.status !== "addressed",
-		)
-		.map((event) => event.id);
+	return pendingContributionFeedback(item).map((event) => event.id);
 }
 
 export function contributionAgentVerbatimConstraints(item: Contribution) {
@@ -509,20 +502,20 @@ export function parseContributionAgentResult(
 						);
 			assertGeneratedReferences(draft.changes, catalogue, item.changes);
 			const citations = new Set(item.evidence.map((source) => source.citation));
-			for (const change of draft.changes)
+			for (const change of draft.changes) {
+				const after: ChangeState | null = change.after;
 				for (const field of [
 					"sourceCitation",
 					"personSourceCitation",
 					"sourceText",
 				]) {
-					const value =
-						change.after &&
-						(change.after as unknown as Record<string, unknown>)[field];
+					const value = after?.[field];
 					if (value && !citations.has(String(value)))
 						throw new Error(
 							"The agent invented a citation not supplied by the PR",
 						);
 				}
+			}
 		}
 		assertAgentPlaceEvidence(
 			draft.changes ?? item.changes,

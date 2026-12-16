@@ -21,10 +21,8 @@ export function useIsWideEnough(minWidth: number): boolean | undefined {
 			setIsWideEnough(window.innerWidth >= minWidth);
 		};
 
-		// Check immediately after mount
 		checkViewport();
 
-		// Listen for resize events
 		window.addEventListener("resize", checkViewport);
 		return () => window.removeEventListener("resize", checkViewport);
 	}, [minWidth]);

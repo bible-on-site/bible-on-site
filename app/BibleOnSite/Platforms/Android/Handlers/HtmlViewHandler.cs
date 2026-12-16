@@ -24,17 +24,17 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 {
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
-        [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.HtmlContent)] = MapContent,
         [nameof(HtmlView.TextColor)] = (handler, view) =>
             handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
-        [nameof(HtmlView.FontSize)] = MapFontSize,
-        [nameof(HtmlView.FontFactor)] = MapFontFactor,
+        [nameof(HtmlView.FontSize)] = MapEffectiveFontSize,
+        [nameof(HtmlView.FontFactor)] = MapEffectiveFontSize,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
         [nameof(HtmlView.TextDirection)] = MapTextDirection,
         [nameof(HtmlView.LineHeight)] = MapLineHeight,
-        [nameof(HtmlView.H1FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H2FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H3FontSizeMultiplier)] = MapHeaderStyles,
+        [nameof(HtmlView.H1FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H2FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H3FontSizeMultiplier)] = MapContent,
         [nameof(HtmlView.SearchMatchStart)] = (handler, _) => handler.UpdateMatchHighlight(),
         [nameof(HtmlView.SearchMatchLength)] = (handler, _) => handler.UpdateMatchHighlight()
     };
@@ -693,10 +693,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         }
     }
 
-    private static void MapHtmlContent(HtmlViewHandler handler, HtmlView view)
+    private static void MapContent(HtmlViewHandler handler, HtmlView view)
         => handler.UpdateContent();
 
-    private static void MapFontSize(HtmlViewHandler handler, HtmlView view)
+    private static void MapEffectiveFontSize(HtmlViewHandler handler, HtmlView view)
     {
         if (handler.PlatformView != null)
         {
@@ -704,18 +704,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             handler.InvalidateMeasurement();
         }
     }
-
-    private static void MapFontFactor(HtmlViewHandler handler, HtmlView view)
-    {
-        if (handler.PlatformView != null)
-        {
-            handler.PlatformView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
-            handler.InvalidateMeasurement();
-        }
-    }
-
-    private static void MapHeaderStyles(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
 
     private static void MapTextAlignment(HtmlViewHandler handler, HtmlView view)
     {

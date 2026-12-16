@@ -11,7 +11,8 @@ import {
 	useSearch,
 } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { latestContributionAgentResponses as latestAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
 import { retryableContributionReview } from "~/lib/tanahpedia/contribution-agent-review";
 import type { ContributionAgentSummary } from "~/lib/tanahpedia/contribution-agents";
 import { WEBSITE_BASE } from "~/lib/website-base";
@@ -54,10 +55,14 @@ import {
 	getContributionCatalogue,
 	getContributionSession,
 	getContributions,
+	loadContributionCatalogueReferences,
+	loadContributionCatalogueTargets,
 	mergeContributionItem,
 	recoverContributionItem,
 	resolveContributionId,
 	searchContributionArticles,
+	searchContributionCatalogueReferences,
+	searchContributionCatalogueTargets,
 	updateContributionItem,
 } from "~/server/tanahpedia/contributions";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -67,7 +72,6 @@ import {
 	AgentWorkStatus,
 	agentReviewHandoff,
 	isAgentAssigned,
-	latestAgentResponses,
 } from "./ContributionAgentWork";
 import {
 	AssigneePicker,
@@ -1761,6 +1765,31 @@ export function ContributionWorkspace({
 		queryFn: () => getContributionCatalogue(),
 		enabled: search.id === "new" || Boolean(editing),
 	});
+	const catalogueAccess = useMemo(
+		() =>
+			catalogue.data
+				? {
+						...catalogue.data,
+						searchReferences: (kind: string, q: string, cursor = 0) =>
+							searchContributionCatalogueReferences({
+								data: { kind, q, cursor, limit: 25 },
+							}),
+						loadReferences: (kind: string, ids: readonly (string | number)[]) =>
+							loadContributionCatalogueReferences({
+								data: { kind, ids: [...ids] },
+							}),
+						searchTargets: (kind: string, q: string, cursor = 0) =>
+							searchContributionCatalogueTargets({
+								data: { kind, q, cursor, limit: 25 },
+							}),
+						loadTargets: (kind: string, ids: readonly string[]) =>
+							loadContributionCatalogueTargets({
+								data: { kind, ids: [...ids] },
+							}),
+					}
+				: undefined,
+		[catalogue.data],
+	);
 	const refresh = async () => {
 		await Promise.all([
 			queryClient.invalidateQueries({ queryKey: ["contributions"] }),
@@ -1992,7 +2021,7 @@ export function ContributionWorkspace({
 					</div>
 					{needsLinkedIssue && issue.data && !scopeCanCreate ? (
 						<p role="status">אפשר לפתוח PR מקושר רק לפנייה פתוחה.</p>
-					) : catalogue.data && (editing || scopeCanCreate) ? (
+					) : catalogueAccess && (editing || scopeCanCreate) ? (
 						<div className="contribution-card">
 							<div className="contribution-card-body">
 								<ContributionComposer
@@ -2006,7 +2035,7 @@ export function ContributionWorkspace({
 									relatedIssues={all.filter(
 										(related) => related.kind === "issue",
 									)}
-									catalogue={catalogue.data}
+									catalogue={catalogueAccess}
 									previewArticle={(id) =>
 										getContributionArticleLinkPreview({ data: id })
 									}

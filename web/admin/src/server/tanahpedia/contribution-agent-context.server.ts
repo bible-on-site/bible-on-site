@@ -7,7 +7,8 @@ import {
 } from "~/lib/article-linking/citations";
 import { canonicalJson } from "~/lib/canonical-json";
 import { isContributionAgentReadKind } from "~/lib/tanahpedia/contribution-agent-read-kinds";
-import { latestContributionAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
+import { pendingContributionFeedback } from "~/lib/tanahpedia/contribution-agent-responses";
+import { CONTRIBUTION_AGENT_TOOL_FIELDS } from "~/lib/tanahpedia/contribution-agent-tool-arguments";
 import { ContributionAgentToolInputError } from "~/lib/tanahpedia/contribution-agent-tool-errors";
 import {
 	type ArticleLiteralGrounding,
@@ -335,24 +336,16 @@ function page<T>(items: T[], cursor: number, limit: number) {
 }
 
 function argumentsFor(name: string, raw: unknown): Record<string, unknown> {
-	const fields: Record<string, string[]> = {
-		discussion: ["source", "issueId", "filter", "cursor", "limit"],
-		history: ["cursor", "limit"],
-		search: ["kind", "query", "cursor", "limit"],
-		record: ["kind", "id"],
-		related: ["cursor", "limit", "id", "section"],
-		article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
-		article_mention_candidates: ["id", "quote", "cursor", "limit"],
-		scripture_occurrences: ["spellings", "book", "cursor", "limit"],
-		scripture_chapter: ["perekId", "cursor", "limit"],
-		place_profile_words: ["id", "cursor", "limit"],
-	};
-	if (!Object.hasOwn(fields, name))
+	if (!Object.hasOwn(CONTRIBUTION_AGENT_TOOL_FIELDS, name))
 		throw new Error("Unsupported contribution agent tool");
 	if (!raw || typeof raw !== "object" || Array.isArray(raw))
 		throw new Error("Invalid contribution tool arguments");
 	const args = raw as Record<string, unknown>;
-	if (Object.keys(args).some((key) => !fields[name].includes(key)))
+	if (
+		Object.keys(args).some(
+			(key) => !CONTRIBUTION_AGENT_TOOL_FIELDS[name].includes(key),
+		)
+	)
 		throw new Error("Unsupported contribution tool argument");
 	return args;
 }
@@ -567,8 +560,7 @@ class ContextReader {
 		this.seen.add(key);
 		const current =
 			kind === "article_links"
-				? (((await this.article(id))?.state as unknown as ChangeState | null) ??
-					null)
+				? ((await this.article(id))?.state ?? null)
 				: kind === "article_mentions"
 					? await this.articleMentionSource(id).then((source) =>
 							source
@@ -613,8 +605,7 @@ class ContextReader {
 		}
 		if (kind === "article_links") {
 			if (Array.isArray(state.commands)) {
-				for (const command of (state as unknown as ArticleLinkChange)
-					.commands) {
+				for (const command of (state as ArticleLinkChange).commands) {
 					if (command.relationshipKey === "primaryPerek")
 						await this.reference("perek", command.target.perekId);
 					if (command.relationshipKey === "coveringSources")
@@ -627,7 +618,7 @@ class ContextReader {
 							await this.reference("moed", id);
 				}
 			} else {
-				const article = state as unknown as ArticleLinkState;
+				const article = state as ArticleLinkState;
 				await this.reference("perek", article.perekId);
 				await this.reference("article_author", article.authorId);
 				for (const coordinate of article.coveringSources)
@@ -821,21 +812,6 @@ function orderedEvents(item: Contribution) {
 	return [...item.events].sort(
 		(a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id),
 	);
-}
-
-function pendingFeedback(item: Contribution) {
-	const responses = latestContributionAgentResponses(item.events);
-	return item.events
-		.filter(
-			(event) =>
-				["comment", "changes_requested"].includes(event.kind) &&
-				event.actor.kind === "human" &&
-				responses.get(event.id)?.status !== "addressed",
-		)
-		.map((event) => ({
-			...event,
-			latestResponse: responses.get(event.id) ?? null,
-		}));
 }
 
 async function relatedContributions(
@@ -1040,7 +1016,7 @@ export async function readContributionAgentTool(
 		const events = page(
 			source
 				? filter === "pending_feedback"
-					? pendingFeedback(source).reverse()
+					? pendingContributionFeedback(source).reverse()
 					: orderedEvents(source)
 				: [],
 			cursor,
@@ -1445,7 +1421,7 @@ export async function readContributionAgentInitialContext(
 		if (change.kind === "entry")
 			await reader.reference("entry", change.targetId);
 	}
-	const pending = pendingFeedback(current);
+	const pending = pendingContributionFeedback(current);
 	const data = {
 		item: summary(current),
 		issue: issue ? summary(issue) : null,
