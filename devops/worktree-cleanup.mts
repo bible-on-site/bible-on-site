@@ -458,7 +458,7 @@ export function nonRecoverableSurvivors(
 				stack.push(rp);
 				continue;
 			}
-			if (isRegenerableIgnored(rp, root)) continue;
+			if (isRecoverableOutput(root, rp, trackedPaths)) continue;
 			if (trackedPaths?.has(rp)) continue;
 			offenders.push(rp);
 			if (offenders.length >= 5) return offenders;
@@ -557,6 +557,31 @@ function matchesStagedAsset(root: string, path: string): boolean {
 	);
 }
 
+// Git may already have unlinked the source of a staged file. A partial
+// checkout can still prove that its exact bytes are in the recorded tree.
+// A staged copy alone never counts as the required tracked remnant.
+function isRecoverableOutput(
+	root: string,
+	path: string,
+	tracked: ReadonlyMap<string, string> | null,
+): boolean {
+	if (isRegenerableIgnored(path, root)) return true;
+	const source = stagedAssets.get(path);
+	const blob = source && tracked?.get(source);
+	if (!blob) return false;
+	try {
+		const target = join(root, path);
+		if (!lstatSync(target).isFile()) return false;
+		// hash-object can read an unfiltered file without a surviving .git.
+		return (
+			tryGit(root, ["hash-object", "--no-filters", "--", target])?.trim() ===
+			blob
+		);
+	} catch {
+		return false;
+	}
+}
+
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
 export function isRegenerableIgnored(
 	ignoredPath: string,
@@ -651,7 +676,7 @@ export function isCheckoutRemnant(
 			const rp = rel ? `${rel}/${e.name}` : e.name;
 			if (e.isDirectory()) stack.push(rp);
 			else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
-			else if (!isRegenerableIgnored(rp, root)) return false; // unexplained file
+			else if (!isRecoverableOutput(root, rp, tracked)) return false; // unexplained file
 		}
 	}
 	if (candidates.length === 0) return false;

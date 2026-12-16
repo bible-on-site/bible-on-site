@@ -489,6 +489,44 @@ describe("isRegenerableIgnored", () => {
 });
 
 describe("isCheckoutRemnant", () => {
+	it("recovers surviving staged assets only with the exact committed source bytes", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-asset-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-asset-remnant-"));
+		const source = "web/shared/branding/derived/apple-touch-icon.png";
+		const icon = "web/bible-on-site/public/apple-touch-icon.png";
+		const git = (args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+		try {
+			git(["init", "-q"]);
+			mkdirSync(join(repo, "web/shared/branding/derived"), { recursive: true });
+			writeFileSync(join(repo, source), Buffer.from([0, 42, 255]));
+			writeFileSync(join(repo, "tracked"), "tracked");
+			git(["add", "."]);
+			git([
+				"-c",
+				"user.email=t@t",
+				"-c",
+				"user.name=t",
+				"commit",
+				"-qm",
+				"icon",
+			]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			mkdirSync(join(root, "web/bible-on-site/public"), { recursive: true });
+			copyFileSync(join(repo, source), join(root, icon));
+			assert.deepEqual(nonRecoverableSurvivors(root, null), [icon]);
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+			copyFileSync(join(repo, "tracked"), join(root, "tracked"));
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+			writeFileSync(join(root, icon), Buffer.from([0, 43, 255]));
+			assert.deepEqual(nonRecoverableSurvivors(root, tracked), [icon]);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 	it("requires every tracked-name file to hash-match and zero foreign files", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-repo-"));
 		const root = mkdtempSync(join(tmpdir(), "wt-debris-"));
