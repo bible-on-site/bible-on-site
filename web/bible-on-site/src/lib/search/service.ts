@@ -30,7 +30,6 @@ import type {
 import {
 	SEARCH_LIMIT_DEFAULT,
 	SEARCH_LIMIT_MAX,
-	SEARCH_QUERY_MAX_CHARS,
 	SEARCH_QUERY_MAX_TERMS,
 	SEARCH_TYPE_ORDER,
 } from "./types";
@@ -54,7 +53,7 @@ export async function searchSite(
 	types: SearchResultType[],
 	options: SearchOptions = {},
 ): Promise<SearchResponse> {
-	const phrase = normalizeSearchText(query).slice(0, SEARCH_QUERY_MAX_CHARS);
+	const phrase = normalizeSearchText(query);
 	const limit = Math.min(
 		Math.max(Math.trunc(options.limit ?? SEARCH_LIMIT_DEFAULT), 1),
 		SEARCH_LIMIT_MAX,

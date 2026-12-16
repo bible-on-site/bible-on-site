@@ -122,6 +122,15 @@ describe("SearchPage", () => {
 		expect(screen.getByText(/הקלידו מונח חיפוש/)).toBeInTheDocument();
 	});
 
+	it("rejects an overlong query instead of searching truncated results", async () => {
+		const query = "א".repeat(257);
+		render(await SearchPage({ searchParams: paramsFor({ q: query }) }));
+		expect(mockSearch).not.toHaveBeenCalled();
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"מונח החיפוש ארוך מדי",
+		);
+	});
+
 	it("renders the error state when the SSR search fails", async () => {
 		mockSearch.mockRejectedValue(new Error("db down"));
 		jest.spyOn(console, "error").mockImplementation(() => {});
