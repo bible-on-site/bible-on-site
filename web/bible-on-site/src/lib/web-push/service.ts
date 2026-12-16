@@ -5,6 +5,7 @@ import {
 	execute,
 	lockedTransaction,
 	query,
+	transaction,
 	txExecute,
 	txQuery,
 } from "@/lib/api-client";
@@ -157,6 +158,25 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
 	);
 }
 
+type DeliveryKeys = WebPushSubscription["keys"];
+const READ_KEYS =
+	"SELECT p256dh, auth FROM tanah_web_push_subscription WHERE endpoint_hash = ?";
+
+/** Hold the row lock only through the key read, never across provider I/O. */
+function claimDailyKeys(hash: string, reminderDate: string) {
+	return transaction(async (conn) => {
+		const claim = await txExecute(
+			conn,
+			"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date < ?)",
+			[reminderDate, hash, reminderDate],
+		);
+		if (claim.affectedRows === 0) return null;
+		const [keys] = await txQuery<DeliveryKeys>(conn, READ_KEYS, [hash]);
+		if (!keys) throw new Error("Missing keys for claimed browser reminder");
+		return keys;
+	});
+}
+
 /**
  * Send today's perek to every stored subscription — or to only the
  * subscription stored for `endpoint` when given, for the controlled
@@ -177,14 +197,12 @@ export async function sendDailyPerek(
 		process.env.VAPID_PRIVATE_KEY as string,
 	);
 	const payload = JSON.stringify(dailyPerekPayload(perekId));
-	const rows = endpoint
-		? await query<{ endpoint: string; p256dh: string; auth: string }>(
-				"SELECT endpoint, p256dh, auth FROM tanah_web_push_subscription WHERE endpoint_hash = ?",
-				[endpointHash(endpoint)],
-			)
-		: await query<{ endpoint: string; p256dh: string; auth: string }>(
-				"SELECT endpoint, p256dh, auth FROM tanah_web_push_subscription",
-			);
+	const rows =
+		endpoint === undefined
+			? await query<{ endpoint: string }>(
+					"SELECT endpoint FROM tanah_web_push_subscription",
+				)
+			: [{ endpoint }];
 	const result: DailySendResult = {
 		sent: 0,
 		removed: 0,
@@ -196,19 +214,17 @@ export async function sendDailyPerek(
 			rows.slice(i, i + SEND_BATCH_SIZE).map(async (row) => {
 				let claimed = false;
 				try {
-					if (endpoint === undefined) {
-						// An atomic claim suppresses repeated or racing scheduled runs.
-						// A targeted operator check has its own delivery intent.
-						const claim = await execute(
-							"UPDATE tanah_web_push_subscription SET last_daily_reminder_date = ? WHERE endpoint_hash = ? AND (last_daily_reminder_date IS NULL OR last_daily_reminder_date < ?)",
-							[reminderDate, endpointHash(row.endpoint), reminderDate],
-						);
-						if (claim.affectedRows === 0) {
-							result.duplicates++;
-							return;
-						}
-						claimed = true;
+					const hash = endpointHash(row.endpoint);
+					// A targeted operator check never takes a scheduled claim.
+					const keys =
+						endpoint === undefined
+							? await claimDailyKeys(hash, reminderDate)
+							: (await query<DeliveryKeys>(READ_KEYS, [hash]))[0];
+					if (!keys) {
+						if (endpoint === undefined) result.duplicates++;
+						return;
 					}
+					claimed = endpoint === undefined;
 					const ttl = studyDayEndsAt
 						? Math.min(
 								DAILY_TTL_SECONDS,
@@ -219,7 +235,7 @@ export async function sendDailyPerek(
 					await sendNotification(
 						{
 							endpoint: row.endpoint,
-							keys: { p256dh: row.p256dh, auth: row.auth },
+							keys,
 						},
 						payload,
 						{ TTL: ttl, topic: "daily-perek", urgency: "normal" },

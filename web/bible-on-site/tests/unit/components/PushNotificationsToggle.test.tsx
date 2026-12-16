@@ -313,6 +313,17 @@ describe("PushNotificationsToggle", () => {
 
 	describe("existing subscriptions with granted permission", () => {
 		beforeEach(() => {
+			let queue = Promise.resolve();
+			Object.defineProperty(navigator, "locks", {
+				configurable: true,
+				value: {
+					request: jest.fn((_name: string, task: () => Promise<void>) => {
+						const next = queue.then(task);
+						queue = next.catch(() => {});
+						return next;
+					}),
+				},
+			});
 			Object.defineProperty(crypto, "subtle", {
 				configurable: true,
 				value: {
@@ -322,6 +333,7 @@ describe("PushNotificationsToggle", () => {
 			});
 		});
 		afterEach(() => {
+			Reflect.deleteProperty(navigator, "locks");
 			Reflect.deleteProperty(crypto, "subtle");
 			sessionStorage.clear();
 		});
@@ -358,6 +370,51 @@ describe("PushNotificationsToggle", () => {
 			expect(requestPermissionMock).not.toHaveBeenCalled();
 			expect(pushManager.subscribe).not.toHaveBeenCalled();
 			expect(existing?.unsubscribe).not.toHaveBeenCalled();
+		});
+
+		it("re-reads keys inside the lock when a second tab queues before rotation", async () => {
+			const { fetchMock, pushManager } = setup({
+				subscribed: true,
+				permission: "granted",
+			});
+			const first = Promise.withResolvers<void>();
+			const stored: string[] = [];
+			fetchMock.mockImplementation(async (_url, init) => {
+				if (!init)
+					return { ok: true, json: async () => ({ publicKey: "AQID" }) };
+				const { keys } = JSON.parse(String(init.body));
+				if (keys.p256dh === "p") await first.promise;
+				stored.push(keys.p256dh);
+				return { ok: true };
+			});
+			await renderToggle();
+			await act(async () => {
+				await readPushState();
+			});
+			expect(navigator.locks.request).toHaveBeenCalledTimes(2);
+			expect(pushManager.getSubscription).toHaveBeenCalledTimes(3);
+			pushManager.getSubscription.mockResolvedValue({
+				toJSON: () => ({
+					endpoint: FCM,
+					keys: { p256dh: "rotated", auth: "updated" },
+				}),
+			});
+			await act(async () => {
+				first.resolve();
+			});
+			expect(stored).toEqual(["p", "rotated"]);
+		});
+
+		it("skips a refresh when opt-out wins the lock", async () => {
+			const { fetchMock, pushManager, existing } = setup({
+				subscribed: true,
+				permission: "granted",
+			});
+			pushManager.getSubscription
+				.mockResolvedValueOnce(existing)
+				.mockResolvedValue(null);
+			await renderToggle();
+			expect(fetchMock).toHaveBeenCalledTimes(1);
 		});
 
 		it("keeps opt-out available and retries a failed refresh even without storage", async () => {

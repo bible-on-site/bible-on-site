@@ -87,7 +87,11 @@ const REFRESH_STAMP = "daily-perek-key-refresh";
  * decrypt reminders. Reconcile once per tab and again if either key changes.
  * Keep only a digest in session storage, never the subscription itself.
  */
-async function refreshKeys(subscription: PushSubscription): Promise<void> {
+async function refreshKeys(): Promise<void> {
+	// Read inside the cross-tab lock. A queued tab's earlier snapshot may
+	// already have been superseded, or the reader may have opted out.
+	const subscription = await currentSubscription();
+	if (!subscription || Notification.permission !== "granted") return;
 	const body = JSON.stringify(subscription.toJSON());
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
@@ -128,7 +132,7 @@ export async function readPushState(): Promise<PushState> {
 	if (subscription && Notification.permission === "granted") {
 		// A failed refresh can retry on the next check. Keep opt-out available
 		// even when the network or session storage is unavailable.
-		void refreshKeys(subscription).catch(() => {});
+		void navigator.locks?.request(REFRESH_STAMP, refreshKeys).catch(() => {});
 	}
 	return { status: subscription ? "on" : "off", publicKey };
 }
