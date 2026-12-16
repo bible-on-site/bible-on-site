@@ -13,7 +13,7 @@
 # hash, so the FROM line is the only lever that forces a rebuild when the base
 # moves. 9.0.4 recognizes Ubuntu's backported kernel patch level
 # (SERVER-131779), which lets mongod start on ubuntu-26.04 runners (#2524).
-FROM mongo:9.0.8@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
+FROM mongo:9.0.9@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
 
 # Fail the build if any stage of a pipeline (e.g. find | head) exits nonzero.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

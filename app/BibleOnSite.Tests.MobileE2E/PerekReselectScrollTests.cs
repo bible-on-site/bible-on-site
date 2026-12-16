@@ -181,10 +181,21 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
-            var first = Page.FirstPasuk;
-            if (!first.StartsWith("א ", StringComparison.Ordinal))
+            try
             {
-                return;
+                var first = Page.FirstPasukBelowToolbar();
+                if (!string.IsNullOrWhiteSpace(first) && !first.StartsWith("א ", StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
+            catch (StaleElementReferenceException)
+            {
+                // A recycled row needs a fresh title and verse snapshot.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // A transient observation failure is not evidence of movement.
             }
             Thread.Sleep(250);
         }
