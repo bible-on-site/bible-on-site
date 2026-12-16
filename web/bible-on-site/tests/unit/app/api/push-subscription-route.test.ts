@@ -1,5 +1,6 @@
 /** @jest-environment node */
 const mockSave = jest.fn();
+const mockRefresh = jest.fn();
 const mockDelete = jest.fn();
 const mockConfigured = jest.fn();
 const mockAllowed = jest.fn();
@@ -9,6 +10,7 @@ jest.mock("@/lib/web-push", () => {
 		...actual,
 		isWebPushConfigured: () => mockConfigured(),
 		saveSubscription: (...args: unknown[]) => mockSave(...args),
+		refreshSubscriptionKeys: (...args: unknown[]) => mockRefresh(...args),
 		deleteSubscription: (...args: unknown[]) => mockDelete(...args),
 	};
 });
@@ -29,7 +31,7 @@ jest.mock("web-push", () => ({
 	WebPushError: class extends Error {},
 }));
 
-import { DELETE, GET, POST } from "@/app/api/push/subscription/route";
+import { DELETE, GET, PATCH, POST } from "@/app/api/push/subscription/route";
 import { SubscriptionStoreFullError } from "@/lib/web-push";
 
 const FCM = "https://fcm.googleapis.com/fcm/send/abc";
@@ -164,6 +166,36 @@ describe("/api/push/subscription", () => {
 			expect(console.error).toHaveBeenCalledWith(
 				"Failed to save push subscription",
 			);
+		});
+	});
+
+	describe("PATCH", () => {
+		it("only refreshes existing keys and returns no registration details", async () => {
+			const response = await PATCH(request("PATCH", subscription));
+			expect(response.status).toBe(204);
+			expect(await response.text()).toBe("");
+			expect(mockRefresh).toHaveBeenCalledWith(subscription);
+			expect(mockSave).not.toHaveBeenCalled();
+		});
+
+		it("shares validation but keeps a separate rate limit from opt-in", async () => {
+			expect((await PATCH(request("PATCH", { endpoint: FCM }))).status).toBe(
+				400,
+			);
+			mockAllowed.mockReturnValue(false);
+			expect((await PATCH(request("PATCH", subscription))).status).toBe(429);
+			expect(mockAllowed).toHaveBeenCalledWith("refresh:unknown");
+			expect(mockRefresh).not.toHaveBeenCalled();
+			expect(mockSave).not.toHaveBeenCalled();
+		});
+
+		it("keeps refresh errors private and never falls back to opt-in", async () => {
+			mockRefresh.mockRejectedValueOnce(privateFailure());
+			expect((await PATCH(request("PATCH", subscription))).status).toBe(503);
+			expect(console.error).toHaveBeenCalledWith(
+				"Failed to save push subscription",
+			);
+			expect(mockSave).not.toHaveBeenCalled();
 		});
 	});
 

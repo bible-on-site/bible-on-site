@@ -139,6 +139,17 @@ export async function saveSubscription(
 	});
 }
 
+/** A background refresh must never recreate an opt-out or clear a daily claim. */
+export async function refreshSubscriptionKeys({
+	endpoint,
+	keys,
+}: WebPushSubscription): Promise<void> {
+	await execute(
+		"UPDATE tanah_web_push_subscription SET p256dh = ?, auth = ? WHERE endpoint_hash = ?",
+		[keys.p256dh, keys.auth, endpointHash(endpoint)],
+	);
+}
+
 export async function deleteSubscription(endpoint: string): Promise<void> {
 	await query(
 		"DELETE FROM tanah_web_push_subscription WHERE endpoint_hash = ?",

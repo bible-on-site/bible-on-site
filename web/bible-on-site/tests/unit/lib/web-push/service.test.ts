@@ -37,6 +37,7 @@ import {
 	isPushServiceEndpoint,
 	isWebPushConfigured,
 	parseSubscription,
+	refreshSubscriptionKeys,
 	SubscriptionStoreFullError,
 	saveSubscription,
 	sendDailyPerek,
@@ -163,6 +164,20 @@ describe("web-push service", () => {
 				"BNcR_x-1",
 				"tBH-8w",
 			]);
+		});
+
+		it("updates only the keys at the existing endpoint without recreating deleted rows", async () => {
+			await deleteSubscription(FCM);
+			const hash = mockQuery.mock.calls[0][1][0];
+			mockExecute.mockResolvedValueOnce({ affectedRows: 0 });
+			await refreshSubscriptionKeys(validBody);
+			expect(mockExecute).toHaveBeenCalledTimes(1);
+			expect(mockExecute).toHaveBeenCalledWith(
+				"UPDATE tanah_web_push_subscription SET p256dh = ?, auth = ? WHERE endpoint_hash = ?",
+				[validBody.keys.p256dh, validBody.keys.auth, hash],
+			);
+			expect(mockQuery).toHaveBeenCalledTimes(1);
+			expect(mockLockedTransaction).not.toHaveBeenCalled();
 		});
 
 		it("deletes by the same endpoint hash", async () => {
