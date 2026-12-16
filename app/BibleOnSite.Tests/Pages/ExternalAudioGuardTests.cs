@@ -65,6 +65,17 @@ public class ExternalAudioGuardTests
         Assert.Contains("ShouldAutoPlay = false", source);
     }
 
+    [Fact]
+    public void SharedRecitationSurface_MarshalsMediaEventsToTheUiDispatcher()
+    {
+        // Windows can raise MediaElement events on a media thread. The shared
+        // engine seeks, plays and paints selection state from them.
+        var source = ReadControl("MediaElementRecitationSurface.cs");
+        Assert.Contains("_host.Dispatcher.IsDispatchRequired", source);
+        Assert.Contains("_host.Dispatcher.Dispatch", source);
+        Assert.Equal(4, Occurrences(source, "=> ForwardMediaEvent"));
+    }
+
     [Theory]
     [InlineData("ParashaPage.Recitation.cs")]
     [InlineData("MasoraPage.Recitation.cs")]
