@@ -636,21 +636,35 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
         // Display rows belong to the shared catalogue object; alignment data
         // belongs to this reader instance, including when rows were built by
         // an earlier page. Never recover canonical text from clipped rows.
-        foreach (var perekId in MoedUnitText.PerekIdsForUnit(moed))
+        var perekIds = MoedUnitText.PerekIdsForUnit(moed).ToList();
+        var missingPerekIds = perekIds.Where(id => !_loadedPerekPasukim.ContainsKey(id)).ToList();
+        if (missingPerekIds.Count > 0)
         {
-            await LoadAndCachePasukimAsync(perekId);
+            // One IN-query fills every uncached perek instead of a serial
+            // UI-thread round-trip per perek. A perek without rows keeps the
+            // single-perek loader's empty-list result.
+            var loaded = await _perekDataService.LoadPasukimAsync(missingPerekIds, null);
+            foreach (var perekId in missingPerekIds)
+            {
+                _loadedPerekPasukim[perekId] = loaded.GetValueOrDefault(perekId) ?? [];
+            }
         }
         if (moed.Rows.Count > 0)
         {
             return;
         }
 
-        moed.Rows = await MoedUnitText.BuildRowsAsync(
+        // Row clipping is pure CPU work over already-loaded canonical text.
+        // The background builder gets a cache snapshot so it never awaits or
+        // mutates the reader cache off-thread.
+        var pasukimSnapshot = perekIds.ToDictionary(id => id, id => _loadedPerekPasukim[id]);
+        var fontFactor = FontFactor;
+        moed.Rows = await Task.Run(() => MoedUnitText.BuildRowsAsync(
             moed,
-            LoadAndCachePasukimAsync,
+            perekId => Task.FromResult(pasukimSnapshot[perekId]),
             _perekDataService.GetPerekSource,
             PerekInfo,
-            FontFactor);
+            fontFactor));
     }
 
     /// <summary>Sefer identity for canonical refs (sefer name, perek number, additional).</summary>
@@ -668,17 +682,6 @@ public partial class MoedViewModel : ObservableObject, IPerushimSheetViewModel /
         _loadedPerekPasukim.GetValueOrDefault(perekId);
 
     private readonly Dictionary<int, List<Pasuk>> _loadedPerekPasukim = new();
-
-    private async Task<List<Pasuk>> LoadAndCachePasukimAsync(int perekId)
-    {
-        if (_loadedPerekPasukim.TryGetValue(perekId, out var cached))
-        {
-            return cached;
-        }
-        var pasukim = await _perekDataService.LoadPasukimAsync(perekId);
-        _loadedPerekPasukim[perekId] = pasukim;
-        return pasukim;
-    }
 
     #endregion
 

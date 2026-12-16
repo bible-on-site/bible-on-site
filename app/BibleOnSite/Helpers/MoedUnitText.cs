@@ -80,22 +80,12 @@ public static class MoedUnitText
             {
                 foreach (var slice in MasoraUnitText.PerekSlicesForRange(range, range.Id))
                 {
-                    if (!pasukimCache.TryGetValue(slice.PerekId, out var pasukim))
-                    {
-                        pasukim = await loadPasukim(slice.PerekId);
-                        pasukimCache[slice.PerekId] = pasukim;
-                    }
+                    var clippedPasukim = await MasoraUnitText.ClippedPasukimAsync(
+                        slice, pasukimCache, loadPasukim, cloneUnclipped: true);
                     rows.Add(MoedDisplayRow.PerekHeader(section.Id,
                         perekSource(slice.PerekId) ?? string.Empty));
-                    var endPasuk = Math.Min(slice.EndPasuk, pasukim.Count);
-                    for (var pasukNum = slice.StartPasuk; pasukNum <= endPasuk; pasukNum++)
+                    foreach (var (clipped, startIndex, endIndex) in clippedPasukim)
                     {
-                        var pasuk = pasukim[pasukNum - 1];
-                        var startIndex = pasukNum == slice.StartPasuk ? slice.StartSegmentIndex : null;
-                        var endIndex = pasukNum == slice.EndPasuk ? slice.EndSegmentIndex : null;
-                        var clipped = startIndex == null && endIndex == null
-                            ? new Pasuk { PerekId = pasuk.PerekId, PasukNum = pasuk.PasukNum, Text = pasuk.Text, Segments = pasuk.Segments.ToList() }
-                            : MasoraUnitText.ClipPasuk(pasuk, startIndex, endIndex);
                         rows.Add(MoedDisplayRow.PasukRow(section.Id, clipped, slice.PerekId,
                             fontSize, markerFontSize, startIndex ?? 0, endIndex ?? int.MaxValue,
                             slice.RangeId));

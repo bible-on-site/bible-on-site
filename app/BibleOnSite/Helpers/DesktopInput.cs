@@ -1,3 +1,5 @@
+using Microsoft.Maui.Controls;
+
 namespace BibleOnSite.Helpers;
 
 /// <summary>
@@ -32,6 +34,46 @@ public interface IWindowsSearchSurface
 {
     /// <summary>Opens (or re-focuses) the page's search surface.</summary>
     Task OpenDesktopSearchAsync();
+}
+
+/// <summary>
+/// Simple inline desktop filter behavior shared by catalogue pages: Ctrl+F
+/// focuses the input when the page exposes it, while Esc in the focused input
+/// clears a non-empty query first and otherwise leaves the field — never
+/// navigation (#2766).
+/// </summary>
+internal static class DesktopSearchInput
+{
+    /// <summary>Focuses <paramref name="input"/> when the current page state exposes it.</summary>
+    internal static Task OpenAsync(InputView input, bool isAvailable)
+    {
+        if (isAvailable)
+        {
+            input.Focus();
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Applies the desktop two-step Escape behavior to a focused filter input.</summary>
+    internal static bool Dismiss(InputView input)
+    {
+        if (!input.IsFocused)
+        {
+            return false;
+        }
+        if (input.Text is { Length: > 0 })
+        {
+            input.Text = string.Empty;
+        }
+        else
+        {
+            input.Unfocus();
+        }
+        return true;
+    }
+
+    /// <summary>Whether the filter already owns the page's initial focus hand-off.</summary>
+    internal static bool HasInitialFocus(InputView input) => input.IsFocused;
 }
 
 /// <summary>

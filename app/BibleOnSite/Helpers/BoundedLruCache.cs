@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace BibleOnSite.Helpers;
 
 /// <summary>
@@ -38,6 +40,23 @@ public sealed class BoundedLruCache<TKey, TValue> where TKey : notnull
     public int Count
     {
         get { lock (_gate) { return _map.Count; } }
+    }
+
+    /// <summary>Returns a cached value and marks it most-recently used.</summary>
+    public bool TryGet(TKey key, [MaybeNullWhen(false)] out TValue value)
+    {
+        lock (_gate)
+        {
+            if (_map.TryGetValue(key, out var node))
+            {
+                _lru.Remove(node);
+                _lru.AddFirst(node);
+                value = node.Value.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
     }
 
     /// <summary>

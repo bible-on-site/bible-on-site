@@ -12,8 +12,7 @@ use tokio::task::JoinError;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Initialize telemetry for structured logging.
-    let subscriber = Telemetry::get_subscriber("api", "info"); // Customize the application name and log level as needed.
+    let subscriber = Telemetry::get_subscriber("api", "info");
     Telemetry::init_subscriber(subscriber);
 
     // One-shot maintenance mode: rebuild the derived article-search index from
@@ -24,14 +23,10 @@ async fn main() -> anyhow::Result<()> {
         return rebuild_article_search_index().await;
     }
 
-    // Create sand start the Actix application.
     let application = ActixApp::new().await?;
     let application_task = tokio::spawn(application.start_server());
 
-    // Monitor the application's exit status.
-    tokio::select! {
-        outcome = application_task => report_exit("API", outcome),
-    };
+    report_exit("API", application_task.await);
     Ok(())
 }
 
@@ -65,7 +60,6 @@ async fn rebuild_article_search_on(conn: &sea_orm::DatabaseConnection) -> anyhow
     Ok(())
 }
 
-// Helper function to log the outcome of the application task.
 fn report_exit(task_name: &str, outcome: Result<Result<(), impl Debug + Display>, JoinError>) {
     match outcome {
         Ok(Ok(())) => {
@@ -123,7 +117,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                7
+                9
             ])
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 1_i64.into())])],
@@ -148,7 +142,7 @@ mod tests {
                     last_insert_id: 0,
                     rows_affected: 1,
                 };
-                3
+                4
             ])
             .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
                 vec![mock_row([("acquired", 0_i64.into())])],

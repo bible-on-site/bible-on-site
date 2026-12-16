@@ -3,10 +3,11 @@ import { resolveCalendarDay } from "@/data/learning-schedule";
 import {
 	isAppPushConfigured,
 	isDeviceToken,
-	isPushSendAuthorized,
 	sendDailyPerekToDevices,
 } from "@/lib/app-push";
 import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
+import { isPushSendAuthorized } from "@/lib/push-auth";
+import { pushSendStatus } from "@/lib/push-send-status";
 import { getCurrentDate } from "@/util/date";
 import {
 	constructTsetAwareHDate,
@@ -80,17 +81,7 @@ export async function POST(request: Request) {
 			token,
 		);
 		if (send.skipped) return NextResponse.json({ skipped: send.skipped });
-		// `curl --fail-with-body` is the only signal the scheduled workflow
-		// has: a run where every attempted send failed must come back
-		// non-2xx (#3499), and a targeted delivery check that matched
-		// nothing live (unknown or just-pruned token) reports the miss
-		// rather than a green `{sent: 0}`.
-		const status =
-			send.sent === 0 && send.failed > 0
-				? 502
-				: token !== undefined && send.sent === 0
-					? 404
-					: 200;
+		const status = pushSendStatus(send, token !== undefined);
 		return NextResponse.json({ perekId: day.perekId, ...send }, { status });
 	} catch {
 		console.error("Daily app push failed");

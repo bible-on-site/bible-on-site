@@ -46,6 +46,23 @@ public class PerushNoteBlobTests
     }
 
     [Fact]
+    public void DecodeSelected_FiltersByExactPerushPasukAndNoteIndex()
+    {
+        List<PerushNoteBlob.Note> notes =
+        [
+            new(1, 1, 0, "wanted"),
+            new(1, 1, 1, "same pasuk, other note"),
+            new(1, 2, 0, "same perush, other pasuk"),
+            new(2, 1, 0, "other perush"),
+        ];
+
+        var decoded = PerushNoteBlob.DecodeSelected(PerushNoteBlob.Encode(notes),
+            (perushId, pasuk, noteIdx) => (perushId, pasuk, noteIdx) == (1, 1, 0));
+
+        decoded.Should().Equal([notes[0]]);
+    }
+
+    [Fact]
     public void Decode_EmptyBlobDecodesToEmptyList()
     {
         var decoded = PerushNoteBlob.Decode(PerushNoteBlob.Encode([]));

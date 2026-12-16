@@ -279,7 +279,10 @@ impl WebsiteRevalidator {
             return Revalidation::Skipped;
         };
 
-        let url = format!("{}/api/revalidate?action=enqueue", base.trim_end_matches('/'));
+        let url = format!(
+            "{}/api/revalidate?action=enqueue",
+            base.trim_end_matches('/')
+        );
         let client = match reqwest::Client::builder().timeout(TIMEOUT).build() {
             Ok(client) => client,
             Err(err) => {

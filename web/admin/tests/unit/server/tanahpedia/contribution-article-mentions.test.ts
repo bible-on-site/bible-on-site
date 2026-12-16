@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { ArticleMentionChangeInput } from "~/lib/tanahpedia/contribution-article-mentions";
 import {
 	applyArticleMentionChange,
-	articleMentionText,
 	findArticleMentionOccurrences,
 	prepareArticleMentionChange,
 	readArticleMentionComparison,
@@ -150,11 +149,6 @@ it("only selects whole words in an eligible text node and keeps existing anchor 
 			"שלום ירושלים",
 		),
 	).toEqual([]);
-	expect(
-		articleMentionText(
-			"<p>העיר <a href='/old'>ירושלים</a><script>אחר</script></p><p>שלום&nbsp;עיר</p>",
-		),
-	).toBe("העיר ירושלים\n\nשלום\u00a0עיר");
 });
 
 it("limits context size without splitting surrogate pairs", () => {

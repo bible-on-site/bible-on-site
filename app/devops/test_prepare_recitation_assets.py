@@ -15,6 +15,7 @@ from prepare_recitation_assets import (
     DOWNLOAD_ATTEMPTS, asset_download_url, audio_cache_key, book_archive, default_cache_directory, main,
     playback_recording, prepare_assets, recording, replace_verified, temporary_cache_path,
 )
+from playback import PROFILE
 
 
 class RecitationAssetsTests(unittest.TestCase):
@@ -40,14 +41,36 @@ class RecitationAssetsTests(unittest.TestCase):
         self.assertNotEqual(audio_cache_key("Windows", database), original)
 
     def test_mobile_cache_identity_follows_derived_bytes_and_is_shared_between_mobile_platforms(self):
+        class CountingManifest:
+            def __init__(self, text):
+                self.text = text
+                self.calls = 0
+
+            def read_text(self):
+                self.calls += 1
+                return self.text
+
+        def manifest(first_derived, second_derived):
+            def track(source_sha, derived_sha):
+                return {"profile": PROFILE, "sourceSha256": source_sha, "sha256": derived_sha,
+                        "sizeBytes": 100, "sampleRate": 48000, "frames": 96000, "channels": 1,
+                        "bitrate": 24000, "key": f"recordings/opus-24k/{derived_sha}.ogg"}
+            return CountingManifest(json.dumps({"version": 1, "profile": PROFILE, "tracks": {
+                "1": track(self.sha, first_derived), "2": track("a" * 64, second_derived)}}))
+
         database = self.audio_inventory()
-        with patch("prepare_recitation_assets.load_playback", return_value={"sha256": "c" * 64}) as playback:
+        original_manifest = manifest("c" * 64, "e" * 64)
+        with patch("prepare_recitation_assets.MANIFEST", original_manifest):
             android = audio_cache_key("Android", database)
+            self.assertEqual(original_manifest.calls, 1)
             self.assertEqual(audio_cache_key("iOS", database), android)
+            self.assertEqual(original_manifest.calls, 2)
             self.assertNotEqual(audio_cache_key("Windows", database), android)
-            self.assertEqual(playback.call_count, 4)
-        with patch("prepare_recitation_assets.load_playback", return_value={"sha256": "d" * 64}):
+            self.assertEqual(original_manifest.calls, 2)
+        changed_manifest = manifest("d" * 64, "e" * 64)
+        with patch("prepare_recitation_assets.MANIFEST", changed_manifest):
             self.assertNotEqual(audio_cache_key("Android", database), android)
+            self.assertEqual(changed_manifest.calls, 1)
 
     def test_invalid_or_absent_cache_inventory_fails_without_creating_a_database(self):
         missing = self.root / "missing.sqlite"
