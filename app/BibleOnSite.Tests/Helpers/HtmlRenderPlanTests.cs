@@ -243,11 +243,20 @@ public class HtmlRenderPlanTests
                 .Should().Be((0, 2, false));
         }
 
-        [Fact]
-        public void leading_hr_paragraph_is_the_first_paragraph()
+        [Theory]
+        [InlineData("א\nב", 2)]
+        [InlineData("אבג", 3)]
+        public void leading_hr_paragraph_is_the_first_paragraph(string text, int end)
         {
-            HtmlRenderPlan.HorizontalRuleParagraph("א\nב", 0)
-                .Should().Be((0, 2, true));
+            HtmlRenderPlan.HorizontalRuleParagraph(text, 0)
+                .Should().Be((0, end, true));
+        }
+
+        [Fact]
+        public void hr_inside_a_paragraph_extends_to_its_next_break()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("א\nבג\nד", 3)
+                .Should().Be((2, 5, false));
         }
 
         [Fact]
