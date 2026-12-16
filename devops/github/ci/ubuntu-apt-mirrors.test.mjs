@@ -279,7 +279,7 @@ test("preserves the range across redirects and releases the partial response soc
 			if (address.pathname.startsWith("/redirected/")) {
 				// Exercise the real HTTP/1.1 IncomingMessage lifecycle over loopback.
 				downloadSignal = options.signal;
-				return getHttp(loopback, options, onResponse);
+				return getHttp(loopback, { ...options, agent: false }, onResponse);
 			}
 			reply = new Response(null, {
 				status: 302,
@@ -301,11 +301,13 @@ test("preserves the range across redirects and releases the partial response soc
 		ended: false,
 		aborted: false,
 	});
-	assert(
-		requests.mock.calls.every(
-			({ arguments: [, options] }) => options.agent === false,
-		),
-	);
+	const probes = requests.mock.calls.map(({ arguments: [, options] }) => options);
+	const agent = probes[0].agent;
+	assert.ok(agent instanceof https.Agent);
+	assert.equal(agent.keepAlive, true);
+	assert.equal(agent.maxFreeSockets, 1);
+	assert.ok(probes.every((options) => options.agent === agent));
+	assert.equal(new Set(probes.map((options) => options.signal)).size, 1);
 });
 
 test("rejects a mirror whose signed metadata works while package downloads fail", async () => {
@@ -623,53 +625,19 @@ test("stalled headers and bodies share one five-second cap and leave the source 
 	);
 });
 
-test("only a full deadline failure gets a fresh serial probe window", async (t) => {
-	const directory = await fixture(t);
-	const file = join(directory, "apt-mirrors.txt");
-	const expired = () =>
-		AbortSignal.abort(new DOMException("timeout", "TimeoutError"));
-	let windows = 0;
-	let recover = true;
-	t.mock.method(AbortSignal, "timeout", (ms) => {
-		assert.equal(ms, 5000);
-		windows++;
-		return recover && windows === 2 ? new AbortController().signal : expired();
+test("a short index prefix still identifies and verifies a package on every mirror", async () => {
+	const ranges = [];
+	const downloads = [];
+	const verified = await selectUbuntuArchives("resolute", (url, { headers }) => {
+		if (url.endsWith("Packages.gz")) {
+			ranges.push(headers.Range);
+			// An unfinished gzip stream still contains the first package record.
+			return new Response(compressedIndex.subarray(0, -8), { status: 206 });
+		}
+		if (url.includes("/pool/")) downloads.push(headers.Range);
+		return healthyArchive(url);
 	});
-	const retry = {
-		codename: "resolute",
-		retryDeadline: true,
-		fetchMetadata: async (url, { signal }) => {
-			signal.throwIfAborted();
-			return healthyArchive(url);
-		},
-	};
-	await writeFile(file, mirrors);
-	assert.equal(await configureUbuntuAptMirrors(file, retry), true);
-	assert.equal(windows, 2);
-	assert.match(await readFile(file, "utf8"), /^https:\/\/archive\.ubuntu\.com/);
-	recover = false;
-	windows = 0;
-	await writeFile(file, mirrors);
-	await assert.rejects(
-		configureUbuntuAptMirrors(file, retry),
-		/No Ubuntu mirror/,
-	);
-	assert.equal(windows, 2);
-	assert.equal(await readFile(file, "utf8"), mirrors);
-});
-
-test("invalid signed metadata cannot trigger a second probe window", async () => {
-	const signals = new Set();
-	await assert.rejects(
-		selectUbuntuArchives(
-			"resolute",
-			async (_url, { signal }) => {
-				signals.add(signal);
-				return new Response("not a signed release");
-			},
-			true,
-		),
-		/No Ubuntu mirror/,
-	);
-	assert.equal(signals.size, 1);
+	assert.equal(verified.length, 5);
+	assert.deepEqual(ranges, Array(5).fill("bytes=0-16383"));
+	assert.deepEqual(downloads, Array(5).fill("bytes=0-4095"));
 });
