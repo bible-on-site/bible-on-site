@@ -368,10 +368,23 @@ async function expectReadableHeader(
 
 	// No overlap: the first meaningful content starts at or below the bar.
 	if (family.contentProbe) {
-		const content = page.locator(family.contentProbe).first();
-		await expect(content).toBeVisible();
-		const contentBox = await boxOrFail(content, "first content");
-		expect(contentBox.y).toBeGreaterThanOrEqual(navBox.y + NAV_HEIGHT - 1);
+		// The calendar replaces its loading heading during hydration. Sample the
+		// first element's visibility and position in one browser evaluation.
+		const content = page
+			.locator(family.contentProbe)
+			.first()
+			.filter({ visible: true });
+		let contentY: number | undefined;
+		await expect
+			.poll(async () => {
+				contentY = await content.evaluateAll(
+					([el]) => el?.getBoundingClientRect().y,
+				);
+				return contentY;
+			})
+			.toBeDefined();
+		// A visible heading under the bar must fail on its first sample.
+		expect(contentY).toBeGreaterThanOrEqual(navBox.y + NAV_HEIGHT - 1);
 	}
 }
 
@@ -416,8 +429,14 @@ test.describe("page header contract", () => {
 		await page.goto("/");
 		await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
-		// Client-navigate into a solid family through the sidebar menu.
-		await page.getByRole("button", { name: "תפריט ראשי" }).click();
+		// The server-rendered menu button is visible before its click handler
+		// is attached. The accessibility trigger is enabled on header hydration.
+		await expect(
+			page.getByRole("button", { name: "התאמות נגישות" }),
+		).toBeEnabled();
+		const hamburger = page.getByRole("button", { name: "תפריט ראשי" });
+		await hamburger.click();
+		await expect(hamburger).toHaveAttribute("aria-expanded", "true");
 		await page
 			.getByRole("navigation", { name: "תפריט ראשי" })
 			.getByRole("link", { name: "לוח לימוד יומי" })
