@@ -196,7 +196,7 @@ jobs:
           test -n "$ARTIFACT_ID" && test "$ARTIFACT_ID" != "null"
           mkdir -p "${{ runner.temp }}/perushim-sqlite"
           gh api "repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/$ARTIFACT_NAME.zip"
-          unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ runner.temp }}/perushim-sqlite"
+          7z.exe x "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -o"${{ runner.temp }}/perushim-sqlite" -y
 
       - name: Prepare matching Perushim catalog and Windows notes optional package
         if: ${{ !inputs.compile_only }}
