@@ -9,8 +9,8 @@
  * inside `requestAndSubscribe`, which is called exclusively from a direct
  * user click on the dedicated section's enable control. Everywhere else —
  * page load, reload, navigation, opening the reader dropdown, focusing the
- * section — code only reads state (`readPushState`) or subscribes under an
- * already-granted permission (`subscribePush`).
+ * section — reading state can refresh existing keys, but only an explicit
+ * opt-in can create a subscription.
  */
 
 export const SUBSCRIPTION_API = "/api/push/subscription";
@@ -80,6 +80,37 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 	return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
+const REFRESH_STAMP = "daily-perek-key-refresh";
+
+/**
+ * A browser can keep its push endpoint while changing the keys needed to
+ * decrypt reminders. Reconcile once per tab and again if either key changes.
+ * Keep only a digest in session storage, never the subscription itself.
+ */
+async function refreshKeys(): Promise<void> {
+	// Read inside the cross-tab lock. A queued tab's earlier snapshot may
+	// already have been superseded, or the reader may have opted out.
+	const subscription = await currentSubscription();
+	if (!subscription || Notification.permission !== "granted") return;
+	const body = JSON.stringify(subscription.toJSON());
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(body),
+	);
+	const stamp = btoa(String.fromCharCode(...new Uint8Array(digest)));
+	try {
+		if (sessionStorage.getItem(REFRESH_STAMP) === stamp) return;
+	} catch {
+		// Storage can be disabled even when push is allowed.
+	}
+	const response = await fetch(SUBSCRIPTION_API, {
+		method: "PATCH",
+		headers: { "Content-Type": "application/json" },
+		body,
+	});
+	if (response.ok) sessionStorage.setItem(REFRESH_STAMP, stamp);
+}
+
 /**
  * Reads the deployment configuration, this browser's permission and the
  * live service-worker subscription. Never prompts for permission.
@@ -97,10 +128,13 @@ export async function readPushState(): Promise<PushState> {
 	if (!isPushSupported()) return { status: "unsupported", publicKey: null };
 	if (Notification.permission === "denied")
 		return { status: "denied", publicKey };
-	return {
-		status: (await currentSubscription()) ? "on" : "off",
-		publicKey,
-	};
+	const subscription = await currentSubscription();
+	if (subscription && Notification.permission === "granted") {
+		// A failed refresh can retry on the next check. Keep opt-out available
+		// even when the network or session storage is unavailable.
+		void navigator.locks?.request(REFRESH_STAMP, refreshKeys).catch(() => {});
+	}
+	return { status: subscription ? "on" : "off", publicKey };
 }
 
 /**

@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { createHash } from "node:crypto";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
 	detectBulletinBrowserTheme,
@@ -10,6 +11,7 @@ import {
 	base64UrlToBytes,
 	PUSH_SECTION_ID,
 	PUSH_STATUS_EVENT,
+	readPushState,
 } from "@/lib/push-notifications";
 
 const FCM = "https://fcm.googleapis.com/fcm/send/abc";
@@ -306,6 +308,143 @@ describe("PushNotificationsToggle", () => {
 			expect(screen.getByRole("status")).toHaveTextContent("נסו שוב");
 			expect(enableButton()).toBeEnabled();
 			expect(warn).toHaveBeenCalled();
+		});
+	});
+
+	describe("existing subscriptions with granted permission", () => {
+		beforeEach(() => {
+			let queue = Promise.resolve();
+			Object.defineProperty(navigator, "locks", {
+				configurable: true,
+				value: {
+					request: jest.fn((_name: string, task: () => Promise<void>) => {
+						const next = queue.then(task);
+						queue = next.catch(() => {});
+						return next;
+					}),
+				},
+			});
+			Object.defineProperty(crypto, "subtle", {
+				configurable: true,
+				value: {
+					digest: async (_algorithm: string, bytes: Uint8Array) =>
+						createHash("sha256").update(bytes).digest(),
+				},
+			});
+		});
+		afterEach(() => {
+			Reflect.deleteProperty(navigator, "locks");
+			Reflect.deleteProperty(crypto, "subtle");
+			sessionStorage.clear();
+		});
+
+		it("refreshes once, then sends rotated keys for the same endpoint without another opt-in", async () => {
+			const { existing, fetchMock, pushManager, requestPermissionMock } = setup(
+				{ subscribed: true, permission: "granted" },
+			);
+			await renderToggle();
+			expect(disableButton()).toBeEnabled();
+			const patches = () =>
+				fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+			expect(patches()).toHaveLength(1);
+			const stored = JSON.stringify(sessionStorage);
+			expect(stored).not.toContain(FCM);
+			expect(stored).not.toContain("p256dh");
+			await act(async () => {
+				await readPushState();
+			});
+			expect(patches()).toHaveLength(1);
+			const rotated = {
+				endpoint: FCM,
+				keys: { p256dh: "new-key", auth: "new-auth" },
+			};
+			pushManager.getSubscription.mockResolvedValue({
+				...existing,
+				toJSON: () => rotated,
+			});
+			await act(async () => {
+				await readPushState();
+			});
+			expect(patches()).toHaveLength(2);
+			expect(patches()[1][1]?.body).toBe(JSON.stringify(rotated));
+			expect(requestPermissionMock).not.toHaveBeenCalled();
+			expect(pushManager.subscribe).not.toHaveBeenCalled();
+			expect(existing?.unsubscribe).not.toHaveBeenCalled();
+		});
+
+		it("re-reads keys inside the lock when a second tab queues before rotation", async () => {
+			const { fetchMock, pushManager } = setup({
+				subscribed: true,
+				permission: "granted",
+			});
+			const first = Promise.withResolvers<void>();
+			const stored: string[] = [];
+			fetchMock.mockImplementation(async (_url, init) => {
+				if (!init)
+					return { ok: true, json: async () => ({ publicKey: "AQID" }) };
+				const { keys } = JSON.parse(String(init.body));
+				if (keys.p256dh === "p") await first.promise;
+				stored.push(keys.p256dh);
+				return { ok: true };
+			});
+			await renderToggle();
+			await act(async () => {
+				await readPushState();
+			});
+			expect(navigator.locks.request).toHaveBeenCalledTimes(2);
+			expect(pushManager.getSubscription).toHaveBeenCalledTimes(3);
+			pushManager.getSubscription.mockResolvedValue({
+				toJSON: () => ({
+					endpoint: FCM,
+					keys: { p256dh: "rotated", auth: "updated" },
+				}),
+			});
+			await act(async () => {
+				first.resolve();
+			});
+			expect(stored).toEqual(["p", "rotated"]);
+		});
+
+		it("skips a refresh when opt-out wins the lock", async () => {
+			const { fetchMock, pushManager, existing } = setup({
+				subscribed: true,
+				permission: "granted",
+			});
+			pushManager.getSubscription
+				.mockResolvedValueOnce(existing)
+				.mockResolvedValue(null);
+			await renderToggle();
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+		});
+
+		it("keeps opt-out available and retries a failed refresh even without storage", async () => {
+			const { fetchMock, existing } = setup({
+				subscribed: true,
+				permission: "granted",
+			});
+			fetchMock.mockImplementation(async (_url, init) => {
+				if (!init)
+					return { ok: true, json: async () => ({ publicKey: "AQID" }) };
+				return { ok: false };
+			});
+			await renderToggle();
+			expect(disableButton()).toBeEnabled();
+			expect(sessionStorage.length).toBe(0);
+			jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+				throw new Error("disabled");
+			});
+			fetchMock.mockImplementation(async (_url, init) => {
+				if (!init)
+					return { ok: true, json: async () => ({ publicKey: "AQID" }) };
+				throw new Error("offline");
+			});
+			await act(async () => {
+				expect((await readPushState()).status).toBe("on");
+			});
+			expect(
+				fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
+			).toHaveLength(2);
+			expect(existing?.unsubscribe).not.toHaveBeenCalled();
 		});
 	});
 

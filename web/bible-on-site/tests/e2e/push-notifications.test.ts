@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Page, Worker } from "@playwright/test";
+import mysql, { type RowDataPacket } from "mysql2/promise";
+import { parseDbUrl } from "../../src/lib/db-config";
 import { dailyPerekPayload } from "../../src/lib/web-push/payload";
 import { expect, test } from "../util/playwright/test-fixture";
 
@@ -657,5 +659,55 @@ test.describe("daily perek push notifications (#1096)", () => {
 		expect(await permissionCalls(page)).toBe(0);
 		expect(page.url()).toContain("/929/1");
 		await expect(reminder).toBeChecked();
+
+		// Simulate a stored key pair going stale while the browser keeps the
+		// same endpoint. The next visit must repair the row without opting in
+		// again or making today's reminder eligible for a second send.
+		const db = await mysql.createConnection(
+			parseDbUrl(process.env.DB_URL ?? ""),
+		);
+		try {
+			const stale = fakeSubscription();
+			await db.execute(
+				"UPDATE tanah_web_push_subscription SET p256dh = ?, auth = ?, last_daily_reminder_date = ? WHERE endpoint_hash = SHA2(?, 256)",
+				[stale.p256dh, stale.auth, "2026-01-01", sub.endpoint],
+			);
+			const refreshed = page.waitForResponse(
+				(response) =>
+					response.url().endsWith("/api/push/subscription") &&
+					response.request().method() === "PATCH",
+			);
+			await page.goto("/");
+			const patch = await refreshed;
+			expect(patch.status()).toBe(204);
+			expect(await permissionCalls(page)).toBe(0);
+			const read = async () => {
+				const [rows] = await db.execute<RowDataPacket[]>(
+					"SELECT p256dh, auth, last_daily_reminder_date FROM tanah_web_push_subscription WHERE endpoint_hash = SHA2(?, 256)",
+					[sub.endpoint],
+				);
+				return rows;
+			};
+			expect(await read()).toEqual([
+				{
+					p256dh: sub.p256dh,
+					auth: sub.auth,
+					last_daily_reminder_date: "2026-01-01",
+				},
+			]);
+
+			// A late refresh racing an opt-out must leave the endpoint deleted.
+			const removed = await page.request.delete("/api/push/subscription", {
+				data: { endpoint: sub.endpoint },
+			});
+			expect(removed.ok()).toBe(true);
+			const late = await page.request.patch("/api/push/subscription", {
+				data: patch.request().postDataJSON(),
+			});
+			expect(late.status()).toBe(204);
+			expect(await read()).toHaveLength(0);
+		} finally {
+			await db.end();
+		}
 	});
 });
