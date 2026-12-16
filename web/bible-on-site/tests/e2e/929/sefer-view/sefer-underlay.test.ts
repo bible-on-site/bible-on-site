@@ -3,6 +3,11 @@ import sharp from "sharp";
 import { test } from "../../../util/playwright/test-fixture";
 import { waitForVisibleTurnContent } from "../../../util/turn-probe";
 
+// All six cases load the same spread and compare overlapping book captures.
+// Use one worker for this file so concurrent loads do not compete for the
+// first visible frame. Each case still runs in its own browser context.
+test.describe.configure({ mode: "default" });
+
 for (const mode of ["leaf", "pinned", "hidden"] as const) {
 	for (const direction of ["backward", "forward"] as const) {
 		test(`exposed paper keeps its text during a held ${direction} turn with ${mode} bookmarks`, async ({

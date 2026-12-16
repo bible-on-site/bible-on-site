@@ -164,7 +164,7 @@ describe("buildPlan", () => {
 		});
 		assert.equal(plan.kind, "android-shard-plan");
 		assert.deepEqual(plan.shards.map((shard) => shard.tests), [["A", "D"], ["B", "C"]]);
-		assert.equal(shardManifest(plan, plan.shards[0], new Map()).platform, "android");
+		assert.equal(shardManifest(plan, plan.shards[0]).platform, "android");
 	});
 
 	test("a duplicate run-set id is an invalid manifest, not a shard to plan", () => {
@@ -210,10 +210,10 @@ describe("shardManifest", () => {
 			estimates: [estimate("A", 300_000), estimate("B", 100_000)],
 			config: config({ targetMs: 100_000 }),
 		});
-		const manifest = shardManifest(plan, plan.shards[1], new Map([["B", ["covered-file:x.cs"]]]));
+		const manifest = shardManifest(plan, plan.shards[1]);
 		assert.equal(manifest.selectAll, false);
 		assert.equal(manifest.shard, 2);
 		assert.equal(manifest.shards, 2);
-		assert.deepEqual(manifest.selected, [{ id: "B", reasons: ["covered-file:x.cs"] }]);
+		assert.deepEqual(manifest.selected, [{ id: "B", reasons: ["shard:2"] }]);
 	});
 });

@@ -588,12 +588,16 @@ test("shard selection starts before boot and joins before either pilot reads the
   const consume = workflow.indexOf("steps.shard_manifest.outputs.manifest");
   assert.ok(plan > 0 && plan < boot && boot < gate && gate < consume);
   const step = workflow.slice(plan, workflow.indexOf("\n      - name:", plan));
-  assert.match(step, /background: true[\s\S]*baseline-download[\s\S]*m\.testedSha[\s\S]*m\.selected\.length[\s\S]*case-manifest\.json/);
+  assert.equal(workflow.match(/id: shard_manifest\b/g)?.length, 1);
+  assert.doesNotMatch(workflow, /shard_plan_artifact/);
+  assert.match(step, /base64 -d[\s\S]*m\.testedSha[\s\S]*m\.selectAll[\s\S]*m\.selected\.length[\s\S]*case-manifest\.json/);
   assert.match(workflow.slice(gate, consume), /Wait for test selection\s+wait-all:/);
 });
 
 test("CI overlaps boot with artifact preparation and gates it before the owned installer", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e-runner.yml", import.meta.url), "utf8");
+  assert(!workflow.includes("Download shard plan"));
+  assert(workflow.indexOf("Stage assigned shard manifest") < workflow.indexOf("Start iPhone simulator boot"));
   assert.match(workflow, /Start iPhone simulator boot[\s\S]*?ios:boot:start/);
   assert.match(workflow, /Finish iPhone simulator setup[\s\S]*?background: true[\s\S]*?ios:boot:wait/);
   assert.match(workflow, /Download shared iOS build[\s\S]*?Wait for iPhone simulator\s+wait-all:/);

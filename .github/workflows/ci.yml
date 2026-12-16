@@ -1385,6 +1385,10 @@ jobs:
         id: crates
         background: true
         working-directory: ${{ env.DATA_DIRECTORY }}
+        # On a cold cache, leave one of the four runner CPUs available to
+        # the lower-priority Jest workers while they build the webpack bundle.
+        env:
+          CARGO_BUILD_JOBS: "3"
         run: cargo build --release -p db-populator -p s3-populator
 
       - name: Lint

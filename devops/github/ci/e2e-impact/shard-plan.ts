@@ -192,7 +192,6 @@ export function buildPlan(input: {
 export function shardManifest(
 	plan: ShardPlan,
 	shard: ShardAssignment,
-	reasons: Map<string, string[]>,
 ): Record<string, unknown> {
 	return {
 		schemaVersion: SCHEMA_VERSION,
@@ -204,9 +203,11 @@ export function shardManifest(
 		shard: shard.shard,
 		shards: plan.shards.length,
 		estimatedMs: shard.estimatedMs,
+		// The assignment is control plane: ids plus one provenance reason. The
+		// file-to-test selection reasons stay in the selection manifest evidence.
 		selected: shard.tests.map((id) => ({
 			id,
-			reasons: reasons.get(id) ?? [`shard:${shard.shard}`],
+			reasons: [`shard:${shard.shard}`],
 		})),
 	};
 }
