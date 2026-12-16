@@ -38,16 +38,20 @@
  *     [--no-heavy] [--keep <name>]... [--log <file>]
  */
 import { execFileSync } from "node:child_process";
+import type { Dirent } from "node:fs";
 import {
 	appendFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	statSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STAGED_ASSETS } from "../web/bible-on-site/scripts/stage-brand-assets.mjs";
 
 export interface WorktreeInfo {
 	path: string;
@@ -89,7 +93,12 @@ export function parseWorktrees(porcelain: string): WorktreeInfo[] {
 	for (const line of porcelain.split("\n")) {
 		if (line.startsWith("worktree ")) {
 			if (cur?.path) out.push(cur as WorktreeInfo);
-			cur = { path: line.slice(9).trim(), branch: null, head: "", locked: false };
+			cur = {
+				path: line.slice(9).trim(),
+				branch: null,
+				head: "",
+				locked: false,
+			};
 		} else if (cur && line.startsWith("HEAD ")) {
 			cur.head = line.slice(5).trim();
 		} else if (cur && line.startsWith("branch refs/heads/")) {
@@ -109,7 +118,10 @@ export function parseWorktrees(porcelain: string): WorktreeInfo[] {
  * deletion of a tracked file (recoverable from HEAD) or matches a known
  * generated file (e.g. ` M app/.nuke/build.schema.json`).
  */
-export function isBenignDirty(statusLines: string[], benignRe: RegExp): boolean {
+export function isBenignDirty(
+	statusLines: string[],
+	benignRe: RegExp,
+): boolean {
 	if (statusLines.length === 0) return false;
 	return statusLines.every((l) => l.startsWith(" D ") || benignRe.test(l));
 }
@@ -141,7 +153,8 @@ export function classify(input: ClassifyInput): Disposition {
 	if (input.isMain || input.isProtected || wt.locked) return "protected";
 	if (input.openPr) return "open-pr";
 	const clean = input.statusLines.length === 0;
-	const benign = !clean && isBenignDirty(input.statusLines, input.benignDirtyRe);
+	const benign =
+		!clean && isBenignDirty(input.statusLines, input.benignDirtyRe);
 	if (wt.branch === null) {
 		// Detached HEAD: removing orphans the commit — only safe when it is
 		// already reachable from the default branch.
@@ -290,7 +303,7 @@ export function deepestMtime(root: string, maxEntries = 20000): number {
 	const stack = [""];
 	while (stack.length) {
 		const rel = stack.pop() as string;
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
@@ -362,7 +375,7 @@ export function dirContentMtime(
 	const stack: [string, number][] = [["", 0]];
 	while (stack.length) {
 		const [rel, depth] = stack.pop() as [string, number];
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
@@ -387,7 +400,7 @@ export function dirContentMtime(
 /** Directories with heavy names inside `root`, searched to `depth` levels. */
 function* heavyDirs(root: string, depth: number): Generator<string> {
 	if (depth < 0) return;
-	let entries;
+	let entries: Dirent[];
 	try {
 		entries = readdirSync(root, { withFileTypes: true });
 	} catch {
@@ -431,7 +444,7 @@ export function nonRecoverableSurvivors(
 	const stack = [""];
 	while (stack.length) {
 		const rel = stack.pop() as string;
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
@@ -445,7 +458,7 @@ export function nonRecoverableSurvivors(
 				stack.push(rp);
 				continue;
 			}
-			if (isRegenerableIgnored(rp)) continue;
+			if (isRegenerableIgnored(rp, root)) continue;
 			if (trackedPaths?.has(rp)) continue;
 			offenders.push(rp);
 			if (offenders.length >= 5) return offenders;
@@ -458,7 +471,10 @@ export function nonRecoverableSurvivors(
  *  dirs (e.g. devops/coverage) are content, not regenerable build output.
  *  Fails closed: an unreadable index counts as tracked. */
 function isTracked(wtPath: string, absDir: string, relTo: string): boolean {
-	const rel = absDir.slice(relTo.length + 1).split(sep).join("/");
+	const rel = absDir
+		.slice(relTo.length + 1)
+		.split(sep)
+		.join("/");
 	const out = tryGit(wtPath, ["ls-files", "--", rel]);
 	return out === null || out.trim().length > 0;
 }
@@ -471,7 +487,10 @@ export function isIgnoredDir(
 	absDir: string,
 	relTo: string,
 ): boolean {
-	const rel = absDir.slice(relTo.length + 1).split(sep).join("/");
+	const rel = absDir
+		.slice(relTo.length + 1)
+		.split(sep)
+		.join("/");
 	return tryGit(wtPath, ["check-ignore", "-q", "--", rel]) !== null;
 }
 
@@ -506,16 +525,57 @@ const REGENERABLE_NAMES = new Set([
 ]);
 const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
-// Brand assets staged by web/bible-on-site/scripts/stage-brand-assets.mjs
-// (prebuild/pretest) from tracked sources under web/shared/branding —
-// public/fonts, the touch icon, the license file, the logos directory and
-// the app-router favicon are all rebuilt on demand.
-const REGENERABLE_PATH_RE =
-	/(?:^|\/)\.nuke\/temp(?:\/|$)|(?:^|\/)public\/fonts(?:\/|$)|(?:^|\/)public\/(?:apple-touch-icon\.png|font-license\.txt)$|(?:^|\/)public\/images\/logos(?:\/|$)|(?:^|\/)src\/app\/favicon\.ico$/;
+const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
+const website = "web/bible-on-site";
+const stagedAssets = new Map<string, string>(
+	STAGED_ASSETS.map(([src, dst]) => [
+		`${website}/${dst}`,
+		fileURLToPath(new URL(`../web/shared/branding/${src}`, import.meta.url)),
+	]),
+);
+const stagedDirs = new Set([
+	`${website}/public/images/logos`,
+	`${website}/public/fonts`,
+	`${website}/src/lib/download/fonts`,
+]);
+
+// Git collapses ignored brand directories into a single !! entry. Verify the
+// actual contents, including edits to known filenames, before deleting them.
+function matchesStagedAsset(root: string, path: string): boolean {
+	const source = stagedAssets.get(path);
+	if (!source) return false;
+	const target = join(root, path);
+	const file = lstatSync(target);
+	return (
+		file.isFile() &&
+		file.size === statSync(source).size &&
+		readFileSync(target).equals(readFileSync(source))
+	);
+}
 
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
-export function isRegenerableIgnored(ignoredPath: string): boolean {
+export function isRegenerableIgnored(
+	ignoredPath: string,
+	root?: string,
+): boolean {
 	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
+	if (stagedAssets.has(p) || stagedDirs.has(p)) {
+		if (!root) return false;
+		try {
+			if (stagedAssets.has(p)) return matchesStagedAsset(root, p);
+			const dir = join(root, p);
+			return (
+				lstatSync(dir).isDirectory() &&
+				readdirSync(dir).every((name) =>
+					matchesStagedAsset(root, `${p}/${name}`),
+				)
+			);
+		} catch {
+			return false;
+		}
+	}
+	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
+	for (const dir of stagedDirs) if (p.startsWith(`${dir}/`)) return false;
 	return (
 		p.split("/").some((s) => REGENERABLE_NAMES.has(s)) ||
 		REGENERABLE_FILE_RE.test(p) ||
@@ -575,11 +635,11 @@ export function isCheckoutRemnant(
 	let seen = 0;
 	while (stack.length) {
 		const rel = stack.pop() as string;
-		let entries;
+		let entries: Dirent[];
 		try {
 			entries = readdirSync(join(root, rel), { withFileTypes: true });
 		} catch {
-			continue;
+			return false;
 		}
 		for (const e of entries) {
 			if (++seen > maxEntries) return false;
@@ -587,7 +647,7 @@ export function isCheckoutRemnant(
 			const rp = rel ? `${rel}/${e.name}` : e.name;
 			if (e.isDirectory()) stack.push(rp);
 			else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
-			else if (!isRegenerableIgnored(rp)) return false; // unexplained file
+			else if (!isRegenerableIgnored(rp, root)) return false; // unexplained file
 		}
 	}
 	if (candidates.length === 0) return false;
@@ -693,7 +753,11 @@ interface RepoReport {
 	errors: string[];
 }
 
-function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoReport {
+function processRepo(
+	repo: string,
+	cli: Cli,
+	log: (s: string) => void,
+): RepoReport {
 	const report: RepoReport = {
 		repo,
 		removed: [],
@@ -710,7 +774,11 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	const registered = new Set(worktrees.map((w) => resolve(w.path)));
 	const mainPath = registered.size ? worktrees[0].path : repo;
 
-	const remoteOut = tryGit(repo, ["branch", "-r", "--format=%(refname:strip=3)"]);
+	const remoteOut = tryGit(repo, [
+		"branch",
+		"-r",
+		"--format=%(refname:strip=3)",
+	]);
 	if (remoteOut === null)
 		log(`[${repo}] remote ref listing failed — keeping all worktrees`);
 	const remoteBranches = new Set<string>(
@@ -769,9 +837,11 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				"--untracked-files=normal",
 			]) ?? "ERROR",
 		);
-		if (ignored.some((p) => !isRegenerableIgnored(p))) unprunable.add(wpath);
+		const localIgnored = ignored.some((p) => !isRegenerableIgnored(p, wpath));
+		if (localIgnored) unprunable.add(wpath);
 		let disp: Disposition;
-		const bp = remoteOk && wt.branch !== null ? branchPr(repo, wt.branch) : null;
+		const bp =
+			remoteOk && wt.branch !== null ? branchPr(repo, wt.branch) : null;
 		if (!remoteOk || (wt.branch !== null && bp === null)) {
 			if (wt.branch !== null && remoteOk && bp === null)
 				log(`[${repo}] gh lookup failed for ${wt.branch} — keeping`);
@@ -800,8 +870,7 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 				statusLines: changes,
 				benignDirtyRe: benignRe,
 			});
-			if (disp === "remove" && ignored.some((p) => !isRegenerableIgnored(p)))
-				disp = "ignored-local";
+			if (disp === "remove" && localIgnored) disp = "ignored-local";
 		}
 		if (disp === "remove") {
 			if (cli.yes) {
@@ -846,13 +915,12 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 						safeToForce =
 							(recheck.changes.length === 0 ||
 								isBenignDirty(recheck.changes, benignRe)) &&
-							recheck.ignored.every(isRegenerableIgnored);
+							recheck.ignored.every((p) => isRegenerableIgnored(p, wpath));
 					}
 					if (safeToForce) {
 						if (!linkageGone)
 							gone =
-								tryGit(repo, ["worktree", "remove", "--force", wpath]) !==
-								null;
+								tryGit(repo, ["worktree", "remove", "--force", wpath]) !== null;
 						if (!gone) {
 							// On Windows, git's own unlink fails with "Filename too
 							// long" on deep build output even for a fully clean
@@ -974,7 +1042,9 @@ function processRepo(repo: string, cli: Cli, log: (s: string) => void): RepoRepo
 	return report;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+const isMain =
+	process.argv[1] &&
+	fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
 	let cli: Cli;
 	try {
@@ -984,7 +1054,9 @@ if (isMain) {
 		process.exit(1);
 	}
 	const log = makeLogger(cli.log);
-	log(`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`);
+	log(
+		`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`,
+	);
 	for (const repo of cli.repos) {
 		try {
 			const r = processRepo(repo, cli, log);
