@@ -94,8 +94,9 @@ in two stages with different cost profiles:
   a hard statement error, not a slow row. Bare letter scans are the
   only shape proven safe at any row size.
 - **Inner location-ordered LIMIT.** The WHERE runs in a derived table
-  ordered by the provider's location key (`perek_id, pasuk` for notes
-  — backed by `idx_note_perek_pasuk`), so a dense term stops scanning
+  ordered by the provider's deterministic location key (`perek_id,
+  pasuk, perush_id, note_idx` for notes — backed by the matching
+  `idx_note_perek_pasuk` columns), so a dense term stops scanning
   as soon as `innerLimit` matches are found. The limit scales down
   with the rank estimate's flag count (`6000 / fields×flags`) so the
   per-row anchored evals stay bounded in total; for terms whose

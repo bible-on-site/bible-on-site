@@ -356,6 +356,33 @@ describe("searchPerushNotes", () => {
 		expect(hits[0].entry.pasukNum).toBe(1);
 	});
 
+	it("orders candidate and result ties by commentary and fragment", async () => {
+		mockQuery.mockResolvedValue(
+			[
+				{ perush_id: 30, note_idx: 1 },
+				{ perush_id: 20, note_idx: 2 },
+				{ perush_id: 10, note_idx: 3 },
+			].map((row) => ({
+				...row,
+				perush_name: 'רש"י',
+				perek_id: 1,
+				pasuk: 1,
+				note_content: "בראשית",
+			})),
+		);
+
+		const hits = await searchPerushNotes("בראשית", 10);
+		const [sql] = mockQuery.mock.calls[0];
+
+		expect(sql).toContain(
+			"ORDER BY n.perek_id, n.pasuk, n.perush_id, n.note_idx",
+		);
+		expect(sql).toContain(
+			"n2.perek_id, n2.pasuk, n2.perush_id, n2.note_idx",
+		);
+		expect(hits.map(({ entry }) => entry.perushId)).toEqual([10, 20, 30]);
+	});
+
 	it("ANDs multiple terms into the candidate query", async () => {
 		mockQuery.mockResolvedValue([]);
 		await searchPerushNotes("אחד שני", 10);
@@ -444,6 +471,24 @@ describe("searchPerushNotes", () => {
 		expect(hits).toHaveLength(1);
 		expect(hits[0].score).toBeGreaterThan(0);
 		// The surviving hit keeps its own note_idx for the deep link (#2078).
+		expect(hits[0].entry.noteIdx).toBe(0);
+	});
+
+	it("breaks equal-score fragment ties by note_idx", async () => {
+		mockQuery.mockResolvedValue(
+			[{ note_idx: 2 }, { note_idx: 0 }].map((row) => ({
+				...row,
+				perush_id: 23,
+				perush_name: 'רש"י',
+				perek_id: 1,
+				pasuk: 1,
+				note_content: "בראשית",
+			})),
+		);
+
+		const hits = await searchPerushNotes("בראשית", 10);
+
+		expect(hits).toHaveLength(1);
 		expect(hits[0].entry.noteIdx).toBe(0);
 	});
 

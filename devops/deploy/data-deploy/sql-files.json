@@ -4,6 +4,7 @@
 	"tanah_sefarim_and_perakim_data.sql",
 	"tanah_perek_pasuk_count_data.sql",
 	"perushim_structure.sql",
+	"perushim_note_index_upgrade.sql",
 	"perushim_data.sql",
 	"tanah_daily_bulletin_upgrade.sql",
 	"tanah_daily_bulletin_telegram_upgrade.sql",

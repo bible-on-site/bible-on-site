@@ -384,6 +384,13 @@ async fn run(cli: Cli) -> Result<()> {
             execute_script_chunked(&mut conn, &data_path, "data").await?;
         }
 
+        // Re-applied here so `mysql-populate-data-only` upgrades databases
+        // whose note location index predates deterministic search ordering,
+        // even when no optional commentary fixture is being imported.
+        if table_exists(&mut conn, "note").await? {
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+        }
+
         let perushim_data_path = base_path.join(&cli.perushim_data_script);
         if perushim_data_path.exists() {
             execute_script_chunked(&mut conn, &perushim_data_path, "perushim-data").await?;
@@ -669,6 +676,15 @@ async fn apply_article_index_upgrade(conn: &mut MySqlConnection, base_path: &Pat
         conn,
         &base_path.join("../tanah_article_index_upgrade.sql"),
         "article-index-upgrade",
+    )
+    .await
+}
+
+async fn apply_note_index_upgrade(conn: &mut MySqlConnection, base_path: &Path) -> Result<()> {
+    execute_script(
+        conn,
+        &base_path.join("../perushim_note_index_upgrade.sql"),
+        "note-index-upgrade",
     )
     .await
 }
@@ -1040,6 +1056,21 @@ async fn apply_column_add_if_missing(
 
     println!("Column '{}.{}' added successfully", table_name, column_name);
     Ok(())
+}
+
+async fn table_exists(conn: &mut MySqlConnection, table_name: &str) -> Result<bool> {
+    let count: i64 = query_scalar::<MySql, i64>(
+        "SELECT COUNT(*) \
+         FROM information_schema.TABLES \
+         WHERE TABLE_SCHEMA = DATABASE() \
+           AND TABLE_NAME = ?",
+    )
+    .bind(table_name)
+    .fetch_one(&mut *conn)
+    .await
+    .with_context(|| format!("Failed to check table '{}'", table_name))?;
+
+    Ok(count > 0)
 }
 
 async fn column_exists(
@@ -1908,6 +1939,27 @@ SELECT 1"#;
                 "Failed to execute test-chunked statement #2"
             );
 
+            // Force one metadata lookup failure so the error keeps its table context.
+            let mut victim_conn =
+                MySqlConnection::connect_with(&base_options.clone().database(&database_name))
+                    .await
+                    .context("Failed to connect metadata-error victim")?;
+            let victim_connection_id: u64 = query_scalar::<MySql, u64>("SELECT CONNECTION_ID()")
+                .fetch_one(&mut victim_conn)
+                .await?;
+            raw_sql(AssertSqlSafe(format!("KILL {victim_connection_id}")))
+                .execute(&mut conn)
+                .await?;
+            let lookup_error = table_exists(&mut victim_conn, "note")
+                .await
+                .expect_err("killed metadata connection should fail");
+            assert!(
+                lookup_error
+                    .to_string()
+                    .contains("Failed to check table 'note'"),
+                "{lookup_error:#}"
+            );
+
             execute_script(
                 &mut conn,
                 &base_path.join(&cli.static_structure_script),
@@ -2087,6 +2139,14 @@ SELECT 1"#;
                 "test-perushim-structure",
             )
             .await?;
+
+            // Simulate the two-column location index shipped before deterministic
+            // search ordering, then verify the upgrade widens it idempotently.
+            raw_sql("ALTER TABLE note DROP INDEX idx_note_perek_pasuk, ADD KEY idx_note_perek_pasuk (perek_id, pasuk);")
+                .execute(&mut conn).await?;
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+            apply_note_index_upgrade(&mut conn, base_path).await?;
+            assert_eq!(query_scalar::<MySql, String>("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND INDEX_NAME = 'idx_note_perek_pasuk'").fetch_one(&mut conn).await?, "perek_id,pasuk,perush_id,note_idx");
 
             apply_tanahpedia_rebuild_structure(&mut conn, &scripts).await?;
             apply_tanahpedia_safe_baseline(&mut conn, &scripts, true).await?;
@@ -2425,6 +2485,41 @@ SELECT 1"#;
             // those populated rows while exercising the real data-only CLI and
             // chunked commentary-import path with the fixture opt-out flag.
             reference_data_file.write_all(b"SELECT 1;\n")?;
+
+            // Data-only population leaves a database without commentary tables
+            // untouched when no optional corpus fixture is being imported.
+            raw_sql("DROP TABLE note")
+                .execute(&mut conn).await?;
+            run(Cli::parse_from([
+                "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
+                "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
+                "--perushim-data-script", "missing-perushim-data.sql",
+            ])).await?;
+            assert!(!table_exists(&mut conn, "note").await?);
+
+            // Recreate the table with the published two-column location index;
+            // the next data-only run must widen it without needing the corpus.
+            raw_sql("CREATE TABLE note (
+                perush_id smallint NOT NULL,
+                perek_id smallint NOT NULL,
+                pasuk smallint NOT NULL,
+                note_idx smallint NOT NULL,
+                note_content mediumtext NOT NULL,
+                PRIMARY KEY (perush_id, perek_id, pasuk, note_idx),
+                KEY idx_note_perek (perek_id),
+                KEY idx_note_perek_pasuk (perek_id, pasuk),
+                CONSTRAINT fk_note_perush FOREIGN KEY (perush_id) REFERENCES perush (id)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+            INSERT INTO note (perush_id, perek_id, pasuk, note_idx, note_content)
+                VALUES (1, 1, 1, 31000, 'published note retained');")
+                .execute(&mut conn).await?;
+            run(Cli::parse_from([
+                "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
+                "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
+                "--perushim-data-script", "missing-perushim-data.sql",
+            ])).await?;
+            assert_eq!(query_scalar::<MySql, String>("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND INDEX_NAME = 'idx_note_perek_pasuk'").fetch_one(&mut conn).await?, "perek_id,pasuk,perush_id,note_idx");
+
             commentary_data_file.write_all(
                 "INSERT INTO note (perush_id, perek_id, pasuk, note_idx, note_content)
                  SELECT id, 1, 1, 31001, 'data-only imported note' FROM perush
