@@ -107,6 +107,11 @@ const ClientWrapper = (props: {
 		data: SeferPresentationData;
 	} | null>(null);
 
+	// Apply the deep-link URL state before the stored preference below so the
+	// preference can open the reader in the same effect that writes ?book; the
+	// native history write does not synchronously update useSearchParams.
+	useSeferBookInitialUrlSync(toggled, toggleState);
+
 	// The book's sefer-wide references, illustrations and dedications are
 	// intentionally absent from the prerendered payload. Load them only after
 	// the reader is opened; a failed open retried after closing and reopening.
@@ -152,8 +157,9 @@ const ClientWrapper = (props: {
 				true,
 			);
 			window.history.replaceState(null, "", next);
+			handleToggle(true);
 		}
-	}, [isWideEnough, pathname, searchParams]);
+	}, [handleToggle, isWideEnough, pathname, searchParams]);
 
 	const onToggleFromUser = useCallback(
 		(wantBook: boolean) => {
@@ -191,8 +197,6 @@ const ClientWrapper = (props: {
 			searchParams,
 		],
 	);
-
-	useSeferBookInitialUrlSync(toggled, toggleState);
 
 	// When the book view is active, mark the document so a global CSS rule
 	// can hide the heavy SEO content underneath the overlay.  This removes
@@ -277,7 +281,10 @@ const ClientWrapper = (props: {
 
 	return (
 		<>
-			<ReadModeToggler toggled={toggled} onToggle={onToggleFromUser} />
+			<ReadModeToggler
+				toggled={toggled || currentlyToggled}
+				onToggle={onToggleFromUser}
+			/>
 			<main
 				hidden={display === "none"}
 				style={{ display }}

@@ -136,13 +136,18 @@ describe("SeferComposite (wide screen)", () => {
 		expect(screen.queryByTestId("sefer")).toBeNull();
 	});
 
-	it("applies a saved book preference without a server navigation", () => {
+	it("opens the sefer reader for a saved book preference without a server navigation", async () => {
 		localStorage.setItem("perekViewMode", "book");
 		render(
 			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
 		);
 		expect(mockReplace).not.toHaveBeenCalled();
 		expect(new URLSearchParams(window.location.search).has("book")).toBe(true);
+		expect(await screen.findByTestId("sefer")).toHaveAttribute(
+			"data-visible",
+			"true",
+		);
+		expect(screen.getByRole("checkbox")).toBeChecked();
 	});
 
 	it("renders ReadModeToggler when wide enough", () => {
