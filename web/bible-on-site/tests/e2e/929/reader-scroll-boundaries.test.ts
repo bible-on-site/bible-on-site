@@ -1,6 +1,9 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { expect, test } from "../../util/playwright/test-fixture";
 
+// Both cases load the same chapter. Keep their browser contexts independent
+// while avoiding concurrent hydration of the same route on the CI dev server.
+test.describe.configure({ mode: "default" });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 async function touchScroll(page: Page, session: CDPSession, distance: number) {
@@ -45,13 +48,9 @@ async function expectReaderControlsAligned(page: Page) {
 test("bottom overscroll and scrolling back keep the header and settings aligned", async ({
 	page,
 }) => {
-	await page.goto("/929/350");
-	// The server renders the article before ScrollToPasuk installs its handlers.
-	// Wait for the hydrated reader within the test's existing navigation budget.
-	const article = page
-		.getByRole("article")
-		.and(page.locator('[data-pasuk-navigation-ready=""]'));
-	await article.waitFor({ state: "visible" });
+	await page.goto("/929/350", { waitUntil: "domcontentloaded" });
+	const article = page.getByRole("article");
+	await expect(article).toHaveAttribute("data-pasuk-navigation-ready", "");
 	const reader = article.locator("..");
 
 	// Headless Chromium has no retracting address bar. Give the outer document
