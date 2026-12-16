@@ -30,6 +30,13 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     /// baseline (#2723).</summary>
     private const double ScriptRaise = 0.33;
 
+    /// <summary>Breathing room above and below a horizontal rule, in em of the
+    /// view's font size.</summary>
+    private const double HorizontalRuleGapEm = 0.75;
+
+    private const string HorizontalRuleTag = "html-hr";
+    private readonly List<Microsoft.UI.Xaml.Controls.Border> _horizontalRules = [];
+
     /// <summary>The brush a document <see cref="Hyperlink"/> paints with — the
     /// inline reference's color the note markers must match.</summary>
     private static WinBrush AccentBrush =>
@@ -70,16 +77,24 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     protected override void ConnectHandler(RichTextBlock platformView)
     {
         base.ConnectHandler(platformView);
+        platformView.SizeChanged += OnPlatformViewSizeChanged;
+        platformView.Loaded += OnPlatformViewLoaded;
         VirtualView.HtmlContentChanged += OnHtmlContentChanged;
         VirtualView.StyleChanged += OnStyleChanged;
     }
 
     protected override void DisconnectHandler(RichTextBlock platformView)
     {
+        platformView.SizeChanged -= OnPlatformViewSizeChanged;
+        platformView.Loaded -= OnPlatformViewLoaded;
+        _horizontalRules.Clear();
         VirtualView.HtmlContentChanged -= OnHtmlContentChanged;
         VirtualView.StyleChanged -= OnStyleChanged;
         base.DisconnectHandler(platformView);
     }
+
+    private void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) => UpdateHorizontalRuleWidths();
+    private void OnPlatformViewLoaded(object sender, RoutedEventArgs e) => UpdateHorizontalRuleWidths();
 
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
@@ -92,6 +107,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         }
 
         PlatformView.Blocks.Clear();
+        _horizontalRules.Clear();
 
         var html = VirtualView.HtmlContent;
         if (string.IsNullOrEmpty(html))
@@ -135,6 +151,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
             ParseNode(doc.DocumentNode, paragraph.Inlines);
             PlatformView.Blocks.Add(paragraph);
+            UpdateHorizontalRuleWidths();
         }
 #pragma warning disable S2221 // Deliberate failure boundary: HTML render failure falls back to plain text
         catch (Exception ex) //NOSONAR — HTML render failure falls back to plain text.
@@ -218,7 +235,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 case "H5":
                 case "H6":
                     // Headers: bold, larger font, own line
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                         inlines.Add(new LineBreak()); // Extra spacing before header
@@ -279,9 +296,22 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                     inlines.Add(new LineBreak());
                     break;
 
+                case "HR":
+                    /* RichTextBlock has no block-level inline object, so the
+                       native Border rides in an InlineUIContainer. LineBreaks
+                       only position the container line; no separator glyph or
+                       placeholder text enters copied prose (#4083). */
+                    if (inlines.Count > 0 && inlines[inlines.Count - 1] is not LineBreak)
+                    {
+                        inlines.Add(new LineBreak());
+                    }
+                    inlines.Add(new InlineUIContainer { Child = MakeHorizontalRule() });
+                    inlines.Add(new LineBreak());
+                    break;
+
                 case "P":
                 case "DIV":
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -296,7 +326,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                        right under RTL — matching the other platforms'
                        paragraph accent (#3443). It's a native element, so
                        nothing enters the copied or accessibility text. */
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -333,7 +363,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
                 case "UL":
                 case "OL":
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -368,6 +398,50 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                     ParseNode(child, inlines, inFootnotes);
                     break;
             }
+        }
+    }
+
+    /// <summary>Whether the current line input already ends at a horizontal
+    /// rule's own break, so the next block does not add a duplicate one.</summary>
+    private static bool EndsWithHorizontalRuleBreak(InlineCollection inlines) =>
+        inlines.Count >= 2 &&
+        inlines[inlines.Count - 1] is LineBreak &&
+        inlines[inlines.Count - 2] is InlineUIContainer
+        {
+            Child: Microsoft.UI.Xaml.Controls.Border { Tag: string tag }
+        } &&
+        tag == HorizontalRuleTag;
+
+    /// <summary>A thin native rule hosted inside the rich text. Its width is
+    /// explicit because InlineUIContainer sizes to its child rather than the
+    /// prose column; SizeChanged keeps it aligned with the view.</summary>
+    private Microsoft.UI.Xaml.Controls.Border MakeHorizontalRule()
+    {
+        var gap = VirtualView.EffectiveFontSize * HorizontalRuleGapEm;
+        var rule = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Height = 1,
+            Width = HorizontalRuleWidth(),
+            Margin = new Microsoft.UI.Xaml.Thickness(0, gap, 0, gap),
+            Background = AccentBrush,
+            Opacity = 0.35,
+            Tag = HorizontalRuleTag
+        };
+        _horizontalRules.Add(rule);
+        return rule;
+    }
+
+    private double HorizontalRuleWidth()
+    {
+        var width = (PlatformView?.ActualWidth ?? 0) - 1;
+        return double.IsFinite(width) && width > 0 ? width : 0;
+    }
+
+    private void UpdateHorizontalRuleWidths()
+    {
+        foreach (var rule in _horizontalRules)
+        {
+            rule.Width = HorizontalRuleWidth();
         }
     }
 

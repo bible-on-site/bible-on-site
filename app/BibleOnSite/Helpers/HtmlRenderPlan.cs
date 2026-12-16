@@ -21,13 +21,16 @@ public readonly record struct HtmlRenderSpan(
 
 /// <summary>
 /// Flattened render model for HTML commentary: the exact text the platform
-/// view displays plus the styled ranges it carries. Produced entirely from the
-/// managed <see cref="HtmlRuns"/> pipeline — platform handlers map it onto
-/// their native span types (Android SpannableStringBuilder, etc.) without
+/// view displays plus the styled ranges it carries. Horizontal-rule positions
+/// are character boundaries in <see cref="Text"/> where platforms paint native
+/// separators; no separator glyph enters the text itself. Produced entirely
+/// from the managed <see cref="HtmlRuns"/> pipeline — platform handlers map it
+/// onto their native span types (Android SpannableStringBuilder, etc.) without
 /// re-parsing markup.
 /// </summary>
 public sealed record HtmlRenderPlan(
-    string Text, IReadOnlyList<HtmlRenderSpan> Spans, IReadOnlyList<HtmlQuoteBlock> QuoteBlocks)
+    string Text, IReadOnlyList<HtmlRenderSpan> Spans, IReadOnlyList<HtmlQuoteBlock> QuoteBlocks,
+    IReadOnlyList<int> HorizontalRulePositions)
 {
     /// <summary>
     /// Parses <paramref name="html"/> into runs and flattens them into display
@@ -40,7 +43,8 @@ public sealed record HtmlRenderPlan(
     /// </summary>
     public static HtmlRenderPlan Build(string? html, bool rtl, double h1Scale, double h2Scale, double h3Scale)
     {
-        var runs = HtmlRuns.FromHtml(html);
+        var parsed = HtmlRuns.Parse(html);
+        var runs = parsed.Runs;
         var length = 0;
         foreach (var run in runs)
         {
@@ -70,7 +74,40 @@ public sealed record HtmlRenderPlan(
         var quoteBlocks = HtmlRuns.QuoteBlocks(runs)
             .Select(block => block with { Start = block.Start + shift, End = block.End + shift })
             .ToList();
-        return new HtmlRenderPlan(text.ToString(), spans, quoteBlocks);
+        /* Position zero is the boundary before the document itself: it stays
+           before the RLM prefix rather than becoming a position after it. */
+        var horizontalRulePositions = parsed.HorizontalRulePositions
+            .Select(position => position == 0 ? 0 : position + shift)
+            .ToList();
+        return new HtmlRenderPlan(text.ToString(), spans, quoteBlocks, horizontalRulePositions);
+    }
+
+    /// <summary>
+    /// Resolves a separator boundary to the whole display paragraph it follows,
+    /// or to the first paragraph when the boundary opens the document. The
+    /// End index includes the paragraph's trailing newline when one exists.
+    /// </summary>
+    internal static (int Start, int End, bool Before)? HorizontalRuleParagraph(string text, int position)
+    {
+        if (text.Length == 0)
+        {
+            return null;
+        }
+        position = Math.Clamp(position, 0, text.Length);
+        if (position == 0)
+        {
+            var firstBreak = text.IndexOf('\n');
+            return (0, firstBreak < 0 ? text.Length : firstBreak + 1, true);
+        }
+
+        var end = position;
+        if (text[position - 1] != '\n')
+        {
+            var nextBreak = position < text.Length ? text.IndexOf('\n', position) : -1;
+            end = nextBreak < 0 ? text.Length : nextBreak + 1;
+        }
+        var previousBreak = end >= 2 ? text.LastIndexOf('\n', end - 2) : -1;
+        return (previousBreak + 1, end, false);
     }
 
     /// <summary>

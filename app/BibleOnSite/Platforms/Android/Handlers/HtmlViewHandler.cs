@@ -110,7 +110,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
     protected override TextView CreatePlatformView()
     {
-        var textView = new TextView(Context);
+        var textView = new HtmlTextView(Context);
         textView.Typeface = this.GetRequiredService<IFontManager>()
             .GetTypeface(Microsoft.Maui.Font.OfSize(BrandFonts.RegularFamily, 14));
         textView.SetTextColor(GetTextColor());
@@ -385,6 +385,23 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
                 builder.SetSpan(new QuoteSpan(quoteColor), block.Start, block.End, SpanTypes.ExclusiveExclusive);
             }
         }
+        /* Horizontal rules are painted line decoration, never text. Anchor
+           each one to a character on its boundary line so Android's paragraph
+           spans expand that line and draw the rule across the prose column. */
+        var ruleColor = key.Style.Dark
+            ? Android.Graphics.Color.Argb(0x59, 0xAA, 0xCB, 0xFF)
+            : Android.Graphics.Color.Argb(0x59, 0x15, 0x52, 0xAC);
+        foreach (var position in plan.HorizontalRulePositions)
+        {
+            if (HtmlRenderPlan.HorizontalRuleParagraph(plan.Text, position) is not { } paragraph ||
+                paragraph.End <= paragraph.Start)
+            {
+                continue;
+            }
+            var anchor = paragraph.Before ? paragraph.Start : paragraph.End - 1;
+            builder.SetSpan(new HorizontalRuleSpan(ruleColor, paragraph.Before),
+                anchor, anchor + 1, SpanTypes.ExclusiveExclusive);
+        }
         return new RenderedContent(plan.Text, new SpannableString(builder));
     }
 
@@ -651,6 +668,120 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             var flags = builder.GetSpanFlags(urlSpan);
             builder.RemoveSpan(urlSpan);
             builder.SetSpan(new TanahLinkSpan(url, view), start, end, flags);
+        }
+    }
+
+    /// <summary>TextView that paints horizontal-rule spans in the space their
+    /// line-height span adds. Layout coordinates expose the owning line and
+    /// prose width directly, so no separator glyph or full-line background span
+    /// is needed.</summary>
+    private sealed class HtmlTextView : TextView
+    {
+        public HtmlTextView(Android.Content.Context context) : base(context)
+        {
+        }
+
+        protected override void OnDraw(Android.Graphics.Canvas canvas)
+        {
+            // The view background can be opaque in dark mode, so the rules
+            // must paint after the text pass rather than underneath it.
+            base.OnDraw(canvas);
+            DrawHorizontalRules(canvas);
+        }
+
+        private void DrawHorizontalRules(Android.Graphics.Canvas canvas)
+        {
+            if (TextFormatted is not ISpanned spanned || Layout is not { } layout ||
+                Paint is not { } textPaint)
+            {
+                return;
+            }
+            var spans = spanned.GetSpans(0, spanned.Length(),
+                Java.Lang.Class.FromType(typeof(HorizontalRuleSpan)));
+            if (spans == null || spans.Length == 0)
+            {
+                return;
+            }
+
+            var saveCount = canvas.Save();
+            canvas.Translate(CompoundPaddingLeft, TotalPaddingTop);
+            foreach (var spanObj in spans)
+            {
+                if (spanObj is not HorizontalRuleSpan rule)
+                {
+                    continue;
+                }
+                var spanStart = spanned.GetSpanStart(rule);
+                if (spanStart < 0)
+                {
+                    continue;
+                }
+                var line = layout.GetLineForOffset(spanStart);
+                rule.Draw(canvas, 0, layout.Width,
+                    layout.GetLineTop(line), layout.GetLineBaseline(line), layout.GetLineBottom(line),
+                    textPaint);
+            }
+            canvas.RestoreToCount(saveCount);
+        }
+    }
+
+    /// <summary>
+    /// Native horizontal-rule decoration. The span covers only a boundary
+    /// character, but Android invokes line-height spans for every wrapped line
+    /// in their paragraph — the callback therefore no-ops unless this line
+    /// contains the span start. Expanding the line instead of inserting glyphs
+    /// keeps copied prose and reading metrics text-only (#4083).
+    /// </summary>
+    private sealed class HorizontalRuleSpan : Java.Lang.Object, ILineHeightSpan
+    {
+        private readonly bool _before;
+        private readonly Android.Graphics.Paint _paint = new() { AntiAlias = true };
+
+        public HorizontalRuleSpan(Android.Graphics.Color color, bool before)
+        {
+            _before = before;
+            _paint.Color = color;
+        }
+
+        void ILineHeightSpan.ChooseHeight(Java.Lang.ICharSequence? text, int start, int end,
+            int spanstartv, int lineHeight, Android.Graphics.Paint.FontMetricsInt? fm)
+        {
+            // Android documents spanstartv as the span's start offset. Prefer
+            // the span itself when the input is spanned (the normal layout
+            // path); the offset is the ownership fallback for a plain wrapper.
+            var ownsLine = text is ISpanned spanned
+                ? OwnsLine(spanned, start, end)
+                : spanstartv >= start && spanstartv < end;
+            if (fm is null || !ownsLine)
+            {
+                return;
+            }
+            var fontHeight = fm.Descent - fm.Ascent;
+            var extra = System.Math.Max(1, fontHeight > 0 ? fontHeight : lineHeight);
+            if (_before)
+            {
+                fm.Ascent -= extra;
+                fm.Top -= extra;
+            }
+            else
+            {
+                fm.Descent += extra;
+                fm.Bottom += extra;
+            }
+        }
+
+        public void Draw(Android.Graphics.Canvas canvas, float left, float right,
+            float top, float baseline, float bottom, Android.Graphics.Paint textPaint)
+        {
+            var y = _before ? (top + baseline) / 2f : (baseline + bottom) / 2f;
+            _paint.StrokeWidth = System.Math.Max(1f, textPaint.TextSize / 18f);
+            canvas.DrawLine(left, y, right, y, _paint);
+        }
+
+        private bool OwnsLine(ISpanned text, int start, int end)
+        {
+            var spanStart = text.GetSpanStart(this);
+            return spanStart >= start && spanStart < end;
         }
     }
 

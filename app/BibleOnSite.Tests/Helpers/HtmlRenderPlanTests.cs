@@ -202,6 +202,91 @@ public class HtmlRenderPlanTests
         }
     }
 
+    public class HorizontalRules
+    {
+        [Fact]
+        public void hr_position_travels_in_the_render_plan_without_rule_text()
+        {
+            var plan = HtmlRenderPlan.Build("<p>א</p><hr><p>ב</p>", rtl: false, 1, 1, 1);
+            plan.Text.Should().Be("א\nב");
+            plan.Text.Should().NotContain("-");
+            plan.Text.Should().NotContain("―");
+            plan.HorizontalRulePositions.Should().Equal(2);
+        }
+
+        [Fact]
+        public void rtl_mark_shifts_hr_positions_by_one()
+        {
+            var plan = HtmlRenderPlan.Build("<p>א</p><hr><p>ב</p>", rtl: true, 1, 1, 1);
+            plan.Text.Should().Be("\u200Fא\nב");
+            plan.HorizontalRulePositions.Should().Equal(3);
+        }
+
+        [Fact]
+        public void leading_hr_stays_before_the_rtl_mark()
+        {
+            var plan = HtmlRenderPlan.Build("<hr><p>א</p>", rtl: true, 1, 1, 1);
+            plan.HorizontalRulePositions.Should().Equal(0);
+        }
+
+        [Fact]
+        public void no_hr_markup_means_empty_positions()
+        {
+            HtmlRenderPlan.Build("<p>א</p>", rtl: false, 1, 1, 1)
+                .HorizontalRulePositions.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void middle_hr_paragraph_is_the_paragraph_before_the_boundary()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("א\nב", 2)
+                .Should().Be((0, 2, false));
+        }
+
+        [Theory]
+        [InlineData("א\nב", 2)]
+        [InlineData("אבג", 3)]
+        public void leading_hr_paragraph_is_the_first_paragraph(string text, int end)
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph(text, 0)
+                .Should().Be((0, end, true));
+        }
+
+        [Fact]
+        public void hr_inside_a_paragraph_extends_to_its_next_break()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("א\nבג\nד", 3)
+                .Should().Be((2, 5, false));
+        }
+
+        [Fact]
+        public void trailing_hr_paragraph_extends_to_the_text_end()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("א", 1)
+                .Should().Be((0, 1, false));
+        }
+
+        [Fact]
+        public void later_hr_paragraph_starts_after_the_previous_break()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("א\nב\nג", 4)
+                .Should().Be((2, 4, false));
+        }
+
+        [Fact]
+        public void rtl_middle_hr_paragraph_includes_the_direction_mark()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph("\u200Fא\nב", 3)
+                .Should().Be((0, 3, false));
+        }
+
+        [Fact]
+        public void empty_text_has_no_hr_paragraph()
+        {
+            HtmlRenderPlan.HorizontalRuleParagraph(string.Empty, 0).Should().BeNull();
+        }
+    }
+
     public class HeadingScales
     {
         [Fact]

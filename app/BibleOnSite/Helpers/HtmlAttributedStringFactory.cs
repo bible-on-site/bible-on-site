@@ -22,6 +22,11 @@ internal static class HtmlAttributedStringFactory
     /// in em of the view's font size (#3443).</summary>
     private const double QuotePaddingEm = 0.55;
 
+    /// <summary>Breathing room on the paragraph side of a horizontal rule,
+    /// in em of the view's font size. Padding holds the text off the rule and
+    /// the matching margin holds the following paragraph off it.</summary>
+    private const double HorizontalRuleGapEm = 0.75;
+
     /// <summary>
     /// Converts HTML to an attributed string using the managed HtmlRuns parser.
     /// Empty markup produces an empty attributed string. Returns null on a
@@ -42,7 +47,8 @@ internal static class HtmlAttributedStringFactory
     {
         try
         {
-            var runs = HtmlRuns.FromHtml(html);
+            var parsed = HtmlRuns.Parse(html);
+            var runs = parsed.Runs;
             var attributed = new NSMutableAttributedString();
             foreach (var run in runs)
             {
@@ -101,6 +107,7 @@ internal static class HtmlAttributedStringFactory
             var fullRange = new NSRange(0, attributed.Length);
             attributed.AddAttribute(UIStringAttributeKey.ParagraphStyle, baseStyle, fullRange);
             ApplyQuoteStyles(attributed, runs, baseStyle, accentColor, rtl, fontSize);
+            ApplyHorizontalRuleStyles(attributed, parsed.HorizontalRulePositions, baseStyle, accentColor, fontSize);
             return attributed;
         }
         #pragma warning disable S2221 // Deliberate failure boundary: attributed-string parse failure falls back to plain text
@@ -152,6 +159,49 @@ internal static class HtmlAttributedStringFactory
             quoteStyle.TextBlocks = decorations;
             attributed.AddAttribute(UIStringAttributeKey.ParagraphStyle, quoteStyle,
                 new NSRange(block.Start, block.End - block.Start));
+        }
+    }
+
+    /// <summary>
+    /// Paints authored &lt;hr&gt; separators as horizontal borders on the
+    /// paragraph they follow (or the first paragraph for a leading rule). The
+    /// border, padding and margin are text-block dressing only: no separator
+    /// glyph enters copy, accessibility or reading metrics. Existing paragraph
+    /// dressing such as a quote block is preserved and combined with the rule.
+    /// </summary>
+    private static void ApplyHorizontalRuleStyles(
+        NSMutableAttributedString attributed, IReadOnlyList<int> positions,
+        NSMutableParagraphStyle baseStyle, UIColor accentColor, double fontSize)
+    {
+        if (positions.Count == 0)
+        {
+            return;
+        }
+        var text = attributed.Value ?? string.Empty;
+        foreach (var position in positions)
+        {
+            if (HtmlRenderPlan.HorizontalRuleParagraph(text, position) is not { } paragraph)
+            {
+                continue;
+            }
+            var currentStyle = attributed.GetAttribute(
+                UIStringAttributeKey.ParagraphStyle, paragraph.Start, out _) as NSParagraphStyle ?? baseStyle;
+            var ruleStyle = (NSMutableParagraphStyle)currentStyle.MutableCopy();
+            var edge = paragraph.Before ? CGRectEdge.MinYEdge : CGRectEdge.MaxYEdge;
+            var ruleBlock = new NSTextBlock();
+            ruleBlock.SetContentWidth((NFloat)100.0, NSTextBlockValueType.Percentage);
+            ruleBlock.SetWidth((NFloat)1.0, NSTextBlockValueType.Absolute,
+                NSTextBlockLayer.Border, edge);
+            ruleBlock.SetBorderColor(accentColor.ColorWithAlpha((NFloat)0.35), edge);
+            ruleBlock.SetWidth((NFloat)(fontSize * HorizontalRuleGapEm),
+                NSTextBlockValueType.Absolute, NSTextBlockLayer.Padding, edge);
+            ruleBlock.SetWidth((NFloat)(fontSize * HorizontalRuleGapEm),
+                NSTextBlockValueType.Absolute, NSTextBlockLayer.Margin, edge);
+            var blocks = ruleStyle.TextBlocks?.ToList() ?? new List<NSTextBlock>();
+            blocks.Add(ruleBlock);
+            ruleStyle.TextBlocks = blocks.ToArray();
+            attributed.AddAttribute(UIStringAttributeKey.ParagraphStyle, ruleStyle,
+                new NSRange(paragraph.Start, paragraph.End - paragraph.Start));
         }
     }
 
