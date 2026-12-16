@@ -11,7 +11,10 @@ use sea_orm::{
 
 use crate::{
     providers::Database,
-    resolvers::{articles_resolver::ArticlesQuery, dedications_resolver::DedicationsQuery},
+    resolvers::{
+        articles_resolver::ArticlesQuery, dedications_resolver::DedicationsQuery,
+        moed_resolver::MoedQuery,
+    },
 };
 use entities::{
     article_covering_source, helek_dedication, masora_dedication, parasha_dedication,
@@ -19,7 +22,7 @@ use entities::{
 };
 
 #[derive(MergedObject, Default)]
-struct TimestampQuery(ArticlesQuery, DedicationsQuery);
+struct TimestampQuery(ArticlesQuery, DedicationsQuery, MoedQuery);
 
 #[tokio::test]
 #[ignore = "requires the explicitly named disposable MySQL fixture"]
@@ -63,6 +66,11 @@ async fn mysql_timestamp_columns_preserve_public_contract() {
         "CREATE TEMPORARY TABLE tanah_article_dedication (article_id INT, dedication_id INT, expires_at DATETIME NULL)",
         "CREATE TEMPORARY TABLE tanah_article (id INT, perek_id SMALLINT, author_id SMALLINT, abstract TEXT NULL, name TEXT, priority TINYINT, content TEXT NULL, coverage_verified BOOLEAN)",
         "INSERT INTO tanah_article VALUES (42, 1, 1, NULL, 'Fixture article', 1, NULL, TRUE)",
+        "CREATE TEMPORARY TABLE tanah_moed (id SMALLINT UNSIGNED, slug TEXT, name TEXT, summary TEXT, hebrew_month TEXT, date_label TEXT, annual_order SMALLINT, published BOOLEAN)",
+        "INSERT INTO tanah_moed VALUES (65535, 'fixture', 'fixture', NULL, NULL, NULL, 1, TRUE)",
+        "CREATE TEMPORARY TABLE tanah_moed_section (id INT UNSIGNED, moed_id SMALLINT UNSIGNED, label TEXT, position SMALLINT)",
+        "CREATE TEMPORARY TABLE tanah_article_moed (article_id MEDIUMINT, moed_id SMALLINT UNSIGNED, created_at TIMESTAMP)",
+        "INSERT INTO tanah_article_moed VALUES (42, 65535, '2026-01-02 03:04:05')",
     ] {
         pool.execute(statement)
             .await
@@ -92,6 +100,14 @@ async fn mysql_timestamp_columns_preserve_public_contract() {
     let schema = Schema::build(TimestampQuery::default(), EmptyMutation, EmptySubscription)
         .data(db.clone())
         .finish();
+    // The link entity decodes both a UTC timestamp and a SMALLINT UNSIGNED.
+    // The catalogue projection must also decode that id into its signed DTO.
+    let catalogue = schema.execute("{ moadim { id articles { id } } }").await;
+    assert!(catalogue.errors.is_empty(), "{:?}", catalogue.errors);
+    let catalogue = catalogue.data.into_json().unwrap();
+    assert_eq!(catalogue["moadim"][0]["id"], 65535);
+    assert_eq!(catalogue["moadim"][0]["articles"][0]["id"], 42);
+
     // Production uses TIMESTAMP; older/generated fixtures can use DATETIME.
     // Both must retain exact UTC instants and the existing public null/string contract.
     for column_type in ["TIMESTAMP", "DATETIME"] {

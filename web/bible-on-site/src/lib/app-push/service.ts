@@ -1,10 +1,5 @@
 import "server-only";
-import {
-	createHash,
-	createSign,
-	createVerify,
-	timingSafeEqual,
-} from "node:crypto";
+import { createSign, createVerify } from "node:crypto";
 import { lockedTransaction, query, txExecute, txQuery } from "@/lib/api-client";
 import { dailyPerekPayload } from "@/lib/web-push/payload";
 
@@ -81,6 +76,10 @@ interface ServiceAccount {
 	privateKey: string;
 }
 
+const FIREBASE_PROJECT_ID =
+	process.env.FIREBASE_PROJECT_ID ?? "tanah-al-haperek";
+const FIREBASE_PROJECT_IDS = [FIREBASE_PROJECT_ID];
+
 let configWarned = false;
 
 function serviceAccount(): ServiceAccount | null {
@@ -104,17 +103,18 @@ function serviceAccount(): ServiceAccount | null {
 			clientEmail: parsed.client_email,
 			privateKey: parsed.private_key,
 		};
-		if (
-			typeof account.projectId !== "string" ||
-			!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(account.projectId) ||
-			typeof account.clientEmail !== "string" ||
-			!account.clientEmail.endsWith(".gserviceaccount.com") ||
-			typeof account.privateKey !== "string" ||
-			!account.privateKey.startsWith("-----BEGIN PRIVATE KEY-----")
-		) {
-			return malformed();
+		const validAccount =
+			typeof account.projectId === "string" &&
+			/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(account.projectId) &&
+			FIREBASE_PROJECT_IDS.includes(account.projectId) &&
+			typeof account.clientEmail === "string" &&
+			account.clientEmail.endsWith(".gserviceaccount.com") &&
+			typeof account.privateKey === "string" &&
+			account.privateKey.startsWith("-----BEGIN PRIVATE KEY-----");
+		if (validAccount) {
+			return account as ServiceAccount;
 		}
-		return account as ServiceAccount;
+		return malformed();
 	} catch {
 		return malformed();
 	}
@@ -130,20 +130,6 @@ export function isAppPushConfigured(): boolean {
 	return serviceAccount() !== null && Boolean(process.env.PUSH_SEND_SECRET);
 }
 
-const digest = (value: string) => createHash("sha256").update(value).digest();
-
-/**
- * Constant-time bearer check for the sender routes — same convention as
- * `POST /api/push/daily`.
- */
-export function isPushSendAuthorized(request: Request): boolean {
-	const header = request.headers.get("authorization") ?? "";
-	const expected = `Bearer ${process.env.PUSH_SEND_SECRET}`;
-	return timingSafeEqual(digest(header), digest(expected));
-}
-
-const FIREBASE_PROJECT_ID =
-	process.env.FIREBASE_PROJECT_ID ?? "tanah-al-haperek";
 const FIREBASE_CERTIFICATES_URL =
 	"https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 const MAX_FIREBASE_ID_TOKEN_CHARS = 8192;
@@ -586,6 +572,20 @@ async function fcmAccessToken(account: ServiceAccount): Promise<string> {
 	return cachedAccessToken.value;
 }
 
+interface FcmAccess {
+	accessToken: string;
+}
+
+async function fcmAccess(): Promise<FcmAccess> {
+	const account = serviceAccount();
+	if (!account) {
+		throw new Error("FCM service account is not configured");
+	}
+	return {
+		accessToken: await fcmAccessToken(account),
+	};
+}
+
 /**
  * Whether a failed send proves the targeted token dead. FCM HTTP v1 maps a
  * dead registration to 404 NOT_FOUND, or to 400 INVALID_ARGUMENT whose
@@ -610,57 +610,43 @@ async function isUnregisteredToken(response: Response): Promise<boolean> {
 	}
 }
 
-/**
- * Sends today's perek to the `daily_perek` FCM topic — or to the single
- * registration `token` when given, for the controlled one-device delivery
- * check the operator runs before the daily schedule is armed. A targeted
- * token FCM reports as unregistered is deleted from the store; other
- * failures are counted without logging provider details (which echo the
- * token back).
- */
-export async function sendDailyPerekToDevices(
-	perekId: number,
-	studyDayEndsAt: Date,
+interface FcmMessageOptions {
+	topic: string;
+	notification: { title: string; body: string };
+	data: Record<string, string>;
+	ttlSeconds: number;
+	channelId: string;
+	expiresAt: number;
+	threadId: string;
+	failureWarning: string;
+}
+
+async function sendFcmMessage(
+	access: FcmAccess,
+	options: FcmMessageOptions,
 	token?: string,
 ): Promise<AppPushSendResult> {
-	const account = serviceAccount();
-	if (!account) {
-		throw new Error("FCM service account is not configured");
-	}
-	const accessToken = await fcmAccessToken(account);
-	const payload = dailyPerekPayload(perekId);
-	const now = Date.now();
-	const ttlSeconds = Math.min(
-		DAILY_TTL_SECONDS,
-		Math.floor((studyDayEndsAt.getTime() - now) / 1000),
-	);
-	if (ttlSeconds <= 0) {
-		return { sent: 0, removed: 0, failed: 0, skipped: "study-day-ended" };
-	}
-	const expiresAt = Math.floor(now / 1000) + ttlSeconds;
 	const response = await fetch(
-		`https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send`,
+		`https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`,
 		{
 			method: "POST",
 			headers: {
-				authorization: `Bearer ${accessToken}`,
+				authorization: `Bearer ${access.accessToken}`,
 				"content-type": "application/json",
 			},
 			body: JSON.stringify({
 				message: {
-					...(token ? { token } : { topic: DAILY_PEREK_TOPIC }),
-					notification: { title: payload.title, body: payload.body },
-					data: { url: payload.url, tag: payload.tag },
+					...(token ? { token } : { topic: options.topic }),
+					notification: options.notification,
+					data: options.data,
 					android: {
-						ttl: `${ttlSeconds}s`,
-						notification: { channel_id: DAILY_PEREK_TOPIC },
+						ttl: `${options.ttlSeconds}s`,
+						notification: { channel_id: options.channelId },
 					},
 					apns: {
-						headers: {
-							"apns-expiration": String(expiresAt),
-						},
+						headers: { "apns-expiration": String(options.expiresAt) },
 						payload: {
-							aps: { sound: "default", "thread-id": payload.tag },
+							aps: { sound: "default", "thread-id": options.threadId },
 						},
 					},
 				},
@@ -674,8 +660,48 @@ export async function sendDailyPerekToDevices(
 		await deleteDeviceToken(token);
 		return { sent: 0, removed: 1, failed: 0 };
 	}
-	console.warn("App push delivery failed", { statusCode: response.status });
+	console.warn(options.failureWarning, { statusCode: response.status });
 	return { sent: 0, removed: 0, failed: 1 };
+}
+
+/**
+ * Sends today's perek to the `daily_perek` FCM topic — or to the single
+ * registration `token` when given, for the controlled one-device delivery
+ * check the operator runs before the daily schedule is armed. A targeted
+ * token FCM reports as unregistered is deleted from the store; other
+ * failures are counted without logging provider details (which echo the
+ * token back).
+ */
+export async function sendDailyPerekToDevices(
+	perekId: number,
+	studyDayEndsAt: Date,
+	token?: string,
+): Promise<AppPushSendResult> {
+	const access = await fcmAccess();
+	const payload = dailyPerekPayload(perekId);
+	const now = Date.now();
+	const ttlSeconds = Math.min(
+		DAILY_TTL_SECONDS,
+		Math.floor((studyDayEndsAt.getTime() - now) / 1000),
+	);
+	if (ttlSeconds <= 0) {
+		return { sent: 0, removed: 0, failed: 0, skipped: "study-day-ended" };
+	}
+	const expiresAt = Math.floor(now / 1000) + ttlSeconds;
+	return sendFcmMessage(
+		access,
+		{
+			topic: DAILY_PEREK_TOPIC,
+			notification: { title: payload.title, body: payload.body },
+			data: { url: payload.url, tag: payload.tag },
+			ttlSeconds,
+			channelId: DAILY_PEREK_TOPIC,
+			expiresAt,
+			threadId: payload.tag,
+			failureWarning: "App push delivery failed",
+		},
+		token,
+	);
 }
 
 /** A validated central system alert payload. */
@@ -766,49 +792,25 @@ export async function sendSystemAlertToDevices(
 	alert: SystemAlertMessage,
 	token?: string,
 ): Promise<AppPushSendResult> {
-	const account = serviceAccount();
-	if (!account) {
-		throw new Error("FCM service account is not configured");
-	}
-	const accessToken = await fcmAccessToken(account);
+	const access = await fcmAccess();
 	const expiresAt = Math.floor(Date.now() / 1000) + SYSTEM_ALERT_TTL_SECONDS;
 	const data: Record<string, string> = {
 		type: "system_alert",
 		tag: "system_alert",
 	};
 	if (alert.url !== undefined) data.url = alert.url;
-	const response = await fetch(
-		`https://fcm.googleapis.com/v1/projects/${account.projectId}/messages:send`,
+	return sendFcmMessage(
+		access,
 		{
-			method: "POST",
-			headers: {
-				authorization: `Bearer ${accessToken}`,
-				"content-type": "application/json",
-			},
-			body: JSON.stringify({
-				message: {
-					...(token ? { token } : { topic: SYSTEM_ALERTS_TOPIC }),
-					notification: { title: alert.title, body: alert.body },
-					data,
-					android: {
-						ttl: `${SYSTEM_ALERT_TTL_SECONDS}s`,
-						notification: { channel_id: SYSTEM_ALERTS_TOPIC },
-					},
-					apns: {
-						headers: { "apns-expiration": String(expiresAt) },
-						payload: { aps: { sound: "default", "thread-id": "system_alert" } },
-					},
-				},
-			}),
+			topic: SYSTEM_ALERTS_TOPIC,
+			notification: { title: alert.title, body: alert.body },
+			data,
+			ttlSeconds: SYSTEM_ALERT_TTL_SECONDS,
+			channelId: SYSTEM_ALERTS_TOPIC,
+			expiresAt,
+			threadId: "system_alert",
+			failureWarning: "System alert delivery failed",
 		},
+		token,
 	);
-	if (response.ok) {
-		return { sent: 1, removed: 0, failed: 0 };
-	}
-	if (token && (await isUnregisteredToken(response))) {
-		await deleteDeviceToken(token);
-		return { sent: 0, removed: 1, failed: 0 };
-	}
-	console.warn("System alert delivery failed", { statusCode: response.status });
-	return { sent: 0, removed: 0, failed: 1 };
 }

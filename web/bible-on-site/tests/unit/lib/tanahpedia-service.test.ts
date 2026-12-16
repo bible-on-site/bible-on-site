@@ -7,6 +7,7 @@ import {
 	ENTITY_TYPES,
 	get3DModelById,
 	get3DModels,
+	get3DModelsForEntities,
 	getAllEntityTypeParams,
 	getAllEntrySummaries,
 	getAllEntrySynonymNames,
@@ -16,17 +17,17 @@ import {
 	getCategoryHomepage,
 	getEntitiesWithEntries,
 	getEntitiesWithEntriesByRole,
+	getEntityImagesForEntry,
 	getEntityTypeEntrySummaries,
 	getEntries,
 	getEntriesByEntityType,
 	getEntriesBySynonym,
-	getEntityImages,
-	getEntityImagesForEntry,
 	getEntryByUniqueName,
 	getEntryImages,
 	getEntryOccurrences,
 	getPersonFamilySummary,
 	getPersonPlaceFacts,
+	getPersonPreviewFacts,
 	getPersonRoles,
 	getPlaceIdentifications,
 	getPlaceMapMarkers,
@@ -418,6 +419,27 @@ describe("tanahpedia service", () => {
 		]);
 	});
 
+	it("batch-reads 3D models in the caller's entity order", async () => {
+		await expect(get3DModelsForEntities([])).resolves.toEqual([]);
+		expect(mockQuery).not.toHaveBeenCalled();
+
+		mockQuery.mockResolvedValueOnce([
+			{ id: "model-b", entityId: "entity-b" },
+			{ id: "model-a", entityId: "entity-a" },
+		]);
+
+		await expect(
+			get3DModelsForEntities(["entity-a", "entity-b"]),
+		).resolves.toEqual([
+			{ id: "model-a", entityId: "entity-a" },
+			{ id: "model-b", entityId: "entity-b" },
+		]);
+		expect(mockQuery).toHaveBeenCalledWith(
+			expect.stringContaining("entity_id IN (?, ?)"),
+			["entity-a", "entity-b"],
+		);
+	});
+
 	it("returns one 3D model by id or null when absent", async () => {
 		mockQuery
 			.mockResolvedValueOnce([{ id: "model-1", entityId: "entity-tool" }])
@@ -437,19 +459,39 @@ describe("tanahpedia service", () => {
 			if (sql.includes("FROM tanahpedia_person ")) {
 				return Promise.resolve([{ personId: "person-1" }]);
 			}
+			if (sql.includes("tanahpedia_person_role_commentator")) {
+				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
+			}
 			if (sql.includes("tanahpedia_person_role_prophet")) {
 				return Promise.resolve([{ one: 1 }]);
 			}
 			if (sql.includes("tanahpedia_person_role_king")) {
 				return Promise.resolve([]);
 			}
-			if (sql.includes("tanahpedia_person_role_commentator")) {
-				return Promise.reject({ code: "ER_NO_SUCH_TABLE" });
-			}
 			return Promise.resolve([]);
 		});
 
 		await expect(getPersonRoles("entity-person")).resolves.toEqual(["PROPHET"]);
+	});
+
+	it("reads all deployed roles in a single union round trip", async () => {
+		mockQuery.mockImplementation((sql: string) => {
+			if (sql.includes("FROM tanahpedia_person ")) {
+				return Promise.resolve([{ personId: "person-1" }]);
+			}
+			if (sql.includes("UNION ALL")) {
+				return Promise.resolve([{ role: "KING" }, { role: "PROPHET" }]);
+			}
+			return Promise.resolve([]);
+		});
+
+		await expect(getPersonRoles("entity-person")).resolves.toEqual([
+			"KING",
+			"PROPHET",
+		]);
+		expect(
+			mockQuery.mock.calls.filter(([sql]) => String(sql).includes("role_")),
+		).toHaveLength(1);
 	});
 
 	it("returns no person roles without a person row and rethrows real role failures", async () => {
@@ -581,6 +623,41 @@ describe("tanahpedia service", () => {
 				placeName: "בנימין",
 				modernName: null,
 				polygon,
+				lat: null,
+				lng: null,
+				entryUniqueName: null,
+			},
+		]);
+	});
+
+	it("canonicalizes trusted stored polygon structure without rechecking topology", async () => {
+		const coordinates = [
+			[
+				[35.2, 31.7],
+				[35.4, 31.9],
+				[35.2, 31.9],
+				[35.4, 31.7],
+				[35.2, 31.7],
+			],
+		];
+		mockQuery.mockResolvedValueOnce([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				latitude: null,
+				longitude: null,
+				polygon: { type: "Polygon", coordinates, unexpected: true },
+				entryUniqueName: null,
+			},
+		]);
+
+		await expect(getPlaceMapMarkers()).resolves.toEqual([
+			{
+				placeId: "place-area",
+				placeName: "בנימין",
+				modernName: null,
+				polygon: { type: "Polygon", coordinates },
 				lat: null,
 				lng: null,
 				entryUniqueName: null,
@@ -1129,25 +1206,20 @@ describe("tanahpedia service", () => {
 		});
 
 		it("maps entity-scope rows and joins entry_entity for the entry gallery", async () => {
-			mockQuery
-				.mockResolvedValueOnce([
-					{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
-				])
-				.mockResolvedValueOnce([]);
+			mockQuery.mockResolvedValueOnce([
+				{ ...imageRow, isPrimary: 0, isPublicDomain: 1 },
+			]);
 
-			const entityLinks = await getEntityImages("entity-1");
+			const entityLinks = await getEntityImagesForEntry("entry-1");
 			expect(entityLinks[0]).toMatchObject({
 				ownerKind: "ENTITY",
 				isPrimary: false,
 				image: { isPublicDomain: true },
 			});
-			expect(mockQuery.mock.calls[0][0]).toContain("tanahpedia_entity_image");
-
-			await getEntityImagesForEntry("entry-1");
-			const sql = mockQuery.mock.calls[1][0] as string;
+			const sql = mockQuery.mock.calls[0][0] as string;
 			expect(sql).toContain("tanahpedia_entity_image");
 			expect(sql).toContain("tanahpedia_entry_entity");
-			expect(mockQuery.mock.calls[1][1]).toEqual(["entry-1"]);
+			expect(mockQuery.mock.calls[0][1]).toEqual(["entry-1"]);
 		});
 
 		it("reads as empty while the image tables are undeployed, rethrows other errors", async () => {
@@ -1165,12 +1237,7 @@ describe("tanahpedia service", () => {
 
 		it("degrades entity images on missing schema and rethrows otherwise", async () => {
 			mockQuery.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
-			await expect(getEntityImages("entity-1")).resolves.toEqual([]);
-
-			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
-			await expect(getEntityImages("entity-1")).rejects.toThrow(
-				"connection lost",
-			);
+			await expect(getEntityImagesForEntry("entry-1")).resolves.toEqual([]);
 
 			mockQuery.mockRejectedValueOnce(new Error("connection lost"));
 			await expect(getEntityImagesForEntry("entry-1")).rejects.toThrow(
@@ -1345,6 +1412,53 @@ describe("tanahpedia service", () => {
 			await expect(getPersonPlaceFacts("entity-1")).rejects.toThrow(
 				"connection lost",
 			);
+		});
+	});
+
+	describe("getPersonPreviewFacts", () => {
+		it("returns empty preview facts when the entity has no person row", async () => {
+			mockQuery.mockResolvedValueOnce([]);
+
+			await expect(getPersonPreviewFacts("entity-x")).resolves.toEqual({
+				roles: [],
+				places: null,
+			});
+			expect(mockQuery).toHaveBeenCalledTimes(1);
+		});
+
+		it("shares one person lookup between the role and place reads", async () => {
+			mockQuery
+				.mockResolvedValueOnce([{ personId: "person-1" }])
+				.mockResolvedValueOnce([{ role: "KING" }, { role: "PROPHET" }])
+				.mockResolvedValueOnce([
+					{
+						fact: "birth",
+						placeName: "ארץ ישראל",
+						placeText: null,
+						entryUniqueName: "ארץ-ישראל",
+					},
+				]);
+
+			await expect(getPersonPreviewFacts("entity-1")).resolves.toEqual({
+				roles: ["KING", "PROPHET"],
+				places: {
+					birth: { label: "ארץ ישראל", entryUniqueName: "ארץ-ישראל" },
+					activity: [],
+					death: null,
+				},
+			});
+			expect(mockQuery).toHaveBeenCalledTimes(3);
+			expect(mockQuery.mock.calls[0][1]).toEqual(["entity-1"]);
+			expect(mockQuery.mock.calls[1][1]).toEqual([
+				"person-1",
+				"person-1",
+				"person-1",
+			]);
+			expect(mockQuery.mock.calls[2][1]).toEqual([
+				"person-1",
+				"person-1",
+				"person-1",
+			]);
 		});
 	});
 });

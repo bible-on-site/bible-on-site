@@ -29,7 +29,11 @@ export const REFERENCE_SELECTS: Record<string, string> = {
 			`SELECT r.id,e.name,r.entity_id AS ownerId FROM tanahpedia_${kind} r JOIN tanahpedia_entity e ON e.id=r.entity_id`,
 		]),
 	),
-	entity: "SELECT id,name FROM tanahpedia_entity",
+	place: `SELECT r.id,e.name,r.entity_id AS ownerId,EXISTS(
+		SELECT 1 FROM tanahpedia_entry_entity ee JOIN tanahpedia_entry entry ON entry.id=ee.entry_id
+		WHERE ee.entity_id=r.entity_id AND entry.unique_name<>''
+	) AS hasEntry FROM tanahpedia_place r JOIN tanahpedia_entity e ON e.id=r.entity_id`,
+	entity: "SELECT id,name,entity_type AS entityType FROM tanahpedia_entity",
 	entry: "SELECT id,title AS name FROM tanahpedia_entry",
 	person_name:
 		"SELECT n.id,n.person_id AS ownerId,CONCAT(e.name,' - ',n.name) AS name FROM tanahpedia_person_name n JOIN tanahpedia_person p ON p.id=n.person_id JOIN tanahpedia_entity e ON e.id=p.entity_id",
@@ -93,13 +97,37 @@ export async function readContributionRecord(
 	forSource = false,
 	current = true,
 ): Promise<ChangeState | null> {
-	const spec = CONTRIBUTION_RECORDS[kind];
-	const row = await txQueryOne<ChangeState>(
+	const rows = await readContributionRecords(
 		conn,
-		`SELECT ${columns(spec)} FROM ${spec.table} r WHERE r.id=?${spec.where && !forSource ? ` AND ${spec.where}` : ""}${current ? " FOR UPDATE" : ""}`,
+		kind,
 		[id],
+		forSource,
+		current,
 	);
-	return row ? normalize(kind, row) : null;
+	return rows.get(id) ?? null;
+}
+/** Read same-kind records in one exact-key query while preserving per-row
+ * normalization and missing-row behavior. */
+export async function readContributionRecords(
+	conn: PoolConnection,
+	kind: ContributionRecordKind,
+	ids: readonly string[],
+	forSource = false,
+	current = true,
+): Promise<Map<string, ChangeState>> {
+	const uniqueIds = [...new Set(ids)].sort();
+	if (!uniqueIds.length) return new Map();
+	const spec = CONTRIBUTION_RECORDS[kind];
+	const rows = await txQuery<ChangeState & { id: string }>(
+		conn,
+		`SELECT r.id,${columns(spec)} FROM ${spec.table} r WHERE r.id IN (${uniqueIds.map(() => "?").join(",")})${spec.where && !forSource ? ` AND ${spec.where}` : ""}${current ? " FOR UPDATE" : ""}`,
+		[...uniqueIds],
+	);
+	return new Map(
+		rows.map(
+			({ id, ...state }) => [String(id), normalize(kind, state)] as const,
+		),
+	);
 }
 export async function structuredReferenceLabels(
 	conn: PoolConnection,

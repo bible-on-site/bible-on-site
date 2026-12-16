@@ -24,7 +24,14 @@ internal static class PerushNoteBlob
 
     internal readonly record struct Note(int PerushId, int Pasuk, int NoteIdx, string Content);
 
-    internal static List<Note> Decode(byte[] blob, Func<int, int, bool>? include = null)
+    internal static List<Note> Decode(byte[] blob, Func<int, int, bool>? include = null) =>
+        DecodeCore(blob, include == null ? null : (perushId, pasuk, _) => include(perushId, pasuk));
+
+    /// <summary>Decode only exact note identities; skipped content never materializes as UTF-16 strings.</summary>
+    internal static List<Note> DecodeSelected(byte[] blob, Func<int, int, int, bool> include) =>
+        DecodeCore(blob, include);
+
+    private static List<Note> DecodeCore(byte[] blob, Func<int, int, int, bool>? include)
     {
         using var stream = new ZLibStream(new MemoryStream(blob, writable: false), CompressionMode.Decompress);
         using var reader = new BinaryReader(stream, Encoding.UTF8);
@@ -47,7 +54,7 @@ internal static class PerushNoteBlob
             {
                 throw new InvalidDataException("Perushim note blob record is implausibly large.");
             }
-            if (include != null && !include((int)perushId, (int)pasuk))
+            if (include != null && !include((int)perushId, (int)pasuk, (int)noteIdx))
             {
                 SkipContent(stream, len, skipBuffer);
                 continue;

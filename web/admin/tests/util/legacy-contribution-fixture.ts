@@ -66,7 +66,11 @@ export async function insertLegacyOpenContribution(
 			const { indexContributionSubjects } = await import(
 				"~/server/tanahpedia/contribution-subjects-store.server"
 			);
+			const { syncContributionAffectedIndex } = await import(
+				"~/server/tanahpedia/contribution-store.server"
+			);
 			await indexContributionSubjects(tx, stored, { historical: true });
+			await syncContributionAffectedIndex(tx, stored, { created: true });
 		}
 		return stored;
 	});

@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import {
 	type EntityExternalReference,
 	EXTERNAL_REFERENCE_SUBJECT_KIND,
@@ -22,7 +22,7 @@ export interface PlaceIdentificationRow {
 	modern_name: string | null;
 	latitude: number | null;
 	longitude: number | null;
-	polygon: ReturnType<typeof parseGeoJsonPolygonColumn>;
+	polygon: ReturnType<typeof parseTrustedGeoJsonPolygonColumn>;
 }
 
 /** A person place fact is either a linked place entity or free text. */
@@ -369,7 +369,7 @@ export async function loadEntryStructuralContext(
 						modern_name: i.modern_name,
 						latitude: toNum(i.latitude),
 						longitude: toNum(i.longitude),
-						polygon: parseGeoJsonPolygonColumn(i.polygon),
+						polygon: parseTrustedGeoJsonPolygonColumn(i.polygon),
 					})),
 				};
 			}

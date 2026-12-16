@@ -136,6 +136,20 @@ test("completion binds successful history to the current task, native image and 
 	assert.deepEqual(f.calls, []);
 });
 
+test("completion accepts explicitly disabled early success criteria", async () => {
+	const f = completionFixture();
+	const earlySuccessCriteria = {
+		enable: false,
+		healthyPercent: 100,
+		sourceServiceRevisionCleanup: "BLOCKING",
+	};
+	f.deployment.deploymentConfiguration.earlySuccessCriteria =
+		structuredClone(earlySuccessCriteria);
+	f.state.service.deploymentConfiguration.earlySuccessCriteria =
+		structuredClone(earlySuccessCriteria);
+	assert.equal(await f.aws.completion(f.state, f.next, f.image), true);
+});
+
 test("native rollback accepts a newly started task running the verified source revision", async () => {
 	const f = completionFixture();
 	const originalTaskArn = taskArn("a");
@@ -392,19 +406,13 @@ for (const [label, mutate] of [
 		},
 	],
 	[
-		"early success",
-		(f) => {
-			f.deployment.earlySuccessCriteria = { enabled: true };
-		},
-	],
-	[
 		"configured early success",
 		(f) => {
 			f.deployment.deploymentConfiguration.earlySuccessCriteria = {
-				enabled: true,
+				enable: true,
 			};
 			f.state.service.deploymentConfiguration.earlySuccessCriteria = {
-				enabled: true,
+				enable: true,
 			};
 		},
 	],

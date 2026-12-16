@@ -382,6 +382,79 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void HomeTileUnderTheFixedHeaderScrollsUpFromOneSurfaceSnapshot()
+    {
+        // The tile still overlaps the screen, but ends at y=120 above the scroll view's y=199.
+        const string tile = "HomeDailyPerek";
+        var observations = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            PageSource = "<AppiumAUT/>",
+            Respond = criteria => Equals(criteria, tile)
+                ? new object[] { ++observations == 1
+                    ? Entry("tile", displayed: false, x: 22, y: -106, width: 358, height: 226)
+                    : Entry("tile", x: 22, y: 345, width: 358, height: 226) }
+                : new object[] { Entry("scroller", y: 199, width: 402, height: 641) }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        var result = new PerekPage(driver, new IosPlatformAdapter()).ScrollToVisible(tile);
+
+        Assert.Equal("tile", result.Id);
+        var moves = JsonSerializer.SerializeToElement(Assert.Single(executor.Actions))
+            .GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(298, moves[0].GetProperty("y").GetInt32());
+        Assert.Equal(599, moves[2].GetProperty("y").GetInt32());
+        Assert.Equal(3, executor.Lookups); // hidden tile, surface, visible tile
+        Assert.DoesNotContain(DriverCommand.GetPageSource, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Theory]
+    [InlineData(true, 72, 48)]
+    [InlineData(false, 32, 68)]
+    public void IosPageDragUsesTheTallestVisibleSurfaceOrFallsBackToTheGestureBand(
+        bool hasSurface, int startY, int endY)
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => hasSurface
+                ? new object[]
+                {
+                    Entry("hidden", displayed: false, width: 100, height: 100),
+                    Entry("adjacent", x: 101, width: 100, height: 100),
+                    Entry("strip", width: 100, height: 15),
+                    Entry("list", x: 10, y: 40, width: 60, height: 50)
+                }
+                : Array.Empty<object>()
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var adapter = new IosPlatformAdapter();
+        if (hasSurface)
+        {
+            adapter.ScrollPageDown(driver);
+        }
+        else
+        {
+            adapter.ScrollPageUp(driver);
+        }
+
+        Assert.Equal(1, executor.Lookups);
+        Assert.Equal("-ios predicate string", executor.LastParameters!["using"]);
+        Assert.Equal("type IN {'XCUIElementTypeScrollView','XCUIElementTypeCollectionView','XCUIElementTypeTable'}",
+            executor.LastParameters["value"]);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.IsElementDisplayed, executor.Commands);
+        var moves = JsonSerializer.SerializeToElement(Assert.Single(executor.Actions))
+            .GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(hasSurface ? 40 : 50, moves[0].GetProperty("x").GetInt32());
+        Assert.Equal(startY, moves[0].GetProperty("y").GetInt32());
+        Assert.Equal(endY, moves[2].GetProperty("y").GetInt32());
+    }
+
+    [Fact]
     public void ScrollToVisibleAcceptsAHomeTileWhoseFinalLookupEndsAfterTheDeadline()
     {
         const string automationId = "HomeDailyPerek";
@@ -821,6 +894,7 @@ public sealed class NativeSnapshotTests
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
         public int WindowWidth { get; init; } = 100;
+        public int WindowHeight { get; init; } = 100;
         public bool TryAddCommand(string name, CommandInfo? info) => true;
         public void Dispose() { }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
@@ -887,7 +961,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = 100 };
+                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = WindowHeight };
             }
             else if (command.Name == DriverCommand.GetElementText)
             {

@@ -4,7 +4,7 @@
 //! readings without pretending to be one reading-unit parent.
 use async_graphql::{ComplexObject, Context, ErrorExtensions, InputObject, Result, SimpleObject};
 
-use crate::{providers::Database, services::moed_service};
+use crate::{dtos::article::Article, providers::Database, services::moed_service};
 
 /// One inclusive canonical scripture range inside a moed section.
 #[derive(SimpleObject, Debug, Clone, PartialEq)]
@@ -59,6 +59,10 @@ pub struct Moed {
     /// Ordered ids of explicitly linked articles (the `articles` union read
     /// resolves the actual Article rows together with range-matched ones).
     pub explicit_article_ids: Vec<i32>,
+    /// Catalogue-resolver batch preload — `None` means this moed was loaded
+    /// outside the catalogue and `articles` resolves its own union read.
+    #[graphql(skip)]
+    pub preloaded_articles: Option<Vec<Article>>,
 }
 
 #[ComplexObject]
@@ -66,11 +70,20 @@ impl Moed {
     /// The moed's articles: the deduplicated union of explicit links and
     /// articles whose scripture coverage overlaps the stored ranges —
     /// the same union the public detail page renders.
-    async fn articles(&self, ctx: &Context<'_>) -> Result<Vec<crate::dtos::article::Article>> {
+    async fn articles(&self, ctx: &Context<'_>) -> Result<Vec<Article>> {
+        if let Some(articles) = &self.preloaded_articles {
+            return Ok(articles.clone());
+        }
         let db = ctx.data::<Database>()?;
-        moed_service::articles_for_moed(db, self)
-            .await
-            .map_err(|e| e.extend())
+        let lookahead = ctx.look_ahead();
+        moed_service::articles_for_moed_projected(
+            db,
+            self,
+            lookahead.field("articleContent").exists(),
+            lookahead.field("coveringSources").exists(),
+        )
+        .await
+        .map_err(|e| e.extend())
     }
 }
 
