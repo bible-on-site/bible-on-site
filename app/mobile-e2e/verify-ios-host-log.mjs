@@ -98,7 +98,8 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
 // evidence of a failed shutdown, nor proof of its reason or requesting client.
 export async function verifyIosHostLog({ udid, artifact,
   execute = promisify(execFile), stream = startNativeLog, observe = observeIosHostLog,
-  classicStream = startIosClassicHostLog, report = () => {}, signal, shutdownTimeoutMs = 30000,
+  classicStream = startIosClassicHostLog, report = () => {}, signal,
+  shutdownTimer = () => AbortSignal.timeout(30000),
   observationWindow = () => AbortSignal.timeout(5000), home = homedir() }) {
   assert.match(udid, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
   // The measurement adds bounded stages (environment, debug persistence, a
@@ -213,9 +214,22 @@ export async function verifyIosHostLog({ udid, artifact,
     const args = ["simctl", "shutdown", udid];
     // Older Node releases omit a timeout flag on execFile errors. Use our
     // own abort reason and join the child even if execFile rejects early.
-    const clientTimer = AbortSignal.timeout(shutdownTimeoutMs);
-    const shutdown = execute("xcrun", args, { signal: AbortSignal.any([deadline, clientTimer]) });
-    const closed = shutdown.child && new Promise(resolve => shutdown.child.once("close", resolve));
+    const clientTimer = shutdownTimer();
+    const shutdown = execute("xcrun", args, {
+      signal: AbortSignal.any([deadline, clientTimer]), killSignal: "SIGKILL",
+    });
+    // execFile can reject before close. Even if inherited pipes stay open,
+    // the outer deadline must still release the observers and log settings.
+    const closed = shutdown.child && new Promise(resolve => {
+      const finish = () => {
+        deadline.removeEventListener("abort", finish);
+        shutdown.child.off("close", finish);
+        resolve();
+      };
+      if (deadline.aborted) return finish();
+      deadline.addEventListener("abort", finish, { once: true });
+      shutdown.child.once("close", finish);
+    });
     request = { command: "xcrun", args, pid: shutdown.child?.pid ?? null,
       requestedAt: new Date().toISOString() };
     report({ udid, stage, at: request.requestedAt, ...request });
