@@ -50,9 +50,11 @@ describe("GET /api/search", () => {
 		expect((await requestFor("?q=%20%20")).status).toBe(400);
 	});
 
-	it("rejects an overlong q with 414", async () => {
-		const res = await requestFor(`?q=${"א".repeat(300)}`);
+	it("rejects a 257-character q with 414 without searching", async () => {
+		const res = await requestFor(`?q=${"א".repeat(257)}`);
 		expect(res.status).toBe(414);
+		expect((await res.json()).error).toBe("invalid_query");
+		expect(mockSearch).not.toHaveBeenCalled();
 	});
 
 	it("rejects an out-of-range limit", async () => {

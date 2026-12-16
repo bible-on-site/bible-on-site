@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { searchSite } from "@/lib/search/service";
 import {
+	isSearchQueryOverlong,
 	parseSearchTypes,
 	SEARCH_LIMIT_DEFAULT,
 	type SearchResponse,
@@ -41,7 +42,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 	const types = parseSearchTypes(resolved.type);
 	let response: SearchResponse | null = null;
 	let searchFailed = false;
-	if (query) {
+	if (query && !isSearchQueryOverlong(query)) {
 		try {
 			response = await searchSite(query, types, {
 				limit: SEARCH_LIMIT_DEFAULT,

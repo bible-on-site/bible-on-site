@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { searchSite } from "@/lib/search/service";
 import {
+	isSearchQueryOverlong,
 	parseSearchTypes,
 	SEARCH_LIMIT_MAX,
-	SEARCH_QUERY_MAX_CHARS,
 } from "@/lib/search/types";
 
 /**
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
 	const url = new URL(request.url);
 	const raw = url.searchParams.get("q") ?? "";
 	const phrase = raw.trim();
-	if (phrase.length === 0 || phrase.length > SEARCH_QUERY_MAX_CHARS) {
+	if (phrase.length === 0 || isSearchQueryOverlong(phrase)) {
 		return NextResponse.json(
 			{ error: "invalid_query" },
 			{ status: phrase.length === 0 ? 400 : 414 },
