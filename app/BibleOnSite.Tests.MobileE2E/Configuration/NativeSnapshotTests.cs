@@ -125,6 +125,57 @@ public sealed class NativeSnapshotTests
     }
 
     [Theory]
+    [InlineData(true, 75, "ב והארץ")]
+    [InlineData(false, 75, "א בראשית")]
+    [InlineData(true, 134, "א בראשית")]
+    [InlineData(true, 110, "א בראשית")]
+    public void FirstPasukBelowToolbarUsesTheTopUncoveredSnapshot(bool showToolbar, int firstY, string expected)
+    {
+        // The failed iOS capture retained א at y=75..110 behind the title
+        // at y=72..124. A partially exposed row must still count as visible.
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            StaleOnText = true,
+            Respond = criteria => criteria switch
+            {
+                "PerekSource" => new object[] { Entry("source", displayed: showToolbar, x: 70, y: 72, width: 204, height: 52) },
+                "PasukText" => new object[]
+                {
+                    Entry("offscreen", x: 440, y: 132),
+                    Entry("א בראשית", x: 22, y: firstY, width: 358, height: 35),
+                    Entry("ג ויאמר", x: 22, y: 241, width: 358, height: 35),
+                    Entry("ב והארץ", x: 22, y: Math.Max(141, firstY + 42), width: 358, height: 69)
+                },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.Equal(expected, page.FirstPasukBelowToolbar());
+        Assert.Equal(2, executor.Lookups);
+        Assert.DoesNotContain(DriverCommand.GetElementText, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Fact]
+    public void CoveredPasukAloneIsNotEvidenceOfScroll()
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "PerekSource" => new object[] { Entry("source", y: 20, height: 40) },
+                "PasukText" => new object[] { Entry("א בראשית", y: 25, height: 20) },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        Assert.Null(new PerekPage(driver, new IosPlatformAdapter()).FirstPasukBelowToolbar());
+    }
+
+    [Theory]
     [InlineData("PerekSource", "בראשית א")]
     [InlineData("PasukText", "א בראשית ברא")]
     public void ReaderTextUsesTheCurrentSnapshotWhenTheNativeElementIsRecycled(string automationId, string text)

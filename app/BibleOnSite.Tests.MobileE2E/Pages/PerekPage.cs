@@ -254,6 +254,20 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     public string Source => WaitForText("PerekSource");
     public string FirstPasuk => WaitForText("PasukText");
 
+    // WDA can keep a displayed row behind the floating title after a drag.
+    // Use the current title frame because scrolling can also hide the toolbar.
+    internal string? FirstPasukBelowToolbar()
+    {
+        if (driver is not IosSnapshotDriver)
+        {
+            return FirstPasuk;
+        }
+        var toolbarBottom = FindVisible(platform.AutomationId("PerekSource")).FirstOrDefault()?.Frame.Bottom ?? 0;
+        return FindVisible(platform.AutomationId("PasukText"))
+            .Where(row => row.Frame.Bottom > toolbarBottom)
+            .MinBy(row => row.Frame.Top)?.ConditionElement.Text;
+    }
+
     private string WaitForText(string automationId)
     {
         string text = string.Empty;
