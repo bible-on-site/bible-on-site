@@ -3,6 +3,11 @@ import sharp from "sharp";
 import { test } from "../../../util/playwright/test-fixture";
 import { waitForVisibleTurnContent } from "../../../util/turn-probe";
 
+// All six cases load the same spread and compare overlapping book captures.
+// Use one worker for this file so concurrent loads do not compete for the
+// first visible frame. Each case still runs in its own browser context.
+test.describe.configure({ mode: "default" });
+
 for (const mode of ["leaf", "pinned", "hidden"] as const) {
 	for (const direction of ["backward", "forward"] as const) {
 		test(`exposed paper keeps its text during a held ${direction} turn with ${mode} bookmarks`, async ({
@@ -26,10 +31,8 @@ for (const mode of ["leaf", "pinned", "hidden"] as const) {
 			}, mode);
 			// Kings I 20 has real text on both neighboring spreads, away from the TOC.
 			await page.goto("/929/307?book", { waitUntil: "load" });
-			// A font swap can invalidate the first painted spread. Check the
-			// visible pages after layout settles, using the same five-second guard.
-			await page.evaluate(() => document.fonts.ready);
 			await waitForVisibleTurnContent(page);
+			await page.evaluate(() => document.fonts.ready);
 			const spread = await page
 				.locator(".he-book .page.current-page")
 				.evaluateAll((pages) =>
