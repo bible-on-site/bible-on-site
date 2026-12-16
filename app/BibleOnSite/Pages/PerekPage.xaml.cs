@@ -157,6 +157,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 IsSelectableUnit = perekId => perekId is >= 1 and <= 929,
                 CurrentUnitId = () => _viewModel.PerekId,
                 NavigateToUnitAsync = perekId => _viewModel.NavigateToPerekAsync(perekId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForPerek(),
             });
