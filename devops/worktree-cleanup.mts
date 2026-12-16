@@ -530,7 +530,7 @@ const website = "web/bible-on-site";
 const stagedAssets = new Map<string, string>(
 	STAGED_ASSETS.map(([src, dst]) => [
 		`${website}/${dst}`,
-		fileURLToPath(new URL(`../web/shared/branding/${src}`, import.meta.url)),
+		`web/shared/branding/${src}`,
 	]),
 );
 const stagedDirs = new Set([
@@ -542,13 +542,17 @@ const stagedDirs = new Set([
 // Git collapses ignored brand directories into a single !! entry. Verify the
 // actual contents, including edits to known filenames, before deleting them.
 function matchesStagedAsset(root: string, path: string): boolean {
-	const source = stagedAssets.get(path);
-	if (!source) return false;
+	const relativeSource = stagedAssets.get(path);
+	if (!relativeSource) return false;
+	// Older branches can ship a different revision of the same logo.
+	const source = join(root, relativeSource);
+	const canonical = lstatSync(source);
+	if (!canonical.isFile()) return false;
 	const target = join(root, path);
 	const file = lstatSync(target);
 	return (
 		file.isFile() &&
-		file.size === statSync(source).size &&
+		file.size === canonical.size &&
 		readFileSync(target).equals(readFileSync(source))
 	);
 }

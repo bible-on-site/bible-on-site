@@ -417,23 +417,23 @@ describe("isRegenerableIgnored", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));
 		const logos = "web/bible-on-site/public/images/logos";
 		const header = `${logos}/header-logo.svg`;
-		const source = new URL(
-			"../web/shared/branding/logos/header-logo.svg",
-			import.meta.url,
-		);
+		const source = "web/shared/branding/logos/header-logo.svg";
 		try {
 			execFileSync("git", ["init", "--quiet", root]);
 			writeFileSync(join(root, ".gitignore"), `${logos}/\n`);
 			mkdirSync(join(root, logos), { recursive: true });
-			copyFileSync(source, join(root, header));
+			mkdirSync(join(root, "web/shared/branding/logos"), { recursive: true });
+			writeFileSync(join(root, source), "older checkout logo");
+			copyFileSync(join(root, source), join(root, header));
 			assert.equal(isRegenerableIgnored(`${logos}/`, root), true);
 			assert.equal(isRegenerableIgnored(header, root), true);
 			const sibling = "web/bible-on-site/public/images/tracked.svg";
 			writeFileSync(join(root, sibling), "tracked");
-			execFileSync("git", ["-C", root, "add", ".gitignore", sibling]);
+			execFileSync("git", ["-C", root, "add", ".gitignore", sibling, source]);
 			const tracked = new Map([
 				[".gitignore", "tracked"],
 				[sibling, "tracked"],
+				[source, "tracked"],
 			]);
 			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
 			for (const name of ["brand-preview.svg", "custom.log"]) {
@@ -465,6 +465,10 @@ describe("isRegenerableIgnored", () => {
 				false,
 			);
 			assert.equal(isRegenerableIgnored(logos), false);
+			copyFileSync(join(root, source), join(root, header));
+			rmSync(join(root, source));
+			assert.equal(isRegenerableIgnored(header, root), false);
+			assert.equal(isRegenerableIgnored(logos, root), false);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
