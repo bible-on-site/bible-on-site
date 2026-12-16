@@ -103,6 +103,8 @@ beforeEach(() => {
 		{ ...pending.changes[0], before: { displayName: "current" } },
 	]);
 	mocks.query.mockImplementation(async (sql: string, params: unknown[]) => {
+		if (sql.includes("tanahpedia_contribution_affected_index"))
+			return openProjectionRows();
 		if (sql.includes("MAX(number)")) return [{ lastNumber: 2 }];
 		if (sql.includes("SELECT id,number,data"))
 			return params[0] === 0
@@ -113,6 +115,12 @@ beforeEach(() => {
 		return [];
 	});
 });
+
+function openProjectionRows() {
+	return [...mocks.items.values()]
+		.filter((item) => item.kind === "pr" && item.state === "open")
+		.map((item) => ({ id: item.id, number: item.number }));
+}
 
 describe("article reference comparison outside a content merge", () => {
 	function articleProposal() {
@@ -239,11 +247,13 @@ describe("article reference comparison outside a content merge", () => {
 describe("pending proposal base refresh", () => {
 	it("reads JSON-encoded queue snapshots and handles non-Error refresh failures", async () => {
 		mocks.query.mockImplementation(async (sql: string, params: unknown[]) =>
-			sql.includes("MAX(number)")
-				? [{ lastNumber: 2 }]
-				: params[0] === 0
-					? [{ id: ID, number: 1, data: JSON.stringify(pending) }]
-					: [],
+			sql.includes("tanahpedia_contribution_affected_index")
+				? openProjectionRows()
+				: sql.includes("MAX(number)")
+					? [{ lastNumber: 2 }]
+					: params[0] === 0
+						? [{ id: ID, number: 1, data: JSON.stringify(pending) }]
+						: [],
 		);
 		mocks.prepare.mockRejectedValue("non-Error failure");
 		expect((await refreshPendingContributionBases(trigger)).blocked).toBe(1);
@@ -259,13 +269,19 @@ describe("pending proposal base refresh", () => {
 			else pending.changes[0].targetId = OTHER;
 			mocks.items.set(ID, pending);
 			mocks.query.mockImplementation(async (sql: string, params: unknown[]) =>
-				sql.includes("MAX(number)")
-					? [{ lastNumber: 2 }]
-					: params[0] === 0
-						? [{ id: ID, number: 1, data: snapshot }]
-						: [],
+				sql.includes("tanahpedia_contribution_affected_index")
+					? [{ id: ID, number: snapshot.number }]
+					: sql.includes("MAX(number)")
+						? [{ lastNumber: 2 }]
+						: params[0] === 0
+							? [{ id: ID, number: 1, data: snapshot }]
+							: [],
 			);
-			await refreshPendingContributionBases(trigger);
+			await expect(refreshPendingContributionBases(trigger)).resolves.toEqual({
+				scanned: 1,
+				refreshed: 0,
+				blocked: 0,
+			});
 			expect(mocks.prepare).not.toHaveBeenCalled();
 			expect(item(ID).version).toBe(1);
 		},
@@ -373,6 +389,8 @@ describe("pending proposal base refresh", () => {
 		};
 		mocks.items.set(followingId, following);
 		mocks.query.mockImplementation(async (sql: string, params: unknown[]) => {
+			if (sql.includes("tanahpedia_contribution_affected_index"))
+				return openProjectionRows();
 			if (sql.includes("MAX(number)")) return [{ lastNumber: 3 }];
 			if (sql.includes("SELECT id,number,data"))
 				return params[0] === 0

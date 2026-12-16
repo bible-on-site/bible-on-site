@@ -191,7 +191,7 @@ export function MainAddressSection({
 					ידי הכתובת הראשית.
 				</div>
 			)}
-			{status?.kind === "free" && renaming === false && parsedName && (
+			{status?.kind === "free" && !renaming && parsedName && (
 				<p className="text-sm text-green-700">הכתובת פנויה.</p>
 			)}
 

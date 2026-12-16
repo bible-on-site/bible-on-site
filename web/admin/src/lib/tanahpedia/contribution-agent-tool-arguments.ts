@@ -3,18 +3,19 @@ import { ContributionAgentToolInputError } from "./contribution-agent-tool-error
 import { contributionArticleId } from "./contribution-article-links";
 import { contributionRecordId } from "./contribution-identifiers";
 
-const FIELDS: Record<string, readonly string[]> = {
-	discussion: ["source", "issueId", "filter", "cursor", "limit"],
-	history: ["cursor", "limit"],
-	search: ["kind", "query", "cursor", "limit"],
-	record: ["kind", "id"],
-	related: ["cursor", "limit", "id", "section"],
-	article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
-	article_mention_candidates: ["id", "quote", "cursor", "limit"],
-	scripture_occurrences: ["spellings", "book", "cursor", "limit"],
-	scripture_chapter: ["perekId", "cursor", "limit"],
-	place_profile_words: ["id", "cursor", "limit"],
-};
+export const CONTRIBUTION_AGENT_TOOL_FIELDS: Record<string, readonly string[]> =
+	{
+		discussion: ["source", "issueId", "filter", "cursor", "limit"],
+		history: ["cursor", "limit"],
+		search: ["kind", "query", "cursor", "limit"],
+		record: ["kind", "id"],
+		related: ["cursor", "limit", "id", "section"],
+		article_text: ["id", "cursor", "limit", "citationCursor", "citationLimit"],
+		article_mention_candidates: ["id", "quote", "cursor", "limit"],
+		scripture_occurrences: ["spellings", "book", "cursor", "limit"],
+		scripture_chapter: ["perekId", "cursor", "limit"],
+		place_profile_words: ["id", "cursor", "limit"],
+	};
 const ARTICLE_REFERENCES = new Set([
 	"article",
 	"article_author",
@@ -48,13 +49,17 @@ export function validateContributionAgentToolArguments(
 	name: string,
 	raw: unknown,
 ): Record<string, unknown> {
-	if (!Object.hasOwn(FIELDS, name))
+	if (!Object.hasOwn(CONTRIBUTION_AGENT_TOOL_FIELDS, name))
 		throw new Error("Unsupported contribution agent tool");
 	try {
 		if (!raw || typeof raw !== "object" || Array.isArray(raw))
 			throw new Error("Invalid read arguments");
 		const args = raw as Record<string, unknown>;
-		if (Object.keys(args).some((key) => !FIELDS[name].includes(key)))
+		if (
+			Object.keys(args).some(
+				(key) => !CONTRIBUTION_AGENT_TOOL_FIELDS[name].includes(key),
+			)
+		)
 			throw new Error("Unsupported read argument");
 		if (name === "article_text") {
 			articleId(args.id);

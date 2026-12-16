@@ -262,9 +262,7 @@ public partial class Pasuk : ObservableObject
         {
             var segment = Segments[i];
             bool isLast = i == Segments.Count - 1;
-            var displayValue = segment.Type is SegmentType.Ktiv or SegmentType.Qri
-                ? TaamimVariants.DisplayValue(PerekId, PasukNum, SegmentIndexOffset + i + 1, segment.Value)
-                : segment.Value;
+            var displayValue = TaamimVariants.SegmentDisplayValue(this, i);
 
             switch (segment.Type)
             {

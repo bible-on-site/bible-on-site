@@ -8,6 +8,7 @@
  * the scripture applies on perek boundaries.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
+import DOMPurify from "isomorphic-dompurify";
 import { RangedPerushView } from "../../../src/app/components/reading/RangedPerushView";
 import type { RangedPerushNote } from "../../../src/lib/perushim";
 
@@ -169,6 +170,29 @@ describe("RangedPerushView", () => {
 			(el) => el.getAttribute("data-reading-unit"),
 		);
 		expect(keys).toEqual(["2:4:0", "3:4:0", "3:4:1", "3:15:0"]);
+	});
+
+	it("does not sanitize unchanged notes again when unrelated props rerender", () => {
+		const sanitizeSpy = jest.spyOn(DOMPurify, "sanitize");
+		const view = render(
+			<RangedPerushView
+				name='רש"י'
+				parshanName='רש"י'
+				notes={crossPerekNotes}
+				onBack={jest.fn()}
+			/>,
+		);
+		expect(sanitizeSpy).toHaveBeenCalledTimes(crossPerekNotes.length);
+		sanitizeSpy.mockClear();
+		view.rerender(
+			<RangedPerushView
+				name='רש"י'
+				parshanName='רש"י'
+				notes={crossPerekNotes}
+				onBack={jest.fn()}
+			/>,
+		);
+		expect(sanitizeSpy).not.toHaveBeenCalled();
 	});
 
 	describe("reading metrics", () => {

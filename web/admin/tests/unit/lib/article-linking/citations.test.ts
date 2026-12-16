@@ -375,6 +375,35 @@ describe("extractCitations", () => {
 			expect(resolved).toHaveLength(1);
 			expect(resolved[0].perekId).toBe(18);
 		});
+
+		it("resolves a sefer after quote punctuation separated by whitespace", () => {
+			const { resolved, ambiguous } = extractCitations(
+				'ראה: " בראשית יח, ב.',
+				catalogue,
+			);
+			expect(ambiguous).toHaveLength(0);
+			expect(resolved).toHaveLength(1);
+			expect(resolved[0].quote).toBe("בראשית יח, ב");
+		});
+
+		it("ignores empty normalized sefer names without hiding valid citations", () => {
+			const withBlankSefer = {
+				...catalogue,
+				perakim: [
+					...catalogue.perakim,
+					{
+						id: 9999,
+						seferName: '""',
+						additionalLetter: null,
+						perekInContext: 1,
+						pasukCount: 1,
+					},
+				],
+			};
+			const { resolved } = extractCitations("בראשית יח, ב.", withBlankSefer);
+			expect(resolved).toHaveLength(1);
+			expect(resolved[0].perekId).toBe(18);
+		});
 	});
 });
 

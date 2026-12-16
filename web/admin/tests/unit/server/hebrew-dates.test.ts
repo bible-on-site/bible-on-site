@@ -227,6 +227,16 @@ describe("invalidateUnsentBulletinsForHebrewDates", () => {
 		expect(mocks.query).toHaveBeenCalledTimes(1);
 	});
 
+	it("bounds the bulletin scan to dates that can still be sent", async () => {
+		mocks.query.mockResolvedValueOnce([]);
+		await invalidateUnsentBulletinsForHebrewDates([
+			{ hebrew_month: 11, hebrew_day: 9 },
+		]);
+		expect(mocks.query.mock.calls[0][0]).toContain(
+			"bulletin_date >= UTC_DATE()",
+		);
+	});
+
 	it("swallows a missing-schema error silently", async () => {
 		mocks.query.mockRejectedValue({ code: "ER_NO_SUCH_TABLE" });
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

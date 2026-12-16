@@ -24,11 +24,6 @@ public partial class DisplayPreferencesPage : PreferencesPageBase
         BindingContext = viewModel;
     }
 
-    /// <summary>
-    /// RadioButton group handlers for הסתר שם השם. Only CheckedChanged with
-    /// e.Value == true applies a selection (a deselected sibling fires the same
-    /// event with false and must not overwrite the choice).
-    /// </summary>
     /// <summary>Android-only in-app Back/Up override (#2467) — same
     /// CheckedChanged contract as the masking radio handlers.</summary>
     private void OnBackButtonRadioChanged(object? sender, CheckedChangedEventArgs e)
@@ -46,6 +41,9 @@ public partial class DisplayPreferencesPage : PreferencesPageBase
         };
     }
 
+    // RadioButton group handlers for הסתר שם השם: only CheckedChanged with
+    // e.Value == true applies a selection (a deselected sibling fires the same
+    // event with false and must not overwrite the choice).
     private void OnMaskElohimRadioChanged(object? sender, CheckedChangedEventArgs e)
     {
         if (!e.Value || sender is not RadioButton rb)

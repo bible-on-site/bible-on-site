@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "data/recitation"))
 from audit import audit
 from audit_native import audit_native, NATIVE
 from publish import DATABASE, chapters_in, extract, publish
-from playback import load_playback
+from playback import MANIFEST, load_playback, validate_playback
 
 CATALOG = "recitation-catalog.json"
 DOWNLOAD_ATTEMPTS = 4
@@ -112,6 +112,10 @@ def asset_download_url(url, origin=None):
     return f"{target.scheme}://{target.netloc}{urlsplit(url).path}"
 
 
+def load_playback_manifest():
+    return json.loads(MANIFEST.read_text())
+
+
 def audio_cache_key(platform, intermediate=None):
     """Reuse audio across timing/catalog edits; invalidate only changed byte inventories."""
     database = intermediate or ROOT / "data/recitation/recitation.sqlite"
@@ -121,7 +125,11 @@ def audio_cache_key(platform, intermediate=None):
                          or any(c not in "0123456789abcdef" for c in sha) for _, sha in tracks):
         raise ValueError("Invalid audio identity inventory")
     use_opus = platform in ("Android", "iOS")
-    hashes = {load_playback(pid, sha)["sha256"] if use_opus else sha for pid, sha in tracks}
+    if use_opus:
+        manifest = load_playback_manifest()
+        hashes = {validate_playback(manifest, pid, sha)["sha256"] for pid, sha in tracks}
+    else:
+        hashes = {sha for _, sha in tracks}
     identity = hashlib.sha256("\n".join(sorted(hashes)).encode("ascii")).hexdigest()
     return f"recitation-audio-v2-{'opus' if use_opus else 'mp3'}-{identity}"
 

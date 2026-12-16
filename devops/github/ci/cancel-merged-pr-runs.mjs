@@ -3,7 +3,16 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { POLICY, queueRef, fullQueue, durableJournal } from "./reap-obsolete-merge-groups.mjs";
+import stableStringify from "../../stable-json.mjs";
+import {
+  POLICY,
+  queueRef,
+  fullQueue,
+  durableJournal,
+  positive,
+  hex as sha,
+  repository as ownRepository,
+} from "./reap-obsolete-merge-groups.mjs";
 
 // Every non-terminal provider state stays in scope: waiting/pending runs can
 // belong to non-CI workflows whose later starts do not retrigger this pass.
@@ -11,10 +20,7 @@ const statuses = ["queued", "in_progress", "pending", "waiting"];
 const events = ["pull_request", "merge_group", "dynamic"];
 const requestBatchSize = 4;
 const maxPaginationPages = 10;
-const sha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
-const positive = value => Number.isSafeInteger(value) && value > 0;
 function requireValue(value, message) { if (!value) throw new Error(message); }
-function ownRepository(value) { return value?.id === POLICY.repositoryId && value.full_name === POLICY.repository; }
 
 function identity(run) {
   requireValue(positive(run?.id) && positive(run.workflow_id) && ownRepository(run.repository)
@@ -361,8 +367,8 @@ export async function main({ env = process.env, args = process.argv.slice(2), ap
     journal: durableJournal(`${directory}/merged-actions.jsonl`) });
   const path = `${directory}/merged-proof.json`;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(report, null, 2) + "\n");
-  console.log(JSON.stringify(report));
+  await writeFile(path, stableStringify(report) + "\n");
+  console.log(stableStringify(report));
   return report;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

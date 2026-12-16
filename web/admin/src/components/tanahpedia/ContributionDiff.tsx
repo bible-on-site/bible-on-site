@@ -27,7 +27,7 @@ import {
 } from "~/lib/tanahpedia/contributions";
 import { ENTITY_TYPE_LABELS } from "~/lib/tanahpedia/labels";
 import { toHebrewLetters } from "~/utils/hebrew";
-import { validateGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygon } from "../../../../shared/tanahpedia/geojson";
 import { ContributionArticleLinkDiff } from "./ContributionArticleLinks";
 import { ContributionArticleMentionDiff } from "./ContributionArticleMentions";
 import { ContributionPlaceProfileDiff } from "./ContributionPlaceProfile";
@@ -162,11 +162,13 @@ function Coordinates({ change }: { change: ReviewedChange }) {
 			Object.hasOwn(change.before, "polygon")
 				? { ...entry.state, polygon: change.before.polygon }
 				: entry.state;
-		const parsed = validateGeoJsonPolygon(state?.polygon);
+		// Reviewed contribution states were strictly validated when written;
+		// rendering their diff only needs cheap trusted canonicalization.
+		const polygon = parseTrustedGeoJsonPolygon(state?.polygon);
 		return {
 			...entry,
 			state,
-			polygon: parsed.valid ? parsed.polygon : null,
+			polygon,
 			hasPin:
 				typeof state?.latitude === "number" &&
 				typeof state?.longitude === "number",

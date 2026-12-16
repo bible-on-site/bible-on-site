@@ -22,6 +22,7 @@ public class TaamimModePicker : Picker
     internal TaamimModePicker(PreferencesService preferences)
     {
         _preferences = preferences;
+        FontFamily = BrandFonts.RegularFamily;
         ItemsSource = Labels;
         Title = "טעמי עשרת הדברות";
         AutomationId = "TaamimModePicker";

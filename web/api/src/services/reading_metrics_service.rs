@@ -434,8 +434,7 @@ mod tests {
         use sea_orm::sqlx;
         use sea_orm::sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 
-        let url = std::env::var("ARTICLE_SEARCH_LOCK_TEST_DB_URL")
-            .expect("isolated fixture URL");
+        let url = std::env::var("ARTICLE_SEARCH_LOCK_TEST_DB_URL").expect("isolated fixture URL");
         let options: MySqlConnectOptions = url.parse().expect("valid fixture URL");
         assert_eq!(options.get_database(), Some("article_search_lock_test"));
         let pool = MySqlPoolOptions::new()
@@ -548,7 +547,10 @@ mod tests {
             .await
             .expect("perek metric unsigned decoding");
         assert_eq!(
-            perek_metrics.get(&657).expect("perek metric row").calc_version,
+            perek_metrics
+                .get(&657)
+                .expect("perek metric row")
+                .calc_version,
             65_535
         );
 

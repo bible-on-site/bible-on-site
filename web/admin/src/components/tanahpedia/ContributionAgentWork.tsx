@@ -10,8 +10,6 @@ import type {
 	ContributionGeneration,
 } from "~/lib/tanahpedia/contributions";
 
-export { latestContributionAgentResponses as latestAgentResponses } from "~/lib/tanahpedia/contribution-agent-responses";
-
 export function isAgentAssigned(item: Contribution): boolean {
 	return item.assignee.kind === "local_llm" || item.assignee.kind === "aws_llm";
 }

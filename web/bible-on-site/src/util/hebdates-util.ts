@@ -24,7 +24,7 @@ export function uniformMonthToTemporalMonthCode(
 		return "M06";
 	}
 	if (uniformMonth >= 7 && uniformMonth <= 12) {
-		// Nisan through Elul (offset by 1 for Temporal)
+		// Nisan through Elul
 		return uniformMonth <= 9 ? `M0${uniformMonth}` : `M${uniformMonth}`;
 	}
 	if (uniformMonth === 13) {
@@ -197,7 +197,6 @@ export class HebrewDate {
 			return this;
 		}
 
-		// Calculate days to go back or forward
 		let daysBack = currentDay - dayOfWeek;
 		if (daysBack < 0) daysBack += 7;
 

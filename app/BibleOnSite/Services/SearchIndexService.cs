@@ -30,6 +30,15 @@ public sealed class SearchIndexService : IAsyncDisposable
     // the adopted file has. null = the notes table is not ready or unsniffed.
     private bool? _notesDocumentsCarryText;
 
+    // Debounced searches overlap heavily. Cache plaintext slim-index hit
+    // bodies by exact identity so unchanged prefix/phrase hits skip even the
+    // blob read and HTML transform; the byte bound keeps long commentary notes
+    // from becoming an unbounded search-resident copy of the pack.
+    private readonly BoundedLruCache<(string Generation, int PerekId, int Pasuk, int PerushId, int NoteIdx), string> _noteBodyCache = NewNoteBodyCache();
+
+    private static BoundedLruCache<(string Generation, int PerekId, int Pasuk, int PerushId, int NoteIdx), string> NewNoteBodyCache() =>
+        new(256, 8 * 1024 * 1024, static body => body.Length * 2 + 32);
+
     // The e2e warmup gate: stays closed until the reader's first load settles.
     private static int _startupSettleSignaled;
     private static bool IsStartupSettleSignaled => Volatile.Read(ref _startupSettleSignaled) == 1;
@@ -403,21 +412,68 @@ public sealed class SearchIndexService : IAsyncDisposable
         {
             return;
         }
-        // The perush names the reader path maps are irrelevant to hit bodies.
-        var unused = new Dictionary<int, Perush>();
-        foreach (var perek in rows.GroupBy(row => row.PerekId))
+
+        var cache = _noteBodyCache;
+        // The index fingerprint embeds the notes build timestamp and search
+        // normalization. Keying bodies by it lets entries survive no-op notes
+        // operations while a genuinely replaced generation can never hit them.
+        var generation = _ready.GetValueOrDefault("notes", "");
+        var missesByPerek = new Dictionary<int, List<IndexRow>>();
+        foreach (var row in rows)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var notes = await _notes.LoadNotesForPerekAsync(perek.Key, unused);
+            var key = (generation, row.PerekId, row.PasukNum, row.PerushId, row.NoteIdx);
+            if (cache.TryGet(key, out var cached))
+            {
+                row.Body = cached;
+            }
+            else
+            {
+                if (!missesByPerek.TryGetValue(row.PerekId, out var misses))
+                {
+                    misses = [];
+                    missesByPerek[row.PerekId] = misses;
+                }
+                misses.Add(row);
+            }
+        }
+        if (missesByPerek.Count == 0)
+        {
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        // One SQLite round-trip reads every compressed perek involved in the
+        // fallback candidate set; decompression then overlaps on workers and
+        // materializes only the exact note identities the slim index hit.
+        var blobs = await _notes.LoadNoteBlobsAsync(missesByPerek.Keys);
+        var decodeTasks = missesByPerek.Select(pair =>
+        {
+            var needed = pair.Value
+                .Select(row => (row.PerushId, row.PasukNum, row.NoteIdx))
+                .ToHashSet();
+            return Task.Run(() =>
+            {
+                var notes = blobs.TryGetValue(pair.Key, out var blob)
+                    ? PerushNoteBlob.DecodeSelected(blob,
+                        (perushId, pasuk, noteIdx) => needed.Contains((perushId, pasuk, noteIdx)))
+                    : [];
+                return (Rows: pair.Value, Notes: notes);
+            });
+        }).ToArray();
+        var decodedGroups = await Task.WhenAll(decodeTasks).WaitAsync(cancellationToken);
+
+        foreach (var (perekRows, notes) in decodedGroups)
+        {
             var bodies = new Dictionary<(int Pasuk, int PerushId, int NoteIdx), string>();
             foreach (var note in notes)
             {
-                bodies[(note.Pasuk, note.PerushId, note.NoteIdx)] = note.NoteContent;
+                var key = (generation, perekRows[0].PerekId, note.Pasuk, note.PerushId, note.NoteIdx);
+                bodies[(note.Pasuk, note.PerushId, note.NoteIdx)] =
+                    cache.GetOrAdd(key, () => SearchText.PlainText(note.Content));
             }
-            foreach (var row in perek)
+            foreach (var row in perekRows)
             {
-                row.Body = SearchText.PlainText(
-                    bodies.GetValueOrDefault((row.PasukNum, row.PerushId, row.NoteIdx), ""));
+                row.Body = bodies.GetValueOrDefault((row.PasukNum, row.PerushId, row.NoteIdx), "");
             }
         }
     }

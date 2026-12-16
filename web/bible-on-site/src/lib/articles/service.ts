@@ -422,8 +422,8 @@ export async function getArticleSummariesForRangeGroups(
 	const byUnit: ArticleSummary[][] = rangeGroups.map(() => []);
 	if (sliceGroups.every((slices) => slices.length === 0)) return byUnit;
 	const slicesTable = groupedSliceSelects(sliceGroups);
-	const groupOrder = `GROUP BY sm.unit_order, a.id, a.perek_id, a.author_id, a.abstract, a.name, a.priority, au.name
-		 ORDER BY sm.unit_order ASC, first_slice_order ASC, a.priority ASC`;
+	const groupOrder = `GROUP BY matched.unit_order, matched.id, matched.perek_id, matched.author_id, matched.abstract, matched.name, matched.priority, matched.author_name
+		 ORDER BY matched.unit_order ASC, first_slice_order ASC, matched.priority ASC`;
 	const selectSummary = `SELECT
 			sm.unit_order AS unit_order,
 			MIN(sm.slice_order) AS first_slice_order,
@@ -432,27 +432,54 @@ export async function getArticleSummariesForRangeGroups(
 		 FROM tanah_article a
 		 JOIN tanah_author au ON a.author_id = au.id
 		 JOIN (${slicesTable.sql}) sm`;
-	const coveringSourceSql = `${selectSummary}
-			ON (a.coverage_verified = TRUE AND EXISTS (
-				SELECT 1 FROM tanah_article_covering_source cs
-				WHERE cs.article_id = a.id
-					AND cs.perek_id = sm.perek_id
-					AND cs.pasuk BETWEEN sm.start_pasuk AND sm.end_pasuk))
-			OR (a.coverage_verified = FALSE
+	// The two coverage cases are disjoint (coverage_verified TRUE vs
+	// FALSE), so UNION ALL plus the outer GROUP BY reproduces the exact
+	// grouped rows of a single OR-ed join — while giving MySQL an
+	// indexable access path per branch instead of a correlated EXISTS
+	// probe per article×slice pair: verified matches drive from
+	// idx_covering_source_perek_pasuk into the article primary key,
+	// unverified matches drive from idx_article_perek. The slices table
+	// is inlined once per branch, so its params repeat in branch order.
+	const summaryColumns = `sm.unit_order AS unit_order, sm.slice_order,
+			a.id, a.perek_id, a.author_id, a.abstract, a.name, a.priority,
+			au.name AS author_name`;
+	const coveringSourceSql = `SELECT
+			matched.unit_order AS unit_order,
+			MIN(matched.slice_order) AS first_slice_order,
+			matched.id, matched.perek_id, matched.author_id, matched.abstract,
+			matched.name, matched.priority, matched.author_name
+		 FROM (
+			SELECT ${summaryColumns}
+			 FROM (${slicesTable.sql}) sm
+			 JOIN tanah_article_covering_source cs
+				ON cs.perek_id = sm.perek_id
+				AND cs.pasuk BETWEEN sm.start_pasuk AND sm.end_pasuk
+			 JOIN tanah_article a ON a.id = cs.article_id
+			 JOIN tanah_author au ON a.author_id = au.id
+			 WHERE a.coverage_verified = TRUE
+			 UNION ALL
+			SELECT ${summaryColumns}
+			 FROM (${slicesTable.sql}) sm
+			 JOIN tanah_article a
+				ON a.perek_id = sm.perek_id
+				AND a.coverage_verified = FALSE
 				AND a.perek_id BETWEEN 1 AND 929
-				AND a.perek_id = sm.perek_id)
+			 JOIN tanah_author au ON a.author_id = au.id
+		 ) matched
 		 ${groupOrder}`;
 	// Pre-upgrade-schema fallback mirroring getArticleSummariesForRanges:
 	// match every article through its primary perek alone.
+	const fallbackGroupOrder = `GROUP BY sm.unit_order, a.id, a.perek_id, a.author_id, a.abstract, a.name, a.priority, au.name
+		 ORDER BY sm.unit_order ASC, first_slice_order ASC, a.priority ASC`;
 	const primaryPerekSql = `${selectSummary}
 			ON a.perek_id = sm.perek_id
 		 WHERE a.perek_id BETWEEN 1 AND 929
-		 ${groupOrder}`;
+		 ${fallbackGroupOrder}`;
 	try {
-		const rows = await query<GroupedArticleSummaryRow>(
-			coveringSourceSql,
-			slicesTable.params,
-		).catch((error: unknown) => {
+		const rows = await query<GroupedArticleSummaryRow>(coveringSourceSql, [
+			...slicesTable.params,
+			...slicesTable.params,
+		]).catch((error: unknown) => {
 			if (!isMissingMysqlSchema(error)) throw error;
 			console.warn(
 				"Article covering-source schema is not deployed yet; " +

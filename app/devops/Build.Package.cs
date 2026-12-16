@@ -77,6 +77,12 @@ partial class Build
                     Serilog.Log.Warning("Skipping iOS packaging - not running on macOS");
                 }
             }
+
+            var scrubbed = ScrubPackagedApiSigningAssets(SourceDirectory);
+            if (scrubbed > 0)
+            {
+                Serilog.Log.Information("Removed {Count} cacheable API signing credential intermediates", scrubbed);
+            }
         });
 
     /// <summary>
@@ -90,12 +96,40 @@ partial class Build
         tokenPath.WriteAllText(Environment.GetEnvironmentVariable("MAPBOX_PUBLIC_TOKEN") ?? "");
     }
 
+    /// <summary>
+    /// Packages the API request-signing credential (API_SIGNING_KEY env,
+    /// "key-id:secret") as a raw asset. An empty file parses to no credential,
+    /// preserving the unsigned local-development fallback.
+    /// </summary>
+    internal static void WriteApiSigningKeyFile(AbsolutePath sourceDirectory)
+    {
+        var keyPath = sourceDirectory / "Resources" / "Raw" / "api-signing-key.txt";
+        keyPath.WriteAllText(Environment.GetEnvironmentVariable("API_SIGNING_KEY") ?? "");
+    }
+
+    /// <summary>
+    /// Removes raw credential copies staged under obj after the signed package
+    /// is complete. The final artifact keeps its credential, while cacheable
+    /// intermediates remain restorable by validation runs that do not receive
+    /// repository secrets. The source asset is intentionally left in place.
+    /// </summary>
+    internal static int ScrubPackagedApiSigningAssets(AbsolutePath sourceDirectory)
+    {
+        var intermediates = sourceDirectory.GlobFiles("obj/**/api-signing-key.txt");
+        foreach (var intermediate in intermediates)
+        {
+            File.Delete(intermediate);
+        }
+        return intermediates.Count;
+    }
+
     Target PackagePrepare => _ => _
         .Description("Prepare for packaging by restoring the appropriate platform")
         .Unlisted()
         .Executes(() =>
         {
             WriteMapboxTokenFile();
+            WriteApiSigningKeyFile(SourceDirectory);
 
             var platforms = Platform.Equals("All", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Android", OperatingSystem.IsMacOS() ? "iOS" : "Windows" }

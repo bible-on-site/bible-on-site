@@ -128,6 +128,15 @@ describe("engagement panel", () => {
 		mocks.query.mockRejectedValue(new Error("connection lost"));
 		await expect(readEmailEngagementPanel()).rejects.toThrow("connection lost");
 	});
+	it("limits the edition set before joining recipient history", async () => {
+		mocks.query.mockResolvedValue([]);
+		await readEmailEngagementPanel();
+		const sql = String(mocks.query.mock.calls[0][0]);
+		const limit = sql.indexOf("LIMIT 30");
+		const recipientJoin = sql.indexOf("tanah_daily_bulletin_email_recipient");
+		expect(limit).toBeGreaterThan(-1);
+		expect(recipientJoin).toBeGreaterThan(limit);
+	});
 });
 
 describe("inactivity unsubscribe confirmation", () => {

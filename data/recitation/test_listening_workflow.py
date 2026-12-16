@@ -60,6 +60,10 @@ class ConcernWorkflowTests(unittest.TestCase):
     def fetch(self, suffix):
         if suffix == "/api/preparation-workload":
             return self.review.preparation_workload()
+        if suffix == "/api/export-revision":
+            return {"version": 1, "revision": digest_json({
+                "feedback": self.review.feedback_revision(),
+                "actionResponses": self.workflow.actions.response_revision()})}
         self.assertEqual(suffix, "/api/export")
         return {"version": 1, **self.review.export_feedback(), "actionResponses": self.workflow.actions.responses(),
                 "publicationStatus": "held", **deepcopy(self.extra_feedback)}
@@ -375,6 +379,32 @@ class ConcernWorkflowTests(unittest.TestCase):
         self.builder.assert_called_once()
         self.writer.assert_called_once()
 
+    def test_idle_poll_skips_processing_until_the_input_revision_changes(self):
+        workflow = self.make_workflow([])
+        workflow.run(once=True)
+
+        with (patch.object(workflow, "_process_contexts", side_effect=AssertionError("unexpected poll work")),
+              patch.object(workflow, "refresh", side_effect=AssertionError("unexpected poll refresh"))):
+            workflow.run(once=True)
+
+        self.assertEqual(workflow.run(once=True)["state"], "waiting_for_actions")
+
+    def test_revision_poll_failure_does_not_exit_worker_before_the_next_poll(self):
+        workflow = self.make_workflow([])
+        original_fetch = workflow.fetch
+        state = {"failed": False}
+
+        def flaky_fetch(suffix):
+            if suffix == "/api/export-revision" and not state["failed"]:
+                state["failed"] = True
+                raise OSError("review server restarting")
+            return original_fetch(suffix)
+
+        workflow.fetch = flaky_fetch
+        workflow.run(once=True)
+        self.assertEqual(workflow.input_revision, None)
+        self.assertEqual(workflow.run(once=True)["state"], "waiting_for_actions")
+
     def test_later_problem_withdraws_local_approval_and_reopens_review_action(self):
         case = self.case()
         workflow = self.make_workflow([case])
@@ -615,7 +645,7 @@ class ConcernWorkflowTests(unittest.TestCase):
         response.close.assert_called_once_with()
         connection.close.assert_called_once_with()
 
-    def test_fetch_rejects_any_suffix_outside_its_two_fixed_get_routes_before_connecting(self):
+    def test_fetch_rejects_any_suffix_outside_its_fixed_get_routes_before_connecting(self):
         workflow = self.make_workflow([self.case()])
         rejected = ("/api/queue", "/api/export/", "/api/export?token=fixture", "/api/export#fragment",
                     "//remote.invalid/api/export", "http://127.0.0.1:8792/api/export",
