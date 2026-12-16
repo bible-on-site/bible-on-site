@@ -114,6 +114,43 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         Tap(scrollToStart);
     }
 
+    // Only a nonempty, fully readable set of other chapters proves the
+    // previous position was abandoned. Android recycles rows during a flick.
+    public void ScrollPickerAwayFrom(string chapter, Action flick)
+    {
+        var deadline = UtcNow.AddSeconds(20);
+        flick();
+        while (UtcNow < deadline)
+        {
+            bool? present = null;
+            try
+            {
+                var rows = RenderedElements("PickerPerekItem");
+                if (rows.Count > 0 && rows.All(row => row.Text.Length > 0))
+                {
+                    present = rows.Any(row => row.Text == chapter);
+                }
+            }
+            catch (StaleElementReferenceException)
+            {
+                // Discard this entire partial read. Never retry a failed gesture.
+            }
+            if (present == false)
+            {
+                return;
+            }
+            if (present == true)
+            {
+                flick();
+            }
+            else
+            {
+                Thread.Sleep(200);
+            }
+        }
+        throw new WebDriverTimeoutException($"No complete picker snapshot showed '{chapter}' scrolled away.");
+    }
+
     public void OpenPerekPicker()
     {
         const string picker = "PerekPickerPopup";

@@ -116,6 +116,7 @@ async function fixture(t, options = {}) {
   const calls = [];
   const observations = [];
   const device = { udid, state: "Booted", isAvailable: true, ...options.device };
+  const registeredContainer = typeof options.container === "function" ? options.container(container) : options.container ?? container;
   let listCalls = 0;
   const execute = async (command, args, execution) => {
     calls.push({ command, args, timeout: execution.timeout });
@@ -133,8 +134,9 @@ async function fixture(t, options = {}) {
     }
     else if (key === "simctl boot") { device.state = "Booting"; if (options.expireOnBoot) clock = 301000; }
     else if (key === "simctl bootstatus") device.state = options.postBootState ?? "Booted";
-    else if (key === "simctl spawn") stdout = "PID Status Label\n1 0 launchd_sim\n";
-    else if (key === "simctl listapps") stdout = JSON.stringify(installed ? { [bundleId]: options.missingPath ? {} : { Path: options.container ?? container } } : {});
+    else if (key === "simctl spawn") stdout = "1\n";
+    else if (key === "simctl listapps") stdout = JSON.stringify(installed ? { [bundleId]: { Path: registeredContainer } } : {});
+    else if (key === "simctl get_app_container") stdout = installed ? `${registeredContainer}\n` : "";
     else if (key === "simctl uninstall") { if (!options.stuckReset) installed = false; }
     else if (key === "simctl terminate") { if (options.terminationError) throw options.terminationError; }
     else if (key === "simctl install") {
@@ -224,7 +226,8 @@ test("normal preparation proves reset, exact installed payload and session ident
   assert.equal(result.installMs, 10);
   assert.ok(result.preparationMs >= result.installMs);
   const operations = calls.filter(call => call.command === "xcrun").map(call => call.args[1]);
-  assert.deepEqual(operations, ["list", "listapps", "uninstall", "listapps", "install", "listapps", "spawn"]);
+  assert.deepEqual(operations.slice(0, 5), ["list", "listapps", "uninstall", "listapps", "install"]);
+  assert.deepEqual(operations.slice(5).sort(), ["get_app_container", "spawn"]);
   for (const { command, args } of calls) {
     assert.ok(!["lipo", "uname", "codesign", "dotnet"].includes(command));
     if (command === "xcrun" && args[1] !== "list") assert.equal(args[2], udid);
@@ -276,6 +279,73 @@ test("the post-install source re-read overlaps the installed-bundle verification
   assert.equal(result.bundleSha256, await bundleDigest(appPath));
 });
 
+test("post-install registration overlaps byte verification before the final launch probe", async t => {
+  const { config } = await fixture(t);
+  const registrationGate = deferred();
+  const launchGate = deferred();
+  let registrationStarted = false;
+  let launchStarted = false;
+  let launchArguments;
+  const execute = (command, args, execution) => {
+    if (args[1] === "get_app_container") {
+      registrationStarted = true;
+      return registrationGate.promise.then(() => config.execute(command, args, execution));
+    }
+    if (args[1] === "spawn") {
+      launchStarted = true;
+      launchArguments = args;
+      return launchGate.promise.then(() => config.execute(command, args, execution));
+    }
+    return config.execute(command, args, execution);
+  };
+  let digests = 0;
+  const digest = (path, check) => {
+    digests++;
+    return bundleDigest(path, check);
+  };
+  const pending = prepareIosApp({ ...config, execute, digest });
+  assert(await until(() => registrationStarted));
+  assert(await until(() => digests >= 3));
+  assert.equal(launchStarted, false);
+  registrationGate.resolve();
+  assert(await until(() => launchStarted));
+  assert.deepEqual(launchArguments.slice(-2), ["launchctl", "managerpid"]);
+  launchGate.resolve();
+  assert.equal((await pending).kind, "ios-verified-install/1");
+});
+
+test("a different valid container cannot replace the registered evidence", async t => {
+  const alternateContainer = container => join(dirname(dirname(container)),
+    "B1B2C3D4-0000-4000-A000-123456789ABC", "BibleOnSite.app");
+  const probe = await fixture(t, { container: alternateContainer });
+  const alternate = alternateContainer(probe.container);
+  const execute = async (command, args, execution) => {
+    if (args[1] === "get_app_container") {
+      await mkdir(dirname(alternate), { recursive: true });
+      await cp(probe.appPath, alternate, { recursive: true });
+    }
+    return probe.config.execute(command, args, execution);
+  };
+  await assert.rejects(prepareIosApp({ ...probe.config, execute }), /registration and container evidence differ/);
+});
+
+test("ambiguous container evidence falls back without serializing the registered digest", async t => {
+  const probe = await fixture(t);
+  const stale = join(probe.root, "Devices", udid, "data/Containers/Bundle/Application",
+    "B1B2C3D4-0000-4000-A000-123456789ABC", "BibleOnSite.app");
+  await mkdir(stale, { recursive: true });
+  const sourceGate = deferred();
+  const digested = [];
+  const digest = (path, check) => {
+    digested.push(path);
+    return digested.length === 2 ? sourceGate.promise : bundleDigest(path, check);
+  };
+  const pending = prepareIosApp({ ...probe.config, digest });
+  assert(await until(() => digested.length >= 3));
+  sourceGate.resolve(await bundleDigest(probe.appPath));
+  assert.equal((await pending).kind, "ios-verified-install/1");
+});
+
 test("a confirmed absent app needs no uninstall", async t => {
   const { config, calls } = await fixture(t, { installed: false });
   await prepareIosApp(config);
@@ -323,7 +393,6 @@ for (const [name, options, message] of [
   ["reset without absence", { stuckReset: true }, /reset left/],
   ["failed install", { fail: "simctl install" }, /failed simctl install/],
   ["unregistered install", { unregistered: true }, /did not register/],
-  ["missing container path", { missingPath: true }, /container path/],
   ["different native payload", { changedInstalled: "BibleOnSite" }, /bytes differ/],
   ["different woven IL", { changedInstalled: "BibleOnSite.dll" }, /bytes differ/],
   ["different recorder", { changedInstalled: "AltCover.Recorder.g.dll" }, /bytes differ/],

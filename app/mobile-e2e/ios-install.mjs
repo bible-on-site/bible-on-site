@@ -250,7 +250,7 @@ export async function prepareIosApp({
     // process environment, observer token or arbitrary subprocess output.
     const allowed = command === "plutil" && args[0] === "-convert" ||
       command === "xcrun" && args[0] === "simctl" &&
-      ["list", "boot", "bootstatus", "listapps", "terminate", "uninstall", "install", "spawn"].includes(args[1]);
+      ["list", "boot", "bootstatus", "listapps", "terminate", "uninstall", "install", "get_app_container", "spawn"].includes(args[1]);
     if (!allowed || args.some(argument => typeof argument !== "string")) throw new Error("Unrecognized iOS preparation command.");
     const commandStarted = now();
     const commandIdentity = { command, argv: [...args] };
@@ -340,37 +340,76 @@ export async function prepareIosApp({
     const installStarted = now();
     await run("xcrun", ["simctl", "install", udid, appPath]);
     const installMs = now() - installStarted;
-    const postInstallApps = await installedApps();
-    const installedRecord = postInstallApps[bundleId];
-    if (!installedRecord || typeof installedRecord !== "object" || Array.isArray(installedRecord)) {
-      throw new Error("iOS install did not register the AUT.");
-    }
-    // listapps already reports the installed bundle's exact Path. Reusing that
-    // record avoids the extra get_app_container round trip that timed out on
-    // the hosted runner while preserving the same container proof.
-    const installedPath = installedRecord.Path;
-    if (typeof installedPath !== "string") throw new Error("iOS install did not report the AUT container path.");
     const containerRoot = join(await realpath(devicesRoot), udid, "data/Containers/Bundle/Application");
-    const installedRealPath = await realpath(installedPath);
-    const parts = relative(containerRoot, installedRealPath).split(sep);
-    const [containerId, containerApp] = parts;
-    if (!isAbsolute(installedPath) || installedRealPath === appPath || parts.length !== 2 ||
-        !uuid.test(containerId) || containerApp !== "BibleOnSite.app") {
-      throw new Error("iOS install did not identify this simulator's exact AUT container.");
-    }
-    // The source re-read for mutation detection overlaps the installed-bundle
-    // verification (identical work, finishing together) instead of serializing
-    // after it; any source bytes written during or after the install still
-    // differ from the verified digest.
+    const validateInstalledPath = async installedPath => {
+      if (typeof installedPath !== "string" || !installedPath) {
+        throw new Error("iOS install did not report the AUT container path.");
+      }
+      const installedRealPath = await realpath(installedPath);
+      const parts = relative(containerRoot, installedRealPath).split(sep);
+      const [containerId, containerApp] = parts;
+      if (!isAbsolute(installedPath) || installedRealPath === appPath || parts.length !== 2 ||
+          !uuid.test(containerId) || containerApp !== "BibleOnSite.app") {
+        throw new Error("iOS install did not identify this simulator's exact AUT container.");
+      }
+      return installedRealPath;
+    };
+    const installedPathHint = async () => {
+      let entries;
+      try { entries = await readdir(containerRoot, { withFileTypes: true }); }
+      catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        return undefined;
+      }
+      let hint;
+      for (const entry of entries) {
+        if (!uuid.test(entry.name) || !entry.isDirectory()) continue;
+        const candidate = join(containerRoot, entry.name, "BibleOnSite.app");
+        const exists = await lstat(candidate).then(entryStat => entryStat.isDirectory(), error => {
+          if (error?.code === "ENOENT") return false;
+          throw error;
+        });
+        if (!exists) continue;
+        if (hint) return undefined;
+        hint = candidate;
+      }
+      return hint;
+    };
+    const hintedPath = await installedPathHint();
+    const hintedRealPath = hintedPath ? await validateInstalledPath(hintedPath) : undefined;
+    // The direct registration probe and independent byte verification are
+    // concurrent: on a cold hosted simulator simctl can wait behind first-boot
+    // services while the digest uses local I/O.
+    const registrationProbe = run("xcrun", ["simctl", "get_app_container", udid, bundleId, "app"])
+      .then(output => output.trim());
+    registrationProbe.catch(() => {});
     const sourceRedigest = digest(appPath, checkDeadline);
     sourceRedigest.catch(() => {});
-    if (await digest(installedPath, checkDeadline) !== expectedDigest ||
-        await sourceRedigest !== expectedDigest) {
+    const registrationProof = registrationProbe.then(async installedPath => {
+      if (!installedPath) throw new Error("iOS install did not register the AUT.");
+      return { installedPath, installedRealPath: await validateInstalledPath(installedPath) };
+    });
+    registrationProof.catch(() => {});
+    const installedProof = hintedPath ? digest(hintedPath, checkDeadline) :
+      registrationProof.then(({ installedPath }) => digest(installedPath, checkDeadline));
+    installedProof.catch(() => {});
+    const [registration, source, installed] = await Promise.allSettled(
+      [registrationProof, sourceRedigest, installedProof],
+    );
+    if (registration.status === "rejected") throw registration.reason;
+    if (source.status === "rejected") throw source.reason;
+    if (installed.status === "rejected") throw installed.reason;
+    const { installedRealPath } = registration.value;
+    if (hintedRealPath && hintedRealPath !== installedRealPath) {
+      throw new Error("iOS install registration and container evidence differ.");
+    }
+    const installedDigest = installed.value;
+    if (installedDigest !== expectedDigest || source.value !== expectedDigest) {
       throw new Error("Installed iOS AUT bytes differ from the exact input bundle.");
     }
     // A persisted Booted plist is not a current SimLaunchHost session. This
-    // single owned-device probe is immediately before reader attachment/launch.
-    await run("xcrun", ["simctl", "spawn", udid, "launchctl", "list"]);
+    // minimal launchd probe is immediately before reader attachment/launch.
+    await run("xcrun", ["simctl", "spawn", udid, "launchctl", "managerpid"]);
     await confirmReady({ ...identity, state: "Booted" });
     checkDeadline();
     return { kind: "ios-verified-install/1", udid, appPath: requestedAppPath, canonicalAppPath: appPath, nonce,
