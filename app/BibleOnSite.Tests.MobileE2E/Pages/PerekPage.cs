@@ -24,6 +24,40 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         WaitForReaderStartup(deadline);
     }
 
+    internal void OpenDailyPerekFromHome()
+    {
+        const string tileId = "HomeDailyPerek";
+        ScrollToVisible(tileId);
+        if (driver is not IosSnapshotDriver)
+        {
+            WaitForStartup();
+            return;
+        }
+
+        // On return from the parasha the Home scroll position is retained.
+        // WDA marks a partially exposed card hittable even when its center
+        // would tap the fixed header. Recheck the settled center after a drag.
+        var deadline = UtcNow.AddSeconds(45);
+        var surface = platform.AutomationId("HomeScrollView");
+        var tile = platform.AutomationId(tileId);
+        const int maxCorrections = 3;
+        for (var attempt = 0; attempt <= maxCorrections && UtcNow < deadline; attempt++)
+        {
+            var viewport = WaitForVisibleMatch(surface, _ => true, deadline - UtcNow).Frame;
+            var target = WaitForVisibleMatch(tile, platform.CanTap, deadline - UtcNow, requireStableFrame: true).Frame;
+            var centerY = target.Top + target.Height / 2;
+            if (viewport.Contains(target.Left + target.Width / 2, centerY))
+            {
+                OpenIosStartupReader(target, deadline);
+                return;
+            }
+            if (UtcNow >= deadline || attempt == maxCorrections) { break; }
+            if (centerY < viewport.Top) { platform.ScrollPageUp(driver); }
+            else { platform.ScrollPageDown(driver); }
+        }
+        throw new WebDriverTimeoutException("The daily chapter tap point stayed outside the Home scroll view.");
+    }
+
     internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
     {
         var locator = platform.AutomationId("HomeDailyPerek");
