@@ -14,6 +14,15 @@ the run (`stopNativeLogStreams`, five-second cap each):
 | `simulator-host-classic-live.log` | `/usr/bin/tail -c +<offset> -F ~/Library/Logs/CoreSimulator/CoreSimulator.log` | CoreSimulator's plain-file log, started at a recorded byte offset (`*.source.json`). |
 | `simulator-live.log` / `automation-live.log` | `xcrun simctl spawn <udid> log stream …` | Device-scoped app/WebDriverAgent records; these die with the device. |
 
+A device-scoped reader exiting is evidence about the reader process, not by
+itself proof that the device died: Apple's in-simulator `log` client can also
+crash while the simulator remains Booted. During installation the preparation
+observer therefore checks the job device's persisted `device.plist` state.
+It fails closed when the device is not Booted or the bounded state read is
+uncertain; otherwise it reports that source as degraded diagnostic evidence
+and continues without treating a logging outage as an app installation
+failure.
+
 ## Bounded shutdown check (`verify-ios-host-log.mjs`)
 
 Runs as the *Measure simulator host lifecycle evidence* step in

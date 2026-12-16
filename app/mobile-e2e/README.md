@@ -259,8 +259,9 @@ Both legs cache the workload payload under `$DOTNET_ROOT` (`packs`,
 `<os>-<arch>-dotnet-<sdk>-<workload>-<set>` — the `dotnet workload install`
 download is a multi-GB silent NuGet fetch (~6 min cold), and restored packs
 turn the install into a verify no-op. Exact key only: a partial restore is
-worse than downloading. `DOTNET_SDK_VERSION`/`MAUI_WORKLOAD_SET` are the single
-source for the pins shared by setup-dotnet, the toolchain id and the install.
+worse than downloading. The SDK in the key is derived from root `global.json`;
+`MAUI_WORKLOAD_SET` remains the explicit workload pin shared by the toolchain
+id and install, validated against that file's sdk-manifest band.
 Saves run in the background on `push`/`workflow_dispatch` misses.
 
 ## iOS simulator state caching
@@ -305,7 +306,7 @@ measured macOS/Xcode findings.
 
 ## iOS verified installation
 
-CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
+CI starts the selected simulator before the shared-build transfer and joins its background readiness wait before test startup, so normal boot cost does not consume the Appium `NewSession` budget. Once `bootstatus` completes, that same background wait warms the device's `listapps` and `launchctl` services in parallel with Appium's slower bridge preflight, inside the original 300-second boot deadline; their first-use cost therefore overlaps artifact restoration instead of the measured installation path. `run.mjs` then owns the installation helper in its own process group and observes boot/resource evidence while the .NET harness asks for preparation over the loopback channel. The helper validates the exact simulator, bundle identity, thin arm64 iPhoneSimulator executable and complete bundle digest; resets data unless explicit review retention is requested; installs the verified bytes; and proves the installed copy through the `Path` already returned by `simctl listapps` rather than a second `get_app_container` lookup. Only the acknowledged receipt lets the harness omit `appium:app` and spend the remaining portion of the same 300-second startup deadline on `NewSession`. Replacement sessions repeat preparation, and observer or ownership failure is fatal rather than silently falling back to an unverified install.
 
 ## Running locally
 
@@ -320,11 +321,18 @@ the selected Xcode SDK, boots it, and prints the identifier and `MOBILE_OS_VERSI
 Set both for local iOS runs; CI exports them automatically. In CI,
 `ios:boot:start` runs after helper validation and kicks the asynchronous boot,
 then emits the selected device's `udid` and runtime `version` as step outputs.
+On GitHub-hosted macOS runners, the stopped simulator gets a per-device
+launchd override for PosterBoard. Its wallpaper extensions appeared during
+stalls longer than the 45-second interaction deadline. The override stays
+outside the device cache and disappears with the temporary runner. The boot
+log reports whether the job is still listed. Local boots are unchanged.
+Each shard starts downloading and validating its assignment in the background
+before boot. The selection gate joins that work before either pilot starts.
 `ios:boot:wait` receives that exact identity through `MOBILE_UDID` and
 `MOBILE_OS_VERSION`, validates the handoff against the selected Xcode SDK, and
 monitors that device without listing or selecting simulators again. Its
-`background: true` step overlaps readiness and Appium bridge preflight with
-remaining build transfer and setup. A `wait` step before the tests surfaces the
+`background: true` step overlaps readiness, Appium bridge preflight and the
+first device-service queries with remaining build transfer and setup. A `wait` step before the tests surfaces the
 finished boot and exported variables. Standalone wait without a handoff still
 selects a real available device; a partial or invalid handoff fails. Both boot
 steps retain their output in `ios-boot-start.log` and `ios-boot-wait.log` so
@@ -351,6 +359,10 @@ commentary index continues preparing.
 ESM loading without a device.
 From `app/`, `dotnet run --project devops -- TestMobileE2EUnit` checks platform
 configuration and device capabilities without a device or mobile workload.
+
+The calendar opens each of Year and Cycle once. The same fresh native tree
+supplies week widths, weekday columns, spoken days, visible chapter sources
+and review badges. Each view has an independent app launch and screenshot.
 
 Screenshots are captured for each scenario. Failed scenarios also save native
 view trees; content assertions still inspect the complete native tree.

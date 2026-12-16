@@ -1,6 +1,6 @@
 {
 	"name": "bible-on-site",
-	"version": "0.2.764",
+	"version": "0.2.766",
 	"private": true,
 	"license": "MIT",
 	"browserslist": [
@@ -60,6 +60,7 @@
 		"bidi-js": "1.1.0",
 		"gematry": "1.0.2",
 		"html-flip-book-react": "0.0.0-alpha.128",
+		"html-react-parser": "6.1.10",
 		"isomorphic-dompurify": "4.10.0",
 		"jose": "6.3.1",
 		"jsdom": "31.0.1",
@@ -68,7 +69,7 @@
 		"moment-timezone": "0.6.6",
 		"monocart-coverage-reports": "3.3.1",
 		"mpg123-decoder": "1.0.3",
-		"mysql2": "3.26.3",
+		"mysql2": "3.26.4",
 		"next": "16.5.1",
 		"ogg-opus-decoder": "1.7.5",
 		"pdf-lib": "1.17.1",

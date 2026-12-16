@@ -14,6 +14,7 @@ import {
 import type { Contribution } from "~/lib/tanahpedia/contributions";
 import { adminIsShuttingDown, onAdminShutdown } from "../admin-shutdown.server";
 import { query } from "../db";
+import { productionRuntime } from "../environment.server";
 import { currentContributionApiContract } from "./contribution-api-adapters.server";
 import {
 	ContributionQueueActivationPending,
@@ -205,6 +206,14 @@ export async function migrateOpenContributionPrs(
 
 let startup: Promise<unknown> | undefined;
 let shutdownRegistered = false;
+
+export function resumeContributionMigrationsAfterActivation(): void {
+	if (!productionRuntime()) return;
+	// The activation request may have already started a pass that observed
+	// the old gate. Wait for it to clear its guard before restarting.
+	void Promise.resolve(startup).then(ensureContributionMigrationsStarted);
+}
+
 export function ensureContributionMigrationsStarted(): void {
 	if (startup || adminIsShuttingDown()) return;
 	if (!shutdownRegistered) {

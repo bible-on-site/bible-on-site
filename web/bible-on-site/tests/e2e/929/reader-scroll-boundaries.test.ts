@@ -45,9 +45,13 @@ async function expectReaderControlsAligned(page: Page) {
 test("bottom overscroll and scrolling back keep the header and settings aligned", async ({
 	page,
 }) => {
-	await page.goto("/929/350", { waitUntil: "domcontentloaded" });
-	const article = page.getByRole("article");
-	await expect(article).toHaveAttribute("data-pasuk-navigation-ready", "");
+	await page.goto("/929/350");
+	// The server renders the article before ScrollToPasuk installs its handlers.
+	// Wait for the hydrated reader within the test's existing navigation budget.
+	const article = page
+		.getByRole("article")
+		.and(page.locator('[data-pasuk-navigation-ready=""]'));
+	await article.waitFor({ state: "visible" });
 	const reader = article.locator("..");
 
 	// Headless Chromium has no retracting address bar. Give the outer document

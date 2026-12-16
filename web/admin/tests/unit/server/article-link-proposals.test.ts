@@ -18,12 +18,8 @@ const mocks = vi.hoisted(() => {
 		query: vi.fn(),
 		queryOne: vi.fn(),
 		txExecute: vi.fn(),
-		txQueryOne: vi.fn(),
 		transaction: vi.fn(async (fn: (c: typeof conn) => unknown) => fn(conn)),
-		updateApi: vi.fn(),
-		applyDed: vi.fn(),
 		llmCall: vi.fn(),
-		apiConfigured: vi.fn(() => true),
 		llmIsConfigured: vi.fn(() => true),
 	};
 });
@@ -62,17 +58,6 @@ vi.mock("~/server/db", () => ({
 	queryOne: mocks.queryOne,
 	transaction: mocks.transaction,
 	txExecute: mocks.txExecute,
-	txQueryOne: mocks.txQueryOne,
-}));
-vi.mock("~/server/article-relationships-api", () => ({
-	articleApiConfigured: mocks.apiConfigured,
-	updateArticleRelationships: mocks.updateApi,
-}));
-vi.mock("~/server/dedication-targets.server", () => ({
-	applyArticleDedicationLink: mocks.applyDed,
-}));
-vi.mock("~/server/editor-identity", () => ({
-	resolveEditorIdentity: async () => ({ id: "editor-test" }),
 }));
 vi.mock("~/server/llm-json", () => ({
 	callOpenAiJson: mocks.llmCall,
@@ -85,14 +70,8 @@ import {
 	_setLinkLlmCaller,
 } from "~/server/article-link-pipeline";
 import {
-	applyLinkProposals,
 	generateLinkProposals,
 	getArticleLinkContribution,
-	getLinkPipelineStatus,
-	getLinkProposal,
-	listLinkProposals,
-	listLinkRuns,
-	reviewLinkProposal,
 } from "~/server/article-link-proposals";
 
 const HASH = "1449cfc42f48d66ef7ba673d68555305";
@@ -139,15 +118,7 @@ function dispatchQuery(sql: string): unknown[] {
 	if (sql.includes("tanah_article_covering_source"))
 		return [{ perekId: 1, pasuk: 1 }];
 	if (sql.includes("tanah_article_dedication")) return [];
-	if (sql.includes("tanah_article_link_proposal"))
-		return sql.includes("WHERE p.id = ?")
-			? proposalRow
-				? [proposalRow]
-				: []
-			: proposalRows;
 	if (sql.includes("tanah_article_link_checkpoint")) return [];
-	if (sql.includes("FROM tanah_article") && sql.includes("JSON_TABLE"))
-		return [articleRow];
 	if (sql.includes("FROM tanah_article WHERE id")) return [];
 	return [];
 }
@@ -155,7 +126,6 @@ function dispatchQuery(sql: string): unknown[] {
 function dispatchQueryOne(sql: string): unknown {
 	if (sql.includes("FROM tanah_article WHERE id")) return articleRow;
 	if (sql.includes("tanah_article_link_checkpoint")) return null;
-	if (sql.includes("tanah_article_link_proposal")) return proposalRow;
 	return null;
 }
 
@@ -178,69 +148,6 @@ function trackCheckpoints(initial: unknown[][] = []) {
 	);
 }
 
-let proposalRows: unknown[] = [];
-let proposalRow: Record<string, unknown> | null = null;
-
-function makeProposalRow(overrides: Record<string, unknown> = {}) {
-	return {
-		id: "prop-1",
-		run_id: "run-1",
-		article_id: 7,
-		relationship_key: "coveringSources",
-		action: "add",
-		target_json: JSON.stringify({
-			pasukCoordinates: [{ perekId: 18, pasuk: 2 }],
-		}),
-		target_label: "בראשית יח ב",
-		evidence_json: JSON.stringify([
-			{ quote: "בראשית יח, ב", spanStart: 20, spanEnd: 34 },
-		]),
-		rationale: null,
-		confidence: null,
-		conflict: null,
-		status: "approved",
-		dedupe_key: "d".repeat(64),
-		decision_key: "e".repeat(64),
-		generator: "heuristic-citations:v1",
-		model: null,
-		prompt_version: "linking-v1",
-		base_content_hash: HASH,
-		base_snapshot_json: null,
-		prompt_tokens: null,
-		completion_tokens: null,
-		review_patch_json: null,
-		review_notes: null,
-		reviewer: "editor-test",
-		reviewed_at: null,
-		applied_at: null,
-		applied_snapshot_json: null,
-		created_at: "2026-01-01 00:00:00",
-		updated_at: "2026-01-01 00:00:00",
-		...overrides,
-	};
-}
-
-const apiResult = {
-	revalidation: "APPLIED",
-	relationships: {
-		perekId: 1,
-		authorId: 2,
-		coverageVerified: true,
-		contentHash: HASH,
-		coveringSources: [
-			{ perekId: 1, pasuk: 1 },
-			{ perekId: 18, pasuk: 2 },
-		],
-	},
-	previous: {
-		perekId: 1,
-		authorId: 2,
-		coverageVerified: true,
-		contentHash: HASH,
-		coveringSources: [{ perekId: 1, pasuk: 1 }],
-	},
-};
-
 describe("article link proposals server", () => {
 	beforeEach(() => {
 		for (const mock of [
@@ -253,11 +160,7 @@ describe("article link proposals server", () => {
 			mocks.query,
 			mocks.queryOne,
 			mocks.txExecute,
-			mocks.txQueryOne,
-			mocks.updateApi,
-			mocks.applyDed,
 			mocks.llmCall,
-			mocks.apiConfigured,
 			mocks.llmIsConfigured,
 		])
 			mock.mockReset();
@@ -274,18 +177,22 @@ describe("article link proposals server", () => {
 			kind: "human",
 			isDoradsoft: true,
 		});
-		mocks.apiConfigured.mockReturnValue(true);
 		mocks.llmIsConfigured.mockReturnValue(true);
 		mocks.execute.mockResolvedValue({ affectedRows: 0 });
-		mocks.txExecute.mockResolvedValue({ affectedRows: 1, insertId: 1 });
+		mocks.txExecute.mockImplementation(
+			async (_conn: unknown, sql: string, params: unknown[]) => ({
+				affectedRows: sql.includes(
+					"INSERT IGNORE INTO tanah_article_link_proposal",
+				)
+					? Math.floor(params.length / 21)
+					: 1,
+				insertId: 1,
+			}),
+		);
 		mocks.query.mockImplementation(async (sql: string) => dispatchQuery(sql));
 		mocks.queryOne.mockImplementation(async (sql: string) =>
 			dispatchQueryOne(sql),
 		);
-		mocks.updateApi.mockResolvedValue(apiResult);
-		mocks.applyDed.mockResolvedValue({ changed: true });
-		proposalRows = [];
-		proposalRow = null;
 		_resetLinkSchemaCache();
 		_setLinkLlmCaller(null);
 	});
@@ -311,8 +218,9 @@ describe("article link proposals server", () => {
 					"INSERT IGNORE INTO tanah_article_link_proposal",
 				),
 			);
-			for (const [index, call] of inserts.entries()) {
-				const draft = result.outcomes[0].proposals[index];
+			expect(inserts).toHaveLength(1);
+			const insert = inserts[0];
+			for (const [index, draft] of result.outcomes[0].proposals.entries()) {
 				const historicalKey = createHash("sha256")
 					.update(
 						canonicalJson([
@@ -327,8 +235,8 @@ describe("article link proposals server", () => {
 						]),
 					)
 					.digest("hex");
-				expect(call[2][12]).toBe(historicalKey);
-				expect(call[2][16]).toBe("linking-v1");
+				expect(insert[2][index * 21 + 12]).toBe(historicalKey);
+				expect(insert[2][index * 21 + 16]).toBe("linking-v1");
 			}
 			const checkpoint = mocks.txExecute.mock.calls.find((call) =>
 				String(call[1]).includes("INSERT INTO tanah_article_link_checkpoint"),
@@ -339,7 +247,7 @@ describe("article link proposals server", () => {
 				"linking-v1",
 				HASH,
 				result.runId,
-				inserts.length,
+				insert[2].length / 21,
 			]);
 			expect(mocks.literalGuard).toHaveBeenCalledWith(
 				mocks.conn,
@@ -450,6 +358,35 @@ describe("article link proposals server", () => {
 				"linking-v3",
 				HASH,
 			]);
+		});
+
+		it("persists null evidence JSON for a held draft without anchored evidence", async () => {
+			_setLinkLlmCaller(async () => ({
+				content: JSON.stringify({
+					proposals: [
+						{
+							relationshipKey: "primaryPerek",
+							action: "replace",
+							target: { perekId: 18 },
+						},
+					],
+				}),
+				model: "mock-model",
+				promptTokens: 10,
+				completionTokens: 5,
+			}));
+			const result = await generateLinkProposals({
+				data: { articleIds: [7], engine: "llm" },
+			});
+			expect(result.outcomes[0].proposals).toMatchObject([
+				{ status: "held", evidence: [] },
+			]);
+			const insert = mocks.txExecute.mock.calls.find((call) =>
+				String(call[1]).includes(
+					"INSERT IGNORE INTO tanah_article_link_proposal",
+				),
+			);
+			expect(insert?.[2][7]).toBeNull();
 		});
 		it.each([false, true])(
 			"rejects an unresolved LLM coverage addition even for dryRun=%s",
@@ -778,36 +715,6 @@ describe("article link proposals server", () => {
 		);
 	});
 
-	describe("listLinkProposals", () => {
-		it("maps rows and flags stale proposals", async () => {
-			proposalRows = [
-				makeProposalRow({ base_content_hash: "0".repeat(32) }),
-				makeProposalRow({ id: "prop-2", status: "pending" }),
-			];
-			const rows = await listLinkProposals({ data: {} });
-			expect(rows).toHaveLength(2);
-			expect(rows[0].staleNow).toBe(true);
-			expect(rows[1].staleNow).toBe(false);
-			expect(mocks.query.mock.calls[1][1]).toEqual(["[7]"]);
-		});
-
-		it("applies status/article/run filters and a bounded limit", async () => {
-			await listLinkProposals({
-				data: {
-					status: "pending",
-					articleId: 7,
-					runId: "run-1",
-					limit: 9000,
-				},
-			});
-			const [sql, params] = mocks.query.mock.calls[0] as [string, unknown[]];
-			expect(sql).toContain("p.status = ?");
-			expect(sql).toContain("p.article_id = ?");
-			expect(sql).toContain("p.run_id = ?");
-			expect(params).toEqual(["pending", 7, "run-1", 500]);
-		});
-	});
-
 	describe("generateLinkProposals validation", () => {
 		it("rejects an empty article list", () => {
 			expect(() => generateLinkProposals({ data: { articleIds: [] } })).toThrow(
@@ -890,74 +797,6 @@ describe("article link proposals server", () => {
 		});
 	});
 
-	describe("getLinkProposal / listLinkRuns / status", () => {
-		it("returns the detail view with the live snapshot", async () => {
-			proposalRow = makeProposalRow();
-			mocks.queryOne.mockImplementation(async (sql: string) =>
-				sql.includes("SELECT name FROM tanah_article")
-					? { name: "מאמר בדיקה" }
-					: dispatchQueryOne(sql),
-			);
-			const detail = await getLinkProposal({ data: "prop-1" });
-			expect(detail?.articleName).toBe("מאמר בדיקה");
-			expect(detail?.liveContentHash).toBe(HASH);
-			expect(detail?.liveSnapshot.coveringSources).toEqual([
-				{ perekId: 1, pasuk: 1 },
-			]);
-		});
-
-		it("returns null for a missing proposal", async () => {
-			mocks.queryOne.mockImplementation(async () => null);
-			expect(await getLinkProposal({ data: "nope" })).toBeNull();
-		});
-
-		it("maps run summaries", async () => {
-			mocks.query.mockImplementation(async (sql: string) => {
-				if (sql.includes("GROUP BY run_id")) {
-					return [
-						{
-							run_id: "run-9",
-							generator: "heuristic-citations:v1",
-							proposals: 3,
-							pending: 1,
-							held: 1,
-							approved: 1,
-							applied: 0,
-							rejected: 0,
-							started_at: "2026-01-01 00:00:00",
-						},
-					];
-				}
-				return dispatchQuery(sql);
-			});
-			const runs = await listLinkRuns({});
-			expect(runs).toHaveLength(1);
-			expect(runs[0].runId).toBe("run-9");
-			expect(runs[0].pending).toBe(1);
-		});
-
-		it("surfaces pipeline capability", async () => {
-			const status = await getLinkPipelineStatus({});
-			expect(status.schemaReady).toBe(true);
-			expect(status.llmEnabled).toBe(true);
-			expect(status.articleApiConfigured).toBe(true);
-			expect(status.supportedKeys).toContain("coveringSources");
-			expect(status.supportedKeys).not.toContain("author");
-			expect(status.supportedKeys).toContain("moadim");
-			expect(status.pendingKeys).toContain("recurringHebrewDate");
-		});
-
-		it("reports the schema as not deployed when ensure fails", async () => {
-			mocks.execute.mockRejectedValue(
-				Object.assign(new Error("missing"), {
-					code: "ER_NO_SUCH_TABLE",
-				}),
-			);
-			const status = await getLinkPipelineStatus({});
-			expect(status.schemaReady).toBe(false);
-		});
-	});
-
 	describe("schema-missing and parse fallbacks", () => {
 		it("generates when the covering-source columns are absent", async () => {
 			const schemaErr = Object.assign(new Error("bad column"), {
@@ -976,34 +815,6 @@ describe("article link proposals server", () => {
 				data: { articleIds: [7] },
 			});
 			expect(result.outcomes[0].outcome).toBe("generated");
-		});
-
-		it("survives an unparseable stored JSON column", async () => {
-			proposalRows = [
-				makeProposalRow({ target_json: "{broken", evidence_json: "[" }),
-			];
-			const rows = await listLinkProposals({ data: {} });
-			expect(rows).toHaveLength(1);
-			expect(rows[0].target).toEqual({});
-		});
-
-		it("lists proposals that predate the review token", async () => {
-			proposalRows = [makeProposalRow({ base_content_hash: "" })];
-			const rows = await listLinkProposals({ data: {} });
-			expect(rows).toHaveLength(1);
-			expect(rows[0].staleNow).toBe(false);
-			expect(mocks.query).toHaveBeenCalledTimes(1);
-		});
-
-		it("rethrows non-schema errors from the proposal listing query", async () => {
-			mocks.query.mockImplementation(async (sql: string) => {
-				if (sql.includes("tanah_article_link_proposal"))
-					throw new Error("list boom");
-				return dispatchQuery(sql);
-			});
-			await expect(listLinkProposals({ data: {} })).rejects.toThrow(
-				"list boom",
-			);
 		});
 	});
 
@@ -1032,44 +843,7 @@ describe("article link proposals server", () => {
 		});
 	});
 
-	describe("row mapping and loader fallbacks", () => {
-		it("passes through mysql2-parsed JSON columns", async () => {
-			proposalRows = [
-				makeProposalRow({
-					target_json: {
-						pasukCoordinates: [{ perekId: 18, pasuk: 2 }],
-					} as unknown as string,
-				}),
-			];
-			const rows = await listLinkProposals({ data: {} });
-			expect(rows[0].target).toEqual({
-				pasukCoordinates: [{ perekId: 18, pasuk: 2 }],
-			});
-		});
-
-		it("maps nullable row fields to their empty defaults", async () => {
-			proposalRows = [
-				makeProposalRow({
-					base_content_hash: "",
-					confidence: "0.750",
-					reviewed_at: new Date("2026-02-02T10:00:00Z"),
-					created_at: null,
-					updated_at: null,
-				}),
-			];
-			const rows = await listLinkProposals({ data: {} });
-			expect(rows[0].confidence).toBe(0.75);
-			expect(rows[0].reviewedAt).toBe("2026-02-02T10:00:00.000Z");
-			expect(rows[0].createdAt).toBe("");
-			expect(rows[0].updatedAt).toBe("");
-			expect(rows[0].staleNow).toBe(false);
-		});
-
-		it("lists proposals without a filter payload", async () => {
-			await listLinkProposals({ data: undefined });
-			expect(mocks.query).toHaveBeenCalled();
-		});
-
+	describe("loader fallbacks", () => {
 		it("rethrows non-schema errors from the article loader", async () => {
 			mocks.queryOne.mockImplementation(async (sql: string) => {
 				if (
@@ -1112,52 +886,6 @@ describe("article link proposals server", () => {
 				data: { articleIds: [7] },
 			});
 			expect(result.outcomes[0].outcome).toBe("generated");
-		});
-
-		it("surfaces errors reading the current article", async () => {
-			proposalRow = makeProposalRow();
-			mocks.queryOne.mockImplementation(async (sql: string) => {
-				if (sql.includes("FROM tanah_article WHERE id"))
-					throw new Error("hash boom");
-				return dispatchQueryOne(sql);
-			});
-			await expect(getLinkProposal({ data: "prop-1" })).rejects.toThrow(
-				"hash boom",
-			);
-		});
-
-		it("reports that the article was deleted before reading proposal detail", async () => {
-			proposalRow = makeProposalRow();
-			mocks.queryOne.mockImplementation(async (sql: string) => {
-				if (sql.includes("FROM tanah_article WHERE id")) return null;
-				return dispatchQueryOne(sql);
-			});
-			await expect(getLinkProposal({ data: "prop-1" })).rejects.toThrow(
-				"מאמר 7 לא נמצא",
-			);
-		});
-
-		it("maps a run with a null start timestamp", async () => {
-			mocks.query.mockImplementation(async (sql: string) => {
-				if (sql.includes("GROUP BY run_id")) {
-					return [
-						{
-							run_id: "run-x",
-							generator: "heuristic-citations:v1",
-							proposals: 1,
-							pending: 0,
-							held: 0,
-							approved: 0,
-							applied: 0,
-							rejected: 0,
-							started_at: null,
-						},
-					];
-				}
-				return dispatchQuery(sql);
-			});
-			const runs = await listLinkRuns({});
-			expect(runs[0].startedAt).toBe("");
 		});
 	});
 
@@ -1253,68 +981,7 @@ describe("article link proposals server", () => {
 		);
 	});
 
-	describe("pipeline status", () => {
-		it("reports llmEnabled for an injected caller without server config", async () => {
-			mocks.llmIsConfigured.mockReturnValue(false);
-			_setLinkLlmCaller(async () => ({
-				content: "{}",
-				model: "mock",
-				promptTokens: null,
-				completionTokens: null,
-			}));
-			const status = await getLinkPipelineStatus({});
-			expect(status.llmEnabled).toBe(true);
-		});
-	});
 	describe("ordinary PR bridge", () => {
-		it("rejects legacy approval with the ordinary PR review location and no canonical write", async () => {
-			await expect(
-				reviewLinkProposal({ data: { id: "proposal-1", decision: "approve" } }),
-			).rejects.toThrow("/?tab=prs&id=ordinary-pr");
-			expect(mocks.updateApi).not.toHaveBeenCalled();
-			expect(mocks.applyDed).not.toHaveBeenCalled();
-			expect(mocks.txExecute).not.toHaveBeenCalled();
-		});
-		it("does not retain a separate legacy rejection workflow", async () => {
-			await expect(
-				reviewLinkProposal({ data: { id: "proposal-1", decision: "reject" } }),
-			).rejects.toThrow("PR #42");
-			expect(mocks.txExecute).not.toHaveBeenCalled();
-		});
-		it("requires the ordinary PR merge and reports already-merged history without applying twice", async () => {
-			expect(
-				await applyLinkProposals({ data: { ids: ["proposal-1"] } }),
-			).toEqual({
-				outcomes: [
-					{
-						id: "proposal-1",
-						outcome: "conflict",
-						detail: expect.stringContaining("/?tab=prs&id=ordinary-pr"),
-					},
-				],
-			});
-			mocks.legacy.mockResolvedValue({
-				id: "ordinary-pr",
-				number: 42,
-				state: "merged",
-			});
-			expect(
-				(await applyLinkProposals({ data: { ids: ["proposal-1"] } }))
-					.outcomes[0].outcome,
-			).toBe("already-applied");
-			expect(mocks.updateApi).not.toHaveBeenCalled();
-			expect(mocks.applyDed).not.toHaveBeenCalled();
-		});
-		it("preserves missing-record failures without inventing a PR", async () => {
-			mocks.legacy.mockResolvedValue(null);
-			await expect(
-				reviewLinkProposal({ data: { id: "missing", decision: "approve" } }),
-			).rejects.toThrow("לא נמצאה");
-			expect(
-				(await applyLinkProposals({ data: { ids: ["missing"] } })).outcomes[0]
-					.outcome,
-			).toBe("error");
-		});
 		it("requires verified contribution identity before deterministic generation can persist proposals", async () => {
 			mocks.identity.mockRejectedValue(
 				new Error("Authenticated editor required"),
@@ -1354,7 +1021,7 @@ describe("article link proposals server", () => {
 			mocks.legacy.mockResolvedValue(null);
 			expect(await getArticleLinkContribution({ data: { id } })).toBeNull();
 		});
-		it("returns the existing article PR and leaves an unfiltered queue lookup inert", async () => {
+		it("returns the existing article PR and leaves an unfiltered legacy lookup inert", async () => {
 			expect(await getArticleLinkContribution({ data: { articleId: 7 } })).toBe(
 				"ordinary-pr",
 			);

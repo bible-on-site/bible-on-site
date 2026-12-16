@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using BibleOnSite.Models;
 
@@ -35,6 +36,7 @@ public sealed class RecitationService
     private List<RecitationBookPack> _books = [];
     private readonly Func<bool> _playsOggNatively;
     private bool _initialized;
+    private string? _lastPreparedClipName;
 #pragma warning disable S3264 // Subscribed by platform XAML controls excluded from test compilation.
     public event EventHandler? Changed;
     public event EventHandler? PlaybackStopRequested;
@@ -449,15 +451,29 @@ public sealed class RecitationService
             var cache = Path.Join(_files.CacheDirectory, "recitation");
             Directory.CreateDirectory(cache);
             var chapter = Path.Join(cache, "chapter-" + track.PlaybackSha256 + ".wav");
-            // Keep the current chapter for instant replay and the two newest
-            // other files for players still opening or releasing audio
-            // asynchronously. Older files can be removed as the reader moves on.
-            foreach (var old in Directory.EnumerateFiles(cache, "*.wav")
-                .Where(old => old != chapter)
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .Skip(2))
+            string? clip = null;
+            if (intervals != null)
             {
-                try { File.Delete(old); File.Delete(old + ".sha256"); } catch (IOException) { /* The native player can retain its last file until asynchronous release. */ }
+                if (!double.IsFinite(pauseMs) || pauseMs < 0 || pauseMs > 10000)
+                {
+                    throw new InvalidDataException("Invalid verse pause.");
+                }
+                clip = ClipPath(cache, track.PlaybackSha256, intervals, pauseMs);
+            }
+
+            // A decoded chapter survives for instant replay. Deterministic
+            // clips have their own bounded cache below — deleting them here
+            // would race a playing segment with the prefetched next segment.
+            try
+            {
+                foreach (var old in Directory.EnumerateFiles(cache, "chapter-*.wav").Where(old => old != chapter))
+                {
+                    try { File.Delete(old); File.Delete(old + ".sha256"); } catch (IOException) { /* The native player can retain its last file until asynchronous release. */ }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Recitation chapter cache cleanup failed: {error.Message}");
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (intervals == null)
@@ -496,24 +512,128 @@ public sealed class RecitationService
                 return chapter;
             }
 
-            var clip = Path.Join(cache, "clip-" + Guid.NewGuid().ToString("N") + ".wav");
             if (decoder == null)
             {
                 throw new InvalidOperationException("A precise audio decoder is required.");
             }
 
-            if (!double.IsFinite(pauseMs) || pauseMs < 0 || pauseMs > 10000)
+            if (!await IsVerifiedChapterAsync(clip!, cancellationToken))
             {
-                throw new InvalidDataException("Invalid verse pause.");
+                var pcm = pauseMs > 0
+                    ? await decoder.CreateClipAsync(audio, intervals!, cancellationToken, pauseMs)
+                    : await decoder.CreateClipAsync(audio, intervals!, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var temporary = clip + ".download";
+                var temporaryDigest = temporary + ".sha256";
+                try
+                {
+                    await File.WriteAllBytesAsync(temporary, pcm, cancellationToken);
+                    if (!IsCompleteWav(temporary))
+                    {
+                        throw new InvalidDataException("Truncated decoded clip.");
+                    }
+                    var digest = Convert.ToHexStringLower(SHA256.HashData(pcm));
+                    await File.WriteAllTextAsync(temporaryDigest, digest, cancellationToken);
+                    File.Move(temporary, clip!, true);
+                    File.Move(temporaryDigest, clip + ".sha256", true);
+                }
+                finally { File.Delete(temporary); File.Delete(temporaryDigest); }
             }
-            var pcm = pauseMs > 0
-                ? await decoder.CreateClipAsync(audio, intervals!, cancellationToken, pauseMs)
-                : await decoder.CreateClipAsync(audio, intervals!, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            await File.WriteAllBytesAsync(clip, pcm, cancellationToken);
-            return clip;
+            else
+            {
+                TouchClip(clip!);
+            }
+            var clipName = Path.GetFileName(clip!);
+            PruneClipCache(cache, clipName, _lastPreparedClipName);
+            _lastPreparedClipName = clipName;
+            return clip!;
         }
         finally { _gate.Release(); }
+    }
+
+    // The decoder contract emits interleaved signed-16-bit PCM WAV. Its
+    // sample rate/channel count are deterministic functions of the exact
+    // source bytes, which PlaybackSha256 already commits to; the explicit
+    // layout version keeps future decoder output changes from reusing files.
+    private const string ClipFormatVersion = "wav-s16le-interleaved-v1";
+    private const int MaxCachedClips = 32;
+    private const long MaxCachedClipBytes = 64 * 1024 * 1024;
+
+    private static string ClipPath(string cache, string playbackSha256,
+        IReadOnlyList<(double Start, double End)> intervals, double pauseMs)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var material = ClipFormatVersion + "|" + playbackSha256 + "|" +
+            pauseMs.ToString("R", invariant) + "|" + string.Join(";",
+                intervals.Select(interval =>
+                    interval.Start.ToString("R", invariant) + "-" + interval.End.ToString("R", invariant)));
+        return Path.Join(cache, "clip-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material))) + ".wav");
+    }
+
+    private static void TouchClip(string path)
+    {
+        try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Recitation clip cache touch failed: {error.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Protect the requested clip and its predecessor during prefetch.
+    /// File times can be out of order after a clock correction or failed touch.
+    /// Use them only to rank the remaining clips for eviction.
+    /// </summary>
+    internal static void PruneClipCache(string cache, string currentClipName, string? previousClipName)
+    {
+        try
+        {
+            var clips = Directory.EnumerateFiles(cache, "clip-*.wav")
+                .Select(path => new FileInfo(path))
+                .OrderByDescending(file => file.Name == currentClipName || file.Name == previousClipName)
+                .ThenByDescending(file => file.LastWriteTimeUtc)
+                .ToList();
+            var kept = 0;
+            long keptBytes = 0;
+            foreach (var file in clips)
+            {
+                var keep = kept < 2 ||
+                    (kept < MaxCachedClips && keptBytes + file.Length <= MaxCachedClipBytes);
+                if (keep)
+                {
+                    kept++;
+                    keptBytes += file.Length;
+                    continue;
+                }
+                if (DeleteCacheFile(file.FullName))
+                {
+                    DeleteCacheFile(file.FullName + ".sha256");
+                }
+            }
+
+            // A locked WAV whose delete failed keeps its digest: dropping the
+            // sidecar would make the next hit rewrite over the player's file.
+            foreach (var sidecar in Directory.EnumerateFiles(cache, "clip-*.wav.sha256")
+                .Where(path => !File.Exists(path[..^".sha256".Length])))
+            {
+                DeleteCacheFile(sidecar);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Recitation clip cache prune failed: {error.Message}");
+        }
+    }
+
+    private static bool DeleteCacheFile(string path)
+    {
+        try { File.Delete(path); return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The native player can retain its current file until asynchronous release.
+            System.Diagnostics.Debug.WriteLine($"Recitation clip cache delete failed: {error.Message}");
+            return false;
+        }
     }
 
     private static async Task<bool> IsVerifiedChapterAsync(string path, CancellationToken cancellationToken)

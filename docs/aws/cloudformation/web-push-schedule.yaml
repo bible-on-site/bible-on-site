@@ -1,0 +1,168 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Jerusalem study-morning trigger for the existing website web push sender.
+
+Parameters:
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [DISABLED, ENABLED]
+
+Resources:
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: bible-on-site-web-push
+
+  SenderLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/bible-on-site-web-push-sender
+      RetentionInDays: 30
+
+  SenderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadSenderSecretAndWriteOwnLogs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/bible-on-site-push-send-secret"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt SenderLogGroup.Arn
+
+  Sender:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: bible-on-site-web-push-sender
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Role: !GetAtt SenderRole.Arn
+      Timeout: 300
+      MemorySize: 128
+      Code:
+        ZipFile: |
+          const { GetParameterCommand, SSMClient } = require("@aws-sdk/client-ssm");
+          const ssm = new SSMClient({});
+          const url = "https://xn--febl3a.co.il/api/push/daily";
+          const maxAgeMs = 15 * 60 * 1000;
+
+          exports.handler = async (event) => {
+            const verify = event?.kind === "web-push.verify";
+            if (!verify) {
+              if (event?.kind !== "web-push.schedule") {
+                throw new Error("Invalid reminder invocation");
+              }
+              const age = Date.now() - Date.parse(event.scheduledAt);
+              if (!Number.isFinite(age) || age < 0 || age >= maxAgeMs) {
+                throw new Error("Reminder invocation is outside its scheduled slot");
+              }
+            }
+
+            const { Parameter } = await ssm.send(new GetParameterCommand({
+              Name: "bible-on-site-push-send-secret",
+              WithDecryption: true,
+            }));
+            if (!Parameter?.Value) {
+              throw new Error("Missing web push sender credential");
+            }
+
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + Parameter.Value,
+                ...(verify && { "Content-Type": "application/json" }),
+              },
+              // An explicit empty targeting object is rejected before sending.
+              body: verify ? "{}" : undefined,
+              redirect: "error",
+              signal: AbortSignal.timeout(290_000),
+            });
+            if (response.status !== (verify ? 400 : 200)) {
+              await response.body?.cancel();
+              throw new Error("Unexpected web push sender status " + response.status);
+            }
+
+            const body = await response.json();
+            if (verify) {
+              if (body?.error !== "Invalid endpoint") {
+                throw new Error("Web push authorization probe did not reach endpoint validation");
+              }
+              console.log(JSON.stringify({ verified: true }));
+              return { verified: true };
+            }
+
+            if (typeof body?.skipped !== "string" && !Number.isInteger(body?.sent)) {
+              throw new Error("Unexpected web push sender result");
+            }
+            const result = { scheduledAt: event.scheduledAt };
+            for (const key of [
+              "skipped", "perekId", "sent", "removed", "failed", "duplicates",
+              "reminderDate", "jerusalemTime", "sentAt",
+            ]) {
+              result[key] = body[key];
+            }
+            console.log(JSON.stringify(result));
+            return result;
+          };
+
+  SenderAsyncConfiguration:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Sender
+      Qualifier: "$LATEST"
+      MaximumEventAgeInSeconds: 900
+      MaximumRetryAttempts: 0
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !GetAtt ScheduleGroup.Arn
+      Policies:
+        - PolicyName: InvokeWebPushSenderOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Sender.Arn
+
+  Schedule:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: SenderAsyncConfiguration
+    Properties:
+      Name: daily-perek-1000
+      GroupName: !Ref ScheduleGroup
+      State: !Ref ScheduleState
+      ScheduleExpression: cron(0/15 10-11 ? * SUN-THU *)
+      ScheduleExpressionTimezone: Asia/Jerusalem
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !GetAtt Sender.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"kind":"web-push.schedule","scheduledAt":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 900
+          MaximumRetryAttempts: 0

@@ -1,5 +1,6 @@
 import type { PasukCoordinate } from "~/lib/article-linking/types";
 import { canonicalJson } from "~/lib/canonical-json";
+import { record } from "./contribution-validation";
 
 /** Article ids belong to the article catalogue, not the encyclopedia UUID space. */
 export function contributionArticleId(value: unknown): string {
@@ -11,10 +12,10 @@ export function contributionArticleId(value: unknown): string {
 	return value;
 }
 
-export interface ArticleDedicationAssignment {
+export type ArticleDedicationAssignment = {
 	dedicationId: number;
 	expiresAt: string | null;
-}
+};
 
 export type ArticleLinkCommand =
 	| {
@@ -42,18 +43,18 @@ export type ArticleLinkCommand =
 	  };
 
 /** Preserve add/remove intent when an unrelated link changes during review. */
-export interface ArticleLinkChange {
+export type ArticleLinkChange = {
 	commands: ArticleLinkCommand[];
-}
+};
 
-export interface ArticleLinkChangeInput {
+export type ArticleLinkChangeInput = {
 	kind: "article_links";
 	targetId: string;
 	after: ArticleLinkChange;
-}
+};
 
 /** No prose is executable. The hashes bind evidence and recover interrupted API calls. */
-export interface ArticleLinkState {
+export type ArticleLinkState = {
 	contentHash: string;
 	sourceHash: string;
 	perekId: number;
@@ -62,13 +63,7 @@ export interface ArticleLinkState {
 	coveringSources: PasukCoordinate[];
 	dedicationAssignments: ArticleDedicationAssignment[];
 	moedIds: number[];
-}
-
-function object(value: unknown, field: string): Record<string, unknown> {
-	if (!value || typeof value !== "object" || Array.isArray(value))
-		throw new Error(`${field}: object required`);
-	return value as Record<string, unknown>;
-}
+};
 
 function fields(
 	value: Record<string, unknown>,
@@ -106,7 +101,7 @@ function list<T>(
 
 function coordinates(value: unknown): PasukCoordinate[] {
 	return list(value, "pasukCoordinates", (raw) => {
-		const input = object(raw, "coordinate");
+		const input = record(raw, "coordinate");
 		fields(input, ["perekId", "pasuk"]);
 		return {
 			perekId: id(input.perekId, "perekId"),
@@ -138,7 +133,7 @@ function expiry(value: unknown): string | null {
 }
 
 function assignment(value: unknown): ArticleDedicationAssignment {
-	const input = object(value, "dedication assignment");
+	const input = record(value, "dedication assignment");
 	fields(input, ["dedicationId", "expiresAt"]);
 	return {
 		dedicationId: id(input.dedicationId, "dedicationId"),
@@ -149,20 +144,20 @@ function assignment(value: unknown): ArticleDedicationAssignment {
 export function validateArticleLinkChange(
 	value: unknown,
 ): ArticleLinkChangeInput {
-	const input = object(value, "article link change");
+	const input = record(value, "article link change");
 	fields(input, ["kind", "targetId", "after"]);
 	if (input.kind !== "article_links")
 		throw new Error("Invalid article-link change kind");
 	const targetId = contributionArticleId(input.targetId);
-	const after = object(input.after, "article link change.after");
+	const after = record(input.after, "article link change.after");
 	fields(after, ["commands"]);
 	const commands = list(
 		after.commands,
 		"article link commands",
 		(raw): ArticleLinkCommand => {
-			const command = object(raw, "article link command");
+			const command = record(raw, "article link command");
 			fields(command, ["relationshipKey", "action", "target"]);
-			const target = object(command.target, "article link target");
+			const target = record(command.target, "article link target");
 			if (command.relationshipKey === "primaryPerek") {
 				fields(target, ["perekId"]);
 				if (command.action !== "replace")
@@ -256,7 +251,7 @@ export function validateArticleLinkChange(
 }
 
 export function validateArticleLinkState(value: unknown): ArticleLinkState {
-	const input = object(value, "article link base");
+	const input = record(value, "article link base");
 	fields(input, [
 		"contentHash",
 		"sourceHash",

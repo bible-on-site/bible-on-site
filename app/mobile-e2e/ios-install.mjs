@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { appendFileSync, createReadStream } from "node:fs";
 import { lstat, open, readlink, readdir, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { iosBootDiagnosticOutput, startIosResourceSampler, withIosResourceSampler } from "./ios-boot-diagnostics.mjs";
 
 const executeFile = promisify(execFile);
@@ -111,9 +113,78 @@ export async function verifySimulatorExecutable(path) {
 
 // Every file participates, including the woven IL/recorder and native AOT
 // payload. Checking only the launcher would accept a different managed build.
+const parallelDigestBytes = 16 * 1024 * 1024;
+
+async function digestFile(path, checkDeadline) {
+  const content = createHash("sha256");
+  for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) {
+    checkDeadline();
+    content.update(chunk);
+  }
+  return content.digest("hex");
+}
+
+function runDigestWorker(files, control, workers) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./ios-bundle-digest-worker.mjs", import.meta.url), {
+      workerData: { files: files.map(({ key, path }) => ({ key, path })), control: control.buffer },
+    });
+    workers.push(worker);
+    worker.once("message", resolve);
+    worker.once("error", reject);
+    worker.once("exit", code => {
+      if (code !== 0) reject(new Error(`iOS bundle digest worker exited with code ${code}.`));
+    });
+  });
+}
+
+async function digestFilesInParallel(files, checkDeadline) {
+  // Two lanes per digest cap the overlapped installed/source verification at
+  // four workers on the shared hosted runner.
+  const laneCount = Math.min(2, Math.max(1, availableParallelism()), files.length);
+  const lanes = Array.from({ length: laneCount }, () => ({ files: [], bytes: 0 }));
+  for (const file of [...files].sort((left, right) => right.size - left.size)) {
+    const lane = lanes.reduce((least, candidate) => candidate.bytes < least.bytes ? candidate : least);
+    lane.files.push(file);
+    lane.bytes += file.size;
+  }
+  const control = new Int32Array(new SharedArrayBuffer(4));
+  const workers = [];
+  let deadlineFailure, watching = true;
+  const watcher = (async () => {
+    while (watching && Atomics.load(control, 0) === 0) {
+      try { checkDeadline(); } catch (error) {
+        deadlineFailure ??= error;
+        Atomics.store(control, 0, 1);
+        break;
+      }
+      await delay(5);
+    }
+  })();
+  try {
+    const results = await Promise.all(lanes.map(lane => runDigestWorker(lane.files, control, workers)));
+    if (deadlineFailure) throw deadlineFailure;
+    checkDeadline();
+    const digests = new Map(results.flat());
+    for (const file of files) {
+      file.digest = digests.get(file.key);
+      if (typeof file.digest !== "string") throw new Error(`iOS bundle digest worker missed ${file.key}.`);
+    }
+  } catch (error) {
+    Atomics.store(control, 0, 1);
+    if (deadlineFailure) throw deadlineFailure;
+    throw error;
+  } finally {
+    watching = false;
+    Atomics.store(control, 0, 1);
+    await watcher;
+    await Promise.allSettled(workers.map(worker => worker.terminate()));
+  }
+}
+
 export async function bundleDigest(root, checkDeadline = () => {}) {
   root = await realpath(root);
-  const hash = createHash("sha256");
+  const entries = [], files = [];
   async function visit(directory) {
     for (const name of (await readdir(directory)).sort()) {
       checkDeadline();
@@ -126,21 +197,29 @@ export async function bundleDigest(root, checkDeadline = () => {}) {
         if (isAbsolute(target) || resolved === ".." || resolved.startsWith(`..${sep}`) || isAbsolute(resolved)) {
           throw new Error(`Bundle symlink escapes its app: ${key}`);
         }
-        hash.update(JSON.stringify([key, "link", target]));
+        entries.push({ key, type: "link", target });
       } else if (entry.isDirectory()) {
-        hash.update(JSON.stringify([key, "directory"]));
+        entries.push({ key, type: "directory" });
         await visit(path);
       } else if (entry.isFile()) {
-        const content = createHash("sha256");
-        for await (const chunk of createReadStream(path)) {
-          checkDeadline();
-          content.update(chunk);
-        }
-        hash.update(JSON.stringify([key, "file", entry.size, content.digest("hex")]));
+        const file = { key, path, size: entry.size };
+        entries.push(file);
+        files.push(file);
       } else throw new Error(`Unsupported bundle entry: ${key}`);
     }
   }
   await visit(root);
+  if (files.reduce((bytes, file) => bytes + file.size, 0) >= parallelDigestBytes && files.length > 1) {
+    await digestFilesInParallel(files, checkDeadline);
+  } else {
+    for (const file of files) file.digest = await digestFile(file.path, checkDeadline);
+  }
+  const hash = createHash("sha256");
+  for (const entry of entries) {
+    if (entry.type === "link") hash.update(JSON.stringify([entry.key, "link", entry.target]));
+    else if (entry.type === "directory") hash.update(JSON.stringify([entry.key, "directory"]));
+    else hash.update(JSON.stringify([entry.key, "file", entry.size, entry.digest]));
+  }
   return hash.digest("hex");
 }
 

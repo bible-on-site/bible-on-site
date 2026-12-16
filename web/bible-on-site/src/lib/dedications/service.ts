@@ -158,17 +158,88 @@ export async function resolveDedications(
 		if (helekId !== undefined) helekIds.add(helekId);
 	}
 
+	// The per-scope scans are independent reads — start them together so a
+	// cache-miss resolution pays one round-trip's latency instead of up to
+	// seven serialized ones. Rows are still matched in the same
+	// deterministic scope order below.
+	const [
+		perekRows,
+		seferRows,
+		helekRows,
+		parashaRows,
+		articleRows,
+		entryRows,
+		masoraRows,
+	] = await Promise.all([
+		perekIds.length > 0
+			? queryOrEmpty<{
+					perek_id_low: number;
+					perek_id_high: number;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT perek_id_low, perek_id_high, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_perek_dedication",
+				)
+			: null,
+		seferIds.size > 0
+			? queryOrEmpty<{
+					sefer_id: number;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT sefer_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_sefer_dedication",
+				)
+			: null,
+		helekIds.size > 0
+			? queryOrEmpty<{
+					helek_id: number;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT helek_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_helek_dedication",
+				)
+			: null,
+		parashaIds.length > 0
+			? queryOrEmpty<{
+					parasha_id: number;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT parasha_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_parasha_dedication",
+				)
+			: null,
+		articleIds.length > 0
+			? queryOrEmpty<{
+					article_id: number;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT article_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_article_dedication",
+				)
+			: null,
+		entryIds.length > 0
+			? queryOrEmpty<{
+					entry_id: string;
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT entry_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanahpedia_entry_dedication",
+				)
+			: null,
+		context.masora === true
+			? queryOrEmpty<{
+					dedication_id: number;
+					expires_at: string | null;
+				}>(
+					"SELECT dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_masora_dedication",
+				)
+			: null,
+	]);
+
 	const matched: Matched[] = [];
 
-	if (perekIds.length > 0) {
-		for (const row of await queryOrEmpty<{
-			perek_id_low: number;
-			perek_id_high: number;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT perek_id_low, perek_id_high, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_perek_dedication",
-		)) {
+	if (perekRows !== null) {
+		for (const row of perekRows) {
 			if (
 				isActive(row.expires_at, now) &&
 				perekIds.some((p) => row.perek_id_low <= p && p <= row.perek_id_high)
@@ -185,14 +256,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (seferIds.size > 0) {
-		for (const row of await queryOrEmpty<{
-			sefer_id: number;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT sefer_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_sefer_dedication",
-		)) {
+	if (seferRows !== null) {
+		for (const row of seferRows) {
 			if (isActive(row.expires_at, now) && seferIds.has(row.sefer_id)) {
 				matched.push({
 					dedicationId: row.dedication_id,
@@ -205,14 +270,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (helekIds.size > 0) {
-		for (const row of await queryOrEmpty<{
-			helek_id: number;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT helek_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_helek_dedication",
-		)) {
+	if (helekRows !== null) {
+		for (const row of helekRows) {
 			if (isActive(row.expires_at, now) && helekIds.has(row.helek_id)) {
 				matched.push({
 					dedicationId: row.dedication_id,
@@ -225,14 +284,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (parashaIds.length > 0) {
-		for (const row of await queryOrEmpty<{
-			parasha_id: number;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT parasha_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_parasha_dedication",
-		)) {
+	if (parashaRows !== null) {
+		for (const row of parashaRows) {
 			if (isActive(row.expires_at, now) && parashaIds.includes(row.parasha_id)) {
 				matched.push({
 					dedicationId: row.dedication_id,
@@ -245,14 +298,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (articleIds.length > 0) {
-		for (const row of await queryOrEmpty<{
-			article_id: number;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT article_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_article_dedication",
-		)) {
+	if (articleRows !== null) {
+		for (const row of articleRows) {
 			if (isActive(row.expires_at, now) && articleIds.includes(row.article_id)) {
 				matched.push({
 					dedicationId: row.dedication_id,
@@ -265,14 +312,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (entryIds.length > 0) {
-		for (const row of await queryOrEmpty<{
-			entry_id: string;
-			dedication_id: number;
-			expires_at: string | null;
-		}>(
-			"SELECT entry_id, dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanahpedia_entry_dedication",
-		)) {
+	if (entryRows !== null) {
+		for (const row of entryRows) {
 			if (isActive(row.expires_at, now) && entryIds.includes(row.entry_id)) {
 				matched.push({
 					dedicationId: row.dedication_id,
@@ -285,11 +326,8 @@ export async function resolveDedications(
 			}
 		}
 	}
-	if (context.masora === true) {
-		for (const row of await queryOrEmpty<{
-			dedication_id: number;
-			expires_at: string | null;
-		}>("SELECT dedication_id, CAST(expires_at AS CHAR) AS expires_at FROM tanah_masora_dedication")) {
+	if (masoraRows !== null) {
+		for (const row of masoraRows) {
 			if (isActive(row.expires_at, now)) {
 				matched.push({
 					dedicationId: row.dedication_id,

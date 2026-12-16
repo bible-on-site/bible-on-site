@@ -14,6 +14,7 @@ import type {
 } from "~/lib/tanahpedia/contributions";
 import { WEBSITE_BASE } from "~/lib/website-base";
 import { txQuery } from "../db";
+import { objectSchema } from "./contribution-agent-protocol";
 import {
 	articleMentionOccurrenceFinder,
 	articleMentionPrefixEnds,
@@ -206,8 +207,7 @@ function allowedLinkKeys(
 			(target) =>
 				target.kind === operation.kind && target.id === operation.targetId,
 		)?.current;
-		const after =
-			operation.after as unknown as ArticleMentionChangeInput["after"];
+		const after = operation.after as ArticleMentionChangeInput["after"];
 		if (current?.contentHash !== after.contentHash) continue;
 		const known = new Set(catalogue.references?.entry?.map(({ id }) => id));
 		add(
@@ -223,21 +223,15 @@ export function agentArticleMentionVariants(
 	catalogue: ModelCatalogue,
 	preservedChanges: Contribution["changes"],
 ) {
-	const object = (properties: Record<string, unknown>) => ({
-		type: "object",
-		additionalProperties: false,
-		required: Object.keys(properties),
-		properties,
-	});
 	return [...allowedLinkKeys(catalogue, preservedChanges)].flatMap(
 		([articleId, versions]) =>
 			[...versions]
 				.filter(([, links]) => links.length)
 				.map(([contentHash, links]) =>
-					object({
+					objectSchema({
 						kind: { const: "article_mentions" },
 						targetId: { type: "string", enum: [articleId] },
-						after: object({
+						after: objectSchema({
 							contentHash: { const: contentHash },
 							links: {
 								type: "array",
@@ -292,9 +286,9 @@ export function materializeAgentArticleMentionChanges(
 			operation.kind === change.kind &&
 			operation.targetId === change.targetId &&
 			operation.after
-				? (
-						operation.after as unknown as ArticleMentionChangeInput["after"]
-					).links.map(canonicalJson)
+				? (operation.after as ArticleMentionChangeInput["after"]).links.map(
+						canonicalJson,
+					)
 				: [],
 		),
 	);

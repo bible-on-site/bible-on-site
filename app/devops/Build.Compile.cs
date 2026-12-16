@@ -143,15 +143,6 @@ partial class Build
                 .EnableNoRestore());
         });
 
-    Target Lint => _ => _
-        .Description("Run code analysis / linting")
-        .DependsOn(Restore)
-        .Executes(() =>
-        {
-            // TODO: Add dotnet format or other linting tools
-            Serilog.Log.Information("Lint target not yet implemented - add dotnet format or analyzers");
-        });
-
     Target CompileMobileE2E => _ => _
         .Description("Build a complete Debug app for the mobile E2E emulator/simulator")
         .Executes(() =>

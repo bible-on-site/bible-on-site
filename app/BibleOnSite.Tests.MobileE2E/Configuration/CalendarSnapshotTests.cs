@@ -39,6 +39,40 @@ public sealed class CalendarSnapshotTests
         Assert.DoesNotContain(DriverCommand.GetElementText, executor.Commands);
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("narrow row")]
+    [InlineData("swapped weekday")]
+    [InlineData("misaligned day")]
+    [InlineData("wrong spoken day")]
+    [InlineData("empty source")]
+    [InlineData("wrong badge")]
+    public void OneNativeTreeChecksBothLayoutAndVisibleSources(string variant)
+    {
+        static string Node(string id, int x, int width, string label) =>
+            $"<XCUIElementTypeStaticText name='{id}' visible='true' x='{x}' y='20' width='{width}' height='10' label='{label}'/>";
+
+        string[] headers = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
+        string[] days = ["יום ראשון", "יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "שבת"];
+        var xml = Tree(
+            Node("MiniMonthTitle", 0, 70, ""),
+            Node("MiniMonthWeek", 0, variant == "narrow row" ? 20 : 70, ""),
+            Node("MiniMonthDaySource", 60, 10, variant == "empty source" ? " " : "בראשית א"),
+            Node("MiniMonthReviewBadge", 50, 10, variant == "wrong badge" ? "א" : "חזרה"),
+            string.Concat(headers.Select((text, i) => Node("MiniMonthWeekday", 60 - i * 10, 10,
+                i == 0 && variant == "swapped weekday" ? "ב" : text))),
+            string.Concat(days.Select((text, i) => Node("MiniMonthDayText",
+                i == 0 && variant == "misaligned day" ? 55 : 60 - i * 10, 10,
+                i == 0 && variant == "wrong spoken day" ? "שבת" : text))));
+        var executor = new SourceExecutor(xml);
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        void Check() => LearningCalendarTests.CheckMiniMonth(driver, new IosPlatformAdapter());
+        if (variant == "valid") { Check(); }
+        else { Assert.ThrowsAny<Xunit.Sdk.XunitException>(Check); }
+        Assert.Equal(1, executor.SourceCalls);
+    }
+
     [Fact]
     public void HiddenAndOffscreenNodesCannotSatisfyReadiness()
     {

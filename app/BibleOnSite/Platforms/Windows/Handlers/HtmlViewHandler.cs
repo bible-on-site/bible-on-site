@@ -40,16 +40,16 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
-        [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.HtmlContent)] = MapContent,
         [nameof(HtmlView.TextColor)] = MapTextColor,
-        [nameof(HtmlView.FontSize)] = MapFontSize,
-        [nameof(HtmlView.FontFactor)] = MapFontFactor,
-        [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
-        [nameof(HtmlView.TextDirection)] = MapTextDirection,
-        [nameof(HtmlView.LineHeight)] = MapLineHeight,
-        [nameof(HtmlView.H1FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H2FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H3FontSizeMultiplier)] = MapHeaderStyles
+        [nameof(HtmlView.FontSize)] = MapContent,
+        [nameof(HtmlView.FontFactor)] = MapContent,
+        [nameof(HtmlView.TextAlignment)] = MapContent,
+        [nameof(HtmlView.TextDirection)] = MapContent,
+        [nameof(HtmlView.LineHeight)] = MapContent,
+        [nameof(HtmlView.H1FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H2FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H3FontSizeMultiplier)] = MapContent
     };
 
     public HtmlViewHandler() : base(PropertyMapper)
@@ -101,7 +101,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
         try
         {
-            // Parse HTML using HtmlAgilityPack
             var doc = new HtmlDocument();
             doc.LoadHtml(html);
 
@@ -125,7 +124,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 }
             };
 
-            // Set flow direction for RTL
             if (VirtualView.TextDirection == HtmlTextDirection.Rtl)
             {
                 PlatformView.FlowDirection = WinFlowDirection.RightToLeft;
@@ -135,7 +133,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 PlatformView.FlowDirection = WinFlowDirection.LeftToRight;
             }
 
-            // Parse HTML nodes
             ParseNode(doc.DocumentNode, paragraph.Inlines);
             PlatformView.Blocks.Add(paragraph);
         }
@@ -144,7 +141,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         {
 #pragma warning restore S2221
             System.Diagnostics.Debug.WriteLine($"HtmlViewHandler Windows error: {ex.Message}");
-            // Fallback to plain text
             var paragraph = new Paragraph { FontSize = VirtualView.EffectiveFontSize };
             paragraph.Inlines.Add(new Run { Text = html });
             PlatformView.Blocks.Add(paragraph);
@@ -285,7 +281,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
                 case "P":
                 case "DIV":
-                    // Add line break before block elements
                     if (inlines.Count > 0)
                     {
                         inlines.Add(new LineBreak());
@@ -507,8 +502,11 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         };
     }
 
-    private static void MapHtmlContent(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
+    private static void MapContent(HtmlViewHandler handler, HtmlView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        handler.UpdateContent();
+    }
 
     private static void MapTextColor(HtmlViewHandler handler, HtmlView view)
     {
@@ -529,21 +527,4 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         handler.UpdateContent();
     }
 
-    private static void MapFontSize(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapFontFactor(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapTextAlignment(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapTextDirection(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapLineHeight(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapHeaderStyles(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
 }

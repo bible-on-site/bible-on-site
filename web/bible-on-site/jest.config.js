@@ -121,7 +121,7 @@ async function nextJestConfigPromise() {
 		// css-tree/entities/lru-cache/parse5/parse5-parser-stream/tough-cookie
 		// are jsdom's ESM-only dependency subtree; jsdom 31 adds bcp-47 and
 		// bcp-47-match (CSS :lang() support) with their is-* transitive deps.
-		"/node_modules/(?!(?:gematry|temporal-polyfill|temporal-utils|sunrise-sunset-js|@exodus|@asamuzakjp|@bramus|@csstools|bcp-47|bcp-47-match|css-tree|entities|is-alphabetical|is-alphanumerical|is-decimal|lru-cache|parse5|parse5-parser-stream|tough-cookie)/)",
+		"/node_modules/(?!(?:gematry|html-react-parser|html-dom-parser|htmlparser2|dom-serializer|domelementtype|domhandler|domutils|temporal-polyfill|temporal-utils|sunrise-sunset-js|@exodus|@asamuzakjp|@bramus|@csstools|bcp-47|bcp-47-match|css-tree|entities|is-alphabetical|is-alphanumerical|is-decimal|lru-cache|parse5|parse5-parser-stream|tough-cookie)/)",
 	];
 
 	return nextJestConfig;
