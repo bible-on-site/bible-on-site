@@ -45,6 +45,13 @@
          (linked, not copied — the PoC pattern proven in #3336). -->
     <Compile Include="..\BibleOnSite\Converters\PasukMarkerTextConverter.cs" Link="Linked\PasukMarkerTextConverter.cs" />
     <Compile Include="..\BibleOnSite\Helpers\GimatryHelper.cs" Link="Linked\GimatryHelper.cs" />
+    <Compile Include="..\BibleOnSite\Controls\PasukTextLabel.cs" Link="Linked\PasukTextLabel.cs" />
+    <Compile Include="..\BibleOnSite\Helpers\ScriptureFonts.cs" Link="Linked\ScriptureFonts.cs" />
+    <Compile Include="..\BibleOnSite\Helpers\TextSpacing.cs" Link="Linked\TextSpacing.cs" />
+    <Compile Include="..\BibleOnSite\Platforms\Android\Handlers\PasukTextLabelHandler.cs" Link="Linked\PasukTextLabelHandler.cs" />
+    <Compile Include="..\BibleOnSite\Platforms\Android\Handlers\ReadingJustification.cs" Link="Linked\ReadingJustification.cs" />
+    <MauiFont Include="..\..\web\shared\branding\fonts\AlHeperekUI-Regular.ttf" />
+    <MauiAsset Include="..\..\web\shared\branding\fonts\AlHeperek-license.txt" LogicalName="AlHeperek-license.txt" />
   </ItemGroup>
 
 </Project>

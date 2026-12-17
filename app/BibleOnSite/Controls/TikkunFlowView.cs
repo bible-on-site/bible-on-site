@@ -1,6 +1,5 @@
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
-using BibleOnSite.Services;
 
 namespace BibleOnSite.Controls;
 
@@ -92,7 +91,7 @@ public class TikkunFlowView : GraphicsView
     internal TikkunFlowView(Func<string, float, float, TikkunGlyphRun> shapeWord)
     {
         Drawable = _drawable = new TikkunFlowDrawable(this, shapeWord);
-        SetDynamicResource(LetterSpacingProperty, nameof(PreferencesService.ReadingLetterSpacing));
+        SetDynamicResource(LetterSpacingProperty, TextSpacing.ReadingResourceKey);
         // The layout engine positions words for RTL itself; GraphicsView
         // auto-mirrors its canvas when the page is RTL, which would flip the
         // manual positions back — force an LTR canvas instead.

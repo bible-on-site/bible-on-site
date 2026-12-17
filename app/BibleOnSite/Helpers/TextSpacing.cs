@@ -9,6 +9,7 @@ namespace BibleOnSite.Helpers;
 public static class TextSpacing
 {
     public static double Interface => 0.3;
+    internal const string ReadingResourceKey = "ReadingLetterSpacing";
     internal const double DefaultReading = 0.65;
 
     // Android uses em units, WinUI uses thousandths of an em.
