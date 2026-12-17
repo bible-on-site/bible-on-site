@@ -1,4 +1,5 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
 using Foundation;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -92,7 +93,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
         var mutable = new NSMutableAttributedString(attributed);
         mutable.AddAttribute(UIStringAttributeKey.ParagraphStyle, paragraphStyle,
             new NSRange(0, mutable.Length));
-        PasukUILabel.ApplyTracking(mutable, pasukLabel.CharacterSpacing);
+        TextSpacing.ApplyKerning(mutable, pasukLabel.CharacterSpacing);
         label.AttributedText = mutable;
         paragraphStyle.Dispose();
         mutable.Dispose();

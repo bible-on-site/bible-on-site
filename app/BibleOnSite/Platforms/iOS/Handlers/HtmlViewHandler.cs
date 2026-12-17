@@ -247,7 +247,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
             var measuredHeight = -1.0;
             if (attributedString != null)
             {
-                ApplyTracking(attributedString, style.LetterSpacing);
+                TextSpacing.ApplyKerning(attributedString, style.LetterSpacing);
                 if (widthHint > 0)
                 {
                     var rect = attributedString.GetBoundingRect(new CGSize(widthHint, NFloat.MaxValue),
@@ -261,17 +261,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 platformView, virtualView, serial, html, attributedString, paragraphStyle, textColor,
                 widthHint, measuredHeight));
         });
-    }
-
-    private static void ApplyTracking(NSMutableAttributedString text, double spacing)
-    {
-        // Apply one native attribute before measuring. Do not split combining
-        // marks from their letters or shift the UTF-16 ranges of links and matches.
-        if (spacing > 0 && text.Length > 0)
-        {
-            using var tracking = NSNumber.FromDouble(spacing);
-            text.AddAttribute(UIStringAttributeKey.Tracking, tracking, new NSRange(0, text.Length));
-        }
     }
 
     private void ApplyParsedContent(UITextView platformView, HtmlView virtualView, int serial, string html,
@@ -310,7 +299,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 platformView.Text = html;
                 platformView.TextColor = textColor;
                 platformView.TextAlignment = paragraphStyle.Alignment;
-                ApplyTracking(platformView.TextStorage, virtualView.ReadingLetterSpacing);
+                TextSpacing.ApplyKerning(platformView.TextStorage, virtualView.ReadingLetterSpacing);
             }
             ((ViewportTextView)handler.PlatformView!).UpdateDocumentAccessibility();
             // Parsed text arrived after the original empty-cell measure.
