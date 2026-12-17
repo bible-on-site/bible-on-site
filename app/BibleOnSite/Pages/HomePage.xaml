@@ -40,7 +40,7 @@
                             <Label Text="{x:Static fonts:FluentUI.book_open_24_regular}" FontFamily="FluentIcons" FontSize="20" TextColor="White"
                                    HorizontalOptions="Center" VerticalOptions="Center" AutomationProperties.IsInAccessibleTree="False"/>
                         </Border>
-                        <Label Text="על הפרק" FontSize="22" FontAttributes="Bold" CharacterSpacing="-0.5"
+                        <Label Text="על הפרק" FontSize="22" FontAttributes="Bold"
                                TextColor="{AppThemeBinding Light=#102648, Dark=White}" VerticalOptions="Center"/>
                     </HorizontalStackLayout>
                     <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Grid.Column="1" Text="העדפות" AutomationId="HomePreferences" Clicked="OnPreferencesClicked"
@@ -67,7 +67,7 @@
             <VerticalStackLayout Padding="22,8,22,30" Spacing="20" MaximumWidthRequest="680" HorizontalOptions="Fill">
 
                 <Grid ColumnDefinitions="*,Auto">
-                    <Label Text="פרק אחד.&#10;עולם שלם." FontSize="43" FontAttributes="Bold" CharacterSpacing="-0.5" LineHeight="1.02"
+                    <Label Text="פרק אחד.&#10;עולם שלם." FontSize="43" FontAttributes="Bold" LineHeight="1.02"
                            TextColor="{AppThemeBinding Light=#102648, Dark=White}"/>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="End" Spacing="4" Margin="0,0,0,7">
                         <BoxView HeightRequest="5" WidthRequest="35" Color="#2866E7" HorizontalOptions="End"/>

@@ -1,9 +1,11 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
 using Microsoft.Maui.Handlers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
+using Windows.UI.ViewManagement;
 using Point = Windows.Foundation.Point;
 
 namespace BibleOnSite.Handlers;
@@ -19,6 +21,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
     private static readonly IPropertyMapper<ILabel, PasukTextLabelHandler> PasukMapper =
         CreateMapper();
 
+    private static readonly UISettings Settings = new();
     private TappedEventHandler? _wordTapHandler;
 
     private static IPropertyMapper<ILabel, PasukTextLabelHandler> CreateMapper()
@@ -30,6 +33,10 @@ public sealed class PasukTextLabelHandler : LabelHandler
             static (handler, _) => handler.ApplyJustification());
         mapper.AppendToMapping(nameof(PasukTextLabel.Selectable),
             static (handler, _) => handler.ApplySelectability());
+        mapper.AppendToMapping(nameof(Label.FormattedText), static (handler, _) => handler.ApplySpacing());
+        mapper.AppendToMapping(nameof(ILabel.Text), static (handler, _) => handler.ApplySpacing());
+        mapper.AppendToMapping(nameof(ILabel.Font), static (handler, _) => handler.ApplySpacing());
+        mapper.ModifyMapping(nameof(ILabel.CharacterSpacing), static (handler, _, _) => handler.ApplySpacing());
         return mapper;
     }
 
@@ -41,6 +48,29 @@ public sealed class PasukTextLabelHandler : LabelHandler
     {
         RemoveWordTapHandler(platformView);
         base.DisconnectHandler(platformView);
+    }
+
+    private void ApplySpacing()
+    {
+        if (PlatformView is not { } block || VirtualView is not PasukTextLabel label)
+        {
+            return;
+        }
+
+        // MAUI assigns local spacing to each Run, which overrides the
+        // TextBlock value. Convert DIPs using each run's scaled font size
+        // without splitting the inline ranges used for word taps.
+        var scale = Settings.TextScaleFactor;
+        block.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
+            block.FontSize * (block.IsTextScaleFactorEnabled ? scale : 1));
+        if (label.FormattedText is not null)
+        {
+            foreach (var inline in block.Inlines)
+            {
+                inline.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
+                    inline.FontSize * (inline.IsTextScaleFactorEnabled ? scale : 1));
+            }
+        }
     }
 
     private void ApplyJustification()

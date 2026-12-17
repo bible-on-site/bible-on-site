@@ -1,5 +1,8 @@
 using Android.Text;
+using Android.Text.Style;
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
 
 namespace BibleOnSite.Handlers;
@@ -27,6 +30,9 @@ public sealed class PasukTextLabelHandler : LabelHandler
         // size keeps unstyled ranges and the plain-Text path honest (#2461).
         mapper.AppendToMapping(nameof(ILabel.Font), static (handler, _) => handler.ApplyViewFontSize());
         mapper.AppendToMapping(nameof(PasukTextLabel.FontSize), static (handler, _) => handler.ApplyViewFontSize());
+        mapper.ModifyMapping(nameof(ILabel.Text), MapTextWithSpacing);
+        mapper.ModifyMapping(nameof(Label.FormattedText), MapTextWithSpacing);
+        mapper.ModifyMapping(nameof(ILabel.CharacterSpacing), static (handler, _, _) => handler.ApplyViewSpacing());
         return mapper;
     }
 
@@ -44,6 +50,50 @@ public sealed class PasukTextLabelHandler : LabelHandler
         var fontManager = this.GetRequiredService<IFontManager>();
         var fontSize = fontManager.GetFontSize(label.Font);
         textView.SetTextSize(fontSize.Unit, fontSize.Value);
+        ApplyViewSpacing();
+    }
+
+    private void ApplyViewSpacing()
+    {
+        if (PlatformView is { } textView && VirtualView is { } label)
+        {
+            var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
+            textView.LetterSpacing = TextSpacing.ToEm(label.CharacterSpacing * density, textView.TextSize);
+        }
+    }
+
+    private static void MapTextWithSpacing(PasukTextLabelHandler handler, ILabel view,
+        Action<IElementHandler, IElement>? next)
+    {
+        if (view is not PasukTextLabel { FormattedText: not null, CharacterSpacing: > 0 } label ||
+            handler.PlatformView is not { } textView)
+        {
+            next?.Invoke(handler, view);
+            return;
+        }
+
+        // MAUI sets its own spacing span on every formatted range, overriding
+        // TextView.LetterSpacing. Apply one final span after the native font
+        // spans so each run uses its real scaled size when wrapping and drawing.
+        using var text = label.ToSpannableString();
+        var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
+        text.SetSpan(new ReadingSpacingSpan(label.CharacterSpacing * density),
+            0, text.Length(), SpanTypes.InclusiveInclusive);
+        textView.TextFormatted = text;
+    }
+
+    private sealed class ReadingSpacingSpan(double spacingPixels) : MetricAffectingSpan
+    {
+        public override void UpdateDrawState(TextPaint? paint) => Apply(paint);
+        public override void UpdateMeasureState(TextPaint? paint) => Apply(paint);
+
+        private void Apply(TextPaint? paint)
+        {
+            if (paint is not null)
+            {
+                paint.LetterSpacing = TextSpacing.ToEm(spacingPixels, paint.TextSize);
+            }
+        }
     }
 
     private void ApplyJustification()

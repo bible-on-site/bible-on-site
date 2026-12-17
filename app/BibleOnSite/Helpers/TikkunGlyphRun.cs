@@ -61,7 +61,9 @@ internal static class TikkunFont
     private static float[] ReadCommands(JsonElement glyph, string layer) =>
         glyph.GetProperty(layer).EnumerateArray().Select(value => value.GetSingle()).ToArray();
 
-    public static TikkunGlyphRun Shape(string markedText, float fontSize)
+    public static TikkunGlyphRun Shape(string markedText, float fontSize) => Shape(markedText, fontSize, 0);
+
+    public static TikkunGlyphRun Shape(string markedText, float fontSize, float letterSpacing)
     {
         var data = Reference.Value;
         // Each shape owns its native handles; cached runs contain managed
@@ -83,19 +85,28 @@ internal static class TikkunFont
         var infos = buffer.GetGlyphInfoSpan();
         var positions = buffer.GetGlyphPositionSpan();
         var advance = 0;
+        var gaps = 0;
         for (var i = 0; i < infos.Length; i++)
         {
+            // HarfBuzz returns the marked word in visual order. Move whole
+            // grapheme clusters so every mark keeps its shaped base offset.
+            // The gap belongs between clusters only, never at a word edge.
+            if (i > 0 && infos[i].Cluster != infos[i - 1].Cluster)
+            {
+                gaps++;
+            }
+
             var outline = data.Glyphs[infos[i].Codepoint];
             var position = positions[i];
-            var x = (advance + position.XOffset) * scale;
+            var x = (advance + position.XOffset) * scale + gaps * letterSpacing;
             var y = -position.YOffset * scale;
             Append(bases, outline.Base, x, y, scale);
             Append(marks, outline.Marks, x, y, scale);
             glyphs.Add(new TikkunGlyph(outline.Name, infos[i].Cluster, x, y, position.XAdvance * scale));
             advance += position.XAdvance;
         }
-        return new TikkunGlyphRun(advance * scale, data.Ascent * scale, data.Descent * scale,
-            bases, marks, glyphs);
+        return new TikkunGlyphRun(advance * scale + gaps * letterSpacing,
+            data.Ascent * scale, data.Descent * scale, bases, marks, glyphs);
     }
 
     private static Blob CreateFontBlob(byte[] fontBytes)

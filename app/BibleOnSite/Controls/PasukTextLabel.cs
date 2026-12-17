@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using BibleOnSite.Helpers;
+using BibleOnSite.Services;
 
 namespace BibleOnSite.Controls;
 
@@ -28,6 +29,8 @@ public class PasukTextLabel : Label
     public PasukTextLabel()
     {
         FontFamily = ScriptureFonts.Family;
+        CharacterSpacing = TextSpacing.DefaultReading;
+        SetDynamicResource(CharacterSpacingProperty, nameof(PreferencesService.ReadingLetterSpacing));
         // Shared scripture-direction contract (#2964): pasuk text is Hebrew
         // RTL, so the direction is pinned on the control itself instead of
         // relying on ancestor propagation or the device locale. iOS resolves
@@ -91,7 +94,10 @@ public class PasukTextLabel : Label
     protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
         base.OnPropertyChanged(propertyName);
-        if (propertyName == nameof(FontSize) && FormattedText is not null)
+        // MAUI bakes spacing into native runs and skips updating formatted
+        // text in its CharacterSpacing mapper. Keep the original span objects
+        // (including their taps) while refreshing the platform representation.
+        if (propertyName is nameof(FontSize) or nameof(CharacterSpacing) && FormattedText is not null)
         {
             OnPropertyChanged(nameof(FormattedText));
         }

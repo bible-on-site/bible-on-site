@@ -3,6 +3,7 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
     xmlns:controls="clr-namespace:BibleOnSite.Controls">
 
     <Style TargetType="ActivityIndicator">
@@ -45,6 +46,7 @@
     </Style>
 
     <Style TargetType="DatePicker">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="FontFamily" Value="AlHeperekRegular"/>
@@ -66,6 +68,7 @@
     </Style>
 
     <Style TargetType="Editor">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="FontFamily" Value="AlHeperekRegular"/>
@@ -88,6 +91,7 @@
     </Style>
 
     <Style TargetType="Entry">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="FontFamily" Value="AlHeperekRegular"/>
@@ -137,6 +141,7 @@
     </Style>
 
     <Style TargetType="Label">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
         <Setter Property="FontFamily" Value="AlHeperekRegular" />
@@ -175,6 +180,7 @@
 
 
     <Style TargetType="Picker">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="TitleColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray200}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
@@ -214,6 +220,7 @@
     </Style>
 
     <Style TargetType="RadioButton">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="BackgroundColor" Value="Transparent"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
         <Setter Property="FontFamily" Value="AlHeperekRegular"/>
@@ -239,6 +246,7 @@
     </Style>
 
     <Style TargetType="SearchBar">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
         <Setter Property="CancelButtonColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
@@ -263,6 +271,7 @@
     </Style>
 
     <Style TargetType="SearchHandler">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
         <Setter Property="BackgroundColor" Value="Transparent" />
@@ -347,6 +356,7 @@
     </Style>
 
     <Style TargetType="TimePicker">
+        <Setter Property="CharacterSpacing" Value="{x:Static helpers:TextSpacing.Interface}"/>
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
         <Setter Property="BackgroundColor" Value="Transparent"/>
         <Setter Property="FontFamily" Value="AlHeperekRegular"/>

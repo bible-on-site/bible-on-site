@@ -26,6 +26,24 @@ namespace BibleOnSite.Controls;
 /// </remarks>
 public sealed class PasukUILabel : MauiLabel
 {
+    internal static void ApplyTracking(NSMutableAttributedString text, double spacing)
+    {
+        // MAUI encodes CharacterSpacing as kern on each range. Replace it
+        // with native tracking for the entire shaped paragraph, preserving
+        // the font's own kerning and the positions of Hebrew combining marks.
+        var range = new NSRange(0, text.Length);
+        text.RemoveAttribute(UIStringAttributeKey.KerningAdjustment, range);
+        if (spacing > 0)
+        {
+            using var tracking = NSNumber.FromDouble(spacing);
+            text.AddAttribute(UIStringAttributeKey.Tracking, tracking, range);
+        }
+        else
+        {
+            text.RemoveAttribute(UIStringAttributeKey.Tracking, range);
+        }
+    }
+
     public override void DrawText(CGRect rect)
     {
         if (AttributedText is not { Length: > 0 } attributed)

@@ -83,10 +83,21 @@ public static class TikkunFlowLayout
         Func<string, float, bool, float> measureWidth,
         float baseFontSize,
         float maxWidth,
-        float lineHeightFactor)
+        float lineHeightFactor) =>
+        Layout(words, measureWidth, baseFontSize, maxWidth, lineHeightFactor, 0);
+
+    // Word measurements already include internal gaps. Add the spacing
+    // on both sides of ordinary inter-word spaces in the layout pass.
+    internal static Result Layout(
+        IReadOnlyList<TikkunWord> words,
+        Func<string, float, bool, float> measureWidth,
+        float baseFontSize,
+        float maxWidth,
+        float lineHeightFactor,
+        float letterSpacing)
     {
         var lineHeight = baseFontSize * lineHeightFactor;
-        var spaceWidth = measureWidth(" ", baseFontSize, false);
+        var spaceWidth = measureWidth(" ", baseFontSize, false) + 2 * letterSpacing;
         var stumaGap = measureWidth(StumaProbe, baseFontSize, false);
         var placed = new List<PlacedWord>(words.Count);
         var line = new List<LineItem>();
@@ -165,8 +176,10 @@ public static class TikkunFlowLayout
 
                 default:
                     {
-                        var width = measureWidth(word.Text,
-                            word.FontSizeScale * baseFontSize, word.IsBold);
+                        // The canvas scales a single unbreakable run to the
+                        // column when necessary. Keep its RTL origin in bounds.
+                        var width = Math.Min(maxWidth, measureWidth(word.Text,
+                            word.FontSizeScale * baseFontSize, word.IsBold));
                         float slot;
                         bool stretchable;
                         if (line.Count == 0)

@@ -226,6 +226,31 @@ public class PreferencesSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadingLetterSpacing_SyncsIndependentlyOfMasterFontSize()
+    {
+        _preferences.Load();
+        _preferences.ReadingLetterSpacing = 0;
+        await SeedRemoteAsync(RemoteDoc(("fontFactor", 1.5, 20_000)));
+
+        await StartSignedInAsync();
+
+        _store.Document!.Entries["readingLetterSpacing"].Value.Should().Be(0d);
+        _preferences.FontFactor.Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task RemoteReadingLetterSpacing_PersistsThroughTheDisplayPreference()
+    {
+        _preferences.Load();
+        await SeedRemoteAsync(RemoteDoc(("readingLetterSpacing", 1.25, 20_000)));
+
+        await StartSignedInAsync();
+
+        _preferences.ReadingLetterSpacing.Should().Be(1.25);
+        _inner.Get("readingLetterSpacing", 0d).Should().Be(1.25);
+    }
+
+    [Fact]
     public async Task LocalMinhagPreferences_PushAsIndependentStringEntries()
     {
         _preferences.Load();

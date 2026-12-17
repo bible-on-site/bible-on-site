@@ -37,6 +37,22 @@ public class AppButtonStyleContractTests
             ?? "button");
 
     [Fact]
+    public void InterfaceControlsShareTheFixedSpacingResource()
+    {
+        var styles = XDocument.Load(Path.Join(AppRoot, "Resources", "Styles", "Styles.xaml"));
+        foreach (var control in new[] { "Label", "DatePicker", "Editor", "Entry", "Picker",
+            "RadioButton", "SearchBar", "SearchHandler", "TimePicker" })
+        {
+            var style = styles.Root!.Elements(Maui + "Style").Single(s =>
+                (string?)s.Attribute("TargetType") == control &&
+                !s.Attributes().Any(a => a.Name.LocalName == "Key"));
+            style.Elements(Maui + "Setter").Should().ContainSingle(s =>
+                (string?)s.Attribute("Property") == "CharacterSpacing" &&
+                (string?)s.Attribute("Value") == "{x:Static helpers:TextSpacing.Interface}");
+        }
+    }
+
+    [Fact]
     public void Xaml_buttons_do_not_redeclare_the_shared_palette()
     {
         var offenders = AppButtons()

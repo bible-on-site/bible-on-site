@@ -1,5 +1,6 @@
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
+using BibleOnSite.Services;
 using FluentAssertions;
 using Microsoft.Maui.Controls;
 
@@ -12,6 +13,39 @@ namespace BibleOnSite.Tests.Controls;
 /// </summary>
 public class PasukTextLabelTests
 {
+    [Fact]
+    public void reading_spacing_follows_the_reader_resource_without_splitting_spans_or_losing_taps()
+    {
+        const string key = nameof(PreferencesService.ReadingLetterSpacing);
+        var label = new PasukTextLabel();
+        label.CharacterSpacing.Should().Be(TextSpacing.DefaultReading);
+        var page = new ContentPage();
+        page.Resources[key] = 1.25;
+        page.Content = label;
+        label.CharacterSpacing.Should().Be(1.25);
+
+        const string text = "בְּרֵאשִׁ֖ית";
+        var span = new Span { Text = text };
+        var tap = new TapGestureRecognizer();
+        PasukTextLabel.RegisterWordTap(span, tap);
+        label.FormattedText = new FormattedString { Spans = { span } };
+        var refreshes = 0;
+        label.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Label.FormattedText))
+            {
+                refreshes++;
+            }
+        };
+
+        page.Resources[key] = 0.0;
+        label.CharacterSpacing.Should().Be(0);
+        refreshes.Should().Be(1);
+        label.FormattedText.Spans.Should().ContainSingle().Which.Should().BeSameAs(span);
+        span.Text.Should().Be(text);
+        span.GestureRecognizers.Should().ContainSingle().Which.Should().BeSameAs(tap);
+    }
+
     [Fact]
     public void a_font_size_change_re_notifies_formatted_text()
     {

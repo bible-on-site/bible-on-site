@@ -22,6 +22,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         [nameof(HtmlView.TextColor)] = MapContent,
         [nameof(HtmlView.FontSize)] = MapContent,
         [nameof(HtmlView.FontFactor)] = MapContent,
+        [nameof(HtmlView.ReadingLetterSpacing)] = MapContent,
         [nameof(HtmlView.TextAlignment)] = MapContent,
         [nameof(HtmlView.TextDirection)] = MapContent,
         [nameof(HtmlView.LineHeight)] = MapContent,
@@ -131,7 +132,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
 
     private readonly record struct RenderStyle(
         HtmlTextAlignment Alignment, HtmlTextDirection Direction,
-        double FontSize, double LineHeight, double H1, double H2, double H3, Color? TextColor);
+        double FontSize, double LetterSpacing, double LineHeight,
+        double H1, double H2, double H3, Color? TextColor);
 
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
@@ -174,7 +176,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
         var h2Scale = virtualView.H2FontSizeMultiplier;
         var h3Scale = virtualView.H3FontSizeMultiplier;
         var style = new RenderStyle(virtualView.TextAlignment, virtualView.TextDirection,
-            fontSize, virtualView.LineHeight, h1Scale, h2Scale, h3Scale, virtualView.TextColor);
+            fontSize, virtualView.ReadingLetterSpacing, virtualView.LineHeight,
+            h1Scale, h2Scale, h3Scale, virtualView.TextColor);
         if (style == _renderedStyle && string.Equals(html, _renderedHtml, StringComparison.Ordinal))
         {
             return;
@@ -239,11 +242,12 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                paragraph accents (#3443) — paragraph attributes must land
                inside the attributed build, not as a later whole-range pass. */
             var attributedString = HtmlAttributedStringFactory.FromHtml(html, fontSize, h1Scale, h2Scale, h3Scale,
-                textColor, accentColor, paragraphStyle, virtualView.TextDirection == HtmlTextDirection.Rtl,
+                textColor, accentColor, paragraphStyle, style.Direction == HtmlTextDirection.Rtl,
                 regularFont, boldFont);
             var measuredHeight = -1.0;
             if (attributedString != null)
             {
+                ApplyTracking(attributedString, style.LetterSpacing);
                 if (widthHint > 0)
                 {
                     var rect = attributedString.GetBoundingRect(new CGSize(widthHint, NFloat.MaxValue),
@@ -257,6 +261,17 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 platformView, virtualView, serial, html, attributedString, paragraphStyle, textColor,
                 widthHint, measuredHeight));
         });
+    }
+
+    private static void ApplyTracking(NSMutableAttributedString text, double spacing)
+    {
+        // Apply one native attribute before measuring. Do not split combining
+        // marks from their letters or shift the UTF-16 ranges of links and matches.
+        if (spacing > 0 && text.Length > 0)
+        {
+            using var tracking = NSNumber.FromDouble(spacing);
+            text.AddAttribute(UIStringAttributeKey.Tracking, tracking, new NSRange(0, text.Length));
+        }
     }
 
     private void ApplyParsedContent(UITextView platformView, HtmlView virtualView, int serial, string html,
@@ -295,6 +310,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, ViewportTextView>
                 platformView.Text = html;
                 platformView.TextColor = textColor;
                 platformView.TextAlignment = paragraphStyle.Alignment;
+                ApplyTracking(platformView.TextStorage, virtualView.ReadingLetterSpacing);
             }
             ((ViewportTextView)handler.PlatformView!).UpdateDocumentAccessibility();
             // Parsed text arrived after the original empty-cell measure.

@@ -11,6 +11,7 @@ public sealed class SearchEntry : Entry
     public SearchEntry()
     {
         FontFamily = BrandFonts.RegularFamily;
+        CharacterSpacing = TextSpacing.Interface;
         FlowDirection = FlowDirection.RightToLeft;
         HorizontalTextAlignment = TextAlignment.Start;
         ClearButtonVisibility = ClearButtonVisibility.Never;

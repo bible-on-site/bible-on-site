@@ -42,6 +42,16 @@ public sealed class PasukTextLabelHandler : LabelHandler
         mapper.AppendToMapping(nameof(Label.FormattedText), static (handler, _) => handler.ApplyParagraphStyle());
         mapper.AppendToMapping(nameof(ILabel.Text), static (handler, _) => handler.ApplyParagraphStyle());
         mapper.AppendToMapping(nameof(IView.FlowDirection), static (handler, _) => handler.ApplyParagraphStyle());
+        // Plain labels (including the display preview) can have their
+        // attributed string reset when UILabel.Font changes.
+        mapper.AppendToMapping(nameof(ILabel.Font), static (handler, label) =>
+        {
+            if (label is PasukTextLabel { FormattedText: null })
+            {
+                handler.ApplyParagraphStyle();
+            }
+        });
+        mapper.AppendToMapping(nameof(ILabel.CharacterSpacing), static (handler, _) => handler.ApplyParagraphStyle());
         mapper.AppendToMapping(nameof(PasukTextLabel.Justify), static (handler, _) => handler.ApplyParagraphStyle());
         return mapper;
     }
@@ -82,6 +92,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
         var mutable = new NSMutableAttributedString(attributed);
         mutable.AddAttribute(UIStringAttributeKey.ParagraphStyle, paragraphStyle,
             new NSRange(0, mutable.Length));
+        PasukUILabel.ApplyTracking(mutable, pasukLabel.CharacterSpacing);
         label.AttributedText = mutable;
         paragraphStyle.Dispose();
         mutable.Dispose();
