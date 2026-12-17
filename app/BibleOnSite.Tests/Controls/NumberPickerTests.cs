@@ -124,6 +124,26 @@ public class NumberPickerTests
     }
 
     [Theory]
+    [InlineData(1.23, 2, 0.05, 1.25)]
+    [InlineData(123.4, 0, 1, 123)]
+    [InlineData(123.4, 0, 5, 125)]
+    public void RetypingDisplayedDigits_CommitsTheEditOnce(double value, int digits, double increment, double expected)
+    {
+        var picker = new NumberPicker { Maximum = 200, Increment = increment, FractionalDigits = digits };
+        picker.SetValue(NumberPicker.ValueProperty, value);
+        var displayed = picker.ValueEntry.Text;
+        var changes = 0;
+        picker.ValueChanged += (_, _) => changes++;
+        picker.ValueEntry.Text = "";
+        picker.ValueEntry.Text = displayed;
+        picker.ValueEntry.SendCompleted();
+        picker.ValueEntry.SendCompleted();
+
+        picker.Value.Should().Be(expected);
+        changes.Should().Be(1);
+    }
+
+    [Theory]
     [InlineData("1,25", 1.25)]
     [InlineData("1.25", 1.25)]
     [InlineData("1,2.5", 0.65)]

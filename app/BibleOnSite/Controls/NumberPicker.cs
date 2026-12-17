@@ -86,6 +86,8 @@ public sealed class NumberPicker : ContentView
         return button;
     }
 
+    private bool _entryEdited;
+
     public NumberPicker()
     {
         DecrementButton = CreateStepButton(FluentUI.line_horizontal_1_20_regular, "הקטנת הערך");
@@ -100,6 +102,7 @@ public sealed class NumberPicker : ContentView
             FontSize = 15,
         };
         SemanticProperties.SetDescription(ValueEntry, "ערך מספרי");
+        ValueEntry.TextChanged += (_, _) => _entryEdited = true;
         ValueEntry.Completed += (_, _) => CommitEntry();
         ValueEntry.Unfocused += (_, _) => CommitEntry();
 
@@ -141,16 +144,19 @@ public sealed class NumberPicker : ContentView
 
     private void CommitEntry()
     {
+        // A slider can supply an off-grid value. Only a real edit should
+        // snap to the increment, even when the same digits are retyped.
+        if (!_entryEdited)
+        {
+            return;
+        }
         var text = ValueEntry.Text?.Trim();
-        // A slider can supply an off-grid value. Leaving the field unchanged
-        // must not round it to the next increment or notify the binding.
         if (FractionalDigits > 0)
         {
             // Numeric keyboards can use a decimal comma regardless of the app locale.
             text = text?.Replace(',', '.');
         }
-        if (text != FormatValue(Value)
-            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
         {
             Value = parsed;
         }
@@ -197,7 +203,11 @@ public sealed class NumberPicker : ContentView
         return Math.Round(snapped, FractionalDigits);
     }
 
-    private void RefreshEntryText() => ValueEntry.Text = FormatValue(Value);
+    private void RefreshEntryText()
+    {
+        ValueEntry.Text = FormatValue(Value);
+        _entryEdited = false;
+    }
 
     private void RefreshButtonStates()
     {
