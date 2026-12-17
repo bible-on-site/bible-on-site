@@ -18,9 +18,12 @@ internal static class ReadingJustification
         // on affected versions. At zero the usual justification is safe.
         var useInterWord = justify && (spacing <= 0 || !OperatingSystem.IsAndroidVersionAtLeast(34));
         var mode = useInterWord ? JustificationMode.InterWord : JustificationMode.None;
-        if (view.JustificationMode != mode)
+        // TextView.setJustificationMode discards the current layout even
+        // when given the same mode. A font update alone needs no setter.
+        if (view.JustificationMode == mode)
         {
-            view.JustificationMode = mode;
+            return;
         }
+        view.JustificationMode = mode;
     }
 }
