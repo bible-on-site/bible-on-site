@@ -94,7 +94,7 @@
 		"istanbul-lib-source-maps": "5.0.6",
 		"jsdom": "31.3.0",
 		"monocart-reporter": "2.15.2",
-		"rolldown": "1.5.0",
+		"rolldown": "1.5.1",
 		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2",
 		"vite": "8.4.4",
