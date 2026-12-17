@@ -29,6 +29,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
         [nameof(HtmlView.FontSize)] = MapEffectiveFontSize,
         [nameof(HtmlView.FontFactor)] = MapEffectiveFontSize,
+        [nameof(HtmlView.ReadingLetterSpacing)] = MapEffectiveFontSize,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
         [nameof(HtmlView.TextDirection)] = MapTextDirection,
         [nameof(HtmlView.LineHeight)] = MapLineHeight,
@@ -67,8 +68,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     private static readonly BoundedLruCache<RenderKey, RenderedContent> RenderCache =
         new(maxEntries: 64, maxTotalSize: 1_500_000, measure: content => content.Text.Length);
 
-    /// <summary>Style inputs baked into the rendered spans. Alignment, font size and
-    /// line height are view-level (Gravity/TextSize/lineSpacing), so they are
+    /// <summary>Style inputs baked into the rendered spans. Alignment, font size,
+    /// character spacing and line height are view-level properties, so they are
     /// deliberately not part of the render key — changing them never re-parses.
     /// Dark mode IS baked in: the quote accent color lands inside the cached
     /// spans, so a theme flip must re-render rather than repaint (#3443).</summary>
@@ -359,7 +360,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             }
             if (System.Math.Abs(span.Scale - 1.0) > 0.0001)
             {
-                builder.SetSpan(new RelativeSizeSpan((float)span.Scale), span.Start, span.End, flags);
+                builder.SetSpan(new ScaledTextSpan((float)span.Scale), span.Start, span.End, flags);
             }
             if (span.Link is { } url)
             {
@@ -785,6 +786,25 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         }
     }
 
+    /// <summary>Like RelativeSizeSpan, but keep the current gap in pixels
+    /// when a heading or superscript changes the size of one em. Read the
+    /// paint at layout time so cached spans remain independent of preferences.</summary>
+    private sealed class ScaledTextSpan(float scale) : MetricAffectingSpan
+    {
+        public override void UpdateMeasureState(TextPaint? paint) => Apply(paint);
+        public override void UpdateDrawState(TextPaint? paint) => Apply(paint);
+
+        private void Apply(TextPaint? paint)
+        {
+            if (paint is not null)
+            {
+                var gap = paint.LetterSpacing * paint.TextSize;
+                paint.TextSize *= scale;
+                paint.LetterSpacing = TextSpacing.ToEm(gap, paint.TextSize);
+            }
+        }
+    }
+
     /// <summary>Paints a run with the view's resolved link color without any
     /// link behavior — generated note-list markers share the inline
     /// reference's color without inventing a link target (#2723). The color
@@ -829,9 +849,14 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
     private static void MapEffectiveFontSize(HtmlViewHandler handler, HtmlView view)
     {
-        if (handler.PlatformView != null)
+        if (handler.PlatformView is { } textView)
         {
-            handler.PlatformView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
+            textView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
+            // TextSize includes Android's nonlinear font scaling. Convert the
+            // requested gap to pixels before taking the em ratio.
+            var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
+            textView.LetterSpacing = TextSpacing.ToEm(view.ReadingLetterSpacing * density, textView.TextSize);
+            // Snapshot the same letter spacing in the background StaticLayout.
             handler.InvalidateMeasurement();
         }
     }

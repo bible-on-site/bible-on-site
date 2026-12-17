@@ -34,6 +34,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     /// view's font size.</summary>
     private const double HorizontalRuleGapEm = 0.75;
 
+    private static readonly global::Windows.UI.ViewManagement.UISettings TextSettings = new();
+
     private const string HorizontalRuleTag = "html-hr";
     private readonly List<Microsoft.UI.Xaml.Controls.Border> _horizontalRules = [];
 
@@ -51,6 +53,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         [nameof(HtmlView.TextColor)] = MapTextColor,
         [nameof(HtmlView.FontSize)] = MapContent,
         [nameof(HtmlView.FontFactor)] = MapContent,
+        // StyleChanged rebuilds the blocks and their hosted controls. Request new bounds here.
+        [nameof(HtmlView.ReadingLetterSpacing)] = (_, view) => ((IView)view).InvalidateMeasure(),
         [nameof(HtmlView.TextAlignment)] = MapContent,
         [nameof(HtmlView.TextDirection)] = MapContent,
         [nameof(HtmlView.LineHeight)] = MapContent,
@@ -99,6 +103,10 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
 
+    private int GetCharacterSpacing(double fontSize) =>
+        TextSpacing.ToWindows(VirtualView.ReadingLetterSpacing,
+            fontSize * (PlatformView.IsTextScaleFactorEnabled ? TextSettings.TextScaleFactor : 1));
+
     private void UpdateContent()
     {
         if (PlatformView == null || VirtualView == null)
@@ -106,6 +114,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
             return;
         }
 
+        PlatformView.CharacterSpacing = GetCharacterSpacing(VirtualView.EffectiveFontSize);
         PlatformView.Blocks.Clear();
         _horizontalRules.Clear();
 
@@ -253,6 +262,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                             _ => VirtualView.EffectiveFontSize * 1.05
                         }
                     };
+                    headerSpan.CharacterSpacing = GetCharacterSpacing(headerSpan.FontSize);
                     ParseNode(child, headerSpan.Inlines, inFootnotes);
                     headerBold.Inlines.Add(headerSpan);
                     inlines.Add(headerBold);
@@ -537,6 +547,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         var text = new RichTextBlock
         {
             FontSize = VirtualView.EffectiveFontSize,
+            CharacterSpacing = PlatformView.CharacterSpacing,
             FontFamily = PlatformView.FontFamily,
             Foreground = PlatformView.Foreground,
             TextWrapping = WinTextWrapping.Wrap,
@@ -570,6 +581,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         return new Microsoft.UI.Xaml.Controls.TextBlock
         {
             FontSize = size,
+            CharacterSpacing = GetCharacterSpacing(size),
             Foreground = foreground ?? PlatformView.Foreground,
             FontFamily = PlatformView.FontFamily,
             RenderTransform = new TranslateTransform { Y = -(VirtualView.EffectiveFontSize * ScriptRaise) }

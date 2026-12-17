@@ -1,5 +1,6 @@
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
+using BibleOnSite.Services;
 
 namespace BibleOnSite.Controls;
 
@@ -76,6 +77,10 @@ public class TikkunFlowView : GraphicsView
         nameof(TextFontSize), typeof(double), typeof(TikkunFlowView), 18.0,
         propertyChanged: OnContentChanged);
 
+    public static readonly BindableProperty LetterSpacingProperty = BindableProperty.Create(
+        nameof(LetterSpacing), typeof(double), typeof(TikkunFlowView), TextSpacing.DefaultReading,
+        propertyChanged: OnContentChanged);
+
     private readonly TikkunFlowDrawable _drawable;
     private int _contentVersion;
 #if DEBUG
@@ -84,9 +89,10 @@ public class TikkunFlowView : GraphicsView
 
     public TikkunFlowView() : this(TikkunFont.Shape) { }
 
-    internal TikkunFlowView(Func<string, float, TikkunGlyphRun> shapeWord)
+    internal TikkunFlowView(Func<string, float, float, TikkunGlyphRun> shapeWord)
     {
         Drawable = _drawable = new TikkunFlowDrawable(this, shapeWord);
+        SetDynamicResource(LetterSpacingProperty, nameof(PreferencesService.ReadingLetterSpacing));
         // The layout engine positions words for RTL itself; GraphicsView
         // auto-mirrors its canvas when the page is RTL, which would flip the
         // manual positions back — force an LTR canvas instead.
@@ -143,6 +149,12 @@ public class TikkunFlowView : GraphicsView
         set => SetValue(TextFontSizeProperty, value);
     }
 
+    public double LetterSpacing
+    {
+        get => (double)GetValue(LetterSpacingProperty);
+        set => SetValue(LetterSpacingProperty, value);
+    }
+
     private void InvalidateContent()
     {
         _contentVersion++;
@@ -181,11 +193,11 @@ public class TikkunFlowView : GraphicsView
         private int _wordsVersion = -1;
         private TikkunFlowLayout.Result? _layout;
         private float _laidWidth = -1;
-        private readonly Func<string, float, TikkunGlyphRun> _shapeWord;
-        private readonly Dictionary<(string Text, float FontSize), TikkunGlyphRun> _runs = new();
+        private readonly Func<string, float, float, TikkunGlyphRun> _shapeWord;
+        private readonly Dictionary<(string Text, float FontSize, float Spacing), TikkunGlyphRun> _runs = new();
         private const float FauxBoldOffset = 0.5f;
 
-        public TikkunFlowDrawable(TikkunFlowView view, Func<string, float, TikkunGlyphRun> shapeWord)
+        public TikkunFlowDrawable(TikkunFlowView view, Func<string, float, float, TikkunGlyphRun> shapeWord)
         {
             _view = view;
             _shapeWord = shapeWord;
@@ -212,7 +224,7 @@ public class TikkunFlowView : GraphicsView
             {
                 var baseSize = (float)_view.TextFontSize;
                 _layout = TikkunFlowLayout.Layout(_words, (text, size, _) => GetRun(text, size).Width, baseSize,
-                    textWidth, (float)LineHeightFactor);
+                    textWidth, (float)LineHeightFactor, (float)_view.LetterSpacing);
                 _laidWidth = textWidth;
             }
 
@@ -226,9 +238,17 @@ public class TikkunFlowView : GraphicsView
                 var run = GetRun(word.Text, word.FontSize);
                 // Reserve the marked font's full ascent/descent in both states.
                 // Native paths have no text box that Android can re-wrap (#2069).
-                var baseline = (lineHeight - (run.Ascent - run.Descent)) / 2 + run.Ascent;
+                // A long maqaf-linked word must stay intact even on a narrow
+                // display. Fit both layers uniformly and center the smaller
+                // ascent/descent in the original line without clipping the left.
+                var fit = run.Width > word.Width ? word.Width / run.Width : 1f;
+                var baseline = (lineHeight + (run.Ascent + run.Descent) * fit) / 2;
                 canvas.SaveState();
                 canvas.Translate(padLeft + word.X, padTop + word.Y + baseline);
+                if (fit < 1)
+                {
+                    canvas.Scale(fit, fit);
+                }
                 canvas.FillColor = word.TextColor ?? defaultColor;
                 PaintRun(canvas, run);
                 if (word.IsBold)
@@ -259,9 +279,10 @@ public class TikkunFlowView : GraphicsView
             // reaches this method (it repaints instead of invalidating content).
             _words = TikkunKorimTextBuilder.BuildWords(_view.Pasukim, _view.RepeatEachPasuk);
             var fontSize = (float)_view.TextFontSize;
-            var active = _words.Select(w => (w.Text, w.FontSizeScale * fontSize)).ToHashSet();
-            active.Add((" ", fontSize));
-            active.Add((TikkunFlowLayout.StumaProbe, fontSize));
+            var spacing = (float)_view.LetterSpacing;
+            var active = _words.Select(w => (w.Text, w.FontSizeScale * fontSize, spacing)).ToHashSet();
+            active.Add((" ", fontSize, spacing));
+            active.Add((TikkunFlowLayout.StumaProbe, fontSize, spacing));
             foreach (var key in _runs.Keys.Where(k => !active.Contains(k)).ToArray())
             {
                 _runs.Remove(key);
@@ -284,10 +305,12 @@ public class TikkunFlowView : GraphicsView
 
         private TikkunGlyphRun GetRun(string text, float fontSize)
         {
-            if (!_runs.TryGetValue((text, fontSize), out var run))
+            var spacing = (float)_view.LetterSpacing;
+            var key = (text, fontSize, spacing);
+            if (!_runs.TryGetValue(key, out var run))
             {
-                run = _shapeWord(text, fontSize);
-                _runs[(text, fontSize)] = run;
+                run = _shapeWord(text, fontSize, spacing);
+                _runs[key] = run;
             }
             return run;
         }

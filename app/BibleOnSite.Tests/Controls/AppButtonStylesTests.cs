@@ -10,6 +10,35 @@ namespace BibleOnSite.Tests.Controls;
 public class AppButtonStylesTests
 {
     [Fact]
+    public void TextButtonsUseFixedSpacingAndIconsStayCentered()
+    {
+        var button = new Button();
+        foreach (var style in new[] { AppButtonStyles.Primary, AppButtonStyles.Ghost,
+            AppButtonStyles.Destructive, AppButtonStyles.ToolbarTitle })
+        {
+            AppButtonStyles.Apply(button, style);
+            button.CharacterSpacing.Should().Be(TextSpacing.Interface);
+        }
+
+        AppButtonStyles.Apply(button, AppButtonStyles.CompactIcon);
+        button.CharacterSpacing.Should().Be(0);
+        TextSpacing.Interface.Should().BePositive().And.BeLessThan(TextSpacing.DefaultReading);
+    }
+
+    [Theory]
+    [InlineData(0.65, 20, 32)]
+    [InlineData(0.65, 16, 41)]
+    [InlineData(1, 40, 25)]
+    [InlineData(0, 22, 0)]
+    [InlineData(1, 0, 0)]
+    public void NativeSpacingUsesTheEffectiveFontSize(double spacing, double size, int windows)
+    {
+        TextSpacing.ToWindows(spacing, size).Should().Be(windows);
+        TextSpacing.ToEm(spacing, size).Should().BeApproximately(
+            size > 0 ? (float)(spacing / size) : 0, 0.00001f);
+    }
+
+    [Fact]
     public void ThemeResourceColor_ReturnsOnlyTypedColorsAndSurvivesTeardown()
     {
         var previous = Application.Current;

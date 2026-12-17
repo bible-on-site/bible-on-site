@@ -47,6 +47,17 @@ public class TikkunFlowLayoutTests
         }
 
         [Fact]
+        public void spacing_on_both_sides_of_the_space_counts_toward_the_line_budget()
+        {
+            var words = Words("א", "ב");
+            var fits = TikkunFlowLayout.Layout(words, Measure, BaseFontSize, 34, LineHeightFactor, 2);
+            fits.LineCount.Should().Be(1);
+            fits.Words[1].X.Should().Be(0);
+            var wraps = TikkunFlowLayout.Layout(words, Measure, BaseFontSize, 33, LineHeightFactor, 2);
+            wraps.LineCount.Should().Be(2);
+        }
+
+        [Fact]
         public void gives_an_overlong_word_its_own_line_without_dropping_it()
         {
             var result = TikkunFlowLayout.Layout(Words("aaaaaaaaaaaaaa", "bb"),
@@ -54,6 +65,8 @@ public class TikkunFlowLayoutTests
 
             result.Words.Should().HaveCount(2);
             result.Words[0].Text.Should().Be("aaaaaaaaaaaaaa");
+            result.Words[0].X.Should().Be(0);
+            result.Words[0].Width.Should().Be(100);
         }
 
         [Fact]

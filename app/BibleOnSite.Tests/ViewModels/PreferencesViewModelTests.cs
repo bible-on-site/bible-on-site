@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
@@ -572,6 +573,53 @@ public class PreferencesViewModelTests : IDisposable
 
         // Assert
         display.FontFactor.Should().Be(0.5);
+    }
+
+    [Fact]
+    public void DisplayPreferencesPage_OffersReadingSpacingWithZeroAndTwoDecimalPlaces()
+    {
+        var path = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..",
+            "BibleOnSite", "Pages", "DisplayPreferencesPage.xaml"));
+        var page = XDocument.Load(path);
+        XElement Control(string id) =>
+            Assert.Single(page.Descendants(), node => (string?)node.Attribute("AutomationId") == id);
+
+        Assert.Contains(page.Descendants(), node => (string?)node.Attribute("Text") == "ריווח בין אותיות");
+        var picker = Control("ReadingLetterSpacingPicker");
+        var slider = Control("ReadingLetterSpacingSlider");
+        foreach (var input in new[] { picker, slider })
+        {
+            Assert.Equal("0", (string?)input.Attribute("Minimum"));
+            Assert.Equal("{Binding ReadingLetterSpacingMaximum}", (string?)input.Attribute("Maximum"));
+            Assert.Equal("{Binding ReadingLetterSpacing}", (string?)input.Attribute("Value"));
+        }
+        Assert.Equal("2", (string?)picker.Attribute("FractionalDigits"));
+        Assert.Equal("{Binding ResetReadingLetterSpacingCommand}",
+            (string?)Control("ResetReadingLetterSpacingButton").Attribute("Command"));
+    }
+
+    [Fact]
+    public void ReadingLetterSpacing_RoundsEditsReflectsExternalChangesAndResetsOnDisk()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        display.ReadingLetterSpacingMaximum.Should().Be(2);
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.ReadingLetterSpacing = 1.264;
+        _service.ReadingLetterSpacing.Should().Be(1.26);
+        changed.Should().ContainSingle(name => name == nameof(display.ReadingLetterSpacing));
+
+        changed.Clear();
+        _service.ReadingLetterSpacing = 0;
+        display.ReadingLetterSpacing.Should().Be(0);
+        changed.Should().ContainSingle(name => name == nameof(display.ReadingLetterSpacing));
+
+        display.ResetReadingLetterSpacingCommand.Execute(null);
+        display.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
     }
 
     [Fact]

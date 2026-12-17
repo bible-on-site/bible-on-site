@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
 using FluentAssertions;
@@ -184,6 +185,68 @@ public class PreferencesServiceTests : IDisposable
         restored.Load();
 
         restored.FontFactor.Should().Be(2.0);
+    }
+
+    [Fact]
+    public void ReadingLetterSpacing_DefaultsToSharedValueWithoutWritingAnOverride()
+    {
+        _service.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
+        _service.Load();
+
+        _service.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
+        _storage.ContainsKey(PreferencesService.ReadingLetterSpacingKey).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1.25)]
+    [InlineData(2)]
+    public void ReadingLetterSpacing_PersistsIndependentlyOfFontSize(double spacing)
+    {
+        _service.ReadingLetterSpacing = spacing;
+        _service.FontFactor = 1.5;
+        _service.PasukFontPercent = 125;
+
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+
+        restored.ReadingLetterSpacing.Should().Be(spacing);
+        restored.PasukFontFactor.Should().Be(1.875);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(10, 2)]
+    [InlineData(double.NaN, TextSpacing.DefaultReading)]
+    [InlineData(double.NegativeInfinity, TextSpacing.DefaultReading)]
+    [InlineData(double.PositiveInfinity, TextSpacing.DefaultReading)]
+    public void ReadingLetterSpacing_NormalizesStorageAndEdits(double invalid, double expected)
+    {
+        _storage.Set(PreferencesService.ReadingLetterSpacingKey, invalid);
+        _service.Load();
+        _service.ReadingLetterSpacing.Should().Be(expected);
+
+        _service.ReadingLetterSpacing = 1.75;
+        _service.ReadingLetterSpacing = invalid;
+        _service.ReadingLetterSpacing.Should().Be(expected);
+        _storage.Get(PreferencesService.ReadingLetterSpacingKey, -1d).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ReadingLetterSpacing_ClampedWritesDoNotRenotifyAndLoadPublishesStoredValue()
+    {
+        _service.Load();
+        var values = new List<double>();
+        _service.PreferencesChanged += (_, _) => values.Add(_service.ReadingLetterSpacing);
+
+        _service.ReadingLetterSpacing = 2;
+        _service.ReadingLetterSpacing = 3;
+        values.Should().Equal(2d);
+
+        _storage.Set(PreferencesService.ReadingLetterSpacingKey, 0d);
+        _service.Load();
+
+        values.Should().Equal(2d, 0d);
     }
 
     #region Font category percentages (#2461)

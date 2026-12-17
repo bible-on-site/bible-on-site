@@ -142,12 +142,21 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
     }
 
     /// <summary>
-    /// Three deliberate drags move the content several screens in one command
-    /// set — enough to push the first pasuk out of the viewport — without the
-    /// lift-free flick inertia that keeps an iOS collection churning.
+    /// Move the first pasuk fully out of the viewport, including when the
+    /// chosen font and spacing wrap it across several lines.
     /// </summary>
     private void ScrollReaderDown((Point Location, Size Size) frame)
     {
+        if (Configuration.Platform == MobilePlatform.IOS)
+        {
+            // Batched W3C drags can stop with the first verse still partially
+            // under the toolbar. Use the same separate, viewport-clipped drags
+            // as the reader's last-line tests, pausing at rest before release.
+            var viewport = new Rectangle(frame.Location, frame.Size);
+            IosPlatformAdapter.ScrollPage(Driver!, true, viewport);
+            IosPlatformAdapter.ScrollPage(Driver!, true, viewport);
+            return;
+        }
         var x = frame.Location.X + frame.Size.Width / 2;
         var topY = frame.Location.Y + frame.Size.Height / 5;
         var bottomY = frame.Location.Y + frame.Size.Height * 4 / 5;
@@ -158,11 +167,6 @@ public sealed class PerekReselectScrollTests(ITestOutputHelper output, MobileDev
             sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, bottomY, TimeSpan.Zero));
             sequence.AddAction(finger.CreatePointerDown(MouseButton.Left));
             sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, topY, TimeSpan.FromMilliseconds(350)));
-            if (Configuration.Platform == MobilePlatform.IOS)
-            {
-                // Release after coming to rest so the next gesture can reach the carousel.
-                sequence.AddAction(finger.CreatePause(TimeSpan.FromMilliseconds(300)));
-            }
             sequence.AddAction(finger.CreatePointerUp(MouseButton.Left));
             if (i + 1 < 3)
             {

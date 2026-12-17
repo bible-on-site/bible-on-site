@@ -23,6 +23,7 @@ public class TaamimModePicker : Picker
     {
         _preferences = preferences;
         FontFamily = BrandFonts.RegularFamily;
+        CharacterSpacing = TextSpacing.Interface;
         ItemsSource = Labels;
         Title = "טעמי עשרת הדברות";
         AutomationId = "TaamimModePicker";

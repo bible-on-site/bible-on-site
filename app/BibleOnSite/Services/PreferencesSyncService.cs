@@ -575,6 +575,9 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.FontFactorKey] = new(
                 () => preferences.FontFactor,
                 v => preferences.FontFactor = PreferencesCloudCodec.AsDouble(v, preferences.FontFactor)),
+            [PreferencesService.ReadingLetterSpacingKey] = new(
+                () => preferences.ReadingLetterSpacing,
+                v => preferences.ReadingLetterSpacing = PreferencesCloudCodec.AsDouble(v, preferences.ReadingLetterSpacing)),
             [PreferencesService.PasukFontPercentKey] = new(
                 () => preferences.PasukFontPercent,
                 v => preferences.PasukFontPercent = PreferencesCloudCodec.AsDouble(v, preferences.PasukFontPercent)),
