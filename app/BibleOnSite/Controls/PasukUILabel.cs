@@ -17,8 +17,21 @@ namespace BibleOnSite.Controls;
 /// </summary>
 public sealed class PasukUILabel : MauiLabel
 {
+    private WeakReference<PasukTextLabel>? _wordTarget;
+
+    internal void BindWordTaps(PasukTextLabel label)
+    {
+        // Only focused verses with aligned audio need word geometry.
+        _wordTarget = label.FormattedText?.Spans.Any(s => s.GestureRecognizers.Count > 0) == true
+            ? new WeakReference<PasukTextLabel>(label)
+            : null;
+    }
+
     public override void DrawText(CGRect rect)
     {
+        PasukTextLabel? target = null;
+        _wordTarget?.TryGetTarget(out target);
+        target?.ClearRenderedWords();
         if (AttributedText is not { Length: > 0 } attributed)
         {
             base.DrawText(rect);
@@ -41,7 +54,7 @@ public sealed class PasukUILabel : MauiLabel
             {
                 Alignment: UITextAlignment.Justified,
                 BaseWritingDirection: NSWritingDirection.RightToLeft,
-            } && DrawSpacedParagraph(attributed, rect))
+            } && DrawSpacedParagraph(attributed, rect, target))
         {
             return;
         }
@@ -75,7 +88,7 @@ public sealed class PasukUILabel : MauiLabel
         layoutManager.DrawGlyphs(glyphRange, rect.Location);
     }
 
-    private static bool DrawSpacedParagraph(NSAttributedString text, CGRect rect)
+    private static bool DrawSpacedParagraph(NSAttributedString text, CGRect rect, PasukTextLabel? target)
     {
         // NSLayoutManager can place the last RTL line over its predecessor
         // when both justification and nonzero letter spacing are active.
@@ -118,6 +131,16 @@ public sealed class PasukUILabel : MauiLabel
                     ? line.GetPenOffsetForFlush(1, rect.Width)
                     : (double)origins[i].X;
                 var origin = new CGPoint(x, (double)origins[i].Y);
+                if (target is not null)
+                {
+                    line.GetTypographicBounds(out var ascent, out var descent, out _);
+                    // The native context is flipped. Gesture locations are
+                    // in the label's unflipped, inset-inclusive coordinate system.
+                    var topLeft = new Microsoft.Maui.Graphics.Point((double)rect.X + x,
+                        (double)rect.Y + height - (double)origin.Y - (double)ascent);
+                    target.AddRenderedLine((int)line.StringRange.Location, (int)line.StringRange.Length,
+                        topLeft, (double)(ascent + descent), index => (double)line.GetOffsetForStringIndex(index, out _));
+                }
                 DrawHighlights(context, text, line, origin);
                 context.TextPosition = origin;
                 line.Draw(context);

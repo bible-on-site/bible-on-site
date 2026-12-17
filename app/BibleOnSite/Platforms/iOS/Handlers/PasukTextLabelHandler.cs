@@ -63,11 +63,12 @@ public sealed class PasukTextLabelHandler : LabelHandler
 
     private void ApplyParagraphStyle()
     {
-        if (PlatformView is not { } label || VirtualView is not PasukTextLabel pasukLabel)
+        if (PlatformView is not PasukUILabel label || VirtualView is not PasukTextLabel pasukLabel)
         {
             return;
         }
 
+        label.BindWordTaps(pasukLabel);
         var attributed = label.AttributedText;
         if (attributed is not { Length: > 0 })
         {
