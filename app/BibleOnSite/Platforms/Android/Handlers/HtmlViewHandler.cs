@@ -856,7 +856,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             // requested gap to pixels before taking the em ratio.
             var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
             textView.LetterSpacing = TextSpacing.ToEm(view.ReadingLetterSpacing * density, textView.TextSize);
-            // Snapshot the same letter spacing in the background StaticLayout.
+            ReadingJustification.Apply(textView, view.TextAlignment == HtmlTextAlignment.Justify, view.ReadingLetterSpacing);
+            // Snapshot both letter spacing and justification in the background StaticLayout.
             handler.InvalidateMeasurement();
         }
     }
@@ -900,19 +901,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
                 : Android.Views.GravityFlags.Left | Android.Views.GravityFlags.Top;
         }
 
-        // Justify complete lines in either direction. TextDirection and the RLM
-        // keep short paragraphs and their final line aligned to the RTL start.
-#pragma warning disable CA1416 // Platform compatibility
-        if (view.TextAlignment == HtmlTextAlignment.Justify &&
-            Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
-        {
-            handler.PlatformView.JustificationMode = Android.Text.JustificationMode.InterWord;
-        }
-        else if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
-        {
-            handler.PlatformView.JustificationMode = Android.Text.JustificationMode.None;
-        }
-#pragma warning restore CA1416
+        ReadingJustification.Apply(handler.PlatformView, view.TextAlignment == HtmlTextAlignment.Justify, view.ReadingLetterSpacing);
 
         // Alignment lives on the view — no span rebuild needed, but the layout
         // inputs changed so any cached measure is stale.

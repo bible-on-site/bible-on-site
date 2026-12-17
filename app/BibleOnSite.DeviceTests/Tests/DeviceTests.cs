@@ -1,4 +1,5 @@
 using System.Globalization;
+using BibleOnSite.Controls;
 using BibleOnSite.Converters;
 using BibleOnSite.DeviceTests.Runner;
 using BibleOnSite.Helpers;
@@ -137,6 +138,71 @@ public class DeviceOnlyTests
             var handler = label.ToHandler(mauiContext);
             Assert.IsType<Microsoft.Maui.Handlers.LabelHandler>(handler);
             Assert.IsAssignableFrom<Android.Widget.TextView>(handler.PlatformView);
+        });
+    }
+
+    [Fact]
+    public async Task spacing_widens_a_pointed_word_inside_a_wrapped_verse_and_resets()
+    {
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            const string word = "בְּרֵאשִׁ֖ית";
+            const string next = " בָּרָ֣א";
+            var verse = new FormattedString();
+            verse.Spans.Add(new Span { Text = word, TextColor = Colors.Red });
+            verse.Spans.Add(new Span { Text = next + " אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃", TextColor = Colors.Black });
+            var label = new PasukTextLabel { FontSize = 22, CharacterSpacing = 0, FormattedText = verse };
+            var view = Assert.IsAssignableFrom<Android.Widget.TextView>(label.ToPlatform(TestMauiContext()));
+            var width = (int)Math.Ceiling(view.TextSize * 10);
+            view.LayoutParameters = new Android.Views.ViewGroup.LayoutParams(width,
+                Android.Views.ViewGroup.LayoutParams.WrapContent);
+
+            int FirstWordWidth()
+            {
+                view.Measure(
+                    Android.Views.View.MeasureSpec.MakeMeasureSpec(width, Android.Views.MeasureSpecMode.Exactly),
+                    Android.Views.View.MeasureSpec.MakeMeasureSpec(0, Android.Views.MeasureSpecMode.Unspecified));
+                var layout = view.Layout!;
+                Assert.True(layout.LineCount > 1 && layout.GetLineEnd(0) >= word.Length + next.Length);
+
+                // Android can measure the requested spacing but erase it during
+                // justification. Count only the first word's ink on the first line.
+                int height = layout.GetLineBottom(0);
+                using var bitmap = Android.Graphics.Bitmap.CreateBitmap(width, height, Android.Graphics.Bitmap.Config.Argb8888!)!;
+                using var canvas = new Android.Graphics.Canvas(bitmap);
+                layout.Draw(canvas);
+                var pixels = new int[width * height];
+                bitmap.GetPixels(pixels, 0, width, 0, 0, width, height);
+                int left = width, right = -1;
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    if (Android.Graphics.Color.GetRedComponent(pixels[i]) < 128)
+                    {
+                        continue;
+                    }
+                    left = Math.Min(left, i % width);
+                    right = Math.Max(right, i % width);
+                }
+                Assert.True(right > left);
+                return right - left + 1;
+            }
+
+            var original = FirstWordWidth();
+            Assert.Equal(Android.Text.JustificationMode.InterWord, view.JustificationMode);
+            label.CharacterSpacing = TextSpacing.DefaultReading;
+            var normal = FirstWordWidth();
+            label.CharacterSpacing = 2;
+            var spaced = FirstWordWidth();
+            Console.WriteLine($"First word width at zero, default and maximum spacing: {original}, {normal}, {spaced} pixels");
+            // Six letters have five internal gaps. Allow for subpixel rounding.
+            Assert.InRange(normal, original + 1, spaced - 1);
+            Assert.True(spaced - original >= 5 * DeviceDisplay.Current.MainDisplayInfo.Density,
+                $"First word width changed from {original} to {spaced} pixels");
+            label.CharacterSpacing = 0;
+            Assert.Equal(original, FirstWordWidth());
+            Assert.Equal(Android.Text.JustificationMode.InterWord, view.JustificationMode);
+            label.Justify = false;
+            Assert.Equal(Android.Text.JustificationMode.None, view.JustificationMode);
         });
     }
 

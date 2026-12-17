@@ -1,5 +1,4 @@
 using BibleOnSite.Helpers;
-using BibleOnSite.Services;
 using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Controls;
@@ -11,7 +10,7 @@ namespace BibleOnSite.Controls;
 public class HtmlView : View
 {
     public HtmlView() =>
-        SetDynamicResource(ReadingLetterSpacingProperty, nameof(PreferencesService.ReadingLetterSpacing));
+        SetDynamicResource(ReadingLetterSpacingProperty, TextSpacing.ReadingResourceKey);
 
     public static readonly BindableProperty ReadingLetterSpacingProperty = BindableProperty.Create(
         nameof(ReadingLetterSpacing), typeof(double), typeof(HtmlView), TextSpacing.DefaultReading,

@@ -8,11 +8,8 @@ using Microsoft.Maui.Handlers;
 namespace BibleOnSite.Handlers;
 
 /// <summary>
-/// Android handler for PasukTextLabel. TextView's JustificationMode.InterWord
-/// stretches every line of a paragraph except its last, the same inter-word
-/// justification the inline commentary applies (#2402). The mode lives on the
-/// view, so text/span updates never reset it: applying it once via the Justify
-/// key at the end of connect is enough, and that same key catches toggles.
+/// Android handler for PasukTextLabel. Keep justification in sync with
+/// both the reader's spacing and the individual label's alignment.
 /// </summary>
 public sealed class PasukTextLabelHandler : LabelHandler
 {
@@ -82,6 +79,7 @@ public sealed class PasukTextLabelHandler : LabelHandler
         {
             var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
             textView.LetterSpacing = TextSpacing.ToEm(label.CharacterSpacing * density, textView.TextSize);
+            ApplyJustification();
         }
     }
 
@@ -121,15 +119,9 @@ public sealed class PasukTextLabelHandler : LabelHandler
 
     private void ApplyJustification()
     {
-        // JustificationMode exists only from API 26; older devices (minSdk 23)
-        // keep natural alignment.
-        if (PlatformView is not { } textView || !OperatingSystem.IsAndroidVersionAtLeast(26))
+        if (PlatformView is { } textView && VirtualView is PasukTextLabel label)
         {
-            return;
+            ReadingJustification.Apply(textView, label.Justify, label.CharacterSpacing);
         }
-
-        textView.JustificationMode = (VirtualView as PasukTextLabel)?.Justify == true
-            ? JustificationMode.InterWord
-            : JustificationMode.None;
     }
 }

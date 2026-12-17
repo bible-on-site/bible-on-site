@@ -29,7 +29,7 @@ public partial class App : Application
 
     private void UpdateReadingLetterSpacing()
     {
-        const string key = nameof(Services.PreferencesService.ReadingLetterSpacing);
+        const string key = Helpers.TextSpacing.ReadingResourceKey;
         var spacing = Services.PreferencesService.Instance.ReadingLetterSpacing;
         // Other preferences (including bookmarks) share this notification.
         // Avoid invalidating every visible reader on unrelated changes.

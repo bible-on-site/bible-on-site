@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using BibleOnSite.Helpers;
-using BibleOnSite.Services;
 
 namespace BibleOnSite.Controls;
 
@@ -30,7 +29,7 @@ public class PasukTextLabel : Label
     {
         FontFamily = ScriptureFonts.Family;
         CharacterSpacing = TextSpacing.DefaultReading;
-        SetDynamicResource(CharacterSpacingProperty, nameof(PreferencesService.ReadingLetterSpacing));
+        SetDynamicResource(CharacterSpacingProperty, TextSpacing.ReadingResourceKey);
         // Shared scripture-direction contract (#2964): pasuk text is Hebrew
         // RTL, so the direction is pinned on the control itself instead of
         // relying on ancestor propagation or the device locale. iOS resolves
