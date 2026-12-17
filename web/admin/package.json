@@ -93,7 +93,7 @@
 		"istanbul-lib-instrument": "6.0.3",
 		"istanbul-lib-source-maps": "5.0.6",
 		"jsdom": "31.3.0",
-		"monocart-reporter": "2.15.1",
+		"monocart-reporter": "2.15.2",
 		"rolldown": "1.5.0",
 		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2",
