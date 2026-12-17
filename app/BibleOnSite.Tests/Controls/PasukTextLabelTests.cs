@@ -95,6 +95,23 @@ public class PasukTextLabelTests
     }
 
     [Fact]
+    public void Reflow_DiscardsPreviousHitRegionsAndSkipsEmptySpans()
+    {
+        var label = new PasukTextLabel();
+        label.Arrange(new Rect(0, 0, 320, 80));
+        var word = new Span { Text = "אור" };
+        PasukTextLabel.RegisterWordTap(word, new TapGestureRecognizer());
+        label.FormattedText = new FormattedString { Spans = { new Span { Text = null }, word, new Span { Text = " " } } };
+        label.AddRenderedLine(0, 3, new Point(270, 8), 20, i => (3 - i) * 10d);
+        label.GetChildElements(new Point(285, 18)).Should().ContainSingle().Which.Should().BeSameAs(word);
+
+        label.Arrange(new Rect(0, 0, 480, 80));
+        label.GetChildElements(new Point(285, 18)).Should().BeEmpty();
+        label.AddRenderedLine(0, 3, new Point(430, 8), 20, i => (3 - i) * 10d);
+        label.GetChildElements(new Point(445, 18)).Should().ContainSingle().Which.Should().BeSameAs(word);
+    }
+
+    [Fact]
     public void a_font_size_change_re_notifies_formatted_text()
     {
         var label = new PasukTextLabel

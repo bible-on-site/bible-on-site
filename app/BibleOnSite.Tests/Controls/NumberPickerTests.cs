@@ -143,6 +143,18 @@ public class NumberPickerTests
         changes.Should().Be(1);
     }
 
+    [Fact]
+    public void ClearingFractionalInput_RestoresTheBoundValueWithoutSnapping()
+    {
+        var picker = new NumberPicker { Maximum = 2, Increment = 0.05, FractionalDigits = 2 };
+        picker.SetValue(NumberPicker.ValueProperty, 1.23);
+        picker.ValueEntry.Text = null;
+        picker.ValueEntry.SendCompleted();
+
+        picker.ValueEntry.Text.Should().Be("1.23");
+        picker.Value.Should().Be(1.23);
+    }
+
     [Theory]
     [InlineData("1,25", 1.25)]
     [InlineData("1.25", 1.25)]
