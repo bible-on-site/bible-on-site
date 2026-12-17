@@ -142,14 +142,19 @@ public sealed class NumberPicker : ContentView
     private void CommitEntry()
     {
         var text = ValueEntry.Text?.Trim();
-        if (string.IsNullOrEmpty(text)
-            || !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        // A slider can supply an off-grid value. Leaving the field unchanged
+        // must not round it to the next increment or notify the binding.
+        if (FractionalDigits > 0)
         {
-            RefreshEntryText();
-            return;
+            // Numeric keyboards can use a decimal comma regardless of the app locale.
+            text = text?.Replace(',', '.');
         }
-        Value = parsed;
-        // Show the clamped/snapped result even when the typed text parsed fine.
+        if (text != FormatValue(Value)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            Value = parsed;
+        }
+        // Restore invalid input and show the normalized result of an edit.
         RefreshEntryText();
     }
 

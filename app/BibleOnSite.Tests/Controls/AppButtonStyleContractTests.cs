@@ -40,12 +40,13 @@ public class AppButtonStyleContractTests
     public void InterfaceControlsShareTheFixedSpacingResource()
     {
         var styles = XDocument.Load(Path.Join(AppRoot, "Resources", "Styles", "Styles.xaml"));
-        foreach (var control in new[] { "Label", "DatePicker", "Editor", "Entry", "Picker",
-            "RadioButton", "SearchBar", "SearchHandler", "TimePicker" })
+        string[] controls = ["Label", "DatePicker", "Editor", "Entry", "Picker",
+            "RadioButton", "SearchBar", "SearchHandler", "TimePicker"];
+        var implicitStyles = styles.Root!.Elements(Maui + "Style")
+            .Where(s => !s.Attributes().Any(a => a.Name.LocalName == "Key"))
+            .ToLookup(s => (string?)s.Attribute("TargetType"));
+        foreach (var style in controls.Select(control => implicitStyles[control].Single()))
         {
-            var style = styles.Root!.Elements(Maui + "Style").Single(s =>
-                (string?)s.Attribute("TargetType") == control &&
-                !s.Attributes().Any(a => a.Name.LocalName == "Key"));
             style.Elements(Maui + "Setter").Should().ContainSingle(s =>
                 (string?)s.Attribute("Property") == "CharacterSpacing" &&
                 (string?)s.Attribute("Value") == "{x:Static helpers:TextSpacing.Interface}");

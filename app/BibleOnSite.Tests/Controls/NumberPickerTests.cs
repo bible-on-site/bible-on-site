@@ -107,6 +107,35 @@ public class NumberPickerTests
         picker.Value.Should().Be(5);
     }
 
+    [Theory]
+    [InlineData(1.23, 2, 0.05)]
+    [InlineData(123.4, 0, 5)]
+    public void UneditedEntry_PreservesOffGridSliderValue(double value, int digits, double increment)
+    {
+        var picker = new NumberPicker { Maximum = 200, Increment = increment, FractionalDigits = digits };
+        picker.SetValue(NumberPicker.ValueProperty, value);
+        var changes = 0;
+        picker.ValueChanged += (_, _) => changes++;
+
+        picker.ValueEntry.SendCompleted();
+
+        picker.Value.Should().Be(value);
+        changes.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("1,25", 1.25)]
+    [InlineData("1.25", 1.25)]
+    [InlineData("1,2.5", 0.65)]
+    public void FractionalEntry_AcceptsDecimalKeyboardsAndRejectsMixedSeparators(string input, double expected)
+    {
+        var picker = new NumberPicker { Maximum = 2, Increment = 0.05, FractionalDigits = 2, Value = 0.65 };
+        picker.ValueEntry.Text = input;
+        picker.ValueEntry.SendCompleted();
+        picker.Value.Should().Be(expected);
+        picker.ValueEntry.Text.Should().Be(expected.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public void CommitEntry_ValidText_ClampsAndApplies()
     {

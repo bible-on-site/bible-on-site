@@ -19,6 +19,8 @@ public sealed class PasukTextLabelHandler : LabelHandler
     private static readonly IPropertyMapper<ILabel, PasukTextLabelHandler> PasukMapper =
         CreateMapper();
 
+    private bool _initializing;
+
     private static IPropertyMapper<ILabel, PasukTextLabelHandler> CreateMapper()
     {
         var mapper = new PropertyMapper<ILabel, PasukTextLabelHandler>(Mapper);
@@ -31,13 +33,34 @@ public sealed class PasukTextLabelHandler : LabelHandler
         mapper.AppendToMapping(nameof(ILabel.Font), static (handler, _) => handler.ApplyViewFontSize());
         mapper.AppendToMapping(nameof(PasukTextLabel.FontSize), static (handler, _) => handler.ApplyViewFontSize());
         mapper.ModifyMapping(nameof(ILabel.Text), MapTextWithSpacing);
-        mapper.ModifyMapping(nameof(Label.FormattedText), MapTextWithSpacing);
+        mapper.ModifyMapping(nameof(Label.FormattedText), static (handler, view, next) =>
+        {
+            // MAUI maps both Text and FormattedText on connection. Text
+            // already builds the initial spannable, including its tap spans.
+            if (!handler._initializing)
+            {
+                MapTextWithSpacing(handler, view, next);
+            }
+        });
         mapper.ModifyMapping(nameof(ILabel.CharacterSpacing), static (handler, _, _) => handler.ApplyViewSpacing());
         return mapper;
     }
 
     public PasukTextLabelHandler() : base(PasukMapper)
     {
+    }
+
+    public override void SetVirtualView(IView view)
+    {
+        _initializing = true;
+        try
+        {
+            base.SetVirtualView(view);
+        }
+        finally
+        {
+            _initializing = false;
+        }
     }
 
     private void ApplyViewFontSize()
