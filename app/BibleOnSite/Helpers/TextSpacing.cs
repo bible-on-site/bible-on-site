@@ -21,10 +21,8 @@ public static class TextSpacing
 #if IOS || MACCATALYST
     internal static void ApplyKerning(NSMutableAttributedString text, double spacing)
     {
-        // Use the same point-based kern as MAUI. NSTracking makes TextKit
-        // draw the final line of a justified RTL paragraph over the line
-        // above it. Keep a single attribute across all runs so shaping and
-        // UTF-16 ranges for marks, links and recitation highlights stay intact.
+        // Use the same point-based kern as MAUI. Keep a single attribute
+        // across all runs to preserve shaping and UTF-16 ranges for highlights.
         if (text.Length == 0)
         {
             return;

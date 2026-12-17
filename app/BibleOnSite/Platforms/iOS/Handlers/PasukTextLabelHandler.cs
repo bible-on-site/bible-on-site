@@ -22,8 +22,8 @@ namespace BibleOnSite.Handlers;
 ///
 /// Pinning the style is necessary but not sufficient: UILabel's own
 /// typesetter still resolves the justified last line by the app's preferred
-/// language, so PasukUILabel draws the attributed text through TextKit —
-/// the engine that actually honors BaseWritingDirection (#3380).
+/// language, so PasukUILabel draws the attributed text using the
+/// paragraph's base direction (#3380).
 /// </summary>
 public sealed class PasukTextLabelHandler : LabelHandler
 {
