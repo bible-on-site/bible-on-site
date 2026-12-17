@@ -620,17 +620,33 @@ describe("seo/tanahpedia-jsonld", () => {
 			expect(node.acquireLicensePage).toBeUndefined();
 		});
 
-		it("keeps public domain distinct from a license — notice without license fields", () => {
-			const node = pediaImageObject(
-				image({
-					isPublicDomain: true,
-					licenseName: null,
-					licenseUrl: null,
-				}),
-			);
-			expect(node.copyrightNotice).toBe("Public domain");
-			expect(node.license).toBeUndefined();
-			expect(node.acquireLicensePage).toBeUndefined();
+		it("links the Public Domain Mark on both the person and page images", () => {
+			const portrait = image({
+				isPublicDomain: true,
+				licenseName: null,
+				licenseUrl: null,
+			});
+			const graph = buildEntryGraph({
+				...baseInput(),
+				entityImages: [
+					link({
+						ownerKind: "ENTITY",
+						ownerId: "ent-avraham",
+						image: portrait,
+					}),
+				],
+			});
+
+			for (const type of ["Person", "WebPage"]) {
+				const node = nodeByType(graph, type)?.image;
+				expect(node).toMatchObject({
+					contentUrl: portrait.url,
+					creditText: portrait.creditLine,
+					copyrightNotice: "Public domain",
+					license: "https://creativecommons.org/publicdomain/mark/1.0/",
+				});
+				expect(node).not.toHaveProperty("acquireLicensePage");
+			}
 		});
 
 		it("sets the WebPage image to the primary entry-scope image", () => {
@@ -649,9 +665,7 @@ describe("seo/tanahpedia-jsonld", () => {
 			const pageImage = nodeByType(graph, "WebPage")?.image as
 				| Record<string, unknown>
 				| undefined;
-			expect(pageImage?.contentUrl).toBe(
-				"https://cdn.example.com/primary.jpg",
-			);
+			expect(pageImage?.contentUrl).toBe("https://cdn.example.com/primary.jpg");
 		});
 
 		it("attaches the entity's selected image to its entity node", () => {
