@@ -42,8 +42,6 @@ ENV NODE_ENV=production
 ARG ASSETS_BASE_URL
 ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
 
-RUN apk add --no-cache curl~=8
-
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 adminjs
 

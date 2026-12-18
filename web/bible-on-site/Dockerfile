@@ -101,9 +101,6 @@ ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
 ARG WEBSITE_ISR_CHECKPOINT
 ENV WEBSITE_ISR_CHECKPOINT=$WEBSITE_ISR_CHECKPOINT
 
-# Install curl for ECS health checks
-RUN apk add --no-cache curl~=8
-
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
@@ -147,7 +144,7 @@ ENV HOSTNAME="0.0.0.0"
 # upstream HEALTHCHECK exclusion, so this is a documented false positive.
 # nosemgrep
 HEALTHCHECK --interval=10s --timeout=10s --start-period=120s --start-interval=5s --retries=5 \
-    CMD ["sh", "-c", "for route in api/health/ready api/recitation api/recitation/2; do curl -sf --max-time 3 \"http://localhost:3000/$route\" > /dev/null || exit 1; done"]
+    CMD ["sh", "-c", "for route in api/health/ready api/recitation api/recitation/2; do wget -T 3 -qO- \"http://127.0.0.1:3000/$route\" >/dev/null || exit 1; done"]
 
 # server.js is created by next build from the standalone output
 # https://nextjs.org/docs/pages/api-reference/config/next-config-js/output

@@ -335,7 +335,7 @@ Resources:
             Command:
               - CMD-SHELL
               # Three bounded requests fit within the ten-second check timeout.
-              - 'for route in api/health/ready api/recitation api/recitation/2; do curl -sf --max-time 3 "http://localhost:3000/$route" > /dev/null || exit 1; done'
+              - 'for route in api/health/ready api/recitation api/recitation/2; do wget -T 3 -qO- "http://127.0.0.1:3000/$route" >/dev/null || exit 1; done'
             # The first passing probe marks the task healthy, so the interval
             # bounds time-to-healthy and the start of the route-bundle warm.
             Interval: 10
