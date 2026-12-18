@@ -11,7 +11,10 @@ runs:
       with:
         driver-opts: |
           network=host
-          image=moby/buildkit:v0.22.0
+          image=mirror.gcr.io/moby/buildkit:v0.22.0
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]
 
     - name: Build lcov Docker image
       uses: docker/build-push-action@v7
