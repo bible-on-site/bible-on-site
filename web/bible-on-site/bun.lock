@@ -27,7 +27,7 @@
         "react-dom": "19.3.1",
         "server-only": "0.0.1",
         "sharp": "0.35.6",
-        "sunrise-sunset-js": "3.3.1",
+        "sunrise-sunset-js": "4.0.0",
         "temporal-polyfill": "1.0.9",
         "web-push": "4.0.0",
       },
@@ -1408,7 +1408,7 @@
 
     "styled-jsx": ["styled-jsx@5.1.6", "", { "dependencies": { "client-only": "0.0.1" }, "peerDependencies": { "@babel/core": "*", "babel-plugin-macros": "*", "react": ">= 16.8.0 || 17.x.x || ^18.0.0-0 || ^19.0.0-0" }, "optionalPeers": ["@babel/core", "babel-plugin-macros"] }, "sha512-qSVyDTeMotdvQYoHWLNGwRFJHC+i+ZvdBRYosOFgC+Wg1vx4frN2/RG/NA7SYqqvKNLf39P2LSRA2pu6n0XYZA=="],
 
-    "sunrise-sunset-js": ["sunrise-sunset-js@3.3.1", "", {}, "sha512-z52ifJ+LfeO7AnSWsGP7QNJ+d5Ge3xiyYWThpHrxDnUcP2uotT2qbZOoOBxX5zLkU5iwaSnNfEU0dzBROT3p/w=="],
+    "sunrise-sunset-js": ["sunrise-sunset-js@4.0.0", "", {}, "sha512-TeprDdD4xXL14O0lYIjeiCvqbFLGrMFVp2d0ZfJiI4dkmGm0fQ+xF5iS0NRAFbQU0R61OaIGKEJSy9mXtAxjrg=="],
 
     "supports-color": ["supports-color@7.2.0", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="],
 
