@@ -59,16 +59,12 @@ describe("GoogleAnalytics", () => {
 				const gtagSrcIndex = script.indexOf("googletagmanager.com/gtag/js");
 				const botdImportIndex = script.indexOf("import(");
 				expect(gtagSrcIndex).toBeGreaterThan(initIndex);
-				expect(gtagSrcIndex).toBeLessThan(
-					script.indexOf("import(", initIndex),
-				);
+				expect(gtagSrcIndex).toBeLessThan(script.indexOf("import(", initIndex));
 				expect(script.indexOf("el.src")).toBeGreaterThan(initIndex);
 				expect(script.indexOf("el.src")).toBeLessThan(botdImportIndex);
 				expect(script).toContain("document.head.appendChild(el)");
 				// initGA is only invoked from the BotD resolution handlers.
-				expect(script.lastIndexOf("initGA()")).toBeGreaterThan(
-					botdImportIndex,
-				);
+				expect(script.lastIndexOf("initGA()")).toBeGreaterThan(botdImportIndex);
 			});
 
 			it("includes the GA measurement ID in the script", () => {
@@ -213,6 +209,30 @@ describe("GoogleAnalytics", () => {
 						allow_ad_personalization_signals: false,
 					});
 				});
+
+				it.each([
+					["no navigation timing", [], false],
+					["unrelated timing", [{ serverTiming: [{ name: "db" }] }], false],
+					["unavailable performance API", null, false],
+					["prior input", [{ serverTiming: [{ name: "ga-candidate" }] }], true],
+				] as const)(
+					"preserves visits at the crawler screen size with %s",
+					async (_, entries, active) => {
+						const browserGate = new Function(
+							"screen",
+							"navigator",
+							"performance",
+							GA_GATE_SCRIPT,
+						);
+						browserGate(
+							{ width: 1280, height: 1200 },
+							{ userActivation: { hasBeenActive: active } },
+							{ getEntriesByType: entries && (() => entries) },
+						);
+						await waitFor(() => expect(gtagElements()).toHaveLength(1));
+						expect(dataLayerCalls()).toHaveLength(3);
+					},
+				);
 
 				describe("with a bot user agent", () => {
 					const originalUA = window.navigator.userAgent;

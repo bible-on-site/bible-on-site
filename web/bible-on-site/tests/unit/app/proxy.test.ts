@@ -167,6 +167,108 @@ describe("proxy", () => {
 		});
 	});
 
+	describe("GA candidate response hint", () => {
+		const ua =
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+		function visit(
+			headers: Record<string, string>,
+			path = "/929/1",
+			method = "GET",
+		) {
+			return proxy(
+				new NextRequest(new URL(path, "https://localhost"), {
+					headers: { "user-agent": ua, ...headers },
+					method,
+				}),
+			);
+		}
+
+		it.each([
+			["43.172", [194, 195, 196, 197, 198]],
+			["43.173", [173, 174, 175, 176, 177, 178, 179, 180, 181, 182]],
+			[
+				"161.120",
+				[
+					161, 163, 171, 172, 174, 175, 177, 178, 179, 180, 181, 182, 183, 184,
+					185, 186, 187, 188,
+				],
+			],
+		] as const)(
+			"only hints on observed /24s within %s",
+			async (prefix, octets) => {
+				for (let i = 160; i <= 199; i++) {
+					const response = await visit({ "x-real-ip": `${prefix}.${i}.23` });
+					const match = octets.some((octet) => octet === i);
+					expect(response?.headers.get("server-timing")).toBe(
+						match ? "ga-candidate" : null,
+					);
+					expect(response?.headers.get("cache-control")).toBe(
+						match ? "private, no-store" : null,
+					);
+					expect(response?.headers.get("x-middleware-next")).toBe("1");
+					expect(response?.headers.get("link")).toContain("llms.txt");
+				}
+			},
+		);
+
+		it.each([120, 154])(
+			"preserves reader metadata for Chrome %i",
+			async (version) => {
+				const response = await visit(
+					{
+						"x-real-ip": "43.173.180.8",
+						"user-agent": ua.replace("143", String(version)),
+						"sec-fetch-dest": "document",
+					},
+					"/פרשה/בראשית?book",
+				);
+				expect(response?.headers.get("server-timing")).toBe("ga-candidate");
+				expect(response?.headers.get("x-robots-tag")).toBe("noindex, follow");
+			},
+		);
+
+		it.each<Record<string, string>>([
+			{ "x-real-ip": "43.173.180.999" },
+			{ "x-real-ip": "43.173.180.1, 192.0.2.5" },
+			{ "x-real-ip": "192.0.2.5", "x-forwarded-for": "43.173.180.1" },
+			{ referer: "https://example.com/" },
+			{ "sec-fetch-dest": "empty" },
+			{ "user-agent": ua.replace("143", "119") },
+			{ "user-agent": ua.replace("143", "155") },
+			{
+				"user-agent": ua.replace(
+					"Windows NT 10.0; Win64; x64",
+					"X11; Linux x86_64",
+				),
+			},
+			{ "user-agent": ua.replace("143.0.0.0", "143.0.0.1") },
+			{ "user-agent": `${ua} Edg/143.0.0.0` },
+		])("leaves ordinary traffic unmarked for %j", async (overrides) => {
+			const response = await visit({
+				"x-real-ip": "43.173.180.1",
+				...overrides,
+			});
+			expect(response?.headers.get("server-timing")).toBeNull();
+			expect(response?.headers.get("cache-control")).toBeNull();
+		});
+
+		it.each([
+			["GET", "/api/search"],
+			["GET", "/sitemap.xml"],
+			["GET", "/tanahpedia"],
+			["HEAD", "/929/1"],
+			["POST", "/929/1"],
+		])("skips %s %s", async (method, path) => {
+			const response = await visit(
+				{ "x-real-ip": "43.173.180.1" },
+				path,
+				method,
+			);
+			expect(response?.headers.has("server-timing")).toBeFalsy();
+			expect(response?.headers.has("cache-control")).toBeFalsy();
+		});
+	});
+
 	describe("crawler buckets (issue #3257)", () => {
 		it.each([
 			// The unrelated SEO/scraper bucket stays blocked.
