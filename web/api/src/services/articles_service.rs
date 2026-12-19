@@ -9,7 +9,10 @@ use entities::article::{Column, Entity, Model};
 use entities::article_covering_source::{
     Column as CoveringSourceColumn, Entity as CoveringSourceEntity, Model as CoveringSourceModel,
 };
-use sea_orm::{ColumnTrait, DbErr, DerivePartialModel, EntityTrait, QueryFilter, QueryOrder};
+use sea_orm::{
+    ColumnTrait, DatabaseBackend, DbErr, DerivePartialModel, EntityTrait, FromQueryResult,
+    QueryFilter, QueryOrder, Statement,
+};
 
 /// Whole-word length of the bounded opening preview list clients render.
 pub const ARTICLE_OPENING_PREVIEW_WORDS: usize = 20;
@@ -62,6 +65,50 @@ pub async fn find_all_summaries(db: &Database) -> Result<Vec<ArticleSummary>, Se
         })?;
     tracing::info!("Found {} article summaries", articles.len());
     Ok(articles)
+}
+
+#[derive(FromQueryResult)]
+struct ArticleRevisionRow {
+    id: i32,
+    revision: i32,
+}
+
+/// Revision rows for the given articles. The lookup is deliberately separate
+/// from the main entity projection: during the additive-column rollout a
+/// pre-migration database answers "no revisions" instead of breaking every
+/// article read. Any other database error stays fatal.
+pub async fn find_revisions_by_article_ids(
+    db: &Database,
+    ids: &[i32],
+) -> Result<std::collections::HashMap<i32, i32>, ServiceError> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let placeholders = std::iter::repeat_n("?", ids.len())
+        .collect::<Vec<_>>()
+        .join(",");
+    let values: Vec<sea_orm::Value> = ids.iter().map(|id| (*id).into()).collect();
+    let rows = match ArticleRevisionRow::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        format!("SELECT id, revision FROM tanah_article WHERE id IN ({placeholders})"),
+        values,
+    ))
+    .all(db.get_connection())
+    .await
+    {
+        Ok(rows) => rows,
+        Err(err) if is_missing_mysql_schema(&err) => {
+            tracing::warn!("Article revision schema is not deployed yet; returning no revisions");
+            Vec::new()
+        }
+        Err(err) => {
+            return Err(ServiceError::internal_server_error(
+                INTERNAL_SERVER_ERROR,
+                Some(err),
+            ));
+        }
+    };
+    Ok(rows.into_iter().map(|row| (row.id, row.revision)).collect())
 }
 
 pub async fn find_one_by_id(db: &Database, id: i32) -> Result<Model, ServiceError> {
@@ -196,15 +243,14 @@ pub fn validate_hebrew_month_day(hebrew_month: i32, hebrew_day: i32) -> Result<(
     Ok(())
 }
 
-/// TRUE when the error means the Hebrew-date override schema (#3098) is
-/// absent — missing table or column — as opposed to a genuine failure.
-/// Databases that predate `tanah_article_hebrew_date_upgrade.sql` (a staggered
-/// rollout deploys the API before the migration) surface ER_NO_SUCH_TABLE /
-/// ER_BAD_FIELD_ERROR, which the override reads degrade to "no assignments";
-/// any other database error stays fatal. Matches on the rendered message so
-/// mock-backed tests and different sea-orm/sqlx plumbing behave the same —
-/// the same idiom the reading-metrics service uses.
-fn is_missing_hebrew_date_schema(err: &DbErr) -> bool {
+/// TRUE when the error means an additive MySQL table or column is absent —
+/// as opposed to a genuine failure. Databases that predate a staggered rollout
+/// migration surface ER_NO_SUCH_TABLE / ER_BAD_FIELD_ERROR, which callers can
+/// degrade to their pre-rollout answer; any other database error stays fatal.
+/// Matches on the rendered message so mock-backed tests and different
+/// sea-orm/sqlx plumbing behave the same — the same idiom the reading-metrics
+/// service uses.
+fn is_missing_mysql_schema(err: &DbErr) -> bool {
     let message = err.to_string();
     message.contains("1146")
         || message.contains("1054")
@@ -228,7 +274,7 @@ pub async fn find_all_hebrew_date_overrides(
         .await
     {
         Ok(overrides) => overrides,
-        Err(err) if is_missing_hebrew_date_schema(&err) => {
+        Err(err) if is_missing_mysql_schema(&err) => {
             tracing::warn!(
                 "Hebrew-date override schema is not deployed yet; returning no overrides"
             );
@@ -274,7 +320,7 @@ pub async fn find_article_by_hebrew_date(
         Ok(found) => found.and_then(|(_, article)| article),
         // Missing schema = pre-migration database: no date can hold an
         // assignment yet, so the lookup reads as "no override".
-        Err(err) if is_missing_hebrew_date_schema(&err) => {
+        Err(err) if is_missing_mysql_schema(&err) => {
             tracing::warn!(
                 "Hebrew-date override schema is not deployed yet; returning no override"
             );
@@ -735,6 +781,66 @@ mod tests {
         let err = result.unwrap_err();
         assert!(matches!(err, ServiceError::InternalServerError(_)));
         assert_eq!(err.to_string(), "Internal Server Error");
+    }
+
+    #[tokio::test]
+    async fn find_revisions_by_article_ids_returns_the_revision_map() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<BTreeMap<String, Value>>, _>([
+                    vec![
+                        mock_row([("id", 7_i32.into()), ("revision", 3_i32.into())]),
+                        mock_row([("id", 8_i32.into()), ("revision", 1_i32.into())]),
+                    ],
+                ])
+                .into_connection(),
+        );
+
+        let revisions = find_revisions_by_article_ids(&db, &[7, 8])
+            .await
+            .expect("revisions should load");
+
+        assert_eq!(revisions.get(&7), Some(&3));
+        assert_eq!(revisions.get(&8), Some(&1));
+    }
+
+    #[tokio::test]
+    async fn find_revisions_by_article_ids_empty_input_never_queries() {
+        let db =
+            Database::from_connection(MockDatabase::new(DatabaseBackend::MySql).into_connection());
+
+        let revisions = find_revisions_by_article_ids(&db, &[])
+            .await
+            .expect("an empty id set has an empty map without SQL");
+
+        assert!(revisions.is_empty());
+    }
+
+    /// A staggered rollout deploys the API before the additive column. The
+    /// revision lookup degrades to "unknown" so nullable GraphQL fields simply
+    /// emit null instead of taking article reads down.
+    #[tokio::test]
+    async fn find_revisions_by_article_ids_degrades_before_migration() {
+        let db = create_mock_db_with_query_error(
+            "Query Error: Unknown column 'revision' in 'field list' (1054)",
+        );
+
+        let revisions = find_revisions_by_article_ids(&db, &[7])
+            .await
+            .expect("pre-migration schema should degrade to no revisions");
+
+        assert!(revisions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn find_revisions_by_article_ids_keeps_real_database_errors_fatal() {
+        let db = create_mock_db_with_query_error("Connection lost");
+
+        let err = find_revisions_by_article_ids(&db, &[7])
+            .await
+            .expect_err("non-schema database failures must surface");
+
+        assert!(matches!(err, ServiceError::InternalServerError(_)));
     }
 
     #[tokio::test]

@@ -320,6 +320,8 @@ async fn run(cli: Cli) -> Result<()> {
 
         apply_article_content_hash_upgrade(&mut conn, base_path).await?;
 
+        apply_article_revision_upgrade(&mut conn, base_path).await?;
+
         let perek_images_path = base_path.join("../tanah_perek_images_structure.sql");
         execute_script(&mut conn, &perek_images_path, "perek-images-structure").await?;
 
@@ -370,6 +372,11 @@ async fn run(cli: Cli) -> Result<()> {
         // `mysql-populate-data-only` creates it on databases whose
         // structure predates the table, before any fixture references it.
         apply_article_hebrew_date_upgrade(&mut conn, base_path).await?;
+
+        // Re-applied here so `mysql-populate-data-only` creates the
+        // article revision column/trigger on databases populated before this
+        // schema, before fixture writes touch article rows.
+        apply_article_revision_upgrade(&mut conn, base_path).await?;
 
         // Re-applied here so `mysql-populate-data-only` creates the
         // reading-metrics tables on databases populated before this schema.
@@ -702,6 +709,20 @@ async fn apply_article_content_hash_upgrade(
         conn,
         &base_path.join("../tanah_article_content_hash_upgrade.sql"),
         "article-content-hash-upgrade",
+    )
+    .await
+}
+
+/// Adds the per-article `revision` column and its save-time increment trigger
+/// (#1255). Idempotent, so bootstrap and data-only imports can both re-apply it.
+async fn apply_article_revision_upgrade(
+    conn: &mut MySqlConnection,
+    base_path: &Path,
+) -> Result<()> {
+    execute_script(
+        conn,
+        &base_path.join("../tanah_article_revision_upgrade.sql"),
+        "article-revision-upgrade",
     )
     .await
 }
@@ -2063,6 +2084,22 @@ SELECT 1"#;
                 .await?,
                 1
             );
+
+            // Simulate the pre-revision schema: the additive migration creates
+            // the column and save trigger idempotently, ordinary writes advance
+            // once, and an editor write that already increments the revision is
+            // not double-incremented by the trigger.
+            raw_sql("DROP TRIGGER IF EXISTS trg_tanah_article_revision_update; ALTER TABLE tanah_article DROP COLUMN revision")
+                .execute(&mut conn).await?;
+            apply_article_revision_upgrade(&mut conn, base_path).await?;
+            apply_article_revision_upgrade(&mut conn, base_path).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 42").fetch_one(&mut conn).await?, 1);
+            raw_sql("UPDATE tanah_article SET content = 'Updated through a row save' WHERE id = 42")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 42").fetch_one(&mut conn).await?, 2);
+            raw_sql("UPDATE tanah_article SET content = 'Updated through the editor', revision = revision + 1 WHERE id = 42")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 42").fetch_one(&mut conn).await?, 3);
             assert_eq!(query_scalar::<MySql, String>("SELECT email_html FROM tanah_daily_bulletin WHERE bulletin_date = '2026-10-08'").fetch_one(&mut conn).await?, "Retained HTML");
             assert_eq!(query_scalar::<MySql, String>("SELECT provider_message_id FROM tanah_daily_bulletin_delivery WHERE bulletin_date = '2026-10-08' AND channel = 'email' AND status = 'sent'").fetch_one(&mut conn).await?, "campaign-42");
             assert_eq!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_daily_bulletin_whatsapp_settings WHERE id = 1 AND audience = 'real' AND revision = 8 AND group_lookup_token = '55555555-5555-4555-8555-555555555555' AND group_lookup_until = '2026-10-08 12:00:20.123' AND next_group_lookup_at = '2026-10-08 12:00:01.123' AND message_check_month = '2026-10' AND message_checks_used = 1000 AND next_message_check_at = '2026-10-08 12:00:02.123'").fetch_one(&mut conn).await?, 1);

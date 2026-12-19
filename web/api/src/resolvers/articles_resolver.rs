@@ -25,6 +25,24 @@ pub(crate) async fn attach_article_reading_metrics(
     Ok(())
 }
 
+/// Batch-attach article-row revisions to emitted articles. Revisions are
+/// looked up only when the GraphQL selection asks for them; a pre-migration
+/// database yields no map, leaving nullable `revision` empty rather than
+/// breaking legacy article reads.
+pub(crate) async fn attach_article_revisions(
+    db: &Database,
+    articles: &mut [Article],
+) -> Result<()> {
+    let ids: Vec<i32> = articles.iter().map(|article| article.id).collect();
+    let revisions = articles_service::find_revisions_by_article_ids(db, &ids)
+        .await
+        .map_err(|e| e.extend())?;
+    for article in articles.iter_mut() {
+        article.revision = revisions.get(&article.id).copied();
+    }
+    Ok(())
+}
+
 /// Batch-attach covering sources to emitted articles — one IN query
 /// regardless of list size, so selecting `coveringSources` on a list never
 /// becomes N+1. Articles without rows get an authoritative empty list.
@@ -106,6 +124,9 @@ impl ArticlesQuery {
                 .await
                 .map_err(|e| e.extend())?,
         );
+        if ctx.look_ahead().field("revision").exists() {
+            attach_article_revisions(db, std::slice::from_mut(&mut article)).await?;
+        }
         if ctx.look_ahead().field("readingMetric").exists() {
             attach_article_reading_metrics(db, std::slice::from_mut(&mut article)).await?;
         }
@@ -124,6 +145,9 @@ impl ArticlesQuery {
             .into_iter()
             .map(Into::into)
             .collect();
+        if ctx.look_ahead().field("revision").exists() {
+            attach_article_revisions(db, &mut articles).await?;
+        }
         if ctx.look_ahead().field("readingMetric").exists() {
             attach_article_reading_metrics(db, &mut articles).await?;
         }
@@ -157,6 +181,9 @@ impl ArticlesQuery {
             return Ok(None);
         };
         let mut article = Article::from(model);
+        if ctx.look_ahead().field("revision").exists() {
+            attach_article_revisions(db, std::slice::from_mut(&mut article)).await?;
+        }
         if ctx.look_ahead().field("readingMetric").exists() {
             attach_article_reading_metrics(db, std::slice::from_mut(&mut article)).await?;
         }
@@ -179,6 +206,9 @@ impl ArticlesQuery {
             .into_iter()
             .map(Into::into)
             .collect();
+        if ctx.look_ahead().field("revision").exists() {
+            attach_article_revisions(db, &mut articles).await?;
+        }
         if ctx.look_ahead().field("readingMetric").exists() {
             attach_article_reading_metrics(db, &mut articles).await?;
         }
@@ -194,6 +224,9 @@ mod tests {
     use super::*;
     use entities::{article, article_covering_source};
     use sea_orm::{DatabaseBackend, MockDatabase};
+    use std::collections::BTreeMap;
+
+    type RevisionRow = BTreeMap<String, sea_orm::Value>;
 
     fn article_model(id: i32) -> article::Model {
         article::Model {
@@ -465,5 +498,142 @@ mod tests {
                 "{month}/{day}"
             );
         }
+    }
+
+    fn revision_row(id: i32, revision: i32) -> RevisionRow {
+        [
+            ("id".to_string(), sea_orm::Value::from(id)),
+            ("revision".to_string(), sea_orm::Value::from(revision)),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn revision_rows(rows: &[(i32, i32)]) -> Vec<RevisionRow> {
+        rows.iter()
+            .map(|(id, revision)| revision_row(*id, *revision))
+            .collect()
+    }
+
+    async fn execute_with_revisions(query: &str) -> async_graphql::Response {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<article::Model, Vec<_>, _>([vec![
+                    article_model(1),
+                    article_model(2),
+                ]])
+                .append_query_results::<RevisionRow, Vec<_>, _>([revision_rows(&[(1, 3), (2, 8)])])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            ArticlesQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+        schema.execute(query).await
+    }
+
+    /// The perek listing can select the same nullable cache key as
+    /// articleById when a caller needs it.
+    #[tokio::test]
+    async fn articles_by_perek_id_exposes_revisions_when_selected() {
+        let res = execute_with_revisions("{ articlesByPerekId(perekId: 1) { id revision } }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let articles = res.data.into_json().unwrap()["articlesByPerekId"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(articles[0]["revision"].as_i64(), Some(3));
+        assert_eq!(articles[1]["revision"].as_i64(), Some(8));
+    }
+
+    /// The author listing uses the same batched revision lookup when a
+    /// caller selects the field.
+    #[tokio::test]
+    async fn articles_by_author_id_exposes_revisions_when_selected() {
+        let res =
+            execute_with_revisions("{ articlesByAuthorId(authorId: 1) { id revision } }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let articles = res.data.into_json().unwrap()["articlesByAuthorId"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(articles[0]["revision"].as_i64(), Some(3));
+        assert_eq!(articles[1]["revision"].as_i64(), Some(8));
+    }
+
+    /// Hebrew-date assigned articles are full Article responses too; their
+    /// selected revision comes through the same rollout-safe lookup.
+    #[tokio::test]
+    async fn article_by_hebrew_date_exposes_revision_when_selected() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<(entities::article_hebrew_date::Model, Option<article::Model>), Vec<_>, _>([
+                    vec![(
+                        entities::article_hebrew_date::Model {
+                            hebrew_month: 11,
+                            hebrew_day: 9,
+                            article_id: 7,
+                            created_at: chrono::Utc::now(),
+                        },
+                        Some(article_model(7)),
+                    )],
+                ])
+                .append_query_results::<RevisionRow, Vec<_>, _>([
+                    revision_rows(&[(7, 6)]),
+                ])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            ArticlesQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ articleByHebrewDate(hebrewMonth: 11, hebrewDay: 9) { id revision } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(
+            res.data.into_json().unwrap()["articleByHebrewDate"]["revision"].as_i64(),
+            Some(6)
+        );
+    }
+
+    /// `articleById` emits the revision selected by the native reader, batched
+    /// through the rollout-safe lookup instead of widening the main entity.
+    #[tokio::test]
+    async fn article_by_id_exposes_revision_when_selected() {
+        let revision_row = revision_row(7, 5);
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
+                .append_query_results::<RevisionRow, Vec<_>, _>([vec![revision_row]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            ArticlesQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ articleById(id: 7) { id revision } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(
+            res.data.into_json().unwrap()["articleById"]["revision"].as_i64(),
+            Some(5)
+        );
     }
 }

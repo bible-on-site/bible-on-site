@@ -21,10 +21,12 @@ public class StarterService : BaseGraphQLService
     private const string CacheFileName = "starter_cache.json";
 
     private readonly IFileSystem _fileSystem;
+    private readonly ArticleContentCacheService _articleContentCache;
 
     private StarterService()
     {
         _fileSystem = FileSystem.Current;
+        _articleContentCache = ArticleContentCacheService.Instance;
         _scheduleService = PerekScheduleService.Instance;
     }
 
@@ -32,9 +34,14 @@ public class StarterService : BaseGraphQLService
         : this(client, fileSystem, PerekScheduleService.Instance) { }
 
     public StarterService(GraphQLHttpClient client, IFileSystem fileSystem,
-        PerekScheduleService scheduleService) : base(client)
+        PerekScheduleService scheduleService)
+        : this(client, fileSystem, scheduleService, ArticleContentCacheService.Instance) { }
+
+    internal StarterService(GraphQLHttpClient client, IFileSystem fileSystem,
+        PerekScheduleService scheduleService, ArticleContentCacheService articleContentCache) : base(client)
     {
         _fileSystem = fileSystem;
+        _articleContentCache = articleContentCache;
         _scheduleService = scheduleService;
     }
 
@@ -116,6 +123,7 @@ public class StarterService : BaseGraphQLService
                     abstract
                     name
                     priority
+                    revision
                     coverageVerified
                     coveringSources {
                         perekId
@@ -138,13 +146,6 @@ public class StarterService : BaseGraphQLService
             }
         }
         """;
-
-    // An API rollback validates the unknown nested field as a whole-query error,
-    // so keep the same snapshot query without only that additive selection.
-    private static readonly string GetStarterCompatibleQuery = GetStarterQuery.Replace(
-        "        revision\n",
-        string.Empty,
-        StringComparison.Ordinal);
 
     /// <summary>
     /// Loads starter data from the API with a 5-second timeout.
@@ -193,12 +194,13 @@ public class StarterService : BaseGraphQLService
                 TimeSpan.FromSeconds(5),
                 "GetStarter");
         }
-        catch (GraphQLException ex) when (ex.Message.Contains(
-            "Unknown field \"revision\" on type \"Starter\"",
-            StringComparison.Ordinal))
+        catch (GraphQLException ex) when (IsUnknownRevisionFieldError(ex.Message))
         {
+            // Pre-rollout APIs reject the unknown revision field. Older server
+            // revisions cannot participate in content-cache validation, but the
+            // rest of starter must keep loading rather than taking startup down.
             response = await QueryWithTimeoutAsync<StarterResponse>(
-                GetStarterCompatibleQuery,
+                GetStarterLegacyQuery,
                 TimeSpan.FromSeconds(5),
                 "GetStarter");
         }
@@ -216,6 +218,30 @@ public class StarterService : BaseGraphQLService
         // Finish persisting before reporting a completed load, so immediate offline
         // restarts can use the response and tests can observe the durable result.
         await SaveCacheAsync(response);
+        await TryCleanupArticleContentCacheAsync(response);
+    }
+
+    // The pre-rollout schema lacks revision; whitespace-only differences in the
+    // legacy selection are harmless GraphQL whitespace.
+    private static readonly string GetStarterLegacyQuery = string.Join('\n', GetStarterQuery.Split('\n').Where(line => line.Trim() != "revision"));
+
+    private static bool IsUnknownRevisionFieldError(string message) =>
+        message.Contains("revision", StringComparison.OrdinalIgnoreCase)
+        && message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase);
+
+    private async Task TryCleanupArticleContentCacheAsync(StarterResponse response)
+    {
+        try
+        {
+            var starterRevisions = response.Starter.Articles.ToDictionary(article => article.Id, article => article.Revision);
+            await _articleContentCache.RemoveStaleAsync(starterRevisions);
+        }
+        #pragma warning disable S2221 // Content-cache cleanup is an optimization; starter loading must survive a cache-store failure.
+        catch (Exception ex) //NOSONAR — content-cache cleanup failure must not fail starter loading.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Article content cache cleanup failed: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -253,6 +279,7 @@ public class StarterService : BaseGraphQLService
                     Abstract = a.Abstract ?? string.Empty,
                     Name = a.Name,
                     Priority = a.Priority,
+                    Revision = a.Revision,
                     ReadingMetric = a.ReadingMetric?.ToModel(),
                     CoverageVerified = a.CoverageVerified,
                     CoveringSources = (a.CoveringSources ?? [])
@@ -632,7 +659,8 @@ public class StarterService : BaseGraphQLService
         int Priority,
         ReadingMetricData? ReadingMetric = null,
         bool CoverageVerified = false,
-        List<CoveringSourceData>? CoveringSources = null);
+        List<CoveringSourceData>? CoveringSources = null,
+        int? Revision = null);
 
     /// <summary>One canonical perek+pasuk coordinate an article covers (#2189).</summary>
     internal record CoveringSourceData(int PerekId, int Pasuk);
