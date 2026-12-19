@@ -161,9 +161,9 @@ class LambdaParserSafetyTests(unittest.TestCase):
         processed = LAMBDA.preprocess_sql(path.read_text(encoding="utf-8"))
         statements = LAMBDA.parse_statements(processed)
         # Two session settings, one four-statement table bootstrap, one singleton
-        # seed, and fifteen DROP/CREATE trigger pairs.
-        self.assertEqual(len(statements), 37)
-        self.assertNotRegex(processed, r"(?im)^\s*(?:DROP\s+TABLE|TRUNCATE|DELETE)\b")
+        # seed, and fifteen IF NOT EXISTS trigger creates.
+        self.assertEqual(len(statements), 22)
+        self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE)\b")
         self.assertNotIn("CREATE TABLE", processed.upper().replace("CREATE ', 'TABLE", ""))
         for table in (
             "tanah_author",
@@ -174,7 +174,7 @@ class LambdaParserSafetyTests(unittest.TestCase):
         ):
             for action in ("insert", "update", "delete"):
                 trigger_prefix = table.removeprefix("tanah_article_").removeprefix("tanah_")
-                self.assertIn(f"trg_starter_{trigger_prefix}_{action}", processed)
+                self.assertIn(f"CREATE TRIGGER IF NOT EXISTS trg_starter_{trigger_prefix}_{action}", processed)
 
     def test_dedication_upgrade_is_in_manifest_and_lambda_safe(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))

@@ -9,8 +9,10 @@
 -- One singleton row holds the revision. Row-level triggers increment it for
 -- writes through every path, including direct SQL migrations and admin writes:
 -- authors, article rows, reading metrics, verified covering rows, and recurring
--- Hebrew-date overrides. The API probe reads only this one row, never the
--- starter input tables or their large article text columns.
+-- Hebrew-date overrides. IF NOT EXISTS keeps redeploys from dropping and
+-- recreating healthy triggers, so a concurrent write cannot slip through a
+-- replacement window. The API probe reads only this one row, never the starter
+-- input tables or their large article text columns.
 -- Comment lines above stay free of semicolons and apostrophes because the
 -- deploy Lambda splits statements without tracking comments.
 
@@ -28,92 +30,77 @@ INSERT INTO tanah_starter_revision (id, revision)
 VALUES (1, 1)
 ON DUPLICATE KEY UPDATE id = id;
 
-DROP TRIGGER IF EXISTS trg_starter_author_insert;
-CREATE TRIGGER trg_starter_author_insert
+CREATE TRIGGER IF NOT EXISTS trg_starter_author_insert
 AFTER INSERT ON tanah_author
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_author_update;
-CREATE TRIGGER trg_starter_author_update
+CREATE TRIGGER IF NOT EXISTS trg_starter_author_update
 AFTER UPDATE ON tanah_author
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_author_delete;
-CREATE TRIGGER trg_starter_author_delete
+CREATE TRIGGER IF NOT EXISTS trg_starter_author_delete
 AFTER DELETE ON tanah_author
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_article_insert;
-CREATE TRIGGER trg_starter_article_insert
+CREATE TRIGGER IF NOT EXISTS trg_starter_article_insert
 AFTER INSERT ON tanah_article
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_article_update;
-CREATE TRIGGER trg_starter_article_update
+CREATE TRIGGER IF NOT EXISTS trg_starter_article_update
 AFTER UPDATE ON tanah_article
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_article_delete;
-CREATE TRIGGER trg_starter_article_delete
+CREATE TRIGGER IF NOT EXISTS trg_starter_article_delete
 AFTER DELETE ON tanah_article
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_metric_insert;
-CREATE TRIGGER trg_starter_metric_insert
+CREATE TRIGGER IF NOT EXISTS trg_starter_metric_insert
 AFTER INSERT ON tanah_article_metric
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_metric_update;
-CREATE TRIGGER trg_starter_metric_update
+CREATE TRIGGER IF NOT EXISTS trg_starter_metric_update
 AFTER UPDATE ON tanah_article_metric
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_metric_delete;
-CREATE TRIGGER trg_starter_metric_delete
+CREATE TRIGGER IF NOT EXISTS trg_starter_metric_delete
 AFTER DELETE ON tanah_article_metric
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_covering_source_insert;
-CREATE TRIGGER trg_starter_covering_source_insert
+CREATE TRIGGER IF NOT EXISTS trg_starter_covering_source_insert
 AFTER INSERT ON tanah_article_covering_source
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_covering_source_update;
-CREATE TRIGGER trg_starter_covering_source_update
+CREATE TRIGGER IF NOT EXISTS trg_starter_covering_source_update
 AFTER UPDATE ON tanah_article_covering_source
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_covering_source_delete;
-CREATE TRIGGER trg_starter_covering_source_delete
+CREATE TRIGGER IF NOT EXISTS trg_starter_covering_source_delete
 AFTER DELETE ON tanah_article_covering_source
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_hebrew_date_insert;
-CREATE TRIGGER trg_starter_hebrew_date_insert
+CREATE TRIGGER IF NOT EXISTS trg_starter_hebrew_date_insert
 AFTER INSERT ON tanah_article_hebrew_date
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_hebrew_date_update;
-CREATE TRIGGER trg_starter_hebrew_date_update
+CREATE TRIGGER IF NOT EXISTS trg_starter_hebrew_date_update
 AFTER UPDATE ON tanah_article_hebrew_date
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
 
-DROP TRIGGER IF EXISTS trg_starter_hebrew_date_delete;
-CREATE TRIGGER trg_starter_hebrew_date_delete
+CREATE TRIGGER IF NOT EXISTS trg_starter_hebrew_date_delete
 AFTER DELETE ON tanah_article_hebrew_date
 FOR EACH ROW
 UPDATE tanah_starter_revision SET revision = revision + 1 WHERE id = 1;
