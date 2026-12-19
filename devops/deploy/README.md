@@ -192,16 +192,20 @@ Use the manual, single-file path for recovery. The full `bun run deploy:data`
 command replaces other tables and commentary data. Never use it to check
 connectivity or to repair just this table.
 
-1. Inspect the deployed `bible-on-site-db-populator` archive in account
-   `250598594267`, region `il-central-1`. Verify its SHA-256 digest against the
-   Lambda `CodeSha256` (base64). Check that both `preprocess_sql` and
-   `execute_sql_streaming` preserve `CREATE TABLE IF NOT EXISTS` without
+1. Use a published numeric version of `bible-on-site-db-populator` in account
+   `250598594267`, region `il-central-1`. Inspect the archive for that version
+   and verify its SHA-256 digest against the version's `CodeSha256` (base64).
+   Avoid aliases and `$LATEST` because they can change between review and use.
+   If a new snapshot is needed, publish the reviewed code with both
+   `CodeSha256` and `RevisionId` preconditions, then verify the published
+   version. Check that both `preprocess_sql` and `execute_sql_streaming`
+   preserve `CREATE TABLE IF NOT EXISTS` without
    injecting a drop. Check that the handler uses a supplied `db_url` before
    its SSM fallback and skips SQL for an empty file list. If any check fails,
    stop and review the handler separately. This recovery needs no code update.
-2. From the trusted operator workstation, replace the hash placeholder below
-   with the reviewed value. Run the probe with Python and Boto3 using the
-   approved AWS session. Keep debug logging off. The probe opens a connection
+2. From the trusted operator workstation, replace the version and hash
+   placeholders below with the reviewed values. Run the probe with Python
+   and Boto3 using the approved AWS session. Keep debug logging off. The probe opens a connection
    and sends no SQL files. No database credential goes into the shell, a file
    or the Lambda configuration.
 
@@ -215,8 +219,12 @@ if session.client("sts").get_caller_identity()["Account"] != "250598594267":
     raise SystemExit("Wrong AWS account")
 target = "bible-on-site-db-populator"
 client = session.client("lambda", config=Config(retries={"total_max_attempts": 1}))
-config = client.get_function_configuration(FunctionName=target)
-if config["CodeSha256"] != "<reviewed CodeSha256>" or config["LastUpdateStatus"] != "Successful":
+version = "<reviewed numeric version>"
+if not version.isascii() or not version.isdecimal() or version.startswith("0"):
+    raise SystemExit("Use a published version number")
+config = client.get_function_configuration(FunctionName=target, Qualifier=version)
+if (config["Version"] != version or config["State"] != "Active"
+        or config["CodeSha256"] != "<reviewed CodeSha256>"):
     raise SystemExit("Verify the live handler before continuing")
 
 def check_connection():
@@ -225,8 +233,9 @@ def check_connection():
     if not url:
         raise ValueError("Missing database URL")
     payload = {"sql_files": [], "s3_prefix": "", "db_url": url}
-    response = client.invoke(FunctionName=target, Payload=json.dumps(payload).encode())
-    if response.get("FunctionError") or response["StatusCode"] != 200:
+    response = client.invoke(FunctionName=target, Qualifier=version, Payload=json.dumps(payload).encode())
+    if (response.get("FunctionError") or response["StatusCode"] != 200
+            or response.get("ExecutedVersion") != version):
         return False
     result = json.loads(response["Payload"].read())
     return result["statusCode"] == 200 and json.loads(result["body"])["results"] == []
@@ -246,8 +255,9 @@ For an approved recovery only, upload the reviewed
 `tanahpedia_alter_mention_decoration.sql` to `bible-on-site-data-deploy`
 under a new `sql/schema-recovery/<reviewed-commit>/<execution-id>/`
 prefix. Verify the uploaded bytes against the reviewed file. Use the same
-caller-side parameter read and synchronous invocation as the probe, with
-that single filename in `sql_files` and the exact prefix in `s3_prefix`.
+caller-side parameter read and synchronous invocation as the probe. Keep
+the same numeric `Qualifier` and check `ExecutedVersion`. Supply
+the single filename in `sql_files` and the exact prefix in `s3_prefix`.
 Replace the empty-results check with a check for exactly one result for
 that file with `status == "success"` and the reviewed statement count.
 If the response is ambiguous, check the database before attempting another
