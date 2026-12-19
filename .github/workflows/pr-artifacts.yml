@@ -24,6 +24,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_ACTION: ${{ github.event.action }}
           ACTOR: ${{ github.triggering_actor }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -40,6 +41,7 @@ jobs:
           repo = os.environ["REPO"]
           pr_number = os.environ["PR_NUMBER"]
           head_sha = os.environ["HEAD_SHA"]
+          base_sha = os.environ["BASE_SHA"]
           run_url = os.environ["RUN_URL"]
           event_action = os.environ.get("EVENT_ACTION", "")
           actor = os.environ.get("ACTOR", "")
@@ -72,13 +74,32 @@ jobs:
               return (value or "")[:7]
 
 
+          def event_shas_match(pull_request):
+              head = pull_request.get("head") or {}
+              base = pull_request.get("base") or {}
+              return head.get("sha") == head_sha and base.get("sha") == base_sha
+
+
+          def skip_stale_run():
+              print("::notice::Skipping PR context publication because the pull request changed after this workflow run started.")
+              raise SystemExit(0)
+
+
           pull = gh_json(f"repos/{repo}/pulls/{pr_number}")
+          if not event_shas_match(pull):
+              skip_stale_run()
+
           files = []
           for page in range(1, 11):
               chunk = gh_json(f"repos/{repo}/pulls/{pr_number}/files?per_page=100&page={page}")
               files.extend(chunk)
               if len(chunk) < 100:
                   break
+
+          current_pull = gh_json(f"repos/{repo}/pulls/{pr_number}")
+          if not event_shas_match(current_pull):
+              skip_stale_run()
+          pull = current_pull
 
           rows = []
           for item in files[:200]:
@@ -117,7 +138,7 @@ jobs:
               "",
               "## Pull request",
               "",
-              f"- Title: {text(pull.get('title', ''))}",
+              f"- Title: {code(pull.get('title', ''))}",
               f"- Author: @{text(user.get('login', 'unknown'))}",
               f"- Base: {code(base.get('ref', ''))} ({code(short(base.get('sha')))})",
               f"- Head: {code(head.get('label', head.get('ref', '')))} ({code(short(head.get('sha')))})",
