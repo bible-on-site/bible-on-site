@@ -30,7 +30,6 @@ jobs:
         run: |
           python3 <<'PY'
           import datetime as dt
-          import html
           import json
           import os
           from pathlib import Path
@@ -59,13 +58,35 @@ jobs:
               return json.loads(raw)
 
 
+          ENTITY_ESCAPES = {
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              "\\": "&#92;",
+              "`": "&#96;",
+              "*": "&#42;",
+              "_": "&#95;",
+              "[": "&#91;",
+              "]": "&#93;",
+              "(": "&#40;",
+              ")": "&#41;",
+              "!": "&#33;",
+              "|": "&#124;",
+              ":": "&#58;",
+          }
+
+
+          def inert(value):
+              normalized = str(value).replace("\r", " ").replace("\n", " ")
+              return "".join(ENTITY_ESCAPES.get(character, character) for character in normalized)
+
+
           def text(value):
-              return html.escape(str(value), quote=False).replace("\n", " ")
+              return inert(value)
 
 
           def code(value):
-              escaped = html.escape(str(value), quote=False).replace("|", "&#124;").replace("\n", " ")
-              return f"<code>{escaped}</code>"
+              return f"<code>{inert(value)}</code>"
 
 
           def short(value):
