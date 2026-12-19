@@ -196,18 +196,20 @@ connectivity or to repair just this table.
    `250598594267`, region `il-central-1`. Inspect the archive for that version
    and verify its SHA-256 digest against the version's `CodeSha256` (base64).
    Avoid aliases and `$LATEST` because they can change between review and use.
-   If a new snapshot is needed, publish the reviewed code with both
-   `CodeSha256` and `RevisionId` preconditions, then verify the published
-   version. Check that both `preprocess_sql` and `execute_sql_streaming`
-   preserve `CREATE TABLE IF NOT EXISTS` without
-   injecting a drop. Check that the handler uses a supplied `db_url` before
+   Reuse an existing reviewed version. Publishing a new version is a separate
+   production write. Before publishing, confirm Dorad's AWS authorization covers
+   that write, its scope and rollback. If it does not, stop for approval.
+   Use both `CodeSha256` and `RevisionId` preconditions and verify the new
+   version without changing aliases or traffic. Check that `preprocess_sql`
+   and `execute_sql_streaming` both preserve `CREATE TABLE IF NOT EXISTS`
+   without injecting a drop. Check that the handler uses a supplied `db_url` before
    its SSM fallback and skips SQL for an empty file list. If any check fails,
    stop and review the handler separately. This recovery needs no code update.
 2. From the trusted operator workstation, replace the version and hash
    placeholders below with the reviewed values. Run the probe with Python
-   and Boto3 using the approved AWS session. Keep debug logging off. The probe opens a connection
-   and sends no SQL files. No database credential goes into the shell, a file
-   or the Lambda configuration.
+   and Boto3 using the approved AWS session. Keep debug logging off. The
+   probe opens a connection and sends no SQL files. No database credential
+   goes into the shell, a file or the Lambda configuration.
 
 ```python
 import json
