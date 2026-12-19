@@ -127,25 +127,72 @@ export function isBenignDirty(
 }
 
 /**
- * "Remote says the work is done" requires positive evidence: a closed or
- * merged PR exists for this branch at exactly this head commit. The evidence
- * is self-invalidating — any new commit changes the head and the signal
- * disappears — so even an aggressive removal can never outrun continued
- * work. The branch being absent from the remote is necessary but NOT
- * sufficient: local-only branches (validation work, stacked checkouts) are
- * absent by construction. Upstream config (branch.X.remote) is deliberately
- * not consulted — it is vestigial, never changes as work continues, and was
- * observed condemning an actively-used validation worktree whose commits
- * were minutes old.
+ * "Remote says the work is done" requires positive evidence: the worktree
+ * head is contained in a closed/merged PR for this branch — either exactly
+ * at the PR head or behind it, since review pushes made elsewhere advance
+ * the PR past what the local checkout ever saw. The evidence is
+ * self-invalidating — any new local commit is absent from every past PR
+ * head, so the signal disappears — and even an aggressive removal can never
+ * outrun continued work. The branch being absent from the remote is
+ * necessary but NOT sufficient: local-only branches (validation work,
+ * stacked checkouts) are absent by construction. Upstream config
+ * (branch.X.remote) is deliberately not consulted — it is vestigial, never
+ * changes as work continues, and was observed condemning an actively-used
+ * validation worktree whose commits were minutes old.
  */
 export function isRemoteDone(
 	branch: string | null,
-	head: string,
 	remoteBranches: ReadonlySet<string>,
-	closedOids: ReadonlySet<string> | undefined,
+	headInClosedPr: boolean,
 ): boolean {
 	if (branch === null || remoteBranches.has(branch)) return false;
-	return closedOids?.has(head) ?? false;
+	return headInClosedPr;
+}
+
+/**
+ * True when head equals or is an ancestor of a closed PR's head. Equality
+ * alone is too strict in practice: review fixes pushed from outside the
+ * worktree (web UI, other sessions) advance the PR past the local checkout,
+ * and exact matching then keeps fully-merged worktrees alive until the idle
+ * threshold. The PR head object is lazy-fetched from the pull ref when
+ * missing locally — branch deletion eventually garbage-collects it. Fails
+ * closed: an unverifiable object means not contained. `fetched` caches pull
+ * refs already fetched this scan so repeated worktrees cost no network.
+ */
+export function headContainedInPr(
+	repo: string,
+	head: string,
+	pr: { oid: string; number: number },
+	fetched: Set<number>,
+): boolean {
+	if (tryGit(repo, ["cat-file", "-e", pr.oid]) === null) {
+		if (!fetched.has(pr.number)) {
+			fetched.add(pr.number);
+			tryGit(repo, [
+				"fetch",
+				"--quiet",
+				"origin",
+				`refs/pull/${pr.number}/head`,
+			]);
+		}
+		if (tryGit(repo, ["cat-file", "-e", pr.oid]) === null) return false;
+	}
+	return tryGit(repo, ["merge-base", "--is-ancestor", head, pr.oid]) !== null;
+}
+
+/**
+ * True when head is contained in any batch-fetched merged-PR ref — the
+ * cross-branch net for content that traveled to merge under a different
+ * branch name. Empty output means no ref contains it. Fails closed.
+ */
+export function headInMergedScanRefs(repo: string, head: string): boolean {
+	const out = tryGit(repo, [
+		"for-each-ref",
+		"--contains",
+		head,
+		"refs/remotes/pr-scan/",
+	]);
+	return out !== null && out.trim() !== "";
 }
 
 export function classify(input: ClassifyInput): Disposition {
@@ -194,8 +241,10 @@ function tryGit(repo: string, args: string[], input?: string): string | null {
 
 interface BranchPr {
 	open: boolean;
-	/** headRefOid of each closed/merged PR for this exact branch name. */
-	closedOids: Set<string>;
+	/** Head oid + number of each closed/merged PR for this exact branch
+	 * name. The number enables lazy pull-ref fetches when the head object
+	 * was garbage-collected locally after branch deletion. */
+	closedPrs: { oid: string; number: number }[];
 }
 
 /**
@@ -218,16 +267,20 @@ function branchPr(repo: string, branch: string): BranchPr | null {
 				"--limit",
 				"20",
 				"--json",
-				"headRefOid,state",
+				"headRefOid,state,number",
 			],
 			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
 		);
-		const prs = JSON.parse(out) as { headRefOid: string; state: string }[];
+		const prs = JSON.parse(out) as {
+		headRefOid: string;
+		state: string;
+		number: number;
+		}[];
 		return {
-			open: prs.some((p) => p.state === "OPEN"),
-			closedOids: new Set(
-				prs.filter((p) => p.state !== "OPEN").map((p) => p.headRefOid),
-			),
+		open: prs.some((p) => p.state === "OPEN"),
+		closedPrs: prs
+		.filter((p) => p.state !== "OPEN")
+		.map((p) => ({ oid: p.headRefOid, number: p.number })),
 		};
 	} catch {
 		return null;
@@ -888,6 +941,65 @@ function processRepo(
 	// check is per-branch below (a failed gh call keeps that worktree too).
 	const remoteOk = fetched && remoteOut !== null;
 
+	// Recently-merged PR heads, batch-fetched into refs/remotes/pr-scan/ so
+	// cross-branch containment costs one local git call per worktree. Repair
+	// and validation branches travel to merge under a different branch name
+	// (renovate repair flows, manual upload vehicles), which the same-branch
+	// query can never vindicate — but containment in ANY merged PR is
+	// positive proof the content landed. The ref set is pruned to the
+	// current window so accumulation cannot pin pre-squash object chains or
+	// inflate the containment walk over time.
+	if (remoteOk) {
+		try {
+			const out = execFileSync(
+				"gh",
+				[
+					"pr",
+					"list",
+					"--repo",
+					repoSlug(repo),
+					"--state",
+					"merged",
+					"--limit",
+					"150",
+					"--json",
+					"number",
+				],
+				{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+			);
+			const nums = (JSON.parse(out) as { number: number }[]).map(
+				(p) => p.number,
+			);
+			if (nums.length > 0) {
+				tryGit(repo, [
+					"fetch",
+					"--quiet",
+					"origin",
+					...nums.map(
+						(n) => `refs/pull/${n}/head:refs/remotes/pr-scan/${n}`,
+					),
+				]);
+				const keep = new Set(nums.map((n) => `refs/remotes/pr-scan/${n}`));
+				const existing = (
+					tryGit(repo, [
+						"for-each-ref",
+						"--format=%(refname)",
+						"refs/remotes/pr-scan/",
+					]) ?? ""
+				)
+					.split("\n")
+					.map((r) => r.trim())
+					.filter(Boolean);
+				for (const ref of existing)
+					if (!keep.has(ref)) tryGit(repo, ["update-ref", "-d", ref]);
+			}
+		} catch {
+			// gh unavailable or query failed — cross-branch containment simply
+			// finds no evidence and every worktree falls back to the
+			// same-branch and idle signals.
+		}
+	}
+
 	const defaultRef = (
 		tryGit(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) ??
 		"origin/master"
@@ -921,6 +1033,9 @@ function processRepo(
 	// content. Uncommitted source alone does not block pruning: the prune
 	// gates only ever match git-ignored, untracked build output.
 	const unprunable = new Set<string>();
+	// Pull refs already fetched this scan — headContainedInPr consults this
+	// before touching the network again.
+	const fetchedPrRefs = new Set<number>();
 
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
@@ -956,9 +1071,13 @@ function processRepo(
 				openPr: bp?.open ?? false,
 				remoteDone: isRemoteDone(
 					wt.branch,
-					wt.head,
 					remoteBranches,
-					bp?.closedOids,
+					wt.branch !== null &&
+						!remoteBranches.has(wt.branch) &&
+						((bp?.closedPrs ?? []).some((pr) =>
+							headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
+						) ||
+							headInMergedScanRefs(repo, wt.head)),
 				),
 				mergedIntoDefault: merged,
 				idleBeyondThreshold:
