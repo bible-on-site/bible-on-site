@@ -197,6 +197,6 @@ internal sealed class CachedArticlePayload
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(CachedArticlePayload))]
-internal partial class ArticleCacheJsonContext : JsonSerializerContext
+internal partial class ArticleCacheJsonContext : JsonSerializerContext //NOSONAR — the JSON source generator emits the other partial declaration.
 {
 }
