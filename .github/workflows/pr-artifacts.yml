@@ -24,7 +24,6 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_ACTION: ${{ github.event.action }}
           ACTOR: ${{ github.triggering_actor }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -41,7 +40,6 @@ jobs:
           repo = os.environ["REPO"]
           pr_number = os.environ["PR_NUMBER"]
           head_sha = os.environ["HEAD_SHA"]
-          base_sha = os.environ["BASE_SHA"]
           run_url = os.environ["RUN_URL"]
           event_action = os.environ.get("EVENT_ACTION", "")
           actor = os.environ.get("ACTOR", "")
@@ -74,10 +72,15 @@ jobs:
               return (value or "")[:7]
 
 
-          def event_shas_match(pull_request):
+          def event_head_matches(pull_request):
+              head = pull_request.get("head") or {}
+              return head.get("sha") == head_sha
+
+
+          def pull_identity(pull_request):
               head = pull_request.get("head") or {}
               base = pull_request.get("base") or {}
-              return head.get("sha") == head_sha and base.get("sha") == base_sha
+              return (head.get("ref"), head.get("sha"), base.get("ref"), base.get("sha"))
 
 
           def skip_stale_run():
@@ -86,7 +89,7 @@ jobs:
 
 
           pull = gh_json(f"repos/{repo}/pulls/{pr_number}")
-          if not event_shas_match(pull):
+          if not event_head_matches(pull):
               skip_stale_run()
 
           files = []
@@ -97,7 +100,7 @@ jobs:
                   break
 
           current_pull = gh_json(f"repos/{repo}/pulls/{pr_number}")
-          if not event_shas_match(current_pull):
+          if not event_head_matches(current_pull) or pull_identity(current_pull) != pull_identity(pull):
               skip_stale_run()
           pull = current_pull
 
