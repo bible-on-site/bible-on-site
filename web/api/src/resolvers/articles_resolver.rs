@@ -230,7 +230,7 @@ impl ArticlesQuery {
 mod tests {
     use super::*;
     use entities::{article, article_covering_source};
-    use sea_orm::{DatabaseBackend, MockDatabase};
+    use sea_orm::{DatabaseBackend, DbErr, MockDatabase};
     use std::collections::BTreeMap;
 
     type RevisionRow = BTreeMap<String, sea_orm::Value>;
@@ -696,5 +696,76 @@ mod tests {
             res.data.into_json().unwrap()["articleById"]["revision"].as_i64(),
             Some(5)
         );
+    }
+
+    fn schema(
+        db: Database,
+    ) -> async_graphql::Schema<
+        ArticlesQuery,
+        async_graphql::EmptyMutation,
+        async_graphql::EmptySubscription,
+    > {
+        async_graphql::Schema::build(
+            ArticlesQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish()
+    }
+
+    /// Revision lookup failures stay sanitized service errors instead of
+    /// disappearing into a nullable field: null means pre-migration rollout,
+    /// not an arbitrary database failure.
+    #[tokio::test]
+    async fn articles_revision_lookup_failure_returns_a_service_error() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
+                .append_query_errors([DbErr::Custom("private database detail".to_string())])
+                .into_connection(),
+        );
+
+        let res = schema(db)
+            .execute("{ articlesByPerekId(perekId: 1) { id revision } }")
+            .await;
+
+        assert_eq!(res.errors.len(), 1, "{:?}", res.errors);
+        assert!(!res.errors[0].message.contains("private database detail"));
+    }
+
+    /// The atomic detail read propagates non-schema database failures rather
+    /// than treating them as rollout fallback.
+    #[tokio::test]
+    async fn article_by_id_revision_read_failure_returns_a_service_error() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_errors([DbErr::Custom("private database detail".to_string())])
+                .into_connection(),
+        );
+
+        let res = schema(db)
+            .execute("{ articleById(id: 7) { id revision } }")
+            .await;
+
+        assert_eq!(res.errors.len(), 1, "{:?}", res.errors);
+        assert!(!res.errors[0].message.contains("private database detail"));
+    }
+
+    /// The legacy no-revision read keeps its existing database-error path.
+    #[tokio::test]
+    async fn article_by_id_legacy_read_failure_returns_a_service_error() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_errors([DbErr::Custom("private database detail".to_string())])
+                .into_connection(),
+        );
+
+        let res = schema(db)
+            .execute("{ articleById(id: 7) { id name } }")
+            .await;
+
+        assert_eq!(res.errors.len(), 1, "{:?}", res.errors);
+        assert!(!res.errors[0].message.contains("private database detail"));
     }
 }
