@@ -115,6 +115,61 @@ public sealed class StarterRevisionTests
     }
 
     [Fact]
+    public async Task Refresh_WhenApiPredatesStarterRevision_UsesCompatibleStarterQuery()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport(StarterResponse("1"));
+        var online = new StarterService(http.Client, storage.FileSystem.Object);
+        await online.LoadAsync();
+        var cached = new StarterService(http.Client, storage.FileSystem.Object);
+        (await cached.LoadCachedAsync()).Should().BeTrue();
+        http.Requests.Clear();
+        http.Respond = _ =>
+        {
+            var json = http.Requests.Count switch
+            {
+                1 => """{"errors":[{"message":"Unknown field \"starterRevision\" on type \"Query\"."}]}""",
+                2 => """{"errors":[{"message":"Unknown field \"revision\" on type \"Starter\"."}]}""",
+                _ => StarterResponse(null, "Updated"),
+            };
+            return Task.FromResult(GraphQLTransport.JsonResponse(json));
+        };
+
+        var error = await cached.TryRefreshAsync();
+
+        error.Should().BeNull("an API rollback must not make starter data unavailable");
+        http.Requests.Should().HaveCount(3);
+        OperationName(http.Requests[0]).Should().Be("GetStarterRevision");
+        OperationName(http.Requests[1]).Should().Be("GetStarter");
+        OperationName(http.Requests[2]).Should().Be("GetStarter");
+        http.Requests[1].Should().Contain("revision", "the modern full query is attempted first");
+        http.Requests[2].Should().NotContain("revision", "the rollback-compatible retry omits the unknown field");
+        cached.Authors.Single().Name.Should().Be("Updated");
+        (await ReadCacheAsync(storage)).Starter.Revision.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Load_WhenApiPredatesStarterRevision_RetriesWithoutRevision()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(
+            http.Requests.Count == 1
+                ? """{"errors":[{"message":"Unknown field \"revision\" on type \"Starter\"."}]}"""
+                : StarterResponse(null)));
+        var service = new StarterService(http.Client, storage.FileSystem.Object);
+
+        await service.LoadAsync();
+
+        service.IsLoaded.Should().BeTrue();
+        http.Requests.Should().HaveCount(2);
+        OperationName(http.Requests[0]).Should().Be("GetStarter");
+        OperationName(http.Requests[1]).Should().Be("GetStarter");
+        http.Requests[0].Should().Contain("revision");
+        http.Requests[1].Should().NotContain("revision");
+    }
+
+    [Fact]
     public async Task Refresh_WhenRevisionProbeFails_FallsBackToFullStarterFetch()
     {
         await using var storage = new TestStorage();

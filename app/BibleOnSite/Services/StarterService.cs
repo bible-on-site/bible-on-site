@@ -139,6 +139,13 @@ public class StarterService : BaseGraphQLService
         }
         """;
 
+    // An API rollback validates the unknown nested field as a whole-query error,
+    // so keep the same snapshot query without only that additive selection.
+    private static readonly string GetStarterCompatibleQuery = GetStarterQuery.Replace(
+        "        revision\n",
+        string.Empty,
+        StringComparison.Ordinal);
+
     /// <summary>
     /// Loads starter data from the API with a 5-second timeout.
     /// </summary>
@@ -178,10 +185,23 @@ public class StarterService : BaseGraphQLService
     /// </summary>
     private async Task LoadFromApiAsync()
     {
-        var response = await QueryWithTimeoutAsync<StarterResponse>(
-            GetStarterQuery,
-            TimeSpan.FromSeconds(5),
-            "GetStarter");
+        StarterResponse? response;
+        try
+        {
+            response = await QueryWithTimeoutAsync<StarterResponse>(
+                GetStarterQuery,
+                TimeSpan.FromSeconds(5),
+                "GetStarter");
+        }
+        catch (GraphQLException ex) when (ex.Message.Contains(
+            "Unknown field \"revision\" on type \"Starter\"",
+            StringComparison.Ordinal))
+        {
+            response = await QueryWithTimeoutAsync<StarterResponse>(
+                GetStarterCompatibleQuery,
+                TimeSpan.FromSeconds(5),
+                "GetStarter");
+        }
 
         if (response?.Starter == null)
         {
