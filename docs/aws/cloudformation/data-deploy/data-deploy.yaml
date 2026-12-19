@@ -17,7 +17,7 @@ Metadata:
     It is invoked by GitHub Actions CD workflow to populate the database.
 
     The production handler accepts db_url from the deployer. If omitted,
-    it checks DB_URL and then SSM. Schema recovery uses the SSM fallback.
+    it checks DB_URL and then SSM. Legacy recovery requests use that fallback.
     Retain the SSM role grant, SSM_PREFIX and endpoint for this path.
     ECS also uses the endpoint for task startup while private DNS is enabled.
     See devops/deploy/README.md for migration checks and rollback.
@@ -203,7 +203,7 @@ Resources:
   #
   # KEEP the SSM interface endpoint: vpce-0dd7903d30e03208c is available
   # with PrivateDnsEnabled=true and allows HTTPS from the entire VPC.
-  # Schema recovery still uses it. ECS startup secret resolution and
+  # Legacy recovery still uses it. ECS startup secret resolution and
   # other VPC clients must also be inventoried; listing endpoint ENIs does
   # not identify its consumers. Do not delete it based on #2579 alone.
   # See ../../cost-risk-audit-2026-10-23.md for migration/rollback gates.
@@ -333,5 +333,5 @@ Outputs:
 # - Lambda SG: sg-0cdca171d4f33dd34 (data-deploy-lambda-sg)
 # - S3 Gateway Endpoint: vpce-0388b3ea36b6a3214
 # - SSM Interface Endpoint vpce-0dd7903d30e03208c
-#   Private DNS enabled for schema recovery and ECS startup.
+#   Private DNS enabled for legacy recovery and ECS startup.
 # =============================================================================
