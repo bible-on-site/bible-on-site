@@ -1,0 +1,180 @@
+name: PR artifacts
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-artifact-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  context:
+    name: Publish PR context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish context artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
+          ACTOR: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 <<'PY'
+          import datetime as dt
+          import html
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import urllib.parse
+
+          repo = os.environ["REPO"]
+          pr_number = os.environ["PR_NUMBER"]
+          head_sha = os.environ["HEAD_SHA"]
+          run_url = os.environ["RUN_URL"]
+          event_action = os.environ.get("EVENT_ACTION", "")
+          actor = os.environ.get("ACTOR", "")
+
+
+          def gh_json(endpoint):
+              raw = subprocess.check_output(
+                  [
+                      "gh",
+                      "api",
+                      endpoint,
+                      "-H",
+                      "X-GitHub-Api-Version: 2026-03-10",
+                  ],
+                  text=True,
+              )
+              return json.loads(raw)
+
+
+          def text(value):
+              return html.escape(str(value), quote=False).replace("\n", " ")
+
+
+          def code(value):
+              escaped = html.escape(str(value), quote=False).replace("|", "&#124;").replace("\n", " ")
+              return f"<code>{escaped}</code>"
+
+
+          def short(value):
+              return (value or "")[:7]
+
+
+          pull = gh_json(f"repos/{repo}/pulls/{pr_number}")
+          files = []
+          for page in range(1, 11):
+              chunk = gh_json(f"repos/{repo}/pulls/{pr_number}/files?per_page=100&page={page}")
+              files.extend(chunk)
+              if len(chunk) < 100:
+                  break
+
+          rows = []
+          for item in files[:200]:
+              filename = item.get("filename", "")
+              previous = item.get("previous_filename")
+              if previous and previous != filename:
+                  filename = f"{previous} -> {filename}"
+              rows.append(
+                  "| {status} | {name} | +{additions} / -{deletions} |".format(
+                      status=text(item.get("status", "")),
+                      name=code(filename),
+                      additions=item.get("additions", 0),
+                      deletions=item.get("deletions", 0),
+                  )
+              )
+          if not rows:
+              rows.append("| none | No changed files returned |  |")
+
+          mergeable = pull.get("mergeable")
+          merge_text = "unknown" if mergeable is None else ("no conflicts reported" if mergeable else "conflicts reported")
+          if pull.get("mergeable_state"):
+              merge_text += f" ({pull['mergeable_state']})"
+
+          generated = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+          changed_files = pull.get("changed_files", len(files))
+          additions = pull.get("additions", 0)
+          deletions = pull.get("deletions", 0)
+          base = pull.get("base") or {}
+          head = pull.get("head") or {}
+          user = pull.get("user") or {}
+
+          lines = [
+              "# PR context",
+              "",
+              f"Generated `{generated}` for commit `{head_sha}` by [this workflow run]({run_url}).",
+              "",
+              "## Pull request",
+              "",
+              f"- Title: {text(pull.get('title', ''))}",
+              f"- Author: @{text(user.get('login', 'unknown'))}",
+              f"- Base: {code(base.get('ref', ''))} ({code(short(base.get('sha')))})",
+              f"- Head: {code(head.get('label', head.get('ref', '')))} ({code(short(head.get('sha')))})",
+              f"- Diff: {changed_files} changed file(s), +{additions} / -{deletions} lines",
+              f"- Draft: {'yes' if pull.get('draft') else 'no'}",
+              f"- Mergeability at generation time: {text(merge_text)}",
+              f"- Trigger: {text(event_action)} by @{text(actor)}",
+              "",
+              "## Changed files",
+              "",
+              "| Status | File | Diff |",
+              "|---|---|---:|",
+              *rows,
+          ]
+          if len(files) > 200:
+              lines.extend(["", f"{len(files) - 200} additional changed file(s) are omitted from this table."])
+          lines.extend([
+              "",
+              "This artifact is generated from GitHub metadata only. It does not run or replace CI verification.",
+          ])
+
+          body = "\n".join(lines).strip() + "\n"
+          if len(body) > 55000:
+              body = body[:55000].rstrip() + "\n\nArtifact truncated to stay within publish limits.\n"
+
+          output = Path("/tmp/pr-context.md")
+          output.write_text(body, encoding="utf-8")
+
+          artifact_name = "PR context"
+          artifact_key = urllib.parse.quote(artifact_name, safe="")
+          endpoint = f"repos/{repo}/pulls/{pr_number}/artifacts/{artifact_key}"
+          command = [
+              "gh",
+              "api",
+              "--method",
+              "PUT",
+              endpoint,
+              "-H",
+              "X-GitHub-Api-Version: 2026-03-10",
+              "-f",
+              "type=generic",
+              "-f",
+              f"commit_oid={head_sha}",
+              "-F",
+              f"body=@{output}",
+          ]
+          result = subprocess.run(command, text=True, capture_output=True)
+          if result.returncode:
+              print(result.stderr)
+              raise SystemExit(result.returncode)
+          try:
+              published = json.loads(result.stdout)
+          except json.JSONDecodeError:
+              print(result.stdout)
+              raise
+          number = published.get("number")
+          print(f"Published {artifact_name} artifact #{number} on {repo}#{pr_number}.")
+          if number and pull.get("html_url"):
+              print(f"Artifact URL: {pull['html_url']}/artifacts/{number}")
+          PY
