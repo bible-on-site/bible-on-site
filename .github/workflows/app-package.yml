@@ -304,6 +304,7 @@ jobs:
           name: ${{ steps.set_artifact_name.outputs.artifact_name }}
           path: ${{ env.APP_DIRECTORY }}/.artifacts/*
           retention-days: 30
+          compression-level: 0
           if-no-files-found: error
           include-hidden-files: true
 
@@ -563,6 +564,7 @@ jobs:
             ${{ env.APP_DIRECTORY }}/.artifacts/*-native-symbols.zip
             ${{ env.APP_DIRECTORY }}/.artifacts/aab-size-report.json
           retention-days: 30
+          compression-level: 0
           if-no-files-found: error
           include-hidden-files: true
 
@@ -929,6 +931,7 @@ jobs:
             ${{ env.APP_DIRECTORY }}/.artifacts/assetpacks/asset-packs.json
             ${{ env.APP_DIRECTORY }}/.artifacts/payloads/*
           retention-days: 30
+          compression-level: 0
           if-no-files-found: error
           include-hidden-files: true
 
