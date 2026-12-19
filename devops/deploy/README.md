@@ -66,22 +66,23 @@ or database changes.
 Run `python -m unittest discover -s devops/deploy/data-deploy -p "test_*.py"`
 from the repository root to verify that additive migrations preserve existing rows.
 
-#### db-populator redeploy toward SSM endpoint retirement
+#### Database credentials and the SSM endpoint
 
-Bounded live procedure for the one-time gated migration that replaces the live
-pre-payload handler with the checked-in dual-contract handler
-(`docs/aws/cloudformation/data-deploy/data-deploy-lambda.py`). The deployer has
-sent `db_url` inside every invoke payload since #2579, so once the deployed code
-matches the checked-in source the function never calls SSM in normal operation
-and the SSM interface endpoint `vpce-0dd7903d30e03208c` (hourly cost) can be
-deleted. The endpoint must stay until the redeploy is verified: the live
-pre-payload handler reads SSM on every invocation, the Lambda is VPC-attached
-in a VPC with no NAT, and deleting the endpoint first would break every data
-deploy.
+The production database Lambda accepts `db_url` in the invocation payload.
+The CD deployer reads it from Parameter Store before invoking the function.
+The schema recovery path below omits it and uses SSM from inside the VPC.
+Keep this fallback private. Never log the payload or store credentials in a
+deployment artifact.
 
-Every step needs live AWS access to account `250598594267` in `il-central-1`.
-Packaging itself is offline and validated in CI — run it anywhere and carry the
-zip to the authenticated workstation.
+The SSM interface endpoint also serves ECS startup requests through private
+DNS. Public task IPs alone do not demonstrate that replacements can start
+without the endpoint. Keep it enabled until [#4021](https://github.com/bible-on-site/bible-on-site/issues/4021)
+covers all callers, including schema recovery.
+
+#### db-populator redeploy
+
+Use this procedure for an approved handler change in account `250598594267`
+in `il-central-1`. Packaging fetches the Python dependencies and RDS CA bundle.
 
 1. Verify the account and capture the rollback artifact before touching anything:
 
@@ -132,57 +133,34 @@ zip to the authenticated workstation.
    The returned `CodeSha256` must equal the local zip hash. If it does not, stop
    and redeploy the rollback zip (step 6) before investigating.
 
-4. Run one real data deploy — the same payload contract the CD uses:
+4. Check an authorized data deployment for successful per-file statement
+   counts. Correlate the Lambda invocation window with CloudTrail events for
+   `ssm.amazonaws.com`. Distinguish the deployer's parameter read from calls
+   made by the Lambda execution role. A normal deployment should only need
+   the former. A full production deployment replaces data, so avoid running
+   one solely to exercise network access.
 
-   ```bash
-   cd devops
-   AWS_REGION=il-central-1 bun run deploy:data
-   ```
+5. For rollback, repeat step 3 with the original zip and the latest verified
+   revision ID. Confirm the restored hash matches the original.
 
-   The deploy must complete with the usual per-file statement counts. Confirm no
-   SSM use from inside the VPC in the deploy window — the handler contract makes
-   the SSM branch unreachable when `db_url` is present, and the live evidence is
-   the CloudTrail event history: `GetParameters`/`GetParameter` events in the
-   window may exist for the deployer's own public-API read of
-   `bible-on-site-tanah-db-url`, but none may carry the Lambda execution role in
-   `userIdentity`:
+#### Endpoint migration checks
 
-   ```bash
-   aws cloudtrail lookup-events --region il-central-1 \
-     --lookup-attributes AttributeKey=EventName,AttributeValue=GetParameters \
-     --start-time <deploy start epoch> --end-time <deploy end epoch>
-   ```
+Before changing private DNS, inventory SSM clients by execution role and
+endpoint ID in CloudTrail. Test a credential path for schema recovery that
+preserves the existing caller contract. Check subnet routes, security groups
+and IAM restrictions for all three ECS services.
 
-   The `DB_URL` environment fallback is **not** recommended: it stores the secret
-   in the function configuration, visible to anyone with `lambda:GetFunction`.
-   Manual invocations can pass `db_url` in the payload instead — and after step 5
-   they must, because the SSM fallback path inside the VPC dies with the endpoint.
+For an approved migration window, retain the endpoint while testing the
+public SSM route. Save its configuration and policy. Pause concurrent
+deployments, disable private DNS on this endpoint only, allow DNS caches to
+expire, then test fresh isolated tasks for each service. Confirm successful
+parameter reads outside the endpoint and verify the database callers. Do
+not replace serving tasks during the test. Restore private DNS immediately
+on any failure and verify fresh task startup on the original path.
 
-5. Delete the endpoint only after step 4 passes and the consumer audit in
-   #4021 still holds (ECS tasks resolve secrets at start-up through public IPs,
-   the bulletin Lambdas read env, the router has a public IP):
-
-   ```bash
-   aws ec2 delete-vpc-endpoints --vpc-endpoint-ids vpce-0dd7903d30e03208c --region il-central-1
-   ```
-
-   Verify with one more successful data deploy. Once the deletion is confirmed,
-   the reference template `docs/aws/cloudformation/data-deploy/data-deploy.yaml`
-   is updated separately so it keeps reflecting live state.
-
-6. Rollback before the endpoint deletion is the original zip:
-
-   ```bash
-   aws lambda update-function-code \
-     --function-name bible-on-site-db-populator \
-     --zip-file fileb://db-populator-original.zip \
-     --region il-central-1
-   ```
-
-   Rolling the handler back restores the runtime SSM dependency, so the endpoint
-   must stay while the old code is deployed. After the endpoint is deleted,
-   recreating it is not instantaneous — keep the working handler deployed while
-   investigating any failure instead of rolling back.
+Retire the endpoint only after approval and a successful observation window.
+Coordinate the endpoint inventory in `devops/cost-audit.mjs` and the reference
+template. Recreating a deleted endpoint takes time and changes its ID.
 
 #### Schema-only releases
 
@@ -252,14 +230,14 @@ After explicit approval of the AWS changes, use this bounded recovery procedure:
    }
    ```
 
-   The unchanged live handler retrieves its credentials from SSM. Do not add
+   This payload relies on the private SSM endpoint for credentials. Do not add
    `db_url` or log credential values. Do not run the full `bun run deploy:data`
    payload for this recovery: it also replaces bootstrap tables and commentary
    data. Remove the temporary SQL object after verifying the invocation result.
 
 Do not replace the live handler wholesale with the repository handler for this
-repair. The repository's general deployer passes a private `db_url` payload,
-which is a separate credential-contract change requiring separate approval.
+repair. The general deployer passes a private `db_url` and replaces
+more data than this recovery requires.
 
 Verify the table and reader query, then invalidate `tanahpedia-mention-refs` to
 clear empty results cached before the schema existed. Use the existing website
