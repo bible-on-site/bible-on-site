@@ -146,6 +146,36 @@ class LambdaParserSafetyTests(unittest.TestCase):
         self.assertEqual(len(statements), 34)
         self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE)\b")
 
+    def test_starter_revision_upgrade_is_in_manifest_and_lambda_safe(self):
+        manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
+        migration = "tanah_starter_revision_upgrade.sql"
+        self.assertIn(migration, manifest)
+        for dependency in (
+            "tanah_article_covering_source_upgrade.sql",
+            "tanah_article_hebrew_date_upgrade.sql",
+            "tanah_reading_metrics_upgrade.sql",
+        ):
+            self.assertGreater(manifest.index(migration), manifest.index(dependency))
+        path = ROOT / "data/mysql" / migration
+        VALIDATOR.validate_lambda_safe_comments(path)
+        processed = LAMBDA.preprocess_sql(path.read_text(encoding="utf-8"))
+        statements = LAMBDA.parse_statements(processed)
+        # Two session settings, one four-statement table bootstrap, one singleton
+        # seed, and fifteen DROP/CREATE trigger pairs.
+        self.assertEqual(len(statements), 37)
+        self.assertNotRegex(processed, r"(?im)^\s*(?:DROP\s+TABLE|TRUNCATE|DELETE)\b")
+        self.assertNotIn("CREATE TABLE", processed.upper().replace("CREATE ', 'TABLE", ""))
+        for table in (
+            "tanah_author",
+            "tanah_article",
+            "tanah_article_metric",
+            "tanah_article_covering_source",
+            "tanah_article_hebrew_date",
+        ):
+            for action in ("insert", "update", "delete"):
+                trigger_prefix = table.removeprefix("tanah_article_").removeprefix("tanah_")
+                self.assertIn(f"trg_starter_{trigger_prefix}_{action}", processed)
+
     def test_dedication_upgrade_is_in_manifest_and_lambda_safe(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
         self.assertIn("tanah_dedication_upgrade.sql", manifest)

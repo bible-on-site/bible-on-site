@@ -16,6 +16,9 @@ pub struct ArticleHebrewDateOverride {
 
 #[derive(SimpleObject, Debug, Clone)]
 pub struct Starter {
+    /// Durable input revision validated around the multi-query snapshot;
+    /// null when the migration is absent or a write raced the snapshot.
+    pub revision: Option<String>,
     pub authors: Vec<Author>,
     pub articles: Vec<Article>,
     #[graphql(name = "perekArticlesCounters")]

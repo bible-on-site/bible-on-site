@@ -93,9 +93,16 @@ public class StarterService : BaseGraphQLService
         }
     }
 
+    private const string GetStarterRevisionQuery = """
+        query GetStarterRevision {
+            starterRevision
+        }
+        """;
+
     private const string GetStarterQuery = """
         query GetStarter {
             starter {
+                revision
                 authors {
                     id
                     articlesCount
@@ -237,6 +244,7 @@ public class StarterService : BaseGraphQLService
             .ToList();
 
         PerekArticlesCounters = response.Starter.PerekArticlesCounters.ToList();
+        _starterRevision = response.Starter.Revision;
 
         // Recurring Hebrew-date overrides (#3098): keyed by month*100+day so a
         // daily-perek view resolves its assigned article from cached data with
@@ -247,6 +255,7 @@ public class StarterService : BaseGraphQLService
 
     /// <summary>month*100+day -> articleId assignments from the starter payload (#3098).</summary>
     private Dictionary<int, int> _hebrewDateOverrideArticleIds = new();
+    private string? _starterRevision;
 
     /// <summary>
     /// Gets articles for a specific author from cached data.
@@ -446,6 +455,30 @@ public class StarterService : BaseGraphQLService
         }
     }
 
+    /// <summary>
+    /// Probes the cheap durable starter revision. Any probe failure keeps the
+    /// legacy behavior: try the full refresh rather than strand an otherwise
+    /// usable online launch behind a new optional endpoint.
+    /// </summary>
+    private async Task<string?> TryQueryRevisionAsync()
+    {
+        try
+        {
+            var response = await QueryWithTimeoutAsync<StarterRevisionResponse>(
+                GetStarterRevisionQuery,
+                TimeSpan.FromSeconds(2),
+                "GetStarterRevision");
+            return response?.StarterRevision;
+        }
+        #pragma warning disable S2221 // Deliberate compatibility boundary: probe failure falls back to the legacy full refresh
+        catch (Exception ex) //NOSONAR — probe failure falls back to the legacy full refresh.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Starter revision probe failed; falling back to full refresh: {ex.Message}");
+            return null;
+        }
+    }
+
     private async Task<Exception?> RefreshOnceAsync()
     {
         // Let RefreshSharedAsync publish the task before it can complete; a fast
@@ -454,6 +487,17 @@ public class StarterService : BaseGraphQLService
         await Task.Yield();
         try
         {
+            var cachedRevision = _starterRevision;
+            if (cachedRevision != null)
+            {
+                var revision = await TryQueryRevisionAsync();
+                if (revision != null && revision == cachedRevision)
+                {
+                    Console.WriteLine($"Starter revision {revision} unchanged — skipping full refresh");
+                    return null;
+                }
+            }
+
             Console.WriteLine("Refreshing starter data from API...");
             await LoadFromApiAsync();
             if (IsLoaded)
@@ -538,11 +582,14 @@ public class StarterService : BaseGraphQLService
     // for the local cache and GraphQLJsonContext for the GraphQL client.
     internal record StarterResponse(StarterData Starter);
 
+    internal record StarterRevisionResponse(string? StarterRevision);
+
     internal record StarterData(
         List<AuthorData> Authors,
         List<ArticleData> Articles,
         List<int> PerekArticlesCounters,
-        List<ArticleHebrewDateOverrideData>? ArticleHebrewDateOverrides = null);
+        List<ArticleHebrewDateOverrideData>? ArticleHebrewDateOverrides = null,
+        string? Revision = null);
 
     /// <summary>One recurring Hebrew month/day -> article assignment (#3098), uniform month numbering (13/14 = Adar I/II).</summary>
     internal record ArticleHebrewDateOverrideData(
