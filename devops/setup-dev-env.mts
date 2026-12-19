@@ -457,6 +457,10 @@ async function runSyncFromProd(): Promise<void> {
 			if (restoreResult.status !== 0) throw new Error("mysql restore failed");
 			fs.rmSync(dumpPath, { force: true });
 
+			// Trigger definers copied from prod do not exist locally; recreate the
+			// starter triggers as the local account before the rewrite below fires them.
+			recreateStarterRevisionTriggers(devDb);
+
 			// Migrate article content: replace prod S3 bucket references with dev bucket
 			console.info("Migrating article content S3 references to dev bucket...");
 
@@ -749,6 +753,31 @@ async function runSyncFromProd(): Promise<void> {
 // --- dev/prod freshness checkpoint ---
 
 const CHECKPOINT_TABLE = "dev_sync_checkpoint";
+
+function recreateStarterRevisionTriggers(devDb: MysqlUrlParts): void {
+	const triggerNames = mysqlQuery(
+		devDb,
+		`SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
+		WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME REGEXP '^trg_starter_'`,
+	)
+		.split(/\r?\n/)
+		.filter(Boolean);
+	if (triggerNames.length > 0) {
+		mysqlQuery(
+			devDb,
+			triggerNames
+				.map((name) => `DROP TRIGGER IF EXISTS \`${name.replace(/`/g, "``")}\``)
+				.join(";"),
+		);
+	}
+	mysqlQuery(
+		devDb,
+		fs.readFileSync(
+			path.join(projectDir, "data", "mysql", "tanah_starter_revision_upgrade.sql"),
+			"utf8",
+		),
+	);
+}
 
 function mysqlQuery(
 	db: MysqlUrlParts,
