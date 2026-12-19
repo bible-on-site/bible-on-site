@@ -6,7 +6,10 @@ Description: Read-only IAM role for the scheduled AWS Cost Audit workflow.
 # one cli call in devops/cost-audit.mjs; the role can neither mutate
 # infrastructure nor read object/parameter contents.
 #
-# APPLY:
+# APPLY only with Dorad's authorization for this IAM change. Verify the
+# account, master-only trust and read scope before creating the stack.
+# Review any material change in security impact with Dorad before applying.
+#   aws sts get-caller-identity --profile AdministratorAccess-250598594267
 #   aws cloudformation validate-template --template-body file://cost-audit-role.yaml --region il-central-1
 #   aws cloudformation deploy --template-file cost-audit-role.yaml \
 #     --stack-name bible-on-site-cost-audit-role --capabilities CAPABILITY_NAMED_IAM \
