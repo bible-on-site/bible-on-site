@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { type NextRequest, NextResponse } from "next/server";
 import bookPageSlugs from "@/data/book-page-slugs.json";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
@@ -21,6 +22,35 @@ const BLOCKED_BOTS =
 	/MJ12bot|AhrefsBot|SemrushBot|DotBot|PetalBot|BLEXBot|MegaIndex|Sogou|DataForSeoBot/i;
 
 const BOT_BLOCKING_ENABLED = process.env.BOT_BLOCKING_ENABLED !== "false";
+
+// Direct page loads in the December 2026 crawl rotated this exact Chrome
+// signature across these 33 /24s. nginx overwrites X-Real-IP with $remote_addr.
+// This is only a hint for the client-side GA gate. Never restrict access here.
+const CRAWL_NETWORK =
+	/^(?:43\.172\.19[4-8]|43\.173\.1(?:7[3-9]|8[0-2])|161\.120\.1(?:6[13]|7[12457-9]|8[0-8]))\./;
+const CRAWL_BROWSER =
+	/^Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/1(?:[2-4]\d|5[0-4])\.0\.0\.0 Safari\/537\.36$/;
+
+function pageResponse(request: NextRequest): NextResponse {
+	const response = NextResponse.next();
+	const { headers } = request;
+	const ip = headers.get("x-real-ip");
+	if (
+		ip &&
+		CRAWL_NETWORK.test(ip) &&
+		isIPv4(ip) &&
+		request.method === "GET" &&
+		!headers.get("referer") &&
+		(headers.get("sec-fetch-dest") ?? "document") === "document" &&
+		!/\.[a-z0-9]+$/i.test(request.nextUrl.pathname) &&
+		CRAWL_BROWSER.test(headers.get("user-agent") ?? "")
+	) {
+		// Keep the per-navigation hint out of shared caches and the static HTML.
+		response.headers.append("Server-Timing", "ga-candidate");
+		response.headers.set("Cache-Control", "private, no-store");
+	}
+	return response;
+}
 
 // Response-only handling preserves the statically rendered base readings.
 const PARASHA_VIEW_PARAMS = [
@@ -184,7 +214,7 @@ export async function proxy(
 				request.nextUrl.searchParams.has(param),
 			))
 	) {
-		const response = NextResponse.next();
+		const response = pageResponse(request);
 		response.headers.set("X-Robots-Tag", "noindex, follow");
 		return response;
 	}
@@ -198,7 +228,7 @@ export async function proxy(
 		!pathname.startsWith("/api/") &&
 		pathname !== "/.well-known/api-catalog"
 	) {
-		const response = NextResponse.next();
+		const response = pageResponse(request);
 		for (const link of DISCOVERY_LINKS) {
 			response.headers.append("Link", link);
 		}

@@ -65,12 +65,14 @@ test.describe("Google Analytics", () => {
 
 			// Check that no GA script tags exist in the page
 			const gaScripts = await page.locator(
-				`script[src*="googletagmanager.com/gtag"]`
+				`script[src*="googletagmanager.com/gtag"]`,
 			);
 			await expect(gaScripts).toHaveCount(0);
 
 			// Also check for inline gtag script
-			const inlineGaScript = await page.locator('script[id="google-analytics"]');
+			const inlineGaScript = await page.locator(
+				'script[id="google-analytics"]',
+			);
 			await expect(inlineGaScript).toHaveCount(0);
 		});
 	});
@@ -83,9 +85,9 @@ test.describe("Google Analytics", () => {
 			page.addScriptTag({ content: GA_GATE_SCRIPT });
 		const dataLayerCalls = (page: Page) =>
 			page.evaluate(() =>
-				(
-					(window as { dataLayer?: ArrayLike<unknown>[] }).dataLayer ?? []
-				).map((entry) => Array.from(entry)),
+				((window as { dataLayer?: ArrayLike<unknown>[] }).dataLayer ?? []).map(
+					(entry) => Array.from(entry),
+				),
 			);
 
 		async function stubBotd(
@@ -96,7 +98,7 @@ test.describe("Google Analytics", () => {
 				outcome === "undecided"
 					? "export function load() { return new Promise(() => {}); }"
 					: outcome === "load-failure"
-						? "export function load() { return Promise.reject(new Error('blocked')); }"
+						? "export function load() { window.__botdDetected = 'failed'; return Promise.reject(new Error('blocked')); }"
 						: `export function load() { return Promise.resolve({ detect: () => Promise.resolve({ bot: ${outcome.bot} }).then(function(r) { window.__botdDetected = r; return r; }) }); }`;
 			await page.route(`${BOTD_ENDPOINT}**`, async (route) => {
 				await route.fulfill({
@@ -120,6 +122,68 @@ test.describe("Google Analytics", () => {
 			});
 			return gtagRequests;
 		}
+
+		async function visitWithTiming(page: Page, timing: string) {
+			// Load the actual gate on navigation so Playwright's script injection
+			// cannot manufacture a prior user activation.
+			await page.route("/ga-test", (route) =>
+				route.fulfill({
+					contentType: "text/html",
+					headers: { "Server-Timing": timing },
+					body: `<!doctype html><script>${GA_GATE_SCRIPT}</script>`,
+				}),
+			);
+			await page.goto("/ga-test");
+		}
+
+		test.describe("crawler screen size", () => {
+			const screen = { width: 1280, height: 1200 };
+			test.use({ screen, viewport: screen });
+
+			for (const outcome of ["human", "load-failure"] as const) {
+				test(`requires trusted input on a marked visit after BotD ${outcome}`, async ({
+					page,
+				}) => {
+					const requests = await trackGtag(page);
+					await stubBotd(page, outcome === "human" ? { bot: false } : outcome);
+					await visitWithTiming(page, "app;dur=1, ga-candidate");
+					await page.waitForFunction(() => "__botdDetected" in window);
+					await page.evaluate(() => {
+						window.dispatchEvent(new KeyboardEvent("keydown"));
+					});
+					expect(await dataLayerCalls(page)).toHaveLength(0);
+					expect(requests).toHaveLength(0);
+
+					await page.keyboard.press("Tab");
+					await expect.poll(() => requests.length).toBe(1);
+					await page.mouse.click(10, 10);
+					expect((await dataLayerCalls(page)).map(([name]) => name)).toEqual([
+						"js",
+						"consent",
+						"config",
+					]);
+					expect(requests).toHaveLength(1);
+				});
+			}
+
+			test("tracks immediately without the network marker", async ({
+				page,
+			}) => {
+				const requests = await trackGtag(page);
+				await stubBotd(page, { bot: false });
+				await visitWithTiming(page, "app;dur=1");
+				await expect.poll(() => requests.length).toBe(1);
+			});
+		});
+
+		test("tracks immediately on a marked visit with a different screen", async ({
+			page,
+		}) => {
+			const requests = await trackGtag(page);
+			await stubBotd(page, { bot: false });
+			await visitWithTiming(page, "ga-candidate");
+			await expect.poll(() => requests.length).toBe(1);
+		});
 
 		test("requests gtag only after the human decision resolves", async ({
 			page,
@@ -157,11 +221,7 @@ test.describe("Google Analytics", () => {
 			).toHaveCount(1);
 
 			const calls = await dataLayerCalls(page);
-			expect(calls.map((call) => call[0])).toEqual([
-				"js",
-				"consent",
-				"config",
-			]);
+			expect(calls.map((call) => call[0])).toEqual(["js", "consent", "config"]);
 			expect(calls[1]?.[1]).toBe("default");
 			expect(calls[1]?.[2]).toEqual({
 				ad_storage: "denied",
@@ -208,8 +268,7 @@ test.describe("Google Analytics", () => {
 			// after the bot decision has actually landed on the page.
 			await page.waitForFunction(
 				() =>
-					(window as { __botdDetected?: unknown }).__botdDetected !==
-					undefined,
+					(window as { __botdDetected?: unknown }).__botdDetected !== undefined,
 			);
 			const late = await page
 				.waitForRequest(`${GA_ENDPOINT}**`, { timeout: 2000 })
@@ -236,11 +295,7 @@ test.describe("Google Analytics", () => {
 			await expect.poll(() => gtagRequests.length).toBe(1);
 
 			const calls = await dataLayerCalls(page);
-			expect(calls.map((call) => call[0])).toEqual([
-				"js",
-				"consent",
-				"config",
-			]);
+			expect(calls.map((call) => call[0])).toEqual(["js", "consent", "config"]);
 		});
 
 		test("requests neither BotD nor gtag for bot user agents", async ({
