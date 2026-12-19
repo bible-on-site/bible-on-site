@@ -709,7 +709,10 @@ jobs:
         with:
           driver-opts: |
             network=host
-            image=moby/buildkit:v0.22.0
+            image=mirror.gcr.io/moby/buildkit:v0.22.0
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build Bulletin Binary (Docker)
         run: |
@@ -790,7 +793,10 @@ jobs:
         with:
           driver-opts: |
             network=host
-            image=moby/buildkit:v0.22.0
+            image=mirror.gcr.io/moby/buildkit:v0.22.0
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Dockerize Admin
         env:
@@ -901,7 +907,10 @@ jobs:
         with:
           driver-opts: |
             network=host
-            image=moby/buildkit:v0.22.0
+            image=mirror.gcr.io/moby/buildkit:v0.22.0
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Log In To GitHub Container Registry
         if: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo == 'true' }}
