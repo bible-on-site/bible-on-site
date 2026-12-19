@@ -119,14 +119,21 @@ impl ArticlesQuery {
     /// Get an article by its ID
     async fn article_by_id(&self, ctx: &Context<'_>, id: i32) -> Result<Article> {
         let db = ctx.data::<Database>()?;
-        let mut article = Article::from(
-            articles_service::find_one_by_id(db, id)
+        let wants_revision = ctx.look_ahead().field("revision").exists();
+        let (model, revision) = if wants_revision {
+            articles_service::find_one_by_id_with_revision(db, id)
                 .await
-                .map_err(|e| e.extend())?,
-        );
-        if ctx.look_ahead().field("revision").exists() {
-            attach_article_revisions(db, std::slice::from_mut(&mut article)).await?;
-        }
+                .map_err(|e| e.extend())?
+        } else {
+            (
+                articles_service::find_one_by_id(db, id)
+                    .await
+                    .map_err(|e| e.extend())?,
+                None,
+            )
+        };
+        let mut article = Article::from(model);
+        article.revision = revision;
         if ctx.look_ahead().field("readingMetric").exists() {
             attach_article_reading_metrics(db, std::slice::from_mut(&mut article)).await?;
         }
@@ -515,6 +522,34 @@ mod tests {
             .collect()
     }
 
+    fn article_with_revision_row(model: &article::Model, revision: i32) -> RevisionRow {
+        [
+            ("id".to_string(), sea_orm::Value::from(model.id)),
+            ("perek_id".to_string(), sea_orm::Value::from(model.perek_id)),
+            (
+                "author_id".to_string(),
+                sea_orm::Value::from(model.author_id),
+            ),
+            (
+                "article_abstract".to_string(),
+                sea_orm::Value::String(model.article_abstract.clone()),
+            ),
+            ("name".to_string(), sea_orm::Value::from(model.name.clone())),
+            ("priority".to_string(), sea_orm::Value::from(model.priority)),
+            (
+                "content".to_string(),
+                sea_orm::Value::String(model.content.clone()),
+            ),
+            (
+                "coverage_verified".to_string(),
+                sea_orm::Value::from(model.coverage_verified),
+            ),
+            ("revision".to_string(), sea_orm::Value::from(revision)),
+        ]
+        .into_iter()
+        .collect()
+    }
+
     async fn execute_with_revisions(query: &str) -> async_graphql::Response {
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)
@@ -607,15 +642,41 @@ mod tests {
         );
     }
 
-    /// `articleById` emits the revision selected by the native reader, batched
-    /// through the rollout-safe lookup instead of widening the main entity.
+    /// A caller that does not select `revision` keeps the legacy entity read:
+    /// pre-rollout databases do not see the new column at all.
     #[tokio::test]
-    async fn article_by_id_exposes_revision_when_selected() {
-        let revision_row = revision_row(7, 5);
+    async fn article_by_id_without_revision_uses_the_legacy_read() {
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)
                 .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
-                .append_query_results::<RevisionRow, Vec<_>, _>([vec![revision_row]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            ArticlesQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema.execute("{ articleById(id: 7) { id name } }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(
+            res.data.into_json().unwrap()["articleById"]["id"].as_i64(),
+            Some(7)
+        );
+    }
+
+    /// `articleById` reads body and revision in one row image when the native
+    /// reader selects the cache key, so a concurrent edit cannot stamp an old
+    /// body with the newer revision.
+    #[tokio::test]
+    async fn article_by_id_exposes_revision_when_selected() {
+        let row = article_with_revision_row(&article_model(7), 5);
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<RevisionRow, Vec<_>, _>([vec![row]])
                 .into_connection(),
         );
         let schema = async_graphql::Schema::build(

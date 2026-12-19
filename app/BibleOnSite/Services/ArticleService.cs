@@ -149,12 +149,16 @@ public class ArticleService : BaseGraphQLService
             && error.Message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase)) == true;
 
     /// <summary>
-    /// Fetches a single article by its ID, including full content.
+    /// Fetches a single article by its ID, including full content. Live-search
+    /// jumps bypass the durable cache because their excerpt may come from an
+    /// edit the starter snapshot has not observed yet.
     /// </summary>
-    public async Task<Article?> GetArticleByIdAsync(int articleId)
+    public Task<Article?> GetArticleByIdAsync(int articleId) => GetArticleByIdAsync(articleId, false);
+
+    public async Task<Article?> GetArticleByIdAsync(int articleId, bool bypassContentCache)
     {
         var starterRevision = _starterRevisionFor(articleId);
-        if (starterRevision is int expectedRevision)
+        if (!bypassContentCache && starterRevision is int expectedRevision)
         {
             var cached = await TryGetCachedArticleAsync(articleId, expectedRevision);
             if (cached is not null)

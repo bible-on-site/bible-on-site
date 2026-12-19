@@ -63,6 +63,23 @@ public sealed class ArticleContentCacheTests
     }
 
     [Fact]
+    public async Task ArticleRead_SearchJumpBypassesTheMatchingCachedBody()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        var responses = new Queue<string>([ArticleJson(7, 1, "cached"), ArticleJson(7, 2, "updated")]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+        var cache = new ArticleContentCacheService(storage.FileSystem.Object);
+        var service = Service(http, cache, () => 1);
+
+        (await service.GetArticleByIdAsync(7))!.ArticleContent.Should().Be("cached");
+        var jumped = await service.GetArticleByIdAsync(7, bypassContentCache: true);
+
+        jumped!.ArticleContent.Should().Be("updated");
+        http.Requests.Should().HaveCount(2, "a live-search excerpt can reflect an edit starter has not observed yet");
+    }
+
+    [Fact]
     public async Task ArticleRead_RevisionChangeInvalidatesThePriorBody()
     {
         await using var storage = new TestStorage();

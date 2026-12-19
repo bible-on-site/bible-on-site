@@ -95,6 +95,9 @@ exclude_paths:
   - "data/mysql/tanah_article_link_proposal_upgrade.sql"
   - "data/mysql/tanah_article_hebrew_date_upgrade.sql"
   - "data/mysql/tanah_article_content_hash_upgrade.sql"
+  # Same guarded MySQL @-variable/PREPARE idiom plus trigger DDL; exercised
+  # against MySQL by the db-populator integration test and Lambda parser tests.
+  - "data/mysql/tanah_article_revision_upgrade.sql"
   # MySQL generated-column DDL and session variables are exercised on MySQL.
   - "devops/deploy/data-deploy/manual/mysql-97-article-fingerprint.sql"
   - "data/mysql/tanah_article_index_upgrade.sql"
