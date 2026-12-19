@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   audit:
-    if: ${{ github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -39,15 +39,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           allowed-account-ids: "250598594267"
           role-session-name: cost-audit-${{ github.run_id }}
+          role-duration-seconds: 900
           output-credentials: true
           output-env-credentials: false
-      - name: Configure the cost-audit CLI profile
-        # cost-audit.mjs passes --profile on every call; env credentials from
-        # the OIDC role take precedence over profile credentials, so the
-        # profile only needs to exist and pin the region.
-        run: |
-          mkdir -p "$HOME/.aws"
-          printf '[profile cost-audit]\nregion = il-central-1\n' > "$HOME/.aws/config"
       - name: Run the cost audit
         # Credentials are scoped to this step only (the db-backup.yml pattern):
         # output-env-credentials is false, so nothing else in the job sees them.
@@ -55,8 +49,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ steps.audit_credentials.outputs.aws-access-key-id }}
           AWS_SECRET_ACCESS_KEY: ${{ steps.audit_credentials.outputs.aws-secret-access-key }}
           AWS_SESSION_TOKEN: ${{ steps.audit_credentials.outputs.aws-session-token }}
+        shell: bash
         run: |
-          node devops/cost-audit.mjs --profile cost-audit --months 2 | tee cost-audit-report.md
-          status=${PIPESTATUS[0]}
-          cat cost-audit-report.md >> "$GITHUB_STEP_SUMMARY"
-          exit $status
+          : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_SESSION_TOKEN:?}"
+          node devops/cost-audit.mjs --github-actions | tee -a "$GITHUB_STEP_SUMMARY"

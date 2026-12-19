@@ -16,7 +16,7 @@
  *      group, so service-level rows have no meaningful unit to report.
  *   3. Guardrails - the cost-relevant live settings that must not drift:
  *      log retention (180/365/365 days), per-service capacity (admin-only
- *      FARGATE_SPOT, website/API on-demand, desired 1), the sole nginx
+ *      FARGATE_SPOT, website/API on-demand, website 1-3, others 1), the sole nginx
  *      router (t3.small, running), both preserved VPC endpoints, and the
  *      asset CDN staying on Managed-CachingDisabled.
  *   4. Observability - informational gaps the November 1 cost report could
@@ -61,14 +61,16 @@ const LOG_RETENTION_DAYS = {
 	"/ecs/bible-on-site-api": 365,
 	"/ecs/bible-on-site-admin": 365,
 };
+const WEBSITE_MAX_TASKS = 3;
+const WEBSITE_TARGET = `service/${ECS_CLUSTER}/bible-on-site-website`;
 const EXPECTED_SERVICES = [
-	{ name: "bible-on-site-website", provider: "FARGATE" },
+	{ name: "bible-on-site-website", provider: "FARGATE", max: WEBSITE_MAX_TASKS },
 	{ name: "bible-on-site-api", provider: "FARGATE" },
 	{ name: "bible-on-site-admin", provider: "FARGATE_SPOT" },
 ];
 
 const USAGE =
-	"Usage: node devops/cost-audit.mjs [--profile NAME] [--months N] [--service NAME] [--skip-spend] [--json]";
+	"Usage: node devops/cost-audit.mjs [--profile NAME] [--months N] [--service NAME] [--skip-spend] [--json] or --github-actions";
 
 export function parseArgs(args) {
 	const options = {
@@ -177,6 +179,10 @@ export function spendQueries({ months = 3, service = null, today = new Date() } 
 // catching events like the October 2026 S3 egress jump ($0.04 to $65.72).
 export const SPIKE_FACTOR = 2;
 export const SPIKE_MIN_EXCESS_USD = 10;
+// The single Pro subscription in docs/aws/assets-cdn-pro-migration.md
+// bills up front, including a prorated first month. Bound the whole group
+// even when a previous month's spend would mask an additional plan.
+const PRO_MONTHLY_USD = 15;
 
 /**
  * Compares per-group current month-to-date cost with the same day-of-month
@@ -184,7 +190,7 @@ export const SPIKE_MIN_EXCESS_USD = 10;
  * data lags a day or two; the lag applies to the current month only, which
  * biases toward fewer false alarms. Groups absent on either side count as 0.
  */
-export function spendAnomalies(rows, today = new Date()) {
+export function spendAnomalies(rows, today = new Date(), byService = true) {
 	const currentMonth = firstOfMonth(today);
 	const priorMonth = firstOfMonth(currentMonth, -1);
 	const dayOfMonth = today.getUTCDate();
@@ -193,16 +199,21 @@ export function spendAnomalies(rows, today = new Date()) {
 		const start = new Date(`${row.start}T00:00:00Z`);
 		if (Number.isNaN(start.getTime())) continue;
 		const entry = totals.get(row.group) ?? { current: 0, prior: 0 };
+		if (start > today) continue;
 		if (start >= currentMonth) entry.current += row.costUsd;
 		else if (start >= priorMonth && start.getUTCDate() <= dayOfMonth) entry.prior += row.costUsd;
 		totals.set(row.group, entry);
 	}
 	const spiked = [...totals.entries()]
-		.filter(([, t]) => t.current >= t.prior * SPIKE_FACTOR && t.current - t.prior >= SPIKE_MIN_EXCESS_USD)
+		.filter(([group, t]) => {
+			if (byService && group === "CloudFront Flat-Rate Plans") return t.current > PRO_MONTHLY_USD;
+			return t.current >= t.prior * SPIKE_FACTOR && t.current - t.prior >= SPIKE_MIN_EXCESS_USD;
+		})
 		.sort((a, b) => b[1].current - b[1].prior - (a[1].current - a[1].prior));
 	return {
 		ok: spiked.length === 0,
-		expected: `no group over ${SPIKE_FACTOR}x the same days last month with $${SPIKE_MIN_EXCESS_USD}+ excess`,
+		expected: `no group over ${SPIKE_FACTOR}x the same days last month with $${SPIKE_MIN_EXCESS_USD}+ excess` +
+			(byService ? `; CloudFront flat-rate plans capped at $${PRO_MONTHLY_USD}` : ""),
 		observed: spiked.length === 0 ? "no spend spike" : spiked.map(([group, t]) => `${group} $${t.prior.toFixed(2)}->$${t.current.toFixed(2)}`).join("; "),
 	};
 }
@@ -281,14 +292,14 @@ export const GUARD_CHECKS = [
 	},
 	{
 		id: "ecs-capacity",
-		title: "Service sizes: admin-only Spot, desired 1 each, public services running",
+		title: "Service sizes and placement within approved capacity",
 		region: REGION,
 		args: ["ecs", "describe-services", "--cluster", ECS_CLUSTER, "--services", ...EXPECTED_SERVICES.map((s) => s.name)],
 		evaluate(json) {
 			const byName = new Map((json.services ?? []).map((s) => [s.serviceName, s]));
 			const parts = [];
 			let ok = true;
-			for (const { name, provider } of EXPECTED_SERVICES) {
+			for (const { name, provider, max = 1 } of EXPECTED_SERVICES) {
 				const service = byName.get(name);
 				const short = name.replace("bible-on-site-", "");
 				if (!service) {
@@ -305,12 +316,26 @@ export const GUARD_CHECKS = [
 				// running task; admin Spot interruptions are tolerated but still
 				// reported so a stuck replacement is visible.
 				const exclusive = providers.length > 0 && providers.every((p) => p === provider);
-				const publicServing = provider !== "FARGATE_SPOT" ? running === 1 : true;
-				const good = desired === 1 && exclusive && publicServing;
+				const publicServing = provider === "FARGATE_SPOT" || running === desired;
+				const good = Number.isInteger(desired) && desired >= 1 && desired <= max && exclusive && publicServing;
 				ok &&= good;
 				parts.push(`${short}=${providers.join("+") || "?"} desired=${desired} running=${running} pending=${pending}`);
 			}
-			return { ok, expected: "website/api FARGATE running=1, admin FARGATE_SPOT, desired=1", observed: parts.join(" ") };
+			return { ok, expected: `website FARGATE 1-${WEBSITE_MAX_TASKS}, API FARGATE 1, admin FARGATE_SPOT desired=1`, observed: parts.join(" ") };
+		},
+	},
+	{
+		id: "website-scaling",
+		title: "Website autoscaling limits",
+		region: REGION,
+		args: ["application-autoscaling", "describe-scalable-targets", "--service-namespace", "ecs", "--resource-ids", WEBSITE_TARGET],
+		evaluate(json) {
+			const target = json.ScalableTargets?.find((t) => t.ResourceId === WEBSITE_TARGET && t.ScalableDimension === "ecs:service:DesiredCount");
+			return {
+				ok: target?.MinCapacity === 1 && target.MaxCapacity === WEBSITE_MAX_TASKS,
+				expected: `1-${WEBSITE_MAX_TASKS} tasks`,
+				observed: target ? `${target.MinCapacity}-${target.MaxCapacity} tasks` : "missing",
+			};
 		},
 	},
 	{
@@ -409,7 +434,11 @@ export const OBSERVABILITY_CHECKS = [
 ];
 
 async function awsJson(execute, args, profile, region) {
-	const { stdout } = await execute("aws", [...args, "--output", "json", "--profile", profile, "--region", region]);
+	// A named CLI profile bypasses the temporary credentials passed by Actions.
+	const profileArgs = profile === null ? [] : ["--profile", profile];
+	const { stdout } = await execute("aws", [...args, "--output", "json", ...profileArgs, "--region", region]);
+	// The CLI emits no bytes when bucket logging is disabled.
+	if (args[0] === "s3api" && args[1] === "get-bucket-logging" && !stdout.trim()) return {};
 	return JSON.parse(stdout);
 }
 
@@ -471,7 +500,7 @@ export async function audit({ profile = DEFAULT_PROFILE, months = 3, service = n
 		// is a guardrail because an undetected cost regression is exactly what
 		// the audit exists to flag (the October 2026 S3 egress jump).
 		const dailyRows = spend[service ? `daily ${service} usage types` : "daily"]?.rows ?? [];
-		checks.push({ id: "spend-anomaly", title: "Month-to-date spend tracks the same days last month", ...spendAnomalies(dailyRows) });
+		checks.push({ id: "spend-anomaly", title: "Month-to-date spend tracks the same days last month", ...spendAnomalies(dailyRows, new Date(), !service) });
 	}
 
 	return {
@@ -517,6 +546,22 @@ export function formatReport(report) {
 }
 
 export async function main(args = process.argv.slice(2), { execute = execFileAsync, write = console.log } = {}) {
+	// GitHub logs and summaries are public. Only emit identifiers defined in
+	// this file and fixed status labels, including when an AWS command fails.
+	if (args.length === 1 && args[0] === "--github-actions") {
+		try {
+			const report = await audit({ profile: null, months: 2 }, { execute });
+			write("## AWS cost audit");
+			for (const check of report.checks) {
+				const status = check.status ?? (check.ok === false ? "drift" : "ok");
+				write(`- ${check.id} — ${status}`);
+			}
+			return report.ok && !report.checks.some((check) => check.status === "skipped");
+		} catch {
+			write("AWS cost audit could not complete. Check the role and run the local audit for details.");
+			return false;
+		}
+	}
 	const options = parseArgs(args);
 	if (options.help) {
 		write(USAGE);

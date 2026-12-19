@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
 	ACCOUNT_ID,
@@ -267,6 +268,14 @@ const HEALTHY = {
 			{ logGroupName: "/ecs/bible-on-site-admin", retentionInDays: 365 },
 		],
 	},
+	"describe-scalable-targets": {
+		ScalableTargets: [{
+			ResourceId: "service/bible-on-site-cluster/bible-on-site-website",
+			ScalableDimension: "ecs:service:DesiredCount",
+			MinCapacity: 1,
+			MaxCapacity: 3,
+		}],
+	},
 	"describe-services": {
 		services: [
 			{ serviceName: "bible-on-site-website", launchType: "FARGATE", desiredCount: 1, runningCount: 1 },
@@ -530,4 +539,84 @@ test("formatReport renders the spend-anomaly row in the guardrail table", () => 
 	});
 	const guardrailSection = text.split("## Observability")[0];
 	assert.match(guardrailSection, /Month-to-date spend tracks the same days last month \| DRIFT/);
+});
+
+test("website capacity follows its bounded scaling range and requires serving tasks", () => {
+	const check = GUARD_CHECKS.find((c) => c.id === "ecs-capacity");
+	const example = structuredClone(HEALTHY["describe-services"]);
+	const site = example.services[0];
+	for (const [desiredCount, runningCount, ok] of [[1, 1, true], [2, 2, true], [3, 3, true], [4, 4, false], [0, 0, false], [2, 1, false], [2, 3, false]]) {
+		Object.assign(site, { desiredCount, runningCount });
+		assert.equal(check.evaluate(example).ok, ok);
+	}
+	const limits = GUARD_CHECKS.find((c) => c.id === "website-scaling");
+	const target = HEALTHY["describe-scalable-targets"].ScalableTargets[0];
+	assert.equal(limits.evaluate({}).ok, false);
+	for (const change of [{ MaxCapacity: 4 }, { MinCapacity: 0 }, { ResourceId: "other" }, { ScalableDimension: "wrong" }]) {
+		assert.equal(limits.evaluate({ ScalableTargets: [{ ...target, ...change }] }).ok, false);
+	}
+});
+
+test("the single CloudFront Pro plan has an absolute ceiling, even after a high prior month", () => {
+	const today = new Date("2026-12-19T12:00:00Z");
+	const group = "CloudFront Flat-Rate Plans";
+	const row = (costUsd) => ({ start: "2026-12-02", group, costUsd });
+	assert.equal(spendAnomalies([row(14.12)], today).ok, true);
+	assert.equal(spendAnomalies([row(15)], today).ok, true);
+	assert.equal(spendAnomalies([row(15), row(0.01), { ...row(15), start: "2026-11-02" }], today).ok, false);
+	assert.equal(spendAnomalies([row(15)], today, false).ok, false);
+	assert.equal(spendAnomalies([{ ...row(11), group: "Amazon CloudFront" }], today).ok, false);
+	assert.equal(spendAnomalies([{ ...row(20), start: "2026-12-20" }], today).ok, true);
+});
+
+test("empty bucket logging output means disabled, other empty results fail", async () => {
+	const fake = fakeAws(HEALTHY);
+	const execute = (cmd, args) => ["get-bucket-logging", "describe-services"].includes(args[1]) ? { stdout: "" } : fake(cmd, args);
+	const report = await audit({}, { execute });
+	assert.equal(report.checks.find((c) => c.id === "assets-bucket-logging").observed, "disabled");
+	assert.equal(report.checks.find((c) => c.id === "ecs-capacity").status, "error");
+});
+
+test("Actions uses the step credentials and prints only check names and statuses", async () => {
+	const calls = [];
+	const output = [];
+	const execute = fakeAws(HEALTHY, calls);
+	assert.equal(await main(["--github-actions"], { execute, write: (line) => output.push(line) }), true);
+	assert.ok(calls.every(({ args }) => !args.includes("--profile")));
+	assert.ok(calls.some(({ args }) => args.includes("get-cost-and-usage")));
+	assert.equal(output.length, 2 + GUARD_CHECKS.length + OBSERVABILITY_CHECKS.length);
+	for (const line of output.slice(1)) assert.match(line, /^- [a-z-]+ — ok$/);
+});
+
+test("public audit fails without exposing AWS output on drift, missing permissions or errors", async () => {
+	for (const change of [
+		{ "describe-services": { services: [] } },
+		{ "describe-budgets": new Error("sensitive details") },
+		{ "get-caller-identity": { Account: "sensitive" } },
+		{ "get-cost-and-usage": new Error("sensitive error") },
+		{ "get-cost-and-usage": { ResultsByTime: [{
+			TimePeriod: { Start: new Date().toISOString().slice(0, 10) },
+			Groups: [{ Keys: ["sensitive"], Metrics: { UnblendedCost: { Amount: "1234" } } }],
+		}] } },
+	]) {
+		const output = [];
+		const execute = fakeAws({ ...HEALTHY, ...change });
+		assert.equal(await main(["--github-actions"], { execute, write: (line) => output.push(line) }), false);
+		assert.doesNotMatch(output.join(" "), /sensitive|1234|250598594267|arn:aws|bible-on-site/);
+		assert.match(output.join(" "), /drift|skipped|could not complete/);
+	}
+});
+
+test("scheduled role and workflow agree on the master branch and public output mode", () => {
+	const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+	const workflow = read("../.github/workflows/cost-audit.yml");
+	const role = read("../docs/aws/cloudformation/cost-audit-role.yaml");
+	assert.ok(workflow.includes("github.ref == 'refs/heads/master' }}"));
+	assert.ok(workflow.includes("node devops/cost-audit.mjs --github-actions | tee"));
+	assert.ok(workflow.includes("shell: bash"));
+	assert.doesNotMatch(workflow, /--profile|cost-audit-report/);
+	assert.ok(role.includes(':ref:refs/heads/master"'));
+	assert.doesNotMatch(role, /StringLike/);
+	assert.ok(role.includes("application-autoscaling:DescribeScalableTargets"));
+	assert.ok(role.includes("s3:GetMetricsConfiguration"));
 });
