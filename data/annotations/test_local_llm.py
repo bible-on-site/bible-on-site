@@ -290,6 +290,19 @@ class TestProvenanceAndCache(unittest.TestCase):
 
 
 class TestLocalLoading(unittest.TestCase):
+    def test_windows_bf16_backend_is_part_of_the_retype_revision(self):
+        cuda = {"device": "cuda:0", "dtype": "bfloat16"}
+        with mock.patch.object(llm.encoders, "runtime_signature", return_value={}):
+            with mock.patch.object(llm.sys, "platform", "linux"):
+                default = llm.revision_tag(execution=cuda)
+                self.assertEqual(llm.generation_execution(cuda), cuda)
+            with mock.patch.object(llm.sys, "platform", "win32"):
+                self.assertNotEqual(default, llm.revision_tag(execution=cuda))
+                self.assertNotIn("sdpa_backend", llm.generation_execution(dict(cuda, dtype="float32")))
+                cpu = {"device": "cpu", "dtype": "float32"}
+                self.assertEqual(llm.generation_execution(cpu), cpu)
+        self.assertNotIn("sdpa_backend", cuda)
+
     def test_known_windows_cuda_wheel_cpu_crash_is_rejected_before_model_or_tokenizer_load(self):
         loaders = types.SimpleNamespace(
             AutoTokenizer=types.SimpleNamespace(from_pretrained=mock.Mock()),
@@ -314,15 +327,18 @@ class TestLocalLoading(unittest.TestCase):
             AutoModelForCausalLM=types.SimpleNamespace(from_pretrained=mock.Mock(return_value=model)),
             BitsAndBytesConfig=mock.Mock(return_value="nf4-config"))
         torch = types.SimpleNamespace(
-            bfloat16="bf16", set_float32_matmul_precision=mock.Mock(),
+            bfloat16="bf16", set_float32_matmul_precision=mock.Mock(), inference_mode=contextlib.nullcontext,
             cuda=types.SimpleNamespace(reset_peak_memory_stats=mock.Mock(), synchronize=mock.Mock(),
                                        max_memory_allocated=mock.Mock(return_value=1234)),
             backends=types.SimpleNamespace(cuda=types.SimpleNamespace(matmul=types.SimpleNamespace(allow_tf32=True)),
                                            cudnn=types.SimpleNamespace(allow_tf32=True)))
         execution = {"device": "cuda:0", "dtype": "bfloat16", "tf32": False}
-        with mock.patch.dict("sys.modules", torch=torch, transformers=transformers), \
+        attention = mock.MagicMock()
+        with mock.patch.dict("sys.modules", {"torch.nn.attention": attention},
+                             torch=torch, transformers=transformers), \
+                mock.patch.object(llm.sys, "platform", "win32"), \
                 mock.patch.object(llm.encoders, "normalize_execution", return_value=execution), \
-                mock.patch.object(llm.encoders, "execution_provenance", return_value=dict(execution)):
+                mock.patch.object(llm.encoders, "execution_provenance", side_effect=lambda settings, _: dict(settings)):
             generate = llm.load_generate_fn(llm.MODEL_CANDIDATES["qwen3-8b-retype"])
             self.assertEqual(generate.count_input_tokens([]), 5)
             self.assertFalse(tokenizer.apply_chat_template.call_args.kwargs["enable_thinking"])
@@ -330,6 +346,14 @@ class TestLocalLoading(unittest.TestCase):
             self.assertEqual(options["device_map"], {"": "cuda:0"})
             self.assertEqual(options["quantization_config"], "nf4-config")
             self.assertFalse(options["use_kernels"])
+            self.assertEqual(options["attn_implementation"], "sdpa")
+            self.assertEqual(generate.execution["sdpa_backend"], "EFFICIENT_ATTENTION")
+            model.generate.side_effect = RuntimeError("generation failed")
+            with self.assertRaisesRegex(RuntimeError, "generation failed"):
+                generate([])
+            attention.sdpa_kernel.assert_called_once_with(attention.SDPBackend.EFFICIENT_ATTENTION)
+            attention.sdpa_kernel.return_value.__enter__.assert_called_once()
+            attention.sdpa_kernel.return_value.__exit__.assert_called_once()
             transformers.BitsAndBytesConfig.assert_called_once_with(
                 load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype="bf16")

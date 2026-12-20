@@ -64,7 +64,7 @@ def revision_tag(execution=None, spec=None, *, constrained_json=False):
     identity = {
         "candidate": spec, "prompt": PROMPT_VERSION,
         "output_normalization_version": local_llm.OUTPUT_NORMALIZATION_VERSION,
-        "execution": execution or {}, "units": MAX_UNITS,
+        "execution": local_llm.generation_execution(execution), "units": MAX_UNITS,
         "runtime": encoders.runtime_signature(execution),
         "overlap": OVERLAP_UNITS, "mentions": MAX_MENTIONS,
         "input_tokens": local_llm.MAX_INPUT_TOKENS,

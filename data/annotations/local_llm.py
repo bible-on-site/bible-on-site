@@ -7,6 +7,7 @@
 
 import argparse
 import collections
+from contextlib import nullcontext
 import copy
 import hashlib
 import importlib.metadata
@@ -131,6 +132,25 @@ def request_schema(schema, messages):
     return result
 
 
+def generation_execution(execution):
+    """Include the qualified Windows attention backend in reports and cache keys."""
+    settings = dict(execution or {})
+    if (sys.platform == "win32" and settings.get("device", "").startswith("cuda")
+            and settings.get("dtype") == "bfloat16"):
+        # PyTorch 2.16 switched these prompts to Flash Attention on Windows.
+        # Keep the previous SDPA implementation for reproducible greedy decoding.
+        settings["sdpa_backend"] = "EFFICIENT_ATTENTION"
+    return settings
+
+
+def _attention_context(execution):
+    backend = execution.get("sdpa_backend")
+    if not backend:
+        return nullcontext()
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    return sdpa_kernel(getattr(SDPBackend, backend))
+
+
 def revision_tag(spec=None, execution=None, *, constrained_json=False):
     """Cache/row identity includes model, prompt, precision and device."""
     if spec is None:
@@ -139,7 +159,7 @@ def revision_tag(spec=None, execution=None, *, constrained_json=False):
                 "output_normalization_version": OUTPUT_NORMALIZATION_VERSION,
                 "detector": [baseline.MODEL_REVISION, baseline_articles.MODEL_REVISION],
                 "runtime": encoders.runtime_signature(execution),
-                "execution": execution or {}, "input_tokens": MAX_INPUT_TOKENS,
+                "execution": generation_execution(execution), "input_tokens": MAX_INPUT_TOKENS,
                 "output_tokens": MAX_NEW_TOKENS, "context_chars": MAX_CONTEXT_CHARS,
                 "candidates": MAX_CANDIDATES, "do_sample": False}
     if constrained_json:
@@ -335,7 +355,7 @@ def _generation_runner(model, tokenizer, execution, stats, torch, encode, constr
         options = {}
         if schema is not None:
             options["prefix_allowed_tokens_fn"] = constrained_prefix(schema, messages)
-        with torch.inference_mode():
+        with torch.inference_mode(), _attention_context(execution):
             output = model.generate(
                 **inputs, do_sample=False, max_new_tokens=MAX_NEW_TOKENS,
                 pad_token_id=(tokenizer.pad_token_id if tokenizer.pad_token_id is not None
@@ -365,7 +385,7 @@ def load_generate_fn(spec=None, *, device="cuda:0", dtype="bfloat16"):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    execution = encoders.normalize_execution(device, dtype, torch_module=torch)
+    execution = generation_execution(encoders.normalize_execution(device, dtype, torch_module=torch))
     encoders.validate_model_runtime(execution, torch)
     quantization = spec.get("quantization")
     if quantization and (quantization != "nf4-double" or not execution["device"].startswith("cuda")
@@ -384,6 +404,8 @@ def load_generate_fn(spec=None, *, device="cuda:0", dtype="bfloat16"):
                     # when trust_remote_code is false. The reproducible offline
                     # profile uses the pinned PyTorch implementation instead.
                     "use_kernels": False}
+    if "sdpa_backend" in execution:
+        load_options["attn_implementation"] = "sdpa"
     if quantization:
         from transformers import BitsAndBytesConfig
         load_options.update(
@@ -541,7 +563,7 @@ def retype_article_rows(content, rows, generate_fn, model_revision="local-llm"):
 
 def execution_profile(spec, device, dtype):
     """Share execution settings and installed package versions across entrypoints."""
-    execution = encoders.normalize_execution(device, dtype)
+    execution = generation_execution(encoders.normalize_execution(device, dtype))
     packages = ["torch", "transformers"]
     if spec.get("quantization"):
         packages.extend(["bitsandbytes", "accelerate"])
