@@ -90,9 +90,9 @@ function forkPull(overrides = {}) {
 	});
 }
 
-function openPullsEndpoint(owner = "fork-owner", page = 1) {
+function pullCandidatesEndpoint(owner = "fork-owner", page = 1) {
 	const query = new URLSearchParams({
-		state: "open",
+		state: "all",
 		head: `${owner}:${headBranch}`,
 		per_page: "100",
 		page: String(page),
@@ -870,7 +870,7 @@ test("skips a nonempty trusted list with no exact workflow head match", async ()
 test("publishes a fork run only through a unique exact-head trusted API candidate", async () => {
 	const forked = forkPull();
 	const { request, calls } = requestRouter({
-		[openPullsEndpoint()]: [[forked]],
+		[pullCandidatesEndpoint()]: [[forked]],
 		[pullEndpoint]: [forked, forked],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
 		[artifactEndpoint]: [artifactResponse(12)],
@@ -886,7 +886,7 @@ test("publishes a fork run only through a unique exact-head trusted API candidat
 	assert.equal(result.status, "published");
 	assert.equal(result.pullNumber, pullNumber);
 	assert.equal(result.artifactNumber, 12);
-	assert.equal(calls[0].endpoint, openPullsEndpoint());
+	assert.equal(calls[0].endpoint, pullCandidatesEndpoint());
 });
 
 test("skips fork fallback when zero or multiple exact-head candidates are open", async () => {
@@ -894,7 +894,7 @@ test("skips fork fallback when zero or multiple exact-head candidates are open",
 		[[], /no eligible open pull request/],
 		[
 			[forkPull(), forkPull({ number: pullNumber + 1 })],
-			/multiple open pull requests/,
+			/multiple pull requests were open at the source run start/,
 		],
 		[
 			[forkPull({ created_at: "2026-12-20T01:00:01Z" })],
@@ -902,7 +902,7 @@ test("skips fork fallback when zero or multiple exact-head candidates are open",
 		],
 	]) {
 		const { request, calls } = requestRouter({
-			[openPullsEndpoint()]: [candidates],
+			[pullCandidatesEndpoint()]: [candidates],
 		});
 		const result = await publishPrContext({
 			...publicationInput({
@@ -917,6 +917,46 @@ test("skips fork fallback when zero or multiple exact-head candidates are open",
 		assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
 		assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
 	}
+});
+
+test("skips fork fallback when a sibling closes after the run but before publication", async () => {
+	const sibling = forkPull({ number: pullNumber + 1 });
+	const closedBeforePublication = forkPull({
+		closed_at: "2026-12-20T02:00:00Z",
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[sibling, closedBeforePublication]],
+	});
+	const result = await publishPrContext({
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
+		request,
+	});
+	assert.equal(result.status, "skipped");
+	assert.match(result.reason, /multiple pull requests were open at the source run start/);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
+	assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
+});
+
+test("skips fork fallback when the unique run-time candidate is now closed", async () => {
+	const closed = forkPull({ closed_at: "2026-12-20T02:00:00Z" });
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[closed]],
+	});
+	const result = await publishPrContext({
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
+		request,
+	});
+	assert.equal(result.status, "skipped");
+	assert.match(result.reason, /now closed/);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
 });
 
 test("rejects malformed or misassociated artifact publication responses", async () => {
@@ -1188,7 +1228,7 @@ test("ignores legacy cross-boundary artifact, target, and trigger environment in
 test("publishes for fork source runs through the unique trusted fallback candidate", async () => {
 	const forked = forkPull();
 	const { fetchImpl, calls } = fetchRouter({
-		[openPullsEndpoint()]: [[forked]],
+		[pullCandidatesEndpoint()]: [[forked]],
 		[pullEndpoint]: [forked, forked],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
 		[artifactEndpoint]: [artifactResponse(12)],
@@ -1205,7 +1245,7 @@ test("publishes for fork source runs through the unique trusted fallback candida
 	});
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 12);
-	assert.equal(calls[0].endpoint, openPullsEndpoint());
+	assert.equal(calls[0].endpoint, pullCandidatesEndpoint());
 });
 
 test("requires complete trusted workflow-run provenance for publication", async () => {

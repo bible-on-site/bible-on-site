@@ -483,7 +483,7 @@ function assertPullListItem(candidate) {
 	return candidate;
 }
 
-async function findOpenPullRequestCandidates({
+async function findPullRequestCandidates({
 	repository,
 	headSha,
 	headRepository,
@@ -496,7 +496,7 @@ async function findOpenPullRequestCandidates({
 	const matches = new Map();
 	for (let page = 1; page <= maximumPages; page += 1) {
 		const query = new URLSearchParams({
-			state: "open",
+			state: "all",
 			head: `${owner}:${headBranch}`,
 			per_page: "100",
 			page: String(page),
@@ -544,9 +544,10 @@ async function resolveTrustedPullNumber({
 		};
 
 	// GitHub leaves workflow_run.pull_requests empty for fork-origin pull_request
-	// runs. Recover only a unique exact-head candidate that already existed when
-	// the source run started. Ambiguity is safer to skip than to guess.
-	const candidates = await findOpenPullRequestCandidates({
+	// runs. Recover only a candidate that was uniquely open when the source
+	// run started and is still open now, counting candidates that have since
+	// closed. Ambiguity is safer to skip than to guess.
+	const candidates = await findPullRequestCandidates({
 		repository,
 		headSha,
 		headRepository,
@@ -555,21 +556,30 @@ async function resolveTrustedPullNumber({
 		request,
 		maximumPages,
 	});
+	const openAtRunStart = candidates.filter((candidate) =>
+		pullRequestWasOpenAt(candidate, runCreatedAt),
+	);
 	const matches = [
-		...new Set(
-			candidates
-				.filter((candidate) => pullRequestWasOpenAt(candidate, runCreatedAt))
-				.map((candidate) => candidate.number),
-		),
+		...new Set(openAtRunStart.map((candidate) => candidate.number)),
 	];
-	if (matches.length === 1)
-		return { status: "ready", pullNumber: matches[0] };
+	if (matches.length === 1) {
+		const selected = openAtRunStart.find(
+			(candidate) => candidate.number === matches[0],
+		);
+		if (selected.closed_at === null)
+			return { status: "ready", pullNumber: matches[0] };
+		return {
+			status: "skipped",
+			reason:
+				"the pull request matching the trusted workflow run head is now closed",
+		};
+	}
 	return {
 		status: "skipped",
 		reason:
 			matches.length === 0
 				? "no eligible open pull request exactly matches the trusted workflow run head"
-				: "multiple open pull requests exactly match the trusted workflow run head",
+				: "multiple pull requests were open at the source run start for the trusted workflow run head",
 	};
 }
 
