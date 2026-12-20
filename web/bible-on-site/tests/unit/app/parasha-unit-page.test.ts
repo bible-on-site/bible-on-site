@@ -1,4 +1,8 @@
 /** @jest-environment node */
+jest.mock("@/lib/seo/perek-images-data", () => ({
+	getReadingImagesByChapter: jest.fn(async () => ({})),
+}));
+
 jest.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 
 const mockNotFound = jest.fn(() => {
@@ -17,6 +21,26 @@ import {
 	getAllParashaUnits,
 	getParashaUnitCount,
 } from "@/data/parasha/parasha-units";
+import { getReadingImagesByChapter } from "@/lib/seo/perek-images-data";
+import { sampleImage } from "../components/perek-image-fixture";
+
+it("uses an explicit weekly primary for social metadata independently of chapter gallery order", async () => {
+	const primary = {
+		...sampleImage,
+		id: 18,
+		socialSrc: "https://images.example.com/weekly.jpg",
+		primaryFor: [{ division: "parasha" as const, unitId: 1 }],
+	};
+	jest
+		.mocked(getReadingImagesByChapter)
+		.mockResolvedValueOnce({ 1: [sampleImage, primary] });
+	const metadata = await generateMetadata({
+		params: Promise.resolve({ unit: "בראשית" }),
+	});
+	expect(metadata.openGraph).toMatchObject({
+		images: [{ url: primary.socialSrc }],
+	});
+});
 
 describe("פרשה landing metadata", () => {
 	it("canonicalizes to the Hebrew root", async () => {
@@ -73,15 +97,12 @@ describe("פרשה unit metadata", () => {
 		"abc",
 		"פרשה-של-דמיון",
 		"%",
-	])(
-		"calls notFound for non-canonical unit %s",
-		async (unit) => {
-			await expect(
-				generateMetadata({ params: Promise.resolve({ unit }) }),
-			).rejects.toThrow("NEXT_NOT_FOUND");
-			expect(mockNotFound).toHaveBeenCalled();
-		},
-	);
+	])("calls notFound for non-canonical unit %s", async (unit) => {
+		await expect(
+			generateMetadata({ params: Promise.resolve({ unit }) }),
+		).rejects.toThrow("NEXT_NOT_FOUND");
+		expect(mockNotFound).toHaveBeenCalled();
+	});
 });
 
 describe("פרשה unit static params", () => {

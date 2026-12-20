@@ -1,3 +1,4 @@
+import { renderPrimaryPanel } from "./primary.js";
 import {
 	toggleBold,
 	clearMatchingDraft,
@@ -8,6 +9,8 @@ const find = (selector) => document.querySelector(selector);
 const plain = (text) => text.replace(/\*\*(.+?)\*\*/gsu, "$1");
 const size = (text) => [...text].length;
 const editorId = crypto.randomUUID();
+let primaryBusy = false;
+let renderedNavKey = "";
 let catalog,
 	selectedChapter,
 	selectedId,
@@ -71,6 +74,9 @@ function persistDraft() {
 	}
 }
 function renderNav() {
+	const key = `${selectedChapter}|${query}|${catalog.images.map((entry) => `${entry.id}:${entry.revision}:${entry.error}`).join("|")}`;
+	if (key === renderedNavKey) return;
+	renderedNavKey = key;
 	const visible = catalog.chapters.filter(
 		(entry) => entry.id >= catalog.from && entry.id <= catalog.to,
 	);
@@ -129,6 +135,21 @@ function renderGallery() {
 					node("img", { src: entry.preview, alt: "", loading: "lazy" }),
 				);
 			else button.append(node("span", { textContent: "אין תצוגה מקדימה" }));
+			if (
+				catalog.primary?.selections.some(
+					(choice) =>
+						choice.division === "perek" &&
+						choice.unit_id === entry.perek_id &&
+						choice.image_id === entry.id,
+				)
+			)
+				button.append(
+					node("i", {
+						className: "primary-badge",
+						title: "תמונה ראשית לפרק",
+						textContent: "★",
+					}),
+				);
 			if (hasDraft(entry.id))
 				button.append(node("i", { className: "draft-badge", title: "טיוטה" }));
 			button.append(
@@ -208,6 +229,45 @@ function rangeRow(range, index) {
 	row.append(remove);
 	return row;
 }
+function renderPrimaries() {
+	const panel = find("#primary-panel");
+	if (panel && image())
+		renderPrimaryPanel(panel, {
+			catalog,
+			image: image(),
+			busy: primaryBusy,
+			onSelect: savePrimary,
+		});
+}
+
+async function savePrimary(target, value) {
+	if (primaryBusy) return;
+	primaryBusy = true;
+	renderPrimaries();
+	try {
+		const response = await fetch("/api/primary", {
+			method: "PUT",
+			headers: { "Content-Type": "application/json", "X-Image-Editor": "1" },
+			body: JSON.stringify({
+				division: target.division,
+				unit_id: target.unitId,
+				image_id: value,
+				revision: catalog.primary?.revision,
+			}),
+		});
+		const data = await response.json();
+		if (!response.ok) throw new Error(data.error || "בחירת התמונה לא נשמרה");
+		catalog.primary = data;
+		notice(`התמונה הראשית של ${target.heading} נשמרה מקומית`);
+		renderGallery();
+	} catch (error) {
+		notice(error.message, true);
+	} finally {
+		primaryBusy = false;
+		renderPrimaries();
+	}
+}
+
 function renderRanges() {
 	find("#range-rows").replaceChildren(
 		...(draft.editorial.verse_ranges ?? []).map(rangeRow),
@@ -302,6 +362,7 @@ function renderWorkspace() {
 	};
 	find("#discard").onclick = discard;
 	updatePreview();
+	renderPrimaries();
 	if (dirty) notice("הטיוטה המקומית שוחזרה. יש לשמור כדי לעדכן את הקובץ");
 }
 function readForm() {
@@ -525,6 +586,7 @@ async function save(event) {
 	} finally {
 		saving = false;
 		updatePreview();
+		renderPrimaries();
 	}
 }
 async function discard() {
@@ -578,12 +640,23 @@ async function refresh() {
 			selectChapter(entry?.perek_id ?? catalog.from, entry?.id);
 			return;
 		}
+		const previousPrimary = catalog.primary?.revision ?? catalog.primary?.error;
 		const previous = image(),
 			previousIds = chapterImages()
 				.map((entry) => entry.id)
 				.join("|");
 		catalog = next;
+		const primaryChanged =
+			previousPrimary !== (catalog.primary?.revision ?? catalog.primary?.error);
 		renderNav();
+		if (primaryChanged) renderGallery();
+		if (
+			previousPrimary !==
+				(catalog.primary?.revision ?? catalog.primary?.error) ||
+			previous?.eligiblePrimaryScopes?.join() !==
+				image()?.eligiblePrimaryScopes?.join()
+		)
+			renderPrimaries();
 		if (
 			!dirty &&
 			!saving &&

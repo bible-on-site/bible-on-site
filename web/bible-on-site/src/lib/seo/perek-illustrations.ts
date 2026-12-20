@@ -1,4 +1,15 @@
 import { assetsUrl } from "../assets-url";
+import type { DivisionId, ReadingUnit } from "../reading/contract";
+
+export interface PrimaryImageScope {
+	division: DivisionId;
+	unitId: number;
+}
+export interface PrimaryImageRow {
+	division: DivisionId;
+	unit_id: number;
+	image_id: number;
+}
 
 export interface ImageVerseRange {
 	perekId: number;
@@ -15,6 +26,7 @@ export interface ImageRangeRow {
 
 export interface PerekIllustration {
 	id: number;
+	primaryFor?: PrimaryImageScope[];
 	src: string;
 	width: number;
 	height: number;
@@ -62,7 +74,14 @@ export function perekImageUrl(key: string): string {
 export function imagesFromRows(
 	rows: ImageRow[],
 	rangeRows: ImageRangeRow[] = [],
+	primaryRows: PrimaryImageRow[] = [],
 ): Record<number, PerekIllustration[]> {
+	const primaryScopes = new Map<number, PrimaryImageScope[]>();
+	for (const choice of primaryRows) {
+		const scopes = primaryScopes.get(choice.image_id) ?? [];
+		scopes.push({ division: choice.division, unitId: choice.unit_id });
+		primaryScopes.set(choice.image_id, scopes);
+	}
 	const ranges = new Map<number, ImageVerseRange[]>();
 	for (const row of rangeRows) {
 		const imageRanges = ranges.get(row.image_id) ?? [];
@@ -110,6 +129,11 @@ export function imagesFromRows(
 		if (!result[perekId]) result[perekId] = [];
 		result[perekId].push({
 			id: row.id,
+			...(primaryScopes.has(row.id)
+				? {
+						primaryFor: primaryScopes.get(row.id),
+					}
+				: {}),
 			src: perekImageUrl(display.s3_key),
 			width: display.width,
 			height: display.height,
@@ -128,6 +152,79 @@ export function imagesFromRows(
 		});
 	}
 	return result;
+}
+
+/** Primary selection never changes the visible gallery's order. */
+export function primaryPerekImage(
+	images: PerekIllustration[],
+	perekId: number,
+): PerekIllustration | undefined {
+	return (
+		images.find((image) =>
+			image.primaryFor?.some(
+				(scope) => scope.division === "perek" && scope.unitId === perekId,
+			),
+		) ?? images[0]
+	);
+}
+
+/** Build once per cached catalog, including images anchored in another chapter. */
+export function indexImagesByVerse(
+	allImages: Record<number, PerekIllustration[]>,
+): Record<number, PerekIllustration[]> {
+	const result: Record<number, PerekIllustration[]> = {};
+	for (const image of Object.values(allImages).flat()) {
+		for (const id of new Set(image.verseRanges.map((range) => range.perekId))) {
+			result[id] ??= [];
+			result[id].push(image);
+		}
+	}
+	return result;
+}
+
+/** Use the covered-verse index to keep SSG work proportional to the reading. */
+export function imagesForReadingUnit(
+	imagesByVerseChapter: Record<number, PerekIllustration[]>,
+	unit: Pick<ReadingUnit, "division" | "unitId" | "ranges">,
+): PerekIllustration[] {
+	const seen = new Set<number>();
+	const candidates: PerekIllustration[] = [];
+	for (const range of unit.ranges)
+		for (let id = range.start.perekId; id <= range.end.perekId; id++)
+			candidates.push(...(imagesByVerseChapter[id] ?? []));
+	return candidates.filter((image) => {
+		if (seen.has(image.id)) return false;
+		seen.add(image.id);
+		return image.verseRanges.some((imageRange) =>
+			unit.ranges.some((range) => {
+				const perekId = imageRange.perekId;
+				if (perekId < range.start.perekId || perekId > range.end.perekId)
+					return false;
+				return (
+					imageRange.pasukTo >=
+						(perekId === range.start.perekId ? range.start.pasuk : 1) &&
+					imageRange.pasukFrom <=
+						(perekId === range.end.perekId
+							? range.end.pasuk
+							: Number.MAX_SAFE_INTEGER)
+				);
+			}),
+		);
+	});
+}
+
+export function primaryReadingImage(
+	images: PerekIllustration[],
+	unit: Pick<ReadingUnit, "division" | "unitId">,
+): PerekIllustration | undefined {
+	return (
+		images.find((image) =>
+			image.primaryFor?.some(
+				(scope) =>
+					scope.division === unit.division && scope.unitId === unit.unitId,
+			),
+		) ?? images[0]
+	);
 }
 
 /** Keep client payloads scoped to the displayed sefer, not all 929 chapters. */

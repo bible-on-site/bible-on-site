@@ -1,3 +1,6 @@
+jest.mock("@/lib/seo/perek-images-data", () => ({
+	getReadingImagesByChapter: jest.fn(async () => ({})),
+}));
 /**
  * @jest-environment jsdom
  *
@@ -408,7 +411,9 @@ describe("ParashaUnitPage", () => {
 		expect(torahProps.length).toBeGreaterThan(0);
 		expect(haftaraProps.length).toBeGreaterThan(0);
 		for (const props of torahProps) {
-			expect(decodeURIComponent(hrefOf(props))).toBe('/פרשה/בראשית?perush=רש"י');
+			expect(decodeURIComponent(hrefOf(props))).toBe(
+				'/פרשה/בראשית?perush=רש"י',
+			);
 		}
 		for (const props of haftaraProps) {
 			expect(decodeURIComponent(hrefOf(props))).toBe(

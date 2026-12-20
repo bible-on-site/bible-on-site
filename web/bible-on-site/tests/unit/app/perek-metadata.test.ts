@@ -10,6 +10,26 @@ import { OG_FALLBACK_IMAGE_PATH, ogImageMimeType } from "@/lib/seo/opengraph";
 import { getPerekImagesByChapter } from "@/lib/seo/perek-images-data";
 import { sampleImage } from "../components/perek-image-fixture";
 
+test("explicit primary selection controls chapter description and social image without reordering", async () => {
+	const selected = {
+		...sampleImage,
+		id: 18,
+		socialSrc: "https://images.example.com/selected.jpg",
+		description: "תיאור התמונה שנבחרה",
+		primaryFor: [{ division: "perek" as const, unitId: 1 }],
+	};
+	jest
+		.mocked(getPerekImagesByChapter)
+		.mockResolvedValue({ 1: [sampleImage, selected] });
+	const metadata = await generateMetadata({
+		params: Promise.resolve({ number: "1" }),
+	});
+	expect(metadata.description).toBe(selected.description);
+	expect(metadata.openGraph).toMatchObject({
+		images: [{ url: selected.socialSrc }],
+	});
+});
+
 test("chapter metadata describes and shares the selected illustration", async () => {
 	jest.mocked(getPerekImagesByChapter).mockResolvedValue({ 1: [sampleImage] });
 	const metadata = await generateMetadata({

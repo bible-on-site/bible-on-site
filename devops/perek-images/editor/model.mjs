@@ -1,3 +1,4 @@
+import { imageMatchesReadingTarget } from "./reading-units.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	lstat,
@@ -10,6 +11,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { createPrimaryStore } from "./primary-store.mjs";
 
 export class EditorError extends Error {
 	constructor(status, message) {
@@ -20,6 +22,9 @@ export class EditorError extends Error {
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const count = (text) => [...text].length;
 const missing = (error) => error.code === "ENOENT";
+const invalidFilePart = (value) =>
+	/[\\/:]/u.test(value) ||
+	[...value].some((character) => character.codePointAt(0) < 32);
 const inside = (root, path) => {
 	const rel = relative(root, path);
 	return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
@@ -55,8 +60,8 @@ export function hebrewNumber(number) {
 	return result + ("אבגדהוזחט"[number - 1] ?? "");
 }
 
-export async function readBible(file) {
-	const books = JSON.parse(await readFile(file, "utf8"));
+export async function readBible(file, books = null) {
+	books ??= JSON.parse(await readFile(file, "utf8"));
 	const chapters = new Map();
 	for (const book of books)
 		for (const volume of book.additionals ?? [book]) {
@@ -147,8 +152,25 @@ export function validateEditorial(input, anchor, chapters) {
 	};
 }
 
-export async function createStore({ root, from, to, chapters }) {
+export async function createStore({ root, from, to, chapters, readingUnits }) {
 	root = await realpath(root);
+	readingUnits ??= [...chapters.values()].map(({ id, label, verses }) => ({
+		division: "perek",
+		unitId: id,
+		heading: label,
+		ranges: [
+			{
+				start: { perekId: id, pasuk: 1 },
+				end: { perekId: id, pasuk: verses.length },
+			},
+		],
+	}));
+	readingUnits = readingUnits.filter((unit) =>
+		unit.ranges.some(
+			({ start, end }) => start.perekId <= to && end.perekId >= from,
+		),
+	);
+	const primaryStore = createPrimaryStore({ root, units: readingUnits, image });
 	const locks = new Map();
 	async function folder(id) {
 		const [chapter, slug, ...extra] = id.split("/");
@@ -161,7 +183,7 @@ export async function createStore({ root, from, to, chapters }) {
 			perek > to ||
 			!slug ||
 			slug.startsWith(".") ||
-			/[\\/\x00-\x1f:]/u.test(slug)
+			invalidFilePart(slug)
 		)
 			throw new EditorError(404, "התמונה לא נמצאה");
 		const path = await realpath(join(root, chapter, slug));
@@ -238,7 +260,7 @@ export async function createStore({ root, from, to, chapters }) {
 		} catch (failure) {
 			issues = [failure.message];
 		}
-		return {
+		const entry = {
 			id,
 			perek_id: perek,
 			slug,
@@ -254,6 +276,10 @@ export async function createStore({ root, from, to, chapters }) {
 				: null,
 			variants: manifest.variants?.length ?? 0,
 		};
+		entry.eligiblePrimaryScopes = readingUnits
+			.filter((target) => imageMatchesReadingTarget(entry, target))
+			.map((target) => `${target.division}:${target.unitId}`);
+		return entry;
 	}
 	async function catalog() {
 		const entries = [];
@@ -284,6 +310,10 @@ export async function createStore({ root, from, to, chapters }) {
 		}
 		return {
 			library_id: hash(root).slice(0, 16),
+			readingUnits,
+			primary: await primaryStore
+				.state()
+				.catch((error) => ({ error: error.message, selections: [] })),
 			from,
 			to,
 			images: entries,
@@ -356,7 +386,7 @@ export async function createStore({ root, from, to, chapters }) {
 		const { path } = await folder(id);
 		if (
 			!name ||
-			/[\\/\x00-\x1f:]/u.test(name) ||
+			invalidFilePart(name) ||
 			name.startsWith(".") ||
 			!/\.(png|jpe?g|webp|avif)$/iu.test(name)
 		)
@@ -366,5 +396,5 @@ export async function createStore({ root, from, to, chapters }) {
 			throw new EditorError(404, "הקובץ לא נמצא");
 		return file;
 	}
-	return { catalog, image, save, media };
+	return { catalog, image, save, media, savePrimary: primaryStore.save };
 }

@@ -1,3 +1,6 @@
+jest.mock("@/lib/seo/perek-images-data", () => ({
+	getReadingImagesByChapter: jest.fn(async () => ({})),
+}));
 /**
  * @jest-environment jsdom
  *
@@ -294,9 +297,9 @@ describe("UnitText", () => {
 		const { unmount: unmountExcerpt } = render(
 			<UnitText unit={excerpt} entityRefsByPerek={{}} />,
 		);
-		markers = [
-			...document.querySelectorAll("[data-unit-text] .pasukNum"),
-		].map((el) => el.textContent);
+		markers = [...document.querySelectorAll("[data-unit-text] .pasukNum")].map(
+			(el) => el.textContent,
+		);
 		expect(markers).toEqual(["א (קטע)"]);
 		unmountExcerpt();
 
@@ -312,9 +315,9 @@ describe("UnitText", () => {
 			],
 		};
 		render(<UnitText unit={openEndedExcerpt} entityRefsByPerek={{}} />);
-		markers = [
-			...document.querySelectorAll("[data-unit-text] .pasukNum"),
-		].map((el) => el.textContent);
+		markers = [...document.querySelectorAll("[data-unit-text] .pasukNum")].map(
+			(el) => el.textContent,
+		);
 		expect(markers).toEqual(["א (התחלה)"]);
 	});
 
@@ -334,9 +337,9 @@ describe("UnitText", () => {
 		// 35:22): its final position keeps the (סיום) suffix while earlier
 		// positions stay plain.
 		render(<UnitText unit={getMasoraUnitById(70)} entityRefsByPerek={{}} />);
-		markers = [
-			...document.querySelectorAll("[data-unit-text] .pasukNum"),
-		].map((el) => el.textContent);
+		markers = [...document.querySelectorAll("[data-unit-text] .pasukNum")].map(
+			(el) => el.textContent,
+		);
 		expect(markers).toHaveLength(14);
 		expect(markers[13]).toBe("יד (סיום)");
 		markers.slice(0, 13).forEach((text, index) => {

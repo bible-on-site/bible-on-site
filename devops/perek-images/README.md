@@ -47,4 +47,8 @@ Typing keeps a recovery draft in this browser. **Save** or Ctrl+S validates and 
 
 The server binds only to `127.0.0.1`. Use `--port 3152` to change ports, or `--bible-data <path>` when running a standalone copy of the `editor` folder. Stop it with Ctrl+C. Verify the editor alone with `node --test devops/perek-images/editor/editor.test.mjs`.
 
+Each image also has independent representative-image controls for its chapter, overlapping weekly parashot, and overlapping Masoretic units. A unit has at most one explicit primary image. These choices save immediately to the library's `primary-image-selections.json` with revision checks and backups; they do not reorder the gallery or modify its manifests. Without a choice, metadata uses the first eligible image. Choices use saved verse ranges, so save range edits before selecting a representative. The JSON file is local staging for the MySQL primary table, not a production source in Git.
+
+Standalone copies also need `--parasha-data <path>` pointing to the repository's canonical `parasha-division.json`, from the same data revision as `--bible-data`. The editor derives weekly/Masoretic targets and verifies candidate overlap without contacting AWS or MySQL. `editor/primary.test.mjs` and `editor/reading.test.mjs` verify this behavior alongside the editor tests.
+
 Once a version has editorial metadata, the encoder refuses to overwrite its manifest. Use a new `--output` version when replacing the source or changing its crop, then review/copy the editorial metadata for that new version.
