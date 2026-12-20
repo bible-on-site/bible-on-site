@@ -1,0 +1,15 @@
+[versions]
+agp = "9.5.3"
+junit = "4.13.2"
+kotlin = "2.5.0"
+kotlinx-serialization-json = "1.13.0"
+
+[libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+# Not applied. Its classpath presence selects the supported Kotlin Gradle
+# plugin version used by AGP's built-in Kotlin integration.
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

@@ -126,7 +126,7 @@ partial use.
 | `starter_cache.json` | serialized starter GraphQL response | `StarterService` |
 | `moadim_cache.json` | serialized moadim catalogue | `MoedService` |
 | `hebrew-search.sqlite` | derived FTS5 index — disposable | `SearchIndexService` |
-| `perek-bookmark-names.json` | JSON int→string map | `PreferencesService` |
+| `bookmarked-perek-names.json` | JSON int→string map | `PreferencesService` |
 | `.srcver` sidecars | `{version}+{build}:{size}:{mtimeUtcTicks}` | `PackagedDatabase` |
 | `.removed` markers | ISO-8601 timestamp text | `PerushimNotesService` |
 | `asset_packs/{version}-{build}/` | generation-scoped pack extraction cache | delivery services |

@@ -61,7 +61,7 @@ them must not duplicate or drop the user's rolling window
 | `asset_packs/{version}-{build}/` | generation-scoped extraction caches | disposable — sweep or ignore; current generation only |
 | `starter_cache.json` | article/author snapshot | readable JSON — reuse or refresh |
 | `moadim_cache.json` | moadim catalogue snapshot | same |
-| `perek-bookmark-names.json` | bookmark custom names | migration-critical (user-authored data) |
+| `bookmarked-perek-names.json` | bookmark custom names | migration-critical (user-authored data) |
 | diagnostic logs | support export state | not migration-relevant |
 
 ## 3. Cache directory

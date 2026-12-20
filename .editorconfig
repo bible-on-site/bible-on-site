@@ -84,3 +84,7 @@ dotnet_diagnostic.IDE0063.severity = error
 # treat it (and any sibling generated glyphs) as generated code and skip it.
 [app/BibleOnSite/Resources/Fonts/**]
 generated_code = true
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
