@@ -115,6 +115,19 @@ public class BaseGraphQLServiceTests
     }
 
     [Fact]
+    public async Task QueryWithTimeout_RevisionErrorThatIsNotAnUnknownFieldDoesNotRetry()
+    {
+        using var http = new GraphQLTransport(
+            "{\"errors\":[{\"message\":\"revision conflict while saving the article.\"}]}",
+            ResultTypes);
+
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromSeconds(5)))
+            .Should().ThrowAsync<GraphQLException>()
+            .WithMessage("revision conflict*");
+        http.Requests.Should().ContainSingle("only an unknown revision field proves the API predates the selection");
+    }
+
+    [Fact]
     public async Task Timeout_CancelsPendingHttpRequest()
     {
         using var http = new GraphQLTransport("{\"data\":null}", ResultTypes);
