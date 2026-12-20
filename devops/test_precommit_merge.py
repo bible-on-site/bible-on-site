@@ -85,6 +85,9 @@ class PrecommitRelatedTests(unittest.TestCase):
         self.git("init", "-b", "master")
         self.git("config", "user.name", "Hook Test")
         self.git("config", "user.email", "hook-test@example.invalid")
+        # Keep Git's default non-ASCII quoting explicit so the NUL-delimited
+        # staged-file parser is exercised on every developer machine.
+        self.git("config", "core.quotepath", "true")
         # probe.mjs echoes its argv so tests can assert which command ran and
         # which staged files were appended; probe-no-tests.mjs emits the "no
         # tests" marker a runner prints when the related set maps to nothing.
@@ -183,6 +186,13 @@ class PrecommitRelatedTests(unittest.TestCase):
             result.stdout,
         )
         self.assertNotIn("PROBE ARGS: full", result.stdout)
+
+    def test_related_preserves_non_ascii_staged_paths(self):
+        self.write("web/mod/src/בראשית.ts", "export {}")
+        self.git("add", ".")
+        result = self.related_hook()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PROBE ARGS: related src/בראשית.ts", result.stdout)
 
     def test_related_falls_back_for_suite_wide_paths(self):
         # One representative per denylist bucket: module-root file, dotfile,

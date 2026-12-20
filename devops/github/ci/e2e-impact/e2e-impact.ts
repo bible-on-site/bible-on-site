@@ -123,18 +123,50 @@ const STATUS_OF: Record<string, ChangedFile["status"]> = {
 	R: "renamed",
 };
 
+/**
+ * Parses the NUL-delimited form of `git diff --name-status`: statuses and
+ * paths are separate NUL fields, and rename/copy statuses carry two paths.
+ */
+export function parseNameStatusZ(diff: string): ChangedFile[] {
+	if (!diff) {
+		return [];
+	}
+	const fields = diff.split("\0");
+	if (fields.at(-1) !== "") {
+		throw new Error("Malformed git diff --name-status -z output");
+	}
+	const files: ChangedFile[] = [];
+	for (let index = 0; index < fields.length - 1; ) {
+		const status = fields[index++];
+		if (!/^[A-Z][0-9]*$/.test(status)) {
+			throw new Error("Malformed git diff --name-status -z status");
+		}
+		const firstPath = fields[index++];
+		if (!firstPath) {
+			throw new Error("Malformed git diff --name-status -z path");
+		}
+		if (status.startsWith("R") || status.startsWith("C")) {
+			const secondPath = fields[index++];
+			if (!secondPath) {
+				throw new Error("Malformed git diff --name-status -z rename path");
+			}
+			files.push({
+				path: secondPath,
+				status: status.startsWith("R") ? "renamed" : "modified",
+				...(status.startsWith("R") ? { previousPath: firstPath } : {}),
+			});
+		} else {
+			files.push({
+				path: firstPath,
+				status: STATUS_OF[status[0]] ?? "modified",
+			});
+		}
+	}
+	return files;
+}
+
 function gitDiffFiles(base: string, head: string): ChangedFile[] {
-	return git(["diff", "--name-status", "-z", base, head])
-		.split("\0")
-		.filter((entry) => entry.length > 0)
-		.flatMap((entry) => {
-			const [status, ...paths] = entry.split("\t");
-			const kind = status[0];
-			const files: ChangedFile[] = kind === "R"
-				? [{ path: paths[1], status: "renamed", previousPath: paths[0] }]
-				: [{ path: paths[0], status: STATUS_OF[kind] ?? "modified" }];
-			return files;
-		});
+	return parseNameStatusZ(git(["diff", "--name-status", "-z", base, head]));
 }
 
 function gitAncestorStatus(base: string, head: string): "ancestor" | "not-ancestor" | "unknown" {

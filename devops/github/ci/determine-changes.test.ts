@@ -1641,6 +1641,10 @@ describe("main", () => {
 				`file://${origin.replace(/\\/g, "/")}`,
 				clone,
 			);
+			// Exercise the same non-ASCII pathname quoting CI sees by default;
+			// the router must read the NUL-delimited diff form rather than
+			// depending on this configurable display mode.
+			git(clone, "config", "core.quotepath", "true");
 			const eventPath = join(directory, "event.json");
 			const outputPath = join(directory, "output.txt");
 			writeFileSync(
@@ -1694,6 +1698,21 @@ describe("main", () => {
 				flags,
 				{ module_changed: false, ci_changed: false },
 				`app-android must not select ${key}`,
+			);
+		assert.match(output, /^app_android_ci_changed=true$/m);
+	});
+
+	test("native scaffold routing reads Git-quoted non-ASCII paths", () => {
+		const { changes, output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"app-android/app/src/test/resources/בראשית.json",
+		);
+		for (const [key, flags] of Object.entries(changes))
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: false },
+				`non-ASCII app-android path must not select ${key}`,
 			);
 		assert.match(output, /^app_android_ci_changed=true$/m);
 	});

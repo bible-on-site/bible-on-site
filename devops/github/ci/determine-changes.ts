@@ -644,6 +644,40 @@ interface ChangeContext {
 	files: string[];
 }
 
+/**
+ * Parses the NUL-delimited form of `git diff --name-status`, which never
+ * quotes non-ASCII paths.
+ */
+function parseNameStatusZ(diff: string): string[] {
+	if (!diff) {
+		return [];
+	}
+	const fields = diff.split("\0");
+	if (fields.at(-1) !== "") {
+		throw new Error("Malformed git diff --name-status -z output");
+	}
+	const files: string[] = [];
+	for (let index = 0; index < fields.length - 1; ) {
+		const status = fields[index++];
+		if (!/^[A-Z][0-9]*$/.test(status)) {
+			throw new Error("Malformed git diff --name-status -z status");
+		}
+		const firstPath = fields[index++];
+		if (!firstPath) {
+			throw new Error("Malformed git diff --name-status -z path");
+		}
+		files.push(firstPath);
+		if (status.startsWith("R") || status.startsWith("C")) {
+			const secondPath = fields[index++];
+			if (!secondPath) {
+				throw new Error("Malformed git diff --name-status -z rename path");
+			}
+			files.push(secondPath);
+		}
+	}
+	return files;
+}
+
 function changedFilesContext(base: BaseRevision, cwd?: string): ChangeContext {
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -681,15 +715,10 @@ function changedFilesContext(base: BaseRevision, cwd?: string): ChangeContext {
 	// --name-status keeps a rename's source path alongside its destination:
 	// moving a file into docs/ still counts the leaving module path, and moving
 	// one out of docs/ keeps the docs/ source, so directory moves can never
-	// masquerade as documentation-only edits.
-	const diff = git("diff", "--name-status", "-M", baseSha, headSha);
-	const files = diff
-		? diff
-				.split("\n")
-				.flatMap((line) => line.split("\t").slice(1))
-				.filter((file) => file.length > 0)
-		: [];
-	return { baseSha, headSha, files };
+	// masquerade as documentation-only edits. -z preserves non-ASCII and
+	// whitespace-bearing paths literally instead of Git's quoted octal form.
+	const diff = git("diff", "--name-status", "-z", "-M", baseSha, headSha);
+	return { baseSha, headSha, files: parseNameStatusZ(diff) };
 }
 
 export function listChangedFiles(base: BaseRevision, cwd?: string): string[] {
