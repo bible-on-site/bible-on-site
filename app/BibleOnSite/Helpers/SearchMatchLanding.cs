@@ -255,12 +255,9 @@ public static class SearchMatchLanding
     /// call until the match line verifies inside the viewport, because a
     /// recycled/re-laid-out cell can silently undo an earlier scroll.
     /// </summary>
-    public static PerushLanding TryLandOnPerushMatch(CollectionView list, PerushNoteDisplay display, SearchMatchSpan span) =>
-        TryLandOnPerushMatch(list, display, span, null, null);
-
-    /// <summary>Verifies and scrolls a commentary result in the unobstructed area of the list.</summary>
-    public static PerushLanding TryLandOnPerushMatch(
-        CollectionView list, PerushNoteDisplay display, SearchMatchSpan span, VisualElement? toolbar, VisualElement? dock)
+    internal static PerushLanding TryLandOnPerushMatch(
+        CollectionView list, PerushNoteDisplay display, SearchMatchSpan span,
+        VisualElement? toolbar = null, VisualElement? dock = null)
     {
         var htmlView = list.GetVisualTreeDescendants().OfType<HtmlView>()
             .FirstOrDefault(view => ReferenceEquals(view.BindingContext, display));

@@ -6,6 +6,18 @@ export default defineConfig({
 	test: {
 		environment: "node",
 		include: [
+			// Every native-MySQL integration suite must run here, not only the
+			// contribution tests: this is the single coverage-collecting run
+			// whose report the merge requires at .coverage/mysql — suites left
+			// in vitest.mysql.config.ts alone exercise their server modules
+			// without ever measuring them.
+			"tests/integration/archive-mysql.test.ts",
+			"tests/integration/whatsapp-mysql.test.ts",
+			"tests/integration/bulletin-approval-mysql.test.ts",
+			"tests/integration/bulletin-rollout-mysql.test.ts",
+			"tests/integration/bulletin-engagement-mysql.test.ts",
+			"tests/integration/join-links-mysql.test.ts",
+			"tests/integration/external-references-mysql.test.ts",
 			"tests/integration/contributions-mysql.test.ts",
 			"tests/integration/contribution-article-links-mysql.test.ts",
 		],

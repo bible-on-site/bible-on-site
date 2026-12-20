@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Controls;
@@ -8,6 +9,16 @@ namespace BibleOnSite.Controls;
 /// </summary>
 public class HtmlView : View
 {
+    public HtmlView() =>
+        SetDynamicResource(ReadingLetterSpacingProperty, TextSpacing.ReadingResourceKey);
+
+    public static readonly BindableProperty ReadingLetterSpacingProperty = BindableProperty.Create(
+        nameof(ReadingLetterSpacing), typeof(double), typeof(HtmlView), TextSpacing.DefaultReading,
+        propertyChanged: OnStyleChanged);
+
+    /// <summary>Extra space between shaped text clusters in device-independent units.</summary>
+    public double ReadingLetterSpacing => (double)GetValue(ReadingLetterSpacingProperty);
+
     public static readonly BindableProperty ContentLoaderProperty = BindableProperty.Create(
         nameof(ContentLoader), typeof(Func<Task<List<string>>>), typeof(HtmlView), default(Func<Task<List<string>>>),
         propertyChanged: (bindable, _, _) =>

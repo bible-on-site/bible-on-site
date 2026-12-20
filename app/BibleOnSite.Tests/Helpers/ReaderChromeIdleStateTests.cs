@@ -2,8 +2,30 @@ using BibleOnSite.Helpers;
 
 namespace BibleOnSite.Tests.Helpers;
 
+[Collection("Process environment")]
 public class ReaderChromeIdleStateTests
 {
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData("1", true)]
+    public void PinnedEnvironmentKeepsControlsVisiblePastTheIdleCooldown(string? pin, bool staysVisible)
+    {
+        var variable = ReaderChromeIdleState.AutomationPinEnvironmentVariable;
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, pin);
+        try
+        {
+            var state = new ReaderChromeIdleState();
+            state.NoteScroll(1000);
+            state.Tick(1000 + ReaderChromeIdleState.CooldownMilliseconds, false).Should().Be(staysVisible);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
+    }
+
     [Fact]
     public void InitialEntryStaysVisibleUntilTheFirstDrag()
     {

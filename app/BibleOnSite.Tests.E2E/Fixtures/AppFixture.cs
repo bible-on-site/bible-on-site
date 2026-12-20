@@ -41,6 +41,13 @@ public class AppFixture : IAsyncLifetime
     private const string ApiUrl = "http://localhost:3003";
     private const string WindowsFramework = "net11.0-windows10.0.19041.0";
     private const string WindowsRuntime = "win-x64";
+    private const int MaxHitTestChainElements = 8;
+    private const int MaxDiagnosticChapterRows = 3;
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmKeyUp = 0x0101;
+    private const uint ExtendedKeyFlag = 1u << 24;
+    private const uint PreviousKeyStateFlag = 1u << 30;
+    private const uint KeyTransitionFlag = 1u << 31;
 
     /// <summary>
     /// The FlaUI Application instance for UI automation.
@@ -568,6 +575,50 @@ public class AppFixture : IAsyncLifetime
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd); //NOSONAR — UIA physical-pixel resizing needs the window's exact DPI.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowName); //NOSONAR — WinUI's composition input site is only reachable through its HWND class chain.
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint uCode, uint uMapType); //NOSONAR — Win32 keyboard messages require the scan code in lParam.
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); //NOSONAR — targeted keyboard-message injection has no managed API.
+
+    /// <summary>
+    /// Sends one navigation key into WinUI's composition input site. Unlike
+    /// OS-level SendInput this does not require foreground activation or move
+    /// the user's cursor, while still exercising the app's WinUI KeyDown and
+    /// keyboard-accelerator pipeline. Use the guarded native-input helpers
+    /// when a scenario needs real pointer/keyboard delivery instead.
+    /// </summary>
+    public void PostKeyToInputSite(VirtualKeyShort key)
+    {
+        var top = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        if (top == IntPtr.Zero)
+        {
+            throw new InvalidOperationException("The main window exposes no native handle.");
+        }
+        var bridge = FindWindowEx(top, IntPtr.Zero, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
+        var inputSite = bridge == IntPtr.Zero
+            ? IntPtr.Zero
+            : FindWindowEx(bridge, IntPtr.Zero, "InputSiteWindowClass", null);
+        if (inputSite == IntPtr.Zero)
+        {
+            throw new InvalidOperationException("The WinUI composition input site is missing.");
+        }
+
+        var virtualKey = (uint)key;
+        var scan = MapVirtualKeyW(virtualKey, 0) & 0xff;
+        var extended = virtualKey is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2d or 0x2e
+            ? ExtendedKeyFlag
+            : 0;
+        var down = 1u | (scan << 16) | extended;
+        var up = down | PreviousKeyStateFlag | KeyTransitionFlag;
+        if (!PostMessage(inputSite, WmKeyDown, (IntPtr)virtualKey, (IntPtr)down)
+            || !PostMessage(inputSite, WmKeyUp, (IntPtr)virtualKey, (IntPtr)up))
+        {
+            throw new InvalidOperationException($"Posting {key} to the WinUI input site failed.");
+        }
+    }
+
     /// <summary>Explicit activation before a native gesture scenario. Every
     /// gesture still verifies foreground and hit-test ownership, so a user
     /// switching applications stops input rather than clicking another app.</summary>
@@ -621,13 +672,19 @@ public class AppFixture : IAsyncLifetime
 
     /// <summary>
     /// Waits for the centered reader pasuk and captures nested-collection
-    /// geometry when the clean-master #3969 EmptyView flake leaves none.
+    /// geometry when carousel virtualization leaves none.
     /// </summary>
-    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync(null);
+    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync((Action?)null);
 
-    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout)
+    public Task<AutomationElement?> WaitForRealizedPasukAsync(string requiredSourceName) =>
+        WaitForRealizedPasukAsync(null, requiredSourceName);
+
+    public Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout) =>
+        WaitForRealizedPasukAsync(captureTimeout, null);
+
+    public async Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout, string? requiredSourceName)
     {
-        var pasuk = await FindVisiblePasukAsync();
+        var pasuk = await FindVisiblePasukAsync(requiredSourceName);
         if (pasuk is null)
         {
             captureTimeout?.Invoke();
@@ -636,37 +693,28 @@ public class AppFixture : IAsyncLifetime
         return pasuk;
     }
 
-    private Task<AutomationElement?> FindVisiblePasukAsync() =>
+    private Task<AutomationElement?> FindVisiblePasukAsync(string? requiredSourceName) =>
         WaitForElementAsync(window =>
-            window.FindAllDescendants(CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(element => !string.IsNullOrWhiteSpace(element.Name) && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30));
-
-    private void DumpPasukimCollections()
-    {
-        Console.WriteLine("3923-GEOMETRY pasukim collections:");
-        foreach (var element in MainWindow.FindAllDescendants(CF.ByAutomationId("PasukimCollection")).Take(12))
         {
-            var rect = element.BoundingRectangle;
-            Console.WriteLine(
-                $"  rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
-                $"w={rect.Width:0.##} h={rect.Height:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)} children={element.FindAllDescendants().Length}");
-        }
-    }
+            if (requiredSourceName is not null &&
+                !window.FindAllDescendants(CF.ByAutomationId("PerekSource"))
+                    .Any(element => HasCenteredName(element, requiredSourceName)))
+            {
+                return null;
+            }
 
-    public bool HasCenterInsideWindow(AutomationElement element)
+            return window.FindAllDescendants(CF.ByAutomationId("PasukText"))
+                .FirstOrDefault(element => HasCenteredName(element, null));
+        }, TimeSpan.FromSeconds(30));
+
+    private bool HasCenteredName(AutomationElement element, string? requiredName)
     {
         try
         {
-            var elementRect = element.BoundingRectangle;
-            var windowRect = MainWindow.BoundingRectangle;
-            if (elementRect.Width <= 0 || elementRect.Height <= 0)
-            {
-                return false;
-            }
-            var centerX = elementRect.Left + elementRect.Width / 2;
-            var centerY = elementRect.Top + elementRect.Height / 2;
-            return centerX >= windowRect.Left && centerX < windowRect.Right
-                && centerY >= windowRect.Top && centerY < windowRect.Bottom;
+            var name = element.Name;
+            return !string.IsNullOrWhiteSpace(name) &&
+                (requiredName is null || name == requiredName) &&
+                HasCenterInsideWindow(element);
         }
         catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
         {
@@ -674,8 +722,96 @@ public class AppFixture : IAsyncLifetime
         }
         catch (COMException)
         {
+            // A virtualized carousel peer can disappear while UIA reads it.
             return false;
         }
+    }
+
+    private void DumpPasukimCollections()
+    {
+        Console.WriteLine("READER-NESTED pasukim collections:");
+        foreach (var element in MainWindow.FindAllDescendants(CF.ByAutomationId("PasukimCollection")).Take(12))
+        {
+            var rect = element.BoundingRectangle;
+            Console.WriteLine(
+                $"  rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
+                $"w={rect.Width:0.##} h={rect.Height:0.##} offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)} children={element.FindAllDescendants().Length}");
+        }
+
+        DumpElements("READER-NESTED loading labels", CF.ByAutomationId("PerekLoadingLabel"));
+        DumpElements("READER-NESTED source candidates", CF.ByAutomationId("PerekSource"));
+        DumpElements("READER-NESTED pasuk candidates", CF.ByAutomationId("PasukText"));
+    }
+
+    private void DumpElements(string title, ConditionBase condition)
+    {
+        Console.WriteLine($"{title}:");
+        var elements = MainWindow.FindAllDescendants(condition).Take(12).ToArray();
+        if (elements.Length == 0)
+        {
+            Console.WriteLine("  <none>");
+            return;
+        }
+
+        foreach (var element in elements)
+        {
+            var rect = element.BoundingRectangle;
+            Console.WriteLine(
+                $"  name={element.Name} rect={rect.Left:0.##},{rect.Top:0.##},{rect.Right:0.##},{rect.Bottom:0.##} " +
+                $"offscreen={element.IsOffscreen} centerInside={HasCenterInsideWindow(element)}");
+        }
+    }
+
+    public bool HasCenterInsideWindow(AutomationElement element) =>
+        CaptureCenterGeometry(element).CenterInsideWindow;
+
+    private sealed record CenterGeometry(
+        Rectangle? ElementBounds,
+        Rectangle? WindowBounds,
+        Point? Center,
+        bool CenterInsideWindow,
+        string? Error);
+
+    private CenterGeometry CaptureCenterGeometry(AutomationElement element)
+    {
+        Rectangle? elementBounds = null;
+        Rectangle? windowBounds = null;
+        try
+        {
+            var elementRect = element.BoundingRectangle;
+            elementBounds = elementRect;
+            var windowRect = MainWindow.BoundingRectangle;
+            windowBounds = windowRect;
+            if (elementRect.Width <= 0 || elementRect.Height <= 0)
+            {
+                return new CenterGeometry(elementBounds, windowBounds, null, false, null);
+            }
+
+            var center = BoundsCenter(elementRect);
+            return new CenterGeometry(
+                elementBounds,
+                windowBounds,
+                center,
+                IsCenterInside(elementRect, windowRect),
+                null);
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return new CenterGeometry(
+                elementBounds,
+                windowBounds,
+                null,
+                false,
+                HitTestDiagnostics.DescribeException(exception));
+        }
+    }
+
+    private static bool IsCenterInside(Rectangle elementRect, Rectangle windowRect)
+    {
+        var centerX = elementRect.Left + elementRect.Width / 2;
+        var centerY = elementRect.Top + elementRect.Height / 2;
+        return centerX >= windowRect.Left && centerX < windowRect.Right
+            && centerY >= windowRect.Top && centerY < windowRect.Bottom;
     }
 
     /// <summary>
@@ -685,50 +821,159 @@ public class AppFixture : IAsyncLifetime
     /// </summary>
     public bool IsRenderedAtCenter(AutomationElement element)
     {
-        var bounds = element.BoundingRectangle;
+        Rectangle bounds;
+        try
+        {
+            bounds = element.BoundingRectangle;
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return false;
+        }
         if (bounds is not { Width: > 0, Height: > 0 })
         {
             return false;
         }
-        return IsRenderedAtPoint(element, BoundsCenter(element));
+        return IsRenderedAtPoint(element, BoundsCenter(bounds));
     }
 
     private bool IsRenderedAtPoint(AutomationElement element, Point point)
     {
-        AutomationElement? hit;
         try
         {
-            hit = Automation.FromPoint(point);
-        }
-        catch (COMException)
-        {
-            return false;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-
-        var wanted = element.Properties.RuntimeId.ValueOrDefault;
-        for (var node = hit; node != null; node = node.Parent)
-        {
-            if (wanted is { Length: > 0 } && node.Properties.RuntimeId.ValueOrDefault is { } actual
-                && actual.SequenceEqual(wanted))
+            var hit = Automation.FromPoint(point);
+            var wanted = element.Properties.RuntimeId.ValueOrDefault;
+            for (var node = hit; node != null; node = node.Parent)
             {
-                return true;
+                if (wanted is { Length: > 0 } && node.Properties.RuntimeId.ValueOrDefault is { } actual
+                    && actual.SequenceEqual(wanted))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsTransientHitTestFailure(exception))
+        {
+            // UIA documents ELEMENTNOTAVAILABLE from ElementFromPoint as a
+            // transient removal race and tells clients to retry. Inside this
+            // wait predicate the element simply is not proven rendered yet.
+            return false;
+        }
+    }
+
+    private HitTestSnapshot CaptureHitTest(Point point)
+    {
+        try
+        {
+            var hit = Automation.FromPoint(point);
+            if (hit is null)
+            {
+                return new HitTestSnapshot(point, [], null, null, false);
+            }
+
+            var chain = CaptureHitChain(hit, out var chainError, out var hitChainTruncated);
+            return new HitTestSnapshot(point, chain, null, chainError, hitChainTruncated);
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsTransientHitTestFailure(exception))
+        {
+            return new HitTestSnapshot(point, [], HitTestDiagnostics.DescribeException(exception), null, false);
+        }
+    }
+
+    private IReadOnlyList<HitTestElementDescription> CaptureHitChain(
+        AutomationElement hit,
+        out string? chainError,
+        out bool hitChainTruncated)
+    {
+        var chain = new List<HitTestElementDescription>();
+        chainError = null;
+        hitChainTruncated = false;
+        AutomationElement? node = hit;
+        while (node is not null)
+        {
+            if (chain.Count >= MaxHitTestChainElements)
+            {
+                hitChainTruncated = true;
+                break;
+            }
+
+            chain.Add(DescribeHitElement(node));
+            try
+            {
+                node = node.Parent;
+            }
+            catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+            {
+                chainError = HitTestDiagnostics.DescribeException(exception);
+                break;
             }
         }
-        return false;
+        return chain;
+    }
+
+    private static HitTestElementDescription DescribeHitElement(AutomationElement element)
+    {
+        var processId = ReadDiagnosticInt32(() => element.Properties.ProcessId.ValueOrDefault);
+        return new HitTestElementDescription(
+            ReadDiagnosticString(() => element.AutomationId),
+            ReadDiagnosticString(() => element.Name),
+            ReadDiagnosticString(() => element.ClassName),
+            ReadDiagnosticString(() => element.ControlType.ToString()),
+            processId,
+            ReadProcessName(processId));
+    }
+
+    private static string? ReadDiagnosticString(Func<string?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    private static int? ReadDiagnosticInt32(Func<int> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadProcessName(int? processId)
+    {
+        if (!processId.HasValue || processId.Value <= 0)
+        {
+            return null;
+        }
+        try
+        {
+            using var process = Process.GetProcessById(processId.Value);
+            return process.ProcessName;
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or InvalidOperationException
+            or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
     }
 
     private bool CanClickBoundsCenter(AutomationElement element) =>
         HasCenterInsideWindow(element) && IsRenderedAtCenter(element);
 
-    private static Point BoundsCenter(AutomationElement element)
-    {
-        var bounds = element.BoundingRectangle;
-        return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
-    }
+    private static Point BoundsCenter(AutomationElement element) => BoundsCenter(element.BoundingRectangle);
+
+    private static Point BoundsCenter(Rectangle bounds) =>
+        new(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
 
     /// <summary>Fail before synthetic input if another app covers the test window.</summary>
     public void Click(AutomationElement element) => Click(element, MouseButton.Left, false);
@@ -769,6 +1014,15 @@ public class AppFixture : IAsyncLifetime
         AssertForeground();
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
         Mouse.Click(point);
+    }
+
+    /// <summary>Sends one physical wheel input at a point after proving it belongs to the test window.</summary>
+    public void WheelAt(Point point, double detents)
+    {
+        AssertForeground();
+        AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
+        Mouse.MoveTo(point);
+        Mouse.Scroll(detents);
     }
 
     /// <summary>
@@ -899,6 +1153,90 @@ public class AppFixture : IAsyncLifetime
             .Should().NotBeNull("the daily card opens the reader");
     }
 
+    private sealed class ChapterRowWaitState
+    {
+        public int EvaluationCount { get; set; }
+        public bool SearchFinished { get; set; }
+        public int CandidateCount { get; set; }
+        public IReadOnlyList<ChapterRowObservation> Candidates { get; set; } = [];
+    }
+
+    private sealed record ChapterRowObservation(
+        AutomationElement Element,
+        Rectangle? Bounds,
+        Rectangle? WindowBounds,
+        Point? Center,
+        bool CenterInsideWindow,
+        bool RenderedAtCenter,
+        string? GeometryError);
+
+    private ChapterRowObservation ObserveChapterRowCandidate(AutomationElement element)
+    {
+        var geometry = CaptureCenterGeometry(element);
+        var renderedAtCenter = false;
+        if (geometry.CenterInsideWindow && geometry.Center is { } center)
+        {
+            renderedAtCenter = IsRenderedAtPoint(element, center);
+        }
+
+        return new ChapterRowObservation(
+            element,
+            geometry.ElementBounds,
+            geometry.WindowBounds,
+            geometry.Center,
+            geometry.CenterInsideWindow,
+            renderedAtCenter,
+            geometry.Error);
+    }
+
+    private ChapterRowWaitDiagnostic CaptureChapterRowWaitDiagnostic(ChapterRowWaitState state)
+    {
+        Rectangle? windowBounds = null;
+        string? windowBoundsError = null;
+        try
+        {
+            windowBounds = MainWindow.BoundingRectangle;
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            windowBoundsError = HitTestDiagnostics.DescribeException(exception);
+            windowBounds = state.Candidates
+                .Select(candidate => candidate.WindowBounds)
+                .FirstOrDefault(bounds => bounds is not null);
+        }
+
+        var candidates = state.Candidates
+            .Take(MaxDiagnosticChapterRows)
+            .Select((observation, index) =>
+            {
+                HitTestSnapshot? hitTest = null;
+                if (observation.CenterInsideWindow && observation.Center is { } center)
+                {
+                    hitTest = CaptureHitTest(center);
+                }
+
+                return new ChapterRowCandidateDiagnostic(
+                    index,
+                    ReadDiagnosticString(() => observation.Element.AutomationId),
+                    ReadDiagnosticString(() => observation.Element.Name),
+                    observation.Bounds,
+                    observation.Center,
+                    observation.CenterInsideWindow,
+                    observation.RenderedAtCenter,
+                    hitTest,
+                    observation.GeometryError);
+            })
+            .ToArray();
+
+        return new ChapterRowWaitDiagnostic(
+            state.EvaluationCount,
+            state.SearchFinished,
+            state.CandidateCount,
+            windowBounds,
+            windowBoundsError,
+            candidates);
+    }
+
     public async Task OpenChapterFromHomeAsync(string query, string chapterSource)
     {
         await OpenHomeTileAsync("HomeGlobalSearch");
@@ -906,23 +1244,62 @@ public class AppFixture : IAsyncLifetime
         input.Should().NotBeNull("Home opens the shared search");
         input!.AsTextBox().Text = query;
 
+        var rowWait = new ChapterRowWaitState();
         var result = await WaitForElementAsync(window =>
         {
+            rowWait.EvaluationCount++;
             // Background results can replace a chapter row published before completion.
             var searchFinished = window.FindAllDescendants(CF.ByAutomationId("SearchStatus"))
                 .Any(element => !element.IsOffscreen && element.Name.EndsWith(" תוצאות", StringComparison.Ordinal));
-            return searchFinished
-                ? window.FindAllDescendants(CF.ByName(chapterSource))
-                    .FirstOrDefault(element => HasCenterInsideWindow(element) && IsRenderedAtCenter(element))
-                : null;
+            rowWait.SearchFinished = searchFinished;
+            if (!searchFinished)
+            {
+                rowWait.CandidateCount = 0;
+                rowWait.Candidates = [];
+                return null;
+            }
+
+            var candidates = window.FindAllDescendants(CF.ByName(chapterSource));
+            var observations = new List<ChapterRowObservation>();
+            AutomationElement? visibleResult = null;
+            foreach (var candidate in candidates)
+            {
+                var observation = ObserveChapterRowCandidate(candidate);
+                observations.Add(observation);
+                if (observation.CenterInsideWindow && observation.RenderedAtCenter)
+                {
+                    visibleResult = candidate;
+                    break;
+                }
+            }
+            rowWait.CandidateCount = candidates.Length;
+            rowWait.Candidates = observations;
+            return visibleResult;
         }, TimeSpan.FromSeconds(45));
-        result.Should().NotBeNull("the packaged index resolves the requested chapter");
+        if (result is null)
+        {
+            Assert.Fail(HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait)));
+        }
         MainWindow.Focus();
-        Click(result!);
+        // The visible hit is a TextBlock without Invoke; WinUI exposes the
+        // result activation on its ItemContainer ancestor as SelectionItem.
+        // A raw point click can land on the text without selection focus in
+        // the automation session, while this is the row's real activation contract.
+        var selectionFound = false;
+        for (AutomationElement? node = result; node is not null; node = node.Parent)
+        {
+            if (node.Patterns.SelectionItem.TryGetPattern(out var selection))
+            {
+                selection.Select();
+                selectionFound = true;
+                break;
+            }
+        }
+        selectionFound.Should().BeTrue("a chapter search result row exposes the SelectionItem activation pattern");
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
-            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
-            .Should().NotBeNull("selecting the search result opens the requested chapter");
+            .FirstOrDefault(element => !element.IsOffscreen && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("selecting the search result opens the requested chapter as the centered reader unit");
     }
 
     /// <summary>

@@ -125,19 +125,22 @@ test.describe("Sefer view", () => {
 		});
 		await page.goto("/929/300?book", { waitUntil: "load" });
 		await waitForVisibleTurnContent(page);
-		const { jsonStart, readerChunkEnd } = await page.evaluate((urls) => {
-			const entries = performance.getEntriesByType(
-				"resource",
-			) as PerformanceResourceTiming[];
-			const json = entries.find((entry) =>
-				entry.name.includes("/generated/sefarim/"),
-			);
-			const chunk = entries.find((entry) => urls.includes(entry.name));
-			return {
-				jsonStart: json?.startTime ?? -1,
-				readerChunkEnd: chunk?.responseEnd ?? -1,
-			};
-		}, [...readerChunkUrls]);
+		const { jsonStart, readerChunkEnd } = await page.evaluate(
+			(urls) => {
+				const entries = performance.getEntriesByType(
+					"resource",
+				) as PerformanceResourceTiming[];
+				const json = entries.find((entry) =>
+					entry.name.includes("/generated/sefarim/"),
+				);
+				const chunk = entries.find((entry) => urls.includes(entry.name));
+				return {
+					jsonStart: json?.startTime ?? -1,
+					readerChunkEnd: chunk?.responseEnd ?? -1,
+				};
+			},
+			[...readerChunkUrls],
+		);
 		expect(jsonStart).toBeGreaterThan(0);
 		expect(readerChunkEnd).toBeGreaterThan(0);
 		expect(jsonStart).toBeLessThan(readerChunkEnd);
@@ -229,14 +232,14 @@ test.describe("Sefer view", () => {
 		const styles = await page
 			.locator(".he-book .page--paper.current-page")
 			.evaluateAll((leaves) =>
-				leaves.map((leaf) => ({
-					transformStyle: getComputedStyle(leaf).transformStyle,
-					scrollportWillChange: getComputedStyle(
-						// Safe to assert non-null: the library always mounts a
-						// scrollport inside a paper leaf.
-						leaf.querySelector(".flipbook-page-scrollport")!,
-					).willChange,
-				})),
+				leaves.map((leaf) => {
+					const scrollport = leaf.querySelector(".flipbook-page-scrollport");
+					if (!scrollport) throw new Error("Paper leaf has no scrollport");
+					return {
+						transformStyle: getComputedStyle(leaf).transformStyle,
+						scrollportWillChange: getComputedStyle(scrollport).willChange,
+					};
+				}),
 			);
 		expect(styles.length).toBeGreaterThan(0);
 		for (const style of styles) {
@@ -244,7 +247,16 @@ test.describe("Sefer view", () => {
 			expect(style.scrollportWillChange).toBe("auto");
 		}
 	});
-	for (const mode of ["leaf", "pinned", "hidden"] as const) {
+	const bookmarkModes = ["leaf", "pinned", "hidden"] as const;
+	test.describe(() => {
+		// Each variant loads the same spread, then compares two full book
+		// captures or animates six turns. Keep these six cases on one worker
+		// so simultaneous cold loads do not consume the interaction budget.
+		test.describe.configure({ mode: "default" });
+		for (const mode of bookmarkModes) registerBookmarkTests(mode);
+	});
+
+	function registerBookmarkTests(mode: (typeof bookmarkModes)[number]) {
 		test(`inactive listening controls preserve held page pixels with ${mode} bookmarks`, async ({
 			page,
 		}, testInfo) => {

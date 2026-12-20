@@ -125,6 +125,57 @@ public sealed class NativeSnapshotTests
     }
 
     [Theory]
+    [InlineData(true, 75, "ב והארץ")]
+    [InlineData(false, 75, "א בראשית")]
+    [InlineData(true, 134, "א בראשית")]
+    [InlineData(true, 110, "א בראשית")]
+    public void FirstPasukBelowToolbarUsesTheTopUncoveredSnapshot(bool showToolbar, int firstY, string expected)
+    {
+        // The failed iOS capture retained א at y=75..110 behind the title
+        // at y=72..124. A partially exposed row must still count as visible.
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            StaleOnText = true,
+            Respond = criteria => criteria switch
+            {
+                "PerekSource" => new object[] { Entry("source", displayed: showToolbar, x: 70, y: 72, width: 204, height: 52) },
+                "PasukText" => new object[]
+                {
+                    Entry("offscreen", x: 440, y: 132),
+                    Entry("א בראשית", x: 22, y: firstY, width: 358, height: 35),
+                    Entry("ג ויאמר", x: 22, y: 241, width: 358, height: 35),
+                    Entry("ב והארץ", x: 22, y: Math.Max(141, firstY + 42), width: 358, height: 69)
+                },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.Equal(expected, page.FirstPasukBelowToolbar());
+        Assert.Equal(2, executor.Lookups);
+        Assert.DoesNotContain(DriverCommand.GetElementText, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Fact]
+    public void CoveredPasukAloneIsNotEvidenceOfScroll()
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = criteria => criteria switch
+            {
+                "PerekSource" => new object[] { Entry("source", y: 20, height: 40) },
+                "PasukText" => new object[] { Entry("א בראשית", y: 25, height: 20) },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        Assert.Null(new PerekPage(driver, new IosPlatformAdapter()).FirstPasukBelowToolbar());
+    }
+
+    [Theory]
     [InlineData("PerekSource", "בראשית א")]
     [InlineData("PasukText", "א בראשית ברא")]
     public void ReaderTextUsesTheCurrentSnapshotWhenTheNativeElementIsRecycled(string automationId, string text)
@@ -163,6 +214,72 @@ public sealed class NativeSnapshotTests
         page.WaitFor("PerekSource", candidate => candidate.Text == "ready");
         Assert.Equal(2, executor.Lookups);
         Assert.Single(executor.Commands, command => command == DriverCommand.GetWindowRect);
+    }
+
+    [Theory]
+    [InlineData(-13, 1)]
+    [InlineData(345, 0)]
+    public void DailyPerekTapUsesTheSettledCenterInsideTheHomeScrollView(int tileY, int expectedDrags)
+    {
+        // WDA reports the tile as hittable when its last 15 points are exposed,
+        // but its center (201,100) lies in the fixed header above the y=199 clip.
+        var clipped = Entry("tile", x: 22, y: tileY, width: 358, height: 227);
+        var revealed = Entry("tile", x: 22, y: 345, width: 358, height: 227);
+        clipped["hittable"] = revealed["hittable"] = true;
+        SnapshotExecutor? executor = null;
+        executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            Respond = id => id switch
+            {
+                "HomeDailyPerek" => new object[] { executor!.Actions.Count == 0 ? clipped : revealed },
+                "HomeScrollView" => new object[] { Entry("home", y: 199, width: 402, height: 641) },
+                "PerekSource" => new object[] { Entry("daily") },
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        new PerekPage(driver, new IosPlatformAdapter()).OpenDailyPerekFromHome();
+
+        Assert.Equal(expectedDrags + 1, executor.Actions.Count);
+        if (expectedDrags != 0)
+        {
+            var drag = JsonSerializer.SerializeToElement(executor.Actions[0]).GetProperty("actions")[0].GetProperty("actions");
+            Assert.True(drag[0].GetProperty("y").GetInt32() < drag[2].GetProperty("y").GetInt32());
+        }
+        var tap = JsonSerializer.SerializeToElement(executor.Actions[^1]).GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(201, tap[0].GetProperty("x").GetInt32());
+        Assert.Equal(458, tap[0].GetProperty("y").GetInt32());
+        Assert.Equal("PerekSource", executor.LastParameters!["value"]);
+    }
+
+    [Fact]
+    public void DailyPerekNeverTapsAStuckCardThroughTheFixedHeader()
+    {
+        var tile = Entry("tile", x: 22, y: -13, width: 358, height: 227);
+        tile["hittable"] = true;
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            Respond = id => id switch
+            {
+                "HomeDailyPerek" => new object[] { tile },
+                "HomeScrollView" => new object[] { Entry("home", y: 199, width: 402, height: 641) },
+                "PerekSource" => throw new InvalidOperationException("The card was never exposed."),
+                _ => Array.Empty<object>()
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+        Assert.Throws<WebDriverTimeoutException>(page.OpenDailyPerekFromHome);
+        Assert.Equal(3, executor.Actions.Count);
+        Assert.All(executor.Actions, action =>
+        {
+            var drag = JsonSerializer.SerializeToElement(action).GetProperty("actions")[0].GetProperty("actions");
+            Assert.True(drag[0].GetProperty("y").GetInt32() < drag[2].GetProperty("y").GetInt32());
+        });
     }
 
     [Fact]
@@ -382,6 +499,79 @@ public sealed class NativeSnapshotTests
     }
 
     [Fact]
+    public void HomeTileUnderTheFixedHeaderScrollsUpFromOneSurfaceSnapshot()
+    {
+        // The tile still overlaps the screen, but ends at y=120 above the scroll view's y=199.
+        const string tile = "HomeDailyPerek";
+        var observations = 0;
+        var executor = new SnapshotExecutor([])
+        {
+            WindowWidth = 402,
+            WindowHeight = 874,
+            PageSource = "<AppiumAUT/>",
+            Respond = criteria => Equals(criteria, tile)
+                ? new object[] { ++observations == 1
+                    ? Entry("tile", displayed: false, x: 22, y: -106, width: 358, height: 226)
+                    : Entry("tile", x: 22, y: 345, width: 358, height: 226) }
+                : new object[] { Entry("scroller", y: 199, width: 402, height: 641) }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+
+        var result = new PerekPage(driver, new IosPlatformAdapter()).ScrollToVisible(tile);
+
+        Assert.Equal("tile", result.Id);
+        var moves = JsonSerializer.SerializeToElement(Assert.Single(executor.Actions))
+            .GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(298, moves[0].GetProperty("y").GetInt32());
+        Assert.Equal(599, moves[2].GetProperty("y").GetInt32());
+        Assert.Equal(3, executor.Lookups); // hidden tile, surface, visible tile
+        Assert.DoesNotContain(DriverCommand.GetPageSource, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+    }
+
+    [Theory]
+    [InlineData(true, 72, 48)]
+    [InlineData(false, 32, 68)]
+    public void IosPageDragUsesTheTallestVisibleSurfaceOrFallsBackToTheGestureBand(
+        bool hasSurface, int startY, int endY)
+    {
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => hasSurface
+                ? new object[]
+                {
+                    Entry("hidden", displayed: false, width: 100, height: 100),
+                    Entry("adjacent", x: 101, width: 100, height: 100),
+                    Entry("strip", width: 100, height: 15),
+                    Entry("list", x: 10, y: 40, width: 60, height: 50)
+                }
+                : Array.Empty<object>()
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var adapter = new IosPlatformAdapter();
+        if (hasSurface)
+        {
+            adapter.ScrollPageDown(driver);
+        }
+        else
+        {
+            adapter.ScrollPageUp(driver);
+        }
+
+        Assert.Equal(1, executor.Lookups);
+        Assert.Equal("-ios predicate string", executor.LastParameters!["using"]);
+        Assert.Equal("type IN {'XCUIElementTypeScrollView','XCUIElementTypeCollectionView','XCUIElementTypeTable'}",
+            executor.LastParameters["value"]);
+        Assert.DoesNotContain(DriverCommand.GetElementRect, executor.Commands);
+        Assert.DoesNotContain(DriverCommand.IsElementDisplayed, executor.Commands);
+        var moves = JsonSerializer.SerializeToElement(Assert.Single(executor.Actions))
+            .GetProperty("actions")[0].GetProperty("actions");
+        Assert.Equal(hasSurface ? 40 : 50, moves[0].GetProperty("x").GetInt32());
+        Assert.Equal(startY, moves[0].GetProperty("y").GetInt32());
+        Assert.Equal(endY, moves[2].GetProperty("y").GetInt32());
+    }
+
+    [Fact]
     public void ScrollToVisibleAcceptsAHomeTileWhoseFinalLookupEndsAfterTheDeadline()
     {
         const string automationId = "HomeDailyPerek";
@@ -592,6 +782,52 @@ public sealed class NativeSnapshotTests
 
         Assert.Equal(new[] { "TextButton", "PerekPickerPopup", "TextButton", "PerekPickerPopup" }, lookups);
         Assert.Equal(2, executor.Actions.Count);
+    }
+
+    [Fact]
+    public void PickerScrollRetriesRecycledAndEmptyRowsWithoutRepeatingTheGesture()
+    {
+        var reads = 0;
+        var gestures = 0;
+        var loadingRow = Entry("loading");
+        loadingRow["text"] = "";
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ => ++reads switch
+            {
+                1 => throw new StaleElementReferenceException("row recycled"),
+                2 => Array.Empty<object>(),
+                3 => new object[] { loadingRow },
+                4 => new object[] { Entry("קיט") },
+                _ => new object[] { Entry("קו"), Entry("קז") }
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter());
+
+        page.ScrollPickerAwayFrom("קיט", () => gestures++);
+
+        Assert.Equal(5, reads);
+        Assert.Equal(2, gestures);
+        Assert.Throws<StaleElementReferenceException>(() =>
+            page.ScrollPickerAwayFrom("קיט", () => throw new StaleElementReferenceException("gesture failed")));
+    }
+
+    [Fact]
+    public void EmptyPickerCannotProveTheCurrentChapterScrolledAway()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var executor = new SnapshotExecutor([])
+        {
+            Respond = _ =>
+            {
+                now += TimeSpan.FromSeconds(21);
+                return Array.Empty<object>();
+            }
+        };
+        using var driver = new IosSnapshotDriver(executor, new AppiumOptions { PlatformName = "iOS" });
+        var page = new PerekPage(driver, new IosPlatformAdapter(), new SnapshotClock(() => now));
+        Assert.Throws<WebDriverTimeoutException>(() => page.ScrollPickerAwayFrom("קיט", () => { }));
     }
 
     private sealed class SnapshotClock(Func<DateTimeOffset> now) : TimeProvider
@@ -821,6 +1057,7 @@ public sealed class NativeSnapshotTests
         public int FrameX { get; set; } = 10;
         public int FrameWidth { get; set; } = 30;
         public int WindowWidth { get; init; } = 100;
+        public int WindowHeight { get; init; } = 100;
         public bool TryAddCommand(string name, CommandInfo? info) => true;
         public void Dispose() { }
         public Response Execute(Command command) => ExecuteAsync(command).GetAwaiter().GetResult();
@@ -887,7 +1124,7 @@ public sealed class NativeSnapshotTests
             }
             else if (command.Name == DriverCommand.GetWindowRect)
             {
-                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = 100 };
+                value = new Dictionary<string, object> { ["x"] = 0, ["y"] = 0, ["width"] = WindowWidth, ["height"] = WindowHeight };
             }
             else if (command.Name == DriverCommand.GetElementText)
             {

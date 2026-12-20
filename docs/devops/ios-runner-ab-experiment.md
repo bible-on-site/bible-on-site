@@ -9,7 +9,7 @@ closed [#2312](https://github.com/bible-on-site/bible-on-site/pull/2312)).
 
 [`.github/workflows/app-mobile-e2e-ab.yml`](../../.github/workflows/app-mobile-e2e-ab.yml)
 is `workflow_dispatch`-only and is **never called by `ci.yml`** — master CI is
-untouched. Each dispatch ("iteration") runs:
+untouched. Each full experiment dispatch ("iteration") runs:
 
 1. **`plan_ios`** (ubuntu-latest) — identical selection/planning steps to
    `app-mobile-e2e.yml`, with `force_full_suite` (default on) so every
@@ -22,25 +22,31 @@ untouched. Each dispatch ("iteration") runs:
    (`app-mobile-e2e-build.<run>.ios`).
 3. **`probe_namespace`** — a ~1-minute job on `namespace-profile-mac-os` that
    records `uname`/`sw_vers`/CPU/RAM/disk, `xcodebuild -version` after
-   selecting `/Applications/Xcode_27.app` (the exact path every iOS leg
-   hard-selects), and the simulator runtimes. It proves the Namespace pool
-   still schedules for this repo and that its image carries the expected
-   toolchain **before** any shard minutes are spent; both legs require it to
-   succeed.
+   selecting the `/Applications/Xcode_27*.app` installation whose real version
+   is 27.2 (the same selection rule every iOS leg uses), and the simulator
+   runtimes. It proves the Namespace pool still schedules for this repo and
+   that its image carries the expected toolchain **before** any shard minutes
+   are spent; both legs require it to succeed.
 4. **`leg_a` then `leg_b`** — the planned shard matrix runs twice,
    sequentially: every shard on `runner_a`, then every shard on `runner_b`,
    each via `app-mobile-e2e-runner.yml` `mode: prebuilt-run` with the same
-   `ios_plan_artifact`. `fail-fast: false`, `always()` guards — a failed leg
-   is data, never blocks its pair partner.
+   matrix-carried shard manifests. `fail-fast: false`, `always()` guards — a
+   failed leg is data, never blocks its pair partner.
 5. **`report`** — writes `shards.csv` (one row per shard leg: iteration, run,
    attempt, leg, shard, runner labels, conclusion, run-created→job-start,
    job duration) into the `ios-ab-report.<run>.<attempt>` artifact (90-day
    retention, outlives the 14-day diagnostics artifacts).
 
-A workflow-level concurrency group serializes iterations
-(`cancel-in-progress: false` + `queue: max`), so every dispatch is kept and
-queued runs execute one at a time instead of interleaving — a third
-dispatch can no longer silently replace a still-pending iteration.
+A dispatch with `probe_only=true` runs **only `probe_namespace`**: planning,
+the shared xcode-27 build, both experiment legs and the report are skipped.
+This is the cheap availability re-check required after a probe-queue abort.
+
+Workflow-level concurrency serializes full iterations
+(`cancel-in-progress: false` + `queue: max`), so every experiment dispatch is
+kept and queued runs execute one at a time instead of interleaving — a third
+full dispatch can no longer silently replace a still-pending iteration.
+Probe-only dispatches use a separate serialized concurrency key, so a cheap
+availability re-check does not wait behind hours of full experiment legs.
 
 > **Results**: 20 pairs collected on frozen SHA `4c99f0e` (iterations 1–10,
 > Nov 10–15, 2026) are analyzed with the Oct 25–Nov 7 master-window audit in
@@ -89,6 +95,10 @@ can be dispatched):
 ```bash
 # Pick the experiment branch (the PR branch works; keep it frozen).
 gh workflow run app-mobile-e2e-ab.yml --ref devin/2635-runner-ab -f iteration=1
+
+# After a probe-queue abort, first prove the pool schedules again without
+# planning, building, or spending xcode-27 minutes.
+gh workflow run app-mobile-e2e-ab.yml --ref devin/2635-runner-ab -f iteration=1 -f probe_only=true
 
 # Watch it; the probe job is the early-warning gate.
 gh run list --workflow app-mobile-e2e-ab.yml --limit 5

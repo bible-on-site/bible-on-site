@@ -19,15 +19,49 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public void WaitForStartup(TimeSpan remaining)
     {
-        var deadline = DateTime.UtcNow.Add(remaining);
+        var deadline = UtcNow.Add(remaining);
         Tap("HomeDailyPerek", _ => true, remaining);
         WaitForReaderStartup(deadline);
+    }
+
+    internal void OpenDailyPerekFromHome()
+    {
+        const string tileId = "HomeDailyPerek";
+        ScrollToVisible(tileId);
+        if (driver is not IosSnapshotDriver)
+        {
+            WaitForStartup();
+            return;
+        }
+
+        // On return from the parasha the Home scroll position is retained.
+        // WDA marks a partially exposed card hittable even when its center
+        // would tap the fixed header. Recheck the settled center after a drag.
+        var deadline = UtcNow.AddSeconds(45);
+        var surface = platform.AutomationId("HomeScrollView");
+        var tile = platform.AutomationId(tileId);
+        const int maxCorrections = 3;
+        for (var attempt = 0; attempt <= maxCorrections && UtcNow < deadline; attempt++)
+        {
+            var viewport = WaitForVisibleMatch(surface, _ => true, deadline - UtcNow).Frame;
+            var target = WaitForVisibleMatch(tile, platform.CanTap, deadline - UtcNow, requireStableFrame: true).Frame;
+            var centerY = target.Top + target.Height / 2;
+            if (viewport.Contains(target.Left + target.Width / 2, centerY))
+            {
+                OpenIosStartupReader(target, deadline);
+                return;
+            }
+            if (UtcNow >= deadline || attempt == maxCorrections) { break; }
+            if (centerY < viewport.Top) { platform.ScrollPageUp(driver); }
+            else { platform.ScrollPageDown(driver); }
+        }
+        throw new WebDriverTimeoutException("The daily chapter tap point stayed outside the Home scroll view.");
     }
 
     internal Rectangle? WaitForIosHomeTapTarget(DateTime deadline, TimeSpan probeWindow)
     {
         var locator = platform.AutomationId("HomeDailyPerek");
-        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - DateTime.UtcNow);
+        var home = WaitForVisibleMatch(locator, element => element.Enabled, deadline - UtcNow);
         var remaining = RemainingIosStartupTime(deadline);
         try
         {
@@ -51,11 +85,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     }
 
     private void WaitForReaderStartup(DateTime deadline) =>
-        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - DateTime.UtcNow);
+        WaitFor("PerekSource", element => !string.IsNullOrWhiteSpace(element.Text), deadline - UtcNow);
 
-    private static TimeSpan RemainingIosStartupTime(DateTime deadline)
+    private TimeSpan RemainingIosStartupTime(DateTime deadline)
     {
-        var remaining = deadline - DateTime.UtcNow;
+        var remaining = deadline - UtcNow;
         return remaining > TimeSpan.Zero ? remaining
             : throw new WebDriverTimeoutException("The iOS startup deadline elapsed before opening the reader.");
     }
@@ -78,6 +112,43 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         const string scrollToStart = "ReaderScrollToStart";
         TapReaderControl("ReaderMenuButton", scrollToStart);
         Tap(scrollToStart);
+    }
+
+    // Only a nonempty, fully readable set of other chapters proves the
+    // previous position was abandoned. Android recycles rows during a flick.
+    public void ScrollPickerAwayFrom(string chapter, Action flick)
+    {
+        var deadline = UtcNow.AddSeconds(20);
+        flick();
+        while (UtcNow < deadline)
+        {
+            bool? present = null;
+            try
+            {
+                var rows = RenderedElements("PickerPerekItem");
+                if (rows.Count > 0 && rows.All(row => row.Text.Length > 0))
+                {
+                    present = rows.Any(row => row.Text == chapter);
+                }
+            }
+            catch (StaleElementReferenceException)
+            {
+                // Discard this entire partial read. Never retry a failed gesture.
+            }
+            if (present == false)
+            {
+                return;
+            }
+            if (present == true)
+            {
+                flick();
+            }
+            else
+            {
+                Thread.Sleep(200);
+            }
+        }
+        throw new WebDriverTimeoutException($"No complete picker snapshot showed '{chapter}' scrolled away.");
     }
 
     public void OpenPerekPicker()
@@ -253,6 +324,20 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     public string Source => WaitForText("PerekSource");
     public string FirstPasuk => WaitForText("PasukText");
+
+    // WDA can keep a displayed row behind the floating title after a drag.
+    // Use the current title frame because scrolling can also hide the toolbar.
+    internal string? FirstPasukBelowToolbar()
+    {
+        if (driver is not IosSnapshotDriver)
+        {
+            return FirstPasuk;
+        }
+        var toolbarBottom = FindVisible(platform.AutomationId("PerekSource")).FirstOrDefault()?.Frame.Bottom ?? 0;
+        return FindVisible(platform.AutomationId("PasukText"))
+            .Where(row => row.Frame.Bottom > toolbarBottom)
+            .MinBy(row => row.Frame.Top)?.ConditionElement.Text;
+    }
 
     private string WaitForText(string automationId)
     {
@@ -566,31 +651,17 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
     /// cannot reach them.
     /// </summary>
     public AppiumElement ScrollToVisible(string automationId)
-        => ScrollToVisible(automationId, down =>
-        {
-            if (down)
-            {
-                platform.ScrollPageDown(driver);
-            }
-            else
-            {
-                platform.ScrollPageUp(driver);
-            }
-        });
-
-    private AppiumElement ScrollToVisible(string automationId, Action<bool> scroll, Func<AppiumElement, bool>? condition = null)
     {
         var locator = platform.AutomationId(automationId);
         var deadline = UtcNow.AddSeconds(45);
         var seekDirection = new ScrollSeekDirection();
-        var scrollingDown = true;
-        var nativeSeek = condition == null;
+        bool Sweep() => seekDirection.Next(ScrollSurfaceSignature(driver.PageSource));
+        var nativeSeek = true;
         for (var attempt = 0; attempt < 12 && UtcNow < deadline; attempt++)
         {
             try
             {
-                var visible = FindVisible(locator, condition, seekOffscreen: condition == null, out var targetDirection)
-                    .FirstOrDefault();
+                var visible = FindVisible(locator, null, out var singleTarget).FirstOrDefault();
                 if (visible != null)
                 {
                     return visible.Element;
@@ -603,10 +674,24 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                         continue;
                     }
                 }
-                scrollingDown = targetDirection is bool down
-                    ? seekDirection.Aim(down)
-                    : seekDirection.Next(ScrollSurfaceSignature(driver.PageSource));
-                scroll(scrollingDown);
+                if (platform is IosPlatformAdapter)
+                {
+                    // A fixed header can hide a tile entirely inside the screen.
+                    // Aim and drag against the same fresh scroll viewport.
+                    var viewport = IosPlatformAdapter.ScrollViewport(driver);
+                    var down = singleTarget is { } target && OffscreenTargetDirection(target, viewport) is bool aim
+                        ? seekDirection.Aim(aim)
+                        : Sweep();
+                    IosPlatformAdapter.ScrollPage(driver, down, viewport);
+                }
+                else if (Sweep())
+                {
+                    platform.ScrollPageDown(driver);
+                }
+                else
+                {
+                    platform.ScrollPageUp(driver);
+                }
             }
             catch (StaleElementReferenceException)
             {
@@ -617,7 +702,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                 // An observation timeout can retry within this deadline.
             }
         }
-        var found = FindVisible(locator, condition).FirstOrDefault();
+        var found = FindVisible(locator).FirstOrDefault();
         if (found != null)
         {
             return found.Element;
@@ -846,12 +931,12 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         bool DestinationAlreadyOpen = false);
 
     private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition = null) =>
-        FindVisible(locator, condition, seekOffscreen: false, out _);
+        FindVisible(locator, condition, out _);
 
     private IEnumerable<VisibleMatch> FindVisible(By locator, Func<AppiumElement, bool>? condition,
-        bool seekOffscreen, out bool? targetDirection)
+        out NativeElementSnapshot? singleTarget)
     {
-        targetDirection = null;
+        singleTarget = null;
         if (driver is IosSnapshotDriver snapshots)
         {
             var matches = snapshots.FindSnapshots(locator);
@@ -866,10 +951,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             // WDA retains offscreen nodes. Their identifiers can stay constant
             // while their frames move, so an unchanged page signature can
             // reverse an in-progress sweep before it reaches the target.
-            if (seekOffscreen && matches.Count == 1)
-            {
-                targetDirection = OffscreenTargetDirection(matches[0].Snapshot, Window());
-            }
+            singleTarget = matches.Count == 1 ? matches[0].Snapshot : null;
             return matches.Where(match => match.Snapshot.Displayed
                     && match.Snapshot.Width > 0 && match.Snapshot.Height > 0
                     && (condition == null || condition(match.ConditionElement)))
@@ -916,21 +998,21 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         }
     }
 
-    private static bool? OffscreenTargetDirection(NativeElementSnapshot target, Size window)
+    private static bool? OffscreenTargetDirection(NativeElementSnapshot target, Rectangle viewport)
     {
         var centerX = target.X + target.Width / 2;
-        if (target.Width <= 0 || target.Height <= 0 || window.Height <= 0 ||
-            centerX < 0 || centerX >= window.Width)
+        if (target.Width <= 0 || target.Height <= 0 || viewport.Height <= 0 ||
+            centerX < viewport.Left || centerX >= viewport.Right)
         {
             return null;
         }
         // Target coordinates are finite on decode. A clipped target can be
         // hidden by an overlay, so only a wholly offscreen frame sets direction.
-        if (target.Y + target.Height <= 0)
+        if (target.Y + target.Height <= viewport.Top)
         {
             return false;
         }
-        return target.Y >= window.Height ? true : null;
+        return target.Y >= viewport.Bottom ? true : null;
     }
 
     private static bool HasVisibleCenter(Point location, Size size, Size window)

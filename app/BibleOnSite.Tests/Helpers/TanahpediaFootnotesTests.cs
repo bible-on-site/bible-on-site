@@ -666,6 +666,8 @@ public sealed class TanahpediaFootnotesTests
         var runs = HtmlRuns.FromHtml(@"<hr><p>א</p><hr><p>ב</p>");
         var text = string.Concat(runs.Select(r => r.Text));
         Assert.DoesNotContain("\n\n", text);
+        Assert.DoesNotContain("―――", text);
+        Assert.DoesNotContain("---", text);
         Assert.Contains("א", text);
         Assert.Contains("ב", text);
     }

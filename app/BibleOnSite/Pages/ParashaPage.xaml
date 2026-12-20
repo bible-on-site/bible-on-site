@@ -227,6 +227,15 @@
                                                    Padding="8,18,8,6"
                                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
                                             <Label Text="{Binding Text}"
+                                                   AutomationId="ParashaAliyahMarker"
+                                                   IsVisible="{Binding IsAliyahMarker}"
+                                                   FontSize="13"
+                                                   FontAttributes="Bold"
+                                                   Padding="10,5"
+                                                   Margin="8,8,8,0"
+                                                   BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource Tertiary}}"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                                            <Label Text="{Binding Text}"
                                                    AutomationId="ParashaPerekHeader"
                                                    IsVisible="{Binding IsPerekHeader}"
                                                    FontSize="15"

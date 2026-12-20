@@ -356,21 +356,24 @@ selection job on every CI event.
 The reusable orchestrator composes one orchestration layer over reusable legs:
 
 ```
-appium_android (runner: build-and-run)
-build_ios      (runner: build)
-plan_ios       (select -> runtime plan -> ios-matrix)
-ios_shard_<N>  (runner: prebuilt-run, needs
-                build_ios + plan_ios)
-merge_ios (always(), needs every planned shard)
+plan_android     (select -> runtime plan -> android-matrix)
+android_shard_N  (runner: build-and-run, needs plan_android)
+merge_android    (always(), needs every planned shard)
+build_ios        (runner: build)
+plan_ios         (select -> runtime plan -> ios-matrix)
+ios_shard_N      (runner: prebuilt-run, needs
+                  build_ios + plan_ios)
+merge_ios        (always(), needs every planned shard)
 ```
 
 - **Leg contract** ([`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml)):
-  `android_build_and_run` runs on `ubuntu-latest` with a warm AVD snapshot
+  Android shards run on `ubuntu-latest` with a warm AVD snapshot
   (booted emulator + state, keyed by the config recipe +
   `KVM-EMU-PACKAGE`/`SDK-PACKAGE`, saved only on trusted pushes);
   `ios_build` / `ios_prebuilt_run` run on `xcode-27` (arm64, Xcode 27).
   iOS is split into a single shared build plus a `plan_ios`-decided number
-  of independent `prebuilt-run` shards (#2263); each leg lives inside its own slice of
+  of independent `prebuilt-run` shards (#2263); Android plans its shards in
+  the same control plane. Each leg lives inside its own slice of
   `app/.artifacts/mobile-e2e/<platform|ios-shardN>/`, so per-leg caches,
   diagnostics and merge artifacts never collide.
 - **Shared iOS build** (#2266): `ios_build` compiles the app once, uploads
@@ -378,18 +381,17 @@ merge_ios (always(), needs every planned shard)
   rewrites embedded `artifact_upload_base_url`/`artifact_key`/`run` markers
   (`rewrite-shared-app-runtime-markers.mjs`) before validating the runtime
   directories against the build's checksum manifest.
-- **Sharding** (#2263): `plan_ios` selects the affected iOS cases once and
-  assigns them to runtime-balanced shards; each leg executes exactly its
-  assigned `case-manifest.json`, and union validation in
-  `merge-runner-shards.mjs` proves no planned scenario is dropped or
-  duplicated before any merge output is trusted.
-- **Merge leg** (`merge_ios`): requires every planned shard's pilot
-  `success`, verifies each shard's manifest equals its plan assignment and
-  the disjoint union covers the planned run set,
-  merges per-shard LCOV into `app-e2e-coverage.<run>.ios`, then publishes
-  `app-mobile-e2e-coverage.master.ios`,
-  `app-mobile-e2e-exec-coverage.master.ios`, and
-  `appium-ios-master-<attempt>` only when the merged evidence is
+- **Sharding** (#2263): each platform's plan job selects the affected cases
+  once and assigns them to runtime-balanced shards. Matrix entries carry the
+  encoded assignment to their runners, so legs execute exactly their
+  `case-manifest.json` without a control-plane artifact download. Union
+  validation in `merge-runner-shards.mjs` proves no planned scenario is
+  dropped or duplicated before any merge output is trusted.
+- **Merge legs** (`merge_android`/`merge_ios`): require every planned shard's
+  pilot `success`, verify each shard's manifest equals its plan assignment
+  and the disjoint union covers the planned run set, merge per-shard LCOV
+  into `app-e2e-coverage.<run>.<platform>`, then publish the complete
+  `*.master.<platform>` baselines only when the merged evidence is
   `complete` — and only on a `push` to `master`; a `workflow_dispatch` does
   not refresh baselines. Diagnostic/provisional per-test artifacts are still
   uploaded from PR runs, but never as baselines.
@@ -402,7 +404,7 @@ merge_ios (always(), needs every planned shard)
   a transport failure builds a fresh WDA session. A supervisor watchdog plus
   per-test/batch deadlines bound runaway legs; cleanup captures diagnostics,
   deletes the cloned device, and reports the bounded outcome.
-- **Perushim input** (`perushim_notes_sqlite_artifact`): the Android leg and
+- **Perushim input** (`perushim_notes_sqlite_artifact`): the Android legs and
   the shared iOS build package the same `perushim-sqlite-v2-indexed`
   catalog/notes pair `package_app` ships — this run's artifact via
   `actions/download-artifact` when the pipeline regenerated it, else the
@@ -410,25 +412,30 @@ merge_ios (always(), needs every planned shard)
 
 ## Cache and reuse strategy
 
-All caches are owned by the native runner legs (plus `actions/cache` inside
-`ci.yml` for NuGet). The bun store cache shared by every JS job preamble in
+Mobile caches are owned by the native runner legs (plus `actions/cache` inside
+`ci.yml` for NuGet). NuGet dependency submission shares the mobile Android
+workload-pack cache identity so its merge-queue restore can reuse the same
+multi-GB payload; a cold master submission also publishes that exact key,
+because mobile-e2e is module-gated and can go for long stretches without a
+cache-writing leg. The bun store cache shared by every JS job preamble in
 `ci.yml` and the `cd-*` workflows is centralized in the
 `.github/actions/setup-js` + `.github/actions/save-bun-store` composite
 actions. Keys are derived on every leg by `hash-native-deps.mjs`
 / `nuget-cache-key.ts` (bounded `hashFiles` — the manifest file is hashed
 directly when the file enumeration budget would be exceeded, #2184). Save
 policy differs per cache: NuGet, node_modules and iOS `obj` intermediates save
-only on `refs/heads/master`; the AVD snapshot, Android SDK and MAUI workload
-caches are event-gated (`!= pull_request && != merge_group`, so a dispatch on
-any branch may save); the iOS simulator state saves whenever the quiesce step
-succeeds — its key is content-scoped (toolchain id + device recipe), so a PR
-save can only rewrite the state that same key already describes.
+only on `refs/heads/master`; the AVD snapshot, Android SDK and mobile-e2e MAUI
+workload caches are event-gated (`!= pull_request && != merge_group`, so a
+dispatch on any branch may save); the iOS simulator state saves whenever the
+quiesce step succeeds — its key is content-scoped (toolchain id + device
+recipe), so a PR save can only rewrite the state that same key already
+describes.
 
 | Cache | Key content | Notes |
 |-------|-------------|-------|
 | NuGet | `nuget-key-mac` recipe (maui package families + versions) | Restored on every leg |
 | `app/mobile-e2e/node_modules` | `node-modules-<node>-<bun-lock sha>` | Exact hit skips `bun install --frozen-lockfile` |
-| MAUI workloads | workload recipe + `WorkloadMauiInfo` stamp | Version probe skipped on `hit=exact` (was ~6-7min); cached `<sdk>.<band>-workloads.json` is sanity-checked against the actual installed set |
+| MAUI workloads | OS/architecture + .NET SDK + workload id + workload-set version | Exact-key restore only; the Android Linux key is shared with NuGet dependency submission, and cold master submissions can seed it |
 | `BibleOnSite` obj + NuGet intermediates | `obj-<deps>-<stamp>` recipe | `app/BibleOnSite/obj` itself is excluded — stale signed intermediates break codesign |
 | iOS simulator state | toolchain id + device recipe + `tests.sqlite` signature | `Finish ... simulator setup` replays ownership/battery flags, `simctl bootstatus`, validates the clone |
 | Android AVD state | config recipe + emulator/SDK package stamps | One snapshot: booted state, system certs, resolved marker |
@@ -556,27 +563,39 @@ queue has rebuilt a replacement. CI currently assigns each merge-group run a
 unique concurrency key, so normal PR supersession does not remove these runs.
 
 `reap-obsolete-merge-groups.yml` runs `--apply` with `actions: write` when a
-PR closes, validation runs are requested/started/completed, or a queue branch is
-deleted. It consumes trusted default-branch code and GitHub metadata, never a
-candidate checkout or artifact. The `pull_request_target: closed` event
-provides the privileged metadata context for fork PRs too; its checkout is
-always the trusted base commit. Run events reconcile validation that starts
-after the merge, including re-runs that do not emit a `requested` event,
-without a scheduled polling job or a separate credential.
+merge lands on `master`, validation starts, or a queue branch is deleted. It
+consumes trusted default-branch code and GitHub metadata, never a candidate
+checkout or artifact. The `push` event is the direct merged-PR signal: every
+merged PR lands there, including fork PRs, and its checkout is the trusted
+merge commit. GitHub restricts `pull_request_target` on public repositories
+unless an Actions policy allows it, so this controller deliberately does not
+use that event. Run starts reconcile validation that starts after the merge,
+including re-runs that do not emit a `requested` event, without a scheduled
+polling job or a separate credential. Because every pass reconciles the whole active
+inventory, `requested` is intentionally absent as a second lifecycle trigger;
+`in_progress` still catches that validation before it consumes a runner.
 The merged-PR and unmerged-queue passes use independent job concurrency
-groups. Each pass coalesces its own pending events without interrupting a
-running cancellation; a PR event cannot evict the queue pass's pending work.
+groups. Each pass serializes its own pending events without interrupting a
+running cancellation; a merged-validation pass cannot evict the queue pass's
+pending work.
 Validation of the controller itself uses normal PR concurrency to cancel
 superseded test jobs.
 
 `cancel-merged-pr-runs.mjs` cancels active PR, merge-group and native PR quality
-runs whose associated PRs have merged. It covers every workflow, follows
-GitHub's native pagination once per active status and validates each immutable
-run again before cancellation. Active inventories are not atomic snapshots:
-their `total_count` can change while runs start or finish. Successful
-`gh api --paginate --slurp` completion follows all pagination links; malformed
-pages, failed requests and counts above GitHub's 1,000-result filtered-search
-limit stop the pass. Later native events reconcile status transitions.
+runs whose associated PRs have merged. It covers every workflow, reads active
+status inventories concurrently and validates each immutable run again before
+cancellation. Each inventory page is a separate bounded `gh api --include`
+request so multi-page pagination cannot consume one child process's whole 10s
+deadline. When a broad paginating inventory is crowded by this maintenance
+workflow's own `workflow_run` rows, the scan switches to exact validation-event
+scopes for that burst. Active inventories are not atomic snapshots: their
+`total_count` can change while runs start or finish. Malformed pages, failed
+requests after the bounded transient-read retry, and counts above GitHub's
+1,000-result filtered-search limit stop the pass. Later native events
+reconcile status transitions. Independent association reads are batched, while
+mutable commit associations are read again at the final fence. A fresh queue
+fence protects each small cancellation batch rather than being repeated once
+per candidate.
 Master pushes, releases, dispatches, open PRs and commits still
 referenced by the live queue are preserved. A merged PR's unfinished checks
 are redundant validation; its normal master CI and deployment remain

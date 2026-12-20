@@ -170,10 +170,11 @@ test("apply is scoped to trusted metadata events and never checks out candidate 
 
 test("workflow_run passes stay bounded: only CI starts and re-runs trigger",async()=>{
  // Every pass reconciles the whole queue, so one trigger per upstream start
- // suffices; completed adds a third redundant run per upstream run.
+ // suffices; requested duplicates an initial start and completed adds another
+ // redundant pass.
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");
  assert.match(text,/workflow_run:\s*([\s\S]*?)workflows: \[Continuous Integration\]/);
- assert.match(text,/workflow_run:[\s\S]*?types: \[requested, in_progress\]/);
+ assert.match(text,/workflow_run:[\s\S]*?types: \[in_progress\]/);
  assert.doesNotMatch(text,/workflow_run:[\s\S]*?completed/);
 });
 

@@ -18,13 +18,36 @@ public class ArticleService : BaseGraphQLService
     /// </summary>
     public static ArticleService Instance => _instance.Value;
 
+    private readonly ArticleContentCacheService _contentCache;
+    private readonly Func<int, int?> _starterRevisionFor;
+    private bool _revisionFieldUnsupported;
+
     private ArticleService() : base()
+    {
+        _contentCache = ArticleContentCacheService.Instance;
+        _starterRevisionFor = StarterRevisionFor;
+    }
+
+    public ArticleService(GraphQLHttpClient client) : this(client, ArticleContentCacheService.Instance)
     {
     }
 
-    public ArticleService(GraphQLHttpClient client) : base(client)
+    internal ArticleService(GraphQLHttpClient client, ArticleContentCacheService contentCache)
+        : this(client, contentCache, StarterRevisionFor)
     {
     }
+
+    internal ArticleService(
+        GraphQLHttpClient client,
+        ArticleContentCacheService contentCache,
+        Func<int, int?> starterRevisionFor) : base(client)
+    {
+        _contentCache = contentCache;
+        _starterRevisionFor = starterRevisionFor;
+    }
+
+    private static int? StarterRevisionFor(int articleId) =>
+        StarterService.Instance.GetArticleRevision(articleId);
 
     /// <summary>
     /// Fetches all articles for a specific perek from the API.
@@ -90,43 +113,84 @@ public class ArticleService : BaseGraphQLService
         }).OrderBy(a => a.Priority).ToList();
     }
 
+    private const string GetArticleByIdQuery = """
+        query ArticleById($id: Int!) {
+            articleById(id: $id) {
+                id
+                perekId
+                authorId
+                abstract
+                articleContent
+                name
+                priority
+                revision
+                readingMetric {
+                    wordCount
+                    estimatedSeconds
+                    wordsPerMinute
+                    calcVersion
+                    sourceHash
+                }
+                progressUnits {
+                    key
+                    wordCount
+                    cumulativeWords
+                }
+            }
+        }
+        """;
+
+    // The pre-rollout schema lacks revision. Keeping the legacy selection as a
+    // one-line transformation makes drift visible at compile review time.
+    private static readonly string GetArticleByIdLegacyQuery = string.Join('\n', GetArticleByIdQuery.Split('\n').Where(line => line.Trim() != "revision"));
+
+    private static bool HasUnknownRevisionField(GraphQLError[]? errors) =>
+        errors?.Any(error => error.Message.Contains("revision", StringComparison.OrdinalIgnoreCase)
+            && error.Message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase)) == true;
+
     /// <summary>
-    /// Fetches a single article by its ID, including full content.
+    /// Fetches a single article by its ID, including full content. Live-search
+    /// jumps bypass the durable cache because their excerpt may come from an
+    /// edit the starter snapshot has not observed yet.
     /// </summary>
-    public async Task<Article?> GetArticleByIdAsync(int articleId)
+    public Task<Article?> GetArticleByIdAsync(int articleId) => GetArticleByIdAsync(articleId, false);
+
+    public async Task<Article?> GetArticleByIdAsync(int articleId, bool bypassContentCache)
     {
+        var starterRevision = _starterRevisionFor(articleId);
+        if (!bypassContentCache && starterRevision is int expectedRevision)
+        {
+            var cached = await TryGetCachedArticleAsync(articleId, expectedRevision);
+            if (cached is not null)
+            {
+                var cachedArticle = cached.ToArticle(articleId, expectedRevision);
+                cachedArticle.Author = StarterService.Instance.Authors.FirstOrDefault(a => a.Id == cachedArticle.AuthorId);
+                return cachedArticle;
+            }
+        }
+
         var query = new GraphQLRequest
         {
-            Query = @"
-                query ArticleById($id: Int!) {
-                    articleById(id: $id) {
-                        id
-                        perekId
-                        authorId
-                        abstract
-                        articleContent
-                        name
-                        priority
-                        readingMetric {
-                            wordCount
-                            estimatedSeconds
-                            wordsPerMinute
-                            calcVersion
-                            sourceHash
-                        }
-                        progressUnits {
-                            key
-                            wordCount
-                            cumulativeWords
-                        }
-                    }
-                }",
+            Query = _revisionFieldUnsupported ? GetArticleByIdLegacyQuery : GetArticleByIdQuery,
             Variables = new Dictionary<string, object?> { ["id"] = articleId }
         };
 
         // Transport failures propagate to the caller's error surface — a
         // swallowed fetch reported "לא נמצא מאמר" for a network error.
+        // A pre-rollout API does not know `revision`; only that schema error
+        // retries once with the legacy query, while every transport failure
+        // still reaches the caller unchanged.
         var response = await Client.SendQueryAsync<ArticleByIdResponse>(query);
+
+        if (HasUnknownRevisionField(response.Errors))
+        {
+            // The schema cannot go backward within this process. Remember the
+            // rollback outcome so later article opens do not pay a failed
+            // round-trip before every legacy retry.
+            _revisionFieldUnsupported = true;
+            query.Query = GetArticleByIdLegacyQuery;
+            response = await Client.SendQueryAsync<ArticleByIdResponse>(query);
+        }
 
         if (response.Errors != null && response.Errors.Length > 0)
         {
@@ -143,7 +207,7 @@ public class ArticleService : BaseGraphQLService
         // Use StarterService authors if available (may be empty offline — that's ok)
         var author = StarterService.Instance.Authors.FirstOrDefault(a => a.Id == dto.AuthorId);
 
-        return new Article
+        var article = new Article
         {
             Id = dto.Id,
             PerekId = dto.PerekId,
@@ -152,10 +216,48 @@ public class ArticleService : BaseGraphQLService
             ArticleContent = dto.ArticleContent,
             Name = dto.Name ?? string.Empty,
             Priority = dto.Priority,
+            Revision = dto.Revision,
             ReadingMetric = dto.ReadingMetric?.ToModel(),
             ProgressUnits = dto.ProgressUnits?.Select(unit => unit.ToModel()).ToList() ?? [],
             Author = author
         };
+
+        if (dto.Revision is int fetchedRevision
+            && (starterRevision is null || starterRevision == fetchedRevision))
+        {
+            await TrySaveCachedArticleAsync(dto.Id, fetchedRevision, CachedArticlePayload.FromArticle(article));
+        }
+
+        return article;
+    }
+
+    private async Task<CachedArticlePayload?> TryGetCachedArticleAsync(int articleId, int revision)
+    {
+        try
+        {
+            return await _contentCache.GetAsync(articleId, revision);
+        }
+        #pragma warning disable S2221 // Durable cache is an optimization; a cache-store failure must fall back to the network path.
+        catch (Exception ex) //NOSONAR — cache failure falls back to the network path.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Article cache read failed for {articleId}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task TrySaveCachedArticleAsync(int articleId, int revision, CachedArticlePayload payload)
+    {
+        try
+        {
+            await _contentCache.SaveAsync(articleId, revision, payload);
+        }
+        #pragma warning disable S2221 // Durable cache is an optimization; a cache-store failure must not fail the article read.
+        catch (Exception ex) //NOSONAR — cache failure must not fail the article read.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Article cache write failed for {articleId}: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -172,6 +274,7 @@ public class ArticleService : BaseGraphQLService
                         perekId
                         authorId
                         abstract
+                        openingPreview
                         name
                         priority
                         readingMetric {
@@ -207,6 +310,7 @@ public class ArticleService : BaseGraphQLService
                 PerekId = dto.PerekId,
                 AuthorId = dto.AuthorId,
                 Abstract = dto.Abstract ?? string.Empty,
+                OpeningPreview = dto.OpeningPreview,
                 Name = dto.Name ?? string.Empty,
                 Priority = dto.Priority,
                 ReadingMetric = dto.ReadingMetric?.ToModel(),
@@ -272,6 +376,7 @@ public class ArticleService : BaseGraphQLService
                             authorId
                             perekId
                             source
+                            abstract
                             excerpt
                             score
                             readingMetric {
@@ -316,6 +421,7 @@ public class ArticleService : BaseGraphQLService
                     AuthorName = dto.AuthorName ?? string.Empty,
                     Name = dto.Name ?? string.Empty,
                     Source = dto.Source ?? string.Empty,
+                    Abstract = dto.Abstract ?? string.Empty,
                     Excerpt = dto.Excerpt ?? string.Empty,
                     Score = dto.Score,
                     ReadingMetric = dto.ReadingMetric?.ToModel()
@@ -346,6 +452,7 @@ public class ArticleService : BaseGraphQLService
         public string AuthorName { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Source { get; set; } = string.Empty;
+        public string Abstract { get; set; } = string.Empty;
         public string Excerpt { get; set; } = string.Empty;
         public float Score { get; set; }
         public ReadingMetric? ReadingMetric { get; set; }
@@ -379,6 +486,7 @@ public class ArticleService : BaseGraphQLService
         public int AuthorId { get; set; }
         public int PerekId { get; set; }
         public string? Source { get; set; }
+        public string? Abstract { get; set; }
         public string? Excerpt { get; set; }
         public float Score { get; set; }
         public ReadingMetricDto? ReadingMetric { get; set; }
@@ -411,8 +519,10 @@ public class ArticleService : BaseGraphQLService
         [JsonPropertyName("articleContent")]
         public string? ArticleContent { get; set; }
 
+        public string? OpeningPreview { get; set; }
         public string? Name { get; set; }
         public int Priority { get; set; }
+        public int? Revision { get; set; }
         public ReadingMetricDto? ReadingMetric { get; set; }
         public List<ReadingProgressUnitDto>? ProgressUnits { get; set; }
     }

@@ -1,4 +1,3 @@
-import { normalizedUniqueNameFromParam } from "./unique-name-param";
 import type {
 	AnimalKind,
 	AnimalPurity,
@@ -6,6 +5,7 @@ import type {
 	EntityType,
 	PersonRole,
 } from "./types";
+import { normalizedUniqueNameFromParam } from "./unique-name-param";
 
 /** Subcategories are always reached through a parent entity type listing. */
 export type SubCategoryKey = PersonRole | AnimalKind | AnimalPurity;

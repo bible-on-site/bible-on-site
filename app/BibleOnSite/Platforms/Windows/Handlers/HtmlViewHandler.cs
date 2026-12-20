@@ -30,6 +30,15 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     /// baseline (#2723).</summary>
     private const double ScriptRaise = 0.33;
 
+    /// <summary>Breathing room above and below a horizontal rule, in em of the
+    /// view's font size.</summary>
+    private const double HorizontalRuleGapEm = 0.75;
+
+    private static readonly global::Windows.UI.ViewManagement.UISettings TextSettings = new();
+
+    private const string HorizontalRuleTag = "html-hr";
+    private readonly List<Microsoft.UI.Xaml.Controls.Border> _horizontalRules = [];
+
     /// <summary>The brush a document <see cref="Hyperlink"/> paints with — the
     /// inline reference's color the note markers must match.</summary>
     private static WinBrush AccentBrush =>
@@ -40,16 +49,18 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
-        [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.HtmlContent)] = MapContent,
         [nameof(HtmlView.TextColor)] = MapTextColor,
-        [nameof(HtmlView.FontSize)] = MapFontSize,
-        [nameof(HtmlView.FontFactor)] = MapFontFactor,
-        [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
-        [nameof(HtmlView.TextDirection)] = MapTextDirection,
-        [nameof(HtmlView.LineHeight)] = MapLineHeight,
-        [nameof(HtmlView.H1FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H2FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H3FontSizeMultiplier)] = MapHeaderStyles
+        [nameof(HtmlView.FontSize)] = MapContent,
+        [nameof(HtmlView.FontFactor)] = MapContent,
+        // StyleChanged rebuilds the blocks and their hosted controls. Request new bounds here.
+        [nameof(HtmlView.ReadingLetterSpacing)] = (_, view) => ((IView)view).InvalidateMeasure(),
+        [nameof(HtmlView.TextAlignment)] = MapContent,
+        [nameof(HtmlView.TextDirection)] = MapContent,
+        [nameof(HtmlView.LineHeight)] = MapContent,
+        [nameof(HtmlView.H1FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H2FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H3FontSizeMultiplier)] = MapContent
     };
 
     public HtmlViewHandler() : base(PropertyMapper)
@@ -70,19 +81,31 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
     protected override void ConnectHandler(RichTextBlock platformView)
     {
         base.ConnectHandler(platformView);
+        platformView.SizeChanged += OnPlatformViewSizeChanged;
+        platformView.Loaded += OnPlatformViewLoaded;
         VirtualView.HtmlContentChanged += OnHtmlContentChanged;
         VirtualView.StyleChanged += OnStyleChanged;
     }
 
     protected override void DisconnectHandler(RichTextBlock platformView)
     {
+        platformView.SizeChanged -= OnPlatformViewSizeChanged;
+        platformView.Loaded -= OnPlatformViewLoaded;
+        _horizontalRules.Clear();
         VirtualView.HtmlContentChanged -= OnHtmlContentChanged;
         VirtualView.StyleChanged -= OnStyleChanged;
         base.DisconnectHandler(platformView);
     }
 
+    private void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) => UpdateHorizontalRuleWidths();
+    private void OnPlatformViewLoaded(object sender, RoutedEventArgs e) => UpdateHorizontalRuleWidths();
+
     private void OnHtmlContentChanged(object? sender, EventArgs e) => UpdateContent();
     private void OnStyleChanged(object? sender, EventArgs e) => UpdateContent();
+
+    private int GetCharacterSpacing(double fontSize) =>
+        TextSpacing.ToWindows(VirtualView.ReadingLetterSpacing,
+            fontSize * (PlatformView.IsTextScaleFactorEnabled ? TextSettings.TextScaleFactor : 1));
 
     private void UpdateContent()
     {
@@ -91,7 +114,9 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
             return;
         }
 
+        PlatformView.CharacterSpacing = GetCharacterSpacing(VirtualView.EffectiveFontSize);
         PlatformView.Blocks.Clear();
+        _horizontalRules.Clear();
 
         var html = VirtualView.HtmlContent;
         if (string.IsNullOrEmpty(html))
@@ -101,7 +126,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
         try
         {
-            // Parse HTML using HtmlAgilityPack
             var doc = new HtmlDocument();
             doc.LoadHtml(html);
 
@@ -125,7 +149,6 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 }
             };
 
-            // Set flow direction for RTL
             if (VirtualView.TextDirection == HtmlTextDirection.Rtl)
             {
                 PlatformView.FlowDirection = WinFlowDirection.RightToLeft;
@@ -135,16 +158,15 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 PlatformView.FlowDirection = WinFlowDirection.LeftToRight;
             }
 
-            // Parse HTML nodes
             ParseNode(doc.DocumentNode, paragraph.Inlines);
             PlatformView.Blocks.Add(paragraph);
+            UpdateHorizontalRuleWidths();
         }
 #pragma warning disable S2221 // Deliberate failure boundary: HTML render failure falls back to plain text
         catch (Exception ex) //NOSONAR — HTML render failure falls back to plain text.
         {
 #pragma warning restore S2221
             System.Diagnostics.Debug.WriteLine($"HtmlViewHandler Windows error: {ex.Message}");
-            // Fallback to plain text
             var paragraph = new Paragraph { FontSize = VirtualView.EffectiveFontSize };
             paragraph.Inlines.Add(new Run { Text = html });
             PlatformView.Blocks.Add(paragraph);
@@ -222,7 +244,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                 case "H5":
                 case "H6":
                     // Headers: bold, larger font, own line
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                         inlines.Add(new LineBreak()); // Extra spacing before header
@@ -240,6 +262,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                             _ => VirtualView.EffectiveFontSize * 1.05
                         }
                     };
+                    headerSpan.CharacterSpacing = GetCharacterSpacing(headerSpan.FontSize);
                     ParseNode(child, headerSpan.Inlines, inFootnotes);
                     headerBold.Inlines.Add(headerSpan);
                     inlines.Add(headerBold);
@@ -283,10 +306,22 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                     inlines.Add(new LineBreak());
                     break;
 
+                case "HR":
+                    /* RichTextBlock has no block-level inline object, so the
+                       native Border rides in an InlineUIContainer. LineBreaks
+                       only position the container line; no separator glyph or
+                       placeholder text enters copied prose (#4083). */
+                    if (inlines.Count > 0 && inlines[inlines.Count - 1] is not LineBreak)
+                    {
+                        inlines.Add(new LineBreak());
+                    }
+                    inlines.Add(new InlineUIContainer { Child = MakeHorizontalRule() });
+                    inlines.Add(new LineBreak());
+                    break;
+
                 case "P":
                 case "DIV":
-                    // Add line break before block elements
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -301,7 +336,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                        right under RTL — matching the other platforms'
                        paragraph accent (#3443). It's a native element, so
                        nothing enters the copied or accessibility text. */
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -338,7 +373,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
 
                 case "UL":
                 case "OL":
-                    if (inlines.Count > 0)
+                    if (inlines.Count > 0 && !EndsWithHorizontalRuleBreak(inlines))
                     {
                         inlines.Add(new LineBreak());
                     }
@@ -373,6 +408,50 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
                     ParseNode(child, inlines, inFootnotes);
                     break;
             }
+        }
+    }
+
+    /// <summary>Whether the current line input already ends at a horizontal
+    /// rule's own break, so the next block does not add a duplicate one.</summary>
+    private static bool EndsWithHorizontalRuleBreak(InlineCollection inlines) =>
+        inlines.Count >= 2 &&
+        inlines[inlines.Count - 1] is LineBreak &&
+        inlines[inlines.Count - 2] is InlineUIContainer
+        {
+            Child: Microsoft.UI.Xaml.Controls.Border { Tag: string tag }
+        } &&
+        tag == HorizontalRuleTag;
+
+    /// <summary>A thin native rule hosted inside the rich text. Its width is
+    /// explicit because InlineUIContainer sizes to its child rather than the
+    /// prose column; SizeChanged keeps it aligned with the view.</summary>
+    private Microsoft.UI.Xaml.Controls.Border MakeHorizontalRule()
+    {
+        var gap = VirtualView.EffectiveFontSize * HorizontalRuleGapEm;
+        var rule = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Height = 1,
+            Width = HorizontalRuleWidth(),
+            Margin = new Microsoft.UI.Xaml.Thickness(0, gap, 0, gap),
+            Background = AccentBrush,
+            Opacity = 0.35,
+            Tag = HorizontalRuleTag
+        };
+        _horizontalRules.Add(rule);
+        return rule;
+    }
+
+    private double HorizontalRuleWidth()
+    {
+        var width = (PlatformView?.ActualWidth ?? 0) - 1;
+        return double.IsFinite(width) && width > 0 ? width : 0;
+    }
+
+    private void UpdateHorizontalRuleWidths()
+    {
+        foreach (var rule in _horizontalRules)
+        {
+            rule.Width = HorizontalRuleWidth();
         }
     }
 
@@ -468,6 +547,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         var text = new RichTextBlock
         {
             FontSize = VirtualView.EffectiveFontSize,
+            CharacterSpacing = PlatformView.CharacterSpacing,
             FontFamily = PlatformView.FontFamily,
             Foreground = PlatformView.Foreground,
             TextWrapping = WinTextWrapping.Wrap,
@@ -501,14 +581,18 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         return new Microsoft.UI.Xaml.Controls.TextBlock
         {
             FontSize = size,
+            CharacterSpacing = GetCharacterSpacing(size),
             Foreground = foreground ?? PlatformView.Foreground,
             FontFamily = PlatformView.FontFamily,
             RenderTransform = new TranslateTransform { Y = -(VirtualView.EffectiveFontSize * ScriptRaise) }
         };
     }
 
-    private static void MapHtmlContent(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
+    private static void MapContent(HtmlViewHandler handler, HtmlView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        handler.UpdateContent();
+    }
 
     private static void MapTextColor(HtmlViewHandler handler, HtmlView view)
     {
@@ -529,21 +613,4 @@ public class HtmlViewHandler : ViewHandler<HtmlView, RichTextBlock>
         handler.UpdateContent();
     }
 
-    private static void MapFontSize(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapFontFactor(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapTextAlignment(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapTextDirection(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapLineHeight(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
-
-    private static void MapHeaderStyles(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
 }

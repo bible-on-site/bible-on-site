@@ -12,7 +12,7 @@ const installationKeys = new Set(["kind", "phase", "udid", "nonce", "deadlineMs"
 // One parent owns the run's normal simulator transition and device readers.
 // A later lost simulator cannot obtain another boot by creating a fresh child.
 export async function observeIosPreparations({ udid, expectedBundleSha256, readerFactories, report = () => {},
-  installer, appPath, keepData = false,
+  installer, appPath, keepData = false, deviceBooted, requiredReaderIndexes = [],
 }) {
   assert(uuid.test(udid ?? ""), "An exact simulator UUID is required.");
   assert.equal(typeof expectedBundleSha256, "function");
@@ -44,7 +44,39 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
   digestTask.catch(() => {});
   let closing = false, failure, cleanupUncertainty, stopped, readerStop, startup, bundleHash, claimed = false, reserved, installing, ready;
   const killFailures = [];
-  const stopReaders = () => readerStop ??= stopNativeLogStreams(readers);
+  const degradedSources = new Set(), confirmingSources = new Set(),
+    requiredSources = new Set(requiredReaderIndexes.map(String));
+  const stopReaders = () => readerStop ??= stopNativeLogStreams(readers, {
+    ignore: (error, index) => degradedSources.has(String(index))
+      && String(error?.message ?? error).startsWith("Native log stream exited unexpectedly:"),
+  });
+  const confirmReaderExit = async index => {
+    const source = String(index);
+    if (closing || confirmingSources.has(source)) return;
+    confirmingSources.add(source);
+    report({ phase: "reader", event: "exited", udid, source, at: new Date().toISOString() });
+    let booted = false;
+    try {
+      booted = deviceBooted ? await deviceBooted(lifetime.signal) : false;
+    } catch (error) {
+      if (!closing) {
+        failure ??= new Error("Could not verify the simulator after an owned iOS reader exited.", { cause: error });
+        lifetime.abort(failure);
+      }
+      return;
+    }
+    if (closing) return;
+    if (!booted || requiredSources.has(source)) {
+      failure ??= new Error(booted
+        ? "A required iOS reader exited while the simulator remained booted."
+        : "An owned iOS reader exited and the simulator is not booted.");
+      lifetime.abort(failure);
+      return;
+    }
+    degradedSources.add(source);
+    readerState.lose(source);
+    report({ phase: "reader", event: "degraded", udid, source, at: new Date().toISOString() });
+  };
   const reply = (response, status, value) => {
     if (!response.destroyed) response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
   };
@@ -55,7 +87,11 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
         const reader = factory(chunk => readerState.write(chunk, String(index)));
         readers.push(reader);
         reader.completion.then(() => {
-          if (!closing) { failure ??= new Error("An owned iOS reader exited."); lifetime.abort(failure); }
+          if (closing) return;
+          const confirming = confirmReaderExit(index);
+          handlers.add(confirming);
+          confirming.finally(() => handlers.delete(confirming))
+            .catch(error => { failure ??= error; lifetime.abort(failure); });
         }, error => { failure ??= error; lifetime.abort(failure); });
       }
       // Both pipes share this one reader cap and the original session deadline.
@@ -132,6 +168,11 @@ export async function observeIosPreparations({ udid, expectedBundleSha256, reade
         signal.throwIfAborted();
         if (bundleHash !== value.bundleSha256) throw new Error("Installer bundle differs from the parent's exact source.");
         report({ phase: "reserved", udid, nonce: value.nonce, state: value.state, transitionAllowed, at: new Date().toISOString() });
+        // Device-scoped log streams can attach as soon as the simulator is
+        // booted. Start them beside the install instead of serializing their
+        // slow CoreSimulator/XPC startup after the last simctl command; the
+        // ready phase still joins the same attachment before acknowledging.
+        if (value.state === "Booted") attachReaders(lifetime.signal).catch(() => {});
         return reply(response, 200, { kind: "ios-preparation-reservation/1", udid, nonce: value.nonce, transitionAllowed });
       }
       if (!reserved || reserved.ready || reserved.nonce !== value.nonce || reserved.hash !== value.bundleSha256 ||

@@ -39,8 +39,11 @@ public class Author
         }
     }
 
+    /// <summary>URL to one author's high-resolution image.</summary>
+    public static string ImageUrlFor(int id) => $"{ImageBaseUrl}/high-res/{id}.jpg";
+
     /// <summary>
     /// URL to the author's image (high resolution).
     /// </summary>
-    public string ImageUrl => $"{ImageBaseUrl}/high-res/{Id}.jpg";
+    public string ImageUrl => ImageUrlFor(Id);
 }

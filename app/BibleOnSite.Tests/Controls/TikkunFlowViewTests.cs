@@ -1,6 +1,7 @@
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
+using BibleOnSite.Services;
 using FluentAssertions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
@@ -38,10 +39,10 @@ public class TikkunFlowViewTests
             var provider = new Mock<IDispatcherProvider>();
             provider.Setup(p => p.GetForCurrentThread()).Returns(dispatcher.Object);
             DispatcherProvider.SetCurrent(provider.Object);
-            View = new TikkunFlowView((word, size) =>
+            View = new TikkunFlowView((word, size, spacing) =>
             {
                 Shapes.Add((word, size));
-                var run = TikkunFont.Shape(word, size);
+                var run = TikkunFont.Shape(word, size, spacing);
                 Runs[(word, size)] = run;
                 return run;
             });
@@ -85,6 +86,7 @@ public class TikkunFlowViewTests
         rig.View.RepeatEachPasuk = true;
         rig.View.HideMarks = true;
         rig.View.TextDisplayRevision = 7;
+        rig.View.LetterSpacing.Should().Be(TextSpacing.DefaultReading);
         rig.View.TextFontSize = 24;
         rig.View.RepeatEachPasuk.Should().BeTrue();
         rig.View.HideMarks.Should().BeTrue();
@@ -96,6 +98,46 @@ public class TikkunFlowViewTests
         rig.View.Pasukim = null;
         rig.View.Pasukim.Should().BeNull();
     }
+
+
+#if DEBUG
+    [Fact]
+    public void draw_publishes_repaint_version_and_mark_visibility_in_the_debug_probe()
+    {
+        using var rig = new Rig("וַיַּ֧רְא");
+        var scrollView = new ScrollView { Content = new VerticalStackLayout { Children = { rig.View } } };
+
+        rig.Draw();
+        SemanticProperties.GetDescription(scrollView).Should().Be("trv:1;tmh:0");
+        rig.Draw();
+        SemanticProperties.GetDescription(scrollView).Should().Be("trv:1;tmh:0",
+            "a repeated canvas pass without a repaint request does not churn accessibility");
+
+        ReaderScrollTop.NoteScrollOffset(scrollView, 1042);
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:1;tmh:0",
+            "the scroll-offset probe preserves the render probe on their shared carrier");
+
+        rig.View.HideMarks = true;
+        rig.Draw();
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:2;tmh:1",
+            "the render probe preserves the scroll offset on their shared carrier");
+
+        rig.View.TextDisplayRevision++;
+        rig.Draw();
+        SemanticProperties.GetDescription(scrollView).Should().Be("tsy:1042;trv:3;tmh:1");
+    }
+
+    [Fact]
+    public void draw_without_a_containing_scrollview_leaves_the_debug_probe_unpublished()
+    {
+        using var rig = new Rig("וַיַּ֧רְא");
+
+        rig.Draw();
+
+        SemanticProperties.GetDescription(rig.View).Should().BeNull(
+            "the probe rides on the scroll carrier whose accessibility node iOS exposes");
+    }
+#endif
 
     [Theory]
     [InlineData(null, 360)]
@@ -166,9 +208,11 @@ public class TikkunFlowViewTests
         using var rig = new Rig("וַיַּ֧רְא");
         rig.Draw();
         var originalWidth = rig.Runs[("וַיַּ֧רְא", 18)].Width;
+        var gaps = 3 * (float)rig.View.LetterSpacing;
         rig.View.TextFontSize = 36;
         var enlarged = rig.Draw();
-        rig.Runs[("וַיַּ֧רְא", 36)].Width.Should().BeApproximately(originalWidth * 2, 0.001f);
+        rig.Runs[("וַיַּ֧רְא", 36)].Width.Should().BeApproximately(
+            (originalWidth - gaps) * 2 + gaps, 0.001f, "spacing is measured in DIPs, independent of font size");
         rig.View.HideMarks = true;
         rig.Draw().Should().Equal(enlarged.Where(p => !p.IsMark));
         rig.View.Pasukim = [PasukOf("מֶלֶךְ")];
@@ -177,6 +221,41 @@ public class TikkunFlowViewTests
         rig.Draw();
         rig.Shapes.Count(s => s.Text == "וַיַּ֧רְא" && Math.Abs(s.Size - 36) < 0.01f)
             .Should().Be(2, "old chapters' cached glyphs are released");
+    }
+
+    [Fact]
+    public void live_spacing_changes_reshape_and_rewrap_existing_words_and_reclaim_stale_runs()
+    {
+        const string word = "בְּרֵאשִׁ֖ית";
+        const string key = nameof(PreferencesService.ReadingLetterSpacing);
+        using var rig = new Rig($"{word} {word}");
+        var page = new ContentPage { Content = rig.View };
+        page.Resources[key] = 0.0;
+        rig.View.TextFontSize = 36;
+        // Choose a column which exactly fits the marker and both words
+        // without tracking. Wider tracking must move the second word down.
+        rig.Draw(900);
+        var original = rig.Runs[(word, 36)];
+        var markerWidth = rig.Runs.Single(entry => entry.Key.Item1 == "א").Value.Width;
+        var width = 24 + markerWidth + 2 * (original.Width + rig.Runs[(" ", 36)].Width) + 1;
+        var regular = rig.Draw(width);
+        var height = rig.View.HeightRequest;
+        regular.Where(p => p.Text == word).Select(p => p.Y).Distinct().Should().ContainSingle();
+
+        page.Resources[key] = 2.0;
+        var spaced = rig.Draw(width);
+        rig.View.LetterSpacing.Should().Be(2);
+        rig.Runs[(word, 36)].Width.Should().BeApproximately(original.Width + 10, 0.001f);
+        spaced.Where(p => p.Text == word).Select(p => p.Y).Distinct().Should().HaveCount(2);
+        rig.View.HeightRequest.Should().BeGreaterThan(height);
+        rig.View.HideMarks = true;
+        rig.Draw(width).Should().Equal(spaced.Where(p => !p.IsMark));
+
+        page.Resources[key] = 0.0;
+        rig.Draw(width);
+        rig.View.HeightRequest.Should().Be(height);
+        rig.Runs[(word, 36)].Width.Should().Be(original.Width);
+        rig.Shapes.Count(s => s.Text == word).Should().Be(3, "each spacing keeps only its own runs");
     }
 
     [Fact]
@@ -197,7 +276,29 @@ public class TikkunFlowViewTests
         using var rig = new Rig(word);
         rig.Draw().Count(p => p.Text == word).Should().Be(1);
         rig.Runs[(word, 18)].Glyphs.Should().HaveCount(80);
-        rig.Runs[(word, 18)].Width.Should().BeGreaterThan(336);
+        var width = rig.Runs[(word, 18)].Width;
+        width.Should().BeGreaterThan(336);
+        rig.Canvas.Verify(c => c.Scale(336 / width, 336 / width), Times.Once);
+    }
+
+    [Fact]
+    public void marked_maqaf_run_fits_a_narrow_screen_at_large_text_and_maximum_tracking()
+    {
+        const string word = "הָאֲחַשְׁדַּרְפְּנִֽים־וְהַפַּחוֹת֩";
+        using var rig = new Rig(word);
+        rig.View.TextFontSize = 36;
+        rig.View.LetterSpacing = PreferencesService.MaxReadingLetterSpacing;
+
+        var shown = rig.Draw(320);
+        var run = rig.Runs[(word, 36)];
+        run.Width.Should().BeGreaterThan(296);
+        var paint = shown.Where(p => p.Text == word).ToArray();
+        paint.Select(p => p.IsMark).Should().Equal(false, true);
+        paint.Should().OnlyContain(p => Math.Abs(p.X - 12) < 0.001f, "both layers start inside the content padding");
+        rig.View.HideMarks = true;
+        rig.Draw(320).Should().Equal(shown.Where(p => !p.IsMark));
+        var fit = 296 / run.Width;
+        rig.Canvas.Verify(c => c.Scale(fit, fit), Times.Exactly(2));
     }
 
     [Fact]

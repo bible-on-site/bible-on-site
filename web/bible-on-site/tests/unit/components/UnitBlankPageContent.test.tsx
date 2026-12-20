@@ -175,16 +175,18 @@ function last<T>(items: T[]): T {
 	return item;
 }
 
-function clickPerush(name = 'רש"י') {
+// Selection starts a request in an effect. Flush its resolved mock and
+// React's follow-up render before checking the view and document title.
+async function clickPerush(name = 'רש"י') {
 	const props = last(perushimSectionProps);
-	act(() => {
+	await act(async () => {
 		(props.onPerushClick as (p: { name: string }) => void)({ name });
 	});
 }
 
-function clickArticle(id = 7) {
+async function clickArticle(id = 7) {
 	const props = last(articlesSectionProps);
-	act(() => {
+	await act(async () => {
 		(props.onArticleClick as (a: { id: number }) => void)({ id });
 	});
 }
@@ -252,9 +254,9 @@ describe("UnitBlankPageContent", () => {
 			perushTitle: (n: string) => `${n} על פרשה`,
 		});
 
-		clickPerush();
+		await clickPerush();
 		expect(onNavigate).toHaveBeenCalledWith("perush", 'רש"י');
-		await screen.findByTestId("unit-perush-full-view");
+		expect(screen.getByTestId("unit-perush-full-view")).toBeInTheDocument();
 
 		expect(mockGetUnitBookPerushNotes).toHaveBeenCalledWith(
 			"masora",
@@ -294,9 +296,9 @@ describe("UnitBlankPageContent", () => {
 		const onContentTitle = jest.fn();
 		renderPage({ onNavigate, onContentTitle });
 
-		clickArticle(7);
+		await clickArticle(7);
 		expect(onNavigate).toHaveBeenCalledWith("article", "7");
-		await screen.findByTestId("article-full-view");
+		expect(screen.getByTestId("article-full-view")).toBeInTheDocument();
 		expect(mockGetArticleForBook).toHaveBeenCalledWith(7);
 		expect(onContentTitle).toHaveBeenLastCalledWith("ARTICLE_TITLE:מאמר ראשון");
 
@@ -423,12 +425,10 @@ describe("UnitBlankPageContent", () => {
 				initialSlug: kind === "article" ? "7" : PERUSHIM[0].name,
 				onContentTitle,
 			});
-			clickArticle(9);
-			await screen.findByTestId("article-full-view");
-			await waitFor(() =>
-				expect(onContentTitle).toHaveBeenLastCalledWith(
-					"ARTICLE_TITLE:Current article",
-				),
+			await clickArticle(9);
+			expect(screen.getByTestId("article-full-view")).toBeInTheDocument();
+			expect(onContentTitle).toHaveBeenLastCalledWith(
+				"ARTICLE_TITLE:Current article",
 			);
 			await act(async () => {
 				if (outcome === "reject") {

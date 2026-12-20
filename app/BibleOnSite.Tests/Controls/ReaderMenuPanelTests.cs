@@ -314,9 +314,10 @@ public class ReaderMenuPanelTests : IDisposable
         var action = buttons[0];
         action.AutomationId.Should().Be("ReaderToolsBookmark");
         action.IsVisible.Should().BeTrue();
-        action.Text.Should().Be("סימנייה");
-        SemanticProperties.GetDescription(action).Should().Be("שמירת סימנייה: ויקרא א");
-        ToolTipProperties.GetText(action).Should().Be("שמירת סימנייה: ויקרא א");
+        action.Text.Should().Be("סימניה");
+        action.ImageSource.Should().BeOfType<FontImageSource>().Which.Glyph.Should().Be(FluentUI.bookmark_20_regular);
+        SemanticProperties.GetDescription(action).Should().Be("שמירת סימניה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("שמירת סימניה: ויקרא א");
         action.BorderWidth.Should().Be(1);
         action.FontAttributes.Should().Be(FontAttributes.None);
 
@@ -324,8 +325,10 @@ public class ReaderMenuPanelTests : IDisposable
         action.SendClicked();
         menu.IsOpen.Should().BeFalse();
         preferences.IsBookmarked(perek.PerekId).Should().BeTrue();
-        SemanticProperties.GetDescription(action).Should().Be("הסרת סימנייה: ויקרא א");
-        ToolTipProperties.GetText(action).Should().Be("הסרת סימנייה: ויקרא א");
+        action.Text.Should().Be("הסר סימניה");
+        action.ImageSource.Should().BeOfType<FileImageSource>().Which.File.Should().Be("bookmark_filled.png");
+        SemanticProperties.GetDescription(action).Should().Be("הסר סימניה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("הסר סימניה: ויקרא א");
         action.BorderWidth.Should().Be(2);
         action.FontAttributes.Should().Be(FontAttributes.Bold);
 
@@ -333,15 +336,18 @@ public class ReaderMenuPanelTests : IDisposable
         action.SendClicked();
         menu.IsOpen.Should().BeFalse();
         preferences.IsBookmarked(perek.PerekId).Should().BeFalse();
-        action.Text.Should().Be("סימנייה");
-        SemanticProperties.GetDescription(action).Should().Be("שמירת סימנייה: ויקרא א");
-        ToolTipProperties.GetText(action).Should().Be("שמירת סימנייה: ויקרא א");
+        action.Text.Should().Be("סימניה");
+        action.ImageSource.Should().BeOfType<FontImageSource>().Which.Glyph.Should().Be(FluentUI.bookmark_20_regular);
+        SemanticProperties.GetDescription(action).Should().Be("שמירת סימניה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("שמירת סימניה: ויקרא א");
         action.BorderWidth.Should().Be(1);
         action.FontAttributes.Should().Be(FontAttributes.None);
 
         preferences.AddBookmark(perek.PerekId);
-        SemanticProperties.GetDescription(action).Should().Be("הסרת סימנייה: ויקרא א");
-        ToolTipProperties.GetText(action).Should().Be("הסרת סימנייה: ויקרא א");
+        action.Text.Should().Be("הסר סימניה");
+        action.ImageSource.Should().BeOfType<FileImageSource>().Which.File.Should().Be("bookmark_filled.png");
+        SemanticProperties.GetDescription(action).Should().Be("הסר סימניה: ויקרא א");
+        ToolTipProperties.GetText(action).Should().Be("הסר סימניה: ויקרא א");
         action.BorderWidth.Should().Be(2);
         action.FontAttributes.Should().Be(FontAttributes.Bold);
     }

@@ -6,6 +6,8 @@ jest.mock("../../../src/lib/api-client", () => ({
 }));
 jest.mock("next/server", () => ({ connection: jest.fn() }));
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import { NumbersSection } from "@/app/components/NumbersSection";
 import { query } from "../../../src/lib/api-client";
@@ -75,5 +77,19 @@ describe("NumbersSection", () => {
 		// מאמרים (no collection route), איורים and פרקים מוקלטים (no
 		// gallery/recording browse) must stay ordinary text (#2397).
 		expect(screen.getAllByRole("link").length).toBe(expected.length);
+	});
+
+	it("visibility-hides the inactive fixed word without removing its layout box", () => {
+		const css = readFileSync(
+			path.resolve(
+				__dirname,
+				"../../../src/app/components/NumbersSection.module.css",
+			),
+			"utf8",
+		);
+		const hidden = /\.wordHidden\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+		expect(hidden).toContain("opacity: 0");
+		expect(hidden).toContain("visibility: hidden");
+		expect(hidden).not.toContain("display: none");
 	});
 });

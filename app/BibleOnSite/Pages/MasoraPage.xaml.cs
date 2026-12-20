@@ -112,6 +112,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
     }
@@ -379,7 +380,6 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 _carousel.IsInitializing = false;
             }
 
-            // Hide loading overlay — carousel is ready
             CarouselLoadingOverlay.Hide();
             _carousel.ResnapAfterLoad();
 
@@ -387,7 +387,6 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
             // unit resolved, so the resolved-identity emit lives here (#3378).
             SetAnalyticsScreenForUnit();
 
-            // Update articles count badge
             await UpdateArticlesCountAsync();
 
             // Preload rows for adjacent units so the next swipe is instant
@@ -603,8 +602,8 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
     /// <summary>
     /// The transient surface that owns input right now, in the shared
     /// foreground-first order — <see cref="ReaderBackSurface.None"/> means a
-    /// plain Back falls through to navigation and PgUp/PgDn may step units
-    /// (#2766).
+    /// plain Back falls through to navigation and unit stepping may use
+    /// PgUp/PgDn or the horizontal arrows (#2766).
     /// </summary>
     private ReaderBackSurface ResolveBackOwner() => ReaderBackPolicy.Resolve(
         exitFullScreenVisible: ExitFullScreenButton.IsVisible,

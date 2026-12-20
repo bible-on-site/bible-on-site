@@ -59,10 +59,10 @@ Resources:
             "rules": [
               {
                 "rulePriority": 1,
-                "description": "Retain the newest website ARM migration x86 fallback",
+                "description": "Retain the newest verified website ARM64 rollback index",
                 "selection": {
                   "tagStatus": "tagged",
-                  "tagPrefixList": ["rollback-website-arm64-x86-"],
+                  "tagPrefixList": ["rollback-website-arm64-v"],
                   "countType": "imageCountMoreThan",
                   "countNumber": 1
                 },

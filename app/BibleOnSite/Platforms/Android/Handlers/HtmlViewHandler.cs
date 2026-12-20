@@ -24,17 +24,18 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 {
     public static IPropertyMapper<HtmlView, HtmlViewHandler> PropertyMapper = new PropertyMapper<HtmlView, HtmlViewHandler>(ViewMapper)
     {
-        [nameof(HtmlView.HtmlContent)] = MapHtmlContent,
+        [nameof(HtmlView.HtmlContent)] = MapContent,
         [nameof(HtmlView.TextColor)] = (handler, view) =>
             handler.PlatformView.SetTextColor(handler.GetTextColor(view.TextColor)),
-        [nameof(HtmlView.FontSize)] = MapFontSize,
-        [nameof(HtmlView.FontFactor)] = MapFontFactor,
+        [nameof(HtmlView.FontSize)] = MapEffectiveFontSize,
+        [nameof(HtmlView.FontFactor)] = MapEffectiveFontSize,
+        [nameof(HtmlView.ReadingLetterSpacing)] = MapEffectiveFontSize,
         [nameof(HtmlView.TextAlignment)] = MapTextAlignment,
         [nameof(HtmlView.TextDirection)] = MapTextDirection,
         [nameof(HtmlView.LineHeight)] = MapLineHeight,
-        [nameof(HtmlView.H1FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H2FontSizeMultiplier)] = MapHeaderStyles,
-        [nameof(HtmlView.H3FontSizeMultiplier)] = MapHeaderStyles,
+        [nameof(HtmlView.H1FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H2FontSizeMultiplier)] = MapContent,
+        [nameof(HtmlView.H3FontSizeMultiplier)] = MapContent,
         [nameof(HtmlView.SearchMatchStart)] = (handler, _) => handler.UpdateMatchHighlight(),
         [nameof(HtmlView.SearchMatchLength)] = (handler, _) => handler.UpdateMatchHighlight()
     };
@@ -67,8 +68,8 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
     private static readonly BoundedLruCache<RenderKey, RenderedContent> RenderCache =
         new(maxEntries: 64, maxTotalSize: 1_500_000, measure: content => content.Text.Length);
 
-    /// <summary>Style inputs baked into the rendered spans. Alignment, font size and
-    /// line height are view-level (Gravity/TextSize/lineSpacing), so they are
+    /// <summary>Style inputs baked into the rendered spans. Alignment, font size,
+    /// character spacing and line height are view-level properties, so they are
     /// deliberately not part of the render key — changing them never re-parses.
     /// Dark mode IS baked in: the quote accent color lands inside the cached
     /// spans, so a theme flip must re-render rather than repaint (#3443).</summary>
@@ -110,7 +111,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
 
     protected override TextView CreatePlatformView()
     {
-        var textView = new TextView(Context);
+        var textView = new HtmlTextView(Context);
         textView.Typeface = this.GetRequiredService<IFontManager>()
             .GetTypeface(Microsoft.Maui.Font.OfSize(BrandFonts.RegularFamily, 14));
         textView.SetTextColor(GetTextColor());
@@ -359,7 +360,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             }
             if (System.Math.Abs(span.Scale - 1.0) > 0.0001)
             {
-                builder.SetSpan(new RelativeSizeSpan((float)span.Scale), span.Start, span.End, flags);
+                builder.SetSpan(new ScaledTextSpan((float)span.Scale), span.Start, span.End, flags);
             }
             if (span.Link is { } url)
             {
@@ -384,6 +385,23 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
             {
                 builder.SetSpan(new QuoteSpan(quoteColor), block.Start, block.End, SpanTypes.ExclusiveExclusive);
             }
+        }
+        /* Horizontal rules are painted line decoration, never text. Anchor
+           each one to a character on its boundary line so Android's paragraph
+           spans expand that line and draw the rule across the prose column. */
+        var ruleColor = key.Style.Dark
+            ? Android.Graphics.Color.Argb(0x59, 0xAA, 0xCB, 0xFF)
+            : Android.Graphics.Color.Argb(0x59, 0x15, 0x52, 0xAC);
+        foreach (var position in plan.HorizontalRulePositions)
+        {
+            if (HtmlRenderPlan.HorizontalRuleParagraph(plan.Text, position) is not { } paragraph ||
+                paragraph.End <= paragraph.Start)
+            {
+                continue;
+            }
+            var anchor = paragraph.Before ? paragraph.Start : paragraph.End - 1;
+            builder.SetSpan(new HorizontalRuleSpan(ruleColor, paragraph.Before),
+                anchor, anchor + 1, SpanTypes.ExclusiveExclusive);
         }
         return new RenderedContent(plan.Text, new SpannableString(builder));
     }
@@ -654,6 +672,139 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         }
     }
 
+    /// <summary>TextView that paints horizontal-rule spans in the space their
+    /// line-height span adds. Layout coordinates expose the owning line and
+    /// prose width directly, so no separator glyph or full-line background span
+    /// is needed.</summary>
+    private sealed class HtmlTextView : TextView
+    {
+        public HtmlTextView(Android.Content.Context context) : base(context)
+        {
+        }
+
+        protected override void OnDraw(Android.Graphics.Canvas canvas)
+        {
+            // The view background can be opaque in dark mode, so the rules
+            // must paint after the text pass rather than underneath it.
+            base.OnDraw(canvas);
+            DrawHorizontalRules(canvas);
+        }
+
+        private void DrawHorizontalRules(Android.Graphics.Canvas canvas)
+        {
+            if (TextFormatted is not ISpanned spanned || Layout is not { } layout ||
+                Paint is not { } textPaint)
+            {
+                return;
+            }
+            var spans = spanned.GetSpans(0, spanned.Length(),
+                Java.Lang.Class.FromType(typeof(HorizontalRuleSpan)));
+            if (spans == null || spans.Length == 0)
+            {
+                return;
+            }
+
+            var saveCount = canvas.Save();
+            canvas.Translate(CompoundPaddingLeft, TotalPaddingTop);
+            foreach (var spanObj in spans)
+            {
+                if (spanObj is not HorizontalRuleSpan rule)
+                {
+                    continue;
+                }
+                var spanStart = spanned.GetSpanStart(rule);
+                if (spanStart < 0)
+                {
+                    continue;
+                }
+                var line = layout.GetLineForOffset(spanStart);
+                rule.Draw(canvas, 0, layout.Width,
+                    layout.GetLineTop(line), layout.GetLineBaseline(line), layout.GetLineBottom(line),
+                    textPaint);
+            }
+            canvas.RestoreToCount(saveCount);
+        }
+    }
+
+    /// <summary>
+    /// Native horizontal-rule decoration. The span covers only a boundary
+    /// character, but Android invokes line-height spans for every wrapped line
+    /// in their paragraph — the callback therefore no-ops unless this line
+    /// contains the span start. Expanding the line instead of inserting glyphs
+    /// keeps copied prose and reading metrics text-only (#4083).
+    /// </summary>
+    private sealed class HorizontalRuleSpan : Java.Lang.Object, ILineHeightSpan
+    {
+        private readonly bool _before;
+        private readonly Android.Graphics.Paint _paint = new() { AntiAlias = true };
+
+        public HorizontalRuleSpan(Android.Graphics.Color color, bool before)
+        {
+            _before = before;
+            _paint.Color = color;
+        }
+
+        void ILineHeightSpan.ChooseHeight(Java.Lang.ICharSequence? text, int start, int end,
+            int spanstartv, int lineHeight, Android.Graphics.Paint.FontMetricsInt? fm)
+        {
+            // Android documents spanstartv as the span's start offset. Prefer
+            // the span itself when the input is spanned (the normal layout
+            // path); the offset is the ownership fallback for a plain wrapper.
+            var ownsLine = text is ISpanned spanned
+                ? OwnsLine(spanned, start, end)
+                : spanstartv >= start && spanstartv < end;
+            if (fm is null || !ownsLine)
+            {
+                return;
+            }
+            var fontHeight = fm.Descent - fm.Ascent;
+            var extra = System.Math.Max(1, fontHeight > 0 ? fontHeight : lineHeight);
+            if (_before)
+            {
+                fm.Ascent -= extra;
+                fm.Top -= extra;
+            }
+            else
+            {
+                fm.Descent += extra;
+                fm.Bottom += extra;
+            }
+        }
+
+        public void Draw(Android.Graphics.Canvas canvas, float left, float right,
+            float top, float baseline, float bottom, Android.Graphics.Paint textPaint)
+        {
+            var y = _before ? (top + baseline) / 2f : (baseline + bottom) / 2f;
+            _paint.StrokeWidth = System.Math.Max(1f, textPaint.TextSize / 18f);
+            canvas.DrawLine(left, y, right, y, _paint);
+        }
+
+        private bool OwnsLine(ISpanned text, int start, int end)
+        {
+            var spanStart = text.GetSpanStart(this);
+            return spanStart >= start && spanStart < end;
+        }
+    }
+
+    /// <summary>Like RelativeSizeSpan, but keep the current gap in pixels
+    /// when a heading or superscript changes the size of one em. Read the
+    /// paint at layout time so cached spans remain independent of preferences.</summary>
+    private sealed class ScaledTextSpan(float scale) : MetricAffectingSpan
+    {
+        public override void UpdateMeasureState(TextPaint? paint) => Apply(paint);
+        public override void UpdateDrawState(TextPaint? paint) => Apply(paint);
+
+        private void Apply(TextPaint? paint)
+        {
+            if (paint is not null)
+            {
+                var gap = paint.LetterSpacing * paint.TextSize;
+                paint.TextSize *= scale;
+                paint.LetterSpacing = TextSpacing.ToEm(gap, paint.TextSize);
+            }
+        }
+    }
+
     /// <summary>Paints a run with the view's resolved link color without any
     /// link behavior — generated note-list markers share the inline
     /// reference's color without inventing a link target (#2723). The color
@@ -693,29 +844,23 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
         }
     }
 
-    private static void MapHtmlContent(HtmlViewHandler handler, HtmlView view)
+    private static void MapContent(HtmlViewHandler handler, HtmlView view)
         => handler.UpdateContent();
 
-    private static void MapFontSize(HtmlViewHandler handler, HtmlView view)
+    private static void MapEffectiveFontSize(HtmlViewHandler handler, HtmlView view)
     {
-        if (handler.PlatformView != null)
+        if (handler.PlatformView is { } textView)
         {
-            handler.PlatformView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
+            textView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
+            // TextSize includes Android's nonlinear font scaling. Convert the
+            // requested gap to pixels before taking the em ratio.
+            var density = textView.Resources?.DisplayMetrics?.Density ?? 1f;
+            textView.LetterSpacing = TextSpacing.ToEm(view.ReadingLetterSpacing * density, textView.TextSize);
+            ReadingJustification.Apply(textView, view.TextAlignment == HtmlTextAlignment.Justify, view.ReadingLetterSpacing);
+            // Snapshot both letter spacing and justification in the background StaticLayout.
             handler.InvalidateMeasurement();
         }
     }
-
-    private static void MapFontFactor(HtmlViewHandler handler, HtmlView view)
-    {
-        if (handler.PlatformView != null)
-        {
-            handler.PlatformView.SetTextSize(ComplexUnitType.Sp, (float)view.EffectiveFontSize);
-            handler.InvalidateMeasurement();
-        }
-    }
-
-    private static void MapHeaderStyles(HtmlViewHandler handler, HtmlView view)
-        => handler.UpdateContent();
 
     private static void MapTextAlignment(HtmlViewHandler handler, HtmlView view)
     {
@@ -756,19 +901,7 @@ public class HtmlViewHandler : ViewHandler<HtmlView, TextView>
                 : Android.Views.GravityFlags.Left | Android.Views.GravityFlags.Top;
         }
 
-        // Justify complete lines in either direction. TextDirection and the RLM
-        // keep short paragraphs and their final line aligned to the RTL start.
-#pragma warning disable CA1416 // Platform compatibility
-        if (view.TextAlignment == HtmlTextAlignment.Justify &&
-            Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
-        {
-            handler.PlatformView.JustificationMode = Android.Text.JustificationMode.InterWord;
-        }
-        else if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.O)
-        {
-            handler.PlatformView.JustificationMode = Android.Text.JustificationMode.None;
-        }
-#pragma warning restore CA1416
+        ReadingJustification.Apply(handler.PlatformView, view.TextAlignment == HtmlTextAlignment.Justify, view.ReadingLetterSpacing);
 
         // Alignment lives on the view — no span rebuild needed, but the layout
         // inputs changed so any cached measure is stale.

@@ -133,3 +133,52 @@ for (const fail of [false, true])
 			}
 		},
 	);
+
+test("CLI failure journal keeps the rollout operation and phase", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "api-cli-failure-fields-")),
+		journal = join(dir, "handover.ndjson");
+	try {
+		await assert.rejects(
+			deployAPIWithHandover({
+				config: {},
+				journal,
+				deployer: {
+					async getLocalVersion() {
+						return "0.1.101";
+					},
+					async deploy() {},
+				},
+				dependencies: {
+					createCaller: () => ({ call() {}, close() {} }),
+					createTransport: () => ({
+						request() {},
+						observations: [],
+						dnsObservations: [],
+						close() {},
+					}),
+					run: async () => {
+						throw Object.assign(new Error("private-canary"), {
+							name: "TestFailure",
+							operation: "ListTagsForResource",
+							phase: "lease",
+						});
+					},
+				},
+			}),
+			/TestFailure/,
+		);
+		const rows = (await readFile(journal, "utf8"))
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		assert.deepEqual(rows.find((row) => row.event === "cli-failed").value, {
+			name: "TestFailure",
+			code: null,
+			operation: "ListTagsForResource",
+			phase: "lease",
+		});
+		assert.equal(JSON.stringify(rows).includes("private-canary"), false);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

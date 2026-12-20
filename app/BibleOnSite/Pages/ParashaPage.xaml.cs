@@ -90,6 +90,13 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             {
                 ChapterSearch.SetSource(_viewModel.Source);
             }
+            if (e.PropertyName == nameof(ParashaViewModel.Articles) &&
+                _chrome.IsShowingArticles)
+            {
+                // A minhag change reloads the article list behind the open
+                // grid — the explicit ItemsSource must follow it.
+                ArticlesCollection.ItemsSource = _viewModel.Articles;
+            }
             if (e.PropertyName == nameof(ParashaViewModel.IsShnayimMikraEnabled) ||
                 e.PropertyName == nameof(ParashaViewModel.FontFactor))
             {
@@ -174,6 +181,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 IsSelectableUnit = unitId => unitId > 0,
                 CurrentUnitId = () => _viewModel.UnitId,
                 NavigateToUnitAsync = unitId => _viewModel.NavigateToUnitAsync(unitId),
+                TryNavigateUnit = ((IWindowsUnitNavSurface)this).TryNavigateUnit,
                 FullscreenStateChanged = OnReaderFullscreenStateChanged,
                 ArticlesVisibilityChanged = _ => SetAnalyticsScreenForUnit(),
             });
@@ -425,6 +433,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             // Perushim may have been installed (downloaded in Preferences) or cleared by the OS
             // since this page last appeared. Re-check and reload so they show without an app restart.
             await _displaySync.RefreshNotesIfAvailabilityChangedAsync();
+            // Rows live on the shared catalogue unit, so a search-opened
+            // reader may have rebuilt them with different display inputs
+            // (e.g. repeat mode off) while this page was hidden. The stamp
+            // check is a no-op when nothing changed.
+            if (_viewModel.Unit is { } visibleUnit)
+            {
+                await _viewModel.EnsureRowsLoadedAsync(visibleUnit);
+            }
             StartSearchIntroduction();
         }
         // Cold-start main-thread work is done — release the deferred e2e
@@ -496,7 +512,6 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             _carousel.IsInitializing = false;
         }
 
-        // Hide loading overlay — carousel is ready
         CarouselLoadingOverlay.Hide();
         _carousel.ResnapAfterLoad();
 
@@ -505,7 +520,6 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         StartSearchIntroduction();
         SetAnalyticsScreenForUnit();
 
-        // Update articles count badge
         await UpdateArticlesCountAsync();
 
         // Preload rows for adjacent units so the next swipe is instant

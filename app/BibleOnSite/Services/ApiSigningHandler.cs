@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using BibleOnSite.Config;
@@ -46,7 +47,10 @@ public sealed class ApiSigningHandler : DelegatingHandler
         _credentialResolver = credentialResolver;
         _unixSeconds = unixSeconds;
         _nonceFactory = nonceFactory;
-        InnerHandler = innerHandler ?? new HttpClientHandler();
+        InnerHandler = innerHandler ?? new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+        };
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

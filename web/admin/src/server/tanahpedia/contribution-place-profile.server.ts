@@ -8,10 +8,7 @@ import {
 	placeOccurrenceKey,
 	placeProfileHasEffect,
 } from "~/lib/tanahpedia/contribution-place-profile";
-import type {
-	ChangeState,
-	ReviewedChange,
-} from "~/lib/tanahpedia/contributions";
+import type { ReviewedChange } from "~/lib/tanahpedia/contributions";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import { validateScriptureOccurrences } from "./contribution-scripture-occurrences.server";
 
@@ -90,16 +87,28 @@ export async function readPlaceProfileBase(
 	const entryAddresses = desired.occurrences.length
 		? await readEntryAddresses(conn, place.entityId)
 		: [];
-	const stored = await txQuery<{
-		perekId: number;
-		pasukNumber: number;
-		segmentStart: number;
-		segmentEnd: number;
-	}>(
-		conn,
-		"SELECT perek_id AS perekId,pasuk_number AS pasukNumber,segment_start AS segmentStart,segment_end AS segmentEnd FROM tanahpedia_entity_tanah_source WHERE entity_id=? AND segment_start IS NOT NULL AND segment_end IS NOT NULL FOR UPDATE",
-		[place.entityId],
-	);
+	const stored = desired.occurrences.length
+		? await txQuery<{
+				perekId: number;
+				pasukNumber: number;
+				segmentStart: number;
+				segmentEnd: number;
+			}>(
+				conn,
+				`SELECT existing_source.perek_id AS perekId,existing_source.pasuk_number AS pasukNumber,
+				existing_source.segment_start AS segmentStart,existing_source.segment_end AS segmentEnd
+				FROM tanahpedia_entity_tanah_source existing_source
+				WHERE existing_source.entity_id=? AND EXISTS (
+					SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS (
+						perek_id INT PATH '$.perekId',pasuk_number INT PATH '$.pasukNumber',
+						segment_start INT PATH '$.segmentStart',segment_end INT PATH '$.segmentEnd'
+					)) AS proposed
+					WHERE existing_source.perek_id=proposed.perek_id AND existing_source.pasuk_number=proposed.pasuk_number
+						AND existing_source.segment_start=proposed.segment_start AND existing_source.segment_end=proposed.segment_end
+				) FOR UPDATE`,
+				[place.entityId, JSON.stringify(desired.occurrences)],
+			)
+		: [];
 	const existing = new Set(stored.map(placeOccurrenceKey));
 	return {
 		entryAddresses,
@@ -122,7 +131,7 @@ export async function preparePlaceProfile(
 	const targetId = input.targetId ?? randomUUID();
 	const before = await readPlaceProfileBase(conn, targetId, input.after);
 	const words = await validateScriptureOccurrences(input.after.occurrences);
-	const after = input.after as unknown as ChangeState;
+	const after = input.after;
 	if (!refresh && !placeProfileHasEffect(before, input.after))
 		throw new Error("All proposed place facts are already present");
 	const labels: Record<string, string> = Object.fromEntries(
@@ -133,7 +142,7 @@ export async function preparePlaceProfile(
 	return {
 		kind: "place_profile",
 		targetId,
-		before: before as unknown as ChangeState | null,
+		before,
 		after,
 		labels,
 	};

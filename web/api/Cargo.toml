@@ -5,7 +5,7 @@ description = "Bible on Site API"
 license-file = "../../license"
 repository = "https://github.com/bible-on-site/bible-on-site"
 publish = false
-version = "0.1.176"
+version = "0.1.196"
 edition = "2024"
 
 [dependencies]
@@ -13,6 +13,7 @@ actix-web = { version = "4.15.0", default-features = false, features = [
     "macros",
     "http2",
     "compress-brotli",
+    "compress-gzip",
     "ws",
 ] }
 async-graphql = { version = "7.2.1", default-features = false, features = [

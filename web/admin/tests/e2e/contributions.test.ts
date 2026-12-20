@@ -33,6 +33,33 @@ async function capture(
 	await info.attach(name, { path, contentType: "image/png" });
 }
 
+/** Reads the created contribution id from either legacy queue URLs or the
+ * canonical numbered detail routes, resolving the number through the store. */
+async function createdContributionId(page: Page): Promise<string> {
+	const url = new URL(page.url());
+	const direct = url.searchParams.get("id");
+	if (direct) return direct;
+	const match = url.pathname.match(/^\/(issue|pr)\/(\d+)/);
+	if (!match) throw new Error("Created contribution URL missing");
+	const database = new URL(process.env.DB_URL ?? "");
+	database.searchParams.delete("ssl-mode");
+	const connection = await mysql.createConnection({
+		uri: database.toString(),
+		...allowLoopbackMysqlPublicKeyRetrieval(database.hostname),
+	});
+	try {
+		const [rows] = await connection.execute<RowDataPacket[]>(
+			"SELECT id FROM tanahpedia_contribution WHERE number = ?",
+			[Number(match[2])],
+		);
+		const id = rows[0]?.id as string | undefined;
+		if (!id) throw new Error("Created contribution row missing");
+		return id;
+	} finally {
+		await connection.end();
+	}
+}
+
 test.describe("Issues and typed pull requests", () => {
 	test("registers and configures a versioned agent on an existing runtime", async ({
 		page,
@@ -196,8 +223,11 @@ test.describe("Issues and typed pull requests", () => {
 		await categoryKind(page).selectOption("source_reference");
 		await selectFirstCategoryOption(page, "הטענה או היישות");
 		await page
-			.getByRole("combobox", { name: "פרק", exact: true })
-			.selectOption("1");
+			.getByRole("searchbox", { name: "פרק - חיפוש", exact: true })
+			.fill("בראשית א");
+		const chapter = page.getByRole("combobox", { name: "פרק", exact: true });
+		await expect(chapter.locator('option[value="1"]')).toHaveCount(1);
+		await chapter.selectOption("1");
 		await page.getByLabel("פסוק", { exact: true }).fill("1");
 		await reviewCategoryDraft(page, title, 1);
 		await expect(page.locator(".contribution-diffs")).toContainText("בראשית א");
@@ -231,8 +261,7 @@ test.describe("Issues and typed pull requests", () => {
 		page: Page,
 		title: string,
 	) {
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		const agent = JSON.stringify({
 			id: "e2e-place-agent",
 			name: "Local LLM",
@@ -438,8 +467,7 @@ test.describe("Issues and typed pull requests", () => {
 		const database = contributionReviewerDatabase();
 		const title = `רעמסס - בדיקת שחזור ${randomUUID().slice(0, 8)}`;
 		await createRamesesProposal(page, title);
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		database.searchParams.delete("ssl-mode");
 		const connection = await mysql.createConnection({
 			uri: database.toString(),
@@ -652,8 +680,7 @@ test.describe("Issues and typed pull requests", () => {
 			.getByRole("button", { name: "פתיחת פנייה", exact: true })
 			.click();
 		await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-		const issueId = new URL(page.url()).searchParams.get("id");
-		if (!issueId) throw new Error("Created issue ID missing");
+		const issueId = await createdContributionId(page);
 		await expect(
 			page.getByText("העבודה נמצאת בתור", { exact: true }),
 		).toBeVisible();
@@ -825,7 +852,7 @@ test.describe("Issues and typed pull requests", () => {
 			).toHaveAttribute("aria-selected", "true");
 			await expect(page.getByRole("table")).toContainText("אברם");
 			await capture(page, testInfo, "workstation-model-pr-review-gate");
-			const prId = new URL(page.url()).searchParams.get("id");
+			const prId = await createdContributionId(page);
 			if (!prId) throw new Error("Generated PR ID missing");
 			await page.getByLabel("אחראי", { exact: true }).selectOption("local_llm");
 			await page
@@ -1136,11 +1163,12 @@ test.describe("Issues and typed pull requests", () => {
 					.click();
 				await expect(page).toHaveURL(
 					(url) =>
-						url.pathname === "/" &&
-						url.searchParams.get("tab") === "prs" &&
-						Boolean(url.searchParams.get("id")),
+						(url.pathname === "/" &&
+							url.searchParams.get("tab") === "prs" &&
+							Boolean(url.searchParams.get("id"))) ||
+						/^\/pr\/\d+/.test(url.pathname),
 				);
-				return new URL(page.url()).searchParams.get("id");
+				return createdContributionId(page);
 			};
 			const generatedId = await discover();
 			await expect(
@@ -1256,7 +1284,7 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(page.getByRole("heading", { level: 1 })).toContainText(
 				title,
 			);
-			const prId = new URL(page.url()).searchParams.get("id");
+			const prId = await createdContributionId(page);
 			expect(prId).toBeTruthy();
 
 			const changes = page.getByRole("tab", { name: "שינויים 1", exact: true });
@@ -1319,7 +1347,7 @@ test.describe("Issues and typed pull requests", () => {
 			await expect(page.getByRole("heading", { level: 1 })).toContainText(
 				title,
 			);
-			expect(new URL(page.url()).searchParams.get("id")).toBe(prId);
+			expect(await createdContributionId(page)).toBe(prId);
 			await changes.click();
 			await expect(review.locator("mark")).toHaveText("בן עמרם");
 			await expect(repair).toHaveCount(0);
@@ -1445,8 +1473,7 @@ test.describe("Issues and typed pull requests", () => {
 				await expect(page.getByRole("heading", { level: 1 })).toContainText(
 					title,
 				);
-				const id = new URL(page.url()).searchParams.get("id");
-				if (!id) throw new Error("Created PR ID missing");
+				const id = await createdContributionId(page);
 				proposedIds.push(id);
 			}
 
@@ -1558,8 +1585,7 @@ test.describe("Issues and typed pull requests", () => {
 			!/^\/tanah_(?:test|e2e_[a-f0-9]{4,16})$/.test(configured.pathname)
 		)
 			throw new Error("Migration E2E requires a loopback Tanah test fixture");
-		const id = new URL(page.url()).searchParams.get("id");
-		if (!id) throw new Error("Created PR ID missing");
+		const id = await createdContributionId(page);
 		// mysql2 does not accept the Rust populator's URL-only ssl-mode option.
 		configured.searchParams.delete("ssl-mode");
 		const connection = await mysql.createConnection({

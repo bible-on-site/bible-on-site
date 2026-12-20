@@ -389,7 +389,7 @@ test.each([
 	"/929/5?draft=1",
 	"/929/5#summary",
 ])(
-	"rejects unsafe warm target %s before reading or sending the credential",
+	"drops unsafe warm target %s before reading or sending the credential",
 	async (path) => {
 		jest.mocked(resolveWarmTargets).mockResolvedValue([path]);
 		const fetch = jest
@@ -404,9 +404,86 @@ test.each([
 		expect(recordIsrWarmTarget).toHaveBeenLastCalledWith(
 			expect.objectContaining({ path, outcome: "failed" }),
 		);
-		expect(websiteWarmupStatus()?.warming).toBe(1);
+		expect(websiteWarmupStatus()?.warming).toBe(0);
+
+		wakeWebsiteWarmup(true);
+		await jest.runOnlyPendingTimersAsync();
+		expect(websiteWarmupStatus()?.warming).toBe(0);
 	},
 );
+
+test("drops a target after a bounded number of render verification failures", async () => {
+	jest.mocked(resolveWarmTargets).mockResolvedValue(work.paths);
+	const fetch = jest
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response("unverified"));
+
+	registerWebsiteWarmup(checkpoint, 3000);
+	await jest.runOnlyPendingTimersAsync();
+	await jest.advanceTimersByTimeAsync(5 * 60_000);
+
+	expect(fetch).toHaveBeenCalledTimes(5);
+	expect(recordIsrWarmTarget).toHaveBeenLastCalledWith(
+		expect.objectContaining({ path: work.paths[0], outcome: "failed" }),
+	);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: expect.any(String),
+	});
+
+	jest.mocked(query).mockResolvedValueOnce([{ id: "21", work }]);
+	fetch.mockImplementationOnce(async () => successfulWarm(work.paths[0], "21"));
+	wakeWebsiteWarmup(true);
+	await jest.runOnlyPendingTimersAsync();
+	expect(jest.mocked(query).mock.calls.at(-1)?.[1]?.[0]).toBe("0");
+	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: null,
+	});
+});
+
+test("keeps a forced ledger rewind requested during an active ledger read", async () => {
+	jest.mocked(resolveWarmTargets).mockImplementation(async ({ paths }) => paths);
+	const fetch = jest
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response("unverified"));
+
+	registerWebsiteWarmup(checkpoint, 3000);
+	await jest.runOnlyPendingTimersAsync();
+	await jest.advanceTimersByTimeAsync(5 * 60_000);
+	expect(fetch).toHaveBeenCalledTimes(5);
+
+	const inFlight = Promise.withResolvers<
+		{ id: string; work: typeof work }[]
+	>();
+	jest
+		.mocked(query)
+		.mockReset()
+		.mockImplementationOnce(() => inFlight.promise)
+		.mockImplementation(async (_sql, args) =>
+			args?.[0] === "0" ? [{ id: "21", work }] : [],
+		);
+	wakeWebsiteWarmup();
+	await jest.advanceTimersByTimeAsync(0);
+	expect(query).toHaveBeenCalledTimes(1);
+
+	wakeWebsiteWarmup(true);
+	fetch.mockImplementationOnce(async () => successfulWarm(work.paths[0], "21"));
+	inFlight.resolve([{ id: "22", work: { ...work, paths: [] } }]);
+	await jest.runOnlyPendingTimersAsync();
+	await jest.runOnlyPendingTimersAsync();
+
+	expect(jest.mocked(query).mock.calls[1]?.[1]?.[0]).toBe("0");
+	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(websiteWarmupStatus()).toEqual({
+		warming: 0,
+		running: false,
+		lastFailure: null,
+	});
+});
 
 test("ignores stale or unrelated cache writes and automatically retries an unpersisted render", async () => {
 	const [path] = work.paths;

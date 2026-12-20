@@ -15,16 +15,26 @@ import type {
 	ChangeState,
 	ReviewedChange,
 } from "~/lib/tanahpedia/contributions";
-import { parseGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
+import { parseTrustedGeoJsonPolygonColumn } from "../../../../shared/tanahpedia/geojson";
 import { txExecute, txQuery, txQueryOne } from "../db";
 import {
 	loadContributionReference,
 	REFERENCE_SELECTS,
 	readContributionRecord,
+	readContributionRecords,
 	structuredReferenceLabels,
 	validateScriptureVerse,
 } from "./contribution-records.server";
 import { isMissingMysqlSchemaOrColumn } from "./sql-helpers";
+
+const SOURCE_FACT_FIELDS: Record<string, string> = {
+	parent_child:
+		"parent_id AS parentId,child_id AS childId,(SELECT name FROM tanahpedia_lookup_parent_child_type WHERE id=relationship_type_id) AS relationshipType,(SELECT name FROM tanahpedia_lookup_parent_role WHERE id=parent_role_id) AS parentRole,source_citation AS sourceCitation,alt_group_id AS altGroupId,birth_order AS birthOrder",
+	union:
+		"person1_id AS person1Id,person2_id AS person2Id,(SELECT name FROM tanahpedia_lookup_union_type WHERE id=union_type_id) AS unionType,union_order AS unionOrder,start_date AS startDate,end_date AS endDate,(SELECT name FROM tanahpedia_lookup_union_end_reason WHERE id=end_reason_id) AS endReason,source_citation AS sourceCitation,person_source_citation AS personSourceCitation,alt_group_id AS altGroupId",
+	place_identification:
+		"place_id AS placeId,modern_name AS modernName,latitude,longitude,alt_group_id AS altGroupId",
+};
 
 export async function readContributionSourceFact(
 	conn: PoolConnection,
@@ -32,45 +42,58 @@ export async function readContributionSourceFact(
 	id: string,
 	current = true,
 ): Promise<ChangeState | null> {
+	const rows = await readContributionSourceFacts(conn, kind, [id], current);
+	return rows.get(id) ?? null;
+}
+/** Read one kind of source facts in a single exact-key batch. */
+export async function readContributionSourceFacts(
+	conn: PoolConnection,
+	kind: string,
+	ids: readonly string[],
+	current = true,
+): Promise<Map<string, ChangeState>> {
+	const uniqueIds = [...new Set(ids)].sort();
 	if (isContributionRecordKind(kind))
-		return readContributionRecord(conn, kind, id, true, current);
-	const fields: Record<string, string> = {
-		parent_child:
-			"parent_id AS parentId,child_id AS childId,(SELECT name FROM tanahpedia_lookup_parent_child_type WHERE id=relationship_type_id) AS relationshipType,(SELECT name FROM tanahpedia_lookup_parent_role WHERE id=parent_role_id) AS parentRole,source_citation AS sourceCitation,alt_group_id AS altGroupId,birth_order AS birthOrder",
-		union:
-			"person1_id AS person1Id,person2_id AS person2Id,(SELECT name FROM tanahpedia_lookup_union_type WHERE id=union_type_id) AS unionType,union_order AS unionOrder,start_date AS startDate,end_date AS endDate,(SELECT name FROM tanahpedia_lookup_union_end_reason WHERE id=end_reason_id) AS endReason,source_citation AS sourceCitation,person_source_citation AS personSourceCitation,alt_group_id AS altGroupId",
-		place_identification:
-			"place_id AS placeId,modern_name AS modernName,latitude,longitude,alt_group_id AS altGroupId",
-	};
-	if (!Object.hasOwn(fields, kind)) throw new Error("Unsupported source fact");
-	if (kind !== "place_identification")
-		return txQueryOne<ChangeState>(
-			conn,
-			`SELECT ${fields[kind]} FROM ${SOURCE_TARGETS[kind]} WHERE id=?${current ? " FOR UPDATE" : ""}`,
-			[id],
-		);
+		return readContributionRecords(conn, kind, uniqueIds, true, current);
+	if (!Object.hasOwn(SOURCE_FACT_FIELDS, kind))
+		throw new Error("Unsupported source fact");
+	if (!uniqueIds.length) return new Map();
 	const lock = current ? " FOR UPDATE" : "";
-	let row: ChangeState | null;
-	try {
-		row = await txQueryOne<ChangeState>(
+	const idList = uniqueIds.map(() => "?").join(",");
+	if (kind !== "place_identification") {
+		const rows = await txQuery<ChangeState & { id: string }>(
 			conn,
-			`SELECT place_id AS placeId,modern_name AS modernName,latitude,longitude,polygon,alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} WHERE id=?${lock}`,
-			[id],
+			`SELECT r.id,${SOURCE_FACT_FIELDS[kind]} FROM ${SOURCE_TARGETS[kind]} r WHERE r.id IN (${idList})${lock}`,
+			[...uniqueIds],
+		);
+		return new Map(
+			rows.map(({ id, ...state }) => [String(id), state] as const),
+		);
+	}
+	let rows: (ChangeState & { id: string })[];
+	try {
+		rows = await txQuery<ChangeState & { id: string }>(
+			conn,
+			`SELECT r.id,r.place_id AS placeId,r.modern_name AS modernName,r.latitude,r.longitude,r.polygon,r.alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} r WHERE r.id IN (${idList})${lock}`,
+			[...uniqueIds],
 		);
 	} catch (error) {
 		if (!isMissingMysqlSchemaOrColumn(error)) throw error;
-		row = await txQueryOne<ChangeState>(
+		rows = await txQuery<ChangeState & { id: string }>(
 			conn,
-			`SELECT place_id AS placeId,modern_name AS modernName,latitude,longitude,NULL AS polygon,alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} WHERE id=?${lock}`,
-			[id],
+			`SELECT r.id,r.place_id AS placeId,r.modern_name AS modernName,r.latitude,r.longitude,NULL AS polygon,r.alt_group_id AS altGroupId FROM ${SOURCE_TARGETS[kind]} r WHERE r.id IN (${idList})${lock}`,
+			[...uniqueIds],
 		);
 	}
-	if (!row) return null;
-	for (const key of ["latitude", "longitude"])
-		if (row[key] !== null && row[key] !== undefined)
-			row[key] = Number(row[key]);
-	row.polygon = parseGeoJsonPolygonColumn(row.polygon);
-	return row;
+	return new Map(
+		rows.map(({ id, ...row }) => {
+			for (const key of ["latitude", "longitude"])
+				if (row[key] !== null && row[key] !== undefined)
+					row[key] = Number(row[key]);
+			row.polygon = parseTrustedGeoJsonPolygonColumn(row.polygon);
+			return [String(id), row] as const;
+		}),
+	);
 }
 export async function captureContributionSourceTarget(
 	conn: PoolConnection,
@@ -163,7 +186,7 @@ export async function aliasReferenceLabels(
 	state: ChangeState,
 	validateDestination = true,
 ): Promise<Record<string, string>> {
-	const a = state as unknown as AliasMapping,
+	const a = state as AliasMapping,
 		labels: Record<string, string> = {};
 	const holder =
 		validateDestination &&
@@ -189,8 +212,8 @@ export async function applyAliasMapping(
 	conn: PoolConnection,
 	change: ReviewedChange,
 ): Promise<void> {
-	const a = change.after as unknown as AliasMapping | null,
-		b = change.before as unknown as AliasMapping | null;
+	const a = change.after as AliasMapping | null,
+		b = change.before as AliasMapping | null;
 	if (a && b && a.name !== b.name)
 		throw new Error("Create a separate alias to introduce another address");
 	if (change.after) await aliasReferenceLabels(conn, change.after);
@@ -254,7 +277,7 @@ export async function sourceReferenceLabels(
 	conn: PoolConnection,
 	state: ChangeState,
 ): Promise<Record<string, string>> {
-	const a = state as unknown as SourceReference,
+	const a = state as SourceReference,
 		table = sourceTable(a.targetKind),
 		labels: Record<string, string> = {};
 	if (isContributionRecordKind(a.targetKind)) {
@@ -353,7 +376,7 @@ export async function applySourceReference(
 	conn: PoolConnection,
 	change: ReviewedChange,
 ): Promise<void> {
-	const a = change.after as unknown as SourceReference | null;
+	const a = change.after as SourceReference | null;
 	if (change.after) await sourceReferenceLabels(conn, change.after);
 	// A source owns only its child row, even when the old group is shared.
 	await removeSourceChild(conn, change.targetId, "tanahpedia_tanah_source");

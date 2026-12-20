@@ -95,6 +95,28 @@ public class PerekDataServiceTests
     }
 
     [Theory]
+    [InlineData(PerekToLoad.Todays, 2, 1, false)]
+    [InlineData(PerekToLoad.LastLearnt, 2, 2, true)]
+    [InlineData(PerekToLoad.LastLearnt, 1, 1, true)]
+    [InlineData(PerekToLoad.LastLearnt, null, 1, false)]
+    [InlineData(PerekToLoad.LastLearnt, 930, 1, false)]
+    public async Task GetHomePerek_UsesLastLearntOnlyWhenRequestedAndInTheCatalog(
+        PerekToLoad mode, int? lastLearnt, int expectedId, bool isLastLearnt)
+    {
+        await using var storage = new TestStorage();
+        var db = await storage.CreateDatabaseAsync(DbName, Schema);
+        await db.ExecuteAsync("INSERT INTO tanah_sefer VALUES (1,'בראשית','Genesis',1,2)");
+        await db.ExecuteAsync("INSERT INTO tanah_perek VALUES (1,1,NULL),(2,2,NULL)");
+        var service = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
+        await service.LoadAsync();
+
+        var selection = service.GetHomePerek(mode, lastLearnt);
+
+        selection.Perek.Should().BeSameAs(service.GetPerek(expectedId));
+        selection.IsLastLearnt.Should().Be(isLastLearnt);
+    }
+
+    [Theory]
     [InlineData("א", 1)] [InlineData("ב", 2)] [InlineData("ג", 3)] [InlineData("ד", 4)]
     [InlineData("ה", 5)] [InlineData("ו", 6)] [InlineData("ז", 7)] [InlineData("ח", 8)]
     [InlineData("ט", 9)] [InlineData("י", 10)] [InlineData("unknown", null)] [InlineData(" ", null)]

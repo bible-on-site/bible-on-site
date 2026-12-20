@@ -183,6 +183,7 @@ public partial class ParashaPage
         if (stopPlayback)
         {
             StopRecitation();
+            Recitation.ReleaseDecoder();
         }
         _doubleTap.Reset();
         _headerPress?.Cancel();
@@ -194,7 +195,6 @@ public partial class ParashaPage
         FocusedPasukOverlay.PerushimSource = null;
         ParashaCarousel.InputTransparent = false;
         AutomationProperties.SetExcludedWithChildren(ParashaCarousel, false);
-        Recitation.ReleaseDecoder();
     }
 
     /// <summary>
@@ -204,8 +204,8 @@ public partial class ParashaPage
     /// </summary>
     private void ResetRecitationSession()
     {
-        ResetRecitationContext();
         Recitation.ResetSession();
+        ResetRecitationContext(stopPlayback: false);
     }
 
     /// <summary>Header play button — קריינות mode plays the whole unit.</summary>
@@ -313,7 +313,8 @@ public partial class ParashaPage
             // still reports.
             if (track == null)
             {
-                await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור");
+                await RecitationErrorDialog.ShowAsync(() =>
+                    ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "אין הקלטה לפרק זה", "אישור"));
             }
             return;
         }
@@ -323,7 +324,8 @@ public partial class ParashaPage
         {
             // A "ready" track missing this pasuk's timings is corrupt pack
             // data — a real failure, reported like other playback failures.
-            await ShellAppNavigator.Instance.DisplayAlertAsync("הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור");
+            await RecitationErrorDialog.ShowAsync(() => ShellAppNavigator.Instance.DisplayAlertAsync(
+                "הקראה", "לא ניתן להשמיע את ההקלטה. בדקו את חבילת ההקראה בהעדפות.", "אישור"));
             return;
         }
 
@@ -462,7 +464,7 @@ public partial class ParashaPage
                     $"word:{perekId}:{word.Pasuk}:{word.Segment}", continuous: false,
                     new RecitationSegment(perekId, perekPasukim!, word.StartMs, word.EndMs, null),
                     resumeFromMs: word.StartMs);
-                span.GestureRecognizers.Add(tap);
+                PasukTextLabel.RegisterWordTap(span, tap);
             }
             formatted.Spans.Add(span);
             if (segment.IsQriDifferentThanKtiv)
@@ -514,7 +516,7 @@ public partial class ParashaPage
 
     /// <summary>Whether any perek the unit reads has a downloaded recording.</summary>
     private bool CanPlayUnit => _viewModel.Unit is { } unit &&
-        ParashaUnitText.PerekIdsForUnit(unit).Any(id => RecitationService.Instance.HasAudio(id));
+        ParashaUnitText.PerekIdsForUnit(unit, PreferencesService.Instance.HaftaraCustom).Any(id => RecitationService.Instance.HasAudio(id));
 
     private async void OnSelectionRecitationClicked(object? sender, EventArgs e)
     {
@@ -602,7 +604,7 @@ public partial class ParashaPage
         }
 
         var segments = RecitationRangePlanner.SegmentsForSlices(
-            ParashaUnitText.PerekSlicesForUnit(unit),
+            ParashaUnitText.PerekSlicesForUnit(unit, PreferencesService.Instance.HaftaraCustom),
             _viewModel.GetLoadedPasukim,
             RecitationService.Instance.GetTrack,
             RecitationService.Instance.HasAudio,
@@ -666,8 +668,8 @@ public partial class ParashaPage
     /// <summary>
     /// The transient surface that owns input right now, in the shared
     /// foreground-first order — <see cref="ReaderBackSurface.None"/> means a
-    /// plain Back falls through to navigation and PgUp/PgDn may step units
-    /// (#2766).
+    /// plain Back falls through to navigation and unit stepping may use
+    /// PgUp/PgDn or the horizontal arrows (#2766).
     /// </summary>
     private ReaderBackSurface ResolveBackOwner() => ReaderBackPolicy.Resolve(
         exitFullScreenVisible: ExitFullScreenButton.IsVisible,

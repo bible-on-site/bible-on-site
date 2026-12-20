@@ -12,6 +12,13 @@ engines:
   tsqllint:
     exclude_paths:
       - "devops/github/ci/native-api-fixture-rows.sql"
+  # SQLint parses a PostgreSQL-oriented dialect and rejects this migration's
+  # valid MySQL session variables, PREPARE DDL and CREATE TRIGGER IF NOT EXISTS.
+  # Keep the engine-scoped entry as well as the global one: Codacy gives the
+  # default branch's existing global list precedence while a PR is open.
+  sqlint:
+    exclude_paths:
+      - "data/mysql/tanah_article_revision_upgrade.sql"
   # Prospector enforces D213 (summary on line two) while the repo's ruff
   # config enforces the contradictory D212 (summary on line one). The repo
   # gate wins; prospector is excluded on these files only — Bandit and the
@@ -52,6 +59,23 @@ engines:
       # Polygon popup markup is assembled only after every dynamic label/URL
       # fragment passes escapeHtml; interpolation itself is not unescaped HTML.
       - "web/bible-on-site/src/app/pedia/components/PlacesMapClient.tsx"
+      # `Semgrep_javascript_pathtraversal_rule-non-literal-fs-filename` fires on
+      # every non-literal fs path. These two files are the operator-run Lambda
+      # packager and its node:test suite: dynamic paths are intrinsic to a
+      # packaging tool (parameterized build dir, mkdtemp fixtures), the operator
+      # invoking the CLI is the trust boundary, and no remote/user-controlled
+      # input reaches the fs calls. Literal-only paths would make the tool and
+      # its tests impossible, so the findings cannot be fixed by restructuring.
+      # Scoped to the Opengrep engine only — biome, the precommit gates and
+      # every other analyzer keep scanning both files.
+      - "devops/deploy/data-deploy/package-lambda.mts"
+      - "devops/deploy/data-deploy/package-lambda.test.mts"
+      # Same non-literal-fs-filename false positive: this operator-run local
+      # setup/sync CLI derives fixed repository-local asset, dump and config
+      # paths from its own script location, and its asset names are compile-time
+      # constants. No request or remote input reaches those fs calls, while
+      # literal-only paths would make the development-environment tool brittle.
+      - "devops/setup-dev-env.mts"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors
@@ -78,10 +102,16 @@ exclude_paths:
   - "data/mysql/tanah_article_link_proposal_upgrade.sql"
   - "data/mysql/tanah_article_hebrew_date_upgrade.sql"
   - "data/mysql/tanah_article_content_hash_upgrade.sql"
+  # Same guarded MySQL @-variable/PREPARE idiom plus trigger DDL; exercised
+  # against MySQL by the db-populator integration test and Lambda parser tests.
+  - "data/mysql/tanah_article_revision_upgrade.sql"
   # MySQL generated-column DDL and session variables are exercised on MySQL.
   - "devops/deploy/data-deploy/manual/mysql-97-article-fingerprint.sql"
   - "data/mysql/tanah_article_index_upgrade.sql"
   - "data/mysql/tanah_reading_metrics_upgrade.sql"
+  # Same MySQL @-variable/PREPARE and trigger DDL dialect gap; exercised
+  # against real MySQL and validated by test_lambda_parser.py.
+  - "data/mysql/tanah_starter_revision_upgrade.sql"
   - "data/mysql/tanah_web_push_upgrade.sql"
   # Same MySQL @-variable/PREPARE idiom as the sibling upgrade files above;
   # exercised by test_lambda_parser.py, not by a T-SQL dialect check.
@@ -108,6 +138,9 @@ exclude_paths:
   - "data/mysql/tanahpedia_jerusalem_occurrences_data.sql"
   - "data/mysql/perushim_structure.sql"
   - "data/mysql/perushim_data.sql"
+  # Same guarded MySQL prepared-DDL idiom; exercised against MySQL by the
+  # db-populator integration test and validated by the Lambda parser tests.
+  - "data/mysql/perushim_note_index_upgrade.sql"
   - "data/mysql/tanah_perek_images_structure.sql"
   - "data/mysql/external_reference_structure.sql"
   - "data/mysql/tanah_truncate.sql"

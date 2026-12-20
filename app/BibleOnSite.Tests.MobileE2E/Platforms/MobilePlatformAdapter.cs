@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.Tests.MobileE2E.Configuration;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -384,12 +385,6 @@ public abstract class MobilePlatformAdapter
                 // every gesture. Explicit polls and settle loops verify state.
                 ["animationCoolOffTimeout"] = 0.5
             });
-            // The instrumented e2e build never goes quiescent at launch: the
-            // coverage recorder and the search-index warmup keep worker threads
-            // churning well past XCTest's launch window ("Timed out attempting
-            // to launch app"). The suite's explicit WaitFor polling does the
-            // real synchronization, so skipping the idle gate is safe.
-            options.AddAdditionalAppiumOption("waitForQuiescence", false);
             // The suite marker reaches the app through processArguments on the
             // session's own launch; per-scenario restarts pass it through
             // launchApp because XCUITest does not merge the two.
@@ -408,6 +403,7 @@ public abstract class MobilePlatformAdapter
         new Dictionary<string, string>
         {
             ["BIBLE_E2E"] = "1",
+            [ReaderChromeIdleState.AutomationPinEnvironmentVariable] = "1",
             ["BIBLE_E2E_COVERAGE_PORT"] = AppCoverage.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BIBLE_E2E_COVERAGE_TOKEN"] = AppCoverage.Token
         };
@@ -895,8 +891,28 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     }
     private static bool PageChanged(AppiumDriver driver, string before) =>
         !string.Equals(driver.PageSource, before, StringComparison.Ordinal);
-    public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, "down");
-    public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, "up");
+
+    public override void ScrollPageDown(AppiumDriver driver) => ScrollPage(driver, true, ScrollViewport(driver));
+    public override void ScrollPageUp(AppiumDriver driver) => ScrollPage(driver, false, ScrollViewport(driver));
+
+    // XCTest can select all three surface types natively. WDA includes every
+    // frame in that response, so a gesture needs no XML dump or per-view rect reads.
+    internal static System.Drawing.Rectangle ScrollViewport(AppiumDriver driver)
+    {
+        var selector = new ByIosNSPredicate(
+            "type IN {'XCUIElementTypeScrollView','XCUIElementTypeCollectionView','XCUIElementTypeTable'}");
+        var screen = new System.Drawing.Rectangle(System.Drawing.Point.Empty, DriverTelemetry.WindowSize(driver));
+        var frames = driver is IosSnapshotDriver snapshots
+            ? snapshots.FindSnapshots(selector)
+                .Where(match => match.Snapshot.Displayed)
+                .Select(match => new System.Drawing.Rectangle(match.ConditionElement.Location, match.ConditionElement.Size))
+            : driver.FindElements(selector).Where(element => element.Displayed).Select(element => element.Rect);
+        var viewport = frames.Select(frame => System.Drawing.Rectangle.Intersect(screen, frame))
+            .Where(frame => frame.Width > 0 && frame.Height > 0)
+            .OrderByDescending(frame => frame.Height)
+            .FirstOrDefault();
+        return viewport.IsEmpty ? screen : viewport;
+    }
 
     /// <summary>
     /// `mobile: scroll` is a silent no-op on this app's surfaces: unscoped it
@@ -910,15 +926,9 @@ public sealed class IosPlatformAdapter : MobilePlatformAdapter
     /// horizontal chip strips. The pointer pauses at rest before release so
     /// the drop reads as a stop, not a fling that keeps the surface drifting.
     /// </summary>
-    private static void ScrollPage(AppiumDriver driver, string direction)
+    internal static void ScrollPage(AppiumDriver driver, bool down, System.Drawing.Rectangle viewport)
     {
-        var down = direction == "down";
-        var surface = driver.FindElements(By.XPath(
-            "//XCUIElementTypeScrollView | //XCUIElementTypeCollectionView | //XCUIElementTypeTable"))
-            .OrderByDescending(e => e.Rect.Height)
-            .FirstOrDefault();
-        var bounds = ChooseScrollBounds(PageGestureBand(DriverTelemetry.WindowSize(driver)),
-            surface?.Rect);
+        var bounds = ChooseScrollBounds(PageGestureBand(DriverTelemetry.WindowSize(driver)), viewport);
         var x = bounds.Left + bounds.Width / 2;
         var finger = new PointerInputDevice(PointerKind.Touch, "finger");
         var sequence = new ActionSequence(finger, 0);

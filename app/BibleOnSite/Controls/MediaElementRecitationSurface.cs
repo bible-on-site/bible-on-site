@@ -36,11 +36,12 @@ public sealed class MediaElementRecitationSurface : IRecitationPlaybackSurface
             ShouldAutoPlay = false,
             ShouldShowPlaybackControls = false,
         };
-        player.MediaOpened += (s, e) => MediaOpened?.Invoke(s, e);
-        player.MediaEnded += (s, e) => MediaEnded?.Invoke(s, e);
-        player.MediaFailed += (s, e) => MediaFailed?.Invoke(s, e is MediaFailedEventArgs args ? args.ErrorMessage : null);
-        player.StateChanged += (s, e) => StateChanged?.Invoke(s,
-            e is MediaStateChangedEventArgs args ? Map(args.NewState) : RecitationPlaybackState.None);
+        player.MediaOpened += (s, e) => ForwardMediaEvent(() => MediaOpened?.Invoke(s, e));
+        player.MediaEnded += (s, e) => ForwardMediaEvent(() => MediaEnded?.Invoke(s, e));
+        player.MediaFailed += (s, e) => ForwardMediaEvent(() =>
+            MediaFailed?.Invoke(s, e is MediaFailedEventArgs args ? args.ErrorMessage : null));
+        player.StateChanged += (s, e) => ForwardMediaEvent(() => StateChanged?.Invoke(s,
+            e is MediaStateChangedEventArgs args ? Map(args.NewState) : RecitationPlaybackState.None));
         return player;
     });
 
@@ -81,6 +82,18 @@ public sealed class MediaElementRecitationSurface : IRecitationPlaybackSurface
     public event EventHandler<string?>? MediaFailed;
     public event EventHandler<RecitationPlaybackState>? StateChanged;
 #pragma warning restore S3264
+
+    // Windows can raise MediaElement events on a media thread. The engine's
+    // seek, playback and selection handlers touch UI objects.
+    private void ForwardMediaEvent(Action forward)
+    {
+        if (_host.Dispatcher.IsDispatchRequired)
+        {
+            _host.Dispatcher.Dispatch(forward);
+            return;
+        }
+        forward();
+    }
 
     private static RecitationPlaybackState Map(MediaElementState state) => state switch
     {

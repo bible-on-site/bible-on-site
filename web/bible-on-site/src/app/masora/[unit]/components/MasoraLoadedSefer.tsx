@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import catalog from "@/data/db/client-catalog.generated.json";
 import type { Perek } from "@/data/db/tanah-view-types";
 import { BookRequestError, loadSefer, seferPerekMap } from "@/data/load-sefer";
@@ -93,14 +94,7 @@ export default function MasoraLoadedSefer(props: {
 		);
 	}
 	if (loaded == null) {
-		return (
-			<output
-				className={styles.loadingContainer}
-				aria-label="טוען תצוגת ספר..."
-			>
-				<div className={styles.loadingSpinner} />
-			</output>
-		);
+		return <SeferLoadingIndicator />;
 	}
 	return (
 		<MasoraSefer

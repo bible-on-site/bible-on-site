@@ -147,8 +147,9 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
 
     internal void ConfigurePreviewBookmark(PerekViewModel viewModel)
     {
-        var bookmark = ToolAction("סימנייה", FluentUI.bookmark_20_regular, "ReaderToolsBookmark",
+        var bookmark = ToolAction("סימניה", FluentUI.bookmark_20_regular, "ReaderToolsBookmark",
             (_, _) => viewModel.ToggleBookmarkCommand.Execute(null));
+        bookmark.LineBreakMode = LineBreakMode.WordWrap;
         bookmark.SetBinding(SemanticProperties.DescriptionProperty,
             new Binding(nameof(PerekViewModel.BookmarkActionDescription), source: viewModel));
         bookmark.SetBinding(ToolTipProperties.TextProperty,
@@ -159,6 +160,8 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
             Value = true,
             Setters =
             {
+                new Setter { Property = Button.TextProperty, Value = "הסר סימניה" },
+                new Setter { Property = Button.ImageSourceProperty, Value = ImageSource.FromFile("bookmark_filled.png") },
                 new Setter { Property = Button.BorderWidthProperty, Value = 2d },
                 new Setter { Property = Button.FontAttributesProperty, Value = FontAttributes.Bold },
             },

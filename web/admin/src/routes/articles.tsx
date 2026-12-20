@@ -15,7 +15,6 @@ export const Route = createFileRoute("/articles")({
 });
 
 function ArticlesLayout() {
-	// Check if we're on a child route
 	const articleMatch = useMatch({
 		from: "/articles/$id",
 		shouldThrow: false,
@@ -25,7 +24,6 @@ function ArticlesLayout() {
 		shouldThrow: false,
 	});
 
-	// If we're on a child route, render only the Outlet (child component)
 	if (articleMatch || perekMatch) {
 		return <Outlet />;
 	}

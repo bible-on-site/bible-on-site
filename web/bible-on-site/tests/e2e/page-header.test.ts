@@ -368,10 +368,23 @@ async function expectReadableHeader(
 
 	// No overlap: the first meaningful content starts at or below the bar.
 	if (family.contentProbe) {
-		const content = page.locator(family.contentProbe).first();
-		await expect(content).toBeVisible();
-		const contentBox = await boxOrFail(content, "first content");
-		expect(contentBox.y).toBeGreaterThanOrEqual(navBox.y + NAV_HEIGHT - 1);
+		// The calendar replaces its loading heading during hydration. Sample the
+		// first element's visibility and position in one browser evaluation.
+		const content = page
+			.locator(family.contentProbe)
+			.first()
+			.filter({ visible: true });
+		let contentY: number | undefined;
+		await expect
+			.poll(async () => {
+				contentY = await content.evaluateAll(
+					([el]) => el?.getBoundingClientRect().y,
+				);
+				return contentY;
+			})
+			.toBeDefined();
+		// A visible heading under the bar must fail on its first sample.
+		expect(contentY).toBeGreaterThanOrEqual(navBox.y + NAV_HEIGHT - 1);
 	}
 }
 
@@ -416,8 +429,14 @@ test.describe("page header contract", () => {
 		await page.goto("/");
 		await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
-		// Client-navigate into a solid family through the sidebar menu.
-		await page.getByRole("button", { name: "תפריט ראשי" }).click();
+		// The server-rendered menu button is visible before its click handler
+		// is attached. The accessibility trigger is enabled on header hydration.
+		await expect(
+			page.getByRole("button", { name: "התאמות נגישות" }),
+		).toBeEnabled();
+		const hamburger = page.getByRole("button", { name: "תפריט ראשי" });
+		await hamburger.click();
+		await expect(hamburger).toHaveAttribute("aria-expanded", "true");
 		await page
 			.getByRole("navigation", { name: "תפריט ראשי" })
 			.getByRole("link", { name: "לוח לימוד יומי" })
@@ -512,6 +531,50 @@ test.describe("page header contract", () => {
 		for (const name of ["מועדים catalogue", "homepage hero", "perek reader"]) {
 			await page.goto(family(name).url);
 			await expectReadableHeader(page, family(name), narrow.width);
+		}
+	});
+
+	// #4000 — the centered logo must never reach the side controls, down to
+	// fold-class widths: the narrow control band ends 104px from the physical
+	// left, so the width floor has to yield before the boxes intersect.
+	test("logo stays centered and clear of the header controls down to 280px", async ({
+		page,
+	}) => {
+		type Box = { x: number; y: number; width: number; height: number };
+		const intersects = (a: Box, b: Box) =>
+			a.x < b.x + b.width &&
+			b.x < a.x + a.width &&
+			a.y < b.y + b.height &&
+			b.y < a.y + a.height;
+		for (const width of [390, 320, 280]) {
+			await page.setViewportSize({ width, height: 844 });
+			// The two left-edge control layouts: search + docked trigger on the
+			// homepage, preferences gear + re-docked trigger on the reader.
+			for (const name of ["homepage hero", "perek reader"]) {
+				await page.goto(family(name).url);
+				const logo = page.locator("nav.top-nav a.top-nav-logo img");
+				await expect(logo).toBeVisible();
+				const controls = [
+					page.locator("nav.top-nav .top-nav-search"),
+					page.locator("nav.top-nav .top-nav-accessibility"),
+					page.getByRole("button", { name: "תפריט ראשי" }).first(),
+					page.getByRole("button", { name: "הגדרות קריאה" }).first(),
+				];
+				const logoBox = await boxOrFail(logo, "logo image");
+				expect(
+					Math.abs(logoBox.x + logoBox.width / 2 - width / 2),
+				).toBeLessThanOrEqual(0.5);
+				for (const control of controls) {
+					if (!(await control.isVisible())) {
+						continue;
+					}
+					const controlBox = await boxOrFail(control, "header control");
+					expect(
+						intersects(logoBox, controlBox),
+						`logo intersects a header control at ${width}px on ${name}`,
+					).toBe(false);
+				}
+			}
 		}
 	});
 

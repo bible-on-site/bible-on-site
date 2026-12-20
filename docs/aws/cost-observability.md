@@ -31,25 +31,29 @@ performs none.
 
 ## Scheduled run
 
-`.github/workflows/cost-audit.yml` runs the full audit daily (03:17 UTC) and
-on demand. A failing run is the alert: guardrail drift or a spend spike turns
-the scheduled run red and the report lands in the run summary. The workflow
-assumes the read-only `bible-on-site-cost-audit` IAM role documented in
-`cloudformation/cost-audit-role.yaml`; until that role is applied (a gated
-#2576 change) the run fails at its credential step.
+The daily `.github/workflows/cost-audit.yml` job runs at 03:17 UTC. Use
+`gh workflow run cost-audit.yml --ref master` for a manual audit. Both paths
+use the [read-only role](cloudformation/cost-audit-role.yaml) through the
+repository's master branch. The job requests a 15-minute session.
+
+The public job log and summary show check names and statuses only. Run the
+local command above for billing details. A failed guardrail or an incomplete
+AWS read fails the job. A successful check of an optional feature reports
+whether it is enabled in the local report. Disabled logging or metrics are
+informational.
 
 ### Guardrails checked (a mismatch fails the audit)
 
 | Check | Expected (audited baseline) | Cost risk if it drifts |
 | --- | --- | --- |
 | ECS log retention | website 180d, API/admin 365d | Unbounded log storage growth; "never expire" was the pre-audit state |
-| ECS capacity | website/API `FARGATE` desired 1, admin `FARGATE_SPOT` desired 1 | Losing the admin Spot rollout (~$8/mo) or silently scaling public services |
+| ECS capacity | website `FARGATE` scaling bounds 1-3, API `FARGATE` desired 1, both public running counts equal desired, admin `FARGATE_SPOT` desired 1 | Losing the admin Spot rollout (~$8/mo) or silently scaling public services |
 | nginx router | `i-0d811651c11294634` running `t3.small` | Router down = site down; unapproved resize/AMI churn |
 | VPC endpoints | SSM `vpce-0dd7903d30e03208c` + S3 `vpce-0388b3ea36b6a3214` available | Deleting them is gated; interface endpoints are also an hourly cost |
 | Asset CDN | `E1WMX9UV9D2726` enabled with `Managed-CachingDisabled` | Edge caching is a gated behavior change, not an accepted state |
-| Spend spike | No group's current month-to-date cost over 2x the same days of the prior month with $10+ excess | An undetected billing regression like the October 2026 S3 egress jump ($0.04 to $65.72); skipped entirely under `--skip-spend` |
+| Spend spike | The [CloudFront Pro](assets-cdn-pro-migration.md) flat-rate group may cost up to $15 per month. Other groups trigger at 2x the same days last month with $10+ excess | An undetected billing regression like the October 2026 S3 egress jump ($0.04 to $65.72); skipped entirely under `--skip-spend` |
 
-### Observability rows (informational, never fail)
+### Observability settings
 
 AWS Budgets, Cost Explorer anomaly monitors, S3 request metrics and S3
 access logging — the attribution gaps the November 1 report could not

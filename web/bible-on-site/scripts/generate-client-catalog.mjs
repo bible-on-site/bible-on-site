@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
+import { stripRuntimeRecitationData } from "./compress-canonical-data.mjs";
 
 // Derive browser metadata and individual books from the existing canonical source.
 const source = new URL(
@@ -32,8 +33,9 @@ const booksDirectory = fileURLToPath(
 const sefarim = JSON.parse(readFileSync(source, "utf8"));
 const volumes = sefarim.flatMap((sefer) =>
 	(sefer.perakim ? [sefer] : sefer.additionals).map(
-		({ name, perekFrom, perakim }) => ({
+		({ name, letter, perekFrom, perakim }) => ({
 			name,
+			sourceName: letter ? `${sefer.name} ${letter}` : sefer.name,
 			perekFrom,
 			perekTo: perekFrom + perakim.length - 1,
 		}),
@@ -65,7 +67,12 @@ function writeIfChanged(filePath, payload) {
 }
 
 const books = sefarim.map((sefer) => {
-	const payload = `${JSON.stringify(sefer)}\n`;
+	// Browser rendering needs the canonical words and recording availability,
+	// never the per-word timing bulk whose authoritative timing data is served
+	// by the recitation manifest. Keep the reader payload aligned with the
+	// stripped runtime corpus instead of paying a multi-megabyte JSON parse
+	// before the first spread can render (#3972).
+	const payload = `${JSON.stringify(stripRuntimeRecitationData(sefer))}\n`;
 	const digest = createHash("sha256").update(payload).digest("hex");
 	const { name, helek, perekFrom, perekTo } = sefer;
 	const filename = `${sefer.perekFrom}.${digest}.json`;

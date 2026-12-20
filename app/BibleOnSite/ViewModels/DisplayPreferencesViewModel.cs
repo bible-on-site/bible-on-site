@@ -136,6 +136,17 @@ public partial class DisplayPreferencesViewModel : DivineNamePreferencesViewMode
         FontFactor = 1.0;
     }
 
+    public double ReadingLetterSpacingMaximum => PreferencesService.MaxReadingLetterSpacing;
+
+    public double ReadingLetterSpacing
+    {
+        get => _preferencesService.ReadingLetterSpacing;
+        set => _preferencesService.ReadingLetterSpacing = Math.Round(value, 2);
+    }
+
+    [RelayCommand]
+    public void ResetReadingLetterSpacing() => ReadingLetterSpacing = BibleOnSite.Helpers.TextSpacing.DefaultReading;
+
     #region Per-category relative sizes (#2461)
 
     // Each category stores a percentage of the master FontFactor; the numeric
@@ -224,6 +235,7 @@ public partial class DisplayPreferencesViewModel : DivineNamePreferencesViewMode
         OnPropertyChanged(nameof(IsBackButtonShow));
         OnPropertyChanged(nameof(IsBackButtonHide));
         OnPropertyChanged(nameof(AlwaysOnTop));
+        OnPropertyChanged(nameof(ReadingLetterSpacing));
         OnPropertyChanged(nameof(PasukFontPercent));
         OnPropertyChanged(nameof(PerushFontPercent));
         OnPropertyChanged(nameof(ArticleFontPercent));

@@ -53,7 +53,7 @@ public sealed class ConfigurationTests
             // Idle checks are disabled (0): a churning reader never reaches
             // XCTest's idle threshold, so every proxied WDA command stalled.
             Assert.Equal(0, options["appium:waitForIdleTimeout"]);
-            Assert.Equal(false, options["appium:waitForQuiescence"]);
+            Assert.False(options.ContainsKey("appium:waitForQuiescence"));
             Assert.False(options.ContainsKey("appium:animationCoolOffTimeout"));
             Assert.Equal(true, options["appium:skipLogCapture"]);
             Assert.Equal(false, options["appium:shouldTerminateApp"]);
@@ -108,6 +108,13 @@ public sealed class ConfigurationTests
         };
         var options = new IosPlatformAdapter().CreateOptions(configuration, coverageEnabled).ToDictionary();
         Assert.Equal(!coverageEnabled, options["appium:autoAcceptAlerts"]);
+    }
+
+    [Fact]
+    public void IosLaunchesPinReaderChromeAgainstSlowAppiumRoundTrips()
+    {
+        Assert.Equal("1", MobilePlatformAdapter.IosLaunchEnvironment(null)[
+            BibleOnSite.Helpers.ReaderChromeIdleState.AutomationPinEnvironmentVariable]);
     }
 
     [Fact]

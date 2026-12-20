@@ -1,5 +1,12 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Windows.UI.ViewManagement;
+using Point = Windows.Foundation.Point;
 
 namespace BibleOnSite.Handlers;
 
@@ -14,6 +21,9 @@ public sealed class PasukTextLabelHandler : LabelHandler
     private static readonly IPropertyMapper<ILabel, PasukTextLabelHandler> PasukMapper =
         CreateMapper();
 
+    private static readonly UISettings Settings = new();
+    private TappedEventHandler? _wordTapHandler;
+
     private static IPropertyMapper<ILabel, PasukTextLabelHandler> CreateMapper()
     {
         var mapper = new PropertyMapper<ILabel, PasukTextLabelHandler>(Mapper);
@@ -23,11 +33,44 @@ public sealed class PasukTextLabelHandler : LabelHandler
             static (handler, _) => handler.ApplyJustification());
         mapper.AppendToMapping(nameof(PasukTextLabel.Selectable),
             static (handler, _) => handler.ApplySelectability());
+        mapper.AppendToMapping(nameof(Label.FormattedText), static (handler, _) => handler.ApplySpacing());
+        mapper.AppendToMapping(nameof(ILabel.Text), static (handler, _) => handler.ApplySpacing());
+        mapper.AppendToMapping(nameof(ILabel.Font), static (handler, _) => handler.ApplySpacing());
+        mapper.ModifyMapping(nameof(ILabel.CharacterSpacing), static (handler, _, _) => handler.ApplySpacing());
         return mapper;
     }
 
     public PasukTextLabelHandler() : base(PasukMapper)
     {
+    }
+
+    protected override void DisconnectHandler(TextBlock platformView)
+    {
+        RemoveWordTapHandler(platformView);
+        base.DisconnectHandler(platformView);
+    }
+
+    private void ApplySpacing()
+    {
+        if (PlatformView is not { } block || VirtualView is not PasukTextLabel label)
+        {
+            return;
+        }
+
+        // MAUI assigns local spacing to each Run, which overrides the
+        // TextBlock value. Convert DIPs using each run's scaled font size
+        // without splitting the inline ranges used for word taps.
+        var scale = Settings.TextScaleFactor;
+        block.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
+            block.FontSize * (block.IsTextScaleFactorEnabled ? scale : 1));
+        if (label.FormattedText is not null)
+        {
+            foreach (var inline in block.Inlines)
+            {
+                inline.CharacterSpacing = TextSpacing.ToWindows(label.CharacterSpacing,
+                    inline.FontSize * (inline.IsTextScaleFactorEnabled ? scale : 1));
+            }
+        }
     }
 
     private void ApplyJustification()
@@ -60,6 +103,76 @@ public sealed class PasukTextLabelHandler : LabelHandler
         if (PlatformView is { } textBlock && VirtualView is PasukTextLabel label)
         {
             textBlock.IsTextSelectionEnabled = label.Selectable;
+            if (label.Selectable && _wordTapHandler == null)
+            {
+                // A selectable TextBlock can handle a tap before MAUI's
+                // gesture manager sees it. Only register for the focused text.
+                _wordTapHandler = OnWordTapped;
+                textBlock.AddHandler(UIElement.TappedEvent, _wordTapHandler, handledEventsToo: true);
+            }
+            else if (!label.Selectable)
+            {
+                RemoveWordTapHandler(textBlock);
+            }
         }
+    }
+
+    private void RemoveWordTapHandler(TextBlock textBlock)
+    {
+        if (_wordTapHandler != null)
+        {
+            textBlock.RemoveHandler(UIElement.TappedEvent, _wordTapHandler);
+            _wordTapHandler = null;
+        }
+    }
+
+    private void OnWordTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (sender is not TextBlock textBlock ||
+            VirtualView is not PasukTextLabel { FormattedText: { } formatted } label)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(textBlock);
+        for (var index = 0; index < Math.Min(formatted.Spans.Count, textBlock.Inlines.Count); index++)
+        {
+            if (PasukTextLabel.GetWordTap(formatted.Spans[index]) is { } tap &&
+                textBlock.Inlines[index] is Run run && IsOverRun(run, position))
+            {
+                e.Handled = true;
+                tap.SendTapped(label);
+                return;
+            }
+        }
+    }
+
+    private static bool IsOverRun(Run run, Point position)
+    {
+        // MAUI's span region assumes logical text runs left to right.
+        // Compare the visual bounds of each character so reordered Hebrew,
+        // mixed direction and a run wrapped across lines all retain hit targets.
+        var character = run.ContentStart;
+        var end = run.ContentEnd;
+        while (character != null && end != null && character.Offset < end.Offset)
+        {
+            var next = character.GetPositionAtOffset(1, LogicalDirection.Forward);
+            if (next == null || next.Offset <= character.Offset)
+            {
+                return false;
+            }
+
+            var leading = character.GetCharacterRect(LogicalDirection.Forward);
+            var trailing = next.GetCharacterRect(LogicalDirection.Backward);
+            if (position.Y >= leading.Top && position.Y < leading.Bottom &&
+                position.X >= Math.Min(leading.Left, trailing.Left) &&
+                position.X < Math.Max(leading.Right, trailing.Right))
+            {
+                return true;
+            }
+
+            character = next;
+        }
+        return false;
     }
 }

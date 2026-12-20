@@ -113,6 +113,7 @@ public class PreferencesService
     }
 
     internal const string FontFactorKey = "fontFactor";
+    internal const string ReadingLetterSpacingKey = "readingLetterSpacing";
     internal const string PasukFontPercentKey = "pasukFontPercent";
     internal const string PerushFontPercentKey = "perushFontPercent";
     internal const string ArticleFontPercentKey = "articleFontPercent";
@@ -124,6 +125,8 @@ public class PreferencesService
     internal const string BookmarkedPerekNamesKey = "bookmarkedPerekNames";
     internal const string MasoraMenuEnabledKey = "masoraMenuEnabled";
     internal const string TaamimModeKey = "taamimMode";
+    internal const string AliyahCustomKey = "aliyahCustom";
+    internal const string HaftaraCustomKey = "haftaraCustom";
     // Deliberately NOT synced (#1095): an Android-only device override that
     // must never leak to other platforms.
     private const string InAppBackButtonKey = "inAppBackButton";
@@ -463,6 +466,36 @@ public class PreferencesService
 
     private bool _masoraMenuEnabled;
     private TaamimMode _taamimMode = TaamimMode.Meshulav;
+    private string _aliyahCustom = MinhagPreferences.AllCustoms;
+    private string _haftaraCustom = MinhagPreferences.AllCustoms;
+
+    /// <summary>Selected aliyah division custom; "all" keeps every published layer visible.</summary>
+    public string AliyahCustom
+    {
+        get => _aliyahCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeAliyahCustom(value);
+            if (_aliyahCustom == value) { return; }
+            _aliyahCustom = value;
+            _storage.Set(AliyahCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
+
+    /// <summary>Selected Haftarah reading custom; "all" keeps every published variant visible.</summary>
+    public string HaftaraCustom
+    {
+        get => _haftaraCustom;
+        set
+        {
+            value = MinhagPreferences.NormalizeHaftaraCustom(value);
+            if (_haftaraCustom == value) { return; }
+            _haftaraCustom = value;
+            _storage.Set(HaftaraCustomKey, value);
+            OnPreferencesChanged();
+        }
+    }
 
     /// <summary>עשרת הדברות cantillation display choice; display-only and persisted.</summary>
     public TaamimMode TaamimMode
@@ -550,6 +583,7 @@ public class PreferencesService
     private readonly IPreferencesStorage _storage;
     private readonly string? _bookmarkNamesPath;
     private double _fontFactor = 1.0;
+    private double _readingLetterSpacing = TextSpacing.DefaultReading;
     private double _pasukFontPercent = DefaultFontPercent;
     private double _perushFontPercent = DefaultFontPercent;
     private double _articleFontPercent = DefaultFontPercent;
@@ -584,6 +618,20 @@ public class PreferencesService
             OnPreferencesChanged();
         }
     }
+
+    private const double FontValueTolerance = 0.000001;
+    public static double MaxReadingLetterSpacing => 2;
+
+    /// <summary>Extra letter spacing for reading text in device-independent units.
+    /// Zero preserves the font's original spacing.</summary>
+    public double ReadingLetterSpacing
+    {
+        get => _readingLetterSpacing;
+        set => SetFontValue(ref _readingLetterSpacing, NormalizeReadingLetterSpacing(value), ReadingLetterSpacingKey);
+    }
+
+    private static double NormalizeReadingLetterSpacing(double value) =>
+        Normalize(value, TextSpacing.DefaultReading, 0, MaxReadingLetterSpacing);
 
     #region Font category percentages (#2461)
 
@@ -628,10 +676,12 @@ public class PreferencesService
     /// <summary>Effective article scaling factor: master × article percent.</summary>
     public double ArticleFontFactor => FontFactor * ArticleFontPercent / 100.0;
 
-    private void SetFontPercent(ref double field, double value, string key)
+    private void SetFontPercent(ref double field, double value, string key) =>
+        SetFontValue(ref field, Normalize(value, DefaultFontPercent, MinFontPercent, MaxFontPercent), key);
+
+    private void SetFontValue(ref double field, double normalized, string key)
     {
-        var normalized = Normalize(value, DefaultFontPercent, MinFontPercent, MaxFontPercent);
-        if (Math.Abs(field - normalized) < 0.000001)
+        if (Math.Abs(field - normalized) < FontValueTolerance)
         {
             return;
         }
@@ -709,6 +759,8 @@ public class PreferencesService
         _systemNotificationsEnabled = _storage.Get(SystemNotificationsEnabledKey, false);
         _alwaysOnTop = _storage.Get(AlwaysOnTopKey, false);
         _qriynotEnabled = _storage.Get(QriynotEnabledKey, true);
+        _aliyahCustom = MinhagPreferences.NormalizeAliyahCustom(_storage.Get(AliyahCustomKey, MinhagPreferences.AllCustoms));
+        _haftaraCustom = MinhagPreferences.NormalizeHaftaraCustom(_storage.Get(HaftaraCustomKey, MinhagPreferences.AllCustoms));
         var storedTaamim = _storage.Get(TaamimModeKey, (int)TaamimMode.Meshulav);
         _taamimMode = Enum.IsDefined((TaamimMode)storedTaamim) ? (TaamimMode)storedTaamim : TaamimMode.Meshulav;
         TaamimVariants.Apply(_taamimMode);
@@ -724,6 +776,8 @@ public class PreferencesService
         _recitationAutoScroll = _storage.Get(RecitationAutoScrollKey, true);
         _inlineCommentaryLimit = Math.Clamp(_storage.Get(InlineCommentaryLimitKey, 5), 1, 100);
         _fontFactor = _storage.Get(FontFactorKey, 1.0);
+        _readingLetterSpacing = NormalizeReadingLetterSpacing(
+            _storage.Get(ReadingLetterSpacingKey, TextSpacing.DefaultReading));
         _pasukFontPercent = Normalize(_storage.Get(PasukFontPercentKey, DefaultFontPercent),
             DefaultFontPercent, MinFontPercent, MaxFontPercent);
         _perushFontPercent = Normalize(_storage.Get(PerushFontPercentKey, DefaultFontPercent),

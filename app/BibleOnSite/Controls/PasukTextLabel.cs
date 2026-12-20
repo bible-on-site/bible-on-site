@@ -28,6 +28,8 @@ public class PasukTextLabel : Label
     public PasukTextLabel()
     {
         FontFamily = ScriptureFonts.Family;
+        CharacterSpacing = TextSpacing.DefaultReading;
+        SetDynamicResource(CharacterSpacingProperty, TextSpacing.ReadingResourceKey);
         // Shared scripture-direction contract (#2964): pasuk text is Hebrew
         // RTL, so the direction is pinned on the control itself instead of
         // relying on ancestor propagation or the device locale. iOS resolves
@@ -59,8 +61,8 @@ public class PasukTextLabel : Label
     /// maps to TextBlock.IsTextSelectionEnabled (#2766). Deliberately NOT a
     /// default: the reader's pasuk cell carries a five-handler input chain
     /// (tap, double-tap, right-tap, pointer press/release, long-press) and a
-    /// selectable TextBlock would compete for the same pointer stream. Only
-    /// gesture-free surfaces — the focused-pasuk overlay — set this.
+    /// selectable TextBlock would compete for the same pointer stream. The
+    /// focused-pasuk overlay opts in and handles its own word taps on Windows.
     /// </summary>
     public static readonly BindableProperty SelectableProperty = BindableProperty.Create(
         nameof(Selectable), typeof(bool), typeof(PasukTextLabel), false);
@@ -71,10 +73,89 @@ public class PasukTextLabel : Label
         set => SetValue(SelectableProperty, value);
     }
 
+    internal static void RegisterWordTap(Span span, TapGestureRecognizer tap)
+    {
+#if WINDOWS
+        span.SetValue(WordTapProperty, tap);
+#else
+        span.GestureRecognizers.Add(tap);
+#endif
+    }
+
+#if WINDOWS
+    private static readonly BindableProperty WordTapProperty = BindableProperty.CreateAttached(
+        "WordTap", typeof(TapGestureRecognizer), typeof(PasukTextLabel), default(TapGestureRecognizer));
+
+    internal static TapGestureRecognizer? GetWordTap(Span span) =>
+        (TapGestureRecognizer?)span.GetValue(WordTapProperty);
+#endif
+
+    // Core Text can position a justified last line differently from the
+    // TextKit rectangles MAUI computes during Arrange. Use only the rendered
+    // line's rectangles for point hits. Empty-point queries ask for all taps.
+    private List<(Rect Bounds, Span Word)>? _renderedWords;
+
+    public override IList<GestureElement> GetChildElements(Point point)
+    {
+        if (point.IsEmpty || _renderedWords is null)
+        {
+            return base.GetChildElements(point);
+        }
+
+        foreach (var (bounds, word) in _renderedWords)
+        {
+            if (bounds.Contains(point))
+            {
+                return [word];
+            }
+        }
+        return [];
+    }
+
+    internal void ClearRenderedWords() => _renderedWords = null;
+
+    internal void AddRenderedLine(int first, int length, Point topLeft, double height, Func<int, double> offset)
+    {
+        if (FormattedText is not { } formatted)
+        {
+            return;
+        }
+
+        _renderedWords ??= [];
+        // Both CTLine's string range and Span.Text.Length count UTF-16
+        // code units, including any Hebrew vowel and cantillation marks.
+        var end = first + length;
+        var cursor = 0;
+        foreach (var span in formatted.Spans)
+        {
+            var start = cursor;
+            cursor += span.Text?.Length ?? 0;
+            if (start >= end)
+            {
+                break;
+            }
+            if (cursor <= first || cursor == start || span.GestureRecognizers.Count == 0)
+            {
+                continue;
+            }
+            var a = offset(Math.Max(start, first));
+            var b = offset(Math.Min(cursor, end));
+            _renderedWords.Add((new Rect(topLeft.X + Math.Min(a, b), topLeft.Y,
+                Math.Abs(a - b), height), span));
+        }
+    }
+
     protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
+        if (propertyName is nameof(FormattedText) or nameof(CharacterSpacing) or nameof(FontSize) or nameof(Width))
+        {
+            ClearRenderedWords();
+        }
         base.OnPropertyChanged(propertyName);
-        if (propertyName == nameof(FontSize) && FormattedText is not null)
+        // MAUI bakes spacing into native runs and skips updating formatted
+        // text in its CharacterSpacing mapper. Keep the original span objects
+        // (including their taps) while refreshing the platform representation.
+        if (propertyName is nameof(FontSize) or nameof(CharacterSpacing) && FormattedText is not null)
         {
             OnPropertyChanged(nameof(FormattedText));
         }

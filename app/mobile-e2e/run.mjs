@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { promisify } from "node:util";
 import { monitorNativeInteractions } from "./native-hang-monitor.mjs";
 import { iosInteractionDiagnostics, readLoggedIosAppPid, sampleIosFallback, samplePinnedIosApp } from "./ios-interaction-diagnostics.mjs";
-import { listenScenarioFailures } from "./scenario-failure-monitor.mjs";
+import { classifyScenarioCaptureFailures, listenScenarioFailures } from "./scenario-failure-monitor.mjs";
 import { probeAppiumReadiness, waitForAppiumReadiness } from "./appium-readiness.mjs";
 import { prepareWda } from "./prepare-wda.mjs";
 import { exportNativeLog, iosAutomationLogArguments, iosHostLogArguments, startIosClassicHostLog, startNativeLog, stopNativeLogStreams } from "./native-logs.mjs";
@@ -186,7 +186,24 @@ try {
       udid: process.env.MOBILE_UDID,
       appPath, keepData: process.env.MOBILE_KEEP_APP === "1",
       expectedBundleSha256: signal => bundleDigest(appPath, () => signal.throwIfAborted()),
-      report: value => appendFileSync(resolve(artifacts, "ios-preparation-observer.jsonl"), `${JSON.stringify(value)}\n`),
+      report: value => {
+        appendFileSync(resolve(artifacts, "ios-preparation-observer.jsonl"), `${JSON.stringify(value)}\n`);
+        if (value.phase === "reader" && value.event === "degraded") {
+          console.warn(`iOS diagnostic log reader ${value.source} exited while the simulator remained booted; continuing with degraded native-log evidence.`);
+        }
+      },
+      // The app stream owns the only launch-time PID evidence used by teardown;
+      // losing it cannot be downgraded to missing diagnostics.
+      requiredReaderIndexes: [0],
+      deviceBooted: async signal => {
+        const devicePlist = resolve(homedir(), "Library", "Developer", "CoreSimulator", "Devices",
+          process.env.MOBILE_UDID, "device.plist");
+        const { stdout } = await execute("/usr/bin/plutil",
+          ["-extract", "state", "raw", "-o", "-", devicePlist], { timeout: 5000, signal });
+        const state = stdout.trim();
+        if (!/^[0-4]$/.test(state)) throw new Error(`Unexpected simulator state '${state}' in ${devicePlist}.`);
+        return state === "3";
+      },
       installer: async ({ nonce, deadlineMs, keepData, signal, environment }) => {
         try {
           const output = await executeOwnedIosInstaller({ appPath, udid: process.env.MOBILE_UDID, nonce, deadlineMs, keepData, signal,
@@ -221,11 +238,8 @@ try {
       ],
     });
   }
-  failureMonitor = interactions ? await listenScenarioFailures(failureDirectory, async (request, { signal } = {}) => {
-    const result = await interactions.failure(request, { signal });
-    if (result.status === "error") diagnosticsFailed = true;
-    return result;
-  }) : undefined;
+  failureMonitor = interactions ? await listenScenarioFailures(failureDirectory,
+    (request, { signal } = {}) => interactions.failure(request, { signal })) : undefined;
   const ready = await waitForAppiumReadiness({ observe: observeReadiness, exited: () => serverExit,
     probe: (options) => probeAppiumReadiness({ ...options, port: Number(appiumPort) }) });
   if (!ready) throw new Error(`Appium did not become ready. See ${artifacts}/appium.log`);
@@ -266,8 +280,18 @@ try {
     console.error("Could not capture test-host shutdown stacks:", error);
   }
   try {
-    await phase("scenario-failure-monitor", () => failureMonitor?.stop());
+    const scenarioDiagnostics = await phase("scenario-failure-monitor", () => failureMonitor?.stop());
     failureObserverConfirmed = true;
+    const captureFailures = scenarioDiagnostics?.captureFailures ?? [];
+    const captureOutcome = classifyScenarioCaptureFailures(process.exitCode, captureFailures);
+    if (captureOutcome) {
+      if (captureOutcome.unrecovered) {
+        diagnosticsFailed = true;
+        console.error(captureOutcome.error);
+      } else {
+        console.warn(captureOutcome.error);
+      }
+    }
   } catch (error) {
     diagnosticsFailed = true;
     console.error("Could not finish scenario-failure handoff:", error);

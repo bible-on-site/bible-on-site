@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Support;
@@ -575,6 +576,53 @@ public class PreferencesViewModelTests : IDisposable
     }
 
     [Fact]
+    public void DisplayPreferencesPage_OffersReadingSpacingWithZeroAndTwoDecimalPlaces()
+    {
+        var path = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..",
+            "BibleOnSite", "Pages", "DisplayPreferencesPage.xaml"));
+        var page = XDocument.Load(path);
+        XElement Control(string id) =>
+            Assert.Single(page.Descendants(), node => (string?)node.Attribute("AutomationId") == id);
+
+        Assert.Contains(page.Descendants(), node => (string?)node.Attribute("Text") == "ריווח בין אותיות");
+        var picker = Control("ReadingLetterSpacingPicker");
+        var slider = Control("ReadingLetterSpacingSlider");
+        foreach (var input in new[] { picker, slider })
+        {
+            Assert.Equal("0", (string?)input.Attribute("Minimum"));
+            Assert.Equal("{Binding ReadingLetterSpacingMaximum}", (string?)input.Attribute("Maximum"));
+            Assert.Equal("{Binding ReadingLetterSpacing}", (string?)input.Attribute("Value"));
+        }
+        Assert.Equal("2", (string?)picker.Attribute("FractionalDigits"));
+        Assert.Equal("{Binding ResetReadingLetterSpacingCommand}",
+            (string?)Control("ResetReadingLetterSpacingButton").Attribute("Command"));
+    }
+
+    [Fact]
+    public void ReadingLetterSpacing_RoundsEditsReflectsExternalChangesAndResetsOnDisk()
+    {
+        var display = new DisplayPreferencesViewModel(_service);
+        display.ReadingLetterSpacingMaximum.Should().Be(2);
+        var changed = new List<string?>();
+        display.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        display.ReadingLetterSpacing = 1.264;
+        _service.ReadingLetterSpacing.Should().Be(1.26);
+        changed.Should().ContainSingle(name => name == nameof(display.ReadingLetterSpacing));
+
+        changed.Clear();
+        _service.ReadingLetterSpacing = 0;
+        display.ReadingLetterSpacing.Should().Be(0);
+        changed.Should().ContainSingle(name => name == nameof(display.ReadingLetterSpacing));
+
+        display.ResetReadingLetterSpacingCommand.Execute(null);
+        display.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
+        var restored = PreferencesService.CreateForTesting(_storage);
+        restored.Load();
+        restored.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
+    }
+
+    [Fact]
     public void FontCategoryPercents_SetClampsAndUpdatesEffectiveSize()
     {
         // #2461: the numeric input and slider both bind the same property, and
@@ -1013,7 +1061,7 @@ public class PreferencesViewModelTests : IDisposable
         _viewModel.BookmarksSummaryText.Should().Be("אין סימניות");
 
         _service.AddBookmark(2);
-        _viewModel.BookmarksSummaryText.Should().Be("סימנייה אחת");
+        _viewModel.BookmarksSummaryText.Should().Be("סימניה אחת");
 
         _service.AddBookmark(4);
         _viewModel.BookmarksSummaryText.Should().Be("2 סימניות");
@@ -1039,7 +1087,7 @@ public class PreferencesViewModelTests : IDisposable
         // Percent glyphs follow the ambient culture (e.g. "70%" vs "70 %"), so
         // derive expectations with the same format the view model uses.
         viewModel.RecitationPlaybackSummary.Should().Be($"מהירות 1.5× · עוצמה {0.7:P0}");
-        viewModel.SoundSummaryText.Should().Be($"קריינות {0.7:P0} · שיעורים {0.5:P0} · אפקטים {0.4:P0}");
+        viewModel.SoundSummaryText.Should().Be($"קריינות {0.7:P0} · שיעורים {0.5:P0}");
     }
 
     [Fact]
@@ -1049,14 +1097,11 @@ public class PreferencesViewModelTests : IDisposable
 
         sound.RecitationVolume = 0.8;
         sound.LessonsVolume = 0.6;
-        sound.EffectsVolume = 0.4;
 
         _service.RecitationVolume.Should().Be(0.8);
         _service.LessonsVolume.Should().Be(0.6);
-        _service.EffectsVolume.Should().Be(0.4);
         sound.RecitationVolume.Should().Be(0.8);
         sound.LessonsVolume.Should().Be(0.6);
-        sound.EffectsVolume.Should().Be(0.4);
     }
 
     [Fact]
@@ -1344,6 +1389,34 @@ public class PreferencesViewModelTests : IDisposable
         public void PerushimNotesStatusText_ReturnsNotInstalledText_WhenNotAvailable()
         {
             _viewModel.PerushimNotesStatusText.Should().Be("חבילת הפירושים לא הותקנה. הורידו כדי להפעיל פירושים.");
+        }
+
+        [Fact]
+        public void MinhagPickers_MapIndependentIndexesAndReflectServiceChanges()
+        {
+            var viewModel = new PerekPreferencesViewModel(_service);
+            viewModel.AliyahCustomOptions.Should().Equal(BibleOnSite.Helpers.MinhagPreferences.AliyahCustomLabels);
+            viewModel.HaftaraCustomOptions.Should().Equal(BibleOnSite.Helpers.MinhagPreferences.HaftaraCustomLabels);
+            viewModel.AliyahCustomIndex.Should().Be(0);
+            viewModel.HaftaraCustomIndex.Should().Be(0);
+
+            viewModel.AliyahCustomIndex = 1;
+            viewModel.HaftaraCustomIndex = 3;
+            _service.AliyahCustom.Should().Be("חב\"ד");
+            _service.HaftaraCustom.Should().Be("temani");
+
+            var notified = new List<string?>();
+            viewModel.PropertyChanged += (_, args) => notified.Add(args.PropertyName);
+            _service.AliyahCustom = "אשכנז";
+            _service.HaftaraCustom = "sefaradi";
+
+            viewModel.AliyahCustomIndex.Should().Be(3);
+            viewModel.HaftaraCustomIndex.Should().Be(1);
+            notified.Should().Contain(nameof(PerekPreferencesViewModel.AliyahCustomIndex));
+            notified.Should().Contain(nameof(PerekPreferencesViewModel.HaftaraCustomIndex));
+
+            viewModel.AliyahCustomIndex = -1;
+            _service.AliyahCustom.Should().Be("אשכנז", "invalid picker indexes do not corrupt the saved custom");
         }
 
         [Fact]

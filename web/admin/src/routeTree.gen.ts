@@ -25,6 +25,8 @@ import { Route as TanahpediaRouteImport } from './routes/tanahpedia'
 import { Route as ArchiveIndexRouteImport } from './routes/archive.index'
 import { Route as ArchiveSplatRouteImport } from './routes/archive.$'
 import { Route as ArticlesIdRouteImport } from './routes/articles.$id'
+import { Route as IssueNumberRouteImport } from './routes/issue.$number'
+import { Route as PrNumberRouteImport } from './routes/pr.$number'
 import { Route as RabbisIdRouteImport } from './routes/rabbis.$id'
 import { Route as TanahpediaPersonsRouteImport } from './routes/tanahpedia.persons'
 import { Route as TanahpediaPlacesRouteImport } from './routes/tanahpedia.places'
@@ -111,6 +113,16 @@ const ArticlesIdRoute = ArticlesIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ArticlesRoute,
 } as any)
+const IssueNumberRoute = IssueNumberRouteImport.update({
+  id: '/issue/$number',
+  path: '/issue/$number',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrNumberRoute = PrNumberRouteImport.update({
+  id: '/pr/$number',
+  path: '/pr/$number',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RabbisIdRoute = RabbisIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -153,6 +165,8 @@ export interface FileRoutesByFullPath {
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -175,6 +189,8 @@ export interface FileRoutesByTo {
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -199,6 +215,8 @@ export interface FileRoutesById {
   '/tanahpedia': typeof TanahpediaRouteWithChildren
   '/archive/$': typeof ArchiveSplatRoute
   '/articles/$id': typeof ArticlesIdRoute
+  '/issue/$number': typeof IssueNumberRoute
+  '/pr/$number': typeof PrNumberRoute
   '/rabbis/$id': typeof RabbisIdRoute
   '/tanahpedia/persons': typeof TanahpediaPersonsRoute
   '/tanahpedia/places': typeof TanahpediaPlacesRoute
@@ -224,6 +242,8 @@ export interface FileRouteTypes {
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -246,6 +266,8 @@ export interface FileRouteTypes {
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -269,6 +291,8 @@ export interface FileRouteTypes {
     | '/tanahpedia'
     | '/archive/$'
     | '/articles/$id'
+    | '/issue/$number'
+    | '/pr/$number'
     | '/rabbis/$id'
     | '/tanahpedia/persons'
     | '/tanahpedia/places'
@@ -291,6 +315,8 @@ export interface RootRouteChildren {
   PullRequestsRoute: typeof PullRequestsRoute
   RabbisRoute: typeof RabbisRouteWithChildren
   TanahpediaRoute: typeof TanahpediaRouteWithChildren
+  IssueNumberRoute: typeof IssueNumberRoute
+  PrNumberRoute: typeof PrNumberRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -407,6 +433,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ArticlesIdRouteImport
       parentRoute: typeof ArticlesRoute
     }
+    '/issue/$number': {
+      id: '/issue/$number'
+      path: '/issue/$number'
+      fullPath: '/issue/$number'
+      preLoaderRoute: typeof IssueNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pr/$number': {
+      id: '/pr/$number'
+      path: '/pr/$number'
+      fullPath: '/pr/$number'
+      preLoaderRoute: typeof PrNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rabbis/$id': {
       id: '/rabbis/$id'
       path: '/$id'
@@ -513,6 +553,8 @@ const rootRouteChildren: RootRouteChildren = {
   PullRequestsRoute: PullRequestsRoute,
   RabbisRoute: RabbisRouteWithChildren,
   TanahpediaRoute: TanahpediaRouteWithChildren,
+  IssueNumberRoute: IssueNumberRoute,
+  PrNumberRoute: PrNumberRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

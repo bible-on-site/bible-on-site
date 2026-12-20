@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { promisify } from "node:util";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -262,6 +265,92 @@ test("rejects a failed final state query and retains its timing without persisti
   const timings = reports.filter(report => report.stage === "target state query");
   assert.equal(timings.length, 4);
   assert(timings.every(report => report.elapsedMs >= 0));
+  assert(f.stopped);
+  assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
+});
+
+function slowShutdownClient(f, transition) {
+  const execute = f.options.execute;
+  f.options.shutdownTimer = () => AbortSignal.timeout(150);
+  let launched = false, closed = false;
+  f.options.execute = (command, args, options) => {
+    if (args[1] !== "shutdown") {
+      if (launched && args[1] === "state") assert(closed, "state read must follow child close");
+      return execute(command, args, options);
+    }
+    // Use a real execFile child for the hanging client. CoreSimulator's
+    // persisted state may or may not have changed independently of it.
+    launched = true;
+    const task = promisify(execFile)(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], options);
+    task.child.once("close", () => {
+      closed = true;
+      if (transition) void execute(command, args, options);
+    });
+    return task;
+  };
+}
+
+test("proves the owned shutdown despite a timed-out client and records the timeout", async t => {
+  const f = fixture(t);
+  slowShutdownClient(f, true);
+  const result = await verifyIosHostLog(f.options);
+  assert.equal(result.after.state, "Shutdown");
+  assert.equal(result.request.completedAt, undefined);
+  assert(Number.isFinite(Date.parse(result.request.timedOutAt)));
+  assert.equal(result.lifecycleRecordStatus, "observed");
+  assert.equal(f.calls.filter(call => call.args[1] === "shutdown").length, 1);
+  assert(f.stopped);
+});
+
+test("the owned shutdown client cannot ignore the timeout by trapping SIGTERM", { timeout: 10000 }, async t => {
+  const f = fixture(t);
+  const execute = f.options.execute;
+  const timer = new AbortController();
+  f.options.shutdownTimer = () => timer.signal;
+  let closed = false;
+  f.options.execute = (command, args, options) => {
+    if (args[1] !== "shutdown") return execute(command, args, options);
+    assert.equal(options.killSignal, "SIGKILL");
+    const task = promisify(execFile)(process.execPath, ["-e",
+      "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setTimeout(() => {}, 5000);"], options);
+    task.child.once("close", () => {
+      closed = true;
+      void execute(command, args, options);
+    });
+    task.child.stdout.once("data", () => timer.abort(new DOMException("client timeout", "TimeoutError")));
+    return task;
+  };
+  const result = await verifyIosHostLog(f.options);
+  assert(closed);
+  assert(result.request.timedOutAt);
+  assert.equal(result.after.state, "Shutdown");
+  assert(f.stopped);
+});
+
+test("a missing close event cannot block cleanup past the operation deadline", { timeout: 3000 }, async t => {
+  const f = fixture(t);
+  const execute = f.options.execute;
+  const timer = new AbortController();
+  const operation = new AbortController();
+  f.options.signal = operation.signal;
+  f.options.shutdownTimer = () => timer.signal;
+  f.options.execute = (command, args, options) => {
+    if (args[1] !== "shutdown") return execute(command, args, options);
+    timer.abort(new DOMException("client timeout", "TimeoutError"));
+    setImmediate(() => operation.abort(new Error("operation expired waiting for close")));
+    const error = Object.assign(new Error("aborted"), { name: "AbortError", cause: timer.signal.reason });
+    return Object.assign(Promise.reject(error), { child: new EventEmitter() });
+  };
+  await assert.rejects(verifyIosHostLog(f.options), /operation expired waiting for close/);
+  assert.equal(f.calls.filter(call => call.args[1] === "state").length, 1);
+  assert(f.calls.some(call => call.args.includes("--reset")));
+  assert(f.stopped);
+});
+
+test("a timed-out client cannot stand in for a verified shutdown", async t => {
+  const f = fixture(t);
+  slowShutdownClient(f, false);
+  await assert.rejects(verifyIosHostLog(f.options), /shutdown state verification/);
   assert(f.stopped);
   assert.throws(() => readFileSync(`${f.artifact}.measurement.json`), { code: "ENOENT" });
 });

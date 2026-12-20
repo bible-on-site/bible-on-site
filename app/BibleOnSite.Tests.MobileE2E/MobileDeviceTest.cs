@@ -44,6 +44,7 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected AppiumDriver? Driver => _session.Driver;
     protected MobilePlatformAdapter Platform => _session.Adapter;
     protected PerekPage Page { get; private set; } = null!;
+    protected virtual TimeProvider Clock => TimeProvider.System;
 
     // Scenarios that need extra launch environment (e.g. BIBLE_E2E_PERUSHIM
     // synthetic commentary data) return it here; the shared session applies it
@@ -226,6 +227,8 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         }
     }
 
+    private PerekPage CreatePage() => new(Driver!, Platform, Clock);
+
     protected virtual void Connect()
     {
         // Attribute session creation, app restart, startup wait and coverage
@@ -235,16 +238,16 @@ public abstract class MobileDeviceTest : IAsyncLifetime
             ? ReaderStartupReadiness.CreateLaunchId()
             : null;
         AcquireSession(launchId);
-        Page = new(Driver!, Platform);
-        var startupDeadline = AwaitHomeStartup(launchId);
+        Page = CreatePage();
+        var startupDeadline = StartHomeStartup();
         if (Configuration.Platform == MobilePlatform.IOS)
         {
-            OpenIosStartupReader(startupDeadline);
+            OpenIosStartupReader(startupDeadline, launchId);
         }
         else
         {
-            Page.WaitForHome(startupDeadline - DateTime.UtcNow);
-            Page.WaitForStartup(startupDeadline - DateTime.UtcNow);
+            Page.WaitForHome(startupDeadline - Clock.GetUtcNow().UtcDateTime);
+            Page.WaitForStartup(startupDeadline - Clock.GetUtcNow().UtcDateTime);
         }
         // Launch code (App.xaml.cs, MauiProgram, startup navigation) only ever
         // runs before the first reset; attribute it to a startup dump so the
@@ -261,14 +264,9 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     protected virtual TimeSpan WaitForReaderReady(string launchId, TimeSpan budget) =>
         ReaderStartupReadiness.WaitForReady(launchId, budget);
 
-    private DateTime AwaitHomeStartup(string? launchId)
+    private DateTime StartHomeStartup()
     {
-        var budget = TimeSpan.FromSeconds(45);
-        var deadline = DateTime.UtcNow.Add(budget);
-        if (launchId != null)
-        {
-            _ = WaitForReaderReady(launchId, budget);
-        }
+        var deadline = Clock.GetUtcNow().UtcDateTime.Add(TimeSpan.FromSeconds(45));
         if (Configuration.Platform == MobilePlatform.IOS)
         {
             MobilePlatformAdapter.EnsurePortrait(Driver!, useViewportWhenUnknown: true);
@@ -283,25 +281,34 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     // window to lift; a persistent fault is the dead binding's signature.
     protected virtual TimeSpan LiveChannelProbe => TimeSpan.FromSeconds(5);
 
-    private void OpenIosStartupReader(DateTime deadline)
+    private void OpenIosStartupReader(DateTime deadline, string? launchId)
     {
         // WebDriverAgent can resolve the relaunched app's tree while its live
         // session remains bound to the terminated process (#3379). Re-pin it
         // once and require a fresh visible, hittable Home tile before tapping.
         var frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
+        var readinessLaunchId = launchId;
         if (frame == null)
         {
             Output.WriteLine($"{Configuration.Platform}: the relaunched Home answers element " +
                 "lookups but its live attribute channel faults — the automation session stayed " +
                 "bound to the terminated process; launching once more to re-pin it.");
-            var launchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
-            AcquireSession(launchId);
-            Page = new(Driver!, Platform);
-            deadline = AwaitHomeStartup(launchId);
+            readinessLaunchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
+            AcquireSession(readinessLaunchId);
+            Page = CreatePage();
+            deadline = StartHomeStartup();
             frame = Page.WaitForIosHomeTapTarget(deadline, LiveChannelProbe);
             Assert.True(frame.HasValue, $"{Configuration.Platform}: the live attribute " +
                 "channel still faults through a second launch; the automation session stayed " +
                 "bound to the terminated process.");
+        }
+        var readinessRemaining = deadline - Clock.GetUtcNow().UtcDateTime;
+        if (readinessLaunchId != null && readinessRemaining > TimeSpan.Zero)
+        {
+            // The app-side readiness signal is monotonic. Let the slow first
+            // accessibility lookup overlap its cold-start progression, then
+            // spend only the deadline left unused by that observation.
+            _ = WaitForReaderReady(readinessLaunchId, readinessRemaining);
         }
         Page.OpenIosStartupReader(frame.Value, deadline);
     }

@@ -63,7 +63,7 @@ public static class ScriptureFonts
     /// <summary>
     /// Bold canvas face for scripture markers (pasuk-number words in the
     /// תיקון קוראים flow). Only Windows honors the weight once a custom face
-    /// resolves; elsewhere <see cref="Controls.TikkunFlowView"/> double-strikes
+    /// resolves; elsewhere <c>TikkunFlowView</c> double-strikes
     /// marker words so they keep the emphasis the system font used to give.
     /// </summary>
     public static readonly GraphicsFont Bold =

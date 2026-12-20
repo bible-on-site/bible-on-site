@@ -52,8 +52,13 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
   const listeners = new Set();
   const partials = new Map();
   const started = new Set();
+  const lost = new Set();
   let shutdown = false;
   return {
+    lose(source) {
+      lost.add(String(source));
+      for (const inspect of [...listeners]) inspect();
+    },
     write(chunk, source = "unified") {
       const lines = ((partials.get(source) ?? "") + chunk.toString()).split(/\r?\n/);
       const partial = lines.pop();
@@ -75,7 +80,7 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
           if (error) reject(error); else accept();
         };
         const inspect = () => {
-          if (stage === "startup" ? startupSources.every(source => started.has(source)) : shutdown) finish();
+          if (stage === "startup" ? startupSources.every(source => started.has(source) || lost.has(source)) : shutdown) finish();
         };
         const aborted = () => finish(signal.reason);
         listeners.add(inspect);
@@ -94,6 +99,7 @@ export function observeIosHostLog(udid, { startupSources = ["unified"] } = {}) {
 export async function verifyIosHostLog({ udid, artifact,
   execute = promisify(execFile), stream = startNativeLog, observe = observeIosHostLog,
   classicStream = startIosClassicHostLog, report = () => {}, signal,
+  shutdownTimer = () => AbortSignal.timeout(30000),
   observationWindow = () => AbortSignal.timeout(5000), home = homedir() }) {
   assert.match(udid, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
   // The measurement adds bounded stages (environment, debug persistence, a
@@ -206,12 +212,42 @@ export async function verifyIosHostLog({ udid, artifact,
     environment = { swVers, xcode, deviceRuntime: runtime, deviceLog };
     enter("owned simulator shutdown command");
     const args = ["simctl", "shutdown", udid];
-    const shutdown = execute("xcrun", args, { timeout: 30000, signal: deadline });
+    // Older Node releases omit a timeout flag on execFile errors. Use our
+    // own abort reason and join the child even if execFile rejects early.
+    const clientTimer = shutdownTimer();
+    const shutdown = execute("xcrun", args, {
+      signal: AbortSignal.any([deadline, clientTimer]), killSignal: "SIGKILL",
+    });
+    // execFile can reject before close. Even if inherited pipes stay open,
+    // the outer deadline must still release the observers and log settings.
+    const closed = shutdown.child && new Promise(resolve => {
+      const finish = () => {
+        deadline.removeEventListener("abort", finish);
+        shutdown.child.off("close", finish);
+        resolve();
+      };
+      if (deadline.aborted) return finish();
+      deadline.addEventListener("abort", finish, { once: true });
+      shutdown.child.once("close", finish);
+    });
     request = { command: "xcrun", args, pid: shutdown.child?.pid ?? null,
       requestedAt: new Date().toISOString() };
     report({ udid, stage, at: request.requestedAt, ...request });
-    await shutdown;
-    request.completedAt = new Date().toISOString();
+    try {
+      await shutdown;
+      request.completedAt = new Date().toISOString();
+    } catch (error) {
+      // CoreSimulator may complete the transition while the simctl client
+      // hangs on exit. Only reconcile this command's own timeout. The same
+      // identity and final-state checks below remain mandatory.
+      deadline.throwIfAborted();
+      if (!clientTimer.aborted || error?.name !== "AbortError" || error.cause !== clientTimer.reason) throw error;
+      request.timedOutAt = new Date().toISOString();
+      report({ udid, stage, at: request.timedOutAt, ...request });
+    } finally {
+      await closed;
+    }
+    deadline.throwIfAborted();
     enter("shutdown state verification");
     after = { ...(await device()), at: new Date().toISOString() };
     assert.equal(after.state, "Shutdown");

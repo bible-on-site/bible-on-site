@@ -136,6 +136,20 @@ test("completion binds successful history to the current task, native image and 
 	assert.deepEqual(f.calls, []);
 });
 
+test("completion accepts explicitly disabled early success criteria", async () => {
+	const f = completionFixture();
+	const earlySuccessCriteria = {
+		enable: false,
+		healthyPercent: 100,
+		sourceServiceRevisionCleanup: "BLOCKING",
+	};
+	f.deployment.deploymentConfiguration.earlySuccessCriteria =
+		structuredClone(earlySuccessCriteria);
+	f.state.service.deploymentConfiguration.earlySuccessCriteria =
+		structuredClone(earlySuccessCriteria);
+	assert.equal(await f.aws.completion(f.state, f.next, f.image), true);
+});
+
 test("native rollback accepts a newly started task running the verified source revision", async () => {
 	const f = completionFixture();
 	const originalTaskArn = taskArn("a");
@@ -392,19 +406,13 @@ for (const [label, mutate] of [
 		},
 	],
 	[
-		"early success",
-		(f) => {
-			f.deployment.earlySuccessCriteria = { enabled: true };
-		},
-	],
-	[
 		"configured early success",
 		(f) => {
 			f.deployment.deploymentConfiguration.earlySuccessCriteria = {
-				enabled: true,
+				enable: true,
 			};
 			f.state.service.deploymentConfiguration.earlySuccessCriteria = {
-				enabled: true,
+				enable: true,
 			};
 		},
 	],
@@ -626,6 +634,165 @@ test("actual SDK transport captures the AWS HTTP clock and makes one signed requ
 		/Unknown API rollout operation/,
 	);
 	caller.close();
+});
+
+test("read-only AWS calls retry transient transport failures then succeed", async () => {
+	for (const [operation, input, payload] of [
+		[
+			"ListTagsForResource",
+			{ resourceArn: taskArn("a") },
+			{ tags: [] },
+		],
+		[
+			"GetTaskProtection",
+			{ cluster: "bible-on-site-cluster", tasks: [taskArn("a")] },
+			{ failures: [], protectedTasks: [] },
+		],
+	])
+		for (const failure of [
+			Object.assign(new Error("timeout"), { name: "TimeoutError" }),
+			Object.assign(new Error("reset"), {
+				name: "NetworkingError",
+				code: "ECONNRESET",
+			}),
+		]) {
+			let attempts = 0;
+			const caller = createAWSCaller(
+				{ accountId: API_ACCOUNT, region: API_REGION },
+				{
+					credentials: {
+						accessKeyId: "TESTACCESSKEY",
+						secretAccessKey: "test-secret",
+					},
+					requestHandler: {
+						async handle() {
+							attempts++;
+							if (attempts === 1) throw failure;
+							return {
+								response: {
+									statusCode: 200,
+									headers: { "content-type": "application/x-amz-json-1.1" },
+									body: Readable.from([JSON.stringify(payload)]),
+								},
+							};
+						},
+					},
+				},
+			);
+			try {
+				const result = await caller.call(operation, input);
+				if (operation === "ListTagsForResource")
+					assert.deepEqual(result.tags, []);
+				else assert.deepEqual(result.protectedTasks, []);
+				assert.equal(attempts, 2);
+			} finally {
+				caller.close();
+			}
+		}
+});
+
+test("persistent read transport failures stay inside the tiny retry budget", async () => {
+	let attempts = 0;
+	const caller = createAWSCaller(
+		{ accountId: API_ACCOUNT, region: API_REGION },
+		{
+			credentials: {
+				accessKeyId: "TESTACCESSKEY",
+				secretAccessKey: "test-secret",
+			},
+			requestHandler: {
+				async handle() {
+					attempts++;
+					throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+				},
+			},
+		},
+	);
+	try {
+		await assert.rejects(
+			caller.call("ListTagsForResource", { resourceArn: taskArn("a") }),
+			(error) => {
+				assert.equal(error.name, "TimeoutError");
+				assert.equal(error.operation, "ListTagsForResource");
+				return true;
+			},
+		);
+		assert.equal(attempts, 2);
+	} finally {
+		caller.close();
+	}
+});
+
+test("AWS mutations keep their single-attempt guarantee on transient transport failures", async () => {
+	const task = taskArn("a");
+	for (const [operation, input] of [
+		[
+			"TagResource",
+			{ resourceArn: task, tags: [{ key: "lease", value: "owned" }] },
+		],
+		["UntagResource", { resourceArn: task, tagKeys: ["lease"] }],
+		[
+			"UpdateTaskProtection",
+			{
+				cluster: "bible-on-site-cluster",
+				tasks: [task],
+				protectionEnabled: true,
+				expiresInMinutes: 15,
+			},
+		],
+		[
+			"RegisterTaskDefinition",
+			{
+				family: "bible-on-site-api",
+				networkMode: "awsvpc",
+				requiresCompatibilities: ["FARGATE"],
+				cpu: "256",
+				memory: "512",
+				containerDefinitions: [
+					{ name: "api", image: IMAGE_URI + ":latest", essential: true },
+				],
+			},
+		],
+		[
+			"UpdateService",
+			{
+				cluster: "bible-on-site-cluster",
+				service: "bible-on-site-api",
+				taskDefinition: "bible-on-site-api:9",
+				forceNewDeployment: true,
+			},
+		],
+		[
+			"StopServiceDeployment",
+			{ serviceDeploymentArn: ARN + "service-deployment/owned" },
+		],
+	]) {
+		let attempts = 0;
+		const caller = createAWSCaller(
+			{ accountId: API_ACCOUNT, region: API_REGION },
+			{
+				credentials: {
+					accessKeyId: "TESTACCESSKEY",
+					secretAccessKey: "test-secret",
+				},
+				requestHandler: {
+					async handle() {
+						attempts++;
+						throw Object.assign(new Error("reset"), {
+							name: "NetworkingError",
+							code: "ECONNRESET",
+						});
+					},
+				},
+			},
+		);
+		try {
+			await assert.rejects(caller.call(operation, input));
+			assert.equal(attempts, 1, operation);
+		} finally {
+			caller.close();
+		}
+	}
 });
 
 test("SDK failures expose no task payload, response body or chained credential details", async () => {

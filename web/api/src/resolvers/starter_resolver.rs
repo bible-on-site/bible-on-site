@@ -4,16 +4,35 @@ use crate::dtos::article::Article;
 use crate::dtos::author::Author;
 use crate::dtos::starter::Starter;
 use crate::providers::Database;
-use crate::services::{articles_service, authors_service};
+use crate::services::{articles_service, authors_service, starter_service};
 
 #[derive(Default)]
 pub struct StarterQuery;
 
 #[Object]
 impl StarterQuery {
+    /// Get the durable revision of every input in the starter snapshot. Native
+    /// clients probe this one-row counter before deciding whether a cached
+    /// starter needs the full payload. `null` means the revision migration is
+    /// not deployed yet, so callers keep the legacy always-refresh behavior.
+    async fn starter_revision(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let db = ctx.data::<Database>()?;
+        starter_service::find_revision(db)
+            .await
+            .map_err(|e| e.extend())
+    }
+
     /// Get starter data including all authors, all articles, and article counts per perek
     async fn starter(&self, ctx: &Context<'_>) -> Result<Starter> {
         let db = ctx.data::<Database>()?;
+        let wants_revision = ctx.look_ahead().field("revision").exists();
+        let before_revision = if wants_revision {
+            starter_service::find_revision(db)
+                .await
+                .map_err(|e| e.extend())?
+        } else {
+            None
+        };
 
         // Fetch authors and article summaries; counts derive from the rows in memory
         let authors = authors_service::find_all(db)
@@ -67,7 +86,22 @@ impl StarterQuery {
         // `coveringSources` gets the same treatment when selected so the
         // full-table list never becomes N+1.
         let mut articles: Vec<Article> = all_articles.into_iter().map(Article::from).collect();
-        super::articles_resolver::attach_article_reading_metrics(db, &mut articles).await?;
+        if ctx
+            .look_ahead()
+            .field("articles")
+            .field("revision")
+            .exists()
+        {
+            super::articles_resolver::attach_article_revisions(db, &mut articles).await?;
+        }
+        if ctx
+            .look_ahead()
+            .field("articles")
+            .field("readingMetric")
+            .exists()
+        {
+            super::articles_resolver::attach_article_reading_metrics(db, &mut articles).await?;
+        }
         if ctx
             .look_ahead()
             .field("articles")
@@ -77,7 +111,20 @@ impl StarterQuery {
             super::articles_resolver::attach_article_covering_sources(db, &mut articles).await?;
         }
 
+        let after_revision = if wants_revision {
+            starter_service::find_revision(db)
+                .await
+                .map_err(|e| e.extend())?
+        } else {
+            None
+        };
+        let revision = match (before_revision, after_revision) {
+            (Some(before), Some(after)) if before == after => Some(before),
+            _ => None,
+        };
+
         Ok(Starter {
+            revision,
             authors: authors_with_counts,
             articles,
             perek_articles_counters,
@@ -92,7 +139,8 @@ mod tests {
     use entities::{
         article, article_covering_source, article_hebrew_date, author, tanah_article_metric,
     };
-    use sea_orm::{DatabaseBackend, MockDatabase};
+    use sea_orm::{DatabaseBackend, MockDatabase, Value};
+    use std::collections::BTreeMap;
 
     fn article_model(id: i32) -> article::Model {
         article::Model {
@@ -115,6 +163,74 @@ mod tests {
         }
     }
 
+    /// Starter article summaries carry the small per-row revision the native
+    /// app uses as its durable content-cache key. The lookup is batched in one
+    /// query rather than becoming part of the heavy article projection.
+    #[tokio::test]
+    async fn starter_exposes_article_revisions_when_selected() {
+        let revision_row: std::collections::BTreeMap<String, sea_orm::Value> = [
+            ("id".to_string(), sea_orm::Value::from(7_i32)),
+            ("revision".to_string(), sea_orm::Value::from(4_i32)),
+        ]
+        .into_iter()
+        .collect();
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
+                .append_query_results::<std::collections::BTreeMap<String, sea_orm::Value>, Vec<_>, _>([vec![revision_row]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id revision } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(
+            res.data.into_json().unwrap()["starter"]["articles"][0]["revision"].as_i64(),
+            Some(4)
+        );
+    }
+
+    /// A database before the additive migration leaves `revision` null rather
+    /// than failing the whole startup payload. This is the server half of the
+    /// rollout fallback; the app additionally retries against pre-rollout API
+    /// schemas that do not know the GraphQL field at all.
+    #[tokio::test]
+    async fn starter_revision_degrades_to_null_before_migration() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Unknown column 'revision' in 'field list' (1054)".to_string(),
+                )])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id revision } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert!(res.data.into_json().unwrap()["starter"]["articles"][0]["revision"].is_null());
+    }
+
     /// Selecting `articles { coveringSources }` on `starter` batch-loads the
     /// full article table's sources in one IN query — never one per article.
     #[tokio::test]
@@ -134,10 +250,6 @@ mod tests {
                     article_model(1),
                     article_model(2),
                 ]])
-                .append_query_results::<tanah_article_metric::Model, Vec<_>, _>([Vec::<
-                    tanah_article_metric::Model,
-                >::new(
-                )])
                 .append_query_results::<article_covering_source::Model, Vec<_>, _>([vec![
                     article_covering_source::Model {
                         article_id: 1,
@@ -266,5 +378,119 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(data["starter"]["articles"].as_array().unwrap().len(), 1);
+    }
+
+    fn revision_row(revision: i64) -> BTreeMap<String, Value> {
+        BTreeMap::from([("revision".to_string(), Value::BigInt(Some(revision)))])
+    }
+
+    #[tokio::test]
+    async fn starter_revision_in_snapshot_is_validated_around_the_multi_query_fetch() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
+                    42,
+                )]])
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
+                    42,
+                )]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { revision authors { id } articles { id } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let data = res.data.into_json().unwrap();
+        assert_eq!(data["starter"]["revision"].as_str(), Some("42"));
+    }
+
+    #[tokio::test]
+    async fn starter_revision_in_snapshot_is_null_when_a_write_races_the_fetch() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
+                    42,
+                )]])
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
+                    43,
+                )]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { revision authors { id } articles { id } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let data = res.data.into_json().unwrap();
+        assert!(data["starter"]["revision"].is_null());
+    }
+
+    #[tokio::test]
+    async fn starter_revision_returns_the_durable_counter() {
+        let row = BTreeMap::from([("revision".to_string(), Value::BigInt(Some(42)))]);
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![row]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema.execute("{ starterRevision }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let data = res.data.into_json().unwrap();
+        assert_eq!(data["starterRevision"].as_str(), Some("42"));
+    }
+
+    #[tokio::test]
+    async fn starter_revision_degrades_before_migration() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_starter_revision' doesn't exist (1146)"
+                        .to_string(),
+                )])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema.execute("{ starterRevision }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let data = res.data.into_json().unwrap();
+        assert!(data["starterRevision"].is_null());
     }
 }

@@ -1,19 +1,14 @@
 import { NextResponse } from "next/server";
+import { MAX_JSON_BODY_BYTES, readBoundedJson } from "@/lib/bounded-json";
+import { pushRegistrationAllowed, requestClientKey } from "@/lib/rate-limit";
 import {
-	MAX_JSON_BODY_BYTES,
-	readBoundedJson,
-} from "@/lib/bounded-json";
-import {
-	pushRegistrationAllowed,
-	requestClientKey,
-} from "@/lib/rate-limit";
-import {
-	SubscriptionStoreFullError,
 	deleteSubscription,
 	getVapidPublicKey,
 	isPushServiceEndpoint,
 	isWebPushConfigured,
 	parseSubscription,
+	refreshSubscriptionKeys,
+	SubscriptionStoreFullError,
 	saveSubscription,
 } from "@/lib/web-push";
 
@@ -29,6 +24,7 @@ const notConfigured = () =>
  *   `null` when the deployment has push turned off (the UI then hides
  *   itself). It stays 200 so the home page logs no console error.
  * - `POST` stores a `PushSubscription.toJSON()` body (opt-in, idempotent).
+ * - `PATCH` refreshes keys for a previously registered endpoint only.
  * - `DELETE` with `{ endpoint }` removes it (opt-out).
  */
 export function GET() {
@@ -37,16 +33,26 @@ export function GET() {
 	});
 }
 
-export async function POST(request: Request) {
+export function POST(request: Request) {
+	return storeSubscription(request, "subscribe");
+}
+
+export function PATCH(request: Request) {
+	return storeSubscription(request, "refresh");
+}
+
+async function storeSubscription(
+	request: Request,
+	mode: "subscribe" | "refresh",
+) {
 	if (!isWebPushConfigured()) return notConfigured();
-	// Anonymous endpoint: bound writes per client address (#3500). The
-	// store cap in saveSubscription is the backstop for a distributed
-	// flood.
-	if (!pushRegistrationAllowed(requestClientKey(request))) {
-		return NextResponse.json(
-			{ error: "Too many requests" },
-			{ status: 429 },
-		);
+	// Bound anonymous writes (#3500) without spending the opt-in budget on
+	// background key refreshes.
+	const client = requestClientKey(request);
+	if (
+		!pushRegistrationAllowed(mode === "refresh" ? `refresh:${client}` : client)
+	) {
+		return NextResponse.json({ error: "Too many requests" }, { status: 429 });
 	}
 	const body = await readBoundedJson(request, MAX_JSON_BODY_BYTES);
 	if (body.status === "unreadable") {
@@ -62,6 +68,11 @@ export async function POST(request: Request) {
 		);
 	}
 	try {
+		if (mode === "refresh") {
+			await refreshSubscriptionKeys(subscription);
+			// Do not disclose whether this endpoint is registered.
+			return new Response(null, { status: 204 });
+		}
 		await saveSubscription(subscription);
 	} catch (error) {
 		console.error(

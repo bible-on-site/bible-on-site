@@ -2,6 +2,7 @@
 jest.mock("server-only", () => ({}));
 
 const mockQuery = jest.fn();
+const mockTransaction = jest.fn();
 const mockLockedTransaction = jest.fn();
 const mockTxQuery = jest.fn();
 const mockTxExecute = jest.fn();
@@ -9,6 +10,7 @@ const mockExecute = jest.fn();
 jest.mock("@/lib/api-client", () => ({
 	execute: (...args: unknown[]) => mockExecute(...args),
 	query: (...args: unknown[]) => mockQuery(...args),
+	transaction: (...args: unknown[]) => mockTransaction(...args),
 	lockedTransaction: (...args: unknown[]) => mockLockedTransaction(...args),
 	txQuery: (...args: unknown[]) => mockTxQuery(...args),
 	txExecute: (...args: unknown[]) => mockTxExecute(...args),
@@ -37,6 +39,7 @@ import {
 	isPushServiceEndpoint,
 	isWebPushConfigured,
 	parseSubscription,
+	refreshSubscriptionKeys,
 	SubscriptionStoreFullError,
 	saveSubscription,
 	sendDailyPerek,
@@ -165,6 +168,20 @@ describe("web-push service", () => {
 			]);
 		});
 
+		it("updates only the keys at the existing endpoint without recreating deleted rows", async () => {
+			await deleteSubscription(FCM);
+			const hash = mockQuery.mock.calls[0][1][0];
+			mockExecute.mockResolvedValueOnce({ affectedRows: 0 });
+			await refreshSubscriptionKeys(validBody);
+			expect(mockExecute).toHaveBeenCalledTimes(1);
+			expect(mockExecute).toHaveBeenCalledWith(
+				"UPDATE tanah_web_push_subscription SET p256dh = ?, auth = ? WHERE endpoint_hash = ?",
+				[validBody.keys.p256dh, validBody.keys.auth, hash],
+			);
+			expect(mockQuery).toHaveBeenCalledTimes(1);
+			expect(mockLockedTransaction).not.toHaveBeenCalled();
+		});
+
 		it("deletes by the same endpoint hash", async () => {
 			await saveSubscription(validBody);
 			await deleteSubscription(FCM);
@@ -217,17 +234,27 @@ describe("web-push service", () => {
 	});
 
 	describe("dailyPerekPayload", () => {
-		it("links to the perek and names its source", () => {
-			expect(dailyPerekPayload(1)).toEqual({
+		it.each([
+			[1, "בראשית א"],
+			[842, "עזרא ע א"],
+			[852, "עזרא נ א"],
+		])("links to perek %i and names its canonical source", (perekId, source) => {
+			expect(dailyPerekPayload(perekId)).toEqual({
 				title: 'הפרק היומי - תנ"ך על הפרק',
-				body: "הפרק של היום: בראשית א",
-				url: "/929/1",
+				body: `הפרק של היום: ${source}`,
+				url: `/929/${perekId}`,
 				tag: "daily-perek",
 			});
 		});
 	});
 
 	describe("sendDailyPerek", () => {
+		const conn = {};
+		beforeEach(() => {
+			mockTransaction.mockImplementation((fn) => fn(conn));
+			mockTxExecute.mockResolvedValue({ affectedRows: 1 });
+			mockTxQuery.mockResolvedValue([{ p256dh: "p", auth: "a" }]);
+		});
 		afterEach(() => jest.restoreAllMocks());
 
 		const row = (n: number) => ({
@@ -281,6 +308,62 @@ describe("web-push service", () => {
 			warn.mockRestore();
 		});
 
+		it("reads keys under the claim lock after a refresh between enumeration and delivery", async () => {
+			const rotated = { p256dh: "new-key", auth: "new-auth" };
+			const sequence: string[] = [];
+			mockQuery.mockImplementationOnce(async () => {
+				sequence.push("enumerate");
+				return [row(7)];
+			});
+			mockTransaction.mockImplementationOnce(async (fn) => {
+				sequence.push("refresh");
+				mockTxQuery.mockResolvedValueOnce([rotated]);
+				const result = await fn(conn);
+				sequence.push("commit");
+				return result;
+			});
+			mockSend.mockImplementationOnce(async () => {
+				sequence.push("send");
+			});
+			expect((await sendDailyPerek(1, "2026-11-01")).sent).toBe(1);
+			expect(sequence).toEqual(["enumerate", "refresh", "commit", "send"]);
+			expect(mockTxExecute.mock.invocationCallOrder[0]).toBeLessThan(
+				mockTxQuery.mock.invocationCallOrder[0],
+			);
+			expect(mockTxQuery).toHaveBeenCalledWith(
+				conn,
+				expect.stringContaining("SELECT p256dh, auth"),
+				[mockTxExecute.mock.calls[0][2][1]],
+			);
+			expect(mockSend.mock.calls[0][0]).toEqual({
+				endpoint: row(7).endpoint,
+				keys: rotated,
+			});
+		});
+
+		it("rolls back instead of sending when the key read fails", async () => {
+			mockQuery.mockResolvedValueOnce([row(7)]);
+			mockTxQuery.mockResolvedValueOnce([]);
+			jest.spyOn(console, "warn").mockImplementation(() => {});
+			expect((await sendDailyPerek(1, "2026-11-01")).failed).toBe(1);
+			await expect(mockTransaction.mock.results[0].value).rejects.toThrow(
+				"Missing keys",
+			);
+			expect(mockSend).not.toHaveBeenCalled();
+		});
+
+		it("does not count a missing targeted endpoint as a scheduled duplicate", async () => {
+			mockQuery.mockResolvedValueOnce([]);
+			expect(await sendDailyPerek(1, "2026-11-01", FCM)).toEqual({
+				sent: 0,
+				removed: 0,
+				failed: 0,
+				duplicates: 0,
+			});
+			expect(mockTransaction).not.toHaveBeenCalled();
+			expect(mockSend).not.toHaveBeenCalled();
+		});
+
 		it("queries only the targeted subscription without reading or writing a scheduled claim", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
 			mockSend.mockResolvedValue({});
@@ -293,6 +376,7 @@ describe("web-push service", () => {
 				expect.stringMatching(/^[0-9a-f]{64}$/),
 			]);
 			expect(mockSend).toHaveBeenCalledTimes(1);
+			expect(mockTransaction).not.toHaveBeenCalled();
 			expect(mockExecute).not.toHaveBeenCalled();
 			expect(result).toEqual({ sent: 1, removed: 0, failed: 0, duplicates: 0 });
 		});
@@ -326,7 +410,7 @@ describe("web-push service", () => {
 		);
 		it("skips subscriptions with a claim for the same or a later Jerusalem date", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
-			mockExecute.mockResolvedValue({ affectedRows: 0 });
+			mockTxExecute.mockResolvedValue({ affectedRows: 0 });
 
 			expect(await sendDailyPerek(1, "2026-11-01")).toEqual({
 				sent: 0,
@@ -335,7 +419,9 @@ describe("web-push service", () => {
 				duplicates: 1,
 			});
 			expect(mockSend).not.toHaveBeenCalled();
-			expect(mockExecute).toHaveBeenCalledWith(
+			expect(mockTxQuery).not.toHaveBeenCalled();
+			expect(mockTxExecute).toHaveBeenCalledWith(
+				conn,
 				expect.stringContaining("last_daily_reminder_date < ?"),
 				["2026-11-01", expect.stringMatching(/^[0-9a-f]{64}$/), "2026-11-01"],
 			);
@@ -354,7 +440,7 @@ describe("web-push service", () => {
 				duplicates: 0,
 			});
 			expect(mockExecute).toHaveBeenNthCalledWith(
-				2,
+				1,
 				expect.stringContaining("SET last_daily_reminder_date = NULL"),
 				[expect.stringMatching(/^[0-9a-f]{64}$/), "2026-11-01"],
 			);
@@ -370,7 +456,7 @@ describe("web-push service", () => {
 			],
 		])("keeps the claim after %s", async (_label, error) => {
 			mockQuery.mockResolvedValue([row(7)]);
-			mockExecute
+			mockTxExecute
 				.mockResolvedValueOnce({ affectedRows: 1 })
 				.mockResolvedValueOnce({ affectedRows: 0 });
 			mockSend.mockRejectedValueOnce(error);
@@ -386,8 +472,9 @@ describe("web-push service", () => {
 				duplicates: 1,
 			});
 			expect(mockSend).toHaveBeenCalledTimes(1);
-			expect(mockExecute).toHaveBeenCalledTimes(2);
-			expect(mockExecute.mock.calls[1][0]).toContain(
+			expect(mockExecute).not.toHaveBeenCalled();
+			expect(mockTxExecute).toHaveBeenCalledTimes(2);
+			expect(mockTxExecute.mock.calls[1][1]).toContain(
 				"last_daily_reminder_date = ?",
 			);
 		});
@@ -425,9 +512,7 @@ describe("web-push service", () => {
 
 		it("keeps the claim when its release also fails", async () => {
 			mockQuery.mockResolvedValueOnce([row(7)]);
-			mockExecute
-				.mockResolvedValueOnce({ affectedRows: 1 })
-				.mockRejectedValueOnce(new Error("db down"));
+			mockExecute.mockRejectedValueOnce(new Error("db down"));
 			mockSend.mockRejectedValue(new MockWebPushError(429));
 			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 

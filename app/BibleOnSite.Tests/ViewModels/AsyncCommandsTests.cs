@@ -202,12 +202,19 @@ public class AsyncCommandsTests
         var starter = new StarterService(http.Client, storage.FileSystem.Object);
         var data = new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object));
         var navigator = new Mock<IAppNavigator>();
-        var vm = new ArticlesViewModel(starter, data, navigator.Object) { PerekId = 2 };
+        // Keep the cached author and article when the preview endpoint has no rows.
+        using var previews = new GraphQLTransport("""{"data":{"articlesByAuthorId":[]}}""");
+        var vm = new ArticlesViewModel(starter, data, navigator.Object,
+            new ArticleService(previews.Client)) { PerekId = 2 };
         await vm.LoadArticlesAsync();
+        previews.Requests.Should().BeEmpty();
         vm.Articles.Single().Id.Should().Be(7);
         vm.HasArticles.Should().BeTrue();
         vm.AuthorId = 1;
         await vm.LoadArticlesAsync();
+        using var request = System.Text.Json.JsonDocument.Parse(previews.Requests.Single());
+        request.RootElement.GetProperty("query").GetString().Should().Contain("articlesByAuthorId");
+        request.RootElement.GetProperty("variables").GetProperty("authorId").GetInt32().Should().Be(1);
         vm.Articles.Single().Author!.Name.Should().Be("הרב משה");
         await vm.OpenArticleCommand.ExecuteAsync(vm.Articles.Single());
         navigator.Verify(n => n.GoToAsync("articleDetail?articleId=7&perekId=2"), Times.Once);

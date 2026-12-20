@@ -3,6 +3,7 @@
 import argparse
 import gc
 from contextlib import closing
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -17,6 +18,9 @@ import tempfile
 from alignment import load_chapters, normalize, reconcile, text_hash, validate_timings, words_for
 
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
+from source_identity import (archival_key, corrected_base_sha, corrected_baseline_matches, corrected_baseline_value,
+                             corrected_identity, corrected_object_url, corrected_path_sha, corrected_url_sha,
+                             local_corrected_source)
 
 ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_VERSION = 3
@@ -232,7 +236,8 @@ def align_track(audio, words, recognized, aligner, args):
     return list(candidates.values()), reviews
 
 
-def export_database(output, database):
+def export_database(output, database, allow_source_replacement=None, allow_edition_transition=(),
+                    *, only=None, fail_on_skipped=()):
     """Atomically update the durable intermediate DB; a partial run preserves other tracks."""
     database.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=database.parent, suffix=".sqlite", delete=False) as handle:
@@ -241,55 +246,139 @@ def export_database(output, database):
     try:
         if database.exists():
             shutil.copy2(database, temporary)
-        _export_database(output, temporary)
+        skipped_transitions = _export_database(
+            output, temporary, allow_source_replacement, allow_edition_transition, only=only)
+        rejected = set(fail_on_skipped) & skipped_transitions.keys()
+        if rejected:
+            details = "; ".join(f"{perek}: {skipped_transitions[perek]}" for perek in sorted(rejected))
+            raise ValueError(f"edition transition rejected: {details}")
         temporary.replace(database)
+        return skipped_transitions
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def _export_database(output, database):
+TRACK_PROVENANCE_CORE_KEYS = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs",
+                            "alignmentStatus", "words", "correctedBaseline"}
+
+
+def initialize_recitation_schema(db):
+    if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
+        raise ValueError("Unsupported recitation database version")
+    db.executescript("""
+        PRAGMA foreign_keys = ON;
+        PRAGMA user_version = 3;
+        CREATE TABLE IF NOT EXISTS recitation_track (
+          perek_id INTEGER PRIMARY KEY, audio_url TEXT NOT NULL,
+          audio_sha256 TEXT NOT NULL, text_sha256 TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+          alignment_status TEXT NOT NULL CHECK (alignment_status IN ('pending', 'needs_review', 'ready')),
+          provenance_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS recitation_word (
+          perek_id INTEGER NOT NULL REFERENCES recitation_track(perek_id),
+          pasuk INTEGER NOT NULL, segment INTEGER NOT NULL,
+          start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+          PRIMARY KEY (perek_id, pasuk, segment),
+          CHECK (start_ms >= 0 AND end_ms > start_ms));
+    """)
+
+
+def store_recitation_manifest(db, perek, manifest):
+    db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
+    db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
+               audio_sha256=excluded.audio_sha256,text_sha256=excluded.text_sha256,
+               duration_ms=excluded.duration_ms,alignment_status=excluded.alignment_status,
+               provenance_json=excluded.provenance_json""",
+               (perek, manifest["audioUrl"], manifest["audioSha256"],
+                manifest["textSha256"], manifest["durationMs"], manifest["alignmentStatus"],
+                json.dumps({k: v for k, v in manifest.items() if k not in TRACK_PROVENANCE_CORE_KEYS}, ensure_ascii=False)))
+    if manifest["alignmentStatus"] == "ready":
+        from alignment import Word
+        words = [Word(w["pasuk"], w["segment"], w["text"]) for w in manifest["words"]]
+        validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
+        db.executemany("INSERT INTO recitation_word VALUES (?, ?, ?, ?, ?)",
+                       [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
+                        for w in manifest["words"]])
+
+
+def seed_published_checkpoint(database, chapters):
+    """Reconcile ready canonical publications into a missing or unapproved checkpoint."""
+    # The canonical snapshot is already published evidence. Seeding it before cache
+    # replay gives the exporter a ready row to protect, while an existing ready
+    # SQLite decision wins because it can contain newer listening-acceptance timings.
+    from publish import extract
+    database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
-        if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
-            raise ValueError("Unsupported recitation database version")
-        db.executescript("""
-            PRAGMA foreign_keys = ON;
-            PRAGMA user_version = 3;
-            CREATE TABLE IF NOT EXISTS recitation_track (
-              perek_id INTEGER PRIMARY KEY, audio_url TEXT NOT NULL,
-              audio_sha256 TEXT NOT NULL, text_sha256 TEXT NOT NULL, duration_ms INTEGER NOT NULL,
-              alignment_status TEXT NOT NULL CHECK (alignment_status IN ('pending', 'needs_review', 'ready')),
-              provenance_json TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS recitation_word (
-              perek_id INTEGER NOT NULL REFERENCES recitation_track(perek_id),
-              pasuk INTEGER NOT NULL, segment INTEGER NOT NULL,
-              start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
-              PRIMARY KEY (perek_id, pasuk, segment),
-              CHECK (start_ms >= 0 AND end_ms > start_ms));
-        """)
-        core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words"}
+        initialize_recitation_schema(db)
+        seeded = 0
+        for perek in sorted(chapters):
+            published = extract(perek, chapters[perek])
+            if not isinstance(published, dict) or published.get("alignmentStatus") != "ready":
+                continue
+            existing = db.execute("SELECT alignment_status FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
+            if existing and existing[0] == "ready":
+                continue
+            store_recitation_manifest(db, perek, published)
+            seeded += 1
+        db.commit()
+        return seeded
+
+
+def archival_replacement_overrides(value):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise TypeError("allow_source_replacement must map perek IDs to verified archival (audioSha256, audioUrl) tuples")
+    return value
+
+
+def _export_database(output, database, allow_source_replacement=None, allow_edition_transition=(), only=None):
+    with closing(sqlite3.connect(database)) as db:
+        initialize_recitation_schema(db)
+        archival_override = archival_replacement_overrides(allow_source_replacement)
+        validated_transition = set(allow_edition_transition)
+        selected = None if only is None else set(only)
+        skipped_transitions = {}
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
-            existing = db.execute("SELECT alignment_status,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
-            if existing == ("ready", manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
+            if selected is not None and perek not in selected:
                 continue
-            db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
-            db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
-                       audio_sha256=excluded.audio_sha256,text_sha256=excluded.text_sha256,
-                       duration_ms=excluded.duration_ms,alignment_status=excluded.alignment_status,
-                       provenance_json=excluded.provenance_json""",
-                       (perek, manifest["audioUrl"], manifest["audioSha256"],
-                        manifest["textSha256"], manifest["durationMs"], manifest["alignmentStatus"],
-                        json.dumps({k: v for k, v in manifest.items() if k not in core}, ensure_ascii=False)))
-            if manifest["alignmentStatus"] == "ready":
-                from alignment import Word
-                words = [Word(w["pasuk"], w["segment"], w["text"]) for w in manifest["words"]]
-                validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
-                db.executemany("INSERT INTO recitation_word VALUES (?, ?, ?, ?, ?)",
-                               [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
-                                for w in manifest["words"]])
+            existing = db.execute("SELECT alignment_status,audio_url,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
+            if existing and existing[0] == "ready":
+                if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
+                    # An unapproved rerun must not delete approved timings for the same source.
+                    continue
+                existing_track = {"perekId": perek, "audioUrl": existing[1], "audioSha256": existing[2]}
+                incoming_corrected = corrected_identity(manifest) is not None
+                existing_corrected = corrected_identity(existing_track) is not None
+                archival_rollback = existing_corrected and not incoming_corrected
+                if existing[2] != manifest["audioSha256"] or archival_rollback:
+                    # Switching the approved recording or dropping its corrected object
+                    # identity is an edition transition. Replay of stale cache artifacts
+                    # must never perform it: corrected editions change only through the
+                    # validated publication path, and archival keys only through an
+                    # override bound to the exact archival object verified in this run.
+                    archival_replacement = (not incoming_corrected
+                                            and archival_override.get(perek) == (manifest["audioSha256"], manifest["audioUrl"]))
+                    expected_transition = perek in validated_transition and manifest["alignmentStatus"] == "ready"
+                    stale_corrected_baseline = (incoming_corrected and existing_corrected
+                                                and not corrected_baseline_matches(manifest, existing_track))
+                    accepted_edition = (expected_transition and not archival_rollback
+                                        and not stale_corrected_baseline)
+                    if not (archival_replacement or accepted_edition):
+                        if expected_transition:
+                            reason = None
+                            if archival_rollback:
+                                reason = "archival rollback requires the explicit per-perek override"
+                            elif stale_corrected_baseline:
+                                reason = "stale corrected-edition baseline"
+                            if reason:
+                                skipped_transitions[perek] = reason
+                        continue
+            store_recitation_manifest(db, perek, manifest)
         db.commit()
+        return skipped_transitions
 
 
 def parse_arguments():
@@ -313,6 +402,8 @@ def parse_arguments():
     parser.add_argument("--min-acoustic-score", type=float, default=0.5)
     parser.add_argument("--min-coverage", type=float, default=0.85)
     parser.add_argument("--force", action="store_true", help="Recompute completed alignments")
+    parser.add_argument("--allow-archival-replacement", action="store_true",
+                        help="Explicitly let flat archival audio replace a hash-bound corrected edition")
     args = parser.parse_args()
     for kind, default_model, default_revision in (("asr", ASR_MODEL, ASR_REVISION), ("align", ALIGN_MODEL, ALIGN_REVISION)):
         revision = getattr(args, f"{kind}_revision")
@@ -329,18 +420,83 @@ def parse_arguments():
     return parser, args
 
 
+def scan_corrected_pin(perek_id, args, chapters):
+    """Mirror process-time pin precedence for disambiguating local corrected editions."""
+    chapter = chapters.get(perek_id)
+    published = chapter.get("recitation") if isinstance(chapter, dict) else None
+    published_track = {**published, "perekId": perek_id} if isinstance(published, dict) else None
+    output = getattr(args, "output", None)
+    if output is not None:
+        try:
+            cached = output / f"{perek_id}.json"
+            if cached.is_file():
+                cached_track = json.loads(cached.read_text(encoding="utf-8"))
+                pinned = corrected_identity(cached_track)
+                # A cached candidate outranks publication only while its recorded
+                # baseline still is that publication. A superseded cache must not
+                # keep selecting the old edition during an ordinary refresh.
+                if pinned and corrected_baseline_matches(cached_track, published_track):
+                    return pinned
+        except (OSError, ValueError) as error:
+            print(f"{perek_id}: ignoring unreadable corrected-edition cache pin: {error}", flush=True)
+    if published_track is not None:
+        return corrected_identity(published_track)
+    return None
+
+
+def select_source(perek_id, flat, editions, explicit_corrected_sha, args, chapters, parser):
+    """Select one unambiguous local source for a perek."""
+    if explicit_corrected_sha:
+        matches = [path for path in editions if path.parent.name == explicit_corrected_sha]
+        if matches:
+            return matches[0]
+        if flat is not None:
+            # A hash-matching flat file is a valid local copy of the corrected object;
+            # process_track verifies its bytes before using the hash-bound URL.
+            return flat
+        message = f"Corrected recording {explicit_corrected_sha} is unavailable locally for perek ID {perek_id}"
+        parser.error(message)
+        raise ValueError(message)
+    if flat is not None:
+        return flat
+    if len(editions) == 1:
+        return editions[0]
+    pinned = scan_corrected_pin(perek_id, args, chapters)
+    if pinned:
+        return next((path for path in editions if path.parent.name == pinned["audioSha256"]), editions[0])
+    message = (f"Multiple corrected recordings for perek ID {perek_id}; "
+               "pass a hash-specific corrected --audio-base-url")
+    parser.error(message)
+    raise ValueError(message)
+
+
 def source_files(parser, args, chapters):
-    files = sorted(args.recordings.glob("*_record.mp3"), key=lambda p: int(p.stem.split("_")[0]))
-    if not files:
+    flat = sorted(args.recordings.glob("*_record.mp3"), key=lambda p: int(p.stem.split("_")[0]))
+    flat_by_perek = {int(p.stem.split("_")[0]): p for p in flat}
+    nested_by_perek = {}
+    for path in args.recordings.glob("corrected/*/*_record.mp3"):
+        stem_id = path.stem.split("_")[0]
+        if not stem_id.isdigit():
+            continue
+        perek_id = int(stem_id)
+        if re.fullmatch(r"[0-9a-f]{64}", path.parent.name) and path.name == archival_key(perek_id):
+            nested_by_perek.setdefault(perek_id, []).append(path)
+    available = sorted(set(flat_by_perek) | set(nested_by_perek))
+    if not available:
         parser.error("No *_record.mp3 recordings found")
     if args.perek:
-        missing = set(args.perek) - {int(p.stem.split("_")[0]) for p in files}
+        missing = set(args.perek) - set(available)
         if missing:
             parser.error(f"No recording for requested perek IDs: {sorted(missing)}")
-    selected = [path for path in files if not args.perek or int(path.stem.split("_")[0]) in args.perek]
-    for path in selected:
-        if int(path.stem.split("_")[0]) not in chapters:
-            parser.error(f"Unknown perek filename: {path.name}")
+    perek_ids = sorted(set(args.perek)) if args.perek else available
+    for perek_id in perek_ids:
+        if perek_id not in chapters:
+            parser.error(f"Unknown perek filename: {perek_id}_record.mp3")
+    explicit_corrected_sha = corrected_base_sha(getattr(args, "audio_base_url", None))
+    selected = [select_source(perek_id, flat_by_perek.get(perek_id),
+                              sorted(nested_by_perek.get(perek_id, [])),
+                              explicit_corrected_sha, args, chapters, parser)
+                for perek_id in perek_ids]
     if args.shortest_first:
         selected.sort(key=lambda p: chapters[int(p.stem.split("_")[0])].get("recitation", {}).get("durationMs", math.inf))
     return selected
@@ -351,6 +507,119 @@ def source_matches(existing, fingerprint, words, url):
         return False
     return (existing["audioSha256"] == fingerprint and existing["textSha256"] == text_hash(words)
             and existing["audioUrl"] == url)
+
+
+def resolve_track_source(path, published, existing, args):
+    """Select the exact published corrected bytes instead of an archival lookalike."""
+    perek_id = int(path.stem.split("_")[0])
+    candidate_url = f"{args.audio_base_url.rstrip('/')}/{path.name}"
+    explicit_corrected_sha = corrected_url_sha(candidate_url, perek_id)
+    if explicit_corrected_sha:
+        # A corrected object base is an explicit operator choice, including a new corrected edition.
+        return path, candidate_url, explicit_corrected_sha
+    # An in-progress corrected candidate in the work cache is pinned ahead of
+    # the published edition only while the baseline recorded for that cache is
+    # still the current publication. Otherwise the published edition wins and a
+    # superseded cache cannot republish its older recording later.
+    cached_pin = corrected_identity(existing) if corrected_baseline_matches(existing, published) else None
+    pinned = None if getattr(args, "allow_archival_replacement", False) else (
+        cached_pin or corrected_identity(published))
+    if pinned:
+        source = local_corrected_source(args.recordings, pinned)
+        if source is None:
+            return None
+        return source, pinned["audioUrl"], pinned["audioSha256"]
+    nested_corrected_sha = corrected_path_sha(args.recordings, path, perek_id)
+    if nested_corrected_sha:
+        return (path, corrected_object_url(args.audio_base_url, perek_id, nested_corrected_sha),
+                nested_corrected_sha)
+    return path, candidate_url, None
+
+
+def corrected_edition_provenance(published, existing, fingerprint):
+    """Reuse only source-construction evidence explicitly bound to the same corrected bytes."""
+    for source in (published, existing):
+        if not isinstance(source, dict) or source.get("audioSha256") != fingerprint:
+            continue
+        edition = source.get("correctedEdition")
+        if isinstance(edition, dict) and edition.get("output", {}).get("sha256") == fingerprint:
+            return deepcopy(edition)
+    return None
+
+
+def record_verified_archival(verified_archival, perek_id, archival_identity):
+    if verified_archival is not None and archival_identity is not None:
+        verified_archival[perek_id] = archival_identity
+
+
+def refresh_revalidated_baseline(existing, published, output, fingerprint, audio_base_url):
+    if not output.exists() or corrected_base_sha(audio_base_url) != fingerprint:
+        return existing
+    baseline = corrected_baseline_value(published)
+    if existing.get("correctedBaseline") == baseline:
+        return existing
+    # Passing a hash-specific corrected base is the operator's explicit
+    # revalidation of this cache against the publication visible now.
+    refreshed = deepcopy(existing)
+    refreshed["correctedBaseline"] = baseline
+    write_json(output, refreshed)
+    return refreshed
+
+
+def alignment_can_be_reused(existing, config, args):
+    return bool(existing.get("alignmentStatus")
+                and (args.prepare_only or completed_alignment(existing, config, args.force)))
+
+
+def reusable_completed_manifest(existing, published, output, words, fingerprint, url, config, args,
+                                verified_archival, archival_identity):
+    same = source_matches(existing, fingerprint, words, url)
+    if not same and source_matches(published, fingerprint, words, url):
+        # A superseded cache must not make the selected published recording look
+        # unprocessed; its own reviewed manifest decides completion and --force.
+        # Keep that manifest in memory only: replacing the cache with canonical
+        # timings could export them over a newer listening decision in SQLite.
+        existing = deepcopy(published)
+        same = True
+    if not same:
+        return existing, False
+    existing = refresh_revalidated_baseline(
+        existing, published, output, fingerprint, getattr(args, "audio_base_url", None))
+    if not alignment_can_be_reused(existing, config, args):
+        return existing, False
+    if existing["alignmentStatus"] == "ready":
+        validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
+    perek_id = int(output.stem)
+    print(f"{perek_id}: already processed", flush=True)
+    record_verified_archival(verified_archival, perek_id, archival_identity)
+    return existing, True
+
+
+def pending_track_manifest(path, url, fingerprint, words, published, existing):
+    manifest = {"version": 1, "perekId": int(path.stem.split("_")[0]),
+                "audioUrl": url,
+                "audioSha256": fingerprint, "textSha256": text_hash(words),
+                "durationMs": duration(path), "alignmentStatus": "pending",
+                "correctedBaseline": corrected_baseline_value(published),
+                "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
+                           "startMs": None, "endMs": None} for w in words]}
+    edition = corrected_edition_provenance(published, existing, fingerprint)
+    if edition is not None:
+        manifest["correctedEdition"] = edition
+    return manifest
+
+
+def align_or_report_failure(path, words, fingerprint, manifest, report, config, args):
+    try:
+        align_manifest(path, words, fingerprint, manifest, report, config, args)
+    except Exception as error:
+        perek_id = manifest["perekId"]
+        print(f"{perek_id}: FAILED: {error}", flush=True)
+        if isinstance(error, MemoryError) or "out of memory" in str(error).lower():
+            raise MemoryError(f"Perek {perek_id}: inference ran out of memory; stopping the batch without reducing quality") from error
+        # A failed rerun must not replace a previously validated artifact.
+        return str(error)
+    return None
 
 
 def align_manifest(path, words, fingerprint, manifest, report, config, args):
@@ -376,43 +645,50 @@ def align_manifest(path, words, fingerprint, manifest, report, config, args):
                         "totalWords": len(words), "words": manifest["words"], "review": reviews})
 
 
-def process_track(path, chapters, config, args):
+def process_track(path, chapters, config, args, verified_archival=None):
     from publish import extract
     perek_id = int(path.stem.split("_")[0])
     began = time.monotonic()
     print(f"{perek_id}: checking source audio and canonical words", flush=True)
     words = words_for(chapters[perek_id])
-    fingerprint = audio_hash(path)
     output = args.output / f"{perek_id}.json"
     report = args.cache / f"{perek_id}.review.json"
-    existing = json.loads(output.read_text(encoding="utf-8")) if output.exists() else extract(perek_id, chapters[perek_id])
-    same = source_matches(existing, fingerprint, words, f"{args.audio_base_url.rstrip('/')}/{path.name}")
-    if same and existing.get("alignmentStatus") and (args.prepare_only or completed_alignment(existing, config, args.force)):
-        if existing["alignmentStatus"] == "ready":
-            validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
-        print(f"{perek_id}: already processed", flush=True)
+    published = extract(perek_id, chapters[perek_id])
+    existing = json.loads(output.read_text(encoding="utf-8")) if output.exists() else published
+    try:
+        resolved = resolve_track_source(path, published, existing, args)
+        if resolved is not None:
+            path, url, expected_corrected_sha = resolved
+            fingerprint = audio_hash(path)
+            if expected_corrected_sha and fingerprint != expected_corrected_sha:
+                raise ValueError("corrected recording bytes differ from its hash-bound object key")
+    except (OSError, ValueError) as error:
+        print(f"{perek_id}: FAILED: {error}", flush=True)
+        return str(error)
+    if resolved is None:
+        print(f"{perek_id}: corrected edition is unavailable locally; preserving its pinned track", flush=True)
         return None
-    manifest = {"version": 1, "perekId": perek_id,
-                "audioUrl": f"{args.audio_base_url.rstrip('/')}/{path.name}",
-                "audioSha256": fingerprint, "textSha256": text_hash(words),
-                "durationMs": duration(path), "alignmentStatus": "pending",
-                "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
-                           "startMs": None, "endMs": None} for w in words]}
+    archival_identity = None
+    if (corrected_url_sha(url, perek_id) is None
+            and corrected_path_sha(args.recordings, path, perek_id) is None):
+        archival_identity = (fingerprint, url)
+    existing, completed = reusable_completed_manifest(
+        existing, published, output, words, fingerprint, url, config, args,
+        verified_archival, archival_identity)
+    if completed:
+        return None
+    manifest = pending_track_manifest(path, url, fingerprint, words, published, existing)
     if not args.prepare_only:
-        try:
-            align_manifest(path, words, fingerprint, manifest, report, config, args)
-        except Exception as error:
-            print(f"{perek_id}: FAILED: {error}", flush=True)
-            if isinstance(error, MemoryError) or "out of memory" in str(error).lower():
-                raise MemoryError(f"Perek {perek_id}: inference ran out of memory; stopping the batch without reducing quality") from error
-            # A failed rerun must not replace a previously validated artifact.
-            return str(error)
+        error = align_or_report_failure(path, words, fingerprint, manifest, report, config, args)
+        if error is not None:
+            return error
     if manifest["alignmentStatus"] == "ready":
         validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
     elif len(manifest["words"]) != len(words):
         raise ValueError("Every database word must remain in pending and review outputs")
     write_json(output, manifest)
     print(f"{perek_id}: {len(manifest['words'])}/{len(words)} word identities; {manifest['alignmentStatus']}; {time.monotonic()-began:.1f}s", flush=True)
+    record_verified_archival(verified_archival, perek_id, archival_identity)
     return None
 
 
@@ -433,18 +709,26 @@ def run_batch():
               "minCoverage": args.min_coverage}
     failures = []
     # Recover completed cache artifacts even when the previous run was interrupted.
+    # Canonical ready rows first give replay a publication to protect; generic
+    # replay never performs an archival replacement, and the explicit override
+    # applies only to the exact flat source verified during this run.
+    seed_published_checkpoint(args.database, chapters)
     export_database(args.output, args.database)
+    verified = {}
+    replacement = getattr(args, "allow_archival_replacement", False)
     for path in files:
+        perek_id = int(path.stem.split("_")[0])
         try:
-            error = process_track(path, chapters, config, args)
+            error = process_track(path, chapters, config, args, verified)
         except MemoryError as error:
-            failures.append({"perekId": int(path.stem.split("_")[0]), "error": str(error)})
+            failures.append({"perekId": perek_id, "error": str(error)})
             write_json(args.cache / "failures.json", failures)
             break
         # Save durable progress before starting another expensive inference.
-        export_database(args.output, args.database)
+        export_database(args.output, args.database,
+                        allow_source_replacement=verified if replacement else None)
         if error is not None:
-            failures.append({"perekId": int(path.stem.split("_")[0]), "error": error})
+            failures.append({"perekId": perek_id, "error": error})
             write_json(args.cache / "failures.json", failures)
     publish(args.database, args.text)
     write_json(args.cache / "failures.json", failures)

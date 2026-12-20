@@ -14,6 +14,15 @@ the run (`stopNativeLogStreams`, five-second cap each):
 | `simulator-host-classic-live.log` | `/usr/bin/tail -c +<offset> -F ~/Library/Logs/CoreSimulator/CoreSimulator.log` | CoreSimulator's plain-file log, started at a recorded byte offset (`*.source.json`). |
 | `simulator-live.log` / `automation-live.log` | `xcrun simctl spawn <udid> log stream …` | Device-scoped app/WebDriverAgent records; these die with the device. |
 
+A device-scoped reader exiting is evidence about the reader process, not by
+itself proof that the device died: Apple's in-simulator `log` client can also
+crash while the simulator remains Booted. During installation the preparation
+observer therefore checks the job device's persisted `device.plist` state.
+It fails closed when the device is not Booted or the bounded state read is
+uncertain; otherwise it reports that source as degraded diagnostic evidence
+and continues without treating a logging outage as an app installation
+failure.
+
 ## Bounded shutdown check (`verify-ios-host-log.mjs`)
 
 Runs as the *Measure simulator host lifecycle evidence* step in
@@ -45,7 +54,11 @@ Stages (each with its own cap; see the file for exact bounds):
    so cancellation cannot strand it).
 4. **owned simulator shutdown command** — `xcrun simctl shutdown <udid>` with
    the child pid and timestamps recorded (`request` field).
-5. **shutdown state verification** — the persisted state must read `Shutdown`.
+5. **shutdown state verification** — the persisted state must read `Shutdown`
+   for the same device. If the shutdown client hits its 30-second timeout,
+   `request.timedOutAt` records that outcome in place of `request.completedAt`.
+   A verified state transition can still supply evidence. Cancellation,
+   other command failures and an unconfirmed transition fail the check.
 6. **observe service shutdown record** — a fixed five-second window.
 7. **post-hoc log query** — `log show --last <window>s --style compact
    --info --debug --predicate <same>` into `<artifact>.posthoc.log`,

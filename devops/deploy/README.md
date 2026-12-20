@@ -66,6 +66,104 @@ or database changes.
 Run `python -m unittest discover -s devops/deploy/data-deploy -p "test_*.py"`
 from the repository root to verify that additive migrations preserve existing rows.
 
+#### Database credentials and the SSM endpoint
+
+The production database Lambda accepts `db_url` in the invocation payload.
+The CD deployer and the schema recovery procedure both read the URL from
+Parameter Store on the caller side. Legacy callers that omit it still rely
+on private SSM access from inside the VPC. Never log the payload or store
+credentials in a deployment artifact.
+
+The SSM interface endpoint also serves ECS startup requests through private
+DNS. Public task IPs alone do not demonstrate that replacements can start
+without the endpoint. Keep it enabled until [#4021](https://github.com/bible-on-site/bible-on-site/issues/4021)
+covers all callers, including schema recovery.
+
+#### db-populator redeploy
+
+Use this procedure for an approved handler change in account `250598594267`
+in `il-central-1`. Packaging fetches the Python dependencies and RDS CA bundle.
+
+1. Verify the account and capture the rollback artifact before touching anything:
+
+   ```bash
+   aws sts get-caller-identity  # account must be 250598594267
+   aws lambda get-function --function-name bible-on-site-db-populator --region il-central-1
+   ```
+
+   Record `Configuration.CodeSha256` and `Configuration.RevisionId`, then download
+   the current zip from the presigned `Code.Location` URL and keep it private:
+
+   ```bash
+   curl --fail --silent --show-error --output db-populator-original.zip "<Code.Location>"
+   ```
+
+2. Package the checked-in handler. Cross-platform — python is the only requirement
+   (already needed for pip); no unix `zip` is involved:
+
+   ```bash
+   cd devops
+   bun run package:data-lambda
+   ```
+
+   The packager pip-installs the pinned requirements, copies the handler as
+   `index.py`, downloads the RDS CA bundle for `il-central-1`, archives the zip
+   root layout the runtime expects, and verifies the artifact: `index.py` must be
+   byte-identical to the checked-in handler, with `rds-ca.pem` and `pymysql/`
+   beside it. Record the local zip hash for the post-update comparison:
+
+   ```bash
+   openssl dgst -sha256 -binary lambda.zip | openssl base64
+   ```
+
+3. Update only the function code, using the recorded `RevisionId` as a concurrency
+   guard, then wait for the update and compare the deployed hash:
+
+   ```bash
+   aws lambda update-function-code \
+     --function-name bible-on-site-db-populator \
+     --zip-file fileb://lambda.zip \
+     --revision-id <recorded RevisionId> \
+     --region il-central-1
+   aws lambda wait function-updated-v2 --function-name bible-on-site-db-populator --region il-central-1
+   aws lambda get-function-configuration \
+     --function-name bible-on-site-db-populator --region il-central-1 --query CodeSha256 --output text
+   ```
+
+   The returned `CodeSha256` must equal the local zip hash. If it does not, stop
+   and redeploy the rollback zip (step 6) before investigating.
+
+4. Check an authorized data deployment for successful per-file statement
+   counts. Correlate the Lambda invocation window with CloudTrail events for
+   `ssm.amazonaws.com`. Distinguish the deployer's parameter read from calls
+   made by the Lambda execution role. A normal deployment should only need
+   the former. A full production deployment replaces data, so avoid running
+   one solely to exercise network access.
+
+5. For rollback, repeat step 3 with the original zip and the latest verified
+   revision ID. Confirm the restored hash matches the original.
+
+#### Endpoint migration checks
+
+Before changing private DNS, inventory SSM clients by execution role and
+endpoint ID in CloudTrail. Run the recovery connection check below and verify
+that the Lambda execution role does not read parameters during the probe.
+Identify and migrate any remaining legacy callers before retiring their
+fallback. Check subnet routes, security groups and IAM restrictions for all
+three ECS services.
+
+For an approved migration window, retain the endpoint while testing the
+public SSM route. Save its configuration and policy. Pause concurrent
+deployments, disable private DNS on this endpoint only, allow DNS caches to
+expire, then test fresh isolated tasks for each service. Confirm successful
+parameter reads outside the endpoint and verify the database callers. Do
+not replace serving tasks during the test. Restore private DNS immediately
+on any failure and verify fresh task startup on the original path.
+
+Retire the endpoint only after approval and a successful observation window.
+Coordinate the endpoint inventory in `devops/cost-audit.mjs` and the reference
+template. Recreating a deleted endpoint takes time and changes its ID.
+
 #### Schema-only releases
 
 Data CI and parser tests still run for migration-only changes. When there is at
@@ -90,58 +188,82 @@ The schema migration `data/mysql/tanahpedia_alter_mention_decoration.sql` create
 the missing table without replacing existing rows. It does not import annotations
 or change scripture, articles, or public URLs.
 
-Before merging, confirm that this change takes the schema-only/manual release
-route. A mixed data change still triggers full data CD; do not use that route for
-this single-table recovery. Keep the PR unmerged until its current AWS-impacting
-changes receive explicit approval. Independently verify the live parser before
-any migration execution, even when the repository tests are green.
+Use the manual, single-file path for recovery. The full `bun run deploy:data`
+command replaces other tables and commentary data. Never use it to check
+connectivity or to repair just this table.
 
-After explicit approval of the AWS changes, use this bounded recovery procedure:
+1. Use a published numeric version of `bible-on-site-db-populator` in account
+   `250598594267`, region `il-central-1`. Inspect the archive for that version
+   and verify its SHA-256 digest against the version's `CodeSha256` (base64).
+   Avoid aliases and `$LATEST` because they can change between review and use.
+   Reuse an existing reviewed version. Publishing a new version is a separate
+   production write. Before publishing, confirm Dorad's AWS authorization covers
+   that write, its scope and rollback. If it does not, stop for approval.
+   Use both `CodeSha256` and `RevisionId` preconditions and verify the new
+   version without changing aliases or traffic. Check that `preprocess_sql`
+   and `execute_sql_streaming` both preserve `CREATE TABLE IF NOT EXISTS`
+   without injecting a drop. Check that the handler uses a supplied `db_url` before
+   its SSM fallback and skips SQL for an empty file list. If any check fails,
+   stop and review the handler separately. This recovery needs no code update.
+2. From the trusted operator workstation, replace the version and hash
+   placeholders below with the reviewed values. Run the probe with Python
+   and Boto3 using the approved AWS session. Keep debug logging off. The
+   probe opens a connection and sends no SQL files. No database credential
+   goes into the shell, a file or the Lambda configuration.
 
-1. Verify account `250598594267` and region `il-central-1`. Download the currently
-   deployed `bible-on-site-db-populator` ZIP, verify its `CodeSha256`, and keep the
-   original ZIP as the rollback artifact. Record its current `RevisionId`.
-2. Patch only the two table-matching regexes in the downloaded `index.py`, in
-   `preprocess_sql` and `execute_sql_streaming`. Replace this exact pattern:
+```python
+import json
+import boto3
+from botocore.config import Config
 
-   ```python
-   r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?(\w+)[`"]?'
-   ```
+session = boto3.Session(profile_name="AdministratorAccess-250598594267", region_name="il-central-1")
+if session.client("sts").get_caller_identity()["Account"] != "250598594267":
+    raise SystemExit("Wrong AWS account")
+target = "bible-on-site-db-populator"
+client = session.client("lambda", config=Config(retries={"total_max_attempts": 1}))
+version = "<reviewed numeric version>"
+if not version.isascii() or not version.isdecimal() or version.startswith("0"):
+    raise SystemExit("Use a published version number")
+config = client.get_function_configuration(FunctionName=target, Qualifier=version)
+if (config["Version"] != version or config["State"] != "Active"
+        or config["CodeSha256"] != "<reviewed CodeSha256>"):
+    raise SystemExit("Verify the live handler before continuing")
 
-   with:
+def check_connection():
+    param = session.client("ssm").get_parameter(Name="bible-on-site-tanah-db-url", WithDecryption=True)
+    url = param["Parameter"]["Value"]
+    if not url:
+        raise ValueError("Missing database URL")
+    payload = {"sql_files": [], "s3_prefix": "", "db_url": url}
+    response = client.invoke(FunctionName=target, Qualifier=version, Payload=json.dumps(payload).encode())
+    if (response.get("FunctionError") or response["StatusCode"] != 200
+            or response.get("ExecutedVersion") != version):
+        return False
+    result = json.loads(response["Payload"].read())
+    return result["statusCode"] == 200 and json.loads(result["body"])["results"] == []
 
-   ```python
-   r'CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)[`"]?(\w+)[`"]?'
-   ```
+try:
+    ok = check_connection()
+except Exception:
+    ok = False
+if not ok:
+    raise SystemExit("Database probe failed. Do not proceed.")
+print("Connected without executing SQL.")
+```
 
-   Refuse to package if there are not exactly two expected matches. Preserve
-   every other source byte, the existing SSM credential/invocation handler, and
-   every bundled dependency. Check that only `index.py` changed in the ZIP and
-   run the parser-preservation tests against that actual prepared handler.
-3. Update only the Lambda code, using the recorded `RevisionId` as a concurrency
-   guard. Wait for a successful update and verify the deployed `CodeSha256`
-   matches the prepared archive. Older parsers inject a table drop even before
-   `CREATE TABLE IF NOT EXISTS`, so they must not execute this migration.
-4. Upload only `tanahpedia_alter_mention_decoration.sql` to
-   `bible-on-site-data-deploy`, under a unique prefix such as
-   `sql/schema-recovery/<reviewed-commit>/<execution-id>/`. Invoke the preserved
-   live handler with exactly this legacy payload shape:
+**Applying the migration**
 
-   ```json
-   {
-     "sql_files": ["tanahpedia_alter_mention_decoration.sql"],
-     "s3_prefix": "sql/schema-recovery/<reviewed-commit>/<execution-id>/"
-   }
-   ```
-
-   The unchanged live handler retrieves its credentials from SSM. Do not add
-   `db_url` or log credential values. Do not run the full `bun run deploy:data`
-   payload for this recovery: it also replaces bootstrap tables and commentary
-   data. Remove the temporary SQL object after verifying the invocation result.
-
-Do not replace the live handler wholesale with the repository handler for this
-repair. The repository's general deployer passes a private `db_url` payload,
-which is a separate credential-contract change requiring separate approval.
+For an approved recovery only, upload the reviewed
+`tanahpedia_alter_mention_decoration.sql` to `bible-on-site-data-deploy`
+under a new `sql/schema-recovery/<reviewed-commit>/<execution-id>/`
+prefix. Verify the uploaded bytes against the reviewed file. Use the same
+caller-side parameter read and synchronous invocation as the probe. Keep
+the same numeric `Qualifier` and check `ExecutedVersion`. Supply
+the single filename in `sql_files` and the exact prefix in `s3_prefix`.
+Replace the empty-results check with a check for exactly one result for
+that file with `status == "success"` and the reviewed statement count.
+If the response is ambiguous, check the database before attempting another
+invocation. Remove the temporary SQL object after verification.
 
 Verify the table and reader query, then invalidate `tanahpedia-mention-refs` to
 clear empty results cached before the schema existed. Use the existing website
@@ -150,30 +272,8 @@ the `x-revalidate-secret` header, never in the URL or logs. Verify every active
 website instance was invalidated, then check a fresh chapter render and logs.
 Repeating the migration must preserve existing annotations.
 
-If application rollback is needed, leave the additive table and any rows in
-place. Keep the original Lambda ZIP available, but do not restore its destructive
-parser while this migration remains in the deployment manifest. A parser
-rollback must first exclude the migration from subsequent data deployments.
-
-#### Verified production recovery (2026-10-25)
-
-The bounded recovery was applied in account 250598594267, il-central-1. The live
-parser-only package has CodeSha256
-lYrF4yIyfwnLBEy40yprsny6jQ8h01GK9rdbiUbU1NU=. Only the two parser expressions in
-index.py changed; the credential handler and all 51 dependency entries were
-preserved. The original ZIP and its verified hash are retained as private
-rollback artifacts.
-
-Only the mention-decoration CREATE TABLE migration was executed, then repeated.
-Production checks passed for the 22 columns, declared indexes and foreign-key
-support indexes, both foreign keys, article deletion cascade, and zero rows
-before and after the repeat. The exact reader SELECT now succeeds. The sole
-active website instance's mention-reference cache was invalidated, and both
-public domains' health plus fresh chapter requests returned 200.
-
-The router is not permitted to connect to RDS by the existing security groups.
-Verification used read-only SQL through the existing Lambda instead; no network
-policy was widened. No full bootstrap or commentary payload was run.
+If application rollback is needed, leave the additive table and its rows in
+place. Preserve the parser safeguards for every subsequent deployment.
 
 **Required Environment Variables (set via OIDC in CI):**
 - `AWS_REGION` - AWS region (e.g., `il-central-1`)

@@ -575,6 +575,9 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.FontFactorKey] = new(
                 () => preferences.FontFactor,
                 v => preferences.FontFactor = PreferencesCloudCodec.AsDouble(v, preferences.FontFactor)),
+            [PreferencesService.ReadingLetterSpacingKey] = new(
+                () => preferences.ReadingLetterSpacing,
+                v => preferences.ReadingLetterSpacing = PreferencesCloudCodec.AsDouble(v, preferences.ReadingLetterSpacing)),
             [PreferencesService.PasukFontPercentKey] = new(
                 () => preferences.PasukFontPercent,
                 v => preferences.PasukFontPercent = PreferencesCloudCodec.AsDouble(v, preferences.PasukFontPercent)),
@@ -620,6 +623,12 @@ public sealed class PreferencesSyncService : IDisposable
             [PreferencesService.MasoraMenuEnabledKey] = new(
                 () => preferences.MasoraMenuEnabled,
                 v => preferences.MasoraMenuEnabled = PreferencesCloudCodec.AsBool(v, preferences.MasoraMenuEnabled)),
+            [PreferencesService.AliyahCustomKey] = new(
+                () => preferences.AliyahCustom,
+                v => preferences.AliyahCustom = v as string ?? preferences.AliyahCustom),
+            [PreferencesService.HaftaraCustomKey] = new(
+                () => preferences.HaftaraCustom,
+                v => preferences.HaftaraCustom = v as string ?? preferences.HaftaraCustom),
             [PreferencesService.QriynotEnabledKey] = new(
                 () => preferences.QriynotEnabled,
                 v => preferences.QriynotEnabled = PreferencesCloudCodec.AsBool(v, preferences.QriynotEnabled)),

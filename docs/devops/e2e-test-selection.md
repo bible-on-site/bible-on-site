@@ -66,16 +66,17 @@ xUnit suite through `dotnet run --project devops -- TestMobileE2E`
 | `results/mobile-e2e.trx`, `results/mobile-e2e.xml` | xUnit MTP reporters | Per-test identity (FQN via `TestMethod@className`+`@name`), outcomes, start/finish times |
 | `exec-coverage-tree.json` | `e2e-coverage-trees.ts extract` | The exec tree (schemaVersion 1) — per-test executed files + the `shared` bucket |
 | `coverage-tree.json` | `e2e-impact.ts collect-appium` | The selector tree (schemaVersion 1): automation-id entries unioned with `--exec-tree` evidence when a compatible exec tree exists; also carries per-case `timing` and `overhead` history (#2263) |
-| `selection-manifest.json` | `e2e-impact.ts select` | The deterministic selection manifest |
-| `<platform>-shard-plan.json` + `shards/shard-N.json` | `e2e-impact.ts plan` | The deterministic shard plan and the per-shard manifests enforced by Android and iOS |
+| `selection-manifest.json` | `e2e-impact.ts select` | The deterministic selection manifest, including detailed file-to-test reasons |
+| `<platform>-shard-plan.json` + `shards/shard-N.json` | `e2e-impact.ts plan` | The deterministic shard plan and the compact per-shard assignments enforced by Android and iOS |
 | `case-manifest.json` | Shard runner | The executed shard manifest, checked against the plan during merge |
 | `case-timings.json` | `merge-runner-shards.mjs` | Merged per-case durations across all shards — the collector's timing-history input |
 | `runner-union.json` | `merge-runner-shards.mjs` | Union report: planned-vs-observed per-shard durations, completeness and pilot timings |
 
 Artifact upload (`app-mobile-e2e-runner.yml` + `app-mobile-e2e.yml`):
 
-- `app-mobile-e2e-plan.<run_id>.<platform>` — the plan consumed by each shard
-  and the merge job for that platform.
+- `app-mobile-e2e-plan.<run_id>.<platform>` — the full plan and selection
+  evidence consumed by the merge. Runner startup never downloads it: each
+  runner's assignment travels in its matrix entry.
 - `app-mobile-e2e-build.<run_id>.ios` — the shared iOS build consumed by all
   iOS shard legs.
 - `app-mobile-e2e-shard.<run_id>.<platform>-shard<N>` — the merge inputs from

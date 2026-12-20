@@ -1,0 +1,11 @@
+# Python 3.12 GPU environment for the annotation models. Use a CUDA 13
+# driver and a fresh environment separate from requirements-encoders.txt.
+# The local version suffix prevents a CPU or different CUDA wheel from
+# satisfying the torch requirement. Keep the filename visible to Renovate.
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.16.0+cu132
+transformers==5.27.1
+# Qwen3-8B uses NF4 weights with BF16 compute.
+accelerate==1.16.0
+bitsandbytes==0.51.0
+lm-format-enforcer==0.11.3

@@ -47,13 +47,20 @@ import {
 	findArticleMentionOccurrences,
 	readArticleMentionSource,
 } from "./contribution-article-mentions.server";
+import {
+	CONTRIBUTION_CATALOGUE_REFERENCE_KINDS,
+	CONTRIBUTION_CATALOGUE_TARGET_KINDS,
+	loadContributionReferenceChoices,
+	loadContributionTargetChoices,
+	searchContributionReferenceChoices,
+	searchContributionTargetChoices,
+} from "./contribution-catalogue-search.server";
 import { contributionCatalogue } from "./contribution-changes.server";
 import { contributionIdentity } from "./contribution-identity.server";
 import {
-	contributionLlmStatus,
-	generateContributionPrs,
-} from "./contribution-llm.server";
-import { readCurrentContribution } from "./contribution-migrations.server";
+	readCurrentContribution,
+	resumeContributionMigrationsAfterActivation,
+} from "./contribution-migrations.server";
 import { readScriptureOccurrenceContexts } from "./contribution-scripture-occurrences.server";
 import {
 	appendOpenContributionWork,
@@ -163,7 +170,9 @@ export const activateContributionSubjectIndex = createServerFn({
 			getRequestHeader("authorization")?.match(/^Bearer +([^,\s]+)$/i)?.[1];
 		if (!token || !(await verifyServiceAccessToken(token)))
 			throw new Error("Admin service authorization required");
-		return activateContributionQueue();
+		const receipt = await activateContributionQueue();
+		resumeContributionMigrationsAfterActivation();
+		return receipt;
 	});
 
 export const getOpenContributionForSubject = createServerFn({ method: "GET" })
@@ -215,6 +224,46 @@ function hasVisualMigrationRepair(item: Contribution): boolean {
 	}
 }
 
+export const resolveContributionNumber = createServerFn({ method: "GET" })
+	.validator((value: unknown) => {
+		const input = record(value);
+		if (input.kind !== "issue" && input.kind !== "pr")
+			throw new Error("Issue or PR not found");
+		const number = Number(input.number);
+		if (!Number.isSafeInteger(number) || number < 1)
+			throw new Error("Issue or PR not found");
+		return { kind: input.kind, number };
+	})
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ id: string; kind: string }>(
+				conn,
+				"SELECT id, kind FROM tanahpedia_contribution WHERE number = ?",
+				[data.number],
+			);
+			const row = rows[0];
+			if (row?.kind !== data.kind) throw new Error("Issue or PR not found");
+			return { id: row.id, kind: data.kind, number: data.number };
+		});
+	});
+
+export const resolveContributionId = createServerFn({ method: "GET" })
+	.validator((id: unknown) => uuidField(id, "id"))
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions(async (conn) => {
+			const rows = await txQuery<{ kind: "issue" | "pr"; number: number }>(
+				conn,
+				"SELECT kind, number FROM tanahpedia_contribution WHERE id = ?",
+				[data],
+			);
+			const row = rows[0];
+			if (!row) throw new Error("Issue or PR not found");
+			return { id: data, kind: row.kind, number: Number(row.number) };
+		});
+	});
+
 export const getContribution = createServerFn({ method: "GET" })
 	.validator((id: unknown) => uuidField(id, "id"))
 	.handler(async ({ data }) => {
@@ -251,6 +300,11 @@ export const getContribution = createServerFn({ method: "GET" })
 			}
 			if (!migrationBlocked(stored)) {
 				for (const change of reviewedContributionChanges(stored)) {
+					if (
+						change.kind === "article_links" ||
+						change.kind === "article_mentions"
+					)
+						articleIds.add(String(change.targetId));
 					if (change.kind !== "source_reference") continue;
 					for (const state of [change.before, change.after]) {
 						const location = contributionCommentaryLocation(state);
@@ -258,6 +312,8 @@ export const getContribution = createServerFn({ method: "GET" })
 					}
 				}
 			}
+			if (stored.legacyArticleLinks)
+				articleIds.add(String(stored.legacyArticleLinks.articleId));
 			if (articleIds.size) {
 				const articles = await txQuery<{ id: number; perekId: number }>(
 					conn,
@@ -307,7 +363,7 @@ export const getContribution = createServerFn({ method: "GET" })
 			return item;
 		const [place] = changes;
 		if (place.kind !== "place_profile") return item;
-		const after = place.after as unknown as PlaceProfileChange | null;
+		const after = place.after as PlaceProfileChange | null;
 		if (!after?.occurrences?.length) return item;
 		try {
 			const occurrenceContexts = await readScriptureOccurrenceContexts(
@@ -331,6 +387,110 @@ export const getContributionCatalogue = createServerFn({
 	await contributionIdentity();
 	return withContributions(contributionCatalogue);
 });
+
+function validateCataloguePage(raw: unknown, kinds: readonly string[]) {
+	const input = record(raw, "contribution catalogue search");
+	if (typeof input.kind !== "string" || !kinds.includes(input.kind))
+		throw new Error("Invalid contribution catalogue kind");
+	if (typeof input.q !== "string" || input.q.length > 255)
+		throw new Error("Invalid contribution catalogue query");
+	const cursorInput = input.cursor ?? 0;
+	const limitInput = input.limit ?? 25;
+	if (
+		typeof cursorInput !== "number" ||
+		!Number.isSafeInteger(cursorInput) ||
+		cursorInput < 0 ||
+		typeof limitInput !== "number" ||
+		!Number.isInteger(limitInput) ||
+		limitInput < 1 ||
+		limitInput > 50
+	)
+		throw new Error("Invalid contribution catalogue page");
+	const cursor = cursorInput;
+	const limit = limitInput;
+	return {
+		kind: input.kind,
+		q: input.q.trim(),
+		cursor,
+		limit,
+	};
+}
+function validateCatalogueIds(raw: unknown, kinds: readonly string[]) {
+	const input = record(raw, "contribution catalogue selection");
+	if (typeof input.kind !== "string" || !kinds.includes(input.kind))
+		throw new Error("Invalid contribution catalogue kind");
+	if (!Array.isArray(input.ids) || input.ids.length > 50)
+		throw new Error("Invalid contribution catalogue ids");
+	const ids = input.ids.map((id) => {
+		if (typeof id !== "string" && typeof id !== "number")
+			throw new Error("Invalid contribution catalogue id");
+		if (typeof id === "string" && (id.length > 200 || !id))
+			throw new Error("Invalid contribution catalogue id");
+		return id;
+	});
+	return { kind: input.kind, ids };
+}
+
+export const searchContributionCatalogueReferences = createServerFn({
+	method: "GET",
+})
+	.validator((raw: unknown) =>
+		validateCataloguePage(raw, CONTRIBUTION_CATALOGUE_REFERENCE_KINDS),
+	)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions((conn) =>
+			searchContributionReferenceChoices(
+				conn,
+				data.kind,
+				data.q,
+				data.cursor,
+				data.limit,
+			),
+		);
+	});
+export const loadContributionCatalogueReferences = createServerFn({
+	method: "GET",
+})
+	.validator((raw: unknown) =>
+		validateCatalogueIds(raw, CONTRIBUTION_CATALOGUE_REFERENCE_KINDS),
+	)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions((conn) =>
+			loadContributionReferenceChoices(conn, data.kind, data.ids),
+		);
+	});
+export const searchContributionCatalogueTargets = createServerFn({
+	method: "GET",
+})
+	.validator((raw: unknown) =>
+		validateCataloguePage(raw, CONTRIBUTION_CATALOGUE_TARGET_KINDS),
+	)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions((conn) =>
+			searchContributionTargetChoices(
+				conn,
+				data.kind,
+				data.q,
+				data.cursor,
+				data.limit,
+			),
+		);
+	});
+export const loadContributionCatalogueTargets = createServerFn({
+	method: "GET",
+})
+	.validator((raw: unknown) =>
+		validateCatalogueIds(raw, CONTRIBUTION_CATALOGUE_TARGET_KINDS),
+	)
+	.handler(async ({ data }) => {
+		await contributionIdentity();
+		return withContributions((conn) =>
+			loadContributionTargetChoices(conn, data.kind, data.ids as string[]),
+		);
+	});
 const ARTICLE_MENTION_PAGE_SIZE = 100;
 
 export const getContributionArticleMentionOccurrences = createServerFn({
@@ -432,15 +592,3 @@ export const recoverContributionItem = createServerFn({ method: "POST" })
 	.handler(async ({ data }) =>
 		recoverContributionSequence(data, await contributionIdentity()),
 	);
-export const getContributionLlmStatus = createServerFn({
-	method: "GET",
-}).handler(async () => {
-	await contributionIdentity();
-	return contributionLlmStatus();
-});
-export const generateIssuePrs = createServerFn({ method: "POST" })
-	.validator((data: unknown) => data)
-	.handler(async ({ data }) => {
-		await contributionIdentity();
-		return generateContributionPrs(data);
-	});

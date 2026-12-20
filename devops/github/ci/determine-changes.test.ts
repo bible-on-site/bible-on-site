@@ -288,6 +288,8 @@ describe("detectChanges", () => {
 	for (const file of [
 		"devops/github/ci/audit-android-aab-size.mjs",
 		"devops/github/ci/audit-android-aab-size.test.mjs",
+		"devops/github/ci/dotnet-toolchain.mjs",
+		"devops/github/ci/dotnet-toolchain.test.mjs",
 	]) {
 		test(`${file} selects app validation without a release`, () => {
 			for (const [key, flags] of Object.entries(detectChanges([file]))) {
@@ -1481,10 +1483,10 @@ describe("baseRevision", () => {
 		});
 	});
 
-	test("uses the merge-queue base", () => {
+	test("uses live master for a merge queue's combined candidate", () => {
 		assert.deepEqual(
 			baseRevision("merge_group", { merge_group: { base_sha: "c3" } }),
-			{ kind: "sha", sha: "c3" },
+			{ kind: "branch", branch: "master" },
 		);
 	});
 
@@ -1495,11 +1497,11 @@ describe("baseRevision", () => {
 		});
 	});
 
-	test("rejects a payload without its base", () => {
-		assert.throws(
-			() => baseRevision("merge_group", {}),
-			/merge_group.base_sha/,
-		);
+	test("does not depend on the merge-queue payload base", () => {
+		assert.deepEqual(baseRevision("merge_group", {}), {
+			kind: "branch",
+			branch: "master",
+		});
 	});
 });
 
@@ -1806,7 +1808,14 @@ describe("main", () => {
 			"app/BibleOnSite/AppShell.xaml.cs",
 		);
 		for (const [key, flags] of Object.entries(changes)) {
-			assert.deepEqual(flags, { module_changed: false, ci_changed: true }, key);
+			assert.deepEqual(
+				flags,
+				{
+					module_changed: false,
+					ci_changed: key === "website" || key === "app",
+				},
+				key,
+			);
 		}
 		assert.match(output, /^data_schema_only_changed=false$/m);
 		assert.match(output, /^data_deploy_changed=false$/m);
@@ -1821,7 +1830,7 @@ describe("main", () => {
 			"write",
 			"docs/aws/cloudformation/data-deploy/requirements.txt",
 		);
-		assert.match(output, /^docs_only=true$/m);
+		assert.match(output, /^docs_only=false$/m);
 		assert.match(output, /^data_deploy_changed=false$/m);
 		assert.match(output, /^data_deploy_ci_changed=true$/m);
 	});
@@ -1835,9 +1844,15 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				path,
+				"write",
+				"docs/existing.md",
 			);
-			for (const flags of Object.values(changes)) {
-				assert.deepEqual(flags, { module_changed: false, ci_changed: true });
+			for (const [key, flags] of Object.entries(changes)) {
+				assert.deepEqual(
+					flags,
+					{ module_changed: false, ci_changed: key === "data" },
+					key,
+				);
 			}
 			assert.match(output, /^data_schema_only_changed=false$/m);
 			assert.match(output, /^data_deploy_changed=false$/m);
@@ -2002,6 +2017,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"docs/guide.md",
+				"write",
+				"docs/existing.md",
 			);
 			// Without the docs-only bypass the queue forces every ci_changed on;
 			// the docs delta must keep them all off so heavy jobs stay skipped.
@@ -2014,6 +2031,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"web/admin/docs/evidence/issue-1/after.webp",
+				"write",
+				"docs/existing.md",
 			);
 			noChecks(changes);
 			assert.match(output, /^docs_only=true$/m);
@@ -2028,8 +2047,15 @@ describe("main", () => {
 				undefined,
 				{ extraPaths: ["web/bible-on-site/src/page.tsx"] },
 			);
-			for (const flags of Object.values(changes))
-				assert.deepEqual(flags, { module_changed: false, ci_changed: true });
+			for (const [key, flags] of Object.entries(changes))
+				assert.deepEqual(
+					flags,
+					{
+						module_changed: false,
+						ci_changed: key === "website" || key === "api",
+					},
+					key,
+				);
 			assert.match(output, /^docs_only=false$/m);
 		});
 
@@ -2171,6 +2197,8 @@ describe("main", () => {
 				"merge_group",
 				({ base }) => ({ merge_group: { base_sha: base } }),
 				"renovate.json",
+				"write",
+				"renovate.json5",
 			);
 			// Like docs_only, the queue must not inflate a config-only delta into
 			// the combined-candidate rehearsal (#3795).
@@ -2295,18 +2323,20 @@ describe("merge-group workflow contract", () => {
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
 			assert.ok(
 				consumer.includes(
-					`outputs.is_sefaria_mongo_available }}" != "true" ] && [ "\${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}" != "true"`,
+					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}",
 				),
 				name,
 			);
 			assert.ok(
 				consumer.includes(
-					`gh run download \${{ github.run_id }} -n \${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}`,
+					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}",
 				),
 				name,
 			);
 			assert.ok(
-				consumer.includes("docker load --input /tmp/sefaria-mongo-image.tar"),
+				consumer.includes(
+					'run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"',
+				),
 				name,
 			);
 		}

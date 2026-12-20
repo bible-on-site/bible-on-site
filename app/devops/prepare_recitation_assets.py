@@ -9,6 +9,7 @@ from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import ssl
@@ -26,7 +27,7 @@ sys.path.insert(0, str(ROOT / "data/recitation"))
 from audit import audit
 from audit_native import audit_native, NATIVE
 from publish import DATABASE, chapters_in, extract, publish
-from playback import load_playback
+from playback import MANIFEST, load_playback, validate_playback
 
 CATALOG = "recitation-catalog.json"
 DOWNLOAD_ATTEMPTS = 4
@@ -112,6 +113,10 @@ def asset_download_url(url, origin=None):
     return f"{target.scheme}://{target.netloc}{urlsplit(url).path}"
 
 
+def load_playback_manifest():
+    return json.loads(MANIFEST.read_text())
+
+
 def audio_cache_key(platform, intermediate=None):
     """Reuse audio across timing/catalog edits; invalidate only changed byte inventories."""
     database = intermediate or ROOT / "data/recitation/recitation.sqlite"
@@ -121,9 +126,53 @@ def audio_cache_key(platform, intermediate=None):
                          or any(c not in "0123456789abcdef" for c in sha) for _, sha in tracks):
         raise ValueError("Invalid audio identity inventory")
     use_opus = platform in ("Android", "iOS")
-    hashes = {load_playback(pid, sha)["sha256"] if use_opus else sha for pid, sha in tracks}
+    if use_opus:
+        manifest = load_playback_manifest()
+        hashes = {validate_playback(manifest, pid, sha)["sha256"] for pid, sha in tracks}
+    else:
+        hashes = {sha for _, sha in tracks}
     identity = hashlib.sha256("\n".join(sorted(hashes)).encode("ascii")).hexdigest()
     return f"recitation-audio-v2-{'opus' if use_opus else 'mp3'}-{identity}"
+
+
+def recording_key(track):
+    """Flat/nested object key for an archival or corrected edition, at any delivery origin."""
+    perek_id = track["perekId"]
+    try:
+        path = urlsplit(track["audioUrl"]).path
+    except ValueError as error:
+        raise ValueError("Build recording URLs must identify a chapter recording object") from error
+    corrected = re.search(rf"/recordings/corrected/([0-9a-f]{{64}})/{re.escape(str(perek_id))}_record\.mp3\Z", path)
+    if corrected:
+        if corrected.group(1) == track["audioSha256"]:
+            return f'corrected/{track["audioSha256"]}/{perek_id}_record.mp3'
+    elif re.search(rf"/recordings/{re.escape(str(perek_id))}_record\.mp3\Z", path):
+        return f"{perek_id}_record.mp3"
+    raise ValueError("Build recording URLs must identify a chapter recording object")
+
+
+def download_recording_url(track):
+    """Exact HTTPS object URL for an actual build download; never used for offline input."""
+    url = track["audioUrl"]
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+            or parts.query or parts.fragment or parts.path != f"/recordings/{recording_key(track)}"):
+        raise ValueError("Build recording URLs must be HTTPS chapter assets")
+    return url
+
+
+def local_recording_source(track, recordings, local_key):
+    """Prefer the nested object layout, while allowing hash-equivalent flat offline checkouts."""
+    nested = recordings / local_key
+    flat_name = f'{track["perekId"]}_record.mp3'
+    if local_key == flat_name or nested.is_file():
+        return nested
+    flat = recordings / flat_name
+    if flat.is_file():
+        if digest(flat) != track["audioSha256"]:
+            raise ValueError(f'{track["perekId"]}: flat corrected recording checksum mismatch')
+        return flat
+    return nested
 
 
 def recording(track, cache, recordings=None):
@@ -134,13 +183,12 @@ def recording(track, cache, recordings=None):
     temporary = temporary_cache_path(destination)
     try:
         if recordings is not None:
-            shutil.copyfile(recordings / f'{track["perekId"]}_record.mp3', temporary)
+            # Offline input never uses remote transport: derive the local key from
+            # the source identity alone and keep the byte hash check below.
+            local_key = recording_key(track)
+            shutil.copyfile(local_recording_source(track, recordings, local_key), temporary)
         else:
-            url = urlsplit(track["audioUrl"])
-            if (url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment
-                    or url.path != f'/recordings/{track["perekId"]}_record.mp3'):
-                raise ValueError("Build recording URLs must be HTTPS chapter assets")
-            download_original(url.geturl(), temporary, track['perekId'])
+            download_original(download_recording_url(track), temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:
             raise ValueError(f'{track["perekId"]}: recording checksum mismatch')
         replace_verified(temporary, destination, track["audioSha256"])

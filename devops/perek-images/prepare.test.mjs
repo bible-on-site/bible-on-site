@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { prepareImage } from "./prepare.mjs";
+import { createStore } from "./editor/model.mjs";
 
 const run = promisify(execFile);
 const cli = join(dirname(fileURLToPath(import.meta.url)), "prepare.mjs");
@@ -26,6 +27,39 @@ async function workspace(t) {
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	return directory;
 }
+
+test("re-encoding cannot erase metadata saved by the image editor", async (t) => {
+	const root = await workspace(t);
+	const input = join(root, "original.png"),
+		output = join(root, "51", "version-v1");
+	await sharp({
+		create: { width: 640, height: 360, channels: 3, background: "#72947d" },
+	})
+		.png()
+		.toFile(input);
+	await prepareImage({ input, output, perek: 51 });
+	const chapters = new Map([
+		[51, { id: 51, label: "שמות א", verses: Array(22).fill("טקסט") }],
+	]);
+	const store = await createStore({ root, from: 51, to: 51, chapters }),
+		image = await store.image("51/version-v1");
+	await store.save(
+		image.id,
+		{
+			alt_text: "תמונה",
+			caption: "כיתוב",
+			credit: "מאייר",
+			verse_ranges: [{ perek_id: 51, pasuk_from: 7, pasuk_to: 7 }],
+		},
+		image.revision,
+	);
+	const saved = await readFile(join(output, "manifest.json"));
+	await assert.rejects(
+		prepareImage({ input, output, perek: 51, position: "north" }),
+		/new --output version/u,
+	);
+	assert.deepEqual(await readFile(join(output, "manifest.json")), saved);
+});
 
 test("the CLI encodes six valid assets with accurate, immutable upload metadata", async (t) => {
 	const directory = await workspace(t);

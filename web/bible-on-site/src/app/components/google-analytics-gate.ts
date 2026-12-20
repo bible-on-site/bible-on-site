@@ -5,7 +5,7 @@
  * that ships to production instead of a hand-maintained copy.
  *
  * The ~90 KiB gtag/js payload is injected only after the existing
- * human-traffic decision (UA filter + BotD) permits it, so traffic rejected
+ * human-traffic decision permits it, so traffic rejected
  * as automated never downloads it. Consent defaults and the queued gtag
  * events match the standard Google snippet: `dataLayer` is populated first,
  * then the library drains the queue when it arrives.
@@ -16,7 +16,35 @@ export const GA_GATE_SCRIPT = `
 	if (/bot|crawl|spider|slurp|Bytespider|GPTBot|ClaudeBot|CCBot|Amazonbot|Diffbot|PetalBot|AhrefsBot|SemrushBot|DotBot|MJ12bot|BLEXBot|YandexBot|Sogou|Applebot|Googlebot|bingbot|PerplexityBot|FacebookBot|anthropic|TikTokSpider|Baiduspider|MegaIndex/i.test(ua)) {
 		return;
 	}
+	// Only defer the observed crawler profile. Missing evidence or prior
+	// interaction keeps normal measurement, even when BotD fails to load.
+	function waitForInput() {
+		try {
+			return screen.width === 1280 && screen.height === 1200 &&
+				navigator.userActivation?.hasBeenActive === false &&
+				performance.getEntriesByType('navigation')[0]?.serverTiming?.some(
+					function(metric) { return metric.name === 'ga-candidate'; }
+				);
+		} catch {
+			return false;
+		}
+	}
 	function initGA() {
+		if (waitForInput()) {
+			var events = ['pointerdown', 'keydown', 'wheel', 'click'];
+			var resume = function(event) {
+				if (!event.isTrusted) return;
+				events.forEach(function(type) { window.removeEventListener(type, resume, true); });
+				loadGA();
+			};
+			events.forEach(function(type) {
+				window.addEventListener(type, resume, { capture: true, passive: true });
+			});
+			return;
+		}
+		loadGA();
+	}
+	function loadGA() {
 		window.dataLayer = window.dataLayer || [];
 		function gtag(){dataLayer.push(arguments);}
 		var el = document.createElement('script');

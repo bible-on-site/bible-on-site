@@ -1,3 +1,5 @@
+using Microsoft.Maui.Controls;
+
 namespace BibleOnSite.Helpers;
 
 /// <summary>
@@ -35,6 +37,46 @@ public interface IWindowsSearchSurface
 }
 
 /// <summary>
+/// Simple inline desktop filter behavior shared by catalogue pages: Ctrl+F
+/// focuses the input when the page exposes it, while Esc in the focused input
+/// clears a non-empty query first and otherwise leaves the field — never
+/// navigation (#2766).
+/// </summary>
+internal static class DesktopSearchInput
+{
+    /// <summary>Focuses <paramref name="input"/> when the current page state exposes it.</summary>
+    internal static Task OpenAsync(InputView input, bool isAvailable)
+    {
+        if (isAvailable)
+        {
+            input.Focus();
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Applies the desktop two-step Escape behavior to a focused filter input.</summary>
+    internal static bool Dismiss(InputView input)
+    {
+        if (!input.IsFocused)
+        {
+            return false;
+        }
+        if (input.Text is { Length: > 0 })
+        {
+            input.Text = string.Empty;
+        }
+        else
+        {
+            input.Unfocus();
+        }
+        return true;
+    }
+
+    /// <summary>Whether the filter already owns the page's initial focus hand-off.</summary>
+    internal static bool HasInitialFocus(InputView input) => input.IsFocused;
+}
+
+/// <summary>
 /// Optional extension for reader pages with the in-app fullscreen reading
 /// presentation, toggled by F11 (#2766). Esc/Back still exit it through
 /// <see cref="IWindowsDesktopSurface.DismissTopmostSurface"/>.
@@ -47,9 +89,10 @@ public interface IWindowsFullscreenSurface
 
 /// <summary>
 /// Optional extension for reader pages that can step one reading unit
-/// (perek / parasha unit / masora unit) from the keyboard (#2766). PgUp and
-/// PgDn ride this surface; a scrollable list that owns focus still handles
-/// them itself, so the accelerator only reaches here when the keys are free.
+/// (perek / parasha unit / masora unit) from the keyboard (#2766). PgUp/PgDn
+/// and unclaimed Left/Right arrows ride this surface; a control that owns
+/// focus still handles those keys itself, so the accelerator only reaches
+/// here when they are free.
 /// </summary>
 public interface IWindowsUnitNavSurface
 {
@@ -117,12 +160,20 @@ public static class DesktopInputPlan
 }
 
 /// <summary>
-/// Pure gating for PgUp/PgDn unit stepping shared by the readers (#2766):
+/// Pure gating for keyboard unit stepping shared by the readers (#2766):
 /// a transient surface that owns Back also owns unit stepping, and a
 /// command that cannot run (corpus edge) leaves the key unhandled.
 /// </summary>
 public static class DesktopUnitNavigation
 {
+    /// <summary>
+    /// Maps a horizontal arrow to the Hebrew reading flow: the next unit
+    /// lies leftwards (+1) and the previous unit rightwards (-1). This is
+    /// the same directional meaning as the reader fan's next/previous
+    /// document arrows and the calendar's next/previous chevrons.
+    /// </summary>
+    public static int DirectionForHorizontalArrow(bool isLeftArrow) => isLeftArrow ? 1 : -1;
+
     /// <summary>
     /// Executes <paramref name="next"/> for a positive direction or
     /// <paramref name="previous"/> otherwise. Returns false when
@@ -149,4 +200,66 @@ public static class DesktopUnitNavigation
         command.Execute(null);
         return true;
     }
+}
+
+/// <summary>
+/// Accumulates physical mouse-wheel deltas into deliberate reader-unit steps
+/// (#2766). High-resolution wheels report several small deltas per detent, so
+/// one unit changes only after a full <c>WHEEL_DELTA</c> (120) accumulated in
+/// one direction. While the scrollable pane under the pointer can still move
+/// in that direction — or the pointer rests on fixed reader chrome outside
+/// every pane — the wheel belongs to ordinary surface input and the
+/// accumulator resets; only overflow at a reading pane's edge becomes
+/// previous/next-unit navigation. Horizontal wheel input and modified wheel
+/// chords are never repurposed.
+/// </summary>
+public sealed class DesktopWheelUnitAccumulator
+{
+    /// <summary>The platform-defined wheel delta for one detent.</summary>
+    public static int NotchDelta => 120;
+
+    private int _pendingDelta;
+
+    /// <summary>
+    /// Feeds one vertical wheel event. Returns -1 for previous (wheel away
+    /// from the user) or +1 for next (wheel towards the user) once a full
+    /// detent accumulates; otherwise null. Input that does not overflow a
+    /// reading edge — a pane that can still scroll, or fixed reader chrome
+    /// outside every pane — horizontal wheel, modifier chord or direction
+    /// change starts a new accumulation.
+    /// </summary>
+    public int? Feed(int wheelDelta, bool isHorizontal, bool hasModifier, bool inputOverflowsEdge)
+    {
+        if (wheelDelta == 0)
+        {
+            return null;
+        }
+        if (isHorizontal || hasModifier || !inputOverflowsEdge)
+        {
+            Reset();
+            return null;
+        }
+        if (Math.Sign(wheelDelta) != Math.Sign(_pendingDelta))
+        {
+            _pendingDelta = 0;
+        }
+
+        _pendingDelta += wheelDelta;
+        var magnitude = Math.Abs(_pendingDelta);
+        if (magnitude < NotchDelta)
+        {
+            return null;
+        }
+
+        var direction = _pendingDelta < 0 ? 1 : -1;
+        // Keep the partial rotation past the consumed detent. A single event
+        // larger than one detent still steps once: executing several async
+        // reader navigations from one input message would collapse them into
+        // an unpredictable jump rather than deliberate paging.
+        _pendingDelta = Math.Sign(_pendingDelta) * (magnitude % NotchDelta);
+        return direction;
+    }
+
+    /// <summary>Drops every partial detent (for example after native scrolling owned the wheel).</summary>
+    public void Reset() => _pendingDelta = 0;
 }

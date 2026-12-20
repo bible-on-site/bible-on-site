@@ -142,9 +142,49 @@ class LambdaParserSafetyTests(unittest.TestCase):
         VALIDATOR.validate_lambda_safe_comments(path)
         processed = LAMBDA.preprocess_sql(path.read_text(encoding="utf-8"))
         statements = LAMBDA.parse_statements(processed)
-        # Two session settings plus 8 tables x SET/PREPARE/EXECUTE/DEALLOCATE.
-        self.assertEqual(len(statements), 34)
+        # Two session settings plus 8 tables x SET/PREPARE/EXECUTE/DEALLOCATE,
+        # plus six article metric/block cache-invalidation triggers.
+        self.assertEqual(len(statements), 40)
         self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE)\b")
+        for table in ("tanah_article_metric", "tanah_article_metric_block"):
+            for action in ("insert", "update", "delete"):
+                self.assertIn(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{table}_revision_{action}",
+                    processed,
+                )
+        metric_trigger = processed.index("trg_tanah_article_metric_revision_insert")
+        block_table = processed.index("`tanah_article_metric_block`")
+        self.assertGreater(metric_trigger, block_table)
+
+    def test_starter_revision_upgrade_is_in_manifest_and_lambda_safe(self):
+        manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
+        migration = "tanah_starter_revision_upgrade.sql"
+        self.assertIn(migration, manifest)
+        for dependency in (
+            "tanah_article_covering_source_upgrade.sql",
+            "tanah_article_hebrew_date_upgrade.sql",
+            "tanah_reading_metrics_upgrade.sql",
+        ):
+            self.assertGreater(manifest.index(migration), manifest.index(dependency))
+        path = ROOT / "data/mysql" / migration
+        VALIDATOR.validate_lambda_safe_comments(path)
+        processed = LAMBDA.preprocess_sql(path.read_text(encoding="utf-8"))
+        statements = LAMBDA.parse_statements(processed)
+        # Two session settings, one four-statement table bootstrap, one singleton
+        # seed, and fifteen IF NOT EXISTS trigger creates.
+        self.assertEqual(len(statements), 22)
+        self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE)\b")
+        self.assertNotIn("CREATE TABLE", processed.upper().replace("CREATE ', 'TABLE", ""))
+        for table in (
+            "tanah_author",
+            "tanah_article",
+            "tanah_article_metric",
+            "tanah_article_covering_source",
+            "tanah_article_hebrew_date",
+        ):
+            for action in ("insert", "update", "delete"):
+                trigger_prefix = table.removeprefix("tanah_article_").removeprefix("tanah_")
+                self.assertIn(f"CREATE TRIGGER IF NOT EXISTS trg_starter_{trigger_prefix}_{action}", processed)
 
     def test_dedication_upgrade_is_in_manifest_and_lambda_safe(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
@@ -315,6 +355,32 @@ class LambdaParserSafetyTests(unittest.TestCase):
         self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
         self.assertEqual(VALIDATOR.parse_statements(processed), statements)
 
+    def test_note_location_index_upgrade_is_in_manifest_and_lambda_safe(self):
+        manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
+        migration = "perushim_note_index_upgrade.sql"
+        self.assertIn(migration, manifest)
+        self.assertLess(manifest.index("perushim_structure.sql"), manifest.index(migration))
+        self.assertLess(manifest.index(migration), manifest.index("perushim_data.sql"))
+        structure = (ROOT / "data/mysql/perushim_structure.sql").read_text(encoding="utf-8")
+        self.assertIn(
+            "KEY `idx_note_perek_pasuk` (`perek_id`, `pasuk`, `perush_id`, `note_idx`)",
+            structure,
+        )
+        path = ROOT / "data/mysql" / migration
+        VALIDATOR.validate_lambda_safe_comments(path)
+        source = path.read_text(encoding="utf-8")
+        processed = LAMBDA.preprocess_sql(source)
+        statements = LAMBDA.parse_statements(processed)
+        # Two session settings plus one SET/PREPARE/EXECUTE/DEALLOCATE block.
+        self.assertEqual(len(statements), 6)
+        self.assertIn(
+            "ALTER TABLE note ADD KEY idx_note_perek_pasuk (perek_id, pasuk, perush_id, note_idx)",
+            processed,
+        )
+        self.assertNotRegex(processed, r"(?im)^\s*(?:TRUNCATE|DELETE|UPDATE|REPLACE)\b")
+        self.assertEqual(VALIDATOR.preprocess_sql(source), processed)
+        self.assertEqual(VALIDATOR.parse_statements(processed), statements)
+
     def test_whatsapp_upgrade_is_additive_and_all_prepared_blocks_survive_parser(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))
         filename = "tanah_daily_bulletin_whatsapp_upgrade.sql"
@@ -356,6 +422,28 @@ class LambdaParserSafetyTests(unittest.TestCase):
         self.assertEqual(source.count("INSERT INTO tanahpedia_entry_synonym"), 28)
         for alias in ("החיד\"א", "רמ\"א", "נצי\"ב", "הגר\"א", "מלבי\"ם", "הרוגצ''ובר"):
             self.assertIn(alias, source)
+
+
+class LinearParseTests(unittest.TestCase):
+    def test_parse_statements_scans_one_buffer_forward(self):
+        sql = "SET x = 'semi;colon';\nINSERT INTO notes VALUES ('it''s; fine');\nSELECT 1"
+        for module in (LAMBDA, VALIDATOR):
+            with self.subTest(module=module.__name__):
+                expected = module.parse_statements(sql)
+                original = module.find_statement_end
+                calls = []
+
+                def tracing(buf, start=0):
+                    calls.append((buf, start))
+                    return original(buf, start)
+
+                with patch.object(module, "find_statement_end", side_effect=tracing):
+                    self.assertEqual(module.parse_statements(sql), expected)
+                self.assertGreaterEqual(len(calls), 2)
+                self.assertTrue(all(buf is sql for buf, _ in calls))
+                starts = [start for _, start in calls]
+                self.assertEqual(starts, sorted(starts))
+                self.assertEqual(len(starts), len(set(starts)))
 
 
 class CommentScannerTests(unittest.TestCase):

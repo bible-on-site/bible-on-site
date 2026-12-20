@@ -21,7 +21,7 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
-    <PackageReference Include="FluentAssertions" Version="8.11.0" />
+    <PackageReference Include="FluentAssertions" Version="8.12.0" />
     <!-- FlaUI for Windows UI Automation -->
     <PackageReference Include="FlaUI.Core" Version="5.0.0" />
     <PackageReference Include="FlaUI.UIA3" Version="5.0.0" />

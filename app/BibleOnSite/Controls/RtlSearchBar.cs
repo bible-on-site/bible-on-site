@@ -1,3 +1,5 @@
+using BibleOnSite.Helpers;
+
 namespace BibleOnSite.Controls;
 
 /// <summary>
@@ -11,6 +13,8 @@ public sealed class RtlSearchBar : SearchBar
 {
     public RtlSearchBar()
     {
+        FontFamily = BrandFonts.RegularFamily;
+        CharacterSpacing = TextSpacing.Interface;
         FlowDirection = FlowDirection.RightToLeft;
         HorizontalTextAlignment = TextAlignment.Start;
     }

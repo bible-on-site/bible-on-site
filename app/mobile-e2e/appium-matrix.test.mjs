@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { shardMatrix } from "./appium-matrix.mjs";
+import { fileURLToPath } from "node:url";
+import { runnerMatrix, shardMatrix } from "./appium-matrix.mjs";
 
 const plan = (...groups) => ({
   kind: "ios-shard-plan", schemaVersion: 1, suite: "app-mobile-e2e", platform: "ios",
@@ -9,13 +14,117 @@ const plan = (...groups) => ({
   shards: groups.map((tests, index) => ({ shard: index + 1, tests, estimatedMs: 60_000 })),
 });
 
+const manifest = (planValue, shard) => ({
+  schemaVersion: planValue.schemaVersion,
+  suite: planValue.suite,
+  platform: planValue.platform,
+  mode: "subset",
+  selectAll: false,
+  testedSha: planValue.testedSha,
+  shard: shard.shard,
+  shards: planValue.shards.length,
+  estimatedMs: shard.estimatedMs,
+  selected: shard.tests.map((id) => ({ id, reasons: [`shard:${shard.shard}`] })),
+});
+
+function shardDir(t) {
+  const directory = mkdtempSync(join(tmpdir(), "appium-matrix-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+function writeShardManifests(planValue, directory, mutate = (value) => value) {
+  for (const shard of planValue.shards) {
+    writeFileSync(
+      join(directory, `shard-${shard.shard}.json`),
+      JSON.stringify(mutate(manifest(planValue, shard), shard)),
+    );
+  }
+}
+
 test("emits one shard value per planned iOS leg", () => {
   assert.deepEqual(shardMatrix(plan(["a", "b"], ["c"], ["d"])), { shard: ["1", "2", "3"] });
   assert.deepEqual(shardMatrix(plan(["a", "b"])), { shard: ["1"] });
 });
 
-test("a legitimately empty selection yields an empty matrix", () => {
+test("a legitimately empty selection yields an empty matrix", (t) => {
   assert.deepEqual(shardMatrix(plan()), { shard: [] });
+  assert.deepEqual(runnerMatrix(plan(), shardDir(t)), { include: [] });
+});
+
+test("runner matrix embeds each exact shard manifest", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["b", "a"], ["c"]);
+  writeShardManifests(planValue, directory);
+  const matrix = runnerMatrix(planValue, directory);
+  assert.deepEqual(matrix.include.map((entry) => entry.shard), ["1", "2"]);
+  const decoded = matrix.include.map((entry) =>
+    JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8")));
+  assert.deepEqual(decoded, planValue.shards.map((shard) => manifest(planValue, shard)));
+  const rawShard = readFileSync(join(directory, "shard-1.json"), "utf8");
+  assert.equal(matrix.include[0].manifest, Buffer.from(rawShard).toString("base64"));
+});
+
+test("runner matrix rejects an assignment that does not match its plan", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["a"]);
+  for (const mutate of [
+    (value) => ({ ...value, testedSha: "b".repeat(40) }),
+    (value) => ({ ...value, selectAll: true }),
+  ]) {
+    writeShardManifests(planValue, directory, mutate);
+    assert.throws(() => runnerMatrix(planValue, directory), /does not match the shard plan/);
+  }
+});
+
+test("CLI emits only the matrix control plane for runner legs", (t) => {
+  const directory = shardDir(t);
+  const planValue = plan(["a"], ["b"]);
+  const shards = join(directory, "shards");
+  const outputPath = join(directory, "github-output");
+  const planPath = join(directory, "ios-shard-plan.json");
+  const rawPlan = `${JSON.stringify(planValue, null, 2)}\n`;
+  mkdirSync(shards);
+  writeShardManifests(planValue, shards);
+  writeFileSync(planPath, rawPlan);
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL("./appium-matrix.mjs", import.meta.url)),
+    planPath,
+    shards,
+  ], { env: { ...process.env, GITHUB_OUTPUT: outputPath }, stdio: "pipe" });
+  const lines = readFileSync(outputPath, "utf8").trim().split("\n");
+  const outputs = Object.fromEntries(lines.map((line) => [
+    line.slice(0, line.indexOf("=")),
+    line.slice(line.indexOf("=") + 1),
+  ]));
+  assert.equal(outputs["ios-shards"], "2");
+  assert.equal(outputs["shard-plan"], undefined);
+  assert.equal(outputs["selection-manifest"], undefined);
+  assert.equal(outputs["selection-verify-manifest"], undefined);
+  const matrix = JSON.parse(outputs.matrix);
+  assert.deepEqual(matrix.include.map((entry) => entry.shard), ["1", "2"]);
+  for (const entry of matrix.include) {
+    const decoded = JSON.parse(Buffer.from(entry.manifest, "base64").toString("utf8"));
+    assert.equal(decoded.shard, Number(entry.shard));
+  }
+});
+
+test("the orchestrator keeps full-size plan evidence in artifacts, not job outputs", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
+  assert(!workflow.includes("SHARD_PLAN:"));
+  assert(!workflow.includes("SELECTION_MANIFEST:"));
+  assert(!workflow.includes("outputs.shard-plan"));
+  assert(!workflow.includes("outputs.selection-manifest"));
+  for (const platform of ["android", "ios"]) {
+    const artifact = 'name: app-mobile-e2e-plan.${{ github.run_id }}.' + platform;
+    const download = workflow.indexOf(`name: Download ${platform === "ios" ? "iOS" : "Android"} shard plan`);
+    const merge = workflow.indexOf("name: Verify full disjoint suite and merge native coverage", download);
+    assert(download !== -1, `${platform} plan artifact download`);
+    assert(merge > download, `${platform} merge consumes the downloaded plan`);
+    const downloadBlock = workflow.slice(download, merge);
+    assert(downloadBlock.includes("uses: actions/download-artifact@v8"), `${platform} uses artifact transfer`);
+    assert(downloadBlock.includes(artifact), `${platform} plan artifact name`);
+  }
 });
 
 test("emits a matrix for Android and rejects an inconsistent platform", () => {

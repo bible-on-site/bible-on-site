@@ -92,6 +92,13 @@ public abstract class BaseGraphQLService
     }
 
     /// <summary>
+    /// Creates one independent timeout source for a GraphQL attempt. Retries
+    /// must receive their own countdown rather than inherit a spent token.
+    /// </summary>
+    internal virtual CancellationTokenSource CreateTimeoutCancellationTokenSource(TimeSpan timeout) =>
+        new(timeout);
+
+    /// <summary>
     /// Executes a GraphQL query with timeout support.
     /// </summary>
     protected async Task<T?> QueryWithTimeoutAsync<T>(string query, TimeSpan timeout, string? operationName) =>
@@ -102,9 +109,30 @@ public abstract class BaseGraphQLService
     /// </summary>
     protected async Task<T?> QueryWithTimeoutAsync<T>(string query, TimeSpan timeout, string? operationName, Dictionary<string, object?>? variables)
     {
-        using var cts = new CancellationTokenSource(timeout);
-        return await QueryAsync<T>(query, operationName, variables, cts.Token);
+        using var cts = CreateTimeoutCancellationTokenSource(timeout);
+        try
+        {
+            return await QueryAsync<T>(query, operationName, variables, cts.Token);
+        }
+        catch (GraphQLException ex) when (IsUnknownRevisionFieldError(ex.Message))
+        {
+            var legacyQuery = WithoutRevisionSelections(query);
+            if (legacyQuery == query)
+            {
+                throw;
+            }
+
+            Console.WriteLine("GraphQL API does not support revision; retrying without revision selections");
+            return await QueryWithTimeoutAsync<T>(legacyQuery, timeout, operationName, variables);
+        }
     }
+
+    private static bool IsUnknownRevisionFieldError(string message) =>
+        message.Contains("revision", StringComparison.OrdinalIgnoreCase)
+        && message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase);
+
+    private static string WithoutRevisionSelections(string query) =>
+        string.Join('\n', query.Split('\n').Where(line => line.Trim() != "revision"));
 }
 
 /// <summary>
@@ -125,6 +153,7 @@ public class GraphQLException : Exception
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(GraphQLResponse<StarterService.StarterResponse>))]
+[JsonSerializable(typeof(GraphQLResponse<StarterService.StarterRevisionResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticlesByPerekIdResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticleByIdResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticlesByAuthorIdResponse>))]

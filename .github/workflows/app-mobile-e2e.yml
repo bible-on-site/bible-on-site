@@ -96,7 +96,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/android-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit Android matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/android-plan/android-shard-plan.json" "$RUNNER_TEMP/android-plan/shards"
       - name: Upload Android shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -120,7 +120,7 @@ jobs:
       runner: ubuntu-latest
       workload: maui-android
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.android
+      shard_manifest: ${{ matrix.manifest }}
       mode: build-and-run
       publish_caches: ${{ matrix.shard == '1' }}
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
@@ -140,6 +140,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
+      # Runner startup never downloads this control plane, but the merge already
+      # downloads shard artifacts. Keep the full-size plan and selection evidence
+      # in the plan artifact rather than in size-limited job outputs.
       - name: Download Android shard plan
         uses: actions/download-artifact@v8
         with:
@@ -347,7 +350,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards"
       - name: Upload iOS shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -373,7 +376,7 @@ jobs:
       runner: xcode-27
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-plan.${{ github.run_id }}.ios
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}
@@ -393,6 +396,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: devops/package.json
+      # The merge already depends on artifact transfer, so the full plan and
+      # selection evidence stay files rather than size-limited job outputs.
       - name: Download iOS shard plan
         uses: actions/download-artifact@v8
         with:

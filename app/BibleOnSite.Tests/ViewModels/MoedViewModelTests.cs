@@ -173,6 +173,44 @@ public class MoedViewModelTests
         }
     }
 
+    private sealed class CountingPerekDataService : PerekDataService
+    {
+        public CountingPerekDataService(LocalDatabaseService databaseService) : base(databaseService) { }
+        public int SinglePerekLoads { get; private set; }
+        public List<List<int>> BatchPerekLoads { get; } = [];
+
+        public override async Task<List<Pasuk>> LoadPasukimAsync(int perekId)
+        {
+            SinglePerekLoads++;
+            return await base.LoadPasukimAsync(perekId);
+        }
+
+        public override async Task<Dictionary<int, List<Pasuk>>> LoadPasukimAsync(
+            IReadOnlyCollection<int> perekIds, IReadOnlyCollection<int>? pasukIds)
+        {
+            BatchPerekLoads.Add([.. perekIds.Order()]);
+            return await base.LoadPasukimAsync(perekIds, pasukIds);
+        }
+    }
+
+    [Fact]
+    public async Task LoadBySlug_BatchesUncachedPerakimInOneRead()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize();
+        var counting = new CountingPerekDataService(
+            new LocalDatabaseService(fixture.Storage.FileSystem.Object));
+        var model = new MoedViewModel(fixture.MoedService, counting, fixture.Preferences,
+            fixture.Catalog, fixture.Notes, () => new List<Article>(), _ => false, _ => null);
+
+        await model.LoadBySlugAsync("first");
+
+        counting.BatchPerekLoads.Should().ContainSingle().Which.Should().Equal(1, 2);
+        counting.SinglePerekLoads.Should().Be(0);
+        model.Rows.Where(row => row.Pasuk != null)
+            .Select(row => (row.PerekId, row.PasukNum)).Should().Equal((1, 1), (1, 2), (2, 1), (2, 2));
+    }
+
     [Fact]
     public async Task LoadBySlug_BuildsSectionRows_FromCanonicalCorpus()
     {

@@ -19,19 +19,28 @@ on:
         required: false
         type: boolean
         default: true
+      probe_only:
+        description: "Run only the cheap namespace-profile-mac-os availability/toolchain probe; skip planning, the shared build, and both experiment legs."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   # plan_ios and report fetch master baseline artifacts and job metadata via the REST API.
   actions: read
 
-# One iteration at a time: leg B of an iteration always starts only after leg
-# A fully completes, and iterations queue behind each other so host load and
-# time-of-day effects stay balanced across the pair set. queue: max keeps
-# every dispatch — without it a third submission would silently replace a
-# still-pending iteration and its shard pairs would never run.
+# One full iteration at a time: leg B of an iteration always starts only after
+# leg A fully completes, and iterations queue behind each other so host load
+# and time-of-day effects stay balanced across the pair set. queue: max keeps
+# every dispatch — without it a third full submission would silently replace a
+# still-pending iteration and its shard pairs would never run. Probe-only
+# availability checks serialize separately so they do not wait behind full
+# experiment legs.
 concurrency:
-  group: ios-runner-ab
+  # A probe-only re-check must stay cheap even while a full iteration is
+  # collecting data; full iterations still serialize with one another.
+  group: ios-runner-ab-${{ inputs.probe_only && 'probe' || 'experiment' }}
   cancel-in-progress: false
   queue: max
 
@@ -39,6 +48,7 @@ jobs:
   plan_ios:
     timeout-minutes: 60
     name: Plan iOS A/B shards
+    if: ${{ inputs.probe_only != true }}
     runs-on: ubuntu-latest
     outputs:
       ios-matrix: ${{ steps.matrix.outputs.matrix }}
@@ -136,7 +146,7 @@ jobs:
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix
         id: matrix
-        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json"
+        run: node app/mobile-e2e/appium-matrix.mjs "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" "$RUNNER_TEMP/ios-plan/shards"
       - name: Upload iOS shard plan
         uses: actions/upload-artifact@v7
         with:
@@ -149,6 +159,7 @@ jobs:
   # restore byte-identical inputs; only the prebuilt-run legs change runner.
   build_ios:
     name: Build shared iOS app (xcode-27)
+    if: ${{ inputs.probe_only != true }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: iOS
@@ -238,7 +249,7 @@ jobs:
       runner: ${{ needs.plan_ios.outputs.runner_a }}
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-ab-plan.${{ github.run_id }}
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: shadow
       force_full_suite: ${{ inputs.force_full_suite }}
@@ -261,7 +272,7 @@ jobs:
       runner: ${{ needs.plan_ios.outputs.runner_b }}
       workload: maui-ios
       shard: ${{ matrix.shard }}
-      shard_plan_artifact: app-mobile-e2e-ab-plan.${{ github.run_id }}
+      shard_manifest: ${{ matrix.manifest }}
       mode: prebuilt-run
       e2e_selection_mode: shadow
       force_full_suite: ${{ inputs.force_full_suite }}
@@ -277,7 +288,7 @@ jobs:
     timeout-minutes: 60
     name: Collect A/B iteration results
     needs: [leg_a, leg_b]
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && inputs.probe_only != true }}
     runs-on: ubuntu-latest
     steps:
       - name: Collect per-leg shard jobs

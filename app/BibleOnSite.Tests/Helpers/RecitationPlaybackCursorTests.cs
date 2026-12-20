@@ -115,6 +115,29 @@ public class RecitationPlaybackCursorTests
     }
 
     [Fact]
+    public void focusing_a_pasuk_previews_it_when_idle()
+    {
+        var cursor = new RecitationPlaybackCursor();
+        cursor.PlaybackOnPasukFocus(1, 3, paused: false).Should().Be(PasukFocusPlayback.Preview);
+    }
+
+    [Theory]
+    [InlineData("pasuk:1:3", false, false)]
+    [InlineData("pasuk:1:3", true, true)]
+    [InlineData("pasuk:1:2", true, false)]
+    [InlineData("chapter:1", false, false)]
+    [InlineData("chapter:1", true, false)]
+    [InlineData("word:1:3:1", false, false)]
+    public void focusing_a_pasuk_preserves_an_existing_request(string key, bool paused, bool resume)
+    {
+        var cursor = new RecitationPlaybackCursor();
+        cursor.Begin(key, continuous: key == "chapter:1");
+
+        cursor.PlaybackOnPasukFocus(1, 3, paused)
+            .Should().Be(resume ? PasukFocusPlayback.Resume : PasukFocusPlayback.Keep);
+    }
+
+    [Fact]
     public void a_finished_preview_does_not_resume_on_focus()
     {
         var cursor = new RecitationPlaybackCursor();

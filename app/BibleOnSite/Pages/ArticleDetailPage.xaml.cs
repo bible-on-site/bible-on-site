@@ -138,7 +138,9 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
             : Task.CompletedTask;
         try
         {
-            var article = await ArticleService.Instance.GetArticleByIdAsync(ArticleId);
+            var article = await ArticleService.Instance.GetArticleByIdAsync(
+                ArticleId,
+                bypassContentCache: !string.IsNullOrWhiteSpace(SearchExcerpt));
             if (load.IsCancellationRequested) { return; }
 
             if (article != null)
@@ -229,6 +231,10 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
             {
                 AddHtmlView(segment.Html!, mixed.Counted);
             }
+            else if (segment.Kind == SegmentKind.HorizontalRule)
+            {
+                ArticleContentContainer.Children.Add(CreateHorizontalRule());
+            }
             else if (segment.Kind == SegmentKind.Media && segment.Type == MediaType.Video)
             {
                 ArticleContentContainer.Children.Add(CreateVideoPlayer(segment.MediaUrl!));
@@ -263,6 +269,22 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
         view.SetDynamicResource(HtmlView.FontSizeProperty, "ArticleFontSize");
         view.LinkTapped += OnArticleLinkTapped;
         return view;
+    }
+
+    /// <summary>A divider-only fragment has no paragraph for HtmlView to
+    /// paint, so it becomes a native separator outside the counted text
+    /// children.</summary>
+    private static BoxView CreateHorizontalRule()
+    {
+        var rule = new BoxView
+        {
+            HeightRequest = 1,
+            HorizontalOptions = LayoutOptions.Fill,
+            Margin = new Thickness(0, 12)
+        };
+        rule.SetAppThemeColor(BoxView.ColorProperty,
+            Color.FromArgb("#591552AC"), Color.FromArgb("#59AACBFF"));
+        return rule;
     }
 
     /// <summary>

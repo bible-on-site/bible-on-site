@@ -192,6 +192,16 @@ public class PerekDataService
         return _perakim?.GetValueOrDefault(perekId);
     }
 
+    internal (Perek? Perek, bool IsLastLearnt) GetHomePerek(PerekToLoad mode, int? lastLearntPerek)
+    {
+        if (mode == PerekToLoad.LastLearnt && lastLearntPerek is int id && GetPerek(id) is { } last)
+        {
+            return (last, true);
+        }
+
+        return (GetPerek(GetTodaysPerekId()), false);
+    }
+
     /// <summary>
     /// Gets the display source string for a perek (e.g., "בראשית א", "שמואל א ג").
     /// </summary>

@@ -23,6 +23,28 @@ public class TikkunGlyphRunTests
     }
 
     [Theory]
+    [InlineData("בְּרֵאשִׁ֖ית", 6)]
+    [InlineData("וַיַּ֧רְא", 4)]
+    [InlineData("שָּׁ֖", 1)]
+    [InlineData("אֶת־הָאָֽרֶץ", 7)]
+    public void tracking_moves_whole_marked_clusters_only(string text, int clusters)
+    {
+        const float spacing = 1.25f;
+        var original = TikkunFont.Shape(text, 36);
+        var tracked = TikkunFont.Shape(text, 36, spacing);
+        var order = original.Glyphs.Select(g => g.Cluster).Distinct().ToList();
+        order.Should().HaveCount(clusters);
+        tracked.Width.Should().BeApproximately(original.Width + (clusters - 1) * spacing, 0.001f);
+        tracked.Glyphs.Should().HaveCount(original.Glyphs.Count);
+        foreach (var (before, after) in original.Glyphs.Zip(tracked.Glyphs))
+        {
+            var offset = order.IndexOf(before.Cluster) * spacing;
+            after.Should().Be(before with { X = before.X + offset },
+                "all glyphs sharing a cluster move by exactly the same amount");
+        }
+    }
+
+    [Theory]
     [InlineData("יּ", "uni05D9.ss03", "uni05BC")]
     [InlineData("שׁ", "uni05E9.ss03", "uni05C1")]
     [InlineData("שׂ", "uni05E9.ss03", "uni05C2")]

@@ -463,13 +463,10 @@ async function plan(flags: Map<string, string>): Promise<void> {
 	});
 	mkdirSync(shardDir, { recursive: true });
 	mkdirSync(dirname(out), { recursive: true });
-	const reasons = new Map(
-		manifest.selected.map((entry) => [entry.id, entry.reasons] as const),
-	);
 	for (const shard of result.shards) {
 		writeFileSync(
 			join(shardDir, `shard-${shard.shard}.json`),
-			`${JSON.stringify(shardManifest(result, shard, reasons), null, 2)}\n`,
+			`${JSON.stringify(shardManifest(result, shard), null, 2)}\n`,
 		);
 	}
 	writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);

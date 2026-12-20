@@ -1,5 +1,15 @@
 namespace BibleOnSite.Controls;
 
+/// <summary>Null-safe color lookup in the application resource dictionary.</summary>
+internal static class ThemeResourceColor
+{
+    public static Color? Get(string key) =>
+        Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue(key, out var value) == true
+            && value is Color color
+            ? color
+            : null;
+}
+
 /// <summary>Shared action hierarchy for XAML and code-created buttons.</summary>
 public static class AppButtonStyles
 {
@@ -88,6 +98,7 @@ public static class AppButtonStyles
         style.Setters.Add(new Setter { Property = Button.CornerRadiusProperty, Value = 16 });
         style.Setters.Add(new Setter { Property = Button.FontFamilyProperty, Value = Helpers.BrandFonts.RegularFamily });
         style.Setters.Add(new Setter { Property = Button.FontSizeProperty, Value = 16d });
+        style.Setters.Add(new Setter { Property = Button.CharacterSpacingProperty, Value = Helpers.TextSpacing.Interface });
         style.Setters.Add(new Setter { Property = Button.PaddingProperty, Value = new Thickness(14, 10) });
         style.Setters.Add(new Setter { Property = VisualElement.MinimumHeightRequestProperty, Value = 48d });
         style.Setters.Add(new Setter { Property = VisualElement.MinimumWidthRequestProperty, Value = 48d });
@@ -150,6 +161,7 @@ public static class AppButtonStyles
     {
         var style = new Style(typeof(Button)) { BasedOn = Secondary };
         style.Setters.Add(new Setter { Property = Button.FontFamilyProperty, Value = "FluentIcons" });
+        style.Setters.Add(new Setter { Property = Button.CharacterSpacingProperty, Value = 0d });
         style.Setters.Add(new Setter { Property = Button.FontSizeProperty, Value = 24d });
         style.Setters.Add(new Setter { Property = Button.PaddingProperty, Value = new Thickness(0) });
         style.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = 52d });

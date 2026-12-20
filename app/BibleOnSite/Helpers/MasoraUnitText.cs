@@ -109,6 +109,50 @@ public static class MasoraUnitText
     }
 
     /// <summary>
+    /// Loads one slice's perek through the caller's cache and returns its
+    /// pesukim clipped to the slice's boundary segment indexes.
+    /// </summary>
+    /// <param name="slice">The per-perek reading slice.</param>
+    /// <param name="pasukimCache">Per-build cache shared by slices that overlap one perek.</param>
+    /// <param name="loadPasukim">Loads a perek's pesukim (with unclipped segments).</param>
+    /// <param name="cloneUnclipped">Give whole pesukim occurrence-local copies; מועדים
+    /// repeats need independent selection and recitation state.</param>
+    public static async Task<List<(Pasuk Clipped, int? StartIndex, int? EndIndex)>> ClippedPasukimAsync(
+        PerekSlice slice,
+        Dictionary<int, List<Pasuk>> pasukimCache,
+        Func<int, Task<List<Pasuk>>> loadPasukim,
+        bool cloneUnclipped)
+    {
+        if (!pasukimCache.TryGetValue(slice.PerekId, out var pasukim))
+        {
+            pasukim = await loadPasukim(slice.PerekId);
+            pasukimCache[slice.PerekId] = pasukim;
+        }
+
+        var result = new List<(Pasuk Clipped, int? StartIndex, int? EndIndex)>();
+        var endPasuk = Math.Min(slice.EndPasuk, pasukim.Count);
+        for (var pasukNum = slice.StartPasuk; pasukNum <= endPasuk; pasukNum++)
+        {
+            var pasuk = pasukim[pasukNum - 1];
+            var startIndex = pasukNum == slice.StartPasuk ? slice.StartSegmentIndex : null;
+            var endIndex = pasukNum == slice.EndPasuk ? slice.EndSegmentIndex : null;
+            var clipped = startIndex == null && endIndex == null
+                ? (cloneUnclipped ? ClonePasuk(pasuk) : pasuk)
+                : ClipPasuk(pasuk, startIndex, endIndex);
+            result.Add((clipped, startIndex, endIndex));
+        }
+        return result;
+    }
+
+    private static Pasuk ClonePasuk(Pasuk source) => new()
+    {
+        PerekId = source.PerekId,
+        PasukNum = source.PasukNum,
+        Text = source.Text,
+        Segments = source.Segments.ToList()
+    };
+
+    /// <summary>
     /// Rebuilds a pasuk's plain text from its segments — the same join rules
     /// <see cref="Services.PerekDataService"/> applies when loading a perek:
     /// words separated by spaces (except after newlines/maqaf), ptuha/stuma
@@ -145,20 +189,9 @@ public static class MasoraUnitText
         var pasukimCache = new Dictionary<int, List<Pasuk>>();
         foreach (var slice in slices)
         {
-            if (!pasukimCache.TryGetValue(slice.PerekId, out var pasukim))
+            foreach (var (clipped, startIndex, endIndex) in
+                await ClippedPasukimAsync(slice, pasukimCache, loadPasukim, cloneUnclipped: false))
             {
-                pasukim = await loadPasukim(slice.PerekId);
-                pasukimCache[slice.PerekId] = pasukim;
-            }
-            var endPasuk = Math.Min(slice.EndPasuk, pasukim.Count);
-            for (var pasukNum = slice.StartPasuk; pasukNum <= endPasuk; pasukNum++)
-            {
-                var pasuk = pasukim[pasukNum - 1];
-                var startIndex = pasukNum == slice.StartPasuk ? slice.StartSegmentIndex : null;
-                var endIndex = pasukNum == slice.EndPasuk ? slice.EndSegmentIndex : null;
-                var clipped = startIndex == null && endIndex == null
-                    ? pasuk
-                    : ClipPasuk(pasuk, startIndex, endIndex);
                 // The row remembers its canonical segment window so recitation
                 // word timings map onto the clipped display segments.
                 rows.Add(new MasoraPasukRow(clipped, slice.PerekId, fontSize,

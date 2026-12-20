@@ -102,8 +102,8 @@ function relatedRef(person: PersonFamilyRelatedPerson): { "@id": string } {
  * The `ImageObject` node for a public pedia image (#3769), carrying the
  * Google-recognized attribution metadata: `contentUrl`, `creator`,
  * `creditText`, `copyrightNotice` and `license`/`acquireLicensePage` where
- * applicable. A public-domain statement stays distinct from a license —
- * `copyrightNotice` records it and no `license` is emitted.
+ * applicable. For public-domain images, `license` points to the rights
+ * statement. There is no license to acquire.
  */
 export function pediaImageObject(image: PediaImage): Record<string, unknown> {
 	const node: Record<string, unknown> = {
@@ -121,6 +121,7 @@ export function pediaImageObject(image: PediaImage): Record<string, unknown> {
 	if (image.creditLine) node.creditText = image.creditLine;
 	if (image.isPublicDomain) {
 		node.copyrightNotice = "Public domain";
+		node.license = "https://creativecommons.org/publicdomain/mark/1.0/";
 	} else if (image.licenseName) {
 		node.copyrightNotice = image.licenseName;
 		if (image.licenseUrl) node.license = absUrl(image.licenseUrl);

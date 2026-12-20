@@ -300,6 +300,14 @@ class NativeDevice:
                  round(y1 * self.height), round(x2 * self.width),
                  round(y2 * self.height), 600)
 
+    def swipe_then_tap_node(self, x1, y1, x2, y2, node):
+        """Inject a drag and follow-up tap without host scheduling between them."""
+        x1, y1, x2, y2 = (round(x1 * self.width), round(y1 * self.height),
+                          round(x2 * self.width), round(y2 * self.height))
+        left, top, right, bottom = bounds(node)
+        tap_x, tap_y = (left + right) // 2, (top + bottom) // 2
+        self.adb("shell", f"input swipe {x1} {y1} {x2} {y2} 600; input tap {tap_x} {tap_y}")
+
     def to_home(self):
         """Return to the home page wherever a cold start resumed.
 
@@ -468,18 +476,24 @@ def check_index(device, check):
     items = device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is not None, "Bookmark in Reader Tools")
     bookmark = find(items, "ReaderToolsBookmark")
     original = bookmark.get("content-desc") or bookmark.get("text")
-    save, remove = "שמירת סימנייה: בראשית א", "הסרת סימנייה: בראשית א"
+    save, remove = "שמירת סימניה: בראשית א", "הסר סימניה: בראשית א"
     check.assertIn(original, (save, remove), "Bookmark action must name its state and chapter")
     updated = remove if original == save else save
+
+    def bookmark_has_label(nodes, label):
+        # The state lives in content-desc; the visible label is the generic "סימנייה".
+        node = find(nodes, "ReaderToolsBookmark")
+        return node is not None and (node.get("content-desc") or node.get("text")) == label
+
     device.capture("reader-tools-bookmark")
     device.tap_node(bookmark)
     device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is None, "Reader Tools closed after bookmarking")
     device.tap("ReaderMenuButton")
-    items = device.wait(lambda ns: find(ns, updated) is not None, "Bookmark action changed state")
-    device.tap_node(find(items, updated))
+    items = device.wait(lambda ns: bookmark_has_label(ns, updated), "Bookmark action changed state")
+    device.tap_node(find(items, "ReaderToolsBookmark"))
     device.wait(lambda ns: find(ns, "ReaderToolsBookmark") is None, "Reader Tools closed after restoring bookmark")
     device.tap("ReaderMenuButton")
-    device.wait(lambda ns: find(ns, original) is not None, "Original bookmark state restored")
+    device.wait(lambda ns: bookmark_has_label(ns, original), "Original bookmark state restored")
     device.back()
 
 
@@ -681,11 +695,10 @@ def check_scroll_and_swipe(device, check):
     check.assertNotEqual(device.verses(items)[0].get("text", "").split(" ", 1)[0],
                          "א", "Downward scroll did not advance the text")
     device.capture("reader-toolbar-hidden")
-    device.swipe(0.5, 0.50, 0.5, 0.55)
     # The menu holds the revealed controls while UiAutomator waits for idle.
     # Coordinates came from this same fixed overlay before the drag. Opening it
     # proves the shadowless top bar stays clickable above scrolled scripture.
-    device.tap_node(menu)
+    device.swipe_then_tap_node(0.5, 0.50, 0.5, 0.55, menu)
     items = device.wait(
         lambda ns: find(ns, "ReaderPreferences") is not None and find(ns, "TextButton") is not None and device.verses(ns),
         "The next drag did not restore both controls")
@@ -715,9 +728,8 @@ def check_scroll_and_swipe(device, check):
         "Controls did not hide again after a second idle cooldown")
     check.assertEqual(bounds(find(items, "PasukimCollection")), viewport,
                       "The second hide resized the reading viewport")
-    device.swipe(0.5, 0.50, 0.5, 0.44)
     # Pin the newly revealed chrome before taking the accessibility snapshot.
-    device.tap_node(menu)
+    device.swipe_then_tap_node(0.5, 0.50, 0.5, 0.44, menu)
     items = device.wait(
         lambda ns: find(ns, "ReaderPreferences") is not None and find(ns, "TopBarHomeButton") is not None
         and find(ns, "TextButton") is not None,
@@ -730,8 +742,7 @@ def check_scroll_and_swipe(device, check):
     device.back()
     # A forward swipe changes the chapter and a reverse swipe returns to it.
     entered_source = source(initial)
-    device.swipe(0.2, 0.55, 0.8, 0.55)
-    device.tap_node(menu)
+    device.swipe_then_tap_node(0.2, 0.55, 0.8, 0.55, menu)
     device.wait(lambda ns: source(ns) not in (None, entered_source) and device.verses(ns),
                 "Chapter swipe")
     device.back()
@@ -740,8 +751,7 @@ def check_scroll_and_swipe(device, check):
                         "Reverse chapter swipe")
     check.assertEqual(source(items), entered_source)
     # The accessibility dump can outlast the idle cooldown after the swipe.
-    device.swipe(0.5, 0.50, 0.5, 0.44)
-    device.tap_node(articles)
+    device.swipe_then_tap_node(0.5, 0.50, 0.5, 0.44, articles)
     device.wait(lambda ns: find(ns, "TopBarHomeButton") is not None and not device.verses(ns),
                 "Articles restore reader navigation")
     device.capture("articles-with-navigation")
@@ -1121,6 +1131,11 @@ def check_shared_button_styles(device, check):
     device.capture("display-options")
     device.back()
     device.tap_node(device.scroll_into_view("SettingsPacksRow")[1])
+    # The perushim action sits above the long recitation list; wait for the
+    # pack page to render before scrolling, or the first swipe moves past it.
+    device.wait(lambda ns: find(ns, "DownloadPerushimButton") is not None
+                or find(ns, "RemovePerushimButton") is not None,
+                "Perushim pack action")
     items, node = device.scroll_into_view("DownloadPerushimButton",
                                           "RemovePerushimButton")
     if node.get("resource-id", "").endswith("/DownloadPerushimButton"):

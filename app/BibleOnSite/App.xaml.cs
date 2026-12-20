@@ -11,6 +11,8 @@ public partial class App : Application
         try
         {
             InitializeComponent();
+            UpdateReadingLetterSpacing();
+            Services.PreferencesService.Instance.PreferencesChanged += OnPreferencesChanged;
         }
         #pragma warning disable S2221 // Deliberate failure boundary: init failure is logged then rethrown
         catch (Exception ex) //NOSONAR — init failure is logged then rethrown.
@@ -19,6 +21,21 @@ public partial class App : Application
             System.Diagnostics.Debug.WriteLine($"InitializeComponent failed: {ex}");
             Console.Error.WriteLine($"InitializeComponent failed: {ex}");
             throw;
+        }
+    }
+
+    private void OnPreferencesChanged(object? sender, EventArgs args) =>
+        MainThread.BeginInvokeOnMainThread(UpdateReadingLetterSpacing);
+
+    private void UpdateReadingLetterSpacing()
+    {
+        const string key = Helpers.TextSpacing.ReadingResourceKey;
+        var spacing = Services.PreferencesService.Instance.ReadingLetterSpacing;
+        // Other preferences (including bookmarks) share this notification.
+        // Avoid invalidating every visible reader on unrelated changes.
+        if (!Resources.TryGetValue(key, out var current) || !spacing.Equals(current))
+        {
+            Resources[key] = spacing;
         }
     }
 

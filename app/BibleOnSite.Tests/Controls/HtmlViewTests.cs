@@ -1,4 +1,6 @@
 using BibleOnSite.Controls;
+using BibleOnSite.Helpers;
+using BibleOnSite.Services;
 using FluentAssertions;
 using Microsoft.Maui.Controls;
 using Moq;
@@ -20,6 +22,7 @@ public class HtmlViewTests
         htmlView.HtmlContent.Should().BeNull();
         htmlView.TextColor.Should().BeNull();
         htmlView.FontSize.Should().Be(16.0);
+        htmlView.ReadingLetterSpacing.Should().Be(TextSpacing.DefaultReading);
         htmlView.FontFactor.Should().Be(1.0);
         htmlView.LineHeight.Should().Be(1.5);
         htmlView.TextAlignment.Should().Be(HtmlTextAlignment.Start);
@@ -485,6 +488,53 @@ public class HtmlViewTests
         var htmlView = new HtmlView();
         htmlView.SetDynamicResource(HtmlView.FontSizeProperty, FontKey);
         return htmlView;
+    }
+
+    [Fact]
+    public void ReadingSpacingUpdatesExistingContentWithoutChangingHebrewOrSearchOffsets()
+    {
+        const string html = "<a href='/929/1'><strong>בְּרֵאשִׁ֖ית</strong></a>";
+        var (page, cells) = CreateReader(28);
+        var view = CreateCommentary();
+        view.HtmlContent = html;
+        view.SearchMatchStart = 1;
+        view.SearchMatchLength = 3;
+        cells.Children.Add(new ContentView { Content = view });
+        var handler = AttachHandler(view);
+        var styleChanges = 0;
+        var contentChanges = 0;
+        view.StyleChanged += (_, _) => styleChanges++;
+        view.HtmlContentChanged += (_, _) => contentChanges++;
+
+        page.Resources[nameof(PreferencesService.ReadingLetterSpacing)] = 2.0;
+        view.ReadingLetterSpacing.Should().Be(2.0);
+        page.Resources[nameof(PreferencesService.ReadingLetterSpacing)] = 0.0;
+
+        view.ReadingLetterSpacing.Should().Be(0.0);
+        view.EffectiveFontSize.Should().Be(28);
+        view.HtmlContent.Should().Be(html);
+        view.SearchMatchStart.Should().Be(1);
+        view.SearchMatchLength.Should().Be(3);
+        styleChanges.Should().Be(2);
+        contentChanges.Should().Be(0);
+        handler.Verify(h => h.UpdateValue(nameof(HtmlView.ReadingLetterSpacing)), Times.Exactly(2));
+    }
+
+    [Fact]
+    public void ReadingSpacingReachesNewAndRecycledViews()
+    {
+        var (page, cells) = CreateReader(16);
+        const string key = nameof(PreferencesService.ReadingLetterSpacing);
+        page.Resources[key] = 1.25;
+        var view = new HtmlView();
+        cells.Children.Add(view);
+        view.ReadingLetterSpacing.Should().Be(1.25);
+
+        cells.Children.Remove(view);
+        page.Resources[key] = 0.5;
+        cells.Children.Add(view);
+
+        view.ReadingLetterSpacing.Should().Be(0.5);
     }
 
     [Fact]

@@ -15,6 +15,7 @@ from prepare_recitation_assets import (
     DOWNLOAD_ATTEMPTS, asset_download_url, audio_cache_key, book_archive, default_cache_directory, main,
     playback_recording, prepare_assets, recording, replace_verified, temporary_cache_path,
 )
+from playback import PROFILE
 
 
 class RecitationAssetsTests(unittest.TestCase):
@@ -40,14 +41,36 @@ class RecitationAssetsTests(unittest.TestCase):
         self.assertNotEqual(audio_cache_key("Windows", database), original)
 
     def test_mobile_cache_identity_follows_derived_bytes_and_is_shared_between_mobile_platforms(self):
+        class CountingManifest:
+            def __init__(self, text):
+                self.text = text
+                self.calls = 0
+
+            def read_text(self):
+                self.calls += 1
+                return self.text
+
+        def manifest(first_derived, second_derived):
+            def track(source_sha, derived_sha):
+                return {"profile": PROFILE, "sourceSha256": source_sha, "sha256": derived_sha,
+                        "sizeBytes": 100, "sampleRate": 48000, "frames": 96000, "channels": 1,
+                        "bitrate": 24000, "key": f"recordings/opus-24k/{derived_sha}.ogg"}
+            return CountingManifest(json.dumps({"version": 1, "profile": PROFILE, "tracks": {
+                "1": track(self.sha, first_derived), "2": track("a" * 64, second_derived)}}))
+
         database = self.audio_inventory()
-        with patch("prepare_recitation_assets.load_playback", return_value={"sha256": "c" * 64}) as playback:
+        original_manifest = manifest("c" * 64, "e" * 64)
+        with patch("prepare_recitation_assets.MANIFEST", original_manifest):
             android = audio_cache_key("Android", database)
+            self.assertEqual(original_manifest.calls, 1)
             self.assertEqual(audio_cache_key("iOS", database), android)
+            self.assertEqual(original_manifest.calls, 2)
             self.assertNotEqual(audio_cache_key("Windows", database), android)
-            self.assertEqual(playback.call_count, 4)
-        with patch("prepare_recitation_assets.load_playback", return_value={"sha256": "d" * 64}):
+            self.assertEqual(original_manifest.calls, 2)
+        changed_manifest = manifest("d" * 64, "e" * 64)
+        with patch("prepare_recitation_assets.MANIFEST", changed_manifest):
             self.assertNotEqual(audio_cache_key("Android", database), android)
+            self.assertEqual(changed_manifest.calls, 1)
 
     def test_invalid_or_absent_cache_inventory_fails_without_creating_a_database(self):
         missing = self.root / "missing.sqlite"
@@ -184,7 +207,8 @@ class RecitationAssetsTests(unittest.TestCase):
         self.recordings.mkdir()
         self.audio = b"original MP3 bytes"
         self.sha = hashlib.sha256(self.audio).hexdigest()
-        self.track = {"perekId": 1, "audioSha256": self.sha}
+        self.track = {"perekId": 1, "audioSha256": self.sha,
+                      "audioUrl": "https://example.com/recordings/1_record.mp3"}
         (self.recordings / "1_record.mp3").write_bytes(self.audio)
 
     def test_exact_bytes_deterministic_pack_and_cached_offline_rebuild(self):
@@ -200,6 +224,52 @@ class RecitationAssetsTests(unittest.TestCase):
         with zipfile.ZipFile(pack) as archive:
             self.assertEqual(archive.read(self.sha + ".mp3"), self.audio)
             self.assertEqual(archive.infolist()[0].compress_type, zipfile.ZIP_STORED)
+
+    def test_corrected_edition_uses_nested_hash_bound_local_or_remote_object(self):
+        local = self.recordings / "corrected" / self.sha / "1_record.mp3"
+        local.parent.mkdir(parents=True)
+        local.write_bytes(self.audio)
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
+        track = {**self.track,
+                 "audioUrl": f"https://example.com/recordings/corrected/{self.sha}/1_record.mp3"}
+        self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+        (self.cache / (self.sha + ".mp3")).unlink()
+        response = io.BytesIO(self.audio)
+        response.status = 200
+        with patch("prepare_recitation_assets.open_https", return_value=response) as transport:
+            self.assertEqual(recording(track, self.cache).read_bytes(), self.audio)
+            transport.assert_called_once_with(track["audioUrl"])
+        bad = {**track, "audioUrl": f"https://example.com/recordings/corrected/{'0' * 64}/1_record.mp3"}
+        (self.cache / (self.sha + ".mp3")).unlink()
+        with self.assertRaisesRegex(ValueError, "chapter recording object"):
+            recording(bad, self.cache)
+
+    def test_offline_packaging_resolves_path_style_rustfs_corrected_urls(self):
+        local = self.recordings / "corrected" / self.sha / "1_record.mp3"
+        local.parent.mkdir(parents=True)
+        local.write_bytes(self.audio)
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
+        for base in (f"http://localhost:4566/bible-on-site-assets-dev/recordings/corrected/{self.sha}",
+                     f"http://localhost:4566/recordings/corrected/{self.sha}"):
+            with self.subTest(base=base):
+                track = {**self.track, "audioUrl": f"{base}/1_record.mp3"}
+                self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+                (self.cache / (self.sha + ".mp3")).unlink()
+        # Remote transport still requires the exact HTTPS object URL.
+        track = {**self.track,
+                 "audioUrl": f"http://localhost:4566/bible-on-site-assets-dev/recordings/corrected/{self.sha}/1_record.mp3"}
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            recording(track, self.cache)
+
+    def test_corrected_edition_accepts_exact_flat_bytes_and_rejects_archival_flat_bytes(self):
+        track = {**self.track,
+                 "audioUrl": f"https://example.com/recordings/corrected/{self.sha}/1_record.mp3"}
+        self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+        (self.cache / (self.sha + ".mp3")).unlink()
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            recording(track, self.cache, self.recordings)
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_corruption_is_never_cached(self):
         (self.recordings / "1_record.mp3").write_bytes(b"corrupt MP3")
@@ -287,9 +357,12 @@ class RecitationAssetsTests(unittest.TestCase):
 
     def test_build_rejects_non_https_and_non_chapter_urls(self):
         for url in ["file:///recordings/1_record.mp3", "http://example.com/recordings/1_record.mp3",
-                    "https://example.com/other.mp3", "https://user:password@example.com/recordings/1_record.mp3"]:
+                    "https://user:password@example.com/recordings/1_record.mp3"]:
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, "HTTPS"):
                 recording({**self.track, "audioUrl": url}, self.cache)
+        # HTTPS transport alone is insufficient: the object path must identify the chapter.
+        with self.assertRaisesRegex(ValueError, "chapter recording object"):
+            recording({**self.track, "audioUrl": "https://example.com/other.mp3"}, self.cache)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_end_to_end_packs_native_books_and_only_approved_exact_timings(self):
