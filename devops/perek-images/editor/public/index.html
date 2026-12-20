@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>תמונות הפרקים | עריכת פרטים</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">תמונות הפרקים<span>סדנת עריכה</span></a><span class="local"><i></i> עבודה מקומית</span><div id="connection" role="status">טוען תמונות...</div></header>
+  <div class="layout">
+    <aside class="sidebar"><div class="sidebar-heading"><span class="eyebrow">ספריית התמונות</span><h1 id="collection">פרקים 51-70</h1><p id="totals"></p></div><label class="search-label" for="search">חיפוש בפרטים ובשמות התמונות</label><input id="search" type="search" placeholder="חיפוש תמונה או כיתוב"><nav id="chapters" aria-label="בחירת פרק"></nav></aside>
+    <main id="main"><div id="notice" role="status" aria-live="polite"></div><section id="workspace" aria-label="עריכת תמונה"></section></main>
+  </div>
+  <template id="workspace-template">
+    <div class="section-head"><div><span class="eyebrow" id="chapter-id"></span><h2 id="chapter-title"></h2><p id="image-count"></p></div><div class="arrows"><button type="button" id="previous" aria-label="הפרק הקודם">→</button><button type="button" id="next" aria-label="הפרק הבא">←</button></div></div>
+    <div id="gallery" class="gallery" aria-label="תמונות בפרק"></div><div id="editor"></div>
+  </template>
+  <template id="editor-template">
+    <div class="editor-grid">
+      <div class="visual"><p class="slug"></p><div class="image-wrap"><img class="hero" alt=""></div><div class="image-meta"><span id="dimensions" dir="ltr"></span><a id="full-image" target="_blank" rel="noopener">פתיחת התמונה בגודל מלא ↗</a></div><div class="preview"><span class="eyebrow">תצוגה מקדימה של הכיתוב</span><p id="caption-preview" class="preview-caption"></p><p id="description-preview" class="preview-description"></p><div id="range-tags" class="range-tags"></div></div></div>
+      <form id="metadata-form" class="form">
+        <div class="form-heading"><h3>פרטי התמונה</h3><span class="save-state" id="save-state"></span></div>
+        <div class="field"><div class="label-row"><label for="caption">כיתוב מתחת לתמונה *</label><button type="button" class="quiet" id="bold">הדגשה <b>B</b></button></div><textarea id="caption" name="caption" rows="4" required></textarea><p class="hint">אפשר להדגיש מילים עם **שתי כוכביות**. הניקוד והטעמים נשמרים כפי שהוזנו.</p></div>
+        <div class="field"><div class="label-row"><label for="description">תיאור</label><span id="description-count" class="counter"></span></div><label class="check"><input type="checkbox" id="linked"> התיאור זהה לכיתוב</label><textarea id="description" rows="3"></textarea></div>
+        <div class="field"><div class="label-row"><label for="alt">טקסט חלופי *</label><span id="alt-count" class="counter"></span></div><textarea id="alt" rows="3" required></textarea><p class="hint">תיאור של מה שרואים בתמונה, עבור קוראי מסך.</p></div>
+        <div class="field"><div class="label-row"><label for="credit">קרדיט</label><span id="credit-count" class="counter"></span></div><input id="credit" type="text"></div>
+        <div class="ranges"><h4>טווחי פסוקים *</h4><p class="hint">אפשר להוסיף כמה טווחים, גם בפרקים שונים. המספרים כוללים את הפסוק הראשון והאחרון.</p><div id="range-rows"></div><button type="button" class="add-range" id="add-range">+ הוספת טווח</button><details><summary>הצגת הפסוקים שסומנו</summary><div id="verse-box" class="verse-box"></div></details></div>
+        <div id="form-error" class="inline-error" role="alert"></div><div class="actions"><button type="submit" id="save" class="primary">שמירת הפרטים</button><button type="button" id="discard" class="quiet">טעינה מהקובץ</button></div><p class="save-help">שמירה מקומית עם גיבוי. הפרסום לאתר ייעשה בנפרד.</p>
+      </form>
+    </div>
+  </template>
+</body>
+</html>

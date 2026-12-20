@@ -8,6 +8,7 @@
 		"backend": "node devops/local-backend.mjs",
 		"dev": "bun run --cwd devops dev --",
 		"images:prepare": "node devops/perek-images/prepare.mjs",
+		"images:edit": "node devops/perek-images/editor/server.mjs",
 		"prepare": "node devops/install-git-hooks.mjs",
 		"version": "cross-env-shell echo ${npm_package_version}"
 	},
