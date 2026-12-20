@@ -24,6 +24,13 @@ def accept_review(manifest, corrections, words):
                       for row in rows]}
 
 
+def publish_review_export(manifests, database, perek):
+    """Publish a reviewed export only when its requested edition transition applied."""
+    export_database(manifests, database, allow_edition_transition={perek},
+                    only={perek}, fail_on_skipped={perek})
+    publish(database)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--perek", required=True, type=int)
@@ -47,8 +54,9 @@ def main():
             raise ValueError("Recording changed after alignment")
         reviewed = accept_review(manifest, json.loads(args.corrections.read_text(encoding="utf-8")), words)
         write_json(path, reviewed)
-        export_database(args.manifests, Path(__file__).parent / "recitation.sqlite")
-        publish(Path(__file__).parent / "recitation.sqlite")
+        # Only the chapter listened to in this review may perform an edition
+        # transition; every other cached manifest replays with full protection.
+        publish_review_export(args.manifests, Path(__file__).parent / "recitation.sqlite", args.perek)
         print(f"{args.perek}: published all {len(words)} reviewed word timings")
     else:
         template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
