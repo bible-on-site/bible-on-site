@@ -471,7 +471,7 @@ function assertPullListItem(candidate) {
 		!candidate ||
 		typeof candidate !== "object" ||
 		!isPositiveInteger(candidate.number) ||
-		candidate.state !== "open" ||
+		!["open", "closed"].includes(candidate.state) ||
 		!candidate.head ||
 		typeof candidate.head !== "object" ||
 		!isCommitOid(candidate.head.sha) ||

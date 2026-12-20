@@ -922,6 +922,7 @@ test("skips fork fallback when zero or multiple exact-head candidates are open",
 test("skips fork fallback when a sibling closes after the run but before publication", async () => {
 	const sibling = forkPull({ number: pullNumber + 1 });
 	const closedBeforePublication = forkPull({
+		state: "closed",
 		closed_at: "2026-12-20T02:00:00Z",
 	});
 	const { request, calls } = requestRouter({
@@ -941,8 +942,38 @@ test("skips fork fallback when a sibling closes after the run but before publica
 	assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
 });
 
+test("publishes fork fallback when a long-closed sibling shares the branch", async () => {
+	const forked = forkPull();
+	const longClosed = forkPull({
+		number: pullNumber + 1,
+		state: "closed",
+		closed_at: "2026-12-19T12:00:00Z",
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[forked, longClosed]],
+		[pullEndpoint]: [forked, forked],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(12)],
+	});
+	const result = await publishPrContext({
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
+		request,
+	});
+	assert.equal(result.status, "published");
+	assert.equal(result.pullNumber, pullNumber);
+	assert.equal(result.artifactNumber, 12);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), true);
+});
+
 test("skips fork fallback when the unique run-time candidate is now closed", async () => {
-	const closed = forkPull({ closed_at: "2026-12-20T02:00:00Z" });
+	const closed = forkPull({
+		state: "closed",
+		closed_at: "2026-12-20T02:00:00Z",
+	});
 	const { request, calls } = requestRouter({
 		[pullCandidatesEndpoint()]: [[closed]],
 	});
