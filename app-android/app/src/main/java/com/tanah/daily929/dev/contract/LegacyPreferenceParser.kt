@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.int
 
 /**
  * Deterministic readers for the durable MAUI preference shapes. These functions
@@ -16,6 +15,8 @@ import kotlinx.serialization.json.int
 object LegacyPreferenceParser {
     const val BOOKMARKED_PERAKIM_KEY = "bookmarkedPerakim"
     const val BOOKMARKED_PEREK_NAMES_KEY = "bookmarkedPerekNames"
+
+    private val JSON_INTEGER_TOKEN = Regex("-?(0|[1-9][0-9]*)")
 
     /**
      * Reads the legacy JSON integer-array bookmark shape. MAUI treats missing,
@@ -65,7 +66,9 @@ object LegacyPreferenceParser {
         for (item in element) {
             require(item is JsonPrimitive) { "bookmark id must be numeric" }
             require(!item.isString) { "bookmark id must not be a string" }
-            result += item.int
+            require(JSON_INTEGER_TOKEN.matches(item.content)) { "bookmark id must use JSON integer syntax" }
+            val bookmarkId = requireNotNull(item.content.toIntOrNull()) { "bookmark id must fit a 32-bit integer" }
+            result += bookmarkId
         }
         return result
     }

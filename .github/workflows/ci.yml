@@ -401,6 +401,7 @@ jobs:
       data_schema_only_changed: ${{ steps.determine.outputs.data_schema_only_changed }}
       data_deploy_changed: ${{ steps.determine.outputs.data_deploy_changed }}
       data_deploy_ci_changed: ${{ steps.determine.outputs.data_deploy_ci_changed }}
+      app_android_ci_changed: ${{ steps.determine.outputs.app_android_ci_changed }}
       perushim_pipeline_module_changed: ${{ steps.determine.outputs.perushim_pipeline_module_changed }}
       perushim_pipeline_ci_changed: ${{ steps.determine.outputs.perushim_pipeline_ci_changed }}
       # Every touched path is inert documentation and no module check fired:
@@ -3505,6 +3506,12 @@ jobs:
     if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
     uses: ./.github/workflows/ci-transcription.yml
 
+  native_android_ci:
+    name: Native Android CI
+    needs: determine_changes
+    if: ${{ needs.determine_changes.outputs.app_android_ci_changed == 'true' }}
+    uses: ./.github/workflows/ci-app-android.yml
+
   cross_module_ci:
     timeout-minutes: 10
     name: Cross Module CI
@@ -3536,6 +3543,7 @@ jobs:
         database_backups,
         data_deploy_ci,
         transcription_ci,
+        native_android_ci,
         perushim_data,
         determine_baseline_availability,
         determine_docker_image_availability,
@@ -3597,6 +3605,16 @@ jobs:
           if [ "${{ needs.determine_changes.outputs.data_deploy_ci_changed }}" = "true" ]; then
             if [ "${{ needs.data_deploy_ci.result }}" != "success" ]; then
               echo "Data deployment validation and MySQL rehearsals did not pass."
+              exit 1
+            fi
+          fi
+
+          # The Kotlin scaffold is independent of the MAUI app lanes. Once its
+          # own trigger fires, a failed, skipped, or cancelled reusable run must
+          # block the merge exactly like every other selected validation suite.
+          if [ "${{ needs.determine_changes.outputs.app_android_ci_changed }}" = "true" ]; then
+            if [ "${{ needs.native_android_ci.result }}" != "success" ]; then
+              echo "Native Android scaffold validation did not pass."
               exit 1
             fi
           fi

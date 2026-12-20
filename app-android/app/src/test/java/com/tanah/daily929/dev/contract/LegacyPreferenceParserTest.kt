@@ -10,6 +10,7 @@ class LegacyPreferenceParserTest {
     fun `parseBookmarkedPerakim reads the legacy integer array`() {
         assertEquals(setOf(1, 2, 3), LegacyPreferenceParser.parseBookmarkedPerakim("[1,2,3]"))
         assertEquals(setOf(1, 3), LegacyPreferenceParser.parseBookmarkedPerakim("[3,1,3]"))
+        assertEquals(setOf(0), LegacyPreferenceParser.parseBookmarkedPerakim("[-0]"))
     }
 
     /** Verifies that missing, null, malformed, and wrong-typed arrays reset to empty. */
@@ -20,10 +21,20 @@ class LegacyPreferenceParserTest {
         }
     }
 
-    /** Verifies System.Text.Json integer boundary behavior for array elements. */
+    /** Verifies System.Text.Json integer grammar and 32-bit boundary behavior for array elements. */
     @Test
-    fun `parseBookmarkedPerakim resets fractional and overflowing array elements`() {
-        for (raw in listOf("[1.5]", "[2147483648]", "[-2147483649]")) {
+    fun `parseBookmarkedPerakim resets noncanonical nonintegral and overflowing array elements`() {
+        val corruptArrays = listOf(
+            "[1.5]",
+            "[2147483648]",
+            "[-2147483649]",
+            "[1,02]",
+            "[01]",
+            "[+1]",
+            "[1,2e1]",
+            "[1,2.0]",
+        )
+        for (raw in corruptArrays) {
             assertEquals(raw, emptySet<Int>(), LegacyPreferenceParser.parseBookmarkedPerakim(raw))
         }
     }
@@ -53,6 +64,14 @@ class LegacyPreferenceParserTest {
         assertEquals(
             emptyMap<Int, String>(),
             LegacyPreferenceParser.parseBookmarkedPerekNames("{\" 1\":\"whitespace\"}", setOf(1)),
+        )
+        assertEquals(
+            emptyMap<Int, String>(),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"1e1\":\"exponent\"}", setOf(1)),
+        )
+        assertEquals(
+            mapOf(0 to "negative zero"),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"-0\":\"negative zero\"}", setOf(0)),
         )
     }
 

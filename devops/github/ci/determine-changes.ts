@@ -369,6 +369,18 @@ const DATA_DEPLOY_CI_FILES = new Set([
 	"docs/aws/cloudformation/data-deploy/requirements.txt",
 ]);
 
+// The Kotlin scaffold is validation-only and deliberately separate from the
+// MAUI `app` module: selecting it must never package, release, bump, or run
+// the mobile E2E lanes, but its own reusable workflow must still gate merges.
+const APP_ANDROID_CI_PATHS = [
+	// The lane consumes no local composite action. Keep it off setup-js/lcov-only
+	// changes while still validating workflow and routing edits that can affect it.
+	".github/workflows/ci.yml",
+	"devops/github/ci/determine-changes.ts",
+	".github/workflows/ci-app-android.yml",
+	"app-android",
+];
+
 // Root docs/ counts as documentation only for inert prose, media and data
 // formats. Source, script, manifest and config extensions never qualify —
 // a docs-local executable (the device-tests POC project) or any unknown
@@ -455,6 +467,13 @@ export function isDataDeployChange(changedFiles: string[]): boolean {
 export function isDataDeployCiChange(changedFiles: string[]): boolean {
 	return changedFiles.some(
 		(file) => isAt(file, DATA_DEPLOY_PATH) || DATA_DEPLOY_CI_FILES.has(file),
+	);
+}
+
+/** Validation routing for the isolated native Kotlin scaffold. */
+export function isAppAndroidCiChange(changedFiles: string[]): boolean {
+	return changedFiles.some((file) =>
+		APP_ANDROID_CI_PATHS.some((path) => isAt(file, path)),
 	);
 }
 
@@ -757,6 +776,7 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 	// from earlier unmerged entries are already present in `files`.
 	const dataDeployCiChanged = isDataDeployCiChange(files);
 	lines.push(`data_deploy_ci_changed=${dataDeployCiChanged}`);
+	lines.push(`app_android_ci_changed=${isAppAndroidCiChange(files)}`);
 	lines.push(`docs_only=${docsOnly}`);
 	lines.push(`renovate_config_only=${renovateConfigOnly}`);
 	lines.push(

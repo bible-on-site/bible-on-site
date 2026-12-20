@@ -21,7 +21,7 @@ project:
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
 | Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, and the legacy bookmark id/name JSON shapes |
-| CI | The path-scoped `Native Android CI` workflow compiles and lints the debug scaffold and runs host-unit tests without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
+| CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
 
 The scaffold's `0.1.0` development version is not a release version. Production
 native numbering must continue the MAUI sequence when the release path is
@@ -84,7 +84,8 @@ Exit criteria already required for this phase:
 
 - distinct debug application identity;
 - no release signing/deploy wiring;
-- compile, Android-lint, and host-unit-test CI scoped to `app-android/**`;
+- merge-gated compile, Android-lint, and host-unit-test CI scoped to
+  `app-android/**` and its reusable workflow;
 - golden-vector coverage for API signing, integer versioning, and bookmark JSON
   boundary behavior;
 - no MAUI package, version bump, store deployment, or mobile-e2e mutation.

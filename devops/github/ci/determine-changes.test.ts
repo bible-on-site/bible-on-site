@@ -19,6 +19,7 @@ import {
 	baseRevision,
 	codeqlLanguages,
 	detectChanges,
+	isAppAndroidCiChange,
 	isDataDeployChange,
 	isDataDeployCiChange,
 	isSchemaOnlyDataChange,
@@ -119,6 +120,33 @@ describe("detectChanges", () => {
 			assert.deepEqual(flags, { module_changed: false, ci_changed: false });
 		assert.equal(isDataDeployChange(files), false);
 		assert.equal(isSchemaOnlyDataChange(files), false);
+	});
+
+	test("native Kotlin scaffold validation stays independent of the MAUI app module", () => {
+		for (const file of [
+			"app-android/app/src/main/java/com/tanah/daily929/dev/MainActivity.kt",
+			".github/workflows/ci-app-android.yml",
+		]) {
+			assert.equal(isAppAndroidCiChange([file]), true, file);
+			for (const [key, flags] of Object.entries(detectChanges([file])))
+				assert.deepEqual(
+					flags,
+					{ module_changed: false, ci_changed: false },
+					`${file} must not select ${key}`,
+				);
+		}
+		for (const file of [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+		])
+			assert.equal(isAppAndroidCiChange([file]), true, file);
+		for (const file of [
+			".github/actions/setup-js/action.yml",
+			"docs/app/android-rewrite.md",
+			"app/BibleOnSite/MainPage.xaml",
+			"app-androidx/build.gradle.kts",
+		])
+			assert.equal(isAppAndroidCiChange([file]), false, file);
 	});
 
 	describe("documentation preserves every migration routing decision", () => {
@@ -1632,7 +1660,7 @@ describe("main", () => {
 			const output = readFileSync(outputPath, "utf8");
 			assert.equal(
 				output.trim().split("\n").length,
-				Object.keys(MODULES).length * 2 + 8,
+				Object.keys(MODULES).length * 2 + 9,
 			);
 			return { changes, output };
 		} finally {
@@ -1654,6 +1682,21 @@ describe("main", () => {
 				.map(([key]) => key),
 			["website", "api"],
 		);
+
+	test("native scaffold changes emit validation output without module flags", () => {
+		const { changes, output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"app-android/app/build.gradle.kts",
+		);
+		for (const [key, flags] of Object.entries(changes))
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: false },
+				`app-android must not select ${key}`,
+			);
+		assert.match(output, /^app_android_ci_changed=true$/m);
+	});
 
 	test("pull_request excludes newer master-only version bumps in a shallow tested merge", () => {
 		const { changes, output } = run("pull_request", ({ base }) => ({
@@ -2284,6 +2327,41 @@ describe("merge-group workflow contract", () => {
 		assert.doesNotMatch(routingSteps, /^ {4}if:|^ {8}if:/m);
 	});
 
+	test("native Android validation is reusable, selected, and gated independently", () => {
+		assert.ok(
+			job("determine_changes").includes(
+				"app_android_ci_changed: ${{ steps.determine.outputs.app_android_ci_changed }}",
+			),
+		);
+		assert.ok(
+			condition("native_android_ci").includes(
+				"needs.determine_changes.outputs.app_android_ci_changed == 'true'",
+			),
+		);
+		assert.ok(
+			job("native_android_ci").includes(
+				"uses: ./.github/workflows/ci-app-android.yml",
+			),
+		);
+		const gate = job("cross_module_ci");
+		assert.ok(gate.includes("native_android_ci,"));
+		assert.ok(
+			gate.includes(
+				"needs.determine_changes.outputs.app_android_ci_changed",
+			),
+		);
+		assert.ok(gate.includes("needs.native_android_ci.result"));
+		const androidWorkflow = readFileSync(
+			new URL(
+				"../../../.github/workflows/ci-app-android.yml",
+				import.meta.url,
+			),
+			"utf8",
+		).replace(/\r/g, "");
+		assert.match(androidWorkflow, /^on:\n {2}workflow_call:\n/m);
+		assert.doesNotMatch(androidWorkflow, /^ {2}(push|pull_request):/m);
+	});
+
 	test("combined queue heads force full Playwright and mobile suites", () => {
 		assert.ok(
 			ci.includes(
@@ -2462,6 +2540,7 @@ describe("merge-group workflow contract", () => {
 			"validate_admin_architectures",
 			"recitation_ci",
 			"transcription_ci",
+			"native_android_ci",
 			"deploy_verifier",
 			"calendar_pdf_artifacts",
 		]) {

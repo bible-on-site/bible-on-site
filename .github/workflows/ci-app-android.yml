@@ -4,20 +4,7 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: master
-    paths:
-      - "app-android/**"
-      - ".github/workflows/ci-app-android.yml"
-  pull_request:
-    branches: master
-    paths:
-      - "app-android/**"
-      - ".github/workflows/ci-app-android.yml"
-
-concurrency:
-  group: ci-app-android-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  workflow_call:
 
 jobs:
   build_and_unit_test:
