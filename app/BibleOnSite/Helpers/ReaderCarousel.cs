@@ -294,6 +294,7 @@ public sealed class ReaderCarousel
     private Microsoft.UI.Xaml.Controls.ListViewBase? _resnapList;
     private bool _nativeRealizationAllowed;
     private object? _resnapRealizationEntry;
+    private bool _resnapEvaluationQueued;
 
     private void HookWindowsResizeList()
     {
@@ -339,7 +340,32 @@ public sealed class ReaderCarousel
         _resnapRealizationEntry = null;
     }
 
-    private void OnResnapLayout(object? sender, object e) => TryResnapAfterLoad();
+    private void OnResnapLayout(object? sender, object e) => QueueResnapEvaluation();
+
+    private void QueueResnapEvaluation()
+    {
+        if (_resnapEvaluationQueued || _resnapList is not { } list)
+        {
+            return;
+        }
+
+        // LayoutUpdated is raised while WinUI is still completing the layout
+        // pass. ScrollIntoView/ScrollTo mutate that same layout and can fail
+        // fast with AG_E_LAYOUT_CYCLE when invoked synchronously here (#4118).
+        // Coalesce the notification storm into one evaluation after the pass.
+        _resnapEvaluationQueued = true;
+        if (!list.DispatcherQueue.TryEnqueue(() =>
+        {
+            _resnapEvaluationQueued = false;
+            if (ReferenceEquals(_resnapList, list))
+            {
+                TryResnapAfterLoad();
+            }
+        }))
+        {
+            _resnapEvaluationQueued = false;
+        }
+    }
 
     private void TryResnapAfterLoad()
     {
@@ -384,16 +410,33 @@ public sealed class ReaderCarousel
                 return;
             }
 
-            _resnapRealizationEntry = entry.Item;
+            if (entry.Item is not { } realizationItem)
+            {
+                return;
+            }
+
+            _resnapRealizationEntry = realizationItem;
+            var realizationPosition = position;
             // ScrollIntoView re-enters the same layout pass when called from
             // LayoutUpdated and can take down the WinUI process. Queue the one
-            // realization request for immediately after that pass.
+            // realization request for immediately after that pass, then re-resolve
+            // the logical target: virtualization and navigation can invalidate
+            // the originally captured projection before the callback runs.
             list.DispatcherQueue.TryEnqueue(() =>
             {
-                if (ReferenceEquals(_resnapList, list) && Equals(_resnapRealizationEntry, entry.Item))
+                if (!_postLoadResnapPending || !_readerNavigated ||
+                    !ReferenceEquals(_resnapList, list) ||
+                    !Equals(_resnapRealizationEntry, realizationItem) ||
+                    _ui.Carousel.Position != realizationPosition ||
+                    !Equals(_ui.Carousel.CurrentItem, realizationItem) ||
+                    realizationPosition >= list.Items.Count ||
+                    list.Items[realizationPosition] is not Microsoft.Maui.Controls.Platform.ItemTemplateContext currentEntry ||
+                    !Equals(currentEntry.Item, realizationItem))
                 {
-                    list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Default);
+                    return;
                 }
+
+                list.ScrollIntoView(currentEntry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Default);
             });
             return;
         }
