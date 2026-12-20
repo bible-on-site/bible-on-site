@@ -7,8 +7,9 @@ namespace BibleOnSite.Pages;
 /// Windows desktop surface contract for the shared keyboard layer in
 /// Platforms/Windows/DesktopWindowChrome (#2766): Alt+Left/Esc peel this
 /// page's transient surfaces through the existing reader Back chain, and
-/// Ctrl+F opens the perek search, and PgUp/PgDn step to the
-/// previous/next perek when no transient surface owns input.
+/// Ctrl+F opens the perek search, and PgUp/PgDn plus unclaimed
+/// Left/Right arrows step to the previous/next perek when no transient
+/// surface owns input.
 /// </summary>
 #pragma warning disable S2333 // partial required: PerekPage is split across 5 declaration parts.
 public partial class PerekPage : IWindowsDesktopSurface, IWindowsSearchSurface, IWindowsFullscreenSurface,

@@ -462,8 +462,8 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
     /// <summary>
     /// The transient surface that owns input right now, in the shared
     /// foreground-first order — <see cref="ReaderBackSurface.None"/> means a
-    /// plain Back falls through to navigation and PgUp/PgDn may step units
-    /// (#2766).
+    /// plain Back falls through to navigation and unit stepping may use
+    /// PgUp/PgDn or the horizontal arrows (#2766).
     /// </summary>
     private ReaderBackSurface ResolveBackOwner() => ReaderBackPolicy.Resolve(
         exitFullScreenVisible: ExitFullScreenButton.IsVisible,

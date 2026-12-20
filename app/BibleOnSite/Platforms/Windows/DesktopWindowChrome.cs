@@ -21,7 +21,8 @@ namespace BibleOnSite;
 ///   Back button ride the same Back pipeline as the title-bar button
 ///   (flyout → page surfaces → in-app navigation); Esc peels transient
 ///   surfaces only and never navigates; Ctrl+F opens the reader search;
-///   F11 toggles the reader's fullscreen presentation.
+///   F11 toggles the reader's fullscreen presentation; PgUp/PgDn and free
+///   Left/Right arrows step reading units in the Hebrew RTL direction.
 /// - Initial focus: after every Shell navigation, the current page's
 ///   <see cref="IWindowsDesktopSurface.FocusInitialElement"/> runs so a
 ///   keyboard-only session lands on a real focus target.
@@ -421,6 +422,8 @@ internal sealed class DesktopWindowChrome
 		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.Escape, VirtualKeyModifiers.None, OnEscapeAcceleratorInvoked));
 		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.F, VirtualKeyModifiers.Control, OnSearchAcceleratorInvoked));
 		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.F11, VirtualKeyModifiers.None, OnFullscreenAcceleratorInvoked));
+		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.Left, VirtualKeyModifiers.None, OnLeftUnitAcceleratorInvoked));
+		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.Right, VirtualKeyModifiers.None, OnRightUnitAcceleratorInvoked));
 		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.PageUp, VirtualKeyModifiers.None, OnPrevUnitAcceleratorInvoked));
 		owner.KeyboardAccelerators.Add(Accelerator(VirtualKey.PageDown, VirtualKeyModifiers.None, OnNextUnitAcceleratorInvoked));
 	}
@@ -481,6 +484,12 @@ internal sealed class DesktopWindowChrome
 		}
 	}
 
+	private void OnLeftUnitAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) =>
+		args.Handled = TryNavigateUnit(DesktopUnitNavigation.DirectionForHorizontalArrow(isLeftArrow: true));
+
+	private void OnRightUnitAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) =>
+		args.Handled = TryNavigateUnit(DesktopUnitNavigation.DirectionForHorizontalArrow(isLeftArrow: false));
+
 	private void OnNextUnitAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) =>
 		args.Handled = TryNavigateUnit(1);
 
@@ -488,11 +497,13 @@ internal sealed class DesktopWindowChrome
 		args.Handled = TryNavigateUnit(-1);
 
 	/// <summary>
-	/// PgUp/PgDn step one reading unit (#2766). The accelerator only fires
-	/// when no focused control claimed the key — a scrollable list keeps its
-	/// own page scrolling — so the remaining guard is the page's: it must be
-	/// a unit-nav surface with no transient overlay up, mirrored by the
-	/// flyout check that already gates F11. An unhandled press bubbles on.
+	/// PgUp/PgDn and the horizontal arrows step one reading unit (#2766).
+	/// These stay KeyboardAccelerators rather than preview key hooks: WinUI
+	/// walks key processing along the focus path, so a child control can
+	/// claim caret movement, inner navigation or scrolling before this
+	/// window layer sees the key. The remaining guard is the page's: it
+	/// must be a unit-nav surface with no transient overlay up, mirrored by
+	/// the flyout check that already gates F11. An unhandled press bubbles on.
 	/// </summary>
 	private bool TryNavigateUnit(int direction) =>
 		!_shell.IsFlyoutOverlayOpen
