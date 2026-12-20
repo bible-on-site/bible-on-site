@@ -10,6 +10,7 @@ import {
 	parseTableTimes,
 } from "./dev-db-checkpoint.mts";
 import { configureRecordings, prepareRecitation } from "./local-recitation.mjs";
+import { revisionTriggerMigrations } from "./revision-trigger-migrations.mts";
 import { withDevSyncIngress } from "./rds-sync-access.mts";
 import { rdsMysqlTlsArgs } from "./rds-mysql-tls.mts";
 import { assertLocalAssetTarget, assetBucketCreateArgs, localAssetEnvironment, syncLocalAssetMirror } from "./asset-mirror.mjs";
@@ -776,13 +777,13 @@ function recreateRevisionTriggers(devDb: MysqlUrlParts): void {
 	}
 	// Apply the additive dependencies before the trigger migrations so an older
 	// prod snapshot can still recreate the complete revision-trigger set.
-	for (const migration of [
-		"tanah_article_covering_source_upgrade.sql",
-		"tanah_article_revision_upgrade.sql",
-		"tanah_article_hebrew_date_upgrade.sql",
-		"tanah_reading_metrics_upgrade.sql",
-		"tanah_starter_revision_upgrade.sql",
-	]) {
+	const hebrewDateTableExists =
+		mysqlQuery(
+			devDb,
+			`SELECT COUNT(*) FROM information_schema.TABLES
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_article_hebrew_date'`,
+		).trim() === "1";
+	for (const migration of revisionTriggerMigrations(hebrewDateTableExists)) {
 		mysqlQuery(
 			devDb,
 			fs.readFileSync(path.join(projectDir, "data", "mysql", migration), "utf8"),
