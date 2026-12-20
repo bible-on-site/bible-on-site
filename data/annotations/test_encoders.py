@@ -6,6 +6,7 @@ canned pipeline outputs and exercise the pure adapter logic — matching
 views, span snapping, name normalization, and acceptance gating.
 """
 
+import json
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -91,6 +92,11 @@ class TestEncoderDependencyProfile(unittest.TestCase):
             f"--extra-index-url https://download.pytorch.org/whl/{runtime}",
             cuda_requirements.splitlines(),
         )
+        root = annotations_dir.parents[1]
+        renovate = json.loads((root / "renovate.json").read_text(encoding="utf-8"))
+        for rule in renovate["packageRules"]:
+            if rule.get("enabled") is False and "torch" in rule.get("matchPackageNames", []):
+                self.assertNotIn(cuda_path.relative_to(root).as_posix(), rule.get("matchFileNames", []))
 
 
 class TestNormalizedRun(unittest.TestCase):

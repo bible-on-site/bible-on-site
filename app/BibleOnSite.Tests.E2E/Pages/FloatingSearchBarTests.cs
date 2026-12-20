@@ -1,7 +1,10 @@
 using BibleOnSite.Tests.E2E.Fixtures;
+using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
+using FlaUI.Core.Patterns;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
@@ -45,6 +48,52 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         back.Should().NotBeNull();
         fixture.Invoke(back!);
         (await fixture.WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Back returns to Home");
+    }
+
+    [Fact]
+    public async Task ReaderSearchInputHorizontalArrows_MoveTheCaretInsteadOfSteppingTheUnit()
+    {
+        await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
+        await OpenSearchAsync();
+        var input = await fixture.WaitForVisibleAsync("PerekSearchInput");
+        input.Should().NotBeNull("the reader search input is visible");
+        input!.AsTextBox().Text = "אבגד";
+        input.Focus();
+        input = await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
+            .FirstOrDefault(field => field.FrameworkAutomationElement.HasKeyboardFocus));
+        input.Should().NotBeNull("the native input keeps keyboard focus for the caret probe");
+        input!.Patterns.Text2.TryGetPattern(out var text2).Should().BeTrue(
+            "the WinUI text input exposes its caret through UIA Text2");
+
+        // UIA may report the caret at either horizontal boundary after the
+        // text assignment. The first Left is deliberately unasserted: it
+        // either moves into the RTL text or stays at the left edge. From
+        // either result Right must move, and the final Left must reverse it.
+        var initialCaret = Caret(text2!);
+        fixture.PostKeyToInputSite(FlaUI.Core.WindowsAPI.VirtualKeyShort.LEFT);
+        _ = await WaitForCaretMovementAsync(text2!, initialCaret);
+
+        var afterLeftCaret = Caret(text2!);
+        fixture.PostKeyToInputSite(FlaUI.Core.WindowsAPI.VirtualKeyShort.RIGHT);
+        var movedRight = await WaitForCaretMovementAsync(text2!, afterLeftCaret);
+
+        var afterRightCaret = Caret(text2!);
+        fixture.PostKeyToInputSite(FlaUI.Core.WindowsAPI.VirtualKeyShort.LEFT);
+        var movedLeftAfterReturn = await WaitForCaretMovementAsync(text2!, afterRightCaret);
+
+        (movedRight && movedLeftAfterReturn).Should().BeTrue(
+            "both horizontal arrows move the caret in an RTL Hebrew query; "
+            + "if the reader accelerator intercepted either key, the caret would stay put");
+        input!.FrameworkAutomationElement.HasKeyboardFocus.Value.Should().BeTrue(
+            "the arrows remain inside the text input instead of stepping the underlying reader unit");
+        input.AsTextBox().Text.Should().Be("אבגד");
+
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+        (await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName("בראשית י")))
+            .FirstOrDefault(source => !source.IsOffscreen && fixture.HasCenterInsideWindow(source))))
+            .Should().NotBeNull("the underlying reader stays centered on its original perek while search owns the arrows");
     }
 
     [Fact]
@@ -221,6 +270,27 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         fixture.Invoke(close!);
         await AssertRegularReaderAsync();
     }
+
+    private static ITextRange Caret(IText2Pattern text2) =>
+        text2.GetCaretRange(out _).Clone();
+
+    private static async Task<bool> WaitForCaretMovementAsync(IText2Pattern text2, ITextRange before)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!SameCaret(before, Caret(text2)))
+            {
+                return true;
+            }
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+        return false;
+    }
+
+    private static bool SameCaret(ITextRange first, ITextRange second) =>
+        first.CompareEndpoints(TextPatternRangeEndpoint.Start, second, TextPatternRangeEndpoint.Start) == 0
+        && first.CompareEndpoints(TextPatternRangeEndpoint.End, second, TextPatternRangeEndpoint.End) == 0;
 
     private bool IsLiveSearchElement(AutomationElement candidate) =>
         fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate);
