@@ -96,6 +96,44 @@ public class ReaderCarouselContractTests
         }
     }
 
+    [Fact]
+    public void Windows_layout_notifications_defer_scroll_evaluation_until_after_layout()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Helpers", "ReaderCarousel.cs"));
+        code.Should().MatchRegex(@"private\s+void\s+OnResnapLayout\(object\?\s+sender,\s+object\s+e\)\s*=>\s*QueueResnapEvaluation\(\);",
+            "LayoutUpdated must not synchronously run scroll logic: ScrollIntoView from that pass caused the #4118 AG_E_LAYOUT_CYCLE process crash");
+
+        var body = BodyOf(code, "QueueResnapEvaluation");
+        body.Should().Contain("_resnapEvaluationQueued",
+            "the layout notification storm must coalesce rather than queue competing carousel jumps");
+        var enqueue = body.IndexOf("DispatcherQueue.TryEnqueue", StringComparison.Ordinal);
+        var evaluate = body.IndexOf("TryResnapAfterLoad()", StringComparison.Ordinal);
+        enqueue.Should().BeGreaterThan(-1, "the resnap evaluation must be posted to the dispatcher");
+        evaluate.Should().BeGreaterThan(enqueue,
+            "the scroll evaluation may run only inside the queued post-layout callback");
+    }
+
+    [Fact]
+    public void Windows_native_realization_revalidates_the_logical_target_before_scrolling()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Helpers", "ReaderCarousel.cs"));
+        var body = BodyOf(code, "TryResnapAfterLoad");
+        var enqueue = body.IndexOf("list.DispatcherQueue.TryEnqueue", StringComparison.Ordinal);
+        enqueue.Should().BeGreaterThan(-1, "native realization is asynchronous because it mutates WinUI layout");
+        var scroll = body.IndexOf("list.ScrollIntoView", enqueue, StringComparison.Ordinal);
+        scroll.Should().BeGreaterThan(enqueue, "the deferred callback owns the native realization request");
+
+        var callback = body.Substring(enqueue, scroll - enqueue);
+        callback.Should().Contain("_ui.Carousel.Position != realizationPosition",
+            "a navigation before the callback must invalidate the stale realization target");
+        callback.Should().Contain("!Equals(_ui.Carousel.CurrentItem, realizationItem)",
+            "the callback must compare the logical item rather than trusting the old projection");
+        callback.Should().Contain("list.Items[realizationPosition]",
+            "the callback must re-resolve the current native projection before scrolling");
+        body.Should().NotContain("list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Default)",
+            "the originally captured ItemTemplateContext can be stale by the time the queued callback runs");
+    }
+
     [Theory]
     [InlineData("PerekPage.xaml")]
     [InlineData("ParashaPage.xaml")]
@@ -110,6 +148,27 @@ public class ReaderCarouselContractTests
         (template.Descendants().Single(element => element.Name.LocalName == "HtmlView")
             .Attribute("LinkTapped")?.Value).Should().Be("OnContentLinkTapped",
                 "rendered links must reach the shared control's forwarding handler");
+    }
+
+    /// <summary>Returns a method body, including nested lambda blocks, for source-contract assertions.</summary>
+    private static string BodyOf(string source, string methodName)
+    {
+        var start = source.IndexOf("private void " + methodName + "(", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(-1, $"method {methodName} must exist");
+        var brace = source.IndexOf('{', start);
+        var depth = 0;
+        for (var i = brace; i < source.Length; i++)
+        {
+            if (source[i] == '{')
+            {
+                depth++;
+            }
+            else if (source[i] == '}' && --depth == 0)
+            {
+                return source.Substring(brace, i - brace + 1);
+            }
+        }
+        return source[brace..];
     }
 
     private static string FindAppRoot()
