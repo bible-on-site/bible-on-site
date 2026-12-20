@@ -963,7 +963,10 @@ export function repositoryDefaultRef(repo: string): string | null {
 // its new path, and every introduction is listed per path — identical
 // blobs at several paths all index, no object-name deduplication gap.
 // Merges are not diffed: bytes appearing only inside a merge resolution
-// itself stay unprovable, failing closed.
+// itself stay unprovable, failing closed. Signature display is forced
+// off: with log.showSignature=true the operator's config would write
+// gpg verification text ahead of a signed commit's first entry, and
+// that entry would never index (Devin Review).
 const recoverableHistoryCache = new Map<
 	string,
 	Map<string, Set<string>> | null
@@ -1014,6 +1017,7 @@ function recoverableHistoryBlobs(
 		"log",
 		"--root",
 		"--format=",
+		"--no-show-signature",
 		"--no-abbrev",
 		"--diff-merges=off",
 		"--raw",

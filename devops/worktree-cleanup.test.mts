@@ -1234,6 +1234,91 @@ describe("isCheckoutRemnant", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+	it("proves signed-commit files despite operator log.showSignature config", () => {
+		// Regression (Devin Review): with log.showSignature=true, Git writes
+		// gpg verification diagnostics into the output ahead of a signed
+		// commit's first raw entry — the record no longer starts with the
+		// entry header, so the entry never indexes and remnant proof for
+		// its files is lost. The scan passes --no-show-signature, keeping
+		// the output independent of that preference. The signed commit is
+		// hand-crafted through plumbing: a gpgsig header needs no real key
+		// for Git to attempt verification and emit the diagnostics.
+		const repo = mkdtempSync(join(tmpdir(), "wt-sign-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-sign-remnant-"));
+		const git = (args: string[], input?: string) =>
+			execFileSync(
+				"git",
+				["-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", ...args],
+				{
+					encoding: "utf8",
+					...(input === undefined ? {} : { input }),
+				},
+			);
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["commit", "-qm", "base"]);
+			const base = git(["rev-parse", "HEAD"]).trim();
+			const trackedBlob = git(["rev-parse", "HEAD:tracked"]).trim();
+			// A signed commit adding `signed-only.txt` — the file's only
+			// appearance in history. Built as a raw object so no key is needed.
+			const signedBlob = git(["hash-object", "-w", "--stdin"], "signed-bytes").trim();
+			const signedTree = git(
+				["mktree", "-z"],
+				`100644 blob ${signedBlob}\tsigned-only.txt\0` +
+					`100644 blob ${trackedBlob}\ttracked\0`,
+			).trim();
+			const commitObject =
+				`tree ${signedTree}\n` +
+				`parent ${base}\n` +
+				`author t <t@t> 1700000000 +0000\n` +
+				`committer t <t@t> 1700000000 +0000\n` +
+				`gpgsig -----BEGIN PGP SIGNATURE-----\n` +
+				` \n` +
+				` fakeSignaturePayload\n` +
+				` -----END PGP SIGNATURE-----\n` +
+				`\n` +
+				`signed commit\n`;
+			const signed = git(
+				["hash-object", "-w", "-t", "commit", "--stdin"],
+				commitObject,
+			).trim();
+			// The branch tip removes the file again, so its bytes exist only
+			// in the signed commit's history entry — exactly the proof the
+			// signature diagnostics would drop.
+			const finalTree = git(
+				["mktree", "-z"],
+				`100644 blob ${trackedBlob}\ttracked\0`,
+			).trim();
+			const tip = git([
+				"commit-tree",
+				finalTree,
+				"-p",
+				signed,
+				"-m",
+				"remove",
+			]).trim();
+			git(["update-ref", "refs/heads/master", tip]);
+			git(["update-ref", "refs/remotes/origin/master", tip]);
+			// The operator preference that contaminated the scan output.
+			git(["config", "log.showSignature", "true"]);
+
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			assert.ok(!tracked.has("signed-only.txt"));
+
+			writeFileSync(join(root, "signed-only.txt"), "signed-bytes");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+
+			// Bytes never committed anywhere still block.
+			writeFileSync(join(root, "signed-only.txt"), "never-committed-edit");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("parseHistoryRaw", () => {
@@ -1325,7 +1410,10 @@ describe("parseHistoryRaw", () => {
 				`100644 blob ${newlineBlob}\tnotes.txt\ndraft\0` +
 				`100644 blob ${git(["rev-parse", "HEAD:tracked"]).trim()}\ttracked\0`;
 			const tree = git(["mktree", "-z"], treeEntries).trim();
-			const evil = git(["commit-tree", tree, "-p", base, "-m", "newline name"]).trim();
+			const evil = git([
+				"-c", "user.email=t@t", "-c", "user.name=t",
+				"commit-tree", tree, "-p", base, "-m", "newline name",
+			]).trim();
 			git(["update-ref", "refs/heads/master", evil]);
 			git(["update-ref", "refs/remotes/origin/master", evil]);
 
