@@ -6,7 +6,8 @@
 		"node": ">=24.0.0"
 	},
 	"scripts": {
-		"emulators:start": "firebase emulators:start --project tanah-al-haperek --only auth,firestore"
+		"emulators:start": "node ./start-emulators.mjs",
+		"test": "node --test"
 	},
 	"devDependencies": {
 		"firebase-tools": "16.0.1"
