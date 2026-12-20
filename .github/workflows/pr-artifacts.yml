@@ -1,7 +1,7 @@
 name: PR artifacts
 
 on:
-  pull_request_target:
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] - never checks out PR code; token only publishes metadata artifacts
     types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
