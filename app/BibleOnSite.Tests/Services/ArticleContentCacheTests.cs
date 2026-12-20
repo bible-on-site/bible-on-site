@@ -111,7 +111,7 @@ public sealed class ArticleContentCacheTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport();
         var responses = new Queue<string>([
-            ArticleJson(7, 1, "same", metricWordCount: 120),
+            ArticleJson(7, 1, "same"),
             ArticleJson(7, 2, "same", metricWordCount: 121)
         ]);
         http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
@@ -135,7 +135,7 @@ public sealed class ArticleContentCacheTests
         await using var storage = new TestStorage();
         using var http = new GraphQLTransport();
         var responses = new Queue<string>([
-            ArticleJson(7, 1, "same", progressWordCount: 120),
+            ArticleJson(7, 1, "same"),
             ArticleJson(7, 2, "same", progressWordCount: 121)
         ]);
         http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
