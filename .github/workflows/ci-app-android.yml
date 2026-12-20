@@ -1,0 +1,53 @@
+name: Native Android CI
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  build_and_unit_test:
+    name: Build and unit test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "25"
+          verify-signature: true
+          cache: gradle
+          cache-dependency-path: |
+            app-android/gradle/libs.versions.toml
+            app-android/gradle/wrapper/gradle-wrapper.properties
+
+      # Hosted images include root-owned SDK directories; installation and
+      # license acceptance run as the runner user.
+      - name: Make Android SDK packages writable by the runner
+        run: |
+          sdk_owner="$(id -u):$(id -g)"
+          sudo chown "$sdk_owner" "$ANDROID_HOME"
+          for component in platforms build-tools licenses; do
+            if [ -e "$ANDROID_HOME/$component" ]; then
+              sudo chown -R "$sdk_owner" "$ANDROID_HOME/$component"
+            fi
+          done
+
+      - name: Install Android SDK compile inputs
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          # Bounded generated answers avoid the pipefail/SIGPIPE failure of `yes | sdkmanager`.
+          "$sdkmanager" --licenses >/dev/null < <(printf 'y\n%.0s' {1..100})
+          "$sdkmanager" --install --channel=0 "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Run unit tests, Android lint, and assemble the debug scaffold
+        working-directory: app-android
+        run: ./gradlew --no-daemon test lintDebug assembleDebug

@@ -1,6 +1,6 @@
 # Al Heperek typography and logos
 
-The shared brand face is Al Heperek Font UI, consumed as a compiled release archive from the private `bible-on-site/al-heperek-font` repository. [The font manifest](font-manifest.json) records the installed release tag, source revision, archive hash and per-file hashes. The website, native application and logos use the same `ss03` drawings and companion figures by default, through the existing family names and asset paths. Font implementation stays upstream. Consumers register, embed or copy compiled files as released.
+The shared brand face is Al Heperek Font UI, consumed as a compiled release archive from the private `bible-on-site/al-heperek-font` repository. [The font manifest](font-manifest.json) records the installed release tag, source revision, archive hash and per-file hashes. The website, native application and logos use the same Moreshet (`ss03`) drawings and companion figures by default, through the existing family names and asset paths. Font implementation stays upstream. Consumers register, embed or copy compiled files as released.
 
 The website, admin, native UI, article WebView and PDF prose use the same Hebrew drawings at weights 400, 600 and 700. The native article WebView embeds its font data for offline use. Al Heperek is the default scripture face on the website and in the native app, including for niqqud and cantillation. The website offers Noto Serif Hebrew and Taamey D in the reader settings and uses them as glyph fallbacks. The native app bundles Taamey D as a separately licensed alternative. Bulletin PDFs use Al Heperek for scripture and prose and use Taamey Frank CLM for italic and bold-italic text.
 
@@ -8,7 +8,7 @@ Al Heperek Font files carry the [restricted font license](../../web/shared/brand
 
 ## Brand artwork
 
-The logo lettering uses the Yehuda reconstruction in Al Heperek Font Bold, feature `ss03`. Every text run, including each instance of על, is outlined from that same face. The release archive supplies the nine already-outlined SVG masters. [The logo manifest](logo-manifest.json) records the font hash, source revision and canonical SVG hashes. The glyph-free layouts and outline generator live in the private font repository at `sources/yehuda/logo-layouts/` and `tools/yehuda_logos.py`.
+The logo lettering uses Moreshet from Al Heperek Font Bold, feature `ss03`. Every text run, including each instance of על, is outlined from that same face. The release archive supplies the nine already-outlined SVG masters. [The logo manifest](logo-manifest.json) records the font hash, source revision and canonical SVG hashes. The glyph-free layouts and outline generator live in the private font repository at `sources/yehuda/logo-layouts/` and `tools/yehuda_logos.py`.
 
 The canonical light/reversed wordmarks, compact lockups, launcher artwork and fitted SVG icons are in `web/shared/branding/logos/`, the compiled fonts and license in `web/shared/branding/fonts/`, and the derived rasters/composites in `web/shared/branding/derived/` — one tracked copy for every consumer (#3708). The wordmark reads `על הפרק` beside the unframed emblem. Each small icon has an individually fitted 16, 24, 32 or 48 pixel SVG and PNG. The 24px icon uses exactly the 32px composition. The favicon ICO packages those exact PNGs.
 

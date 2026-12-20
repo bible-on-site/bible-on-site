@@ -36,10 +36,34 @@ import {
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
 import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
+import { parseNameStatusZ } from "./e2e-impact.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
 } from "../../../e2e-coverage-trees/model.ts";
+
+test("git name-status parser reads NUL fields, non-ASCII paths, and renames", () => {
+	assert.deepEqual(
+		parseNameStatusZ(
+			"M\0web/bible-on-site/src/page.tsx\0" +
+				"R100\0app/בראשית.xaml\0app/נח.xaml\0" +
+				"D\0docs/old.md\0",
+		),
+		[
+			{ path: "web/bible-on-site/src/page.tsx", status: "modified" },
+			{
+				path: "app/נח.xaml",
+				status: "renamed",
+				previousPath: "app/בראשית.xaml",
+			},
+			{ path: "docs/old.md", status: "deleted" },
+		],
+	);
+	assert.throws(
+		() => parseNameStatusZ("M\0unterminated"),
+		/Malformed git diff --name-status -z output/,
+	);
+});
 
 test("only optional baseline downloads can fall back when artifact storage is busy", async (context) => {
 	const statuses = [503, 503, 403];

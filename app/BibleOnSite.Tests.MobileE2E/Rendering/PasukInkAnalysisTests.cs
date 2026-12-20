@@ -181,6 +181,46 @@ public sealed class PasukInkAnalysisTests
     }
 
     [Fact]
+    public void OneBlankRowSeparatesFullAndShortLinesInPointedHebrew()
+    {
+        // Android, Isaiah 9:5. The marks leave only one blank row between
+        // adjacent lines in the 480 x 96 pasuk. The last line is short.
+        var profile = Measure(480, 96,
+            new Line(1, 31, 72, 479),
+            new Line(33, 63, 13, 479),
+            new Line(65, 92, 385, 479));
+
+        Assert.Equal("right,full,right", profile.BandKinds);
+        Assert.True(profile.HasShortFinalLine);
+        Assert.False(profile.HasLeftFlushedLine);
+        Assert.False(profile.HasMissingLines);
+    }
+
+    [Fact]
+    public void NarrowGapStillExposesALeftFlushedFinalLine()
+    {
+        var profile = Measure(480, 64,
+            new Line(1, 31, 8, 479),
+            new Line(33, 61, 0, 226));
+
+        Assert.Equal("full,left", profile.BandKinds);
+        Assert.True(profile.HasLeftFlushedLine);
+    }
+
+    [Fact]
+    public void NearbyMarksStayAttachedAcrossNarrowGaps()
+    {
+        var profile = Measure(100, 40,
+            new Line(2, 4, 10, 40),
+            new Line(6, 27, 0, 99),
+            new Line(30, 33, 51, 99));
+
+        Assert.Equal("full", profile.BandKinds);
+        Assert.False(profile.HasShortFinalLine);
+        Assert.False(profile.HasLeftFlushedLine);
+    }
+
+    [Fact]
     public void MergedBandHidingALeftFlushedTailFlagsViaTrailingRun()
     {
         // When line spacing is too tight for bands to split, a justified line
