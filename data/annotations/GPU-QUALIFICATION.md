@@ -276,10 +276,12 @@ accuracy. The article inputs are test fixtures and were never imported.
 
 ## Reproduction and raw reports
 
-Run from the repository root using an isolated environment installed with
-[the tested CUDA profile](requirements-cuda-cu126.txt). Activate that
-environment first, so `python` below names its interpreter. Downloads are
-local model snapshots; there is no paid API or remote inference service.
+The measurements above used the original CUDA 12.6 environment. See
+[#4180](https://github.com/bible-on-site/bible-on-site/issues/4180) for
+the comparison with CUDA 13.2. To repeat the evaluation, install the
+[current CUDA profile](requirements-cuda_cu132.txt) in an isolated
+environment. Activate it and run the commands below from the repository
+root. Inference uses local model snapshots and requires no paid service.
 The commands do not import generated rows into a database.
 
 ```bash

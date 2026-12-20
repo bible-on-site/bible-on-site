@@ -379,7 +379,11 @@ def load_generate_fn(spec=None, *, device="cuda:0", dtype="bfloat16"):
     load_start = time.perf_counter()
     tokenizer = AutoTokenizer.from_pretrained(spec["hf_repo"], revision=spec["revision"], trust_remote_code=False)
     load_options = {"trust_remote_code": False,
-                    "use_safetensors": True, "dtype": getattr(torch, execution["dtype"])}
+                    "use_safetensors": True, "dtype": getattr(torch, execution["dtype"]),
+                    # Transformers 5.27 otherwise downloads unpinned Hub kernels even
+                    # when trust_remote_code is false. The reproducible offline
+                    # profile uses the pinned PyTorch implementation instead.
+                    "use_kernels": False}
     if quantization:
         from transformers import BitsAndBytesConfig
         load_options.update(
