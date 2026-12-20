@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
 	lstat,
 	mkdir,
+	open,
 	readFile,
 	realpath,
 	rename,
@@ -18,10 +19,25 @@ const absent = (error) => error.code === "ENOENT";
 
 export function createPrimaryStore({ root, units, image }) {
 	const file = join(root, "primary-image-selections.json");
+	const lockFile = join(root, ".primary-image-selections.lock");
 	const targets = new Map(
 		units.map((unit) => [`${unit.division}:${unit.unitId}`, unit]),
 	);
 	let pending = Promise.resolve();
+	async function withLibraryLock(action) {
+		const lock = await open(lockFile, "wx").catch((error) => {
+			if (error.code === "EEXIST")
+				throw failure(409, "עורך אחר שומר בחירות בספרייה. יש לנסות שוב");
+			throw error;
+		});
+		try {
+			await lock.writeFile(JSON.stringify({ pid: process.pid }));
+			return await action();
+		} finally {
+			await lock.close();
+			await unlink(lockFile);
+		}
+	}
 	async function raw() {
 		try {
 			if (!(await lstat(file)).isFile())
@@ -71,74 +87,79 @@ export function createPrimaryStore({ root, units, image }) {
 	async function save({ division, unit_id, image_id, revision }) {
 		const operation = pending
 			.catch(() => {})
-			.then(async () => {
-				const text = await raw(),
-					data = parse(text);
-				if (typeof revision !== "string" || revision !== hash(text ?? ""))
-					throw failure(
-						409,
-						"בחירת התמונות השתנתה. יש לרענן את הבחירות ולנסות שוב",
+			.then(() =>
+				withLibraryLock(async () => {
+					const text = await raw(),
+						data = parse(text);
+					if (typeof revision !== "string" || revision !== hash(text ?? ""))
+						throw failure(
+							409,
+							"בחירת התמונות השתנתה. יש לרענן את הבחירות ולנסות שוב",
+						);
+					if (!Number.isInteger(unit_id))
+						throw failure(422, "מזהה יחידת הקריאה אינו תקין");
+					const target = targets.get(`${division}:${unit_id}`);
+					if (!target) throw failure(422, "יחידת הקריאה אינה זמינה בעורך זה");
+					if (image_id !== null) {
+						if (typeof image_id !== "string")
+							throw failure(422, "מזהה התמונה אינו תקין");
+						const candidate = await image(image_id);
+						if (
+							!candidate.preview ||
+							!imageMatchesReadingTarget(candidate, target)
+						)
+							throw failure(
+								422,
+								"פסוקי התמונה אינם שייכים ליחידת הקריאה שנבחרה",
+							);
+					}
+					const same = (choice) =>
+						choice.division === division && choice.unit_id === unit_id;
+					const choices = data.selections.filter((choice) => !same(choice));
+					// Retain explicit resets so publication can remove a previous DB choice.
+					choices.push({
+						...data.selections.find(same),
+						division,
+						unit_id,
+						image_id,
+					});
+					choices.sort(
+						(a, b) =>
+							a.division.localeCompare(b.division) || a.unit_id - b.unit_id,
 					);
-				if (!Number.isInteger(unit_id))
-					throw failure(422, "מזהה יחידת הקריאה אינו תקין");
-				const target = targets.get(`${division}:${unit_id}`);
-				if (!target) throw failure(422, "יחידת הקריאה אינה זמינה בעורך זה");
-				if (image_id !== null) {
-					if (typeof image_id !== "string")
-						throw failure(422, "מזהה התמונה אינו תקין");
-					const candidate = await image(image_id);
+					const backups = join(root, ".metadata-editor-backups");
+					await mkdir(backups, { recursive: true });
+					const backupRelative = relative(root, await realpath(backups));
 					if (
-						!candidate.preview ||
-						!imageMatchesReadingTarget(candidate, target)
+						isAbsolute(backupRelative) ||
+						backupRelative === ".." ||
+						backupRelative.startsWith(`..${sep}`)
 					)
-						throw failure(422, "פסוקי התמונה אינם שייכים ליחידת הקריאה שנבחרה");
-				}
-				const same = (choice) =>
-					choice.division === division && choice.unit_id === unit_id;
-				const choices = data.selections.filter((choice) => !same(choice));
-				// Retain explicit resets so publication can remove a previous DB choice.
-				choices.push({
-					...data.selections.find(same),
-					division,
-					unit_id,
-					image_id,
-				});
-				choices.sort(
-					(a, b) =>
-						a.division.localeCompare(b.division) || a.unit_id - b.unit_id,
-				);
-				const backups = join(root, ".metadata-editor-backups");
-				await mkdir(backups, { recursive: true });
-				const backupRelative = relative(root, await realpath(backups));
-				if (
-					isAbsolute(backupRelative) ||
-					backupRelative === ".." ||
-					backupRelative.startsWith(`..${sep}`)
-				)
-					throw failure(422, "תיקיית הגיבוי נמצאת מחוץ לספרייה");
-				if (text !== null)
-					await writeFile(join(backups, `primary-${hash(text)}.json`), text, {
-						flag: "wx",
-					}).catch((error) => {
-						if (error.code !== "EEXIST") throw error;
-					});
-				const temp = join(root, `.primary-${randomUUID()}.tmp`);
-				try {
-					await writeFile(
-						temp,
-						`${JSON.stringify({ ...data, selections: choices }, null, 2)}\n`,
-						{ flag: "wx" },
-					);
-					if (hash((await raw()) ?? "") !== revision)
-						throw failure(409, "בחירת התמונות השתנתה בזמן השמירה");
-					await rename(temp, file);
-				} finally {
-					await unlink(temp).catch((error) => {
-						if (!absent(error)) throw error;
-					});
-				}
-				return state();
-			});
+						throw failure(422, "תיקיית הגיבוי נמצאת מחוץ לספרייה");
+					if (text !== null)
+						await writeFile(join(backups, `primary-${hash(text)}.json`), text, {
+							flag: "wx",
+						}).catch((error) => {
+							if (error.code !== "EEXIST") throw error;
+						});
+					const temp = join(root, `.primary-${randomUUID()}.tmp`);
+					try {
+						await writeFile(
+							temp,
+							`${JSON.stringify({ ...data, selections: choices }, null, 2)}\n`,
+							{ flag: "wx" },
+						);
+						if (hash((await raw()) ?? "") !== revision)
+							throw failure(409, "בחירת התמונות השתנתה בזמן השמירה");
+						await rename(temp, file);
+					} finally {
+						await unlink(temp).catch((error) => {
+							if (!absent(error)) throw error;
+						});
+					}
+					return state();
+				}),
+			);
 		pending = operation;
 		return operation;
 	}

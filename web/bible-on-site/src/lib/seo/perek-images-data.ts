@@ -15,7 +15,7 @@ export const getPerekImagesByChapter = unstable_cache(
 	async (): Promise<Record<number, PerekIllustration[]>> => {
 		const [rows, ranges, primaries] = await Promise.all([
 			query<ImageRow>(`
-			SELECT i.id, i.perek_id, i.alt_text, i.caption, i.caption_markdown, i.description,
+			SELECT i.id, i.perek_id, i.sort_order, i.alt_text, i.caption, i.caption_markdown, i.description,
 				i.credit, v.role, v.format, v.width, v.height, v.s3_key
 			FROM tanah_perek_image i
 			LEFT JOIN tanah_perek_image_variant v ON v.image_id = i.id

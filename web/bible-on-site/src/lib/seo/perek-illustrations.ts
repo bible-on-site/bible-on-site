@@ -26,6 +26,7 @@ export interface ImageRangeRow {
 
 export interface PerekIllustration {
 	id: number;
+	sortOrder?: number;
 	primaryFor?: PrimaryImageScope[];
 	src: string;
 	width: number;
@@ -44,6 +45,7 @@ export interface PerekIllustration {
 
 export interface ImageRow {
 	id: number;
+	sort_order?: number;
 	perek_id: number;
 	alt_text: string;
 	caption: string;
@@ -129,6 +131,7 @@ export function imagesFromRows(
 		if (!result[perekId]) result[perekId] = [];
 		result[perekId].push({
 			id: row.id,
+			...(row.sort_order === undefined ? {} : { sortOrder: row.sort_order }),
 			...(primaryScopes.has(row.id)
 				? {
 						primaryFor: primaryScopes.get(row.id),
@@ -223,7 +226,14 @@ export function primaryReadingImage(
 				(scope) =>
 					scope.division === unit.division && scope.unitId === unit.unitId,
 			),
-		) ?? images[0]
+		) ??
+		images.reduce<PerekIllustration | undefined>((best, image) => {
+			if (!best) return image;
+			const priority = (image.sortOrder ?? 0) - (best.sortOrder ?? 0);
+			return priority < 0 || (priority === 0 && image.id < best.id)
+				? image
+				: best;
+		}, undefined)
 	);
 }
 

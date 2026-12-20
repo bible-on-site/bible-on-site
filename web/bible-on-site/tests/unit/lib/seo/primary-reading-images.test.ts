@@ -119,3 +119,28 @@ it("keeps weekly choices independent of perek and Masora choices and emits a pri
 	).find((node) => node["@type"] === "WebPage") as Record<string, unknown>;
 	expect(empty.primaryImageOfPage).toBeUndefined();
 });
+
+it("uses editorial priority and image ID for reading fallbacks across chapters without sorting the gallery", () => {
+	const images = imagesFromRows([
+		{ ...row, id: 30, perek_id: 51, sort_order: 2 },
+		{ ...row, id: 20, perek_id: 52, sort_order: 1 },
+		{ ...row, id: 10, perek_id: 53, sort_order: 1 },
+	]);
+	const gallery = [...images[51], ...images[52], ...images[53]];
+	expect(
+		primaryReadingImage(gallery, { division: "parasha", unitId: 13 })?.id,
+	).toBe(10);
+	expect(gallery.map((image) => image.id)).toEqual([30, 20, 10]);
+	expect(
+		primaryReadingImage([gallery[1], gallery[0]], {
+			division: "masora",
+			unitId: 1,
+		})?.id,
+	).toBe(20);
+	expect(
+		primaryReadingImage([gallery[2], gallery[1]], {
+			division: "masora",
+			unitId: 1,
+		})?.id,
+	).toBe(10);
+});

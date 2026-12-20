@@ -6,6 +6,7 @@ import {
 	writeFile,
 	readdir,
 	rm,
+	unlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,6 +197,115 @@ test("corrupt primary choices do not block image editing or get overwritten", as
 		await readFile(join(root, "primary-image-selections.json"), "utf8"),
 		"broken JSON",
 	);
+});
+
+test("separate editor stores serialize the whole library write and preserve both readings on retry", async (t) => {
+	const { root, store } = await fixture(t);
+	const other = await createStore({
+		root,
+		from: 51,
+		to: 51,
+		chapters,
+		readingUnits,
+	});
+	const revision = (await store.catalog()).primary.revision;
+	const requests = [
+		{ division: "perek", unit_id: 51, image_id: "51/b-v1", revision },
+		{ division: "parasha", unit_id: 13, image_id: "51/a-v1", revision },
+	];
+	const results = await Promise.allSettled([
+		store.savePrimary(requests[0]),
+		other.savePrimary(requests[1]),
+	]);
+	assert.equal(
+		results.filter((result) => result.status === "fulfilled").length,
+		1,
+	);
+	const losing = results.findIndex((result) => result.status === "rejected");
+	assert.equal(results[losing].reason.status, 409);
+	await other.savePrimary({
+		...requests[losing],
+		revision: (await other.catalog()).primary.revision,
+	});
+	assert.equal((await store.catalog()).primary.selections.length, 2);
+	assert.ok(!(await readdir(root)).includes(".primary-image-selections.lock"));
+	const lock = join(root, ".primary-image-selections.lock");
+	await writeFile(lock, "another editor owns this lock");
+	await assert.rejects(
+		store.savePrimary({
+			...requests[0],
+			revision: (await store.catalog()).primary.revision,
+		}),
+		{ status: 409 },
+	);
+	assert.equal(await readFile(lock, "utf8"), "another editor owns this lock");
+	await unlink(lock);
+});
+
+test("cross-chapter readings outside the folder window remain selectable and stale selections remain resettable", async (t) => {
+	const { root } = await fixture(t);
+	const file = join(root, "51/a-v1/manifest.json");
+	const manifest = JSON.parse(await readFile(file, "utf8"));
+	manifest.editorial.verse_ranges = [
+		{ perek_id: 51, pasuk_from: 3, pasuk_to: 3 },
+		{ perek_id: 52, pasuk_from: 1, pasuk_to: 1 },
+	];
+	await writeFile(file, JSON.stringify(manifest));
+	const outside = {
+		division: "masora",
+		unitId: 160,
+		heading: "קריאה בפרק הבא",
+		ranges: [
+			{ start: { perekId: 52, pasuk: 1 }, end: { perekId: 52, pasuk: 5 } },
+		],
+	};
+	const extendedChapters = new Map([
+		...chapters,
+		[52, { id: 52, label: "שמות ב", verses: Array(5).fill("פסוק") }],
+	]);
+	const store = await createStore({
+		root,
+		from: 51,
+		to: 51,
+		chapters: extendedChapters,
+		readingUnits: [...readingUnits, outside],
+	});
+	let catalog = await store.catalog();
+	assert.ok(
+		catalog.readingUnits.some(
+			(unit) => unit.division === "masora" && unit.unitId === 160,
+		),
+	);
+	assert.ok(catalog.images[0].eligiblePrimaryScopes.includes("masora:160"));
+	await store.savePrimary({
+		division: "masora",
+		unit_id: 160,
+		image_id: "51/a-v1",
+		revision: catalog.primary.revision,
+	});
+	const current = await store.image("51/a-v1");
+	await store.save(
+		current.id,
+		{
+			...current.editorial,
+			verse_ranges: [{ perek_id: 51, pasuk_from: 3, pasuk_to: 3 }],
+		},
+		current.revision,
+	);
+	catalog = await store.catalog();
+	assert.ok(!catalog.images[0].eligiblePrimaryScopes.includes("masora:160"));
+	assert.ok(
+		catalog.readingUnits.some(
+			(unit) => unit.division === "masora" && unit.unitId === 160,
+		),
+	);
+	await store.savePrimary({
+		division: "masora",
+		unit_id: 160,
+		image_id: null,
+		revision: catalog.primary.revision,
+	});
+	assert.equal((await store.catalog()).primary.selections[0].image_id, null);
 });
 test("HTTP primary saves share the editor origin and request guards", async (t) => {
 	const { root } = await fixture(t),

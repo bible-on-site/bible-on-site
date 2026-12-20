@@ -18,10 +18,17 @@ export function renderPrimaryPanel(panel, { catalog, image, busy, onSelect }) {
 		panel.append(element("p", catalog.primary.error, "inline-error"));
 		return;
 	}
-	const targets = (catalog.readingUnits ?? []).filter((target) =>
-		image.eligiblePrimaryScopes?.includes(
-			`${target.division}:${target.unitId}`,
-		),
+	const targets = (catalog.readingUnits ?? []).filter(
+		(target) =>
+			image.eligiblePrimaryScopes?.includes(
+				`${target.division}:${target.unitId}`,
+			) ||
+			catalog.primary?.selections.some(
+				(choice) =>
+					choice.division === target.division &&
+					choice.unit_id === target.unitId &&
+					choice.image_id === image.id,
+			),
 	);
 	if (!targets.length) {
 		panel.append(
@@ -52,6 +59,9 @@ export function renderPrimaryPanel(panel, { catalog, image, busy, onSelect }) {
 					choice.division === division && choice.unit_id === target.unitId,
 			);
 			const selected = choice?.image_id === image.id;
+			const eligible = image.eligiblePrimaryScopes?.includes(
+				`${division}:${target.unitId}`,
+			);
 			const row = element("div", null, "primary-row");
 			row.append(element("span", target.heading));
 			const button = element(
@@ -68,6 +78,14 @@ export function renderPrimaryPanel(panel, { catalog, image, busy, onSelect }) {
 			button.onclick = () => onSelect(target, selected ? null : image.id);
 			row.append(button);
 			group.append(row);
+			if (selected && !eligible)
+				group.append(
+					element(
+						"p",
+						"טווחי הפסוקים השתנו. אפשר לבטל את הבחירה או לבחור תמונה מתאימה אחרת.",
+						"hint",
+					),
+				);
 		}
 		panel.append(group);
 	}

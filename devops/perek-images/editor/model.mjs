@@ -165,11 +165,6 @@ export async function createStore({ root, from, to, chapters, readingUnits }) {
 			},
 		],
 	}));
-	readingUnits = readingUnits.filter((unit) =>
-		unit.ranges.some(
-			({ start, end }) => start.perekId <= to && end.perekId >= from,
-		),
-	);
 	const primaryStore = createPrimaryStore({ root, units: readingUnits, image });
 	const locks = new Map();
 	async function folder(id) {
@@ -308,12 +303,22 @@ export async function createStore({ root, from, to, chapters, readingUnits }) {
 				}
 			}
 		}
+		const primary = await primaryStore
+			.state()
+			.catch((error) => ({ error: error.message, selections: [] }));
+		const exposedScopes = new Set(
+			entries.flatMap((entry) => entry.eligiblePrimaryScopes ?? []),
+		);
+		const imageIds = new Set(entries.map((entry) => entry.id));
+		for (const choice of primary.selections)
+			if (imageIds.has(choice.image_id))
+				exposedScopes.add(`${choice.division}:${choice.unit_id}`);
 		return {
 			library_id: hash(root).slice(0, 16),
-			readingUnits,
-			primary: await primaryStore
-				.state()
-				.catch((error) => ({ error: error.message, selections: [] })),
+			readingUnits: readingUnits.filter((unit) =>
+				exposedScopes.has(`${unit.division}:${unit.unitId}`),
+			),
+			primary,
 			from,
 			to,
 			images: entries,
